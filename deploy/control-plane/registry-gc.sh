@@ -31,11 +31,21 @@ compose() {
   docker compose "${files[@]}" "$@"
 }
 
-# Whatever happens, the registry takes pushes again.
+# One collection at a time: another one would make the registry writable while this one collects.
+# The lock is held until this script exits, after the registry is writable again.
+exec 9>"$directory/registry-gc.lock"
+flock --nonblock 9 || fail 'Another collection is running.'
+
+# Whatever happens, the registry takes pushes again, and a failure to make it writable fails the run.
 restore() {
-  SHIPKEEP_REGISTRY_READ_ONLY=false compose up -d --no-deps registry >/dev/null 2>&1 ||
+  local status=$?
+  if ! SHIPKEEP_REGISTRY_READ_ONLY=false compose up -d --no-deps registry >/dev/null 2>&1; then
     printf 'shipkeep-registry-gc: the registry could not be made writable again: run docker compose up -d registry.\n' >&2
+    exit 1
+  fi
+  exit "$status"
 }
+# Bash runs it on a signal too, as systemctl stop sends one.
 trap restore EXIT
 SHIPKEEP_REGISTRY_READ_ONLY=true compose up -d --no-deps registry >/dev/null
 compose run --rm --no-deps -T --entrypoint registry registry \

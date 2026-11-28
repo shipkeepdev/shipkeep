@@ -662,6 +662,8 @@ printf 'services:\n  registry:\n    image: %s\n    environment:\n%s\n    volumes
   "$registry_image" "$readonly_switch" >"$gc/compose.yml"
 cp deploy/control-plane/registry-gc.sh "$gc/"
 gc_compose() { (cd "$gc" && docker compose "$@"); }
+# The test registry goes, with its volume, even when a check fails.
+trap 'gc_compose down -v >/dev/null 2>&1 || true; rm -rf -- "$work"' EXIT
 gc_compose up -d --wait >/dev/null
 registry_url() { printf 'http://%s' "$(gc_compose port registry 5000)"; }
 upload() {
@@ -698,7 +700,41 @@ done
 [[ $(curl -fsS "$(registry_url)/v2/acme/app/tags/list") == '{"name":"acme/app","tags":["3"]}' ]] || die 'the kept tag is gone'
 [[ $(curl -fsS -H 'accept: application/vnd.oci.image.manifest.v1+json' "$(registry_url)/v2/acme/app/manifests/3") == "$manifest" ]] || die 'the kept image is not served'
 [[ $(curl -s -o /dev/null -w '%{http_code}' -X POST "$(registry_url)/v2/acme/app/blobs/uploads/") == 202 ]] || die 'the registry is still read-only'
+# A second collection while one runs is refused, and leaves the registry as it was.
+if (cd "$gc" && flock registry-gc.lock bash registry-gc.sh >"$gc/output" 2>&1); then die 'two collections ran at once'; fi
+grep -qF 'Another collection is running.' "$gc/output" || die "the second collection failed for another reason: $(cat "$gc/output")"
+[[ $(curl -s -o /dev/null -w '%{http_code}' -X POST "$(registry_url)/v2/acme/app/blobs/uploads/") == 202 ]] || die 'a refused collection changed the registry'
+# A Docker in front of the real one: GC_TEST=unwritable fails making the registry writable again,
+# GC_TEST=hang holds the collection until a signal stops it.
+mkdir "$gc/bin"
+cat >"$gc/bin/docker" <<EOF2
+#!/usr/bin/env bash
+case \${GC_TEST:-} in
+unwritable) [[ \${SHIPKEEP_REGISTRY_READ_ONLY:-} != false ]] || exit 1 ;;
+hang) [[ " \$* " != *' garbage-collect '* ]] || { : >"$gc/collecting"; exec sleep 60; } ;;
+esac
+exec $(command -v docker) "\$@"
+EOF2
+chmod +x "$gc/bin/docker"
+# A run that cannot make the registry writable again fails, even when the collection worked.
+if (cd "$gc" && GC_TEST=unwritable PATH="$gc/bin:$PATH" bash registry-gc.sh >"$gc/output" 2>&1); then die 'a run that left the registry read-only succeeded'; fi
+grep -qF 'could not be made writable again' "$gc/output" || die "the run failed for another reason: $(cat "$gc/output")"
+gc_compose up -d --wait >/dev/null
+# A run stopped by a signal, as systemctl stop sends it to every process of the unit, still makes
+# the registry writable again.
+(cd "$gc" && GC_TEST=hang PATH="$gc/bin:$PATH" exec setsid bash registry-gc.sh >"$gc/output" 2>&1) &
+stopped=$!
+for _ in $(seq 100); do
+  [[ -e $gc/collecting ]] && break
+  sleep 0.1
+done
+[[ -e $gc/collecting ]] || die "the collection did not start: $(cat "$gc/output")"
+[[ $(curl -s -o /dev/null -w '%{http_code}' -X POST "$(registry_url)/v2/acme/app/blobs/uploads/") != 202 ]] || die 'the registry takes pushes while it collects'
+kill -TERM -- "-$stopped"
+if wait "$stopped"; then die 'a stopped collection reported success'; fi
+[[ $(curl -s -o /dev/null -w '%{http_code}' -X POST "$(registry_url)/v2/acme/app/blobs/uploads/") == 202 ]] || die "a stopped collection left the registry read-only: $(cat "$gc/output")"
 gc_compose down -v >/dev/null 2>&1 || true
+trap 'rm -rf -- "$work"' EXIT
 # It collects only once the registry refuses pushes.
 awk '/SHIPKEEP_REGISTRY_READ_ONLY=true/ { readonly = NR } /garbage-collect/ { collect = NR } END { exit !(readonly && collect && readonly < collect) }' \
   deploy/control-plane/registry-gc.sh || die 'the collection runs while the registry takes pushes'
