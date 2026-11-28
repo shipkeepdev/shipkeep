@@ -55,10 +55,15 @@ func TestRealBuildKitBuildsEachLanguage(t *testing.T) {
 // reads the repository, never the host's Docker socket. Nothing such a step would print ran.
 func TestRealBuildKitKeepsADockerfileOffTheHost(t *testing.T) {
 	build := realBuildKit(t)
-	for _, c := range []struct{ dockerfile, refusal string }{
-		{"network.Dockerfile", "network.host is not allowed"},
-		{"privileged.Dockerfile", "security.insecure is not allowed"},
-		{"socket.Dockerfile", "not found"},
+	for _, c := range []struct {
+		dockerfile string
+		refusals   []string
+	}{
+		{"network.Dockerfile", []string{"network.host is not allowed"}},
+		{"privileged.Dockerfile", []string{"security.insecure is not allowed"}},
+		// The bind mount's source is looked up in the build context, the repository, where it is
+		// missing: BuildKit fails to checksum that path of the context.
+		{"socket.Dockerfile", []string{"failed to calculate checksum of ref", `"/var/run/docker.sock": not found`}},
 	} {
 		t.Run(c.dockerfile, func(t *testing.T) {
 			t.Parallel()
@@ -75,8 +80,13 @@ func TestRealBuildKitKeepsADockerfileOffTheHost(t *testing.T) {
 				Registry:   Credentials{Host: build.registry, Username: "it", Password: secret.NewString("it-password")},
 			}, func(line string) { lines = append(lines, line) })
 			output := strings.Join(lines, "\n")
-			if err == nil || !strings.Contains(err.Error(), c.refusal) || strings.Contains(output, "reached the host") {
+			if err == nil || strings.Contains(output, "reached the host") {
 				t.Fatalf("error: %v\noutput:\n%s", err, output)
+			}
+			for _, refusal := range c.refusals {
+				if !strings.Contains(err.Error(), refusal) {
+					t.Fatalf("error %q does not say %q\noutput:\n%s", err, refusal, output)
+				}
 			}
 			t.Logf("refused: %v", err)
 		})
