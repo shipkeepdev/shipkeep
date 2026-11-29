@@ -243,9 +243,9 @@ It asks you to type `replace`, then:
 3. replaces the key-encryption key, keeping the previous one beside it, and keeps backing up to the identity you restored with;
 4. starts everything again, which applies the migrations of this version.
 
-The restore prints the time the backup was made: check that it is the one you meant. Someone who can write to where archives are kept cannot forge one, but could put an older backup in its place.
+Restore an archive under the name it was created with. The archive records that name. Before it changes anything, the restore checks the whole archive, and refuses one that was changed, one that the server of this identity did not make, and one created under another name. Someone who can write where archives are kept can therefore not put another archive in the requested one's place, as long as each backup has a name of its own. `create --s3` gives each one the time and a random part; give a local archive the time in its name, as above. An older archive whose name was used again would pass. An archive renamed since is refused: give it back its name. Archives made before this check (`v0.1.0-alpha.7` and earlier) have no name, and this protection does not apply to them: the restore warns that it cannot tell which archive it is, and prints the time it was made. Check that it is the one you meant.
 
-Point the domain to the new machine: the servers reconnect on their own, with the identity they already have. A server whose certificate was renewed after the backup was made (every 20 days) presents one the restored installation does not know, and is refused. **Servers** then lists it under _Servers to re-adopt_. An administrator who recognizes it chooses **Re-adopt** and gives their password, and the same server comes back with its applications, which kept running meanwhile. An agent of `v0.1.0-alpha.7` or earlier connects once it is restarted on that server (`sudo systemctl restart shipkeep-agent`); later ones connect within 5 minutes. Everyone signs in again: the restore ends every session.
+Point the domain to the new machine: the servers reconnect on their own, with the identity they already have. A server whose certificate was renewed after the backup was made (every 20 days) presents one the restored installation does not know, and is refused. **Servers** then lists it under _Servers to re-adopt_. An administrator who recognizes it chooses **Re-adopt**, checks on that server that the serial shown is its certificate's (the page gives the command), and gives their password: the same server comes back with its applications, which kept running meanwhile. If another certificate takes its place before the confirmation, nothing is re-adopted and the page asks for a new check. An agent of `v0.1.0-alpha.7` or earlier connects once it is restarted on that server (`sudo systemctl restart shipkeep-agent`); later ones connect within 5 minutes. Everyone signs in again: the restore ends every session.
 
 The restore brings back the installation as it was when the backup was made. A password changed since then is the previous one again, an API token revoked since is valid again, and a member removed since is back. After a compromise, change those passwords, revoke those tokens and remove those members again. A backup from a newer version is refused. Sessions come back with the database, ended: everyone signs in again. Deployments made after the backup are unknown to it, but their containers keep running on the servers: each of them makes one deployment of that application fail, in turn, saying that another container already has its name, and each of those containers keeps running. A server's page lists them under _Untracked containers_, and an administrator removes each one there, by typing its name. Its volumes stay ([#501](https://github.com/shipkeepdev/shipkeep/issues/501)). Metrics, Caddy's certificate and the `.env` settings do not: the SMTP settings are typed again.
 
@@ -265,11 +265,41 @@ Store the output in a password manager or another place that is not this server.
 
 ## Upgrade
 
-The installer does not upgrade. In the installation directory, replace `compose.yml`, `Caddyfile` and `registry.yml` with the ones of the new release's bundle, and `compose.single-machine.yml` too on a single machine: they pin the PostgreSQL, Caddy, registry, VictoriaMetrics and VictoriaLogs images of that release and set their limits. On a single machine, pass both files to every command below (`docker compose -f compose.yml -f compose.single-machine.yml …`). Change `SHIPKEEP_IMAGE` in `.env` to the new release's tag and digest (the `image` file of the same bundle), then run `docker compose pull`. Nothing restarts yet: take a backup now, with the `backup.sh` of the same bundle ([Back up and restore](#back-up-and-restore)), since automatic snapshots before upgrades are not built yet. It runs from the new image and dumps the database that is still running, so it also works on an installation made before the script existed. Then run `docker compose up -d`. The `migrate` and `database-role` steps run again before the new control plane starts. VictoriaMetrics keeps 30 days of metrics in its own volume, `victoriametrics-data`; it is not in a PostgreSQL backup, and losing it loses that history only (ADR 0024). VictoriaLogs keeps 30 days of application logs in `victorialogs-data`, likewise (ADR 0029). Once the disk is 80 % full it drops its oldest days, and below 1 GiB free it accepts no new line, so that logs never take the space PostgreSQL needs. The registry keeps the images builds push in `registry-data` (ADR 0030); they are not in the backup either, since each one can be built again from its commit.
+The installer does not upgrade. In the installation directory, replace `compose.yml`, `Caddyfile`, `registry.yml`, `backup.sh` and `registry-gc.sh` with the ones of the new release's bundle, and `compose.single-machine.yml` too on a single machine. Copy the files an earlier release did not have, and keep both scripts executable (`install -m 0755`). The compose files pin the PostgreSQL, Caddy, registry, VictoriaMetrics and VictoriaLogs images of that release and set their limits. On a single machine, pass both files to every command below (`docker compose -f compose.yml -f compose.single-machine.yml …`). Change `SHIPKEEP_IMAGE` in `.env` to the new release's tag and digest (the `image` file of the same bundle), then run `docker compose pull`. Nothing restarts yet: take a backup now, with the `backup.sh` of the same bundle ([Back up and restore](#back-up-and-restore)), since automatic snapshots before upgrades are not built yet. It runs from the new image and dumps the database that is still running, so it also works on an installation made before the script existed. Then run `docker compose up -d`. The `migrate` and `database-role` steps run again before the new control plane starts. The old control plane loses its network before it stops, because `net` is recreated first. PostgreSQL ends the sessions it leaves open within two minutes, through TCP keepalives and a timeout on unacknowledged data (#429). VictoriaMetrics keeps 30 days of metrics in its own volume, `victoriametrics-data`; it is not in a PostgreSQL backup, and losing it loses that history only (ADR 0024). VictoriaLogs keeps 30 days of application logs in `victorialogs-data`, likewise (ADR 0029). Once the disk is 80 % full it drops its oldest days, and below 1 GiB free it accepts no new line, so that logs never take the space PostgreSQL needs. The registry keeps the images builds push in `registry-data` (ADR 0030); they are not in the backup either, since each one can be built again from its commit.
+
+**From `v0.1.0-alpha.7` or earlier**, also add the timer of the registry's nightly garbage collection (ADR 0030), which only the installer writes. Run this once as root, after `docker compose up -d`, with `dir` set to the installation directory:
+
+```sh
+dir=/opt/shipkeep
+cat >/etc/systemd/system/shipkeep-registry-gc.service <<EOF
+[Unit]
+Description=Shipkeep: free the layers of the images the registry no longer keeps
+Requires=docker.service
+After=docker.service
+[Service]
+Type=oneshot
+WorkingDirectory=$dir
+ExecStart=$dir/registry-gc.sh
+EOF
+cat >/etc/systemd/system/shipkeep-registry-gc.timer <<'EOF'
+[Unit]
+Description=Shipkeep: the registry garbage collection, daily
+[Timer]
+OnCalendar=*-*-* 03:30:00 UTC
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now shipkeep-registry-gc.timer
+```
+
+To try it once, `systemctl start shipkeep-registry-gc.service` runs it, and `journalctl -u shipkeep-registry-gc` shows how it went. The registry refuses pushes for the minute it runs.
 
 A server's agent can replace itself with a signed release (ADR 0028). After a control plane upgrade, **Servers** lists the agents that run an older release, and **Upgrade agents** upgrades them to the control plane's version, one server at a time. The first server that fails stops the rollout, and the page names it with the reason.
 
 - **How it goes.** The agent checks the release's signature and keeps its running binary as `/var/lib/shipkeep/bin/shipkeep-agent.previous`. It restarts on the new one, which has 5 minutes to reach the control plane. A new binary that fails 3 starts is replaced by the previous one, and `journalctl -u shipkeep-agent` says that the upgrade was rolled back.
+- **Builds, on servers installed before `v0.1.0-alpha.8`.** Upgrading an agent does not install the builder (ADR 0030) or the builds' filesystem. Such a server deploys images as before. A build there fails with "The server's builder does not answer". On each server that builds Git applications, run the migration below: it adds both. A single machine cannot be migrated yet, so it cannot build after an upgrade (#569).
 - **Servers installed with `v0.1.0-alpha.3` or earlier.** Their agent does not know the upgrade: the rollout stops on its server with "not supported by this agent", and nothing changes there. Until it is migrated, that agent keeps running applications for the upgraded control plane. Migrate it in place, keeping its identity, its applications, their routes and Caddy's certificates:
   1. In **Servers**, choose **Create a join token**. The page then shows the installation command. The migration does not ask for the token, which expires after 15 minutes.
   2. Run that command on the server, with `--migrate yes` added at the end of the `sudo bash` line.
@@ -277,7 +307,7 @@ A server's agent can replace itself with a signed release (ADR 0028). After a co
 
   The migration checks everything before changing anything. It accepts only a server this installer set up for applications, for the control plane that shows the command. Its units must be unchanged. Otherwise it refuses and names what to reconcile.
 
-  It records the route of each application on the server, then installs the new agent, its service with the upgrade guard, and the egress proxy of the Docker daemon (ADR 0023). The builds get their filesystem as on a new server, `--build-disk` included; the builder's cache of before is dropped once. Docker restarts once, and running containers restart with it. Routes follow them to their new addresses. A route whose traffic already goes elsewhere stops the migration before the agent or Docker changes. So does an application none of whose containers runs. Deploy that application again, then run the command again.
+  It records the route of each application on the server, then installs the new agent, its service with the upgrade guard, the egress proxy of the Docker daemon (ADR 0023), and the builder behind its own network rule (ADR 0030). The builds get their filesystem as on a new server, `--build-disk` included; the builder's cache of before is dropped once. Docker restarts once, and running containers restart with it. Routes follow them to their new addresses. A route whose traffic already goes elsewhere stops the migration before the agent or Docker changes. So does an application none of whose containers runs. Deploy that application again, then run the command again.
 
   If the migration stops, the agent runs again, and running the same command again goes on from where it stopped. An agent that says its service predates upgrades is migrated the same way.
 
@@ -359,9 +389,12 @@ if systemctl is-active --quiet nftables; then systemctl restart nftables; fi
 
 ```sh
 dir=/opt/shipkeep
+# Stop the registry's collection first, a run in progress included, or it brings the registry back.
+systemctl disable --now shipkeep-registry-gc.timer 2>/dev/null || true
+systemctl stop shipkeep-registry-gc.service 2>/dev/null || true
 (cd "$dir" && docker compose -f compose.yml -f compose.single-machine.yml down --volumes)
 # ... the server part above (on a separate machine: -f compose.yml only, then the agent part) ...
-rm -f /etc/systemd/system/shipkeep-controlplane.slice
+rm -f /etc/systemd/system/shipkeep-controlplane.slice /etc/systemd/system/shipkeep-registry-gc.service /etc/systemd/system/shipkeep-registry-gc.timer
 systemctl daemon-reload
 rm -rf -- "$dir"
 ```

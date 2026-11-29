@@ -41,7 +41,7 @@ What changes is the network. ADR 0023's kernel rule only keeps loopback away, an
 
 The three of ADR 0012:
 
-- **`dockerfile`**: BuildKit's own frontend.
+- **`dockerfile`**: BuildKit's own frontend. A Dockerfile's `# syntax=` can name the official Dockerfile frontend (`docker/dockerfile:…`) or Railpack's (`ghcr.io/railwayapp/railpack-frontend:…`), the only two gateway frontends the builder allows (`allowedRepositories`): naming any other refuses the build (#544).
 - **`railpack`**: Railpack (MIT) writes its plan in a container, and BuildKit builds it with Railpack's frontend image. That frontend reads the repository and the plan only from directories the build's client serves, never from a source BuildKit fetched. So BuildKit fetches the repository and writes it, with the plan, to a directory of the agent's on the server (mode 0700, under its state directory); the agent serves both to the frontend through the build's session, without the Git token, and deletes them after the build. One build runs at a time on a server (ADR 0032), so a Railpack build first deletes whatever an interrupted one left. The build arguments reach it as build secrets, Railpack's way of passing them: they are not in the image. They are not secret values (`shipkeep.yml` says so), and may show in the build output, as any build argument.
 - **`nixpacks`**: Nixpacks (MIT) writes its Dockerfile in a container, without network, and BuildKit builds it over the repository with the Dockerfile frontend. Nixpacks writes no plan file: the build arguments it would pass to `docker build` are read from the script it writes beside its Dockerfile, keeping only environment variable names and never BuildKit's own (`BUILDKIT_…`). It declares the application's arguments in its Dockerfile, which also sets them in the image's environment.
 
@@ -66,7 +66,7 @@ CNCF Distribution (Apache-2.0) runs as a service of the control plane's Compose 
   - Each application has its repository, `<control plane name>/<organization id>/<application id>`, tagged with its release number.
   - A release pins its image by digest, as any release does.
   - An image is kept while a release that a rollback can reach names it: the current release of each environment and the 5 successful ones before it (ADR 0012). A build whose deployment failed does not count. Other tags are deleted, never a manifest directly: the registry's garbage collection removes the manifests no tag names.
-  - Distribution's garbage collection only runs on a registry that does not write, so it runs at a quiet hour with the registry read-only. A push in that window fails, and the build is retried.
+  - Distribution's garbage collection only runs on a registry that does not write, so it runs at a quiet hour with the registry read-only. A push in that window fails, and so does the build that makes it; the next deployment builds again.
   - Rollback never depends on a registry outside the installation.
 - **Data.** Images live in a volume of the control plane. They are not in the instance backup (ADR 0026): an image can be built again from its commit, while the database cannot.
 
