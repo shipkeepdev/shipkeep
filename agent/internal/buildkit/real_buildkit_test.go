@@ -70,7 +70,7 @@ func TestRealBuildKitBuildsAndPushesARepositoryAtItsCommit(t *testing.T) {
 	defer cancel()
 	target := build.registry + "/it/app:" + build.commit[:12]
 	var lines []string
-	digest, err := Client{Address: build.address}.Build(ctx, Request{
+	digest, err := Client{Address: build.address, CacheSecret: []byte("shipkeep real build test key 32b")}.Build(ctx, Request{
 		Repository: build.repository,
 		Commit:     build.commit,
 		Context:    "agent/internal/buildkit/testdata/app",
@@ -109,7 +109,8 @@ func TestRealBuildKitBuildsWithRailpackAndNixpacks(t *testing.T) {
 			repository := "it/" + kind.name
 			var lines []string
 			started := time.Now()
-			digest, err := Client{Address: build.address, WorkDir: filepath.Join(work, "builds")}.Build(ctx, Request{
+			client := Client{Address: build.address, WorkDir: filepath.Join(work, "builds"), CacheSecret: []byte("shipkeep real build test key 32b")}
+			digest, err := client.Build(ctx, Request{
 				Kind:       kind.kind,
 				Repository: build.repository,
 				Commit:     build.commit,
@@ -131,5 +132,35 @@ func TestRealBuildKitBuildsWithRailpackAndNixpacks(t *testing.T) {
 				t.Fatalf("the build left %d entries on disk", len(entries))
 			}
 		})
+	}
+}
+
+// #544: a Dockerfile may name the official Dockerfile frontend, and no other. The CI daemon runs
+// with the frontends deploy/install.sh allows.
+func TestRealBuildKitRunsOnlyTheAllowedFrontends(t *testing.T) {
+	build := realBuildKit(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	client := Client{Address: build.address, CacheSecret: []byte("shipkeep real build test key 32b")}
+	request := func(dir string) Request {
+		return Request{
+			Repository: build.repository,
+			Commit:     build.commit,
+			Context:    "agent/internal/buildkit/testdata/" + dir,
+			Dockerfile: "Dockerfile",
+			Target:     build.registry + "/it/" + dir + ":" + build.commit[:12],
+			Registry:   Credentials{Host: build.registry, Username: "it", Password: secret.NewString("it-password")},
+		}
+	}
+	var lines []string
+	digest, err := client.Build(ctx, request("syntax-allowed"), func(line string) { lines = append(lines, line) })
+	if err != nil {
+		t.Fatalf("the official frontend was refused: %v\n%s", err, strings.Join(lines, "\n"))
+	}
+	build.pushed(ctx, t, "it/syntax-allowed", build.commit[:12], digest)
+	lines = nil
+	if _, err := client.Build(ctx, request("syntax-refused"), func(line string) { lines = append(lines, line) }); err == nil ||
+		!strings.Contains(err.Error()+strings.Join(lines, "\n"), "is not an allowed gateway source") {
+		t.Fatalf("another frontend was not refused: %v\n%s", err, strings.Join(lines, "\n"))
 	}
 }
