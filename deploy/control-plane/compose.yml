@@ -23,7 +23,8 @@ services:
     # TCP keepalives end a half-open session within two minutes (#429). `up -d` with a new image
     # recreates `net` before it stops the old control plane, whose connections then never close:
     # without them, PostgreSQL keeps those sessions about two hours, holding connection slots and
-    # the database a restore renames.
+    # the database a restore renames. Linux sends no keepalive while data waits to be acknowledged,
+    # so tcp_user_timeout bounds that case to two minutes too, instead of the retransmissions' 15.
     command:
       - postgres
       - -c
@@ -32,6 +33,8 @@ services:
       - tcp_keepalives_interval=10
       - -c
       - tcp_keepalives_count=6
+      - -c
+      - tcp_user_timeout=120000
     environment:
       POSTGRES_USER: shipkeep_admin
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD in .env}
