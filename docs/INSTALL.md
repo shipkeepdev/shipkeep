@@ -265,11 +265,41 @@ Store the output in a password manager or another place that is not this server.
 
 ## Upgrade
 
-The installer does not upgrade. In the installation directory, replace `compose.yml`, `Caddyfile` and `registry.yml` with the ones of the new release's bundle, and `compose.single-machine.yml` too on a single machine: they pin the PostgreSQL, Caddy, registry, VictoriaMetrics and VictoriaLogs images of that release and set their limits. On a single machine, pass both files to every command below (`docker compose -f compose.yml -f compose.single-machine.yml …`). Change `SHIPKEEP_IMAGE` in `.env` to the new release's tag and digest (the `image` file of the same bundle), then run `docker compose pull`. Nothing restarts yet: take a backup now, with the `backup.sh` of the same bundle ([Back up and restore](#back-up-and-restore)), since automatic snapshots before upgrades are not built yet. It runs from the new image and dumps the database that is still running, so it also works on an installation made before the script existed. Then run `docker compose up -d`. The `migrate` and `database-role` steps run again before the new control plane starts. VictoriaMetrics keeps 30 days of metrics in its own volume, `victoriametrics-data`; it is not in a PostgreSQL backup, and losing it loses that history only (ADR 0024). VictoriaLogs keeps 30 days of application logs in `victorialogs-data`, likewise (ADR 0029). Once the disk is 80 % full it drops its oldest days, and below 1 GiB free it accepts no new line, so that logs never take the space PostgreSQL needs. The registry keeps the images builds push in `registry-data` (ADR 0030); they are not in the backup either, since each one can be built again from its commit.
+The installer does not upgrade. In the installation directory, replace `compose.yml`, `Caddyfile`, `registry.yml`, `backup.sh` and `registry-gc.sh` with the ones of the new release's bundle, and `compose.single-machine.yml` too on a single machine. Copy the files an earlier release did not have, and keep both scripts executable (`install -m 0755`). The compose files pin the PostgreSQL, Caddy, registry, VictoriaMetrics and VictoriaLogs images of that release and set their limits. On a single machine, pass both files to every command below (`docker compose -f compose.yml -f compose.single-machine.yml …`). Change `SHIPKEEP_IMAGE` in `.env` to the new release's tag and digest (the `image` file of the same bundle), then run `docker compose pull`. Nothing restarts yet: take a backup now, with the `backup.sh` of the same bundle ([Back up and restore](#back-up-and-restore)), since automatic snapshots before upgrades are not built yet. It runs from the new image and dumps the database that is still running, so it also works on an installation made before the script existed. Then run `docker compose up -d`. The `migrate` and `database-role` steps run again before the new control plane starts. VictoriaMetrics keeps 30 days of metrics in its own volume, `victoriametrics-data`; it is not in a PostgreSQL backup, and losing it loses that history only (ADR 0024). VictoriaLogs keeps 30 days of application logs in `victorialogs-data`, likewise (ADR 0029). Once the disk is 80 % full it drops its oldest days, and below 1 GiB free it accepts no new line, so that logs never take the space PostgreSQL needs. The registry keeps the images builds push in `registry-data` (ADR 0030); they are not in the backup either, since each one can be built again from its commit.
+
+**From `v0.1.0-alpha.7` or earlier**, also add the timer of the registry's nightly garbage collection (ADR 0030), which only the installer writes. Run this once as root, after `docker compose up -d`, with `dir` set to the installation directory:
+
+```sh
+dir=/opt/shipkeep
+cat >/etc/systemd/system/shipkeep-registry-gc.service <<EOF
+[Unit]
+Description=Shipkeep: free the layers of the images the registry no longer keeps
+Requires=docker.service
+After=docker.service
+[Service]
+Type=oneshot
+WorkingDirectory=$dir
+ExecStart=$dir/registry-gc.sh
+EOF
+cat >/etc/systemd/system/shipkeep-registry-gc.timer <<'EOF'
+[Unit]
+Description=Shipkeep: the registry garbage collection, daily
+[Timer]
+OnCalendar=*-*-* 03:30:00 UTC
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now shipkeep-registry-gc.timer
+```
+
+To try it once, `systemctl start shipkeep-registry-gc.service` runs it, and `journalctl -u shipkeep-registry-gc` shows how it went. The registry refuses pushes for the minute it runs.
 
 A server's agent can replace itself with a signed release (ADR 0028). After a control plane upgrade, **Servers** lists the agents that run an older release, and **Upgrade agents** upgrades them to the control plane's version, one server at a time. The first server that fails stops the rollout, and the page names it with the reason.
 
 - **How it goes.** The agent checks the release's signature and keeps its running binary as `/var/lib/shipkeep/bin/shipkeep-agent.previous`. It restarts on the new one, which has 5 minutes to reach the control plane. A new binary that fails 3 starts is replaced by the previous one, and `journalctl -u shipkeep-agent` says that the upgrade was rolled back.
+- **Builds, on servers installed before `v0.1.0-alpha.8`.** Upgrading an agent does not install the builder (ADR 0030) or the builds' filesystem. Such a server deploys images as before. A build there fails with "The server's builder does not answer". On each server that builds Git applications, run the migration below: it adds both. A single machine cannot be migrated yet, so it cannot build after an upgrade (#569).
 - **Servers installed with `v0.1.0-alpha.3` or earlier.** Their agent does not know the upgrade: the rollout stops on its server with "not supported by this agent", and nothing changes there. Until it is migrated, that agent keeps running applications for the upgraded control plane. Migrate it in place, keeping its identity, its applications, their routes and Caddy's certificates:
   1. In **Servers**, choose **Create a join token**. The page then shows the installation command. The migration does not ask for the token, which expires after 15 minutes.
   2. Run that command on the server, with `--migrate yes` added at the end of the `sudo bash` line.
@@ -277,7 +307,7 @@ A server's agent can replace itself with a signed release (ADR 0028). After a co
 
   The migration checks everything before changing anything. It accepts only a server this installer set up for applications, for the control plane that shows the command. Its units must be unchanged. Otherwise it refuses and names what to reconcile.
 
-  It records the route of each application on the server, then installs the new agent, its service with the upgrade guard, and the egress proxy of the Docker daemon (ADR 0023). The builds get their filesystem as on a new server, `--build-disk` included; the builder's cache of before is dropped once. Docker restarts once, and running containers restart with it. Routes follow them to their new addresses. A route whose traffic already goes elsewhere stops the migration before the agent or Docker changes. So does an application none of whose containers runs. Deploy that application again, then run the command again.
+  It records the route of each application on the server, then installs the new agent, its service with the upgrade guard, the egress proxy of the Docker daemon (ADR 0023), and the builder behind its own network rule (ADR 0030). The builds get their filesystem as on a new server, `--build-disk` included; the builder's cache of before is dropped once. Docker restarts once, and running containers restart with it. Routes follow them to their new addresses. A route whose traffic already goes elsewhere stops the migration before the agent or Docker changes. So does an application none of whose containers runs. Deploy that application again, then run the command again.
 
   If the migration stops, the agent runs again, and running the same command again goes on from where it stopped. An agent that says its service predates upgrades is migrated the same way.
 

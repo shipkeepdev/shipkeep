@@ -744,6 +744,13 @@ grep -qxF 'WorkingDirectory=/opt/shipkeep' <<<"$service" || die 'the collection 
 grep -qxF 'ExecStart=/opt/shipkeep/registry-gc.sh' <<<"$service" || die 'the collection runs something else'
 grep -qxF 'After=docker.service' <<<"$service" || die 'the collection may run before Docker'
 grep -qxF 'OnCalendar=*-*-* 03:30:00 UTC' <<<"$(registry_gc_timer)" || die 'the collection does not run at 03:30 UTC'
+# The upgrade from an earlier release writes the same units by hand (INSTALL.md, Upgrade).
+documented_unit() {
+  awk -v start="cat >/etc/systemd/system/shipkeep-registry-gc.$1 <<$2" '$0 == start { on = 1; next } on && $0 == "EOF" { exit } on' docs/INSTALL.md
+}
+# shellcheck disable=SC2016 # $dir is the documentation's own variable, replaced here
+[[ $(documented_unit service EOF | sed 's|\$dir|/opt/shipkeep|g') == "$(registry_gc_service /opt/shipkeep)" ]] || die 'INSTALL.md writes another collection service than the installer'
+[[ $(documented_unit timer "'EOF'") == "$(registry_gc_timer)" ]] || die 'INSTALL.md writes another collection timer than the installer'
 # The registry receives only nothing or one bounded bearer token (#543): the Caddyfile, run by the
 # Caddy that Compose pins. There is no registry or API behind it here, so what passes answers 502.
 caddy_test=shipkeep-caddyfile-test-$$
