@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-23
+- Amended: 2026-12-01, the restored database is checked against the manifest and the restore is audited (#568, #579)
 
 ## Context
 
@@ -16,7 +17,7 @@ Losing the control plane's server loses the organizations, applications, release
 **One archive.** It holds the database and the key-encryption key:
 
 - It is an age file (age-encryption.org/v1), the format SPEC 10 names for backups.
-- Its plaintext is a manifest line (JSON: format, version, creation time, the newest database migration of the image that made it, the key, the archive's name, and a tag), then a `pg_dump --format=custom` stream.
+- Its plaintext is a manifest line (JSON: format, version, creation time, the migration the dumped database is at, the key, the archive's name, and a tag), then a `pg_dump --format=custom` stream. The migration is the database's newest applied one, which `backup.sh create` reads before the dump, not the image's newest: the backup an upgrade takes runs from the new image before its migrations (amended for #568; archives made earlier name the image's).
 - age authenticates each chunk and the end of the stream, so a changed or cut archive is refused, not restored in part.
 
 **Encrypted to a public key.** `backup keygen` makes an X25519 key pair:
@@ -50,7 +51,10 @@ Losing the control plane's server loses the organizations, applications, release
 1. It needs explicit confirmation (`replace`, or `--replace-this-installation`).
 2. It stops the control plane.
 3. It restores the database into a new one, `shipkeep_restore`, in one transaction. Only once it is complete does it take the name `shipkeep`, and the current database is kept as `shipkeep_before_restore_<time>`; both renames are one transaction. Sessions still open on the current database are ended first: the control plane is stopped, so they are connections it left behind, as when `up -d` recreates the network namespace it shares, and PostgreSQL refuses to rename a database in use. (`pg_restore --clean` over the current database is not used: it cannot drop what the job queue's partitioned tables inherit.)
-   - Before that, every session of the restored database is revoked, and every unused email link. They are as they were at the backup's time, so a session revoked since then would be live again. Everyone signs in again.
+   - Before that, in one transaction on the restored database:
+     - It is checked against the archive's manifest, which the tag authenticated (#568). A `pg_restore` that exits 0 can still leave a database that is empty or at another schema. Its newest applied migration must be the manifest's, it must hold an account (the installer creates the first one), and its newest audit event cannot be later than the manifest's creation time, give or take five minutes. A refusal names the check, with migrations, counts and times only, never data. The restored database is then dropped, and the current one and the key are untouched.
+     - Every session is revoked, and every unused email link. They are as they were at the backup's time, so a session revoked since then would be live again. Everyone signs in again.
+     - The restore is recorded (#579): an `instance.restored` audit event of the installation (no organization) and the same event in each organization's log, where its owners and administrators read it. It names the archive, its manifest version, its creation time and its migration; its time is the restore's. Going back to an earlier archive is what a restore is for, so the record says what happened and refuses nothing.
 4. Only then, it writes the backup key for the identity it was given, and replaces the key-encryption key. The key it replaces is kept beside it.
 5. `docker compose up -d` runs the migrations, which bring an older backup to this version, and gives the database login its grants again.
 
