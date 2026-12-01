@@ -758,6 +758,10 @@ gc_compose() { (cd "$gc" && docker compose "$@"); }
 trap 'gc_compose down -v >/dev/null 2>&1 || true; rm -rf -- "$work"' EXIT
 gc_compose up -d --wait >/dev/null
 registry_url() { printf 'http://%s' "$(gc_compose port registry 5000)"; }
+# A registry nothing was pushed to yet: there is nothing to collect, and it stays writable.
+(cd "$gc" && bash registry-gc.sh >"$gc/output" 2>&1) || die "the collection of an empty registry failed: $(cat "$gc/output")"
+grep -qF 'nothing to collect' "$gc/output" || die "the collection of an empty registry said: $(cat "$gc/output")"
+[[ $(curl -s -o /dev/null -w '%{http_code}' -X POST "$(registry_url)/v2/acme/app/blobs/uploads/") == 202 ]] || die 'the collection of an empty registry left it read-only'
 upload() {
   local data=$1 digest location
   digest="sha256:$(printf '%s' "$data" | sha256sum | cut -d' ' -f1)"

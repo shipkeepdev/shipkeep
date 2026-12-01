@@ -36,6 +36,16 @@ compose() {
 exec 9>"$directory/registry-gc.lock"
 flock --nonblock 9 || fail 'Another collection is running.'
 
+# A registry nothing was pushed to yet has nothing to collect, and Distribution refuses to mark one
+# without repositories: say so and change nothing.
+repositories=/var/lib/registry/docker/registry/v2/repositories
+pushed=$(compose exec -T registry find /var/lib/registry -maxdepth 4 -path "$repositories" -type d) ||
+  fail 'Cannot look into the registry: is it running?'
+if [[ -z $pushed ]]; then
+  printf 'shipkeep-registry-gc: nothing was pushed to the registry yet, so there is nothing to collect.\n'
+  exit 0
+fi
+
 # Whatever happens, the registry takes pushes again, and a failure to make it writable fails the run.
 restore() {
   local status=$?
