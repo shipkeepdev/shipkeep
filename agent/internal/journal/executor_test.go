@@ -217,12 +217,80 @@ func TestShutdownDuringSuccessfulStepRecordsTheSuccess(t *testing.T) {
 		},
 		Compensate: func(context.Context) error { compensated++; return nil },
 	}}}
-	if _, err := store.Execute(ctx, request(), plan, nil); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Execute() error = %v, want cancellation", err)
+	// The last step is done: the operation ends there, whatever the context says.
+	op, err := store.Execute(ctx, request(), plan, nil)
+	if err != nil || op.State != Succeeded || op.Result.ResourceID != "resource" || applied != 1 || compensated != 0 {
+		t.Fatalf("completed step was not recorded as the end after shutdown: state=%v applied=%d compensated=%d err=%v", op.State, applied, compensated, err)
 	}
-	op, err := store.Execute(t.Context(), request(), plan, nil)
+	op, err = store.Execute(t.Context(), request(), plan, nil)
 	if err != nil || op.State != Succeeded || op.Result.ResourceID != "resource" || applied != 1 || compensated != 0 {
 		t.Fatalf("completed step was compensated after shutdown: state=%v applied=%d compensated=%d err=%v", op.State, applied, compensated, err)
+	}
+}
+
+// A deadline that passes while the last step finishes does not undo it: a release task whose
+// container exited keeps its exit code, even when the wait for its output ran past the deadline,
+// and a redelivery of the expired action finds that outcome, not a compensation.
+func TestDeadlineDuringTheLastStepRecordsTheSuccess(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	compensated := 0
+	undo := func(context.Context) error { compensated++; return nil }
+	plan := Plan{Version: "v1", Steps: []Step{
+		{Name: "create", RetrySafe: true, Apply: func(context.Context) (Outcome, error) { return Outcome{ResourceID: "task"}, nil }, Compensate: undo},
+		{Name: "run", Apply: func(context.Context) (Outcome, error) {
+			cancel() // The deadline passes while the step waits for the task's last lines.
+			return Outcome{ResourceID: "task", ExitCode: 3}, nil
+		}, Compensate: undo},
+	}}
+	op, err := store.Execute(ctx, request(), plan, nil)
+	if err != nil || op.State != Succeeded || op.Result.ExitCode != 3 || compensated != 0 {
+		t.Fatalf("the finished task was not recorded: state=%v exit=%d compensated=%d err=%v", op.State, op.Result.ExitCode, compensated, err)
+	}
+	again, err := store.Recover(t.Context(), request(), plan, nil)
+	if err != nil || again.State != Succeeded || again.Result.ExitCode != 3 || compensated != 0 {
+		t.Fatalf("the redelivered action changed the outcome: state=%v exit=%d compensated=%d err=%v", again.State, again.Result.ExitCode, compensated, err)
+	}
+}
+
+// A crash between the record of the last step and that of the operation's end leaves every step
+// done: recovery ends the operation with its outcome instead of undoing what it did.
+func TestRecoveryEndsAnOperationWhoseStepsAllCompleted(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compensated := 0
+	undo := func(context.Context) error { compensated++; return nil }
+	plan := Plan{Version: "v1", Steps: []Step{
+		{Name: "create", RetrySafe: true, Apply: func(context.Context) (Outcome, error) { return Outcome{ResourceID: "task"}, nil }, Compensate: undo},
+		{Name: "run", Apply: func(context.Context) (Outcome, error) { return Outcome{ResourceID: "task", ExitCode: 3}, nil }, Compensate: undo},
+	}}
+	crashed := false
+	notify := func(_ context.Context, op Operation) error {
+		if op.State == Running && op.Step == "" && op.Completed == len(plan.Steps) && !crashed {
+			crashed = true
+			return store.Close()
+		}
+		return nil
+	}
+	if _, err := store.Execute(t.Context(), request(), plan, notify); err == nil || !crashed {
+		t.Fatalf("the crash did not stop the run: %v", err)
+	}
+	store, err = Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	op, err := store.Recover(t.Context(), request(), plan, nil)
+	if err != nil || op.State != Succeeded || op.Result.ExitCode != 3 || compensated != 0 {
+		t.Fatalf("recovery undid a finished operation: state=%v exit=%d compensated=%d err=%v", op.State, op.Result.ExitCode, compensated, err)
 	}
 }
 
