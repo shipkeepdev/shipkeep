@@ -390,7 +390,7 @@ room_for() (
   # shellcheck disable=SC2034 # read by assert_build_disk_room
   build_disk_image=$work/no-builds.img build_disk_mount=$work/no-builds
   # shellcheck disable=SC2329
-  df() { case $1 in --output=size) printf 'Size\n%s\n' $((lib_gib * 1073741824)) ;; --output=avail) printf 'Avail\n%s\n' $((lib_free * 1073741824)) ;; esac; }
+  df() { case $1 in --output=size) printf 'Size\n%s\n' $((lib_gib * 1073741824)) ;; --output=avail) printf 'Avail\n%s\n' "${free_bytes:-$((lib_free * 1073741824))}" ;; esac; }
   # shellcheck disable=SC2329
   mountpoint() { [[ -n ${own_mount:-} ]]; }
   assert_build_disk_room "${3:-}"
@@ -405,6 +405,16 @@ own_mount=yes room_for 460 1 || die 'a filesystem the operator mounted for the b
 : >"$work/no-builds.img"
 room_for 460 1 || die 'an existing builds filesystem was checked'
 rm -f -- "$work/no-builds.img"
+# An image an interrupted run allocated counts as free, as the server installer counts it; a link
+# in its place counts for nothing, even to a file of that size.
+head -c 1048576 /dev/zero >"$work/no-builds.img.new"
+short=$((25 * 1073741824 - $(stat -c '%b * %B' "$work/no-builds.img.new")))
+free_bytes=$short room_for 100 0 || die 'the space of an interrupted image was not counted'
+mv -- "$work/no-builds.img.new" "$work/no-builds.real"
+free_bytes=$short refused room_for 100 0 || die 'a disk short of its last MiB was accepted'
+ln -s "$work/no-builds.real" "$work/no-builds.img.new"
+free_bytes=$short refused room_for 100 0 || die 'a link in place of an interrupted image was counted'
+rm -f -- "$work/no-builds.img.new" "$work/no-builds.real"
 # The same sizes as the server installer's, which makes the filesystem.
 # shellcheck source=/dev/null # its own function, in a subshell
 server_build_disk_gib() ( . deploy/install.sh && build_disk_gib "$@" )
