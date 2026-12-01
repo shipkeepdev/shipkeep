@@ -371,6 +371,8 @@ describe('backup commands', () => {
         SHIPKEEP_KEK_FILE: kekFile,
         SHIPKEEP_MIGRATIONS_DIR: migrations,
         SHIPKEEP_BACKUP_KEY_FILE: join(directory, 'backup-key'),
+        // What backup.sh create reads from the database it dumps: its newest applied migration.
+        SHIPKEEP_DATABASE_MIGRATION: MIGRATION,
       },
     };
   }
@@ -408,8 +410,11 @@ describe('backup commands', () => {
     const input = new Uint8Array(Buffer.concat([identityFile, created.out]));
     // What backup.sh restore checks first: the whole archive, which writes nothing.
     const verified = await run('backup-verify', input, at.env);
-    expect(verified.out).toHaveLength(0);
     expect(verified.err).toBe(`The archive is ${NAME}, created at 2026-11-23T10:00:00.000Z.\n`);
+    // What backup.sh then checks the restored database against, and records (#568, #579).
+    expect(Buffer.from(verified.out).toString()).toBe(
+      `version=2\ncreated_at=2026-11-23T10:00:00.000Z\nmigration=${MIGRATION}\n`,
+    );
     const restored = await run('backup-restore-database', input, at.env);
     expect(restored.out).toEqual(data);
 
@@ -422,6 +427,32 @@ describe('backup commands', () => {
     expect(key.err).toContain(
       'Key-encryption key restored from the backup of 2026-11-23T10:00:00.000Z',
     );
+  });
+
+  // #568: the manifest names the migration the dumped database is at, which the restored database
+  // is checked against. The backup of an upgrade runs from the new image, before its migrations.
+  it('names the migration the dumped database is at, even behind this image', async () => {
+    const at = await server();
+    await mkdir(join(at.env.SHIPKEEP_MIGRATIONS_DIR, '20261201090000_newer_release'));
+    const identityFile = (await run('backup-keygen', new Uint8Array(0), at.env)).out;
+    const created = await run('backup-create', dump(), at.env);
+    const verified = await run(
+      'backup-verify',
+      new Uint8Array(Buffer.concat([identityFile, created.out])),
+      at.env,
+    );
+    expect(Buffer.from(verified.out).toString()).toContain(`migration=${MIGRATION}\n`);
+
+    const { SHIPKEEP_DATABASE_MIGRATION: _, ...unknown } = at.env;
+    for (const env of [unknown, { ...at.env, SHIPKEEP_DATABASE_MIGRATION: '' }])
+      await expect(run('backup-create', dump(), env)).rejects.toThrow(
+        'The migration the database is at was not given',
+      );
+    for (const migration of ['none', '20261123090000_x; DROP TABLE users', `${MIGRATION}\n`])
+      await expect(
+        run('backup-create', dump(), { ...at.env, SHIPKEEP_DATABASE_MIGRATION: migration }),
+        migration,
+      ).rejects.toThrow('The backup cannot be described');
   });
 
   it('leaves the key as it was when the archive is damaged, even near its end', async () => {
