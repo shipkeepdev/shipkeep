@@ -55,6 +55,15 @@ refuse 'Invalid --resume' --resume "yes;id"
 refuse 'Give --resume yes with --dir only' --resume yes --domain shipkeep.example.com
 refuse 'Give --resume yes with --dir only' --resume yes --smtp-user ''
 refuse 'Run with sudo' --resume yes --dir /opt/shipkeep
+# Except the builds' size of a single machine, which a run refused for it changes on resuming (#572).
+refuse 'Run with sudo' --resume yes --dir /opt/shipkeep --build-disk 20
+# shellcheck disable=SC2016
+for size in 0 4 4097 05 10G -1 1e3 ' 10' $'10\n' '$(id)' 99999; do
+  refuse 'Invalid --build-disk' --build-disk "$size"
+done
+for answer in no n; do
+  refuse 'The builds run on a server' --single-machine "$answer" --build-disk 20 --domain shipkeep.example.com --email owner@example.com
+done
 # Email is optional, but its settings come together: a port or a sender without a host is a mistake.
 refuse 'Give --smtp-host' --smtp-port 465
 refuse 'Give --smtp-host' --smtp-from shipkeep@example.com
@@ -70,6 +79,7 @@ refuse 'Without a terminal, give --single-machine yes or no, --domain and --emai
 refuse 'Run with sudo' --single-machine no --dir /opt/shipkeep --domain shipkeep.example.com --email owner@example.com --smtp-host smtp.example.com --smtp-port 465 --smtp-from shipkeep@example.com --smtp-user user@example.com
 # So does an installation without email, which is the ordinary one, on one machine or two.
 refuse 'Run with sudo' --single-machine yes --organization 'Acme Corp' --domain shipkeep.example.com --email owner@example.com
+refuse 'Run with sudo' --single-machine yes --build-disk 20 --organization 'Acme Corp' --domain shipkeep.example.com --email owner@example.com
 refuse 'Run with sudo' --single-machine no --domain shipkeep.example.com --email owner@example.com
 
 # The remaining checks call the installer's own functions.
@@ -353,6 +363,88 @@ rm -f "$state/install-state"
 refused read_back || die 'resumed without an install-state'
 { printf 'mode=separate\ndomain=shipkeep.example.com\nemail=owner@example.com\n'; repeat 'started\n' 600 | sed 's/\\n/\n/g'; } >"$state/install-state"
 refused read_back || die 'accepted an oversized install-state'
+
+# The builds' size a single machine was given (#572): the last one recorded, refused elsewhere.
+recorded_size() (
+  # shellcheck disable=SC2034
+  directory=$state single=0 compose_files='-f compose.yml' domain='' owner_email='' organization='' organization_id='' started=0 account_done=0 organization_done=0 server_done=0 sends_email=0 recorded_build_disk=''
+  read_state "$state/install-state"
+  printf '%s\n' "$recorded_build_disk"
+)
+printf 'mode=single\ndomain=shipkeep.example.com\nemail=owner@example.com\nemail_mode=none\norganization=Acme Corp\nbuild_disk=20\nstarted\nbuild_disk=8\n' >"$state/install-state"
+[[ $(recorded_size) == 8 ]] || die "the last recorded builds' size was not read back: $(recorded_size)"
+# shellcheck disable=SC2016
+for bad in 'mode=separate\ndomain=shipkeep.example.com\nemail=owner@example.com\nbuild_disk=20\n' \
+  'mode=single\ndomain=shipkeep.example.com\nemail=owner@example.com\norganization=Acme Corp\nbuild_disk=4\n' \
+  'mode=single\ndomain=shipkeep.example.com\nemail=owner@example.com\norganization=Acme Corp\nbuild_disk=$(id)\n' \
+  'mode=single\ndomain=shipkeep.example.com\nemail=owner@example.com\norganization=Acme Corp\nbuild_disk\n'; do
+  # shellcheck disable=SC2059
+  printf "$bad" >"$state/install-state"
+  refused recorded_size || die "accepted the install-state: $bad"
+done
+
+# Room for the builds' filesystem, as the server installer will ask (#572), with df and mountpoint
+# replaced: $1 is the size of /var/lib in GiB, $2 what is free there, $3 --build-disk.
+room_for() (
+  local lib_gib=$1 lib_free=$2
+  # shellcheck disable=SC2034 # read by assert_build_disk_room
+  build_disk_image=$work/no-builds.img build_disk_mount=$work/no-builds
+  # shellcheck disable=SC2329
+  df() { case $1 in --output=size) printf 'Size\n%s\n' $((lib_gib * 1073741824)) ;; --output=avail) printf 'Avail\n%s\n' "${free_bytes:-$((lib_free * 1073741824))}" ;; esac; }
+  # shellcheck disable=SC2329
+  mountpoint() { [[ -n ${own_mount:-} ]]; }
+  assert_build_disk_room "${3:-}"
+)
+room_for 100 25 || die 'a disk with room for a fifth and 5 GiB was refused'
+refused room_for 460 77 || die 'a disk without room for a fifth was accepted'
+grep -qF 'need 92 GiB of their own and 5 GiB to spare on /var/lib: free some space, or pass a smaller --build-disk' "$work/output" || die "the refusal does not say what to do: $(<"$work/output")"
+grep -qF 'Nothing was changed' "$work/output" || die 'the refusal does not say nothing changed'
+room_for 460 77 20 || die 'a given size that fits was refused'
+refused room_for 100 24 || die 'a disk short of 5 GiB to spare was accepted'
+own_mount=yes room_for 460 1 || die 'a filesystem the operator mounted for the builds was checked'
+: >"$work/no-builds.img"
+room_for 460 1 || die 'an existing builds filesystem was checked'
+rm -f -- "$work/no-builds.img"
+# An image an interrupted run allocated counts as free, as the server installer counts it; a link
+# in its place counts for nothing, even to a file of that size.
+head -c 1048576 /dev/zero >"$work/no-builds.img.new"
+short=$((25 * 1073741824 - $(stat -c '%b * %B' "$work/no-builds.img.new")))
+free_bytes=$short room_for 100 0 || die 'the space of an interrupted image was not counted'
+mv -- "$work/no-builds.img.new" "$work/no-builds.real"
+free_bytes=$short refused room_for 100 0 || die 'a disk short of its last MiB was accepted'
+ln -s "$work/no-builds.real" "$work/no-builds.img.new"
+free_bytes=$short refused room_for 100 0 || die 'a link in place of an interrupted image was counted'
+rm -f -- "$work/no-builds.img.new" "$work/no-builds.real"
+# The same sizes as the server installer's, which makes the filesystem.
+# shellcheck source=/dev/null # its own function, in a subshell
+server_build_disk_gib() ( . deploy/install.sh && build_disk_gib "$@" )
+for case in "$((460 * 1073741824)) " "$((30 * 1073741824)) " "$((100 * 1073741824)) 5" "0 4096"; do
+  read -r bytes given <<<"$case"
+  [[ $(build_disk_gib "$bytes" "${given:-}") == $(server_build_disk_gib "$bytes" "${given:-}") ]] || die "the installers size the builds differently for $case"
+done
+
+# A single machine is checked with the other requirements, before the questions and any change.
+# shellcheck disable=SC2016 # the installer's line, as written
+check_line=$(grep -n '^    assert_build_disk_room "$build_disk"$' "$installer" | cut -d: -f1)
+ask_line=$(grep -n '^  ask domain ' "$installer" | cut -d: -f1)
+[[ $check_line =~ ^[0-9]+$ && $ask_line =~ ^[0-9]+$ ]] || die 'the room for the builds is not checked on a single machine'
+((check_line < ask_line)) || die 'the room for the builds is checked after the questions'
+
+# On resuming: the size given now, else the recorded one, recorded when it changed.
+resume_size() (
+  # shellcheck disable=SC2034
+  directory=$state single=$1 server_done=0 build_disk=$2 recorded_build_disk=$3
+  # shellcheck disable=SC2329
+  assert_build_disk_room() { printf 'checked %s\n' "$1" >>"$work/resume-calls"; }
+  : >"$work/resume-calls"
+  : >"$state/install-state"
+  resume_build_disk
+  printf 'size %s\n' "$build_disk" >>"$work/resume-calls"
+)
+resume_size 1 20 '' && [[ $(<"$work/resume-calls") == $'checked 20\nsize 20' && $(<"$state/install-state") == build_disk=20 ]] || die "a size given on resuming was not checked and recorded: $(<"$work/resume-calls")"
+resume_size 1 '' 20 && [[ $(<"$work/resume-calls") == $'checked 20\nsize 20' && ! -s $state/install-state ]] || die "the recorded size was not kept: $(<"$work/resume-calls")"
+resume_size 1 '' '' && [[ $(<"$work/resume-calls") == $'checked \nsize ' && ! -s $state/install-state ]] || die "the default size was not checked: $(<"$work/resume-calls")"
+refused resume_size 0 20 '' || die 'a separate installation took --build-disk on resuming'
 
 # The steps a resumed run takes, with the commands of Docker and of the server installer replaced:
 # $1 is the state left by the interrupted run, the other arguments set the stand-ins' answers.
