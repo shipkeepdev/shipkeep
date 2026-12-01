@@ -195,8 +195,9 @@ case ${1:-} in
     # One transaction on the restored database, before it is used:
     # - It is checked against the archive's manifest (#568). A pg_restore that exits 0 can still
     #   leave a database that is empty, or at another schema. Its newest migration must be the
-    #   manifest's, it must hold an account (the installer creates the first), and its newest
-    #   audit event cannot be later than the backup, give or take five minutes of clock.
+    #   manifest's (no later than it, for an archive of version 1 or 2, whose manifest names the
+    #   image's), it must hold an account (the installer creates the first), and its newest audit
+    #   event cannot be later than the backup, give or take five minutes of clock.
     # - It is as it was at the backup's time, so a session revoked since then would be live again.
     #   Every session ends, and so does every unused email link: people sign in again.
     # - The restore is recorded (#579): an event of the installation, and the same event in each
@@ -208,11 +209,13 @@ case ${1:-} in
       --set=archive="$name" --set=manifest_version="$manifest_version" \
       --set=created_at="$created_at" --set=migration="$migration" >/dev/null <<'SQL'; then
 SELECT set_config('shipkeep.backup_migration', :'migration', true),
-  set_config('shipkeep.backup_created_at', :'created_at', true);
+  set_config('shipkeep.backup_created_at', :'created_at', true),
+  set_config('shipkeep.backup_version', :'manifest_version', true);
 DO $check$
 DECLARE
   expected text := current_setting('shipkeep.backup_migration');
   made timestamptz := current_setting('shipkeep.backup_created_at')::timestamptz;
+  version int := current_setting('shipkeep.backup_version')::int;
   newest text;
   accounts bigint;
   latest timestamptz;
@@ -223,9 +226,15 @@ BEGIN
   END IF;
   SELECT max(migration_name) INTO newest FROM _prisma_migrations
     WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;
-  IF newest IS DISTINCT FROM expected THEN
+  -- Version 3 names the migration the dumped database was at. Versions 1 and 2 named the newest
+  -- of the image that made them, which an upgrade's backup runs before its migrations: such a
+  -- database can be behind it, never ahead. Migration names start with their time.
+  IF newest IS NULL OR (version >= 3 AND newest <> expected) THEN
     RAISE EXCEPTION 'The restored database is at migration %, the backup at %.',
       coalesce(newest, 'none'), expected;
+  ELSIF version < 3 AND newest > expected THEN
+    RAISE EXCEPTION 'The restored database is at migration %, later than the backup''s, %.',
+      newest, expected;
   END IF;
   SELECT count(*) INTO accounts FROM users;
   IF accounts = 0 THEN

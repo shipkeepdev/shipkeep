@@ -239,7 +239,7 @@ sudo ./backup.sh restore s3:shipkeep-20261123-100000-3f9a1c2e.age backup-identit
 It asks you to type `replace`, then:
 
 1. stops the control plane;
-2. restores the database into a new one, and checks it against what the archive says: the schema it was at, at least one account, and no audit event later than the backup. A database that does not match is dropped, and nothing else changes. Then it records the restore in each organization's audit log (`instance.restored`, with the archive's name and creation time), and the new database takes the place of the current one. The current one is kept as `shipkeep_before_restore_…`, to drop once you are satisfied (the script prints the command);
+2. restores the database into a new one, and checks it against what the archive says: the schema it was at, at least one account, and no audit event more than five minutes later than the backup. A database that does not match is dropped, and nothing else changes. An archive made before this check names the newest migration of the image that made it, not its database's: when it was taken during an upgrade, as [Upgrade](#upgrade) says to, its database is behind that migration, and the check accepts it, as long as the database is not ahead. Then it records the restore in each organization's audit log (`instance.restored`, with the archive's name and creation time), and the new database takes the place of the current one. The current one is kept as `shipkeep_before_restore_…`, to drop once you are satisfied (the script prints the command);
 3. replaces the key-encryption key, keeping the previous one beside it, and keeps backing up to the identity you restored with;
 4. starts everything again, which applies the migrations of this version.
 

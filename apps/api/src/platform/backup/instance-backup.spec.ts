@@ -91,7 +91,7 @@ describe('instance backup archive (ADR 0026)', () => {
     });
     expect(opened.manifest).toMatchObject({
       format: 'shipkeep-instance-backup',
-      version: 2,
+      version: 3,
       createdAt: NOW.toISOString(),
       migration: MIGRATION,
       name: NAME,
@@ -215,6 +215,51 @@ describe('instance backup archive (ADR 0026)', () => {
       openArchive({
         identity,
         archive: stream(await sealed(key.recipient, { ...fields, authentication: v2 })),
+        name: NAME,
+        migrations: [MIGRATION],
+      }),
+    ).rejects.toThrow('was not made by a server that backs up to this identity');
+  });
+
+  // #568: version 3 names the migration the dumped database is at; version 2 named the image's,
+  // which the backup an upgrade takes runs before its migrations. Both open, under their name.
+  it('still opens a version 2 archive under its name, and never passes a version 3 one as such', async () => {
+    const { identity, key } = await pair();
+    const fields = {
+      format: 'shipkeep-instance-backup',
+      createdAt: NOW.toISOString(),
+      migration: MIGRATION,
+      kek: Buffer.from(kek).toString('base64'),
+      name: NAME,
+    };
+    const tagged = (version: string) =>
+      createHmac('sha256', key.authentication)
+        .update(
+          [fields.format, version, fields.createdAt, fields.migration, fields.kek, NAME].join('\n'),
+        )
+        .digest('base64');
+    const v2 = { ...fields, version: 2, authentication: tagged('2') };
+    const opened = await openArchive({
+      identity,
+      archive: stream(await sealed(key.recipient, v2)),
+      name: NAME,
+      migrations: [MIGRATION],
+    });
+    expect(opened.manifest).toMatchObject({ version: 2, name: NAME });
+    expect(await collect(opened.dump)).toEqual(dump());
+    await expect(
+      openArchive({
+        identity,
+        archive: stream(await sealed(key.recipient, v2)),
+        name: 'shipkeep-20261101-100000-0badc0de.age',
+        migrations: [MIGRATION],
+      }),
+    ).rejects.toThrow(`This archive was created as ${NAME}`);
+    // A version 3 manifest relabelled as version 2, for the lenient check, keeps its own tag.
+    await expect(
+      openArchive({
+        identity,
+        archive: stream(await sealed(key.recipient, { ...v2, authentication: tagged('3') })),
         name: NAME,
         migrations: [MIGRATION],
       }),
@@ -413,7 +458,7 @@ describe('backup commands', () => {
     expect(verified.err).toBe(`The archive is ${NAME}, created at 2026-11-23T10:00:00.000Z.\n`);
     // What backup.sh then checks the restored database against, and records (#568, #579).
     expect(Buffer.from(verified.out).toString()).toBe(
-      `version=2\ncreated_at=2026-11-23T10:00:00.000Z\nmigration=${MIGRATION}\n`,
+      `version=3\ncreated_at=2026-11-23T10:00:00.000Z\nmigration=${MIGRATION}\n`,
     );
     const restored = await run('backup-restore-database', input, at.env);
     expect(restored.out).toEqual(data);
