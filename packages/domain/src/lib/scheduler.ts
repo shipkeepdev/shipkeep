@@ -68,6 +68,31 @@ export type PlacementRejection =
   | 'ports'
   | 'volume';
 
+export function describeRejection(code: PlacementRejection, nodeName: string): string {
+  switch (code) {
+    case 'not_ready':
+      return `${nodeName} is not ready`;
+    case 'architecture':
+      return `${nodeName} has an architecture the image does not support`;
+    case 'labels':
+      return `${nodeName} does not have the required labels`;
+    case 'not_allowed':
+      return `${nodeName} is outside the allowed node list`;
+    case 'volume':
+      return `${nodeName} does not have the required volume`;
+    case 'cpu':
+      return `${nodeName} does not have enough free CPU`;
+    case 'memory':
+      return `${nodeName} does not have enough free memory`;
+    case 'surge':
+      return `${nodeName} cannot fit both releases alongside the control plane reservation`;
+    case 'disk':
+      return `${nodeName} does not have enough disk space for the replica and the required margin`;
+    case 'ports':
+      return `${nodeName} already uses a required host port`;
+  }
+}
+
 export type PlacementDecision =
   | { readonly placed: true; readonly node: string }
   | {
