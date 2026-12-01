@@ -404,6 +404,13 @@ Docker stays installed. The installer then runs again as on a new machine.
 
 ## What has been tested
 
+With the published artifacts of `v0.1.0-alpha.8`, on 29 November 2026, in Ubuntu 24.04 containers with systemd (amd64):
+
+- The bundle's signature, its checksums, its build provenance and the image's signature check out against the release workflow of the tag.
+- The upgrade from `v0.1.0-alpha.7` with a separate server, following [Upgrade](#upgrade): the new bundle's `compose.yml`, `Caddyfile`, `registry.yml`, `backup.sh` and `registry-gc.sh` copied, a backup taken while `v0.1.0-alpha.7` kept running, then `docker compose up -d`. Every service came back up, the registry among them, and the control plane reports `0.1.0-alpha.8`. The first run of the registry's collection failed, because nothing had been pushed to the registry yet ([#573](https://github.com/shipkeepdev/shipkeep/issues/573)).
+- On the server, `--migrate yes` refused to create the builds' filesystem: its default size, a fifth of a 460 GiB disk, did not fit in the free space. `--migrate yes --build-disk 20` then installed the builder and a 20 GiB builds filesystem. The application kept answering throughout.
+- A new single machine on the same disk stopped at its last step for the same reason, after its control plane had started, and its control plane installer had no way to pass another size ([#572](https://github.com/shipkeepdev/shipkeep/issues/572)). Given 20 GiB, this release's server installer finished the machine, and its builder runs.
+
 With the published artifacts of `v0.1.0-alpha.5`, on 25 November 2026, in fresh Ubuntu 24.04 containers with systemd and without Docker (amd64), following this page from its first command and without any email account:
 
 - The download and the verification step as written: cosign 3.1.4 matched its SHA-256, and the bundle signature verified. Outside the test machines, the image signature verified with `cosign verify` for the release workflow of the tag, the bundle's provenance with `gh attestation verify`, and the image's manifest lists amd64 and arm64.
@@ -465,4 +472,5 @@ Not tested yet:
 - A real server or virtual machine, its reboot, and a firewall. The server of the test was a privileged container.
 - A public DNS name: Caddy obtaining certificates from Let's Encrypt, for the control plane and for an application domain. Applications were checked over HTTP on the server.
 - A real SMTP provider.
+- Deploying from GitHub against github.com itself: the GitHub App and its webhooks were tested against a stand-in for GitHub's API.
 - arm64 at run time, an agent upgrade (servers installed with `v0.1.0-alpha.4` or later), removing a server, and the released CLI against an installation.
