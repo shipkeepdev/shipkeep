@@ -121,10 +121,18 @@ export async function runBackup(command: BackupCommand, io: BackupIo): Promise<v
     case 'backup-create': {
       binaryIn(io, 'Standard input is the database dump: backup.sh create runs pg_dump into it.');
       binaryOut(io, 'Write the archive to a file: backup.sh create does.');
+      // The manifest names the migration the dumped database is at, which a restore checks the
+      // restored database against (#568). It can be older than this image's newest: the backup
+      // an upgrade takes runs from the new image before its migrations (INSTALL.md, Upgrade).
+      const migration = io.env['SHIPKEEP_DATABASE_MIGRATION'];
+      if (!migration)
+        throw new BackupRefusal(
+          'The migration the database is at was not given: back up with ./backup.sh create, once the control plane has started.',
+        );
       const archive = await createArchive({
         key: await readBackupKey(backupKeyFile(io)),
         kek: await readKek(kekFile(io)),
-        migration: (await migrations(io.env['SHIPKEEP_MIGRATIONS_DIR'] ?? MIGRATIONS)).at(-1) ?? '',
+        migration,
         now: io.now,
         name: command.name,
         dump: Readable.toWeb(io.stdin) as ReadableStream<Uint8Array>,
@@ -150,6 +158,12 @@ export async function runBackup(command: BackupCommand, io: BackupIo): Promise<v
           io.stderr,
           `The archive is ${command.name}, created at ${opened.manifest.createdAt}.\n`,
         );
+      // What the restore checks the restored database against and records in it (#568, #579),
+      // from the manifest the archive's tag authenticated: one field per line.
+      await write(
+        io.stdout,
+        `version=${String(opened.manifest.version)}\ncreated_at=${opened.manifest.createdAt}\nmigration=${opened.manifest.migration}\n`,
+      );
       return;
     }
     case 'backup-restore-database': {
