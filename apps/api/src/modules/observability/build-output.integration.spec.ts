@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { SYSTEM_ACTOR } from '@shipkeep/domain';
-import { BuildImageSchema, PullImageSchema } from '@shipkeep/proto-ts';
+import { BuildImageSchema, PullImageSchema, RunReleaseTaskSchema } from '@shipkeep/proto-ts';
 
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { enrollTestNode } from '../../testing/enroll-test-node';
@@ -10,8 +10,8 @@ import { AgentActions } from '../fleet/application/agent-actions';
 import { METRICS_TARGETS, type MetricsTargets } from './application/ports';
 
 /**
- * ADR 0032 with PostgreSQL: a node's build output is labelled only through a build action the
- * control plane queued on that node for a deployment.
+ * ADR 0032 with PostgreSQL: a node's build or release task output is labelled only through such
+ * an action the control plane queued on that node for a deployment.
  */
 describe('build output targets', () => {
   let fixture: Awaited<ReturnType<typeof tenantHttpFixture>>;
@@ -23,7 +23,7 @@ describe('build output targets', () => {
     await fixture.close();
   });
 
-  it("finds a build's deployment from the action, on the node it was queued on only", async () => {
+  it("finds a build's and a release task's deployment from the action, on the node it was queued on only", async () => {
     const nodeId = await enrollTestNode(fixture, { facts: { hostname: 'builder.example.com' } });
     const otherNode = await enrollTestNode(fixture, { facts: { hostname: 'other.example.com' } });
     const created = await fixture
@@ -66,25 +66,34 @@ describe('build output targets', () => {
       value: create(PullImageSchema, {}),
     });
     const unrelated = await enqueue(nodeId, 'exec:session', build);
+    const task = { case: 'runReleaseTask' as const, value: create(RunReleaseTaskSchema, {}) };
+    const migrated = await enqueue(nodeId, `d:${deploymentId}:task`, task);
+    const taskElsewhere = await enqueue(otherNode, `d:${deploymentId}:task`, task);
 
     const targets = fixture.app.get<MetricsTargets>(METRICS_TARGETS);
     const found = await database.runTenant(fixture.organizationId, () =>
-      targets.buildsOnNode(fixture.organizationId, nodeId, [
+      targets.actionsOnNode(fixture.organizationId, nodeId, [
         built.id,
         elsewhere.id,
         pulled.id,
         unrelated.id,
+        migrated.id,
+        taskElsewhere.id,
         '0190f5a8-7b1c-7e2d-8f3a-0000000000ff',
       ]),
     );
-    expect(found).toEqual([
-      {
-        actionId: built.id,
-        deploymentId,
-        applicationId,
-        projectId: fixture.projectId,
-        environmentId: fixture.environmentId,
-      },
-    ]);
+    const labels = {
+      deploymentId,
+      applicationId,
+      projectId: fixture.projectId,
+      environmentId: fixture.environmentId,
+    };
+    expect(found).toHaveLength(2);
+    expect(found).toEqual(
+      expect.arrayContaining([
+        { actionId: built.id, output: 'build', ...labels },
+        { actionId: migrated.id, output: 'release', ...labels },
+      ]),
+    );
   });
 });

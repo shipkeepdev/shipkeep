@@ -663,34 +663,50 @@ Options=loop,nodev,noatime,nodiscard
 WantedBy=local-fs.target
 UNIT
 }
+# Sets build_disk_size to the size in GiB of the builds' filesystem this run makes: $1 when given,
+# else the default. Nothing when it makes none: one exists, whatever its size, or the operator
+# mounted one there before the first run. Refuses when /var/lib cannot hold it and 5 GiB more. It
+# only reads, so that a refusal comes before the first change and leaves the machine as it was.
+build_disk_check() {
+  local unit available blocks block_size
+  build_disk_size=''
+  unit=$(systemd-escape --path --suffix=mount "$build_disk_mount")
+  [[ ! -e $build_disk_image ]] || return 0
+  [[ -e /etc/systemd/system/$unit ]] || ! mountpoint -q "$build_disk_mount" || return 0
+  build_disk_size=$(build_disk_gib "$(df --output=size -B1 /var/lib | tail -n 1)" "$1") || fail 'Cannot read the size of /var/lib.'
+  available=$(df --output=avail -B1 /var/lib | tail -n 1)
+  [[ $available =~ ^[0-9]+$ ]] || fail 'Cannot read the free space of /var/lib.'
+  # An image an interrupted run allocated is never in use and goes before the new one: its space counts.
+  if [[ -f $build_disk_image.new && ! -L $build_disk_image.new ]]; then
+    read -r blocks block_size < <(stat -c '%b %B' -- "$build_disk_image.new") && [[ $blocks$block_size =~ ^[0-9]+$ ]] ||
+      fail "Cannot read the size of $build_disk_image.new."
+    available=$((available + blocks * block_size))
+  fi
+  ((available >= (build_disk_size + 5) * 1073741824)) ||
+    fail "The builds need ${build_disk_size} GiB of their own and 5 GiB to spare on /var/lib: free some space, or pass a smaller --build-disk (5 GiB at least)."
+}
 # Makes the builds' filesystem once, with the builder stopped, and mounts it: of $1 GiB when given,
 # else of the default size. An existing one is kept, whatever its size, and so is a filesystem the
 # operator mounted there before the first run. What the builder kept before is cache, and goes.
 prepare_build_disk() {
-  local unit size='' available own=''
+  local unit own=''
   unit=$(systemd-escape --path --suffix=mount "$build_disk_mount")
-  # An image an interrupted run allocated is never in use: it goes first, so that its space counts.
+  # Checked again, before anything stops: on a refusal the builder goes on as it was.
+  build_disk_check "$1"
   rm -f -- "$build_disk_image.new"
-  # Refused before anything stops: the builder goes on as it was.
   if [[ ! -e $build_disk_image && ! -e /etc/systemd/system/$unit ]] && mountpoint -q "$build_disk_mount"; then
     own=yes
     printf 'The builds use the filesystem mounted at %s.\n' "$build_disk_mount"
-  elif [[ ! -e $build_disk_image ]]; then
-    size=$(build_disk_gib "$(df --output=size -B1 /var/lib | tail -n 1)" "$1") || fail 'Cannot read the size of /var/lib.'
-    available=$(df --output=avail -B1 /var/lib | tail -n 1)
-    [[ $available =~ ^[0-9]+$ ]] || fail 'Cannot read the free space of /var/lib.'
-    ((available >= (size + 5) * 1073741824)) ||
-      fail "The builds need ${size} GiB of their own and 5 GiB to spare on /var/lib; pass a smaller --build-disk (5 GiB at least)."
-  elif [[ -n $1 ]]; then
+  elif [[ -e $build_disk_image && -n $1 ]]; then
     printf 'The builds filesystem exists already (%s): --build-disk applies to a new one only.\n' "$build_disk_image"
   fi
   systemctl stop shipkeep-build 2>/dev/null || true
-  if [[ -n $size ]]; then
+  if [[ -n $build_disk_size ]]; then
     if ! mountpoint -q "$build_disk_mount"; then rm -rf -- "$build_disk_mount/buildkit"; fi
     # Its blocks are taken on /var/lib now, and stay taken: a discard at formatting, or the
     # zeroing of inode tables after the first mount, would punch holes in the image, and a build
     # would then take the server's disk as it writes. The tables are zeroed at formatting instead.
-    if ! fallocate -l "${size}G" "$build_disk_image.new" || ! chmod 0600 "$build_disk_image.new" ||
+    if ! fallocate -l "${build_disk_size}G" "$build_disk_image.new" || ! chmod 0600 "$build_disk_image.new" ||
       ! mkfs.ext4 -q -F -m 0 -E nodiscard,lazy_itable_init=0,lazy_journal_init=0 -L shipkeep-build "$build_disk_image.new"; then
       rm -f -- "$build_disk_image.new"
       fail 'Cannot make the builds filesystem.'
@@ -822,6 +838,7 @@ if [[ -n $migrate ]]; then
     [[ -z $listeners ]] || fail 'Port 7480 is occupied; the egress proxy of the Docker daemon listens there.'
   fi
   curl --fail --silent --unix-socket /var/run/docker.sock http://localhost/v1.47/info -o /dev/null || fail 'Docker API 1.47 is unavailable.'
+  build_disk_check "$build_disk"
   work=$(mktemp -d /var/lib/shipkeep-install.XXXXXX)
   agent_stopped=''
   # Whatever stops the migration, the agent runs again: the old one, or the new one under the old or
@@ -910,6 +927,8 @@ if [[ -z $control_plane_only ]]; then
   for service in caddy.service caddy-api.service; do
     if systemctl is-active --quiet "$service" || systemctl is-enabled --quiet "$service"; then fail 'Existing Caddy service; reconcile it manually.'; fi
   done
+  # The builds' filesystem (#548): refused now rather than after the agent is written (#572).
+  build_disk_check "$build_disk"
 fi
 work=$(mktemp -d /var/lib/shipkeep-install.XXXXXX)
 cleanup() { rm -rf -- "$work"; }

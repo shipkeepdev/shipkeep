@@ -165,6 +165,42 @@ for size in 0 4 4097 05 10G -1 1e3 ' 10' $'10\n' '$(id)' 99999; do
   refused build_disk_gib $((500 * gib)) "$size" || die "accepted the build disk size $size"
 done
 refused build_disk_gib 'lots' '' || die 'accepted a disk size that is not a number'
+# The room for it, checked before the first change (#572), with df and mountpoint replaced: $1 is
+# the size of /var/lib in GiB, $2 what is free there in bytes, $3 --build-disk.
+build_room() (
+  local lib_gib=$1 lib_free=$2
+  build_disk_image=$work/builds.img build_disk_mount=$work/builds
+  # shellcheck disable=SC2329
+  df() { case $1 in --output=size) printf 'Size\n%s\n' $((lib_gib * gib)) ;; --output=avail) printf 'Avail\n%s\n' "$lib_free" ;; esac; }
+  # shellcheck disable=SC2329
+  mountpoint() { [[ -n ${own_mount:-} ]]; }
+  build_disk_check "${3:-}"
+  # shellcheck disable=SC2154 # set by build_disk_check
+  printf '%s\n' "$build_disk_size"
+)
+[[ $(build_room 100 $((25 * gib))) == 20 ]] || die 'a disk with room for a fifth and 5 GiB was refused'
+[[ $(build_room 460 $((77 * gib)) 20) == 20 ]] || die 'a given size that fits was refused'
+refused build_room 100 $((25 * gib - 1)) || die 'a disk short of 5 GiB to spare was accepted'
+{ build_room 460 $((77 * gib)) || true; } 2>&1 | grep -qF 'The builds need 92 GiB of their own and 5 GiB to spare on /var/lib: free some space, or pass a smaller --build-disk' ||
+  die 'a disk without room for a fifth was accepted, or refused without saying what to do'
+size=$(own_mount=yes build_room 460 0) && [[ -z $size ]] || die 'a filesystem the operator mounted for the builds was checked'
+: >"$work/builds.img"
+size=$(build_room 460 0) && [[ -z $size ]] || die 'an existing builds filesystem was checked'
+rm -f -- "$work/builds.img"
+# An image an interrupted run allocated goes before the new one: its blocks count as free.
+head -c 1048576 /dev/zero >"$work/builds.img.new"
+[[ $(build_room 100 $((25 * gib - $(stat -c '%b * %B' "$work/builds.img.new")))) == 20 ]] || die 'the space of an interrupted image was not counted'
+rm -f -- "$work/builds.img.new"
+# Both paths check it before their first change, the work directory: a refusal leaves the machine as
+# it was, instead of an agent written without its builds' filesystem.
+# shellcheck disable=SC2016 # the installer's lines, as written
+mapfile -t checks < <(grep -n '^ *build_disk_check "$build_disk"$' deploy/install.sh | cut -d: -f1)
+# shellcheck disable=SC2016 # the installer's lines, as written
+mapfile -t starts < <(grep -n '^ *work=$(mktemp -d /var/lib/shipkeep-install.XXXXXX)$' deploy/install.sh | cut -d: -f1)
+((${#checks[@]} == 2 && ${#starts[@]} == 2)) || die 'the room for the builds is not checked on both paths'
+for i in 0 1; do
+  ((starts[i] > checks[i] && starts[i] - checks[i] <= 2)) || die 'the room for the builds is checked after a change'
+done
 grep -qF -- '--disable-host-loopback' <<<"$unit" || die "the builder reaches the host's loopback"
 # shellcheck disable=SC2154 # the BuildKit pins are set by deploy/install.sh, sourced above.
 [[ $buildkit_amd64_sha256 =~ ^[0-9a-f]{64}$ && $buildkit_arm64_sha256 =~ ^[0-9a-f]{64}$ && $buildkit_version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'BuildKit is not pinned'
