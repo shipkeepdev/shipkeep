@@ -16,6 +16,11 @@
 // under another one's name, in a bucket or a folder someone else can write, is refused, not
 // restored in its place. Archives of version 1 have no name: they are still restored, with a
 // warning.
+//
+// Version 3 (#568) has the fields of version 2, but its migration is the one the dumped database is
+// at, which backup.sh restore checks the restored database against. Versions 1 and 2 named the
+// newest migration of the image that made them, which the backup an upgrade takes runs before its
+// migrations: their database can be behind it. The version is tagged, so one cannot pass for another.
 
 import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 import { link, open, readdir, readFile, rename, rm } from 'node:fs/promises';
@@ -25,7 +30,7 @@ import { Decrypter, Encrypter, generateX25519Identity, identityToRecipient } fro
 import { z } from 'zod';
 
 export const BACKUP_FORMAT = 'shipkeep-instance-backup';
-const BACKUP_VERSION = 2;
+const BACKUP_VERSION = 3;
 const KEK_BYTES = 32;
 /** What `pg_dump --format=custom` starts with. */
 const DUMP_MAGIC = new TextEncoder().encode('PGDMP');
@@ -59,16 +64,12 @@ const manifestFields = {
   /** HMAC-SHA256 of the other fields under the backup key: who wrote the archive. */
   authentication: z.base64(),
 };
+/** The name it was created under, from version 2. */
+const named = { ...manifestFields, name: z.string().regex(ARCHIVE_NAME) };
 const manifestSchema = z.discriminatedUnion('version', [
   z.object({ ...manifestFields, version: z.literal(1) }).strict(),
-  z
-    .object({
-      ...manifestFields,
-      version: z.literal(BACKUP_VERSION),
-      /** The name it was created under. */
-      name: z.string().regex(ARCHIVE_NAME),
-    })
-    .strict(),
+  z.object({ ...named, version: z.literal(2) }).strict(),
+  z.object({ ...named, version: z.literal(BACKUP_VERSION) }).strict(),
 ]);
 
 /** What the archive says about itself; the key-encryption key is in it. */
@@ -238,7 +239,7 @@ export async function openArchive(input: {
       'This archive was not made by a server that backs up to this identity: it is not restored.',
     );
   // Another archive of this server, put under the name asked for, is not restored in its place.
-  if (manifest.version === BACKUP_VERSION && manifest.name !== input.name)
+  if (manifest.version !== 1 && manifest.name !== input.name)
     throw new BackupRefusal(
       `This archive was created as ${manifest.name}, not ${input.name}: it is not restored. Restore it under its own name, if it is the one you meant.`,
     );
@@ -335,7 +336,8 @@ export async function replaceKek(path: string, kek: Uint8Array, now: Date): Prom
 
 /**
  * The manifest's tag: an HMAC of its fields, one per line, in a fixed order. The version is one of
- * them, so a name cannot be taken off a version 2 manifest to pass it as version 1.
+ * them, so a name cannot be taken off a newer manifest to pass it as version 1, nor a version 3
+ * manifest passed as version 2.
  */
 function tag(
   key: Uint8Array,
@@ -343,7 +345,7 @@ function tag(
     | { format: string; version: 1; createdAt: string; migration: string; kek: string }
     | {
         format: string;
-        version: typeof BACKUP_VERSION;
+        version: 2 | typeof BACKUP_VERSION;
         createdAt: string;
         migration: string;
         kek: string;
@@ -357,7 +359,7 @@ function tag(
     fields.migration,
     fields.kek,
   ];
-  if (fields.version === BACKUP_VERSION) lines.push(fields.name);
+  if (fields.version !== 1) lines.push(fields.name);
   return createHmac('sha256', key).update(lines.join('\n')).digest('base64');
 }
 
