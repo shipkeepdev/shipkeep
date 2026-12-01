@@ -277,3 +277,64 @@ func TestShipperRedactsTheStartOfASecretAtTheEndOfACutLine(t *testing.T) {
 		t.Fatalf("line %q truncated %v", got, entries[0].GetTruncated())
 	}
 }
+
+// lateParent is a caller's context whose end reaches the contexts derived from it only once
+// release is called: it holds open the moment, real but short, between the end of the context the
+// shipper is given and that of the one it derives from it.
+type lateParent struct {
+	context.Context
+	done  chan struct{}
+	mu    sync.Mutex
+	after []func()
+}
+
+func (p *lateParent) Done() <-chan struct{} { return p.done }
+
+func (p *lateParent) Err() error {
+	select {
+	case <-p.done:
+		return context.Canceled
+	default:
+		return nil
+	}
+}
+
+// AfterFunc is how context.WithCancel hears of a parent's end that is not one of its own kind.
+func (p *lateParent) AfterFunc(f func()) func() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.after = append(p.after, f)
+	return func() bool { return true }
+}
+
+func (p *lateParent) release() {
+	p.mu.Lock()
+	after := p.after
+	p.after = nil
+	p.mu.Unlock()
+	for _, f := range after {
+		f()
+	}
+}
+
+// The stream ends with the caller's context, which can be before the shipper's own context hears
+// of it: that end is a stop, not a failure, whichever of the two the shipper sees first.
+func TestShipperStopsWithoutAnErrorWhenItsStreamEndsWithItsCaller(t *testing.T) {
+	shipper, _, _, _, _, cancel := world(1)
+	defer cancel()
+	parent := &lateParent{Context: context.Background(), done: make(chan struct{})}
+	defer parent.release()
+	stream := &fakeStream{acks: make(chan *agentv1.ShipLogsResponse, 16), ctx: parent}
+	done := make(chan error, 1)
+	go func() { done <- shipper.Run(parent, stream, 1) }()
+	eventually(t, func() bool { return len(stream.batches()) == 1 })
+	close(parent.done)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("the shipper stopped with %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the shipper went on")
+	}
+}
