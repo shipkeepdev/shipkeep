@@ -206,8 +206,10 @@ Copy `backup-identity.txt` to a password manager or another place that is not th
 Create a backup, then copy it off this server:
 
 ```sh
-sudo ./backup.sh create shipkeep-$(date +%Y%m%d-%H%M).age
+sudo ./backup.sh create shipkeep.age
 ```
+
+The archive is written under the name given, with the time and a random part added: `shipkeep-20261123-100000-3f9a1c2e.age`. The script prints that path, alone on its standard output, for a script that copies it elsewhere. A restore asks for that exact name, so no two archives ever share one, even with a fixed name such as `daily.age` in a cron line. Delete old archives by age, not by name, for example with `find /var/backups/shipkeep -name 'daily-*.age' -mtime +7 -delete`.
 
 `pg_dump` runs in the PostgreSQL container and streams through the encryption. No plaintext dump is written to disk.
 
@@ -232,7 +234,7 @@ Restore into a fresh installation of the same version or a later one, on the sam
 3. Run:
 
 ```sh
-sudo ./backup.sh restore shipkeep-20261123-1000.age backup-identity.txt
+sudo ./backup.sh restore shipkeep-20261123-100000-3f9a1c2e.age backup-identity.txt
 # or, from the S3 destination (the same settings in .env):
 sudo ./backup.sh restore s3:shipkeep-20261123-100000-3f9a1c2e.age backup-identity.txt
 ```
@@ -244,7 +246,7 @@ It asks you to type `replace`, then:
 3. replaces the key-encryption key, keeping the previous one beside it, and keeps backing up to the identity you restored with;
 4. starts everything again, which applies the migrations of this version.
 
-Restore an archive under the name it was created with. The archive records that name. Before it changes anything, the restore checks the whole archive, and refuses one that was changed, one that the server of this identity did not make, and one created under another name. Someone who can write where archives are kept can therefore not put another archive in the requested one's place, as long as each backup has a name of its own. `create --s3` gives each one the time and a random part; give a local archive the time in its name, as above. An older archive whose name was used again would pass. An archive renamed since is refused: give it back its name. Archives made before this check (`v0.1.0-alpha.7` and earlier) have no name, and this protection does not apply to them: the restore warns that it cannot tell which archive it is, and prints the time it was made. Check that it is the one you meant.
+Restore an archive under the name it was created with. The archive records that name. Before it changes anything, the restore checks the whole archive, and refuses one that was changed, one that the server of this identity did not make, and one created under another name. Someone who can write where archives are kept can therefore not put another archive in the requested one's place: every archive's name is its own, since `create` adds the time and a random part to it, to a file as to an object in S3. Archives made before that (`v0.1.0-alpha.8` and earlier) kept the name given, so an older one under a name used again passes. An archive renamed since is refused: give it back its name. Archives made before this check (`v0.1.0-alpha.7` and earlier) have no name, and this protection does not apply to them: the restore warns that it cannot tell which archive it is, and prints the time it was made. Check that it is the one you meant.
 
 Point the domain to the new machine: the servers reconnect on their own, with the identity they already have. A server whose certificate was renewed after the backup was made (every 20 days) presents one the restored installation does not know, and is refused. **Servers** then lists it under _Servers to re-adopt_. An administrator who recognizes it chooses **Re-adopt**, checks on that server that the serial shown is its certificate's (the page gives the command), and gives their password: the same server comes back with its applications, which kept running meanwhile. If another certificate takes its place before the confirmation, nothing is re-adopted and the page asks for a new check. An agent of `v0.1.0-alpha.7` or earlier connects once it is restarted on that server (`sudo systemctl restart shipkeep-agent`); later ones connect within 5 minutes. Everyone signs in again: the restore ends every session.
 
