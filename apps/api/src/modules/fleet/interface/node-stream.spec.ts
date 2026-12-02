@@ -16,6 +16,7 @@ import type { NodeLiveness } from '../application/node-liveness';
 import { LogBatches } from '../application/log-batches';
 import { MetricsReports } from '../application/metrics-reports';
 import type { StateReports } from '../application/state-reports';
+import type { WireGuardMembership } from '../application/wireguard-membership';
 import { NodeStream } from './node-stream';
 
 const idle = { deliverable: () => Promise.resolve([]), record: () => Promise.resolve() };
@@ -39,6 +40,15 @@ const liveness = {
     return Promise.resolve();
   },
 } as unknown as NodeLiveness;
+
+const keys: string[] = [];
+let failMembership = false;
+const membership = {
+  hello: (_node: unknown, key: string) => {
+    keys.push(key);
+    return failMembership ? Promise.reject(new Error('range full')) : Promise.resolve();
+  },
+} as unknown as WireGuardMembership;
 
 const identity = { nodeId: 'node', organizationId: 'org', serial: 'serial' };
 
@@ -72,6 +82,7 @@ describe('stream timeouts and failure boundaries', () => {
       reports,
       new MetricsReports(),
       new LogBatches(),
+      membership,
     ).connect(input, context, identity);
     const rejected = expect(stream.next()).rejects.toMatchObject({ code: 4 });
     await vi.advanceTimersByTimeAsync(15_000);
@@ -96,6 +107,7 @@ describe('stream timeouts and failure boundaries', () => {
         reports,
         new MetricsReports(),
         new LogBatches(),
+        membership,
       )
         .connect(input, context, identity)
         .next(),
@@ -131,7 +143,15 @@ describe('stream timeouts and failure boundaries', () => {
     };
     const frames: ConnectRequest[] = [
       create(ConnectRequestSchema, {
-        msg: { case: 'hello', value: { nodeId: 'node', leaseEpoch: 1n, agentVersion: 'test' } },
+        msg: {
+          case: 'hello',
+          value: {
+            nodeId: 'node',
+            leaseEpoch: 1n,
+            agentVersion: 'test',
+            wireguardPublicKey: 'key',
+          },
+        },
       }),
       create(ConnectRequestSchema, {
         msg: {
@@ -158,13 +178,25 @@ describe('stream timeouts and failure boundaries', () => {
       reports,
       new MetricsReports(),
       new LogBatches(),
+      membership,
     ).connect(input, context, identity))
       responses.push(response.msg.case);
     expect(responses).toEqual(['welcome', 'actionRequest']);
     expect(recorded.map((update) => update.state)).toEqual([OperationState.SUCCEEDED]);
     expect(delivered.map((report) => report.leaseEpoch)).toEqual([1n]);
-    // The hello counts as a heartbeat, and carries the agent's version (ADR 0028).
+    // The hello counts as a heartbeat, and carries the agent's version (ADR 0028) and its
+    // WireGuard key (ADR 0033).
     expect(hellos).toContainEqual(['node', 'test']);
+    expect(keys).toContain('key');
+  });
+
+  it('keeps a node connected when its WireGuard key cannot be recorded', async () => {
+    failMembership = true;
+    try {
+      expect(await run(new MetricsReports(), [])).toHaveLength(1);
+    } finally {
+      failMembership = false;
+    }
   });
 
   /** A stream of the frames given, after a valid hello, for a ready node of epoch 1. */
@@ -204,6 +236,7 @@ describe('stream timeouts and failure boundaries', () => {
       reports,
       metrics,
       new LogBatches(),
+      membership,
     ).connect(input, new AbortController(), identity))
       if (response.msg.case === 'welcome') welcome.push(String(response.msg.value.metrics));
     return welcome;

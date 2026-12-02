@@ -56,6 +56,40 @@ export function wireguardRangeAssigned(input: {
   });
 }
 
+/**
+ * A node gave its WireGuard public key on its own authenticated stream (ADR 0033): the first one
+ * of a node enrolled before the mesh, or a new one. Public keys are not secret: both are kept.
+ */
+export function nodeWireguardKeyChanged(input: {
+  organizationId: string;
+  nodeId: string;
+  from: string | null;
+  to: string;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.wireguard_key_changed',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.nodeId },
+    target: { type: 'node', id: input.nodeId },
+    payload: { from: input.from, to: input.to },
+  });
+}
+
+/** A node enrolled before the mesh got its address in its organization's range (ADR 0033). */
+export function nodeWireguardAddressAssigned(input: {
+  organizationId: string;
+  nodeId: string;
+  address: string;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.wireguard_address_assigned',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.nodeId },
+    target: { type: 'node', id: input.nodeId },
+    payload: { address: input.address },
+  });
+}
+
 /** Installation-wide key material (no organization): the CA or the confirmation signing key. */
 export function installationKeyCreated(input: {
   keyId: string;

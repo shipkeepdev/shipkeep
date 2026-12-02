@@ -120,6 +120,20 @@ export class PrismaNodeStore implements NodeStore {
     });
   }
 
+  async setWireGuard(
+    organizationId: string,
+    id: string,
+    expected: string | null,
+    publicKey: string,
+    address: string,
+  ): Promise<boolean> {
+    const result = await this.database.client.node.updateMany({
+      where: { organizationId, id, status: { not: 'removed' }, wireguardPublicKey: expected },
+      data: { wireguardPublicKey: publicKey, wireguardIp: address },
+    });
+    return result.count === 1;
+  }
+
   async setPublicAddresses(
     organizationId: string,
     id: string,

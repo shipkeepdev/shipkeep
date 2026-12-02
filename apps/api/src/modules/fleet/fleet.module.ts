@@ -56,6 +56,7 @@ import {
   PrismaWireGuardStore,
 } from './infrastructure/prisma-fleet.stores';
 import { WireGuardAddresses } from './application/wireguard-addresses';
+import { WireGuardMembership } from './application/wireguard-membership';
 import { parseWireGuardPool } from './domain/wireguard';
 import type { ParsedConfig } from '../../platform/config/config.schema';
 import { AgentUpgradeQueue } from './infrastructure/agent-upgrade-queue';
@@ -121,6 +122,7 @@ import { StateReports } from './application/state-reports';
       },
     },
     WireGuardAddresses,
+    WireGuardMembership,
     { provide: AGENT_ACTION_STORE, useClass: PrismaAgentActionStore },
     AgentActions,
     { provide: AGENT_UPGRADE_STORE, useClass: PrismaAgentUpgradeStore },
