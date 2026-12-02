@@ -90,6 +90,24 @@ export function nodeWireguardAddressAssigned(input: {
   });
 }
 
+/**
+ * Every server of an organization's mesh was sent its peer set at a new version (ADR 0033): after a
+ * server joined, left, changed its key or its public addresses, or reported a higher version.
+ */
+export function wireguardPeersSent(input: {
+  organizationId: string;
+  version: bigint;
+  servers: number;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.wireguard_peers.sent',
+    organizationId: input.organizationId,
+    actor: SYSTEM_ACTOR,
+    target: { type: 'organization', id: input.organizationId },
+    payload: { version: input.version.toString(), servers: input.servers },
+  });
+}
+
 /** Installation-wide key material (no organization): the CA or the confirmation signing key. */
 export function installationKeyCreated(input: {
   keyId: string;

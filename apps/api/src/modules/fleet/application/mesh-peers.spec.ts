@@ -1,0 +1,149 @@
+import { create } from '@bufbuild/protobuf';
+import type { DomainEvent } from '@shipkeep/domain';
+import { type ActionRequest, StateReportSchema } from '@shipkeep/proto-ts';
+
+import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import type { AgentActionRecord } from '../domain/agent-action';
+import type { NodeRecord } from '../domain/node';
+
+import type { AgentActions } from './agent-actions';
+import { MemoryMeshStore, MemoryNodeStore, RecordingTransaction } from './fakes.spec-helpers';
+import { MeshPeers } from './mesh-peers';
+import type { AgentActionStore } from './ports';
+import { StateReports } from './state-reports';
+
+const org = '0192f0c0-0000-7000-8000-0000000000aa';
+const id = (n: number) => `0192f0c0-0000-7000-8000-00000000000${String(n)}`;
+const key = (fill: number) => Buffer.alloc(32, fill).toString('base64');
+const now = new Date('2026-12-02T12:00:00Z');
+
+interface Sent {
+  nodeId: string;
+  idempotencyKey: string;
+  action: ActionRequest['action'];
+  deadline: Date;
+}
+
+function setup() {
+  const nodes = new MemoryNodeStore();
+  const server = (n: number, change: Partial<NodeRecord> = {}) =>
+    nodes.nodes.push({
+      id: id(n),
+      organizationId: org,
+      name: `server-${String(n)}`,
+      status: 'ready',
+      labels: {},
+      facts: {},
+      publicAddresses: [],
+      leaseEpoch: 1,
+      createdAt: now,
+      lastHeartbeatAt: null,
+      wireguardIp: `10.210.0.${String(n)}`,
+      wireguardPublicKey: key(n),
+      peerListVersion: 0n,
+      ...change,
+    });
+  server(1, { publicAddresses: ['198.51.100.1'] });
+  server(2);
+  server(3, { status: 'removed' });
+  server(4, { facts: { role: 'control-plane-only' } });
+  const meshes = new MemoryMeshStore();
+  const sent: Sent[] = [];
+  const actions = {
+    enqueue: (input: Sent) => {
+      sent.push(input);
+      return Promise.resolve({ id: input.idempotencyKey, created: true });
+    },
+  } as unknown as AgentActions;
+  const waiting: AgentActionRecord[] = [];
+  const actionStore = {
+    deliverable: () => Promise.resolve(waiting),
+  } as unknown as AgentActionStore;
+  const bus = new DomainEventBus();
+  const published: DomainEvent[] = [];
+  bus.subscribe((event) => {
+    published.push(event);
+    return Promise.resolve();
+  });
+  const reports = new StateReports();
+  const peers = new MeshPeers(
+    nodes,
+    meshes,
+    actionStore,
+    new RecordingTransaction(),
+    actions,
+    bus,
+    reports,
+  );
+  return { nodes, meshes, sent, waiting, published, peers, reports };
+}
+
+const peerSet = (sent: Sent | undefined) => {
+  if (sent?.action.case !== 'configurePeers') throw new Error('not a peer set');
+  return sent.action.value;
+};
+
+describe('MeshPeers (ADR 0033)', () => {
+  it('sends every server of the mesh its set at the next version, the others nothing', async () => {
+    const { sent, published, peers } = setup();
+    expect(await peers.sync(org, 0n, now)).toBe(1n);
+    expect(sent.map((s) => [s.nodeId, s.idempotencyKey])).toEqual([
+      [id(1), `wg:1:${id(1)}`],
+      [id(2), `wg:1:${id(2)}`],
+    ]);
+    const first = peerSet(sent[0]);
+    expect(first.version).toBe(1n);
+    expect(first.localAddress).toBe('10.210.0.1/24');
+    expect(first.listenPort).toBe(51820);
+    expect(
+      first.peers.map((p) => [p.nodeId, p.endpoint, p.allowedIps, p.persistentKeepalive?.seconds]),
+    ).toEqual([[id(2), '', ['10.210.0.2/32'], 25n]]);
+    expect(peerSet(sent[1]).peers.map((p) => p.endpoint)).toEqual(['198.51.100.1:51820']);
+    expect(sent[0]?.deadline.getTime()).toBe(now.getTime() + 60 * 60_000);
+    expect(published.map((e) => [e.type, e.payload])).toEqual([
+      ['fleet.wireguard_peers.sent', { version: '1', servers: 2 }],
+    ]);
+  });
+
+  it('continues above a version a server holds, after a restore', async () => {
+    const { meshes, sent, peers, nodes } = setup();
+    meshes.versions.set(org, 2n);
+    await peers.hello({ organizationId: org, nodeId: id(1) }, 9n, now);
+    expect(meshes.versions.get(org)).toBe(10n);
+    expect(sent.map((s) => s.idempotencyKey)).toEqual([`wg:10:${id(1)}`, `wg:10:${id(2)}`]);
+    expect(nodes.nodes[0]?.peerListVersion).toBe(9n);
+  });
+
+  it('sends a server that holds an older set the current one, unless one is on its way', async () => {
+    const { meshes, sent, waiting, peers } = setup();
+    meshes.versions.set(org, 4n);
+    await peers.hello({ organizationId: org, nodeId: id(2) }, 1n, now);
+    expect(sent.map((s) => [s.nodeId, s.idempotencyKey])).toEqual([
+      [id(2), `wg:4:${id(2)}:${String(now.getTime())}`],
+    ]);
+    expect(peerSet(sent[0]).version).toBe(4n);
+    waiting.push({ kind: 'configurePeers' } as AgentActionRecord);
+    await peers.hello({ organizationId: org, nodeId: id(2) }, 1n, now);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('sends nothing to a server that holds the current set, or that is not in the mesh', async () => {
+    const { meshes, sent, peers } = setup();
+    meshes.versions.set(org, 4n);
+    await peers.hello({ organizationId: org, nodeId: id(1) }, 4n, now);
+    await peers.hello({ organizationId: org, nodeId: id(4) }, 0n, now);
+    await peers.hello({ organizationId: org, nodeId: id(3) }, 0n, now);
+    expect(sent).toEqual([]);
+    expect(meshes.versions.get(org)).toBe(4n);
+  });
+
+  it('records the version a state report gives', async () => {
+    const { nodes, peers, reports } = setup();
+    peers.onModuleInit();
+    await reports.deliver(
+      { organizationId: org, nodeId: id(2) },
+      create(StateReportSchema, { peerListVersion: 6n }),
+    );
+    expect(nodes.nodes[1]?.peerListVersion).toBe(6n);
+  });
+});

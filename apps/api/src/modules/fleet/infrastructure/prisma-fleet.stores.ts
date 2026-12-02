@@ -3,7 +3,7 @@ import { ConflictError } from '@shipkeep/domain';
 
 import { type Node, Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { JoinTokenStore, NodeStore, WireGuardStore } from '../application/ports';
+import type { JoinTokenStore, MeshStore, NodeStore, WireGuardStore } from '../application/ports';
 import type { JoinTokenRecord } from '../domain/join-token';
 import type { NodeCertificateRecord, NodeFacts, NodeRecord, NodeStatus } from '../domain/node';
 
@@ -120,6 +120,14 @@ export class PrismaNodeStore implements NodeStore {
     });
   }
 
+  async setPeerListVersion(organizationId: string, id: string, version: bigint): Promise<void> {
+    await this.database.client.node.updateMany({
+      // Unchanged most of the time: a state report every 30 seconds writes nothing then.
+      where: { organizationId, id, status: { not: 'removed' }, peerListVersion: { not: version } },
+      data: { peerListVersion: version },
+    });
+  }
+
   async setWireGuard(
     organizationId: string,
     id: string,
@@ -187,6 +195,7 @@ function nodeRecord(row: Node): NodeRecord {
     lastHeartbeatAt: row.lastHeartbeatAt,
     wireguardIp: row.wireguardIp,
     wireguardPublicKey: row.wireguardPublicKey,
+    peerListVersion: row.peerListVersion,
   };
 }
 
@@ -263,5 +272,31 @@ export class PrismaInstallationKeyStore implements InstallationKeyStore {
         createdAt: key.createdAt,
       },
     });
+  }
+}
+
+@Injectable()
+export class PrismaMeshStore implements MeshStore {
+  constructor(private readonly database: PrismaUnitOfWork) {}
+
+  async current(organizationId: string): Promise<bigint> {
+    const mesh = await this.database.client.wireguardMesh.findUnique({
+      where: { organizationId },
+      select: { version: true },
+    });
+    return mesh?.version ?? 0n;
+  }
+
+  async next(organizationId: string, above: bigint): Promise<bigint> {
+    // One statement takes the row's lock, so concurrent changes get distinct versions.
+    const rows = await this.database.client.$queryRaw<{ version: bigint }[]>`
+      INSERT INTO wireguard_meshes (organization_id, version)
+      VALUES (${organizationId}::uuid, ${above}::bigint + 1)
+      ON CONFLICT (organization_id) DO UPDATE
+        SET version = GREATEST(wireguard_meshes.version, ${above}::bigint) + 1, updated_at = now()
+      RETURNING version`;
+    const row = rows.at(0);
+    if (!row) throw new Error('no WireGuard mesh version');
+    return row.version;
   }
 }

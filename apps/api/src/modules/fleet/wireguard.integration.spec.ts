@@ -6,6 +6,8 @@ import { join, resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import * as x509 from '@peculiar/x509';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { fromBinary } from '@bufbuild/protobuf';
+import { ActionRequestSchema } from '@shipkeep/proto-ts';
 import { Client } from 'pg';
 
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
@@ -16,7 +18,13 @@ import { resetDatabase } from '../../testing/reset-database';
 
 import { EnrollNode } from './application/enroll-node';
 import { IssueJoinToken } from './application/issue-join-token';
-import { NODE_STORE, type NodeStore } from './application/ports';
+import { MeshPeers } from './application/mesh-peers';
+import {
+  AGENT_ACTION_STORE,
+  type AgentActionStore,
+  NODE_STORE,
+  type NodeStore,
+} from './application/ports';
 import { WireGuardMembership } from './application/wireguard-membership';
 import {
   generateEd25519KeyPair,
@@ -184,6 +192,49 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
           (row['metadata'] as { from: string | null }).from === from,
       )?.['created_at'] as Date;
     expect(changedAt(key).getTime()).toBeGreaterThanOrEqual(changedAt(null).getTime());
+  });
+
+  // ADR 0033: every server of a mesh gets its set; a change queues the organization's run.
+  it('sends every server of a mesh its peer set, versioned, and queues a run on each change', async () => {
+    if (!app) throw new Error('application did not start');
+    const mesh = '0192f0c0-0000-7000-8000-00000000e033';
+    await db.createOrganization(mesh);
+    const one = await enroll(mesh, 'mesh-one');
+    const two = await enroll(mesh, 'mesh-two');
+    // Each enrollment queued the organization's run, in its own transaction.
+    const queued = await rows(
+      "SELECT count(*)::int AS runs FROM shipkeep_jobs.job WHERE name = 'mesh-peers' AND data->>'organizationId' = $1",
+      [mesh],
+    );
+    expect(queued[0]?.['runs']).toBeGreaterThan(0);
+
+    const peers = app.get(MeshPeers);
+    expect(await peers.sync(mesh)).toBe(1n);
+    const store = app.get<AgentActionStore>(AGENT_ACTION_STORE);
+    const unit = app.get(PrismaUnitOfWork);
+    const setOf = async (nodeId: string, key: string) => {
+      const action = await unit.runTenant(mesh, () => store.findByKey(mesh, nodeId, key));
+      if (!action) throw new Error(`no action ${key}`);
+      const request = fromBinary(ActionRequestSchema, action.payload);
+      if (request.action.case !== 'configurePeers') throw new Error('not a peer set');
+      return request.action.value;
+    };
+    const first = await setOf(one.nodeId, `wg:1:${one.nodeId}`);
+    expect(first.version).toBe(1n);
+    expect(first.localAddress).toBe(`${one.wireguardIp}/24`);
+    expect(first.peers.map((peer) => [peer.nodeId, peer.allowedIps])).toEqual([
+      [two.nodeId, [`${two.wireguardIp}/32`]],
+    ]);
+    // A server that holds a higher version, after a restore, makes every set continue above it.
+    await peers.hello({ organizationId: mesh, nodeId: two.nodeId }, 41n);
+    expect((await setOf(one.nodeId, `wg:42:${one.nodeId}`)).version).toBe(42n);
+    expect((await setOf(two.nodeId, `wg:42:${two.nodeId}`)).peers).toHaveLength(1);
+    expect(
+      await rows(
+        'SELECT version::int AS version FROM wireguard_meshes WHERE organization_id = $1',
+        [mesh],
+      ),
+    ).toEqual([{ version: 42 }]);
   });
 
   it('refuses a range given twice, one that is not a /24, and a node address that is not a host', async () => {

@@ -129,6 +129,8 @@ export interface NodeStore {
     publicKey: string,
     address: string,
   ): Promise<boolean>;
+  /** Run under `runTenant(organizationId)`: the peer set version a node says it applied. */
+  setPeerListVersion(organizationId: string, id: string, version: bigint): Promise<void>;
   /** Run under `runTenant(organizationId)`: at most 100 nodes, newest first, exclusive cursor. */
   list(organizationId: string, beforeId?: string): Promise<NodeRecord[]>;
   /**
@@ -299,4 +301,17 @@ export interface ExecSessionCheckScheduler {
     userId: string;
     endsAt: Date;
   }): Promise<void>;
+}
+
+export const MESH_STORE = Symbol('MeshStore');
+
+/** The version of each organization's WireGuard peer set (ADR 0033). Run under `runTenant`. */
+export interface MeshStore {
+  /** The current version, 0 before the first set. */
+  current(organizationId: string): Promise<bigint>;
+  /**
+   * Takes the next version, above `above` too, and returns it. The row stays locked until the
+   * transaction ends, so two changes never share a version.
+   */
+  next(organizationId: string, above: bigint): Promise<bigint>;
 }

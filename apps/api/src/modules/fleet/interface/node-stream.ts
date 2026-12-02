@@ -14,6 +14,7 @@ import { NodeLiveness } from '../application/node-liveness';
 import { LogBatches } from '../application/log-batches';
 import { MetricsReports } from '../application/metrics-reports';
 import { StateReports } from '../application/state-reports';
+import { MeshPeers } from '../application/mesh-peers';
 import { WireGuardMembership } from '../application/wireguard-membership';
 import { NodeAuthenticationError, type NodeIdentity } from '../domain/node-identity';
 
@@ -41,6 +42,7 @@ export class NodeStream {
     private readonly metrics: MetricsReports,
     private readonly logs: LogBatches,
     private readonly membership: WireGuardMembership,
+    private readonly meshPeers: MeshPeers,
   ) {}
 
   async *connect(
@@ -93,6 +95,8 @@ export class NodeStream {
           // example, still connects: nothing of it was recorded, and its next Hello tries again.
           try {
             await this.membership.hello(identity, message.value.wireguardPublicKey);
+            // The peer set it holds: an older one gets the current set, a higher one a new version.
+            await this.meshPeers.hello(identity, message.value.peerListVersion);
           } catch (error) {
             this.logger.warn(
               `WireGuard key of node ${identity.nodeId} not recorded: ${error instanceof Error ? error.message : 'unknown error'}`,

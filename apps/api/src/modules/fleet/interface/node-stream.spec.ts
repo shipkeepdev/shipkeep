@@ -16,6 +16,7 @@ import type { NodeLiveness } from '../application/node-liveness';
 import { LogBatches } from '../application/log-batches';
 import { MetricsReports } from '../application/metrics-reports';
 import type { StateReports } from '../application/state-reports';
+import type { MeshPeers } from '../application/mesh-peers';
 import type { WireGuardMembership } from '../application/wireguard-membership';
 import { NodeStream } from './node-stream';
 
@@ -50,6 +51,14 @@ const membership = {
   },
 } as unknown as WireGuardMembership;
 
+const held: bigint[] = [];
+const meshPeers = {
+  hello: (_node: unknown, version: bigint) => {
+    held.push(version);
+    return Promise.resolve();
+  },
+} as unknown as MeshPeers;
+
 const identity = { nodeId: 'node', organizationId: 'org', serial: 'serial' };
 
 describe('stream timeouts and failure boundaries', () => {
@@ -83,6 +92,7 @@ describe('stream timeouts and failure boundaries', () => {
       new MetricsReports(),
       new LogBatches(),
       membership,
+      meshPeers,
     ).connect(input, context, identity);
     const rejected = expect(stream.next()).rejects.toMatchObject({ code: 4 });
     await vi.advanceTimersByTimeAsync(15_000);
@@ -108,6 +118,7 @@ describe('stream timeouts and failure boundaries', () => {
         new MetricsReports(),
         new LogBatches(),
         membership,
+        meshPeers,
       )
         .connect(input, context, identity)
         .next(),
@@ -150,6 +161,7 @@ describe('stream timeouts and failure boundaries', () => {
             leaseEpoch: 1n,
             agentVersion: 'test',
             wireguardPublicKey: 'key',
+            peerListVersion: 3n,
           },
         },
       }),
@@ -179,6 +191,7 @@ describe('stream timeouts and failure boundaries', () => {
       new MetricsReports(),
       new LogBatches(),
       membership,
+      meshPeers,
     ).connect(input, context, identity))
       responses.push(response.msg.case);
     expect(responses).toEqual(['welcome', 'actionRequest']);
@@ -188,6 +201,7 @@ describe('stream timeouts and failure boundaries', () => {
     // WireGuard key (ADR 0033).
     expect(hellos).toContainEqual(['node', 'test']);
     expect(keys).toContain('key');
+    expect(held).toContain(3n);
   });
 
   it('keeps a node connected when its WireGuard key cannot be recorded', async () => {
@@ -237,6 +251,7 @@ describe('stream timeouts and failure boundaries', () => {
       metrics,
       new LogBatches(),
       membership,
+      meshPeers,
     ).connect(input, new AbortController(), identity))
       if (response.msg.case === 'welcome') welcome.push(String(response.msg.value.metrics));
     return welcome;
