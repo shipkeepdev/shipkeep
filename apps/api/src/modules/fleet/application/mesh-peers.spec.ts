@@ -114,7 +114,7 @@ describe('MeshPeers (ADR 0033)', () => {
     expect(nodes.nodes[0]?.peerListVersion).toBe(9n);
   });
 
-  it('sends a server that holds an older set the current one, unless one is on its way', async () => {
+  it('sends a server the current set at every Hello, unless one is on its way', async () => {
     const { meshes, sent, waiting, peers } = setup();
     meshes.versions.set(org, 4n);
     await peers.hello({ organizationId: org, nodeId: id(2), serial: '0a' }, 1n, now);
@@ -127,10 +127,24 @@ describe('MeshPeers (ADR 0033)', () => {
     expect(sent).toHaveLength(1);
   });
 
-  it('sends nothing to a server that holds the current set, or that is not in the mesh', async () => {
+  it('sends the current set to a server that holds its version, which a restore can reissue', async () => {
     const { meshes, sent, peers } = setup();
     meshes.versions.set(org, 4n);
+    const later = new Date(now.getTime() + 1000);
     await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, 4n, now);
+    await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, 4n, later);
+    expect(sent.map((s) => s.idempotencyKey)).toEqual([
+      `wg:4:${id(1)}:${String(now.getTime())}`,
+      `wg:4:${id(1)}:${String(later.getTime())}`,
+    ]);
+    expect(peerSet(sent[0]).version).toBe(4n);
+    expect(meshes.versions.get(org)).toBe(4n);
+  });
+
+  it('sends nothing to a server that is not in the mesh, or before any set', async () => {
+    const { meshes, sent, peers } = setup();
+    await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, 0n, now);
+    meshes.versions.set(org, 4n);
     await peers.hello({ organizationId: org, nodeId: id(4), serial: '0a' }, 0n, now);
     await peers.hello({ organizationId: org, nodeId: id(3), serial: '0a' }, 0n, now);
     expect(sent).toEqual([]);

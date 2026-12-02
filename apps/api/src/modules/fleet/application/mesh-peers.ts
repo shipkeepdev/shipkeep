@@ -30,8 +30,8 @@ export const PEER_SET_KEY = /^wg:\d+:/;
 
 /**
  * Sends each server of an organization's WireGuard mesh its peer set (ADR 0033). A change of the
- * mesh's servers sends every one of them the set at the next version; a server that says it holds
- * an older version gets the current set when it connects. The version only grows: a server that
+ * mesh's servers sends every one of them the set at the next version; a server gets the current
+ * set when it connects. The version only grows: a server that
  * holds a higher one, after a restore of the control plane, makes it continue above.
  */
 @Injectable()
@@ -74,8 +74,10 @@ export class MeshPeers implements OnModuleInit {
 
   /**
    * A server's Hello: records the version it holds. A higher one than the organization's makes
-   * every server get a set above it; an older one gets the current set, unless a set is already on
-   * its way to it.
+   * every server get a set above it. Otherwise the server gets the current set, unless a set is
+   * already on its way to it: at the version it holds too, since a control plane restored from a
+   * snapshot can issue a version again for another set (ADR 0033), and the agent applies a set at
+   * its own version.
    */
   async hello(identity: NodeIdentity, held: bigint, now = new Date()): Promise<void> {
     const { organizationId, nodeId } = identity;
@@ -83,7 +85,7 @@ export class MeshPeers implements OnModuleInit {
       await this.nodes.setPeerListVersion(organizationId, nodeId, held);
       const current = await this.meshes.current(organizationId);
       if (held > current) return held;
-      if (held === current) return undefined;
+      if (current === 0n) return undefined;
       const members = meshMembers(await this.allNodes(organizationId));
       const member = members.find((candidate) => candidate.id === nodeId);
       if (!member) return undefined;
