@@ -1,12 +1,14 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/pem"
 	"io"
@@ -34,6 +36,9 @@ const testNode = "0192f0c0-0000-7000-8000-000000000002"
 const testOrg = "0192f0c0-0000-7000-8000-000000000001"
 
 var testToken = secret.NewString(strings.Repeat("a", 43))
+
+// testWireGuardKey is a public key as an agent sends it: 32 bytes in base64.
+var testWireGuardKey = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
 
 // streamUpdate is an action update and the connection, counted from 1, that carried it.
 type streamUpdate struct {
@@ -66,6 +71,9 @@ type testGateway struct {
 	acceptsMetrics atomic.Bool
 	metrics        chan *agentv1.MetricsReport
 	unexpected     atomic.Int32
+	// wireguardKey and helloKey are the WireGuard public keys of the last enrollment and Hello.
+	wireguardKey atomic.Pointer[string]
+	helloKey     atomic.Pointer[string]
 	// authority is the :authority of the last enrollment request.
 	authority atomic.Pointer[string]
 }
@@ -105,6 +113,8 @@ func (g *testGateway) Enroll(ctx context.Context, request *agentv1.EnrollRequest
 	if request.JoinToken != testToken.Expose() {
 		return nil, status.Error(codes.InvalidArgument, request.JoinToken)
 	}
+	key := request.GetWireguardPublicKey()
+	g.wireguardKey.Store(&key)
 	cert, err := g.certificate(request.CsrPem)
 	if err != nil {
 		return nil, err
@@ -174,12 +184,15 @@ func TestEnrollmentAndKeyRotationOverRealTLS(t *testing.T) {
 	address, server := startGateway(t, true)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	bundle, err := Enroll(ctx, Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, &agentv1.NodeFacts{Hostname: "test-node"}, "test")
+	bundle, err := Enroll(ctx, Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, &agentv1.NodeFacts{Hostname: "test-node"}, "test", testWireGuardKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bundle.NodeID != testNode || server.calls.Load() != 1 {
 		t.Fatal("enrollment identity missing")
+	}
+	if key := server.wireguardKey.Load(); key == nil || *key != testWireGuardKey {
+		t.Fatal("the enrollment did not carry the node's WireGuard public key")
 	}
 	conn, err := Open(Endpoint{Address: address}, bundle)
 	if err != nil {
@@ -208,7 +221,7 @@ func TestUntrustedGatewayNeverReceivesToken(t *testing.T) {
 		{wrongAddress, nodecredentials.Fingerprint(wrongHost.ca)},
 	} {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-		_, err := Enroll(ctx, Endpoint{Address: test.address}, test.fingerprint, false, testToken, nil, "test")
+		_, err := Enroll(ctx, Endpoint{Address: test.address}, test.fingerprint, false, testToken, nil, "test", "")
 		cancel()
 		if err == nil {
 			t.Fatal("accepted untrusted gateway")
@@ -252,7 +265,7 @@ func TestEnrollmentErrorsKeepTheirCause(t *testing.T) {
 		{address, "sha256:" + strings.Repeat("0", 64), "installation CA fingerprint mismatch", ""},
 	} {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-		_, err := Enroll(ctx, Endpoint{Address: test.address}, test.fingerprint, false, testToken, nil, "test")
+		_, err := Enroll(ctx, Endpoint{Address: test.address}, test.fingerprint, false, testToken, nil, "test", "")
 		cancel()
 		if err == nil || !strings.Contains(err.Error(), test.want) || (test.not != "" && strings.Contains(err.Error(), test.not)) {
 			t.Fatalf("enrollment error %v, want it to say %q", err, test.want)
@@ -263,7 +276,7 @@ func TestEnrollmentErrorsKeepTheirCause(t *testing.T) {
 func TestEnrollmentErrorsNeverEchoTokens(t *testing.T) {
 	address, server := startGateway(t, true)
 	rejected := secret.NewString(strings.Repeat("b", 43))
-	_, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, rejected, nil, "test")
+	_, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, rejected, nil, "test", "")
 	if err == nil || strings.Contains(err.Error(), rejected.Expose()) {
 		t.Fatal("RPC error disclosed token")
 	}
@@ -275,14 +288,14 @@ func TestEnrollmentErrorsNeverEchoTokens(t *testing.T) {
 
 func TestExpiredGatewayAndOversizedMessagesAreRejected(t *testing.T) {
 	address, server := startGateway(t, true, func(cert *x509.Certificate) { cert.NotAfter = time.Now().Add(-time.Minute) })
-	if _, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test"); err == nil {
+	if _, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test", ""); err == nil {
 		t.Fatal("accepted expired server certificate")
 	}
 	if server.calls.Load() != 0 {
 		t.Fatal("sent token to expired server")
 	}
 	address, server = startGateway(t, true)
-	if _, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, strings.Repeat("x", nodecredentials.MaxBytes)); err == nil {
+	if _, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, strings.Repeat("x", nodecredentials.MaxBytes), ""); err == nil {
 		t.Fatal("accepted oversized request")
 	}
 	if server.calls.Load() != 0 {

@@ -110,7 +110,7 @@ func TestStateReportFailuresLogOncePerOutage(t *testing.T) {
 func TestRunnerTransmitsStateReportsAfterWelcome(t *testing.T) {
 	address, server := startGateway(t, true)
 	server.reports = make(chan *agentv1.StateReport, 1)
-	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test")
+	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}
