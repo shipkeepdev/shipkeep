@@ -320,8 +320,6 @@
     services.forEach((service, i) => {
       const on = i === index;
       service.classList.toggle('on', on);
-      const mark = $('.lg', service);
-      mark.style.backgroundImage = `url(https://cdn.simpleicons.org/${mark.dataset.slug}/${on ? 'f2f2f3' : '6e6e74'})`;
     });
   let serviceIndex = 0;
   every(1300, () => lightService((serviceIndex = (serviceIndex + 1) % services.length)));
