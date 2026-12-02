@@ -130,6 +130,8 @@ describe('landing page in Chromium', () => {
     await page.goto(origin + path, { waitUntil: 'networkidle' });
     return { page, problems, elsewhere };
   }
+  /** The landing's own font families, each with the size and weight its pages use. */
+  const FONTS = ['400 16px Geist', '400 16px "Geist Mono"', '16px tabler-icons'];
   const violations = (page: Page): Promise<string[]> =>
     page.evaluate<string[]>('window.__csp || []');
 
@@ -138,14 +140,14 @@ describe('landing page in Chromium', () => {
       const { page, problems, elsewhere } = await open(landing.path);
       expect(await page.evaluate(() => document.documentElement.lang)).toBe(landing.lang);
       expect(elsewhere).toEqual([]);
-      // Its fonts and icons are the site's own, and loaded.
+      // Its fonts and icons are the site's own: each family has a face that loads, from this
+      // origin (the requests elsewhere are checked above). `document.fonts.check` alone would pass
+      // with no face declared at all, so the faces themselves are counted.
       expect(
-        await page.evaluate(() =>
-          ['400 16px Geist', '400 16px "Geist Mono"', '16px tabler-icons'].map((font) =>
-            document.fonts.check(font),
-          ),
+        await page.evaluate<boolean[]>(
+          `Promise.all(${JSON.stringify(FONTS)}.map((font) => document.fonts.load(font).then((faces) => faces.some((face) => face.status === 'loaded'))))`,
         ),
-      ).toEqual([true, true, true]);
+      ).toEqual(FONTS.map(() => true));
       // Before axe: it fetches stylesheets itself, which the page's CSP rightly refuses.
       expect(await violations(page)).toEqual([]);
       expect(problems).toEqual([]);
