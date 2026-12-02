@@ -139,7 +139,10 @@ export class ActionOutputPanel {
   private reading: symbol | undefined;
   /** Where a read that stopped on a full page goes on; otherwise a little before the last line. */
   private resume: string | undefined;
-  /** Reads left once the deployment has finished; none for one that had finished already. */
+  /**
+   * Reads left once the deployment has finished. They are armed for each deployment shown and each
+   * change of its state, so one that finished before the page saw it still gets its last lines.
+   */
   private settling = 0;
 
   constructor() {
@@ -154,14 +157,18 @@ export class ActionOutputPanel {
         this.kept.set(null);
         this.full.set(false);
         this.resume = undefined;
-        this.settling = 0;
         void this.load();
       });
     });
     effect((onCleanup) => {
+      // Another deployment, or a change of this one's state: the agent may send a finished
+      // deployment's last lines a few seconds after its end, or later if its stream was down.
+      this.environment();
+      this.applicationId();
+      this.deploymentId();
+      this.output();
       const running = this.running();
-      if (running) this.settling = SETTLE_READS;
-      if (!running && this.settling === 0) return;
+      this.settling = SETTLE_READS;
       const timer = setInterval(() => {
         // Once the deployment has finished, a few more reads catch the lines still on their way.
         if (!running) {

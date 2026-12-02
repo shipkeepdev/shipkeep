@@ -72,6 +72,37 @@ describe('action output panel (#265)', () => {
     expect(reads).toBe(3);
     fixture.destroy();
   });
+  it('reads a deployment that finished before it was shown a few more times, and the next one too', async () => {
+    vi.useFakeTimers();
+    const asked: string[] = [];
+    const api = {
+      actionOutput: (_e: unknown, _a: string, deploymentId: string) => {
+        asked.push(deploymentId.slice(-2));
+        return Promise.resolve(EMPTY);
+      },
+    };
+    TestBed.configureTestingModule({ providers: [{ provide: DeliveryApi, useValue: api }] });
+    TestBed.inject(I18n).use('en');
+    const fixture = TestBed.createComponent(ActionOutputPanel);
+    fixture.componentRef.setInput('environment', environment);
+    fixture.componentRef.setInput('applicationId', '0190f5a8-7b1c-7e2d-8f3a-0000000000dd');
+    fixture.componentRef.setInput('deploymentId', '0190f5a8-7b1c-7e2d-8f3a-0000000000ee');
+    fixture.componentRef.setInput('output', 'release');
+    fixture.componentRef.setInput('running', false);
+    fixture.detectChanges();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked).toEqual(['ee']);
+    // Its last lines may still be on their way: two more reads, then none.
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(asked).toEqual(['ee', 'ee', 'ee']);
+    // Another deployment that had finished as well, shown in the same panel.
+    fixture.componentRef.setInput('deploymentId', '0190f5a8-7b1c-7e2d-8f3a-0000000000ff');
+    fixture.detectChanges();
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(asked).toEqual(['ee', 'ee', 'ee', 'ff', 'ff', 'ff']);
+    fixture.destroy();
+  });
+
   it('reads the output it is given, and reads again when it is given another', async () => {
     const asked: string[] = [];
     const api = {
