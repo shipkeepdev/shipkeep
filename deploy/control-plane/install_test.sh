@@ -57,6 +57,17 @@ refuse 'Give --resume yes with --dir only' --resume yes --smtp-user ''
 refuse 'Run with sudo' --resume yes --dir /opt/shipkeep
 # Except the builds' size of a single machine, which a run refused for it changes on resuming (#572).
 refuse 'Run with sudo' --resume yes --dir /opt/shipkeep --build-disk 20
+# A migration of the single machine's server part (#569) takes its settings from the installation,
+# and only the builds' size as an option.
+refuse 'Invalid --migrate' --migrate no
+refuse 'Invalid --migrate' --migrate "yes;id"
+refuse 'Give --migrate yes with --dir only' --migrate yes --domain shipkeep.example.com
+refuse 'Give --migrate yes with --dir only' --migrate yes --resume yes
+refuse 'Give --migrate yes with --dir only' --migrate yes --single-machine yes
+refuse 'Give --migrate yes with --dir only' --migrate yes --smtp-user ''
+refuse 'Run with sudo' --migrate yes --dir /opt/shipkeep
+refuse 'Run with sudo' --migrate yes --dir /opt/shipkeep --build-disk 20
+refuse 'Invalid --build-disk' --migrate yes --build-disk 4
 # shellcheck disable=SC2016
 for size in 0 4 4097 05 10G -1 1e3 ' 10' $'10\n' '$(id)' 99999; do
   refuse 'Invalid --build-disk' --build-disk "$size"
@@ -521,6 +532,42 @@ grep -q 'Remove its agent part' "$work/resume-output" || die "the separate machi
 resume_with "${separate_state}started\naccount\n" 0 1 0 >"$work/resume-output" 2>&1 || die "a separate resume without an agent failed: $(<"$work/resume-output")"
 [[ $(<"$work/resume-calls") == "compose up -d" ]] || die "a machine without an agent got one: $(<"$work/resume-calls")"
 ! grep -q 'runs an agent' "$work/resume-output" || die 'an agent was said on a machine without one'
+
+# The single machine's migration (#569) runs the server installer of the image with --migrate yes,
+# the machine's role and the agent of the image, the builds' size when given, and no join token.
+migrate_with() (
+  # shellcheck disable=SC2034
+  single=1 domain=shipkeep.example.com build_disk=$1 test_work=$work
+  : >"$work/migrate-calls"
+  # shellcheck disable=SC2329
+  compose() {
+    case "$*" in
+      *'server ca-fingerprint') printf 'sha256:%s\n' "$(printf 'c%.0s' {1..64})" ;;
+      *manifest.json) printf '{"installer":"%s","amd64":"%s","arm64":"%s"}\n' "$(printf '1%.0s' {1..64})" "$(printf '2%.0s' {1..64})" "$(printf '3%.0s' {1..64})" ;;
+      *) return 1 ;;
+    esac
+  }
+  # shellcheck disable=SC2329
+  # The function under test has a work variable of its own.
+  mktemp() { command mktemp -d "$test_work/cp-install.XXXXXX"; }
+  # The image's files, as image_file checks them: a stand-in installer that records how it ran.
+  # Its lines expand when it runs, not here.
+  # shellcheck disable=SC2329,SC2016
+  image_file() {
+    case $2 in
+      install-*) printf '%s\n' 'printf "%s\n" "$*" >>"$CALLS"; if read -r line; then printf "stdin %s\n" "$line" >>"$CALLS"; fi' >"$3" ;;
+      agent-*) : >"$3" ;;
+    esac
+  }
+  CALLS=$work/migrate-calls migrate_this_server
+)
+migrate_with '' >"$work/migrate-output" 2>&1 || die "the migration failed: $(<"$work/migrate-output")"
+[[ $(<"$work/migrate-calls") == "--migrate yes --control-plane shipkeep.example.com:7443 --ca-fingerprint sha256:$(printf 'c%.0s' {1..64}) --origin https://shipkeep.example.com --amd64-sha256 $(printf '2%.0s' {1..64}) --arm64-sha256 $(printf '3%.0s' {1..64}) --local-control-plane 127.0.0.1:3000 --agent-file $work/cp-install."??????"/agent" ]] ||
+  die "the server installer did not run as a migration of this single machine: $(<"$work/migrate-calls")"
+migrate_with 20 >"$work/migrate-output" 2>&1 || die "the migration with a builds size failed: $(<"$work/migrate-output")"
+grep -q -- ' --build-disk 20$' "$work/migrate-calls" || die "the builds size was not passed: $(<"$work/migrate-calls")"
+! grep -q '^stdin' "$work/migrate-calls" || die 'the migration was given something to read: no join token is asked for'
+[[ -z $(find "$work" -maxdepth 1 -name 'cp-install.*' -print -quit) ]] || die 'the image files were left behind'
 
 # What an earlier run of the server installer left, read from a tree that stands in for /.
 server=$work/server

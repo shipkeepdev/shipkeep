@@ -27,7 +27,7 @@ import {
   type EnvironmentRef,
   type Release,
 } from './delivery-api';
-import { BuildOutputPanel } from './build-output-panel';
+import { ActionOutputPanel } from './action-output-panel';
 import { deploymentKind, KIND_CAUSE, KIND_TITLE } from './deployment-kind';
 import { deploymentView, type Text, timelineEnded } from './deployment-view';
 
@@ -39,7 +39,7 @@ const SETTLE_READS = 3;
 /** 15 Deployment (#265): what one deployment went through, step by step, live while it runs. */
 @Component({
   selector: 'sk-deployment-page',
-  imports: [BuildOutputPanel, Icon, RouterLink, T],
+  imports: [ActionOutputPanel, Icon, RouterLink, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @switch (state()) {
@@ -144,20 +144,23 @@ const SETTLE_READS = 3;
 
             <!-- A release of an image builds nothing; a stop or a maintenance change neither. -->
             @if (builds()) {
-              <sk-build-output
+              <sk-action-output
+                output="build"
                 [environment]="environment()"
                 [applicationId]="applicationId()"
                 [deploymentId]="deploymentId()"
                 [running]="!v.finished"
               />
             }
+            <!-- Once the deployment has reached its release command: a failed build never runs it. -->
             @if (runsRelease()) {
-              <div class="note">
-                <sk-icon name="info-circle" class="text-mute" />
-                <span>{{
-                  'The output of the release command will appear here once it is collected.' | t
-                }}</span>
-              </div>
+              <sk-action-output
+                output="release"
+                [environment]="environment()"
+                [applicationId]="applicationId()"
+                [deploymentId]="deploymentId()"
+                [running]="!v.finished"
+              />
             }
           </div>
         }
@@ -220,10 +223,11 @@ export class DeploymentPage {
     const d = this.deployment();
     return d ? deploymentKind(d) === 'deploy' && d.build : false;
   });
-  /** True for a deployment of a release that runs its release command first. */
+  /** True for a deployment that has reached the release command its release runs first. */
   protected readonly runsRelease = computed(() => {
     const d = this.deployment();
-    return d ? deploymentKind(d) === 'deploy' && d.release : false;
+    const reached = this.timeline()?.steps.some((step) => step.to === 'releasing') ?? false;
+    return d ? deploymentKind(d) === 'deploy' && d.release && reached : false;
   });
   protected readonly title = computed(() => {
     const d = this.deployment();

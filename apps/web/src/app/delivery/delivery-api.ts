@@ -15,8 +15,8 @@ export type ApplicationMetrics = Schema<'ApplicationMetricsDto'>;
 export type MetricsRange = '1h' | '24h' | '7d';
 export type ApplicationLogs = Schema<'LogsDto'>;
 export type LogLine = Schema<'LogLineDto'>;
-export type BuildOutput = Schema<'BuildOutputDto'>;
-export type BuildLine = Schema<'BuildLineDto'>;
+export type ActionOutput = Schema<'ActionOutputDto'>;
+export type OutputLine = Schema<'OutputLineDto'>;
 export type ExecSession = Schema<'ExecSessionDto'>;
 export type RepositoryConfig = Schema<'RepositoryConfigDto'>;
 export type RepositoryConfigPreview = Schema<'RepositoryConfigPreviewDto'>;
@@ -221,18 +221,25 @@ export class DeliveryApi extends WorkspaceApi {
       ),
     );
   }
-  /** One deployment's build output, oldest first (ADR 0032). */
-  async buildOutput(
+  /** One deployment's build or release task output, oldest first (ADR 0032). */
+  async actionOutput(
     environment: EnvironmentRef,
     applicationId: string,
     deploymentId: string,
+    output: 'build' | 'release',
     query: { from?: string; limit?: number },
-  ): Promise<BuildOutput> {
+  ): Promise<ActionOutput> {
+    const params = { params: { path: { ...environment, applicationId, deploymentId }, query } };
     return this.required(() =>
-      this.client.GET(
-        '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/build-output',
-        { params: { path: { ...environment, applicationId, deploymentId }, query } },
-      ),
+      output === 'build'
+        ? this.client.GET(
+            '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/build-output',
+            params,
+          )
+        : this.client.GET(
+            '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/release-output',
+            params,
+          ),
     );
   }
   /** Opens an exec session in a running replica; the browser then joins it over a WebSocket. */

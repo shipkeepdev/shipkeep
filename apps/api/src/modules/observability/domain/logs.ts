@@ -61,7 +61,8 @@ export interface LogRecord {
 }
 
 /** The output of a deployment's action: its build's, or its release task's. */
-export type ActionOutput = 'build' | 'release';
+export const ACTION_OUTPUTS = ['build', 'release'] as const;
+export type ActionOutput = (typeof ACTION_OUTPUTS)[number];
 
 /**
  * A build or release task action the control plane queued on a node, and its deployment (ADR
@@ -323,11 +324,12 @@ export function distinctLines(lines: readonly LogLine[]): LogLine[] {
   });
 }
 
-/** A search of one deployment's build output (ADR 0032), read forward from `from`. */
-export interface BuildLogSearch {
+/** A search of one deployment's build or release task output (ADR 0032), read from `from`. */
+export interface OutputSearch {
   readonly organizationId: string;
   readonly applicationId: string;
   readonly deploymentId: string;
+  readonly output: ActionOutput;
   readonly from: Date;
   /** `from` to the nanosecond, as a live view gives the time of its last line. */
   readonly fromExact?: string | undefined;
@@ -336,33 +338,35 @@ export interface BuildLogSearch {
 }
 
 /**
- * The LogsQL query of a deployment's build output: the lines the control plane labelled with that
- * deployment, oldest first, from identifiers it validated.
+ * The LogsQL query of a deployment's build or release task output: the lines the control plane
+ * labelled with that deployment and that output, oldest first, from values it validated.
  */
-export function buildLogsQuery(search: BuildLogSearch): string {
+export function outputLogsQuery(search: OutputSearch): string {
   if (
     !UUID.test(search.organizationId) ||
     !UUID.test(search.applicationId) ||
-    !UUID.test(search.deploymentId)
+    !UUID.test(search.deploymentId) ||
+    !ACTION_OUTPUTS.includes(search.output)
   )
-    throw new Error('invalid build log search scope');
+    throw new Error('invalid output search scope');
+  const output = search.output;
   return [
-    `{org="${search.organizationId}",app="${search.applicationId}",instance="build",stream="build"}`,
+    `{org="${search.organizationId}",app="${search.applicationId}",instance="${output}",stream="${output}"}`,
     `deployment:="${search.deploymentId}"`,
     `_time:[${exactTime(search.fromExact) ?? search.from.toISOString()}, ${search.to.toISOString()}]`,
     `| sort by (_time) | limit ${String(search.limit)}`,
   ].join(' ');
 }
 
-/** One line of a build's output, as the API returns it. */
-export interface BuildLine {
+/** One line of a build's or a release task's output, as the API returns it. */
+export interface OutputLine {
   readonly time: string;
   readonly line: string;
   readonly truncated: boolean;
 }
 
-/** A build line of VictoriaLogs' answer, or undefined when it is not one. */
-export function buildLineOf(record: unknown): BuildLine | undefined {
+/** A line of that output in VictoriaLogs' answer, or undefined when it is not one. */
+export function outputLineOf(record: unknown, output: ActionOutput): OutputLine | undefined {
   if (!record || typeof record !== 'object') return undefined;
   const value = record as Record<string, unknown>;
   const time = fullTime(value['_time']);
@@ -370,15 +374,15 @@ export function buildLineOf(record: unknown): BuildLine | undefined {
   if (
     time === undefined ||
     typeof line !== 'string' ||
-    value['stream'] !== 'build' ||
-    value['instance'] !== 'build'
+    value['stream'] !== output ||
+    value['instance'] !== output
   )
     return undefined;
   return { time, line, truncated: value['truncated'] === 'true' };
 }
 
 /** The lines without the copies an agent sent again after an outage, in their order. */
-export function distinctBuildLines(lines: readonly BuildLine[]): BuildLine[] {
+export function distinctOutputLines(lines: readonly OutputLine[]): OutputLine[] {
   const seen = new Set<string>();
   return lines.filter((line) => {
     const key = JSON.stringify([line.time, line.line]);
