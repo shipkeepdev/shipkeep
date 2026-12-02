@@ -188,6 +188,10 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 				return nil, err
 			}
 			report.PeerListVersion = peerListVersion()
+			// Where the mesh last heard each peer from, for endpoint discovery (ADR 0033).
+			if mesh != nil {
+				report.WireguardPeers = wireguard.SeenReport(mesh.Seen(ctx, time.Now()))
+			}
 			// The containers first: the certificates take the room they leave in the report,
 			// with a margin for the epoch and the time added when it is sent.
 			report.Certificates = certwatch.Within(certificates.Snapshot(time.Now()), gateway.MaxReportBytes-64-proto.Size(report))

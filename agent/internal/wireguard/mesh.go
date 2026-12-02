@@ -2,6 +2,7 @@ package wireguard
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 )
@@ -182,6 +184,46 @@ func (m *Mesh) down(ctx context.Context) {
 		return
 	}
 	m.downPending, m.live = false, 0
+}
+
+// seenWithin is how recent a handshake must be for its endpoint to be reported: WireGuard
+// handshakes again every two minutes while packets flow, and the keepalive keeps them flowing.
+const seenWithin = 3 * time.Minute
+
+// Seen is where shipkeep0 heard each peer from in the last three minutes, for the control plane's
+// endpoint discovery (ADR 0033). Nothing when the mesh is down or cannot be read.
+func (m *Mesh) Seen(ctx context.Context, now time.Time) []Seen {
+	m.mu.Lock()
+	up := m.up
+	m.mu.Unlock()
+	if !up {
+		return nil
+	}
+	all, err := m.Link.Seen(ctx)
+	if err != nil {
+		m.log().Warn("peers of the private network not read", "error", err)
+		return nil
+	}
+	recent := make([]Seen, 0, len(all))
+	for _, peer := range all {
+		if peer.Endpoint.IsValid() && !peer.LastHandshake.IsZero() && now.Sub(peer.LastHandshake) <= seenWithin && len(recent) < MaxPeers {
+			recent = append(recent, peer)
+		}
+	}
+	return recent
+}
+
+// SeenReport is seen as a state report carries it.
+func SeenReport(seen []Seen) []*agentv1.WireGuardPeerSeen {
+	report := make([]*agentv1.WireGuardPeerSeen, 0, len(seen))
+	for _, peer := range seen {
+		report = append(report, &agentv1.WireGuardPeerSeen{
+			PublicKey:     base64.StdEncoding.EncodeToString(peer.PublicKey[:]),
+			Endpoint:      peer.Endpoint.String(),
+			LastHandshake: timestamppb.New(peer.LastHandshake),
+		})
+	}
+	return report
 }
 
 func (m *Mesh) hold(message *agentv1.ConfigurePeers, config Config) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"time"
 )
 
 // Link is the kernel's side of the mesh: shipkeep0, its address and its WireGuard device. The agent
@@ -19,10 +20,20 @@ type Link interface {
 	// Configure sets the device's private key and port, and makes peers its whole peer set. A peer
 	// it keeps keeps its session, and the endpoint it roamed to when the set names none.
 	Configure(ctx context.Context, key Key, port int, peers []Peer) error
+	// Seen is where shipkeep0 last heard each peer from, for endpoint discovery (ADR 0033). A peer
+	// it never heard from has no endpoint.
+	Seen(ctx context.Context) ([]Seen, error)
 	// Present reports whether shipkeep0 exists.
 	Present(ctx context.Context) (bool, error)
 	// Down removes shipkeep0, when it exists and is WireGuard.
 	Down(ctx context.Context) error
+}
+
+// Seen is where shipkeep0 last heard one peer from: the source of its latest authenticated packet.
+type Seen struct {
+	PublicKey     [32]byte
+	Endpoint      netip.AddrPort
+	LastHandshake time.Time
 }
 
 // errNotWireGuard refuses to touch an interface named shipkeep0 that something else made.

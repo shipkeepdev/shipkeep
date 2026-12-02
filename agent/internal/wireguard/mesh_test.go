@@ -1,7 +1,9 @@
 package wireguard
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/netip"
 	"os"
@@ -28,6 +30,7 @@ type fakeLink struct {
 	address  netip.Prefix
 	peers    []Peer
 	port     int
+	seen     []Seen
 }
 
 func (l *fakeLink) record(call string) {
@@ -58,6 +61,12 @@ func (l *fakeLink) Configure(_ context.Context, _ Key, port int, peers []Peer) e
 	l.record("configure")
 	l.port, l.peers = port, slices.Clone(peers)
 	return nil
+}
+
+func (l *fakeLink) Seen(context.Context) ([]Seen, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.seen), nil
 }
 
 func (l *fakeLink) Present(context.Context) (bool, error) {
@@ -423,5 +432,33 @@ func TestMeshWithoutAKeyStaysOut(t *testing.T) {
 	}
 	if err := mesh.Apply(t.Context(), validPeers(), config); !errors.Is(err, errNoKey) || len(link.take()) != 0 {
 		t.Fatalf("a node without a key joined: %v", err)
+	}
+}
+
+// Endpoint discovery (ADR 0033): only peers heard from lately, with where they were heard from.
+func TestMeshReportsThePeersItHeardFromLately(t *testing.T) {
+	mesh, link, _ := testMesh(t)
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	key := func(fill byte) [32]byte { return [32]byte(bytes.Repeat([]byte{fill}, 32)) }
+	link.seen = []Seen{
+		{PublicKey: key(2), Endpoint: netip.MustParseAddrPort("198.51.100.4:40123"), LastHandshake: now.Add(-time.Minute)},
+		{PublicKey: key(3), Endpoint: netip.MustParseAddrPort("198.51.100.5:51820"), LastHandshake: now.Add(-10 * time.Minute)},
+		{PublicKey: key(4), LastHandshake: now.Add(-time.Minute)},
+		{PublicKey: key(5), Endpoint: netip.MustParseAddrPort("[2001:db8::5]:51820")},
+	}
+	if seen := mesh.Seen(t.Context(), now); seen != nil {
+		t.Fatalf("a mesh that is down reported %v", seen)
+	}
+	if err := apply(t, mesh, validPeers()); err != nil {
+		t.Fatal(err)
+	}
+	seen := mesh.Seen(t.Context(), now)
+	if len(seen) != 1 || seen[0].PublicKey != key(2) {
+		t.Fatalf("seen %v", seen)
+	}
+	report := SeenReport(seen)
+	if len(report) != 1 || report[0].GetPublicKey() != base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32)) ||
+		report[0].GetEndpoint() != "198.51.100.4:40123" || !report[0].GetLastHandshake().AsTime().Equal(now.Add(-time.Minute)) {
+		t.Fatalf("report %v", report)
 	}
 }

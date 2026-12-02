@@ -213,6 +213,12 @@ func TestRealMeshCarriesTrafficOnlyThroughItsFirewall(t *testing.T) {
 		t.Fatalf("forwarding on %s is %q", Interface, forwarding)
 	}
 
+	// Where the server heard the peer from, for endpoint discovery: the peer's public address.
+	seen := mesh.Seen(t.Context(), time.Now())
+	if len(seen) != 1 || seen[0].Endpoint != netip.MustParseAddrPort("11.0.0.2:51820") || seen[0].PublicKey != [32]byte(peerKey.PublicKey()) {
+		t.Fatalf("seen %+v", seen)
+	}
+
 	// The peer does not reach the server's own service through the mesh, because of the firewall:
 	// without the table it does.
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "10.210.7.1:8081")
