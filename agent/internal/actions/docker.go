@@ -34,6 +34,7 @@ type Engine interface {
 	StopContainer(ctx context.Context, id string, timeout int) error
 	RemoveContainer(ctx context.Context, id string, volumes bool) error
 	WaitContainer(ctx context.Context, id string) (int, error)
+	FollowLogs(ctx context.Context, ref string, since time.Time, emit func(docker.LogLine) error) error
 }
 
 var (
@@ -78,6 +79,7 @@ type handlerOptions struct {
 	upgrader        *Upgrader
 	exec            *execSettings
 	builds          *buildSettings
+	tasks           *taskOutput
 	controlPlane    bool
 }
 
@@ -159,7 +161,7 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 			return healthCheck(engine, prober, req.GetHealthCheck())
 		}, Result: healthResult},
 		"run_release_task": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
-			return releaseTask(engine, req.GetRunReleaseTask(), settings.workloads)
+			return releaseTask(engine, req, settings.workloads, settings.tasks)
 		}, Result: releaseResult},
 		"remove_volume": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
 			return removeVolume(engine, confirmations, req.GetRemoveVolume())

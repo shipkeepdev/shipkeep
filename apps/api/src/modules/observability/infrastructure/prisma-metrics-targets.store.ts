@@ -2,11 +2,17 @@ import { Injectable } from '@nestjs/common';
 
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { MetricsTargets } from '../application/ports';
-import type { BuildTarget } from '../domain/logs';
+import type { ActionOutput, ActionTarget } from '../domain/logs';
 import type { ContainerTarget, HostTarget } from '../domain/metrics';
 
 /** A deployment's step key, as the pipeline names its actions: `d:<deployment>:<step>`. */
 const DEPLOYMENT_KEY = /^d:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):/;
+
+/** The actions whose output the control plane keeps, by their kind, and what that output is. */
+const OUTPUTS: ReadonlyMap<string, ActionOutput> = new Map([
+  ['buildImage', 'build'],
+  ['runReleaseTask', 'release'],
+]);
 
 @Injectable()
 export class PrismaMetricsTargets implements MetricsTargets {
@@ -60,23 +66,32 @@ export class PrismaMetricsTargets implements MetricsTargets {
     };
   }
 
-  async buildsOnNode(
+  async actionsOnNode(
     organizationId: string,
     nodeId: string,
     actionIds: readonly string[],
-  ): Promise<BuildTarget[]> {
+  ): Promise<ActionTarget[]> {
     const actions = await this.database.client.agentAction.findMany({
-      where: { organizationId, nodeId, kind: 'buildImage', id: { in: [...actionIds] } },
-      select: { id: true, idempotencyKey: true },
+      where: {
+        organizationId,
+        nodeId,
+        kind: { in: [...OUTPUTS.keys()] },
+        id: { in: [...actionIds] },
+      },
+      select: { id: true, kind: true, idempotencyKey: true },
     });
-    const deploymentOf = new Map<string, string>();
+    const deploymentOf = new Map<string, { deploymentId: string; output: ActionOutput }>();
     for (const action of actions) {
-      const deployment = DEPLOYMENT_KEY.exec(action.idempotencyKey)?.[1];
-      if (deployment) deploymentOf.set(action.id, deployment);
+      const deploymentId = DEPLOYMENT_KEY.exec(action.idempotencyKey)?.[1];
+      const output = OUTPUTS.get(action.kind);
+      if (deploymentId && output) deploymentOf.set(action.id, { deploymentId, output });
     }
     if (deploymentOf.size === 0) return [];
     const deployments = await this.database.client.deployment.findMany({
-      where: { organizationId, id: { in: [...new Set(deploymentOf.values())] } },
+      where: {
+        organizationId,
+        id: { in: [...new Set([...deploymentOf.values()].map((action) => action.deploymentId))] },
+      },
       select: {
         id: true,
         applicationId: true,
@@ -84,12 +99,13 @@ export class PrismaMetricsTargets implements MetricsTargets {
       },
     });
     const byId = new Map(deployments.map((deployment) => [deployment.id, deployment]));
-    return [...deploymentOf].flatMap(([actionId, deploymentId]) => {
+    return [...deploymentOf].flatMap(([actionId, { deploymentId, output }]) => {
       const deployment = byId.get(deploymentId);
       return deployment
         ? [
             {
               actionId,
+              output,
               deploymentId,
               applicationId: deployment.applicationId,
               projectId: deployment.application.projectId,

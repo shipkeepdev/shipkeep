@@ -139,8 +139,9 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 	defer sessions.Close()
 	options = append(options, actions.WithExec(actions.DockerExec(engine), execStreams{streams}, sessions))
 	// Builds with the server's rootless BuildKit (ADR 0030), in their own lane (ADR 0032). Their
-	// output goes on the log stream, never to the agent's own log.
+	// output goes on the log stream, never to the agent's own log, and so does release tasks'.
 	buildOutput := logship.NewBuildOutput()
+	options = append(options, actions.WithTaskLines(buildOutput))
 	// The key of the applications' build cache namespaces, the agent's own. Without it, builds
 	// fail and say so; everything else runs.
 	cacheSecret, err := buildkit.LoadCacheSecret(filepath.Join(a.cfg.Paths.StateDir, "build-cache.key"))
