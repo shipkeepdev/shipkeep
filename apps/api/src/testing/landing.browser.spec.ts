@@ -100,8 +100,14 @@ describe('landing page in Chromium', () => {
     }
   });
 
-  /** A page whose third-party requests (fonts, icons, logos) are answered locally. */
-  async function open(path: string, width = 1440): Promise<{ page: Page; problems: string[] }> {
+  /**
+   * A page that loads nothing from another site (#210): its fonts, icons and logos are its own. A
+   * request elsewhere is refused and listed, and the first test fails on it.
+   */
+  async function open(
+    path: string,
+    width = 1440,
+  ): Promise<{ page: Page; problems: string[]; elsewhere: string[] }> {
     if (!browser) throw new Error('Chromium did not start');
     const context = await browser.newContext({
       viewport: { width, height: 900 },
@@ -109,17 +115,12 @@ describe('landing page in Chromium', () => {
     });
     const page = await context.newPage();
     const problems: string[] = [];
+    const elsewhere: string[] = [];
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       if (url.origin === origin) return route.continue();
-      // Fonts and icon stylesheets come as empty CSS, logos as an empty SVG: hermetic and quiet.
-      if (route.request().resourceType() === 'stylesheet')
-        return route.fulfill({ status: 200, contentType: 'text/css', body: '' });
-      return route.fulfill({
-        status: 200,
-        contentType: 'image/svg+xml',
-        body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
-      });
+      elsewhere.push(url.href);
+      return route.abort();
     });
     await page.addInitScript(RECORD_VIOLATIONS);
     page.on('console', (message) => {
@@ -127,15 +128,26 @@ describe('landing page in Chromium', () => {
     });
     page.on('pageerror', (error) => problems.push(error.message));
     await page.goto(origin + path, { waitUntil: 'networkidle' });
-    return { page, problems };
+    return { page, problems, elsewhere };
   }
+  /** The landing's own font families, each with the size and weight its pages use. */
+  const FONTS = ['400 16px Geist', '400 16px "Geist Mono"', '16px tabler-icons'];
   const violations = (page: Page): Promise<string[]> =>
     page.evaluate<string[]>('window.__csp || []');
 
   for (const landing of PAGES) {
-    it(`loads ${landing.path} without error, CSP violation or accessibility issue`, async () => {
-      const { page, problems } = await open(landing.path);
+    it(`loads ${landing.path} without error, request elsewhere, CSP violation or accessibility issue`, async () => {
+      const { page, problems, elsewhere } = await open(landing.path);
       expect(await page.evaluate(() => document.documentElement.lang)).toBe(landing.lang);
+      expect(elsewhere).toEqual([]);
+      // Its fonts and icons are the site's own: each family has a face that loads, from this
+      // origin (the requests elsewhere are checked above). `document.fonts.check` alone would pass
+      // with no face declared at all, so the faces themselves are counted.
+      expect(
+        await page.evaluate<boolean[]>(
+          `Promise.all(${JSON.stringify(FONTS)}.map((font) => document.fonts.load(font).then((faces) => faces.some((face) => face.status === 'loaded'))))`,
+        ),
+      ).toEqual(FONTS.map(() => true));
       // Before axe: it fetches stylesheets itself, which the page's CSP rightly refuses.
       expect(await violations(page)).toEqual([]);
       expect(problems).toEqual([]);
