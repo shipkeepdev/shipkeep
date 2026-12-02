@@ -99,7 +99,7 @@ func testMesh(t *testing.T) (*Mesh, *fakeLink, func(bool)) {
 		return errors.New("no CAP_NET_ADMIN")
 	}
 	link := &fakeLink{}
-	mesh := &Mesh{StateDir: dir, Key: key, Firewall: &Firewall{Set: set}, Link: link}
+	mesh := &Mesh{StateDir: dir, Key: key, Firewall: &Firewall{Set: set, Watch: unwatched}, Link: link}
 	return mesh, link, func(ok bool) { mu.Lock(); firewallOK = ok; mu.Unlock() }
 }
 
@@ -187,7 +187,7 @@ func TestMeshRestoresTheKeptSetAtStart(t *testing.T) {
 	}
 	// The agent starts again, the control plane out of reach.
 	link := &fakeLink{}
-	again := &Mesh{StateDir: mesh.StateDir, Key: mesh.Key, Firewall: &Firewall{Set: func() error { return nil }}, Link: link}
+	again := &Mesh{StateDir: mesh.StateDir, Key: mesh.Key, Firewall: &Firewall{Set: func() error { return nil }, Watch: unwatched}, Link: link}
 	if err := again.Restore(); err != nil {
 		t.Fatal(err)
 	}
@@ -238,6 +238,49 @@ func TestMeshRunTakesItDownWithoutFirewallAndBringsItBack(t *testing.T) {
 	}
 }
 
+// A control plane restored from a snapshot can issue a version again, for another set: that set
+// replaces the node's.
+func TestMeshReplacesItsSetWithAnotherAtTheSameVersion(t *testing.T) {
+	mesh, link, _ := testMesh(t)
+	if err := apply(t, mesh, validPeers()); err != nil {
+		t.Fatal(err)
+	}
+	link.take()
+	reissued := validPeers()
+	reissued.Peers = reissued.GetPeers()[:2]
+	if err := apply(t, mesh, reissued); err != nil {
+		t.Fatal(err)
+	}
+	if calls := link.take(); !slices.Equal(calls, []string{"conflicts 10.210.3.0/24", "up 10.210.3.7/24", "configure"}) {
+		t.Fatalf("calls %v", calls)
+	}
+	if mesh.Version() != 5 || len(link.peers) != 2 {
+		t.Fatalf("version %d, %d peers", mesh.Version(), len(link.peers))
+	}
+	kept, _, err := LoadPeers(mesh.StateDir, mesh.PublicKey())
+	if err != nil || !proto.Equal(kept, reissued) {
+		t.Fatalf("the reissued set was not kept: %v", err)
+	}
+}
+
+// A notification about the firewall table makes Run check the mesh at once.
+func TestMeshRunChecksAsSoonAsTheFirewallChanges(t *testing.T) {
+	mesh, _, _ := testMesh(t)
+	var sets counter
+	changes := make(chan struct{}, 1)
+	mesh.Firewall.Set = func() error { sets.add(); return nil }
+	mesh.Firewall.Watch = func(context.Context) (<-chan struct{}, error) { return changes, nil }
+	mesh.Interval = time.Hour
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); mesh.Run(ctx) }()
+	waitUntil(t, "the first check", func() bool { return sets.get() == 1 })
+	changes <- struct{}{}
+	waitUntil(t, "a check after the change", func() bool { return sets.get() == 2 })
+	cancel()
+	<-done
+}
+
 func TestMeshRunChecksUntilItsContextEnds(t *testing.T) {
 	mesh, _, _ := testMesh(t)
 	var mu sync.Mutex
@@ -266,7 +309,7 @@ func TestMeshRunChecksUntilItsContextEnds(t *testing.T) {
 
 func TestMeshWithoutAKeyStaysOut(t *testing.T) {
 	link := &fakeLink{}
-	mesh := &Mesh{StateDir: t.TempDir(), Firewall: &Firewall{Set: func() error { return nil }}, Link: link}
+	mesh := &Mesh{StateDir: t.TempDir(), Firewall: &Firewall{Set: func() error { return nil }, Watch: unwatched}, Link: link}
 	config, err := Validate(validPeers(), ownKey)
 	if err != nil {
 		t.Fatal(err)

@@ -55,6 +55,9 @@ func (m *Mesh) Version() uint64 {
 
 // Apply brings shipkeep0 to config, the validated form of message, and keeps message on disk. A
 // set older than the one the node holds changes nothing: a late delivery never takes the mesh back.
+// A set at the version the node holds is applied: the same set, which the control plane sends at
+// every connection, puts back what was changed underneath, and another one replaces the node's,
+// as a control plane restored from a snapshot can issue a version again (ADR 0033).
 func (m *Mesh) Apply(_ context.Context, message *agentv1.ConfigurePeers, config Config) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -90,23 +93,11 @@ func (m *Mesh) Restore() error {
 	return nil
 }
 
-// Run checks the mesh until ctx ends, every 30 seconds: it writes the firewall table again and
-// takes shipkeep0 down when it cannot, and brings the held set back when shipkeep0 is gone.
+// Run checks the mesh until ctx ends: at once, as soon as the kernel reports a change to the
+// firewall table, and every 30 seconds. It writes the table again and takes shipkeep0 down when it
+// cannot, and brings the held set back when shipkeep0 is gone.
 func (m *Mesh) Run(ctx context.Context) {
-	interval := m.Interval
-	if interval <= 0 {
-		interval = firewallInterval
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		m.check()
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
+	m.Firewall.keep(ctx, m.Interval, m.check)
 }
 
 func (m *Mesh) check() {
