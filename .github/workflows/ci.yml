@@ -149,9 +149,11 @@ jobs:
           echo "SHIPKEEP_IT_CADDY_ADDRESS=$address:80" >> "$GITHUB_ENV"
       - name: Start BuildKit and a registry on the test network
         # ADR 0030: BuildKit builds this repository from GitHub at the commit under test and pushes
-        # to a registry it reaches over plain HTTP on the test network.
+        # to a registry it reaches over plain HTTP on the test network. On a pull request that is
+        # github.sha, the merge commit the tests were checked out from: the head may predate a sample
+        # the tests ask for (#582). GitHub serves it by its hash, for pull requests from forks too.
         env:
-          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          COMMIT: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
         run: |
           mkdir -p "$RUNNER_TEMP/buildkit"
