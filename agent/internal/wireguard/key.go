@@ -130,7 +130,11 @@ func createKey(dir string) (Key, error) {
 	}
 	defer os.Remove(file.Name()) //nolint:errcheck // gone once renamed
 	defer file.Close()           //nolint:errcheck // closed before the rename below
-	// CreateTemp makes the file 0600, whatever the umask.
+	// CreateTemp asks for 0600 but the umask can take more away (0400 under umask 0277), and the
+	// next start refuses anything but 0600: the mode is set whole before the key is written.
+	if err := file.Chmod(0o600); err != nil {
+		return Key{}, fmt.Errorf("set the WireGuard key's mode: %w", err)
+	}
 	if _, err := file.WriteString(text + "\n"); err != nil {
 		return Key{}, fmt.Errorf("write WireGuard key: %w", err)
 	}
