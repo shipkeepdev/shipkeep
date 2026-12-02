@@ -307,7 +307,22 @@ func (p *lateParent) AfterFunc(f func()) func() bool {
 	return func() bool { return true }
 }
 
+// end ends the caller's context, once, without telling the contexts derived from it.
+func (p *lateParent) end() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	select {
+	case <-p.done:
+	default:
+		close(p.done)
+	}
+}
+
+// release tells the derived contexts that the caller's has ended, ending it first if a test stopped
+// before it did: a context cancelled with no error makes context.WithCancel panic, which would stop
+// every test of the package.
 func (p *lateParent) release() {
+	p.end()
 	p.mu.Lock()
 	after := p.after
 	p.after = nil
@@ -328,7 +343,7 @@ func TestShipperStopsWithoutAnErrorWhenItsStreamEndsWithItsCaller(t *testing.T) 
 	done := make(chan error, 1)
 	go func() { done <- shipper.Run(parent, stream, 1) }()
 	eventually(t, func() bool { return len(stream.batches()) == 1 })
-	close(parent.done)
+	parent.end()
 	select {
 	case err := <-done:
 		if err != nil {
