@@ -138,6 +138,14 @@ func (s *Store) execute(ctx context.Context, request Request, plan Plan, notify 
 	next := op
 	next.Attempts++
 	switch {
+	case op.State == Running && op.Step == "" && op.Completed == len(plan.Steps):
+		// Every step is done and recorded: only the operation's end is not, as when the process
+		// stopped between the two writes. There is nothing to undo, recovering or not.
+		next.State = Succeeded
+		if err := checkpoint(next); err != nil {
+			return op, err
+		}
+		return op, nil
 	case recovery && op.State == Pending:
 		// Nothing was applied: there is nothing to undo.
 		next.State = Cancelled
@@ -198,7 +206,10 @@ func (s *Store) execute(ctx context.Context, request Request, plan Plan, notify 
 			if err := checkpoint(next); err != nil {
 				return op, err
 			}
-			if ctx.Err() != nil {
+			// Stopped before the next step, never after the last one: once every step is done,
+			// the operation has succeeded, even when its deadline passed during that step (a
+			// release task's exit code is its outcome, whatever came after).
+			if ctx.Err() != nil && index+1 < len(plan.Steps) {
 				return op, interrupted()
 			}
 		}

@@ -310,7 +310,11 @@ describe('a build in the pipeline (ADR 0030)', () => {
     for (const [reason, text] of [
       ['build_failed', /its output, on this deployment's page, says why/],
       ['build_timeout', /did not finish within its time limit/],
-      ['builder_unavailable', /--migrate yes/],
+      // A command that works on a server and on the single machine alike (#569).
+      [
+        'builder_unavailable',
+        /--migrate yes: on a server, .* on the machine of the control plane, the control plane's installer/,
+      ],
     ] as const) {
       const world = simulate(
         built,

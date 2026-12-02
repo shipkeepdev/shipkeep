@@ -412,6 +412,48 @@ server_config_of() {
   [[ -f $1 && ! -L $1 ]] && grep -qxF "  address: '$2'" "$1" && grep -qxF "  ca_fingerprint: '$3'" "$1" &&
     ! grep -Eq '^[[:space:]]*(connect|role):' "$1"
 }
+# Prints the agent's configuration this installer writes, from the options: a server's, a single
+# machine's (ADR 0021) or a control plane machine's (ADR 0028).
+agent_config() {
+  cat <<CONFIG
+control_plane:
+  address: '$control_plane'
+  ca_fingerprint: '$fingerprint'
+  join_token_file: /etc/shipkeep/join-token
+CONFIG
+  if [[ -n $local_control_plane ]]; then
+    # ADR 0021: the agent connects over loopback and still verifies the public name, keeps the
+    # control plane's route in this node's Caddy, reports the reservation, and puts applications in
+    # their slice, first in the kernel's kill order.
+    cat <<CONFIG
+  connect: '127.0.0.1:${control_plane##*:}'
+  route:
+    host: '${control_plane%:*}'
+    upstream: '$local_control_plane'
+node:
+  role: control-plane
+  reservation:
+    cpu_millis: $reserved_cpu_millis
+    memory_bytes: $reserved_memory_bytes
+docker:
+  workloads_slice: shipkeep-workloads.slice
+  workloads_oom_score_adj: 1000
+CONFIG
+  elif [[ -n $control_plane_only ]]; then
+    # ADR 0028: the agent of the control plane's own machine connects over loopback and still
+    # verifies the public name. Its role keeps applications off this machine.
+    cat <<CONFIG
+  connect: '127.0.0.1:${control_plane##*:}'
+node:
+  role: control-plane-only
+CONFIG
+  fi
+}
+# True when the agent configuration $1 is, to the byte, the one this installer writes for the single
+# machine of these options (#569): what an earlier one wrote differently is reconciled by hand.
+single_config_of() {
+  [[ -n $local_control_plane && -f $1 && ! -L $1 && $(<"$1") == "$(agent_config)" ]]
+}
 # True when the Docker daemon already runs in the slice with cgroup $1, behind the egress proxy and
 # its guard (ADR 0023): restarting it would change nothing.
 docker_guarded() {
@@ -778,9 +820,10 @@ port=${control_plane##*:}
 [[ -z $control_plane_only || -n $agent_file ]] || fail 'A control plane machine installs the agent of its control plane image: pass --agent-file.'
 [[ -z $migrate || $migrate == yes ]] || fail 'Invalid --migrate: yes is the only value.'
 if [[ -n $build_disk ]]; then build_disk_gib 0 "$build_disk" >/dev/null || fail 'Invalid --build-disk: a size in GiB, from 5 to 4096.'; fi
-[[ -z $migrate || -z $local_control_plane$agent_file$control_plane_only ]] || fail 'Only a server for applications migrates: a control plane machine was set up by its own installer, with the current layout.'
-# The control plane's name, the host of the gateway address, is the name its route serves.
-control_plane_host=${control_plane%:*}
+# A server for applications migrates, and so does the single machine (#569), through its control
+# plane's installer, which gives the agent of its image. A control plane machine runs no application.
+[[ -z $migrate || -z $control_plane_only ]] || fail 'Only a server for applications migrates: a control plane machine runs none.'
+[[ -z $migrate || -z $agent_file || -n $local_control_plane ]] || fail 'Only a server for applications migrates: --agent-file is for the single machine, with --local-control-plane.'
 ((EUID == 0)) || fail 'Run with sudo.'
 [[ -d /run/systemd/system ]] || fail 'A systemd host is required.'
 # shellcheck source=/dev/null
@@ -817,9 +860,18 @@ if [[ -n $migrate ]]; then
   for path in /etc/systemd/system/shipkeep-agent.service.d /etc/systemd/system/shipkeep-caddy.service.d; do
     [[ ! -e $path && ! -L $path ]] || fail "$path changes a Shipkeep unit; reconcile it manually."
   done
-  [[ ! -e /etc/systemd/system/shipkeep-workloads.slice ]] || fail 'This machine also hosts the control plane, whose installer set it up with the current layout: there is nothing to migrate.'
-  server_config_of /etc/shipkeep/agent.yaml "$control_plane" "$fingerprint" ||
-    fail "/etc/shipkeep/agent.yaml names another control plane or CA than this command, or a control plane machine. Run the command that this server's control plane shows."
+  if [[ -n $local_control_plane ]]; then
+    # The single machine: its applications' slice, and the configuration its installer wrote.
+    [[ -f /etc/systemd/system/shipkeep-workloads.slice && ! -L /etc/systemd/system/shipkeep-workloads.slice ]] ||
+      fail 'This machine has no slice for applications beside the control plane: it is not a single machine.'
+    single_config_of /etc/shipkeep/agent.yaml ||
+      fail '/etc/shipkeep/agent.yaml is not the configuration the installer writes for this single machine; reconcile it manually.'
+  else
+    [[ ! -e /etc/systemd/system/shipkeep-workloads.slice && ! -L /etc/systemd/system/shipkeep-workloads.slice ]] ||
+      fail 'This machine also hosts the control plane: migrate it with the installer of the control plane, --migrate yes (docs/INSTALL.md, Upgrade).'
+    server_config_of /etc/shipkeep/agent.yaml "$control_plane" "$fingerprint" ||
+      fail "/etc/shipkeep/agent.yaml names another control plane or CA than this command, or a control plane machine. Run the command that this server's control plane shows."
+  fi
   # What an earlier migration or a current installation wrote is a regular file, rewritten below.
   for path in /usr/local/libexec/shipkeep-egress /etc/shipkeep-egress.nft /etc/shipkeep-nftables.nft /etc/shipkeep-nftables-stop.nft /etc/systemd/system/shipkeep.slice /etc/systemd/system/shipkeep-egress.service /etc/systemd/system/docker.service.d/shipkeep-egress.conf /etc/systemd/system/nftables.service.d/shipkeep-egress.conf /etc/shipkeep-build/buildkitd.toml /usr/local/libexec/shipkeep-build/buildkitd /usr/local/libexec/shipkeep-build/buildkit-runc /etc/systemd/system/shipkeep-build.service /etc/systemd/system/shipkeep-build.slice; do
     [[ ! -L $path && (! -e $path || -f $path) ]] || fail "$path is not a regular file; reconcile it manually."
@@ -850,7 +902,12 @@ if [[ -n $migrate ]]; then
   }
   trap migration_cleanup EXIT
   export DEBIAN_FRONTEND=noninteractive
-  curl --fail --silent --show-error --proto '=https' --max-time 300 --max-filesize 50331648 "$origin/install/agent-$digest.bin" -o "$work/agent"
+  # The single machine's agent comes from its control plane's image, through its installer.
+  if [[ -n $agent_file ]]; then
+    install -m 0600 -- "$agent_file" "$work/agent"
+  else
+    curl --fail --silent --show-error --proto '=https' --max-time 300 --max-filesize 50331648 "$origin/install/agent-$digest.bin" -o "$work/agent"
+  fi
   printf '%s  %s\n' "$digest" "$work/agent" | sha256sum --check --status || fail 'Agent checksum mismatch.'
   chmod 0700 "$work/agent"
   "$work/agent" --validate --config /etc/shipkeep/agent.yaml >/dev/null || fail 'The new agent refuses /etc/shipkeep/agent.yaml (see above); nothing was changed.'
@@ -962,39 +1019,7 @@ else
   curl --fail --silent --show-error --proto '=https' --max-time 300 --max-filesize 50331648 "$origin/install/agent-$digest.bin" -o "$work/agent"
 fi
 printf '%s  %s\n' "$digest" "$work/agent" | sha256sum --check --status || fail 'Agent checksum mismatch.'
-cat > "$work/agent.yaml" <<CONFIG
-control_plane:
-  address: '$control_plane'
-  ca_fingerprint: '$fingerprint'
-  join_token_file: /etc/shipkeep/join-token
-CONFIG
-if [[ -n $local_control_plane ]]; then
-  # ADR 0021: the agent connects over loopback and still verifies the public name, keeps the control
-  # plane's route in this node's Caddy, reports the reservation, and puts applications in their
-  # slice, first in the kernel's kill order.
-  cat >> "$work/agent.yaml" <<CONFIG
-  connect: '127.0.0.1:${control_plane##*:}'
-  route:
-    host: '$control_plane_host'
-    upstream: '$local_control_plane'
-node:
-  role: control-plane
-  reservation:
-    cpu_millis: $reserved_cpu_millis
-    memory_bytes: $reserved_memory_bytes
-docker:
-  workloads_slice: shipkeep-workloads.slice
-  workloads_oom_score_adj: 1000
-CONFIG
-elif [[ -n $control_plane_only ]]; then
-  # ADR 0028: the agent of the control plane's own machine connects over loopback and still
-  # verifies the public name. Its role keeps applications off this machine.
-  cat >> "$work/agent.yaml" <<CONFIG
-  connect: '127.0.0.1:${control_plane##*:}'
-node:
-  role: control-plane-only
-CONFIG
-fi
+agent_config >"$work/agent.yaml"
 chmod 0700 "$work/agent"
 "$work/agent" --validate --config "$work/agent.yaml"
 printf 'Join token (input hidden; paste it, then Enter): ' >&2

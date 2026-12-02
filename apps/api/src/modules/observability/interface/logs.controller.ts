@@ -8,12 +8,12 @@ import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.gua
 import { RequireTenant } from '../../identity/interface/route-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { LogsQueries } from '../application/logs-queries';
-import { MAX_LOG_RESULTS } from '../domain/logs';
+import { type ActionOutput, MAX_LOG_RESULTS } from '../domain/logs';
 
 import {
-  BuildOutputDto,
-  buildOutputDto,
-  BuildOutputQueryDto,
+  ActionOutputDto,
+  actionOutputDto,
+  ActionOutputQueryDto,
   LogsDto,
   logsDto,
   LogsQueryDto,
@@ -64,24 +64,53 @@ export class LogsController {
   )
   @RequireTenant('environment.read', 'environment')
   @AllowApiToken('environment.read')
-  @ApiOkResponse({ type: BuildOutputDto })
-  async buildOutput(
+  @ApiOkResponse({ type: ActionOutputDto })
+  buildOutput(
     @Req() request: IdentityRequest,
     @Param() path: DeploymentPathDto,
-    @Query() query: BuildOutputQueryDto,
-  ): Promise<BuildOutputDto> {
+    @Query() query: ActionOutputQueryDto,
+  ): Promise<ActionOutputDto> {
+    return this.output(request, path, query, 'build');
+  }
+
+  /**
+   * One deployment's release task output (ADR 0032), oldest first, read live while the release
+   * command runs.
+   */
+  @Get(
+    ':organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/deployments/:deploymentId/release-output',
+  )
+  @RequireTenant('environment.read', 'environment')
+  @AllowApiToken('environment.read')
+  @ApiOkResponse({ type: ActionOutputDto })
+  releaseOutput(
+    @Req() request: IdentityRequest,
+    @Param() path: DeploymentPathDto,
+    @Query() query: ActionOutputQueryDto,
+  ): Promise<ActionOutputDto> {
+    return this.output(request, path, query, 'release');
+  }
+
+  private async output(
+    request: IdentityRequest,
+    path: DeploymentPathDto,
+    query: ActionOutputQueryDto,
+    output: ActionOutput,
+  ): Promise<ActionOutputDto> {
     const { applicationId, deploymentId, ...target } = path;
     const to = new Date();
     const from = query.from ? new Date(query.from) : undefined;
     if (from && !(from.getTime() < to.getTime()))
       throw new BadRequestException('from must be in the past.');
-    return buildOutputDto(
-      await this.logs.buildOutput(resourceContext(request), target, applicationId, deploymentId, {
-        from,
-        fromExact: query.from,
-        to,
-        limit: query.limit ?? MAX_LOG_RESULTS,
-      }),
+    return actionOutputDto(
+      await this.logs.actionOutput(
+        resourceContext(request),
+        target,
+        applicationId,
+        deploymentId,
+        output,
+        { from, fromExact: query.from, to, limit: query.limit ?? MAX_LOG_RESULTS },
+      ),
     );
   }
 }
