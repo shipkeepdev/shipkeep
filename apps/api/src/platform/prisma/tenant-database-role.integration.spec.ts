@@ -45,7 +45,8 @@ describe('tenant table inventory against the migrated database', () => {
     const unprotected = rows
       .map((row) => row.table_name)
       .filter((table) => !(TENANT_TABLES as readonly string[]).includes(table));
-    // A new table here is either protected and listed, or added above with its reason.
-    expect(unprotected).toEqual(OUTSIDE_TENANT_CONTEXT);
+    // A new table here is either protected and listed, or added above with its reason. PostgreSQL
+    // returns them in no set order.
+    expect(unprotected.sort()).toEqual([...OUTSIDE_TENANT_CONTEXT].sort());
   });
 });
