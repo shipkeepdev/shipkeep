@@ -68,10 +68,13 @@ describe('deployment page (#265)', () => {
   let reads: string[];
   /** The build output's reads, with their query. */
   let outputs: URLSearchParams[];
+  /** The release command output's reads, with their query. */
+  let releaseOutputs: URLSearchParams[];
 
   beforeEach(async () => {
     reads = [];
     outputs = [];
+    releaseOutputs = [];
     routes = {
       [`GET ${BASE}`]: () =>
         json({
@@ -132,6 +135,7 @@ describe('deployment page (#265)', () => {
             const path = url.pathname;
             reads.push(path);
             if (path.endsWith('/build-output')) outputs.push(url.searchParams);
+            if (path.endsWith('/release-output')) releaseOutputs.push(url.searchParams);
             const handler = routes[`${request.method} ${path}`];
             return Promise.resolve(handler ? handler() : json({}, 404));
           },
@@ -183,6 +187,7 @@ describe('deployment page (#265)', () => {
     expect(text).not.toContain('Build output');
     expect(text).not.toContain('release command');
     expect(outputs).toEqual([]);
+    expect(releaseOutputs).toEqual([]);
     const back = [...element().querySelectorAll('a')].find(
       (a) => a.textContent.trim() === 'Application',
     );
@@ -420,17 +425,79 @@ describe('deployment page (#265)', () => {
     expect(outputs).toHaveLength(settled);
   }, 25_000);
 
-  it('says the installation keeps no logs, and promises the release command output', async () => {
+  it('says the installation keeps no logs', async () => {
     routes[`GET ${APP_PATH}/deployments/${DEPLOYMENT}`] = () =>
-      json({ ...deployment, build: true, release: true });
+      json({ ...deployment, build: true });
     routes[`GET ${APP_PATH}/deployments/${DEPLOYMENT}/build-output`] = () =>
       json({ kept: false, lines: [] });
     await open(`${PAGE}/deployments/${DEPLOYMENT}`);
     const text = element().textContent.replace(/\s+/g, ' ');
     expect(text).toContain('This installation keeps no logs');
-    expect(text).toContain(
-      'The output of the release command will appear here once it is collected.',
+  });
+
+  it('shows the release command output once the deployment has reached it', async () => {
+    routes[`GET ${APP_PATH}/deployments/${DEPLOYMENT}`] = () =>
+      json({ ...deployment, build: true, release: true, error: 'The release command failed.' });
+    routes[`GET ${APP_PATH}/deployments/${DEPLOYMENT}/timeline`] = () =>
+      json({
+        ...timeline,
+        steps: [
+          { from: null, to: 'queued', at: at(0), reason: null },
+          { from: 'queued', to: 'building', at: at(1), reason: null },
+          { from: 'building', to: 'releasing', at: at(20), reason: null },
+          { from: 'releasing', to: 'failed', at: at(40), reason: 'The release command failed.' },
+        ],
+        actions: [],
+      });
+    routes[`GET ${APP_PATH}/deployments/${DEPLOYMENT}/build-output`] = () =>
+      json({ kept: true, lines: [{ time: at(5), line: '#5 [2/3] RUN npm ci', truncated: false }] });
+    routes[`GET ${APP_PATH}/deployments/${DEPLOYMENT}/release-output`] = () =>
+      json({
+        kept: true,
+        lines: [
+          { time: at(21), line: 'applying migration 0042_invoice_pdf_export', truncated: false },
+          { time: at(22), line: 'error: column "pdf" already exists', truncated: false },
+        ],
+      });
+    await open(`${PAGE}/deployments/${DEPLOYMENT}`);
+    const text = element().textContent.replace(/\s+/g, ' ');
+    expect(text).toContain('Build output');
+    expect(text).toContain('#5 [2/3] RUN npm ci');
+    expect(text).toContain('Release command output');
+    expect(text).toContain('Runs once before switchover');
+    expect(text).toContain('applying migration 0042_invoice_pdf_export');
+    expect(text).toContain('error: column "pdf" already exists');
+    // Each panel reads its own output, and names its own log.
+    expect(releaseOutputs[0]?.get('from')).toBeNull();
+    const logs = [...element().querySelectorAll('[role="log"]')].map((log) =>
+      log.getAttribute('aria-labelledby'),
     );
+    expect(logs).toEqual(['build-output-title', 'release-output-title']);
+    expect(element().querySelector('#release-output-title')?.textContent).toBe(
+      'Release command output',
+    );
+  });
+
+  it('shows no release command output for a deployment that ended before it', async () => {
+    routes[`GET ${APP_PATH}/deployments/${DEPLOYMENT}`] = () =>
+      json({ ...deployment, build: true, release: true, error: 'The build failed.' });
+    routes[`GET ${APP_PATH}/deployments/${DEPLOYMENT}/timeline`] = () =>
+      json({
+        ...timeline,
+        steps: [
+          { from: null, to: 'queued', at: at(0), reason: null },
+          { from: 'queued', to: 'building', at: at(1), reason: null },
+          { from: 'building', to: 'failed', at: at(40), reason: 'The build failed.' },
+        ],
+        actions: [],
+      });
+    routes[`GET ${APP_PATH}/deployments/${DEPLOYMENT}/build-output`] = () =>
+      json({ kept: true, lines: [] });
+    await open(`${PAGE}/deployments/${DEPLOYMENT}`);
+    const text = element().textContent.replace(/\s+/g, ' ');
+    expect(text).toContain('Build output');
+    expect(text).not.toContain('Release command output');
+    expect(releaseOutputs).toEqual([]);
   });
 
   it('says when the build output could not be read, and reads it again on request', async () => {

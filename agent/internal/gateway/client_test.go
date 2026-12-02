@@ -7,7 +7,9 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/binary"
 	"encoding/pem"
+	"io"
 	"math/big"
 	"net"
 	"net/url"
@@ -233,6 +235,13 @@ func TestEnrollmentErrorsKeepTheirCause(t *testing.T) {
 			conn, err := listener.Accept()
 			if err != nil {
 				return
+			}
+			// The whole ClientHello is read before the close: closing with it unread would make the
+			// kernel answer with a reset instead of the end of stream this case expects.
+			_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+			header := make([]byte, 5)
+			if _, err := io.ReadFull(conn, header); err == nil {
+				_, _ = io.CopyN(io.Discard, conn, int64(binary.BigEndian.Uint16(header[3:5])))
 			}
 			_ = conn.Close()
 		}

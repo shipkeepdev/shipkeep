@@ -187,7 +187,7 @@ Builds from a repository run on the server that runs the application, in `shipke
 - A build reaches public addresses only, on any port. The `build` chain of `inet shipkeep_egress` refuses loopback, private, shared and link-local ranges (cloud metadata included), and the server's own addresses except port 443, where its Caddy serves only what the internet sees. The name servers of `/etc/resolv.conf` stay reachable on port 53.
 - Builds run in `shipkeep-build.slice`, at most half the memory, and are the first the kernel kills.
 - Builds have a disk of their own: the installer takes a fifth of the disk that holds `/var/lib`, between 10 and 100 GiB, as `/var/lib/shipkeep-build.img`, an ext4 image whose blocks it reserves, and mounts it on `/var/lib/shipkeep-build`. Pass `--build-disk <GiB>` (5 to 4096) for another size; the installer refuses before it changes anything when `/var/lib` lacks that size and 5 GiB more. BuildKit keeps its cache there, within 70 % of it, and the agent the copy of the repository a Railpack build reads. A build that fills it fails with "no space left on device"; the applications' disk is not touched. To give builds a disk of your own, mount it on `/var/lib/shipkeep-build`, empty, before running the installer: it is used as it is. An existing builds filesystem is kept: `--build-disk` applies to a new one only.
-- An application server installed before builds gets the builder with `--migrate yes` on the installation command. A machine that also runs the control plane cannot get it that way yet (an open question in SPEC, section 16). Until then, builds on such a server fail with "the server's builder does not answer".
+- An application server installed before builds gets the builder with `--migrate yes` on the installation command. A single machine gets it from the control plane installer, with `--migrate yes` too ([Upgrade](#upgrade)). Until then, builds there fail with "The server's builder does not answer".
 
 On failure, `journalctl -u shipkeep-agent` (or `-u shipkeep-egress` for a refused pull, `-u shipkeep-build` for a build) on the server says why. The installer refuses a server that already has Shipkeep or Caddy; [`deploy/README.md`](../deploy/README.md) lists what to remove to start over.
 
@@ -206,8 +206,10 @@ Copy `backup-identity.txt` to a password manager or another place that is not th
 Create a backup, then copy it off this server:
 
 ```sh
-sudo ./backup.sh create shipkeep-$(date +%Y%m%d-%H%M).age
+sudo ./backup.sh create shipkeep.age
 ```
+
+The archive is written under the name given, with the time and a random part added: `shipkeep-20261123-100000-3f9a1c2e.age`. The script prints that path, alone on its standard output, for a script that copies it elsewhere. A restore asks for that exact name, so no two archives ever share one, even with a fixed name such as `daily.age` in a cron line. Delete old archives by age, not by name, for example with `find /var/backups/shipkeep -name 'daily-*.age' -mtime +7 -delete`.
 
 `pg_dump` runs in the PostgreSQL container and streams through the encryption. No plaintext dump is written to disk.
 
@@ -232,7 +234,7 @@ Restore into a fresh installation of the same version or a later one, on the sam
 3. Run:
 
 ```sh
-sudo ./backup.sh restore shipkeep-20261123-1000.age backup-identity.txt
+sudo ./backup.sh restore shipkeep-20261123-100000-3f9a1c2e.age backup-identity.txt
 # or, from the S3 destination (the same settings in .env):
 sudo ./backup.sh restore s3:shipkeep-20261123-100000-3f9a1c2e.age backup-identity.txt
 ```
@@ -244,7 +246,7 @@ It asks you to type `replace`, then:
 3. replaces the key-encryption key, keeping the previous one beside it, and keeps backing up to the identity you restored with;
 4. starts everything again, which applies the migrations of this version.
 
-Restore an archive under the name it was created with. The archive records that name. Before it changes anything, the restore checks the whole archive, and refuses one that was changed, one that the server of this identity did not make, and one created under another name. Someone who can write where archives are kept can therefore not put another archive in the requested one's place, as long as each backup has a name of its own. `create --s3` gives each one the time and a random part; give a local archive the time in its name, as above. An older archive whose name was used again would pass. An archive renamed since is refused: give it back its name. Archives made before this check (`v0.1.0-alpha.7` and earlier) have no name, and this protection does not apply to them: the restore warns that it cannot tell which archive it is, and prints the time it was made. Check that it is the one you meant.
+Restore an archive under the name it was created with. The archive records that name. Before it changes anything, the restore checks the whole archive, and refuses one that was changed, one that the server of this identity did not make, and one created under another name. Someone who can write where archives are kept can therefore not put another archive in the requested one's place: every archive's name is its own, since `create` adds the time and a random part to it, to a file as to an object in S3. Archives made before that (`v0.1.0-alpha.8` and earlier) kept the name given, so an older one under a name used again passes. An archive renamed since is refused: give it back its name. Archives made before this check (`v0.1.0-alpha.7` and earlier) have no name, and this protection does not apply to them: the restore warns that it cannot tell which archive it is, and prints the time it was made. Check that it is the one you meant.
 
 Point the domain to the new machine: the servers reconnect on their own, with the identity they already have. A server whose certificate was renewed after the backup was made (every 20 days) presents one the restored installation does not know, and is refused. **Servers** then lists it under _Servers to re-adopt_. An administrator who recognizes it chooses **Re-adopt**, checks on that server that the serial shown is its certificate's (the page gives the command), and gives their password: the same server comes back with its applications, which kept running meanwhile. If another certificate takes its place before the confirmation, nothing is re-adopted and the page asks for a new check. An agent of `v0.1.0-alpha.7` or earlier connects once it is restarted on that server (`sudo systemctl restart shipkeep-agent`); later ones connect within 5 minutes. Everyone signs in again: the restore ends every session.
 
@@ -300,7 +302,14 @@ To try it once, `systemctl start shipkeep-registry-gc.service` runs it, and `jou
 A server's agent can replace itself with a signed release (ADR 0028). After a control plane upgrade, **Servers** lists the agents that run an older release, and **Upgrade agents** upgrades them to the control plane's version, one server at a time. The first server that fails stops the rollout, and the page names it with the reason.
 
 - **How it goes.** The agent checks the release's signature and keeps its running binary as `/var/lib/shipkeep/bin/shipkeep-agent.previous`. It restarts on the new one, which has 5 minutes to reach the control plane. A new binary that fails 3 starts is replaced by the previous one, and `journalctl -u shipkeep-agent` says that the upgrade was rolled back.
-- **Builds, on servers installed before `v0.1.0-alpha.8`.** Upgrading an agent does not install the builder (ADR 0030) or the builds' filesystem. Such a server deploys images as before. A build there fails with "The server's builder does not answer". On each server that builds Git applications, run the migration below: it adds both. A single machine cannot be migrated yet, so it cannot build after an upgrade (#569).
+- **Builds, on servers installed before `v0.1.0-alpha.8`.** Upgrading an agent does not install the builder (ADR 0030) or the builds' filesystem. Such a server deploys images as before. A build there fails with "The server's builder does not answer". On each server that builds Git applications, run the migration below: it adds both. On a single machine, the control plane installer runs it ([#569](https://github.com/shipkeepdev/shipkeep/issues/569)). Once `docker compose up -d` has started the new release, run the installer of the new bundle, from the directory where you unpacked it, with the installation's directory:
+
+  ```bash
+  sudo bash shipkeep-control-plane/install.sh --dir /opt/shipkeep --migrate yes
+  ```
+
+  It takes the server installer and the agent of the image that runs, and migrates this machine's server part as described below. It asks for no join token. Add `--build-disk <GiB>` to size the builds' filesystem. It accepts only a finished single machine whose agent configuration and units are the ones the installers wrote, and it can run again.
+
 - **Servers installed with `v0.1.0-alpha.3` or earlier.** Their agent does not know the upgrade: the rollout stops on its server with "not supported by this agent", and nothing changes there. Until it is migrated, that agent keeps running applications for the upgraded control plane. Migrate it in place, keeping its identity, its applications, their routes and Caddy's certificates:
   1. In **Servers**, choose **Create a join token**. The page then shows the installation command. The migration does not ask for the token, which expires after 15 minutes.
   2. Run that command on the server, with `--migrate yes` added at the end of the `sudo bash` line.

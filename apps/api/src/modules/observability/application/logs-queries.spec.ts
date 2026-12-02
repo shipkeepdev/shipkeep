@@ -146,7 +146,7 @@ describe('log searches', () => {
   });
 });
 
-describe('build output reads (ADR 0032)', () => {
+describe('action output reads (ADR 0032)', () => {
   const now = new Date('2026-11-24T12:00:00Z');
   const line = (time: string, text: string, extra: Record<string, string> = {}) => ({
     _time: time,
@@ -171,10 +171,17 @@ describe('build output reads (ADR 0032)', () => {
         ]);
       },
     };
-    const answer = await service({ store }).buildOutput(context, target, APP, DEPLOYMENT, {
-      to: now,
-      limit: 500,
-    });
+    const answer = await service({ store }).actionOutput(
+      context,
+      target,
+      APP,
+      DEPLOYMENT,
+      'build',
+      {
+        to: now,
+        limit: 500,
+      },
+    );
     expect(answer).toEqual({
       kept: true,
       lines: [
@@ -189,6 +196,46 @@ describe('build output reads (ADR 0032)', () => {
     expect(asked[0]).toContain('_time:[2026-11-24T10:20:00.000Z, 2026-11-24T12:00:00.000Z]');
   });
 
+  it("reads the release task's lines alone, and drops the build's", async () => {
+    const asked: string[] = [];
+    const store: LogsStore = {
+      write: () => Promise.resolve(),
+      query: (logsql) => {
+        asked.push(logsql);
+        return Promise.resolve([
+          line('2026-11-24T11:21:00Z', '#1 [internal] load build definition'),
+          line('2026-11-24T11:22:00Z', 'migration 0042 applied', {
+            stream: 'release',
+            instance: 'release',
+          }),
+        ]);
+      },
+    };
+    const answer = await service({ store }).actionOutput(
+      context,
+      target,
+      APP,
+      DEPLOYMENT,
+      'release',
+      {
+        to: now,
+        limit: 500,
+      },
+    );
+    expect(answer).toEqual({
+      kept: true,
+      lines: [
+        {
+          time: '2026-11-24T11:22:00.000000000Z',
+          line: 'migration 0042 applied',
+          truncated: false,
+        },
+      ],
+    });
+    expect(asked[0]).toContain('instance="release",stream="release"}');
+    expect(asked[0]).toContain(`deployment:="${DEPLOYMENT}"`);
+  });
+
   it('reads on from the exact time of the last line a live view has', async () => {
     const asked: string[] = [];
     const store: LogsStore = {
@@ -198,7 +245,7 @@ describe('build output reads (ADR 0032)', () => {
         return Promise.resolve([]);
       },
     };
-    await service({ store }).buildOutput(context, target, APP, DEPLOYMENT, {
+    await service({ store }).actionOutput(context, target, APP, DEPLOYMENT, 'build', {
       from: new Date('2026-11-24T11:30:00.123Z'),
       fromExact: '2026-11-24T11:30:00.123456789Z',
       to: now,
@@ -209,7 +256,10 @@ describe('build output reads (ADR 0032)', () => {
 
   it('refuses a deployment of another application, an unknown application or no permission, and says no logs are kept without a store', async () => {
     const read = (options: Parameters<typeof service>[0]) =>
-      service(options).buildOutput(context, target, APP, DEPLOYMENT, { to: now, limit: 500 });
+      service(options).actionOutput(context, target, APP, DEPLOYMENT, 'build', {
+        to: now,
+        limit: 500,
+      });
     expect(await read({})).toEqual({ kept: false, lines: [] });
     for (const options of [{ deployment: false }, { app: false }, { denied: true }])
       await expect(read(options)).rejects.toBeInstanceOf(NotFoundError);
@@ -238,7 +288,7 @@ describe('build output reads (ADR 0032)', () => {
       targets(STARTED),
     );
     await expect(
-      queries.buildOutput(context, target, APP, DEPLOYMENT, { to: now, limit: 500 }),
+      queries.actionOutput(context, target, APP, DEPLOYMENT, 'build', { to: now, limit: 500 }),
     ).rejects.toBeInstanceOf(NotFoundError);
   });
 });
