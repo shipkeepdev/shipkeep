@@ -42,8 +42,9 @@ function dotted(value: number): string {
 /** An aligned IPv4 CIDR as its base and prefix, or undefined. */
 function cidr(text: string): { base: number; prefix: number } | undefined {
   if (text.length > 18) return undefined;
-  const [address, prefixText, extra] = text.split('/');
-  if (address === undefined || prefixText === undefined || extra !== undefined) return undefined;
+  const parts = text.split('/');
+  if (parts.length !== 2) return undefined;
+  const [address = '', prefixText = ''] = parts;
   if (!/^(0|[1-9][0-9]?)$/.test(prefixText)) return undefined;
   const prefix = Number(prefixText);
   const base = ipv4(address);

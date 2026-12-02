@@ -17,6 +17,7 @@ import {
   nodeNameFromHostname,
   sanitizeFacts,
 } from '../domain/node';
+import { isWireGuardPublicKey } from '../domain/wireguard';
 
 import {
   CERTIFICATE_AUTHORITY,
@@ -31,6 +32,7 @@ import {
   NODE_STORE,
   type NodeStore,
 } from './ports';
+import { WireGuardAddresses } from './wireguard-addresses';
 
 export interface EnrollNodeCommand {
   joinToken: Secret;
@@ -40,6 +42,8 @@ export interface EnrollNodeCommand {
   /** Explicit node name; defaults to the hostname fact. */
   name?: string;
   ip?: string;
+  /** The public key of the node's WireGuard interface (ADR 0033); empty from agents before it. */
+  wireguardPublicKey?: string;
 }
 
 export interface EnrollNodeResult {
@@ -50,6 +54,8 @@ export interface EnrollNodeResult {
   caPem: string;
   leaseEpoch: number;
   confirmationPublicKeyPem: string;
+  /** Its address in the organization's WireGuard range (ADR 0033). */
+  wireguardIp: string;
 }
 
 /** First lease epoch of a node (ADR 0008). */
@@ -69,6 +75,7 @@ export class EnrollNode {
     @Inject(CONFIRMATION_KEY_PROVIDER) private readonly confirmation: ConfirmationKeyProvider,
     private readonly events: DomainEventBus,
     @Inject(FLEET_TRANSACTION) private readonly transaction: FleetTransaction,
+    private readonly wireguard: WireGuardAddresses,
   ) {}
 
   async execute(command: EnrollNodeCommand, now = new Date()): Promise<EnrollNodeResult> {
@@ -78,11 +85,17 @@ export class EnrollNode {
   }
 
   /** Refuses a request that cannot enroll whatever the database holds. Touches nothing. */
-  validate(command: Pick<EnrollNodeCommand, 'joinToken' | 'csrPem'>): void {
+  validate(command: Pick<EnrollNodeCommand, 'joinToken' | 'csrPem' | 'wireguardPublicKey'>): void {
     if (!isWellFormedJoinToken(command.joinToken.expose()))
       throw new JoinTokenRejectedError('malformed');
     if (Buffer.byteLength(command.csrPem, 'utf8') > MAX_CSR_BYTES) {
       throw new InvalidInputError('csr_too_large', 'certificate request exceeds the size limit');
+    }
+    if (command.wireguardPublicKey && !isWireGuardPublicKey(command.wireguardPublicKey)) {
+      throw new InvalidInputError(
+        'wireguard_public_key_invalid',
+        'the WireGuard public key is not 32 bytes in base64',
+      );
     }
   }
 
@@ -123,6 +136,7 @@ export class EnrollNode {
       throw new ConflictError('node_name_taken', `a node named ${name} already exists`, { name });
     }
 
+    const wireguardIp = await this.wireguard.nextAddress(organizationId, nodeId);
     await this.nodes.insert({
       id: nodeId,
       organizationId,
@@ -134,6 +148,8 @@ export class EnrollNode {
       leaseEpoch: INITIAL_LEASE_EPOCH,
       createdAt: now,
       lastHeartbeatAt: null,
+      wireguardIp,
+      wireguardPublicKey: command.wireguardPublicKey || null,
     });
     await this.nodes.insertCertificate({
       id: uuidv7(),
@@ -158,6 +174,7 @@ export class EnrollNode {
         certificateSerial: issued.serial,
         certificateNotAfter: issued.notAfter,
         ...(command.ip ? { ip: command.ip } : {}),
+        wireguardIp,
       }),
     ]);
 
@@ -169,6 +186,7 @@ export class EnrollNode {
       caPem: await this.ca.caCertificatePem(),
       leaseEpoch: INITIAL_LEASE_EPOCH,
       confirmationPublicKeyPem: await this.confirmation.publicKeyPem(),
+      wireguardIp,
     };
   }
 

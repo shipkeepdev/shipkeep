@@ -47,6 +47,8 @@ GRANT SELECT,INSERT,DELETE ON registry_grants TO shipkeep_runtime;
 -- Append-only from the API: audit history, and wrapped key material that is never rewritten
 -- (SPEC 9: rotation inserts new rows). Losing a DEK row would make its secrets unrecoverable.
 GRANT SELECT,INSERT ON audit_events,data_encryption_keys,installation_keys TO shipkeep_runtime;
+-- WireGuard ranges are given, never moved; an organization's goes with it (ADR 0033).
+GRANT SELECT,INSERT ON wireguard_ranges TO shipkeep_runtime;
 
 -- pg-boss administers only its dedicated schema. Transfer existing queue objects explicitly;
 -- never REASSIGN OWNED globally, which could transfer tenant tables to the runtime role.

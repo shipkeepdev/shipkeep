@@ -23,6 +23,8 @@ export function nodeEnrolled(input: {
   certificateSerial: string;
   certificateNotAfter: Date;
   ip?: string;
+  /** Its address in the organization's WireGuard range (ADR 0033). */
+  wireguardIp?: string;
 }): DomainEvent {
   return createEvent({
     type: 'fleet.node.enrolled',
@@ -34,7 +36,23 @@ export function nodeEnrolled(input: {
       joinTokenId: input.tokenId,
       certificateSerial: input.certificateSerial,
       certificateNotAfter: input.certificateNotAfter.toISOString(),
+      ...(input.wireguardIp ? { wireguardIp: input.wireguardIp } : {}),
     },
+  });
+}
+
+/** An organization's /24 of the installation's WireGuard pool, given with its first node (ADR 0033). */
+export function wireguardRangeAssigned(input: {
+  organizationId: string;
+  network: string;
+  nodeId: string;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.wireguard_range.assigned',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.nodeId },
+    target: { type: 'organization', id: input.organizationId },
+    payload: { network: input.network },
   });
 }
 

@@ -128,7 +128,12 @@ describe('fleet enrollment against PostgreSQL', () => {
       where: { organizationId: org },
       orderBy: { id: 'asc' },
     });
-    expect(audit.map((a) => a.action)).toEqual(['fleet.join_token.issued', 'fleet.node.enrolled']);
+    // The organization's first node gives it its WireGuard range (ADR 0033).
+    expect(audit.map((a) => a.action)).toEqual([
+      'fleet.join_token.issued',
+      'fleet.wireguard_range.assigned',
+      'fleet.node.enrolled',
+    ]);
     expect(JSON.stringify(audit)).not.toContain(token.value.expose());
 
     // The token is spent: a second node cannot use it.

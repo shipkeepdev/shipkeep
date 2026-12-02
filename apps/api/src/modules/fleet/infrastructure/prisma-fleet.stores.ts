@@ -3,7 +3,7 @@ import { ConflictError } from '@shipkeep/domain';
 
 import { type Node, Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { JoinTokenStore, NodeStore } from '../application/ports';
+import type { JoinTokenStore, NodeStore, WireGuardStore } from '../application/ports';
 import type { JoinTokenRecord } from '../domain/join-token';
 import type { NodeCertificateRecord, NodeFacts, NodeRecord, NodeStatus } from '../domain/node';
 
@@ -66,6 +66,8 @@ export class PrismaNodeStore implements NodeStore {
         leaseEpoch: node.leaseEpoch,
         createdAt: node.createdAt,
         lastHeartbeatAt: node.lastHeartbeatAt,
+        wireguardIp: node.wireguardIp ?? null,
+        wireguardPublicKey: node.wireguardPublicKey ?? null,
       },
     });
   }
@@ -83,9 +85,10 @@ export class PrismaNodeStore implements NodeStore {
   }
 
   async remove(organizationId: string, id: string, now: Date): Promise<boolean> {
+    // Its WireGuard address goes with it (ADR 0033): a new node may take it, under its own key.
     const result = await this.database.client.node.updateMany({
       where: { organizationId, id, status: { not: 'removed' } },
-      data: { status: 'removed' },
+      data: { status: 'removed', wireguardIp: null },
     });
     if (result.count !== 1) return false;
     await this.database.client.nodeCertificate.updateMany({
@@ -167,7 +170,53 @@ function nodeRecord(row: Node): NodeRecord {
     leaseEpoch: row.leaseEpoch,
     createdAt: row.createdAt,
     lastHeartbeatAt: row.lastHeartbeatAt,
+    wireguardIp: row.wireguardIp,
+    wireguardPublicKey: row.wireguardPublicKey,
   };
+}
+
+/** Arbitrary keys of the transaction locks that serialize WireGuard allocations (ADR 0033). */
+const WIREGUARD_RANGES_LOCK = 7_315_330;
+const WIREGUARD_ADDRESSES_LOCK = 7_315_331;
+
+@Injectable()
+export class PrismaWireGuardStore implements WireGuardStore {
+  constructor(private readonly database: PrismaUnitOfWork) {}
+
+  async lockRanges(): Promise<void> {
+    await this.database.client
+      .$executeRaw`SELECT pg_advisory_xact_lock(${WIREGUARD_RANGES_LOCK}::int, 0)`;
+  }
+
+  async ranges(): Promise<string[]> {
+    const rows = await this.database.client.wireguardRange.findMany({ select: { network: true } });
+    return rows.map((row) => row.network);
+  }
+
+  async rangeOf(organizationId: string): Promise<string | undefined> {
+    const row = await this.database.client.wireguardRange.findUnique({
+      where: { organizationId },
+      select: { network: true },
+    });
+    return row?.network;
+  }
+
+  async insertRange(organizationId: string, network: string): Promise<void> {
+    await this.database.client.wireguardRange.create({ data: { organizationId, network } });
+  }
+
+  async lockAddresses(organizationId: string): Promise<void> {
+    await this.database.client
+      .$executeRaw`SELECT pg_advisory_xact_lock(${WIREGUARD_ADDRESSES_LOCK}::int, hashtext(${organizationId}))`;
+  }
+
+  async addresses(organizationId: string): Promise<string[]> {
+    const rows = await this.database.client.node.findMany({
+      where: { organizationId, wireguardIp: { not: null } },
+      select: { wireguardIp: true },
+    });
+    return rows.flatMap((row) => (row.wireguardIp ? [row.wireguardIp] : []));
+  }
 }
 
 @Injectable()

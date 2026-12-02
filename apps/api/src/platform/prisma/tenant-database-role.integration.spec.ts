@@ -31,9 +31,11 @@ describe('tenant table inventory against the migrated database', () => {
   /**
    * Tables that name an organization and are read before a tenant context exists. `api_tokens`
    * belongs to a user: a token is found by its hash to authenticate the request, and its optional
-   * project binding only narrows what the token may do (SPEC 8).
+   * project binding only narrows what the token may do (SPEC 8). `wireguard_ranges` is read across
+   * organizations: giving a range must see every range given, and a row holds only a network and
+   * its organization (ADR 0033).
    */
-  const OUTSIDE_TENANT_CONTEXT = ['api_tokens'];
+  const OUTSIDE_TENANT_CONTEXT = ['api_tokens', 'wireguard_ranges'];
 
   it('finds no other table that carries an organization without protecting its rows', async () => {
     const { rows } = await admin.query<{ table_name: string }>(

@@ -18,6 +18,10 @@ export interface NodeRecord {
   readonly leaseEpoch: number;
   readonly createdAt: Date;
   readonly lastHeartbeatAt: Date | null;
+  /** Its address in the organization's WireGuard range (ADR 0033); none before it was given. */
+  readonly wireguardIp?: string | null;
+  /** The public key of its WireGuard interface, 32 bytes in base64; none until it sent one. */
+  readonly wireguardPublicKey?: string | null;
 }
 
 export interface NodeCertificateRecord {
