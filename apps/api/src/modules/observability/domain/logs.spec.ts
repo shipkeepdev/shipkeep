@@ -43,11 +43,14 @@ const scope = { organizationId: 'o1', nodeId: 'n1' };
 const ACTION = '019d0000-0000-7000-8000-0000000000b1';
 const build = {
   actionId: ACTION,
+  output: 'build',
   deploymentId: '019d0000-0000-7000-8000-0000000000d1',
   applicationId: 'a1',
   projectId: 'p1',
   environmentId: 'e1',
-};
+} as const;
+const TASK = '019d0000-0000-7000-8000-0000000000c1';
+const task = { ...build, actionId: TASK, output: 'release' } as const;
 
 describe('build output (ADR 0032)', () => {
   it("is a container's line or an action's output, never both nor neither", () => {
@@ -91,10 +94,38 @@ describe('build output (ADR 0032)', () => {
     expect(records[1]).not.toHaveProperty('deployment');
   });
 
+  it("labels a release task's line with its deployment, apart from the build's (issue #265)", () => {
+    const records = logRecords(
+      [
+        entry({ container: '', actionId: TASK, line: 'Running migrations' }),
+        entry({ container: '', actionId: TASK, stream: 'stderr', line: 'relation exists' }),
+        entry({ container: '', actionId: ACTION, line: '#2 RUN npm ci' }),
+      ],
+      [target],
+      scope,
+      NOW,
+      [build, task],
+    );
+    expect(records).toEqual([
+      expect.objectContaining({
+        _msg: 'Running migrations',
+        app: 'a1',
+        instance: 'release',
+        stream: 'release',
+        deployment: build.deploymentId,
+      }),
+      expect.objectContaining({ _msg: 'relation exists', instance: 'release', stream: 'release' }),
+      expect.objectContaining({ _msg: '#2 RUN npm ci', instance: 'build', stream: 'build' }),
+    ]);
+    // A container's line never takes an action's labels, even named after one.
+    expect(logRecords([entry({ container: TASK })], [target], scope, NOW, [task])).toEqual([]);
+  });
+
   it("never comes back with an application's lines", () => {
-    expect(
-      logLineOf({ _time: '2026-11-24T11:59:59.1Z', _msg: 'x', stream: 'build', instance: 'build' }),
-    ).toBeUndefined();
+    for (const output of ['build', 'release'])
+      expect(
+        logLineOf({ _time: '2026-11-24T11:59:59.1Z', _msg: 'x', stream: output, instance: output }),
+      ).toBeUndefined();
   });
 });
 
@@ -242,7 +273,7 @@ describe('log searches (ADR 0029)', () => {
   it('filters on the labels the control plane wrote, newest first', () => {
     expect(logsQuery({ ...search, stream: 'stderr', instance: 2, text: 'timeout' })).toBe(
       '{org="019d0000-0000-7000-8000-00000000000a",app="019d0000-0000-7000-8000-0000000000a1"} ' +
-        '_time:[2026-11-24T11:00:00.000Z, 2026-11-24T12:00:00.000Z] -stream:=build stream:=stderr instance:="2" *"timeout"* ' +
+        '_time:[2026-11-24T11:00:00.000Z, 2026-11-24T12:00:00.000Z] -stream:=build -stream:=release stream:=stderr instance:="2" *"timeout"* ' +
         '| sort by (_time desc) | limit 200',
     );
   });
