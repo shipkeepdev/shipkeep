@@ -28,6 +28,7 @@ import (
 	"github.com/shipkeepdev/shipkeep/agent/internal/metrics"
 	"github.com/shipkeepdev/shipkeep/agent/internal/reporting"
 	"github.com/shipkeepdev/shipkeep/agent/internal/upgrade"
+	"github.com/shipkeepdev/shipkeep/agent/internal/wireguard"
 	"github.com/shipkeepdev/shipkeep/lib/buildinfo"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 	"github.com/shipkeepdev/shipkeep/lib/secret"
@@ -49,6 +50,14 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 	reservation := actions.Reservation{CPUMillis: a.cfg.Node.Reservation.CPUMillis, MemoryBytes: a.cfg.Node.Reservation.MemoryBytes, Role: nodeRole(a.cfg.Node.Role)}
 	facts := actions.Facts(ctx, a.cfg.Paths.StateDir, engine, reservation)
 	facts.Hostname = name
+	// The node's WireGuard key (ADR 0033), created at its first start with the mesh, before it
+	// enrolls. Without one the server stays out of the private network and runs its applications.
+	var wireguardPublicKey string
+	if key, err := wireguard.LoadOrCreateKey(a.cfg.Paths.StateDir); err != nil {
+		a.logger.Error("WireGuard key unusable: the server stays out of the private network", "error", err, "file", filepath.Join(a.cfg.Paths.StateDir, wireguard.KeyFile))
+	} else {
+		wireguardPublicKey = key.PublicKey()
+	}
 	bundle, err := credentials.Load(a.cfg.Paths.StateDir, a.cfg.ControlPlane.CAFingerprint)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -67,7 +76,7 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 		if err != nil {
 			return err
 		}
-		bundle, err = gateway.Enroll(ctx, a.endpoint(), a.cfg.ControlPlane.CAFingerprint, a.cfg.Dev, token, facts, buildinfo.Version)
+		bundle, err = gateway.Enroll(ctx, a.endpoint(), a.cfg.ControlPlane.CAFingerprint, a.cfg.Dev, token, facts, buildinfo.Version, wireguardPublicKey)
 		if err != nil {
 			return err
 		}
@@ -164,7 +173,7 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 	dispatcher := &actions.Dispatcher{Journal: store, Handlers: actions.Registry(engine, confirmations, router, store, collectFacts, options...), Epoch: func() uint64 { return epoch }}
 	runner := gateway.Runner{
 		Endpoint: a.endpoint(), StateDir: a.cfg.Paths.StateDir, Version: buildinfo.Version, Facts: facts, Logger: a.logger, Actions: dispatcher,
-		Metrics:   sampler.Sample,
+		WireGuardPublicKey: wireguardPublicKey, Metrics: sampler.Sample,
 		Connected: boot.connected,
 		Sent:      restart.delivered,
 		Streams:   streams,
