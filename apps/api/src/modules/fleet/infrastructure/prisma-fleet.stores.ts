@@ -85,10 +85,11 @@ export class PrismaNodeStore implements NodeStore {
   }
 
   async remove(organizationId: string, id: string, now: Date): Promise<boolean> {
-    // Its WireGuard address goes with it (ADR 0033): a new node may take it, under its own key.
+    // It keeps its WireGuard address: no other node gets it before every server of the organization
+    // has applied a peer set without it (ADR 0033, #604).
     const result = await this.database.client.node.updateMany({
       where: { organizationId, id, status: { not: 'removed' } },
-      data: { status: 'removed', wireguardIp: null },
+      data: { status: 'removed' },
     });
     if (result.count !== 1) return false;
     await this.database.client.nodeCertificate.updateMany({

@@ -116,7 +116,9 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     expect(String(keys[0]?.['wireguard_public_key'])).toMatch(/^[A-Za-z0-9+/]{43}=$/);
   });
 
-  it('frees the address of a removed node for the next one', async () => {
+  // A server that still holds a peer set with the removed node would send it the next one's
+  // traffic: its address waits for every server to drop it, which comes with the peer sets (#604).
+  it('keeps the address of a removed node from the next one', async () => {
     if (!app) throw new Error('application did not start');
     const removed = await enroll(second, 'gone');
     expect(removed.wireguardIp).toBe('10.210.1.2');
@@ -124,7 +126,11 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     await app
       .get(PrismaUnitOfWork)
       .runTenant(second, () => nodes.remove(second, removed.nodeId, new Date()));
-    expect((await enroll(second, 'next')).wireguardIp).toBe('10.210.1.2');
+    expect((await enroll(second, 'next')).wireguardIp).toBe('10.210.1.3');
+    const kept = await rows('SELECT host(wireguard_ip) AS ip, status FROM nodes WHERE id = $1', [
+      removed.nodeId,
+    ]);
+    expect(kept).toEqual([{ ip: '10.210.1.2', status: 'removed' }]);
   });
 
   it('refuses an overlapping or malformed range and a node address that is not a host', async () => {
