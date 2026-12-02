@@ -32,6 +32,9 @@ message EnrollRequest {
   string csr_pem = 2;
   NodeFacts facts = 3;
   string agent_version = 4;
+  // Public key of the node's WireGuard interface, 32 bytes in base64 (ADR 0033). The agent
+  // generates the private key and never sends it. Empty from agents that predate the mesh.
+  string wireguard_public_key = 5;
 }
 
 message EnrollResponse {
@@ -93,6 +96,9 @@ message Hello {
   uint64 peer_list_version = 6;
   // Operations still pending or running in the local journal, so the control plane can reconcile.
   repeated string in_flight_action_ids = 7;
+  // Public key of the node's WireGuard interface (ADR 0033), for nodes enrolled before the mesh
+  // and after a key change. Empty from agents that predate the mesh.
+  string wireguard_public_key = 8;
 }
 
 message Heartbeat {
