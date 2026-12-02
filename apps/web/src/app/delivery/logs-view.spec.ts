@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import type { BuildLine, LogLine } from './delivery-api';
+import type { OutputLine, LogLine } from './delivery-api';
 import {
   lineKey,
-  MAX_BUILD_LINES,
+  MAX_OUTPUT_LINES,
   MAX_LINES,
-  mergeBuildLines,
+  mergeOutputLines,
   mergeLines,
   overlapFrom,
   readForward,
@@ -122,7 +122,7 @@ describe('where a live read starts', () => {
 });
 
 describe("a build's output (ADR 0032)", () => {
-  const built = (nanos: number, text: string): BuildLine => ({
+  const built = (nanos: number, text: string): OutputLine => ({
     time: `2026-11-25T12:00:00.${String(nanos).padStart(9, '0')}Z`,
     line: text,
     truncated: false,
@@ -130,21 +130,21 @@ describe("a build's output (ADR 0032)", () => {
 
   it('keeps the lines oldest first, a line read again once, and equal lines of two times', () => {
     const known = [built(1, 'a'), built(3, 'c')];
-    expect(mergeBuildLines(known, [built(3, 'c'), built(2, 'b'), built(4, 'c')])).toEqual({
+    expect(mergeOutputLines(known, [built(3, 'c'), built(2, 'b'), built(4, 'c')])).toEqual({
       lines: [built(1, 'a'), built(2, 'b'), built(3, 'c'), built(4, 'c')],
       dropped: 0,
     });
   });
 
   it('drops the oldest lines past the bound, and says how many', () => {
-    const known = Array.from({ length: MAX_BUILD_LINES }, (_, index) => built(index, 'x'));
-    const merged = mergeBuildLines(known, [
-      built(MAX_BUILD_LINES, 'y'),
-      built(MAX_BUILD_LINES + 1, 'z'),
+    const known = Array.from({ length: MAX_OUTPUT_LINES }, (_, index) => built(index, 'x'));
+    const merged = mergeOutputLines(known, [
+      built(MAX_OUTPUT_LINES, 'y'),
+      built(MAX_OUTPUT_LINES + 1, 'z'),
     ]);
     expect(merged.dropped).toBe(2);
-    expect(merged.lines).toHaveLength(MAX_BUILD_LINES);
+    expect(merged.lines).toHaveLength(MAX_OUTPUT_LINES);
     expect(merged.lines[0]).toEqual(built(2, 'x'));
-    expect(merged.lines.at(-1)).toEqual(built(MAX_BUILD_LINES + 1, 'z'));
+    expect(merged.lines.at(-1)).toEqual(built(MAX_OUTPUT_LINES + 1, 'z'));
   });
 });
