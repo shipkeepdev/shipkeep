@@ -164,14 +164,26 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     const next = randomBytes(32).toString('base64');
     await membership.hello(identity, next);
     const audited = await rows(
-      'SELECT action, metadata FROM audit_events WHERE target_id = $1 AND action LIKE $2 ORDER BY created_at',
+      'SELECT action, metadata, created_at FROM audit_events WHERE target_id = $1 AND action LIKE $2',
       [old.nodeId, 'fleet.node.wireguard_%'],
     );
-    expect(audited).toEqual([
-      { action: 'fleet.node.wireguard_key_changed', metadata: { from: null, to: key } },
-      { action: 'fleet.node.wireguard_address_assigned', metadata: { address: old.wireguardIp } },
-      { action: 'fleet.node.wireguard_key_changed', metadata: { from: key, to: next } },
-    ]);
+    // Events of one Hello can share a timestamp, so the rows are compared as a set.
+    expect(audited.map(({ action, metadata }) => ({ action, metadata }))).toEqual(
+      expect.arrayContaining([
+        { action: 'fleet.node.wireguard_key_changed', metadata: { from: null, to: key } },
+        { action: 'fleet.node.wireguard_address_assigned', metadata: { address: old.wireguardIp } },
+        { action: 'fleet.node.wireguard_key_changed', metadata: { from: key, to: next } },
+      ]),
+    );
+    expect(audited).toHaveLength(3);
+    // The second Hello's change is never dated before the first one's.
+    const changedAt = (from: string | null) =>
+      audited.find(
+        (row) =>
+          row['action'] === 'fleet.node.wireguard_key_changed' &&
+          (row['metadata'] as { from: string | null }).from === from,
+      )?.['created_at'] as Date;
+    expect(changedAt(key).getTime()).toBeGreaterThanOrEqual(changedAt(null).getTime());
   });
 
   it('refuses a range given twice, one that is not a /24, and a node address that is not a host', async () => {
