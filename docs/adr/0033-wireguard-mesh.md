@@ -43,7 +43,8 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
 
 - Kernel WireGuard (the module of Ubuntu 24.04), interface `shipkeep0`, with the server's address and its organization's prefix (`10.210.x.y/24`), listening on UDP 51820.
 - The agent drives it through netlink (`golang.zx2c4.com/wireguard/wgctrl`, MIT, and an rtnetlink library under an allowed license), never through `wg` or `ip` commands.
-- For that, the agent's unit gets `CAP_NET_ADMIN` as its only ambient capability. This is what ARCHITECTURE planned; the agent's account is already in the `docker` group.
+- For that, the agent's unit gets `CAP_NET_ADMIN`, as ARCHITECTURE planned; the agent's account is already in the `docker` group.
+- ARCHITECTURE also plans `CAP_NET_BIND_SERVICE` for the internal DNS on port 53 of the mesh address. M4.2 (DNS) adds it with its own decision; until then `CAP_NET_ADMIN` is the unit's only ambient capability.
 - No IP forwarding is enabled on `shipkeep0`.
 
 **Peers.**
@@ -54,10 +55,12 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
   - its endpoint: the first public address an administrator declared for it (`public_addresses`) on port 51820, or empty when it has none;
   - its address as the only allowed IP (`/32`);
   - a persistent keepalive of 25 seconds.
-- The control plane sends the set when a server connects with an older `peer_list_version`, and to every server of the organization when a server is enrolled, removed, changes key or changes its public addresses.
+- The control plane sends the current set to a server at each of its connections (its `Hello`), and to every server of the organization when a server is enrolled, removed, changes key or changes its public addresses.
 - The set has a version, in a new `ConfigurePeers.version`. The server reports the version it applied in `Hello.peer_list_version` and in its state reports.
   - A server never goes back to an older set: it accepts a lower version without applying it.
+  - It applies a set at the version it holds when the set differs from its own, and changes nothing when it is the same.
   - The control plane's versions only grow. After a restore from a snapshot, it continues above the highest version a server reports.
+  - A server that was offline during a restore can hold a version that the restored control plane issues again for another set. The set it gets at its next connection, at that same version, replaces its own. A version is therefore never the only proof that a server holds the current set: its connection is.
 - The agent validates every field and journals the action:
   - `local_address` is the server's address with its organization's prefix (`10.210.x.y/24`), inside the pool's private space;
   - `listen_port` is 51820;
@@ -73,8 +76,10 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
 
 - A server with no public address has no endpoint. It reaches the servers that have one, and its keepalive keeps its NAT mapping open; they learn its address from its handshakes, as WireGuard roams.
 - Two servers that are both behind NAT reach each other through endpoint discovery:
-  - each agent reports the endpoints it sees for its peers;
-  - the control plane gives the endpoint seen for one of them to the other.
+  - neither can start a handshake with the other, but both reach the organization's servers that have a public address;
+  - each of those servers reports the endpoints it sees for its peers, which are the NAT mappings of the servers behind NAT;
+  - the control plane gives the endpoint seen for one of them to the other, and both then send to each other.
+- Discovery therefore needs at least one server of the organization with a public address, reachable from both. Without one, two servers behind NAT have no mesh between them, and show each other as unreachable.
 - This works through NATs that keep one mapping per local port, which most cloud and home NATs do. A symmetric NAT needs a relay, which this decision leaves out. The server then shows its peers as unreachable.
 
 **What crosses the mesh.** Nothing, unless Shipkeep opens it.
@@ -88,7 +93,10 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
 
 - The agent sets the table before it brings `shipkeep0` up (#604):
   - at every start, before it applies its kept peer set again;
-  - every 30 seconds, it checks the table and sets it again when it is missing or changed.
+  - as soon as the kernel reports a change to the ruleset: the agent listens to nftables' netlink notifications and sets the table again when it is missing or changed;
+  - every 30 seconds, it checks the table as well, in case a notification was lost.
+
+  A root process on the host that deletes the table, a firewall reload with `flush ruleset` for example, leaves `shipkeep0` without it for the time the agent takes to set it again: one netlink round trip, not 30 seconds. An owned table (`NFT_TABLE_F_OWNER`) would resist `flush ruleset`, but the kernel deletes it when the agent exits, which would open the mesh during every restart of the agent.
 
   When the agent cannot set the table, it takes `shipkeep0` down and reports why. The default deny never depends on the installer, or on a migration having run.
 
@@ -101,7 +109,7 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
 - The agent brings the interface up only when all of these hold:
   - the module is present;
   - its firewall table is in place;
-  - the organization's range overlaps no address or route already on the server (a cloud VPC, Tailscale, a LAN).
+  - the organization's range overlaps no address or route on any interface other than `shipkeep0` (a cloud VPC, Tailscale, a LAN). The address and route that `shipkeep0` already holds, after a restart of the agent, are its own and do not count.
 - Otherwise it reports the mesh as unavailable, with the reason, in its facts, and the server keeps running its applications. Servers shows the reason.
 - UDP 51820 must be open towards a server that has a public address: the installer and INSTALL.md say so.
 
@@ -124,7 +132,7 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
 
 ## Consequences
 
-- **More privilege for the agent.** `CAP_NET_ADMIN` lets the agent change interfaces, routes and firewall rules, and the agent uses it for its own nftables table. Its `docker` group already gives it more than that, so the added privilege is small, and the unit allows no other capability.
+- **More privilege for the agent.** `CAP_NET_ADMIN` lets the agent change interfaces, routes and firewall rules, and the agent uses it for its own nftables table. Its `docker` group already gives it more than that, so the added privilege is small, and the unit allows no other capability until M4.2 adds `CAP_NET_BIND_SERVICE` for its DNS.
 - **The mesh adds no path between servers.** The firewall table opens nothing by default, and later decisions open single ports with a reason. The threat model gains the mesh's entries:
   - key handling;
   - peer validation;
@@ -132,5 +140,5 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
   - the propagation of revocation, which is distinct from WireGuard's authentication of keys.
 - **Endpoints come from administrators.** A server's endpoint is a public address an administrator declared, or one its peers saw. A wrong declared address costs that server its mesh, not its applications.
 - **Revocation waits for reconnection.** Servers cut off from the control plane keep trusting a removed server's key until they reconnect. Its address goes to no other server before every server has dropped it, so an organization that removes servers while one of its servers is offline can run short of addresses until that server returns or is removed.
-- **Symmetric NATs are not covered.** A server behind one has no mesh until a relay exists.
-- **No renumbering.** The pool cannot change once servers are enrolled. Organizations beyond 256, or servers beyond 254 in one organization, need a larger pool at installation.
+- **Symmetric NATs are not covered.** A server behind one has no mesh until a relay exists. Neither have two servers behind NAT in an organization with no server that has a public address.
+- **No renumbering.** The pool cannot change once servers are enrolled. Organizations beyond 256 need a larger pool at installation. A larger pool gives room to more organizations, not to more servers in one: each organization gets one `/24`, so it has at most 254 servers whatever the pool.
