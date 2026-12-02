@@ -1012,6 +1012,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/release-output": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["releaseOutput"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/rollback": {
         readonly parameters: {
             readonly query?: never;
@@ -1503,6 +1519,12 @@ export type components = {
             /** @description True when the account has more live sessions than the 100 most recently active listed. */
             readonly truncated: boolean;
         };
+        readonly ActionOutputDto: {
+            /** @description False when this installation keeps no logs. */
+            readonly kept: boolean;
+            /** @description Oldest first. */
+            readonly lines: readonly components["schemas"]["OutputLineDto"][];
+        };
         readonly AddMemberDto: {
             /**
              * Format: email
@@ -1808,20 +1830,6 @@ export type components = {
             readonly updatedAt: string;
             /** Format: uuid */
             readonly userId: string;
-        };
-        readonly BuildLineDto: {
-            /** @description The line as the builder wrote it, its secrets redacted. */
-            readonly line: string;
-            /** Format: date-time */
-            readonly time: string;
-            /** @description The line was longer than 16 KiB and was cut. */
-            readonly truncated: boolean;
-        };
-        readonly BuildOutputDto: {
-            /** @description False when this installation keeps no logs. */
-            readonly kept: boolean;
-            /** @description Oldest first. */
-            readonly lines: readonly components["schemas"]["BuildLineDto"][];
         };
         readonly ClonedEnvironmentDto: {
             /** @description The copied applications: not deployed, without domains. */
@@ -2416,6 +2424,14 @@ export type components = {
             /** @description Trimmed to a display name of 1–80 Unicode code points. */
             readonly name: string;
             readonly slug: string;
+        };
+        readonly OutputLineDto: {
+            /** @description The line as the builder or the release command wrote it, its secrets redacted. */
+            readonly line: string;
+            /** Format: date-time */
+            readonly time: string;
+            /** @description The line was longer than 16 KiB and was cut. */
+            readonly truncated: boolean;
         };
         readonly ProjectApiTokenDto: {
             /** Format: date-time */
@@ -4683,7 +4699,7 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["BuildOutputDto"];
+                    readonly "application/json": components["schemas"]["ActionOutputDto"];
                 };
             };
         };
@@ -4709,6 +4725,35 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["DeploymentDto"];
+                };
+            };
+        };
+    };
+    readonly releaseOutput: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description The start of the deployment by default. A live view reads again from its last line's time, and again at once while an answer is full. With its offset (`Z` or `±hh:mm`). */
+                readonly from?: string;
+                readonly limit?: number;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly applicationId: string;
+                readonly deploymentId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ActionOutputDto"];
                 };
             };
         };
