@@ -65,6 +65,8 @@ jobs:
       - run: bash deploy/install_test.sh
       # Reads the settings file back from a real container: it uses the runner's Docker.
       - run: bash deploy/control-plane/install_test.sh
+      # backup.sh create with Docker replaced: the names of file archives (#580).
+      - run: bash deploy/control-plane/backup_test.sh
 
   go:
     name: Go (lint, test)
