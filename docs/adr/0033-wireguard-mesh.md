@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-02
-- Issue: #224 (M4.1)
+- Issues: #224 (M4.1), #604 (firewall readiness, address reuse)
 
 ## Context
 
@@ -27,7 +27,9 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
 - The pool is set at installation (`SHIPKEEP_WIREGUARD_POOL`) and is not changed once a server is enrolled: renumbering is out of scope.
 - An organization's range is taken from the pool when its first server enrolls. It is recorded on the organization, unique in the installation.
 - A server's address is the lowest free host of that range (`.1` to `.254`), unique in the organization. It is given at enrollment, in `EnrollResponse.wireguard_ip`, and to servers enrolled earlier when they first connect.
-- An address is freed when its server is removed. Peers never confuse a reused address: WireGuard binds an address to a public key.
+- A removed server keeps its address until every current server of the organization has applied a peer set without it, as the versions they report show (#604).
+  - Until then no other server gets the address. A server that still holds the old set, offline for example, never sends a new server's traffic to the removed server's key.
+  - A server that stays offline delays the reuse until it reconnects or is removed itself.
 - The pool and the ranges are validated as CIDRs. A range never overlaps another range, and a server's address never falls outside its own range.
 
 **Keys.**
@@ -65,6 +67,7 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
   - the keepalive is 0 to 120 seconds;
   - there are at most 253 peers.
 - It keeps the last set it applied, with its version, and applies it again when it starts. A reboot during an outage of the control plane brings the mesh back.
+- Revocation reaches a server when it applies the next set: at once for a connected server, at its reconnection for one cut off from the control plane. Until then it keeps trusting a removed server's key. This is the price of a mesh that survives an outage (ADR 0006), and the reuse rule above keeps it from reaching a new server.
 
 **NAT.**
 
@@ -76,19 +79,29 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
 
 **What crosses the mesh.** Nothing, unless Shipkeep opens it.
 
-- An nftables table, `inet shipkeep_mesh`, written by the installer like `inet shipkeep_egress` (ADR 0023), accepts on `shipkeep0` only:
+- An nftables table, `inet shipkeep_mesh`, written and kept by the agent over netlink (`github.com/google/nftables`, Apache-2.0), accepts on `shipkeep0` only:
   - replies to connections the server opened;
   - ICMP echo;
   - in later decisions, the ports that M4.2 (DNS) and M4.4 (upstreams) open.
 
-  It drops everything else.
+  It drops everything else, and whatever would be forwarded from or to `shipkeep0`.
 
+- The agent sets the table before it brings `shipkeep0` up (#604):
+  - at every start, before it applies its kept peer set again;
+  - every 30 seconds, it checks the table and sets it again when it is missing or changed.
+
+  When the agent cannot set the table, it takes `shipkeep0` down and reports why. The default deny never depends on the installer, or on a migration having run.
+
+- The table is the agent's own: it never touches another table, `inet shipkeep_egress` included.
 - A server's SSH, Docker API or any other service bound to every address is therefore not reachable from the other servers through the mesh.
 - A compromised server reaches the others only on what Shipkeep opened.
 
 **Checks and failure.**
 
-- The agent brings the interface up only when the module is present and the organization's range overlaps no address or route already on the server (a cloud VPC, Tailscale, a LAN).
+- The agent brings the interface up only when all of these hold:
+  - the module is present;
+  - its firewall table is in place;
+  - the organization's range overlaps no address or route already on the server (a cloud VPC, Tailscale, a LAN).
 - Otherwise it reports the mesh as unavailable, with the reason, in its facts, and the server keeps running its applications. Servers shows the reason.
 - UDP 51820 must be open towards a server that has a public address: the installer and INSTALL.md say so.
 
@@ -96,21 +109,28 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
 
 - Application servers and the single machine (ADR 0021) join the mesh.
 - A control-plane-only machine (ADR 0028) joins it later, together with the move of the registry and of observability onto the private network (ADR 0030).
-- Upgraded servers get the capability and the firewall table from the server installer's `--migrate yes`, as they got the builder.
+- Upgraded servers get the capability from the server installer's `--migrate yes`, as they got the builder. The agent sets the firewall table itself.
 
 **Order of work.**
 
 1. This ADR.
 2. The data model and the allocation of ranges and addresses (API), with the new proto fields.
-3. The agent: key, interface, checks, `ConfigurePeers` with its validation, malicious inputs, and the local cache.
-4. The installer: capability, firewall table, port check, `--migrate yes`.
+3. The agent:
+   - the key, then `ConfigurePeers` with its validation, its malicious inputs and the local cache;
+   - then the firewall table, the interface and its checks.
+4. The installer: capability, port check, `--migrate yes`.
 5. The control plane: the peer sets, their versions and their delivery, then endpoint discovery.
 6. The lab: three servers, one of them behind NAT, on containers with network namespaces. Then, for the acceptance of #224, three VMs at two providers (the maintainer's).
 
 ## Consequences
 
-- **More privilege for the agent.** `CAP_NET_ADMIN` lets the agent change interfaces, routes and firewall rules. Its `docker` group already gives it more than that, so the added privilege is small, and the unit allows no other capability.
-- **The mesh adds no path between servers.** The firewall table opens nothing by default, and later decisions open single ports with a reason. The threat model gains the mesh's entries: key handling, peer validation and the firewall default.
+- **More privilege for the agent.** `CAP_NET_ADMIN` lets the agent change interfaces, routes and firewall rules, and the agent uses it for its own nftables table. Its `docker` group already gives it more than that, so the added privilege is small, and the unit allows no other capability.
+- **The mesh adds no path between servers.** The firewall table opens nothing by default, and later decisions open single ports with a reason. The threat model gains the mesh's entries:
+  - key handling;
+  - peer validation;
+  - the firewall default;
+  - the propagation of revocation, which is distinct from WireGuard's authentication of keys.
 - **Endpoints come from administrators.** A server's endpoint is a public address an administrator declared, or one its peers saw. A wrong declared address costs that server its mesh, not its applications.
+- **Revocation waits for reconnection.** Servers cut off from the control plane keep trusting a removed server's key until they reconnect. Its address goes to no other server before every server has dropped it, so an organization that removes servers while one of its servers is offline can run short of addresses until that server returns or is removed.
 - **Symmetric NATs are not covered.** A server behind one has no mesh until a relay exists.
 - **No renumbering.** The pool cannot change once servers are enrolled. Organizations beyond 256, or servers beyond 254 in one organization, need a larger pool at installation.
