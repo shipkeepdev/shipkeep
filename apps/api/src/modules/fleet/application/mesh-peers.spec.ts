@@ -228,4 +228,25 @@ describe('MeshPeers (ADR 0033)', () => {
     );
     expect(nodes.nodes[1]?.peerListVersion).toBe(6n);
   });
+
+  it("frees a removed server's address once every server applied a set without it", async () => {
+    const { nodes, published, peers } = setup();
+    await peers.sync(org, 0n, now);
+    // Server 3, removed with its address, is left out from version 1 on.
+    expect(nodes.nodes[2]).toMatchObject({ droppedVersion: 1n, wireguardIp: '10.210.0.3' });
+    await peers.observe({ organizationId: org, nodeId: id(1), serial: '0a' }, 1n);
+    expect(nodes.nodes[2]?.wireguardIp).toBe('10.210.0.3');
+    await peers.observe({ organizationId: org, nodeId: id(2), serial: '0a' }, 1n);
+    expect(nodes.nodes[2]).toMatchObject({ droppedVersion: null, wireguardIp: null });
+    expect(
+      published
+        .filter((e) => e.type === 'fleet.node.wireguard_address_released')
+        .map((e) => e.payload),
+    ).toEqual([{ address: '10.210.0.3' }]);
+    // The same report again writes and frees nothing.
+    await peers.observe({ organizationId: org, nodeId: id(2), serial: '0a' }, 1n);
+    expect(
+      published.filter((e) => e.type === 'fleet.node.wireguard_address_released'),
+    ).toHaveLength(1);
+  });
 });

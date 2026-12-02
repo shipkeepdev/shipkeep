@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { NodeRecord } from './node';
-import { meshEndpoint, meshMembers, peerSetFor } from './peer-set';
+import { meshEndpoint, meshMembers, peerSetFor, releasableAddresses } from './peer-set';
 
 const key = (fill: number) => Buffer.alloc(32, fill).toString('base64');
 
@@ -87,5 +87,26 @@ describe('the peer sets of a mesh (ADR 0033)', () => {
     expect(
       meshEndpoint({ id: a, address: '10.210.0.1', publicKey: key(1), publicAddresses: [] }),
     ).toBe('');
+  });
+
+  // #604: a removed server's address waits until no server of the mesh can still send it traffic.
+  it("frees a removed server's address once every member holds a set without it", () => {
+    const gone = node(c, { status: 'removed', droppedVersion: 3n });
+    const at = (va: bigint, vb: bigint) => [
+      node(a, { peerListVersion: va }),
+      node(b, { peerListVersion: vb }),
+      gone,
+    ];
+    expect(releasableAddresses(at(3n, 5n))).toEqual([{ id: c, address: '10.210.0.3' }]);
+    expect(releasableAddresses(at(2n, 5n))).toEqual([]);
+    // A member that never applied a set, offline for example, holds it back.
+    expect(releasableAddresses(at(0n, 9n))).toEqual([]);
+    // With no member left, nothing can use it.
+    expect(releasableAddresses([gone])).toEqual([{ id: c, address: '10.210.0.3' }]);
+    // Not yet left out of a set, or already free: nothing to release.
+    expect(releasableAddresses([node(c, { status: 'removed', droppedVersion: null })])).toEqual([]);
+    expect(
+      releasableAddresses([node(c, { status: 'removed', droppedVersion: 3n, wireguardIp: null })]),
+    ).toEqual([]);
   });
 });

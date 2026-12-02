@@ -105,3 +105,28 @@ export function peerSetFor(
       })),
   };
 }
+
+/**
+ * The addresses of removed servers that no server of the mesh uses any more (ADR 0033, #604): each
+ * was left out of the sets from a version that every member says it holds, or a later one. A
+ * member that never applied a set, offline for example, keeps them all until it does or leaves.
+ */
+export function releasableAddresses(
+  nodes: readonly NodeRecord[],
+): { readonly id: string; readonly address: string }[] {
+  const members = new Set(meshMembers(nodes).map((member) => member.id));
+  let oldest: bigint | undefined;
+  for (const node of nodes) {
+    if (!members.has(node.id)) continue;
+    const held = node.peerListVersion ?? 0n;
+    if (oldest === undefined || held < oldest) oldest = held;
+  }
+  return nodes.flatMap((node) =>
+    node.status === 'removed' &&
+    node.wireguardIp &&
+    node.droppedVersion &&
+    (oldest === undefined || node.droppedVersion <= oldest)
+      ? [{ id: node.id, address: node.wireguardIp }]
+      : [],
+  );
+}

@@ -24,6 +24,8 @@ export interface NodeRecord {
   readonly wireguardPublicKey?: string | null;
   /** The version of the WireGuard peer set it says it applied (ADR 0033); 0 for none. */
   readonly peerListVersion?: bigint;
+  /** Once removed: the version of the first peer set sent without it, until its address is free. */
+  readonly droppedVersion?: bigint | null;
 }
 
 export interface NodeCertificateRecord {

@@ -138,6 +138,16 @@ export interface NodeStore {
     id: string,
     version: bigint,
   ): Promise<{ readonly from: bigint } | undefined>;
+  /**
+   * Run under `runTenant(organizationId)`: records `version` as the first peer set without each
+   * removed node that still holds its address and has no such version yet.
+   */
+  markDropped(organizationId: string, version: bigint): Promise<void>;
+  /**
+   * Run under `runTenant(organizationId)`: frees the address of a removed node that still holds
+   * `address`. False when it no longer does.
+   */
+  releaseWireGuard(organizationId: string, id: string, address: string): Promise<boolean>;
   /** Run under `runTenant(organizationId)`: at most 100 nodes, newest first, exclusive cursor. */
   list(organizationId: string, beforeId?: string): Promise<NodeRecord[]>;
   /**
