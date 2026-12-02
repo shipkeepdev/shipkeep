@@ -117,6 +117,25 @@ export class MemoryNodeStore implements NodeStore {
     this.nodes[index] = { ...node, status: 'removed' };
     return Promise.resolve(true);
   }
+  setWireGuard(
+    organizationId: string,
+    id: string,
+    expected: string | null,
+    publicKey: string,
+    address: string,
+  ): Promise<boolean> {
+    const index = this.nodes.findIndex(
+      (node) =>
+        node.organizationId === organizationId &&
+        node.id === id &&
+        node.status !== 'removed' &&
+        (node.wireguardPublicKey ?? null) === expected,
+    );
+    const node = this.nodes.at(index);
+    if (index < 0 || !node) return Promise.resolve(false);
+    this.nodes[index] = { ...node, wireguardPublicKey: publicKey, wireguardIp: address };
+    return Promise.resolve(true);
+  }
   /** Admissions locked, in order: `organizationId/id`. */
   readonly locked: string[] = [];
   lockForAdmission(organizationId: string, id: string): Promise<boolean> {

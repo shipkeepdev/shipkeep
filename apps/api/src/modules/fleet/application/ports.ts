@@ -118,6 +118,17 @@ export interface NodeStore {
     expected: readonly string[],
     addresses: readonly string[],
   ): Promise<NodeRecord | undefined>;
+  /**
+   * Run under `runTenant(organizationId)`: compare-and-swap of the WireGuard key of a node that is
+   * not removed, with its address. False when the node is gone or its key is no longer `expected`.
+   */
+  setWireGuard(
+    organizationId: string,
+    id: string,
+    expected: string | null,
+    publicKey: string,
+    address: string,
+  ): Promise<boolean>;
   /** Run under `runTenant(organizationId)`: at most 100 nodes, newest first, exclusive cursor. */
   list(organizationId: string, beforeId?: string): Promise<NodeRecord[]>;
   /**
