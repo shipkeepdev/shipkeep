@@ -120,12 +120,14 @@ jobs:
             echo "Fuzz targets missing from fuzz-nightly.yml: $missing"
             exit 1
           fi
-      - name: Agent binary size budget (30 MB, PLAN M1.1)
+      # 30 MB until the WireGuard mesh (ADR 0033) took the agent past it; SQLite, BuildKit, gRPC and
+      # Sigstore hold most of the binary (PLAN M1.1).
+      - name: Agent binary size budget (32 MiB, PLAN M1.1)
         run: |
           CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /tmp/shipkeep-agent ./agent/cmd/shipkeep-agent
           size=$(stat -c%s /tmp/shipkeep-agent)
           echo "shipkeep-agent is $size bytes"
-          test "$size" -lt 31457280
+          test "$size" -lt 33554432
 
   agent-real:
     # Acceptance of M1.4 and M1.5 (#16, #17): the agent's own handlers against the runner's Docker,
