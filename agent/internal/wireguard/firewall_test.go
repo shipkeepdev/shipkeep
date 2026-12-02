@@ -31,6 +31,128 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+// unwatched is a Watch with no notifications: the tests never listen to the real kernel.
+func unwatched(context.Context) (<-chan struct{}, error) { return nil, nil }
+
+// counter counts calls from the keeper's goroutine.
+type counter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *counter) add() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.n++
+}
+
+func (c *counter) get() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
+}
+
+func waitUntil(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestFirewallIsSetAgainAsSoonAsTheKernelReportsAChange(t *testing.T) {
+	var sets counter
+	changes := make(chan struct{}, 1)
+	firewall := &Firewall{
+		Set:   func() error { sets.add(); return nil },
+		Watch: func(context.Context) (<-chan struct{}, error) { return changes, nil },
+		// Only a notification can set it again within the test.
+		Interval: time.Hour,
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); firewall.Run(ctx) }()
+	waitUntil(t, "the first setting", func() bool { return sets.get() == 1 })
+	for want := 2; want <= 4; want++ {
+		changes <- struct{}{}
+		waitUntil(t, "a setting after a change", func() bool { return sets.get() == want })
+	}
+	cancel()
+	<-done
+}
+
+func TestFirewallNotificationsThatStopStartAgainAndTheTableIsSetMeanwhile(t *testing.T) {
+	var sets, watches counter
+	streams := make(chan chan struct{}, 4)
+	firewall := &Firewall{
+		Set: func() error { sets.add(); return nil },
+		Watch: func(context.Context) (<-chan struct{}, error) {
+			watches.add()
+			stream := make(chan struct{}, 1)
+			streams <- stream
+			return stream, nil
+		},
+		Interval:   time.Hour,
+		watchRetry: time.Millisecond,
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); firewall.Run(ctx) }()
+	first := <-streams
+	waitUntil(t, "the first setting", func() bool { return sets.get() == 1 })
+	// The kernel dropped notifications: the table is set at once, and they start again.
+	close(first)
+	waitUntil(t, "a setting after lost notifications", func() bool { return sets.get() >= 2 })
+	second := <-streams
+	if watches.get() != 2 {
+		t.Fatalf("%d watches", watches.get())
+	}
+	before := sets.get()
+	second <- struct{}{}
+	waitUntil(t, "a setting from the new notifications", func() bool { return sets.get() > before })
+	cancel()
+	<-done
+}
+
+func TestFirewallNotificationsThatCannotStartAreTriedAgainAndSaidOnce(t *testing.T) {
+	var watches counter
+	var (
+		mu   sync.Mutex
+		fail = true
+	)
+	var logs syncBuffer
+	firewall := &Firewall{
+		Set: func() error { return nil },
+		Watch: func(context.Context) (<-chan struct{}, error) {
+			watches.add()
+			mu.Lock()
+			defer mu.Unlock()
+			if fail {
+				return nil, syscall.EPERM
+			}
+			return nil, nil
+		},
+		Interval: 2 * time.Millisecond,
+		Logger:   slog.New(slog.NewTextHandler(&logs, nil)),
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); firewall.Run(ctx) }()
+	waitUntil(t, "several attempts", func() bool { return watches.get() >= 3 })
+	mu.Lock()
+	fail = false
+	mu.Unlock()
+	waitUntil(t, "the recovery", func() bool { return strings.Contains(logs.String(), "watched again") })
+	cancel()
+	<-done
+	if strings.Count(logs.String(), "not watched") != 1 {
+		t.Fatalf("logs:\n%s", logs.String())
+	}
+}
+
 func TestFirewallIsSetAtOnceThenKeptAndSaysWhyNot(t *testing.T) {
 	var (
 		mu       sync.Mutex
@@ -54,7 +176,7 @@ func TestFirewallIsSetAtOnceThenKeptAndSaysWhyNot(t *testing.T) {
 		return attempts
 	}
 	var logs syncBuffer
-	firewall := &Firewall{Set: set, Interval: 5 * time.Millisecond, Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	firewall := &Firewall{Set: set, Watch: unwatched, Interval: 5 * time.Millisecond, Logger: slog.New(slog.NewTextHandler(&logs, nil))}
 	if ready, _ := firewall.Ready(); ready {
 		t.Fatal("ready before any setting")
 	}

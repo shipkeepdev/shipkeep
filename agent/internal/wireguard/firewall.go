@@ -15,22 +15,30 @@ const (
 	// FirewallTable is the agent's own nftables table for the mesh, in the inet family. The agent
 	// writes it and keeps it, and never touches another table (#604).
 	FirewallTable = "shipkeep_mesh"
-	// firewallInterval is how often the table is set again.
+	// firewallInterval is how often the table is checked, whatever the notifications.
 	firewallInterval = 30 * time.Second
 )
 
-// Firewall keeps the mesh's table in place: it sets it at once, then every 30 seconds, so a table
-// removed or changed comes back (ADR 0033, #604). The interface comes up only while Ready.
+// Firewall keeps the mesh's table in place: it sets it at once, again as soon as the kernel
+// reports a change to it, and every 30 seconds in case a report was lost, so a table removed or
+// changed comes back (ADR 0033, #604). The interface comes up only while Ready.
 type Firewall struct {
-	// Set writes the table; nil means SetFirewall.
+	// Set makes the table what the mesh needs, leaving it alone when it already is; nil means
+	// SetFirewall.
 	Set func() error
+	// Watch reports changes to the table until ctx ends; nil means WatchFirewall.
+	Watch func(ctx context.Context) (<-chan struct{}, error)
 	// Interval between two settings; zero means 30 seconds.
 	Interval time.Duration
 	Logger   *slog.Logger
 
-	mu     sync.Mutex
-	ready  bool
-	reason error
+	// watchRetry is how long notifications that stopped wait to start again; zero means a second.
+	watchRetry time.Duration
+
+	mu        sync.Mutex
+	ready     bool
+	reason    error
+	unwatched bool
 }
 
 // Ready reports whether the last setting succeeded, and why not when it did not.
@@ -43,20 +51,69 @@ func (f *Firewall) Ready() (bool, error) {
 // Run sets the table until ctx ends. It logs a change of state, not every attempt: an agent
 // without CAP_NET_ADMIN says so once, not every 30 seconds.
 func (f *Firewall) Run(ctx context.Context) {
-	interval := f.Interval
+	f.keep(ctx, f.Interval, func() { f.SetNow() })
+}
+
+// keep calls check at once, whenever the kernel reports a change to the table, and every interval
+// (30 seconds when zero), until ctx ends. Notifications that stop, because the kernel dropped
+// some, start again a second later, and check runs in between; notifications that cannot start
+// are tried again at the next interval.
+func (f *Firewall) keep(ctx context.Context, interval time.Duration, check func()) {
 	if interval <= 0 {
 		interval = firewallInterval
 	}
+	retryAfter := f.watchRetry
+	if retryAfter <= 0 {
+		retryAfter = time.Second
+	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	changes := f.watch(ctx)
+	var retry <-chan time.Time
 	for {
-		f.SetNow()
+		check()
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if changes == nil && retry == nil {
+				changes = f.watch(ctx)
+			}
+		case <-retry:
+			retry = nil
+			changes = f.watch(ctx)
+		case _, open := <-changes:
+			if !open {
+				changes = nil
+				retry = time.After(retryAfter)
+			}
 		}
 	}
+}
+
+// watch starts the notifications, or returns nil when they cannot start; it logs a change of
+// state only.
+func (f *Firewall) watch(ctx context.Context) <-chan struct{} {
+	watch := f.Watch
+	if watch == nil {
+		watch = WatchFirewall
+	}
+	changes, err := watch(ctx)
+	f.mu.Lock()
+	changed := (err != nil) != f.unwatched
+	f.unwatched = err != nil
+	f.mu.Unlock()
+	if changed && f.Logger != nil {
+		if err != nil {
+			f.Logger.Warn("mesh firewall changes not watched; the table is checked every 30 seconds only", "error", err)
+		} else {
+			f.Logger.Info("mesh firewall changes watched again")
+		}
+	}
+	if err != nil {
+		return nil
+	}
+	return changes
 }
 
 // SetNow sets the table once and records the outcome; the interface code calls it right before

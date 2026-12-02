@@ -3,6 +3,8 @@
 package wireguard
 
 import (
+	"bytes"
+	"context"
 	"encoding/binary"
 	"fmt"
 
@@ -11,19 +13,162 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// SetFirewall replaces the table inet shipkeep_mesh with the mesh's rules, in one netlink
-// transaction: no packet ever meets a missing or half-written table, and a table changed by hand
-// comes back whole. It needs CAP_NET_ADMIN.
+// SetFirewall makes the table inet shipkeep_mesh hold the mesh's rules. A table that already
+// holds exactly them is left alone, so the agent's own writes never wake it up again. Any other
+// table, missing, changed, dormant or with a chain or rule added, is replaced in one netlink
+// transaction: no packet ever meets a missing or half-written table. It needs CAP_NET_ADMIN.
 func SetFirewall() error {
 	conn, err := nftables.New()
 	if err != nil {
 		return fmt.Errorf("open netlink for the mesh firewall: %w", err)
+	}
+	if intact, err := firewallIntact(conn); err == nil && intact {
+		return nil
 	}
 	writeFirewall(conn)
 	if err := conn.Flush(); err != nil {
 		return fmt.Errorf("set the mesh firewall: %w", err)
 	}
 	return nil
+}
+
+// firewallIntact reports whether the table is there, active, and holds the mesh's chains and
+// rules and nothing else. Rules are compared in their netlink form, as the kernel holds them.
+func firewallIntact(conn *nftables.Conn) (bool, error) {
+	tables, err := conn.ListTablesOfFamily(nftables.TableFamilyINet)
+	if err != nil {
+		return false, fmt.Errorf("list nftables tables: %w", err)
+	}
+	var table *nftables.Table
+	for _, candidate := range tables {
+		if candidate.Name == FirewallTable {
+			table = candidate
+		}
+	}
+	if table == nil || table.Flags != 0 {
+		return false, nil
+	}
+	chains, err := conn.ListChainsOfTableFamily(nftables.TableFamilyINet)
+	if err != nil {
+		return false, fmt.Errorf("list nftables chains: %w", err)
+	}
+	live := map[string]*nftables.Chain{}
+	for _, chain := range chains {
+		if chain.Table.Name == FirewallTable {
+			live[chain.Name] = chain
+		}
+	}
+	wanted := firewallChains(table)
+	if len(live) != len(wanted) {
+		return false, nil
+	}
+	for _, want := range wanted {
+		chain, ok := live[want.chain.Name]
+		if !ok || !sameChain(chain, want.chain) {
+			return false, nil
+		}
+		rules, err := conn.GetRules(table, chain)
+		if err != nil {
+			return false, fmt.Errorf("list the rules of chain %s: %w", chain.Name, err)
+		}
+		if len(rules) != len(want.rules) {
+			return false, nil
+		}
+		for index, rule := range rules {
+			if !sameExprs(rule.Exprs, want.rules[index]) {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
+}
+
+func sameChain(live, want *nftables.Chain) bool {
+	return live.Type == want.Type && live.Device == want.Device &&
+		live.Hooknum != nil && *live.Hooknum == *want.Hooknum &&
+		live.Priority != nil && *live.Priority == *want.Priority &&
+		live.Policy != nil && *live.Policy == *want.Policy
+}
+
+func sameExprs(live, want []expr.Any) bool {
+	if len(live) != len(want) {
+		return false
+	}
+	family := byte(nftables.TableFamilyINet)
+	for index := range want {
+		liveBytes, liveErr := expr.Marshal(family, live[index])
+		wantBytes, wantErr := expr.Marshal(family, want[index])
+		if liveErr != nil || wantErr != nil || !bytes.Equal(liveBytes, wantBytes) {
+			return false
+		}
+	}
+	return true
+}
+
+// WatchFirewall reports on the returned channel, from nftables' netlink notifications, every
+// change to the table inet shipkeep_mesh, the agent's own writes included: SetFirewall tells
+// them apart by leaving an intact table alone. The channel is closed when ctx ends, or when the
+// kernel dropped notifications because they came faster than they were read; the caller then
+// sets the table and watches again.
+func WatchFirewall(ctx context.Context) (<-chan struct{}, error) {
+	conn, err := nftables.New(nftables.AsLasting())
+	if err != nil {
+		return nil, fmt.Errorf("open netlink for the mesh firewall's changes: %w", err)
+	}
+	monitor := nftables.NewMonitor(
+		nftables.WithMonitorObject(nftables.MonitorObjectRuleset),
+		nftables.WithMonitorEventBuffer(16),
+	)
+	batches, err := conn.AddGenerationalMonitor(monitor)
+	if err != nil {
+		_ = conn.CloseLasting()
+		return nil, fmt.Errorf("watch the mesh firewall: %w", err)
+	}
+	changes := make(chan struct{}, 1)
+	go func() {
+		defer close(changes)
+		// Closing the socket ends the monitor, which then closes batches.
+		stop := context.AfterFunc(ctx, func() { _ = conn.CloseLasting() })
+		defer stop()
+		defer func() { _ = conn.CloseLasting() }()
+		for batch := range batches {
+			if ctx.Err() == nil && touchesFirewall(batch) {
+				select {
+				case changes <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}()
+	return changes, nil
+}
+
+// touchesFirewall reports whether a transaction changed the mesh's table, or may have: an event
+// that could not be read, or notifications lost, count as a change.
+func touchesFirewall(batch *nftables.MonitorEvents) bool {
+	if batch.GeneratedBy != nil && batch.GeneratedBy.Type == nftables.MonitorEventTypeOOB {
+		return true
+	}
+	for _, event := range batch.Changes {
+		if event.Error != nil || event.Type == nftables.MonitorEventTypeOOB {
+			return true
+		}
+		var table *nftables.Table
+		switch data := event.Data.(type) {
+		case *nftables.Table:
+			table = data
+		case *nftables.Chain:
+			table = data.Table
+		case *nftables.Rule:
+			table = data.Table
+		case *nftables.Set:
+			table = data.Table
+		}
+		if table != nil && table.Name == FirewallTable && table.Family == nftables.TableFamilyINet {
+			return true
+		}
+	}
+	return false
 }
 
 // writeFirewall queues the table: added first, so that deleting it is valid whether or not it
