@@ -38,13 +38,69 @@ type fakeEngine struct {
 	// proxies are what the daemon reports; the egress proxy by default (ADR 0023).
 	proxies    docker.Proxies
 	proxiesErr error
+
+	// output is what a container printed, which FollowLogs sends from since on.
+	output []docker.LogLine
+	// followErr makes FollowLogs fail at once; followHang keeps the output open after the lines
+	// until the follower is cancelled; attachLate lets the follower attach only once the task
+	// has exited.
+	followErr  error
+	followHang bool
+	attachLate bool
+	exited     chan struct{}
+	exitOnce   sync.Once
+	// following counts the followers that have not returned; since is what each asked from;
+	// removedFollowed counts the containers removed while a follower still read them.
+	following       int
+	since           []time.Time
+	removedFollowed int
 }
 
 func newFakeEngine() *fakeEngine {
 	return &fakeEngine{
 		networks: map[string]docker.Network{}, volumes: map[string]docker.Volume{}, images: map[string]docker.Image{},
 		proxies: docker.Proxies{HTTP: EgressProxy, HTTPS: EgressProxy},
+		exited:  make(chan struct{}),
 	}
+}
+
+func (f *fakeEngine) FollowLogs(ctx context.Context, _ string, since time.Time, emit func(docker.LogLine) error) error {
+	f.mu.Lock()
+	f.following++
+	f.since = append(f.since, since)
+	output, failure, hang, late := slices.Clone(f.output), f.followErr, f.followHang, f.attachLate
+	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		f.following--
+		f.mu.Unlock()
+	}()
+	if failure != nil {
+		return failure
+	}
+	if late {
+		select {
+		case <-f.exited:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	for _, line := range output {
+		if line.Time.Before(since) {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := emit(line); err != nil {
+			return err
+		}
+	}
+	if hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return nil
 }
 
 func (f *fakeEngine) Proxies(context.Context) (docker.Proxies, error) {
@@ -109,6 +165,7 @@ func (f *fakeEngine) CreateContainer(_ context.Context, name string, config dock
 	defer f.mu.Unlock()
 	container := docker.Container{ID: "c" + name, Name: "/" + name}
 	container.Config.Labels = config.Labels
+	container.Config.Env = config.Env
 	f.containers = append(f.containers, container)
 	f.created = append(f.created, config)
 	return container.ID, nil
@@ -132,11 +189,17 @@ func (f *fakeEngine) RemoveContainer(_ context.Context, id string, volumes bool)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.containers = slices.DeleteFunc(f.containers, func(c docker.Container) bool { return c.ID == id })
+	if f.following > 0 {
+		f.removedFollowed++
+	}
 	f.removedContainers = append(f.removedContainers, fmt.Sprintf("%s:%t", id, volumes))
 	return nil
 }
 
 func (f *fakeEngine) WaitContainer(ctx context.Context, _ string) (int, error) {
+	if f.exited != nil {
+		defer f.exitOnce.Do(func() { close(f.exited) })
+	}
 	if f.hang {
 		<-ctx.Done()
 		return 0, ctx.Err()

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 )
 
@@ -116,5 +117,25 @@ func TestBuildOutputDropsTheOldestLinesPastItsBounds(t *testing.T) {
 	case <-finished:
 	case <-time.After(5 * time.Second):
 		t.Fatal("a build waited for its output to be read")
+	}
+}
+
+// A release task's line keeps its stream, Docker's time and whether it was cut (issue #265).
+func TestBuildOutputKeepsATaskLineAsDockerStampedIt(t *testing.T) {
+	builds := NewBuildOutput()
+	at := time.Date(2026, 12, 1, 9, 0, 0, 123, time.UTC)
+	builds.TaskLine(buildAction, docker.LogLine{Stream: docker.Stderr, Time: at, Text: "migration failed", Truncated: true})
+	builds.TaskLine(buildAction, docker.LogLine{Stream: docker.Stdout, Time: at, Text: "done"})
+	kept := builds.after(0, 10)
+	if len(kept) != 2 {
+		t.Fatalf("kept %d lines", len(kept))
+	}
+	first, second := kept[0].entry, kept[1].entry
+	if first.GetActionId() != buildAction || first.GetContainer() != "" || first.GetStream() != agentv1.LogStream_LOG_STREAM_STDERR ||
+		!first.GetTime().AsTime().Equal(at) || first.GetLine() != "migration failed" || !first.GetTruncated() {
+		t.Fatalf("first = %v", first)
+	}
+	if second.GetStream() != agentv1.LogStream_LOG_STREAM_STDOUT || second.GetTruncated() {
+		t.Fatalf("second = %v", second)
 	}
 }

@@ -55,6 +55,8 @@ type realAgent struct {
 	// recording is the engine the handlers use; names are the containers the test creates.
 	recording *recordingEngine
 	names     []string
+	// tasks receives the output of release tasks.
+	tasks *taskSink
 }
 
 func newRealAgent(t *testing.T, extra map[string]Handler) *realAgent {
@@ -70,11 +72,12 @@ func newRealAgent(t *testing.T, extra map[string]Handler) *realAgent {
 	store := open(t)
 	// No egress proxy in front of this daemon: the egress check has its own tests (#351).
 	recording := &recordingEngine{Engine: engine}
-	handlers := DockerHandlers(recording, acceptAll{}, store, WithoutEgressCheck())
+	tasks := &taskSink{}
+	handlers := DockerHandlers(recording, acceptAll{}, store, WithoutEgressCheck(), WithTaskLines(tasks))
 	for kind, handler := range extra {
 		handlers[kind] = handler
 	}
-	return &realAgent{t: t, socket: socket, engine: engine, store: store, recording: recording, dispatcher: &Dispatcher{Journal: store, Handlers: handlers, Epoch: func() uint64 { return 1 }}}
+	return &realAgent{t: t, socket: socket, engine: engine, store: store, recording: recording, tasks: tasks, dispatcher: &Dispatcher{Journal: store, Handlers: handlers, Epoch: func() uint64 { return 1 }}}
 }
 
 func (a *realAgent) send(req *agentv1.ActionRequest, timeout time.Duration) *agentv1.ActionUpdate {
@@ -254,15 +257,38 @@ func TestRealDockerRunsEveryContainerAction(t *testing.T) {
 	agent.must("pull again", &agentv1.ActionRequest{Action: &agentv1.ActionRequest_PullImage{PullImage: &agentv1.PullImage{ImageRef: whoamiImage}}}, time.Minute)
 	agent.must("ensure volume", &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureVolume{EnsureVolume: &agentv1.EnsureVolume{Name: volume}}}, time.Minute)
 
-	// The release command runs to its end, and its exit code comes back, whatever it is.
+	// The release command runs to its end, and its exit code comes back, whatever it is. Its
+	// output, even of a task that ends at once, comes under its action with its secrets redacted
+	// (issue #265). The scripts are the test's own fixtures, run inside the disposable container.
+	const fakeSecret = "sk_test_fake_release_secret" //nolint:gosec // a fake value for the test
 	for name, release := range map[string]struct {
 		command []string
 		code    int32
-	}{"sk-it-api-r1-release-ok": {[]string{"true"}, 0}, "sk-it-api-r1-release-fail": {[]string{"false"}, 1}} {
-		spec := &agentv1.ContainerSpec{Name: name, ImageRef: busyboxImage, Command: release.command, Resources: &agentv1.Resources{CpuMillis: 250, MemoryBytes: 64 << 20}, Network: itNetwork}
+		lines   []string
+	}{
+		"sk-it-api-r1-release-ok":   {[]string{"sh", "-c", `echo migrating; echo "url=$DATABASE_URL" >&2`}, 0, []string{"migrating", "url=[redacted]"}},
+		"sk-it-api-r1-release-fail": {[]string{"sh", "-c", "echo failing; exit 1"}, 1, []string{"failing"}},
+	} {
+		spec := &agentv1.ContainerSpec{
+			Name: name, ImageRef: busyboxImage, Command: release.command, Resources: &agentv1.Resources{CpuMillis: 250, MemoryBytes: 64 << 20}, Network: itNetwork,
+			Secrets: []*agentv1.SecretEnv{{Name: "DATABASE_URL", Version: 1, Value: []byte(fakeSecret)}},
+		}
 		update := agent.must("release "+name, &agentv1.ActionRequest{Action: &agentv1.ActionRequest_RunReleaseTask{RunReleaseTask: &agentv1.RunReleaseTask{Spec: spec, Timeout: durationpb.New(time.Minute)}}}, 2*time.Minute)
 		if code := update.GetResult().GetReleaseTask().GetExitCode(); code != release.code {
 			t.Fatalf("%s exited with %d, want %d", name, code, release.code)
+		}
+		var lines []string
+		agent.tasks.mu.Lock()
+		for _, line := range agent.tasks.lines {
+			if line.action == update.GetActionId() {
+				lines = append(lines, line.line.Text)
+			}
+		}
+		agent.tasks.mu.Unlock()
+		// Docker orders lines by their time across stdout and stderr: compare them as a set.
+		slices.Sort(lines)
+		if want := slices.Sorted(slices.Values(release.lines)); !slices.Equal(lines, want) {
+			t.Fatalf("%s printed %q, want %q", name, lines, want)
 		}
 	}
 

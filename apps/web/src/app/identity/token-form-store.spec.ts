@@ -13,7 +13,8 @@ describe('API-token forms', () => {
     scopes: [{ permission: 'profile.read' }],
     status: 'active',
     createdAt: '2026-11-01T00:00:00Z',
-    expiresAt: '2026-12-01T00:00:00Z',
+    // Far ahead: the store counts a token past this time as expired, on the real clock.
+    expiresAt: '2099-01-01T00:00:00Z',
     revokedAt: null,
     lastUsedAt: null,
     project: null,

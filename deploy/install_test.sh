@@ -165,6 +165,42 @@ for size in 0 4 4097 05 10G -1 1e3 ' 10' $'10\n' '$(id)' 99999; do
   refused build_disk_gib $((500 * gib)) "$size" || die "accepted the build disk size $size"
 done
 refused build_disk_gib 'lots' '' || die 'accepted a disk size that is not a number'
+# The room for it, checked before the first change (#572), with df and mountpoint replaced: $1 is
+# the size of /var/lib in GiB, $2 what is free there in bytes, $3 --build-disk.
+build_room() (
+  local lib_gib=$1 lib_free=$2
+  build_disk_image=$work/builds.img build_disk_mount=$work/builds
+  # shellcheck disable=SC2329
+  df() { case $1 in --output=size) printf 'Size\n%s\n' $((lib_gib * gib)) ;; --output=avail) printf 'Avail\n%s\n' "$lib_free" ;; esac; }
+  # shellcheck disable=SC2329
+  mountpoint() { [[ -n ${own_mount:-} ]]; }
+  build_disk_check "${3:-}"
+  # shellcheck disable=SC2154 # set by build_disk_check
+  printf '%s\n' "$build_disk_size"
+)
+[[ $(build_room 100 $((25 * gib))) == 20 ]] || die 'a disk with room for a fifth and 5 GiB was refused'
+[[ $(build_room 460 $((77 * gib)) 20) == 20 ]] || die 'a given size that fits was refused'
+refused build_room 100 $((25 * gib - 1)) || die 'a disk short of 5 GiB to spare was accepted'
+{ build_room 460 $((77 * gib)) || true; } 2>&1 | grep -qF 'The builds need 92 GiB of their own and 5 GiB to spare on /var/lib: free some space, or pass a smaller --build-disk' ||
+  die 'a disk without room for a fifth was accepted, or refused without saying what to do'
+size=$(own_mount=yes build_room 460 0) && [[ -z $size ]] || die 'a filesystem the operator mounted for the builds was checked'
+: >"$work/builds.img"
+size=$(build_room 460 0) && [[ -z $size ]] || die 'an existing builds filesystem was checked'
+rm -f -- "$work/builds.img"
+# An image an interrupted run allocated goes before the new one: its blocks count as free.
+head -c 1048576 /dev/zero >"$work/builds.img.new"
+[[ $(build_room 100 $((25 * gib - $(stat -c '%b * %B' "$work/builds.img.new")))) == 20 ]] || die 'the space of an interrupted image was not counted'
+rm -f -- "$work/builds.img.new"
+# Both paths check it before their first change, the work directory: a refusal leaves the machine as
+# it was, instead of an agent written without its builds' filesystem.
+# shellcheck disable=SC2016 # the installer's lines, as written
+mapfile -t checks < <(grep -n '^ *build_disk_check "$build_disk"$' deploy/install.sh | cut -d: -f1)
+# shellcheck disable=SC2016 # the installer's lines, as written
+mapfile -t starts < <(grep -n '^ *work=$(mktemp -d /var/lib/shipkeep-install.XXXXXX)$' deploy/install.sh | cut -d: -f1)
+((${#checks[@]} == 2 && ${#starts[@]} == 2)) || die 'the room for the builds is not checked on both paths'
+for i in 0 1; do
+  ((starts[i] > checks[i] && starts[i] - checks[i] <= 2)) || die 'the room for the builds is checked after a change'
+done
 grep -qF -- '--disable-host-loopback' <<<"$unit" || die "the builder reaches the host's loopback"
 # shellcheck disable=SC2154 # the BuildKit pins are set by deploy/install.sh, sourced above.
 [[ $buildkit_amd64_sha256 =~ ^[0-9a-f]{64}$ && $buildkit_arm64_sha256 =~ ^[0-9a-f]{64}$ && $buildkit_version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'BuildKit is not pinned'
@@ -306,10 +342,52 @@ ln -s "$work/agent.yaml" "$work/link.yaml"
 for file in quoted link missing; do
   refused server_config_of "$work/$file.yaml" cp.example.com:7443 "sha256:$pin" || die "accepted the $file configuration"
 done
+# The single machine migrates too (#569), when its configuration is the one its installer wrote:
+# what the installers of 0.1.0-alpha.4 to this one write, to the byte, and nothing else.
+# shellcheck disable=SC2034 # read by agent_config and single_config_of, sourced above
+control_plane=cp.example.com:7443 fingerprint=sha256:$pin local_control_plane=127.0.0.1:3000 control_plane_only=''
+single_yaml="control_plane:
+  address: 'cp.example.com:7443'
+  ca_fingerprint: 'sha256:$pin'
+  join_token_file: /etc/shipkeep/join-token
+  connect: '127.0.0.1:7443'
+  route:
+    host: 'cp.example.com'
+    upstream: '127.0.0.1:3000'
+node:
+  role: control-plane
+  reservation:
+    cpu_millis: 500
+    memory_bytes: 1073741824
+docker:
+  workloads_slice: shipkeep-workloads.slice
+  workloads_oom_score_adj: 1000"
+[[ $(agent_config) == "$single_yaml" ]] || die "the single machine's configuration changed: $(agent_config)"
+printf '%s\n' "$single_yaml" >"$work/single.yaml"
+single_config_of "$work/single.yaml" || die "the single machine's configuration was refused"
+sed 's/cpu_millis: 500/cpu_millis: 400/' "$work/single.yaml" >"$work/single-changed.yaml"
+{ cat "$work/single.yaml"; printf 'log_level: debug\n'; } >"$work/single-extra.yaml"
+grep -v workloads_oom_score_adj "$work/single.yaml" >"$work/single-short.yaml"
+sed 's/cp.example.com/other.example.com/' "$work/single.yaml" >"$work/single-other.yaml"
+ln -s "$work/single.yaml" "$work/single-link.yaml"
+for file in single-changed single-extra single-short single-other single-link missing agent machine; do
+  refused single_config_of "$work/$file.yaml" || die "accepted the $file configuration for a single machine"
+done
+# A server's options never accept a single machine's configuration, nor the reverse.
+# shellcheck disable=SC2034 # read by single_config_of
+local_control_plane=''
+refused single_config_of "$work/single.yaml" || die 'a server accepted a single machine configuration'
+refused server_config_of "$work/single.yaml" cp.example.com:7443 "sha256:$pin" || die 'a server migration accepted a single machine'
+# Its options pass the checks that come before anything is read: here, only sudo is missing.
+if bash deploy/install.sh --control-plane example.com:7443 --ca-fingerprint "sha256:$pin" --origin https://example.com --amd64-sha256 "$pin" --arm64-sha256 "$pin" \
+  --migrate yes --local-control-plane 127.0.0.1:3000 --agent-file "$work/agent" </dev/null >"$work/output" 2>&1; then
+  die 'migrated without root'
+fi
+grep -q 'Run with sudo.' "$work/output" || die "refused the single machine's migration: $(cat "$work/output")"
 # A refused --migrate stops before anything else, and never shows the token.
 # shellcheck disable=SC2016 # $(id) is the input under test
 for options in '--migrate no' '--migrate $(id)' "--migrate yes --control-plane-only yes --agent-file $work/agent" \
-  "--migrate yes --local-control-plane 127.0.0.1:3000 --agent-file $work/agent" "--migrate yes --agent-file $work/agent"; do
+  "--migrate yes --agent-file $work/agent"; do
   # shellcheck disable=SC2086 # the options are words on purpose
   if printf '%s\n' "$token" | bash deploy/install.sh --control-plane example.com:7443 --ca-fingerprint "sha256:$pin" --origin https://example.com --amd64-sha256 "$pin" --arm64-sha256 "$pin" $options >"$work/output" 2>&1; then
     die "accepted $options"

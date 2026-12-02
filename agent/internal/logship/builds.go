@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 )
 
@@ -16,9 +17,10 @@ const (
 	maxBuildBytes = 8 << 20
 )
 
-// BuildOutput holds the lines of the server's builds until the log stream acknowledges them. A
-// build writes to it without ever waiting: a line that does not fit pushes the oldest out. A line
-// sent on a stream that failed before its acknowledgement is sent again on the next one.
+// BuildOutput holds the lines of the server's builds and release tasks until the log stream
+// acknowledges them. An action writes to it without ever waiting: a line that does not fit pushes
+// the oldest out. A line sent on a stream that failed before its acknowledgement is sent again on
+// the next one.
 type BuildOutput struct {
 	mu      sync.Mutex
 	entries []buildEntry
@@ -45,15 +47,24 @@ func (b *BuildOutput) Line(actionID, line string) {
 }
 
 func (b *BuildOutput) line(actionID, line string, at time.Time) {
+	b.keep(&agentv1.LogEntry{ActionId: actionID, Stream: agentv1.LogStream_LOG_STREAM_STDOUT, Time: timestamppb.New(at), Line: line})
+}
+
+// TaskLine keeps one line of the container an action runs, a release task's, with its stream,
+// Docker's time and whether it was cut. The line is already redacted and bounded.
+func (b *BuildOutput) TaskLine(actionID string, line docker.LogLine) {
+	stream := agentv1.LogStream_LOG_STREAM_STDOUT
+	if line.Stream == docker.Stderr {
+		stream = agentv1.LogStream_LOG_STREAM_STDERR
+	}
+	b.keep(&agentv1.LogEntry{ActionId: actionID, Stream: stream, Time: timestamppb.New(line.Time), Line: line.Text, Truncated: line.Truncated})
+}
+
+func (b *BuildOutput) keep(entry *agentv1.LogEntry) {
 	b.mu.Lock()
 	b.next++
-	b.entries = append(b.entries, buildEntry{seq: b.next, entry: &agentv1.LogEntry{
-		ActionId: actionID,
-		Stream:   agentv1.LogStream_LOG_STREAM_STDOUT,
-		Time:     timestamppb.New(at),
-		Line:     line,
-	}})
-	b.bytes += len(line)
+	b.entries = append(b.entries, buildEntry{seq: b.next, entry: entry})
+	b.bytes += len(entry.GetLine())
 	for len(b.entries) > maxBuildLines || b.bytes > maxBuildBytes {
 		b.bytes -= len(b.entries[0].entry.GetLine())
 		b.entries = b.entries[1:]

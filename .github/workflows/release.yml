@@ -117,18 +117,21 @@ jobs:
       # The built image, for both platforms, while it is only in the job's registry: a fixable HIGH
       # or CRITICAL vulnerability, or any secret, stops the release here, before anything is
       # public. A dry run scans too. The pinned Trivy image is the version that trivy-action v0.36.0
-      # installs in the security workflow.
+      # installs in the security workflow. The vulnerability scan accepts the same dated exceptions
+      # as the security workflow's scan of this image (.trivyignore-shipkeep.yaml), each of which
+      # says why and expires; the secret scan accepts none.
       - name: Scan the built image
         env:
           IMAGE: ${{ env.STAGING }}@${{ steps.build.outputs.digest }}
         run: |
           trivy() {
             docker run --rm --network host \
+              -v "$PWD/.trivyignore-shipkeep.yaml:/exceptions.yaml:ro" \
               aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e \
               image --no-progress --insecure --exit-code 1 "$@" "$IMAGE"
           }
           for platform in linux/amd64 linux/arm64; do
-            trivy --platform "$platform" --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed
+            trivy --platform "$platform" --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /exceptions.yaml
             # Every secret fails, whatever severity Trivy gives it, in the files and in the image
             # configuration (ENV values, labels, history).
             trivy --platform "$platform" --scanners secret --image-config-scanners secret

@@ -172,6 +172,42 @@ cgroup2_recursiveprot() {
   done <"$1"
   return 1
 }
+# The builds' filesystem of the server part (#548), checked here before anything changes (#572),
+# as deploy/install.sh checks it. Its size in GiB: $2 when given (5 to 4096), else a fifth of the
+# filesystem of /var/lib, whose size in bytes is $1, between 10 and 100 GiB.
+build_disk_gib() {
+  local gib
+  if [[ -n ${2:-} ]]; then
+    [[ $2 =~ ^[1-9][0-9]{0,3}$ ]] && (($2 >= 5 && $2 <= 4096)) || return 1
+    printf '%s\n' "$2"
+    return 0
+  fi
+  [[ $1 =~ ^[0-9]+$ ]] || return 1
+  gib=$(($1 / 5 / 1073741824))
+  ((gib >= 10)) || gib=10
+  ((gib <= 100)) || gib=100
+  printf '%s\n' "$gib"
+}
+build_disk_image=/var/lib/shipkeep-build.img build_disk_mount=/var/lib/shipkeep-build
+# Refuses a machine whose /var/lib cannot hold the builds' filesystem of size $1 (--build-disk, or
+# the default) and 5 GiB more. The server installer keeps a filesystem that exists, or one the
+# operator mounted for the builds: there is nothing to check then.
+assert_build_disk_room() {
+  local size available blocks block_size
+  [[ ! -e $build_disk_image ]] && ! mountpoint -q "$build_disk_mount" || return 0
+  size=$(build_disk_gib "$(df --output=size -B1 /var/lib | tail -n 1)" "$1") || fail 'Cannot read the size of /var/lib.'
+  available=$(df --output=avail -B1 /var/lib | tail -n 1)
+  [[ $available =~ ^[0-9]+$ ]] || fail 'Cannot read the free space of /var/lib.'
+  # An image an interrupted run allocated goes before the new one, as the server installer counts
+  # it: its blocks count as free. A link in its place counts for nothing.
+  if [[ -f $build_disk_image.new && ! -L $build_disk_image.new ]]; then
+    read -r blocks block_size < <(stat -c '%b %B' -- "$build_disk_image.new") && [[ $blocks$block_size =~ ^[0-9]+$ ]] ||
+      fail "Cannot read the size of $build_disk_image.new."
+    available=$((available + blocks * block_size))
+  fi
+  ((available >= (size + 5) * 1073741824)) ||
+    fail "Builds on this machine need ${size} GiB of their own and 5 GiB to spare on /var/lib: free some space, or pass a smaller --build-disk (5 GiB at least). Nothing was changed."
+}
 # Prints the machine's memory in bytes, from the meminfo file $1.
 memory_total_bytes() {
   local key value unit
@@ -374,11 +410,24 @@ read_state() {
         account_done=1 ;;
       server) [[ $line == server ]] || fail "$1 is not the installer's."
         server_done=1 ;;
+      # The size of the builds' filesystem a single machine was given, the last one recorded.
+      build_disk) [[ $mode == single && -n $value ]] || fail "$1 is not the installer's."
+        build_disk_gib 0 "$value" >/dev/null || fail "$1 is not the installer's."
+        recorded_build_disk=$value ;;
       *) fail "$1 is not the installer's." ;;
     esac
   done <"$1"
   [[ -n $mode && -n $domain && -n $owner_email ]] || fail "$1 is not the installer's."
   ((!single)) || [[ -n $organization ]] || fail "$1 is not the installer's."
+}
+
+# On resuming (#572): the builds' size given now, else the one recorded, checked before anything
+# changes, and recorded when it changed, for the next resume.
+resume_build_disk() {
+  ((single)) || [[ -z $build_disk ]] || fail 'The builds run on a server: this installation runs no application on this machine, so --build-disk has nothing to size.'
+  [[ -n $build_disk ]] || build_disk=$recorded_build_disk
+  if ((single && !server_done)); then assert_build_disk_room "$build_disk"; fi
+  [[ $build_disk == "$recorded_build_disk" ]] || record "build_disk=$build_disk"
 }
 
 # Creates the first account with the command line of the control plane (ADR 0020). The password
@@ -536,14 +585,11 @@ this_server_installed() {
   fi
 }
 
-# ADR 0021, ADR 0028: this machine enrolled in organization_id, with the agent and the installer
-# of the control plane's own image: as a server on a single machine, and as an agent alone, which
-# runs no application, on a separate one. The join token goes from the control plane to the
-# server installer through a pipe, never on a terminal or in a file of this script.
-add_this_server() {
-  local fingerprint manifest installer amd64 arm64 digest work status
-  local -a role=(--local-control-plane 127.0.0.1:3000)
-  ((single)) || role=(--control-plane-only yes)
+# The CA fingerprint, the server installer and the agent of the control plane's image, the files
+# checked against the image's manifest, in a new private directory. Sets fingerprint, amd64, arm64
+# and work, which the caller declares and removes.
+image_server_files() {
+  local manifest installer digest
   fingerprint=$(compose run --rm --no-deps -T control-plane node main.js server ca-fingerprint) || return 1
   [[ $fingerprint =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
   manifest=$(compose run --rm --no-deps -T --entrypoint cat control-plane /app/web/browser/install/manifest.json) || return 1
@@ -556,9 +602,22 @@ add_this_server() {
   case $(uname -m) in x86_64) digest=$amd64 ;; *) digest=$arm64 ;; esac
   if ! image_file "$installer" "install-$installer.sh" "$work/install.sh" || ! image_file "$digest" "agent-$digest.bin" "$work/agent"; then
     rm -rf -- "$work"
+    work=''
     printf 'shipkeep-install: the agent of the control plane image does not match its checksum.\n' >&2
     return 1
   fi
+}
+
+# ADR 0021, ADR 0028: this machine enrolled in organization_id, with the agent and the installer
+# of the control plane's own image: as a server on a single machine, and as an agent alone, which
+# runs no application, on a separate one. The join token goes from the control plane to the
+# server installer through a pipe, never on a terminal or in a file of this script.
+add_this_server() {
+  local fingerprint amd64 arm64 work status
+  local -a role=(--local-control-plane 127.0.0.1:3000)
+  [[ -z $build_disk ]] || role+=(--build-disk "$build_disk")
+  ((single)) || role=(--control-plane-only yes)
+  image_server_files || return 1
   if ((single)); then
     printf 'Installing the agent and the edge proxy of this server...\n'
   else
@@ -570,6 +629,25 @@ add_this_server() {
       --amd64-sha256 "$amd64" --arm64-sha256 "$arm64" "${role[@]}" --agent-file "$work/agent" || status=$?
   rm -rf -- "$work"
   ((status == 0)) || printf 'shipkeep-install: the control plane is running, but the agent of this machine was not installed.\n' >&2
+  return "$status"
+}
+
+# #569: the server part of a single machine set up by an earlier release gets what the server
+# installer of the control plane's image sets up today, the builder and its filesystem among them
+# (ADR 0030, #548), with the agent of that image. The server installer's --migrate yes checks
+# everything before its first change, accepts only the layout an installer wrote, and can run
+# again. Run once the control plane runs the new image (docs/INSTALL.md, Upgrade). Nothing is
+# enrolled: no token is asked for.
+migrate_this_server() {
+  local fingerprint amd64 arm64 work status
+  local -a size=()
+  [[ -z $build_disk ]] || size=(--build-disk "$build_disk")
+  image_server_files || return 1
+  printf 'Bringing the server part of this machine to the layout of this release...\n'
+  status=0
+  bash "$work/install.sh" --migrate yes --control-plane "$domain:7443" --ca-fingerprint "$fingerprint" --origin "https://$domain" \
+    --amd64-sha256 "$amd64" --arm64-sha256 "$arm64" --local-control-plane 127.0.0.1:3000 --agent-file "$work/agent" "${size[@]}" </dev/null || status=$?
+  rm -rf -- "$work"
   return "$status"
 }
 
@@ -711,7 +789,8 @@ main() {
   domain='' owner_email='' owner_password=''
   smtp_host='' smtp_port='' smtp_from='' smtp_user='' smtp_password=''
   single_answer='' single=0 agent=0 organization='' compose_files='-f compose.yml'
-  resume='' started=0 account_done=0 organization_done=0 server_done=0 organization_id='' sends_email=0
+  resume='' migrate='' started=0 account_done=0 organization_done=0 server_done=0 organization_id='' sends_email=0
+  build_disk='' recorded_build_disk=''
   while (($#)); do
     (($# >= 2)) || fail 'Missing option value.'
     case "$1" in
@@ -721,11 +800,13 @@ main() {
       --single-machine) single_answer=$2 ;;
       --organization) organization=$2 ;;
       --resume) resume=$2 ;;
+      --migrate) migrate=$2 ;;
+      --build-disk) build_disk=$2 ;;
       --smtp-host) smtp_host=$2 ;;
       --smtp-port) smtp_port=$2 ;;
       --smtp-from) smtp_from=$2 ;;
       --smtp-user) smtp_user=$2 user_given=1 ;;
-      *) fail 'Unknown option. Options: --dir, --domain, --email, --single-machine yes|no, --organization, --resume yes, and for an installation that sends email --smtp-host, --smtp-port, --smtp-from, --smtp-user.' ;;
+      *) fail 'Unknown option. Options: --dir, --domain, --email, --single-machine yes|no, --organization, --build-disk, --resume yes, --migrate yes, and for an installation that sends email --smtp-host, --smtp-port, --smtp-from, --smtp-user.' ;;
     esac
     shift 2
   done
@@ -734,8 +815,14 @@ main() {
   [[ -z $owner_email ]] || valid_address "$owner_email" || fail 'Invalid email address.'
   [[ -z $single_answer ]] || valid_yes_no "$single_answer" || fail 'Invalid --single-machine: yes or no.'
   [[ -z $resume || $resume == yes ]] || fail 'Invalid --resume: yes.'
-  # The settings of an interrupted run come from its directory; options would contradict them.
-  [[ -z $resume || (-z $domain$owner_email$single_answer$organization$smtp_host$smtp_port$smtp_from && $user_given == 0) ]] || fail 'Give --resume yes with --dir only: the other settings are those of the interrupted run.'
+  [[ -z $migrate || $migrate == yes ]] || fail 'Invalid --migrate: yes.'
+  # A migration takes its settings from the installation; options would contradict them (#569).
+  [[ -z $migrate || (-z $resume$domain$owner_email$single_answer$organization$smtp_host$smtp_port$smtp_from && $user_given == 0) ]] || fail 'Give --migrate yes with --dir only, and --build-disk for the size of the builds.'
+  [[ -z $build_disk ]] || build_disk_gib 0 "$build_disk" >/dev/null || fail 'Invalid --build-disk: a size in GiB, from 5 to 4096.'
+  [[ -z $build_disk || ! $single_answer =~ ^no?$ ]] || fail 'The builds run on a server: give --build-disk with --single-machine yes, or to the installer of a separate server.'
+  # The settings of an interrupted run come from its directory; options would contradict them. The
+  # builds' size is the exception: a run refused for it changes it on resuming (#572).
+  [[ -z $resume || (-z $domain$owner_email$single_answer$organization$smtp_host$smtp_port$smtp_from && $user_given == 0) ]] || fail 'Give --resume yes with --dir only, and --build-disk to change the size of the builds: the other settings are those of the interrupted run.'
   [[ -z $organization ]] || valid_organization "$organization" || fail 'Invalid organization name: 1 to 80 printable characters.'
   [[ -z $smtp_host ]] || valid_smtp_host "$smtp_host" || fail 'Invalid SMTP host.'
   [[ -z $smtp_port ]] || valid_port "$smtp_port" || fail 'Invalid SMTP port.'
@@ -744,17 +831,28 @@ main() {
   # Email is optional (ADR 0020): its other settings mean nothing without the host.
   [[ -n $smtp_host || (-z $smtp_port && -z $smtp_from && $user_given == 0) ]] || fail 'Give --smtp-host with the other SMTP options, or none of them.'
   # The answers every installation needs, refused before anything else when they cannot be asked.
-  [[ -n $resume || (-n $single_answer && -n $domain && -n $owner_email) ]] || on_terminal '--single-machine yes or no, --domain and --email'
+  [[ -n $resume$migrate || (-n $single_answer && -n $domain && -n $owner_email) ]] || on_terminal '--single-machine yes or no, --domain and --email'
 
   # Everything up to the questions only reads: a refusal leaves the machine as it was.
   ((EUID == 0)) || fail 'Run with sudo.'
   [[ $(uname -s) == Linux ]] || fail 'A Linux machine is required.'
   case $(uname -m) in x86_64 | aarch64) ;; *) fail 'Unsupported architecture: the image is built for amd64 and arm64.' ;; esac
   here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+  if [[ -n $migrate ]]; then
+    assert_root_directory "$directory"
+    [[ -f $directory/.env && ! -L $directory/.env ]] || fail "No installation in $directory: there is nothing to migrate."
+    read_state "$directory/install-state"
+    ((single)) || fail 'Only a single machine migrates with this installer. A separate server migrates with the command of its Servers page, with --migrate yes.'
+    ((server_done)) || fail "The installation in $directory is not finished: finish it with --resume yes first."
+    cd -- "$directory"
+    migrate_this_server || exit 1
+    return 0
+  fi
   if [[ -n $resume ]]; then
     assert_root_directory "$directory"
     [[ -f $directory/.env && ! -L $directory/.env ]] || fail "No installation to resume in $directory: run the installer again without --resume."
     read_state "$directory/install-state"
+    resume_build_disk
     trap unfinished EXIT
     cd -- "$directory"
     finish
@@ -796,6 +894,7 @@ main() {
     memory=$(memory_total_bytes /proc/meminfo) || fail 'Cannot read the memory of this machine.'
     ((memory >= minimum_memory_bytes)) || fail 'Applications on this machine need at least 3 GiB of memory. Run with --single-machine no and add a separate server.'
     cgroup2_recursiveprot /proc/self/mounts || fail 'Applications on this machine need cgroup v2 mounted with memory_recursiveprot (systemd 247 or later).'
+    assert_build_disk_room "$build_disk"
     listeners=$(ss -H -ltn 'sport = :3000') || fail 'Cannot inspect TCP ports.'
     [[ -z $listeners ]] || fail 'Port 3000 is already in use on this machine; the control plane listens there on loopback.'
     listeners=$(ss -H -ltn 'sport = :5000') || fail 'Cannot inspect TCP ports.'
@@ -815,6 +914,7 @@ main() {
   else
     without_agent 'This system is not Ubuntu 24.04 with systemd'
   fi
+  ((single)) || [[ -z $build_disk ]] || fail 'The builds run on a server: give --build-disk with --single-machine yes, or to the installer of a separate server.'
 
   ask domain 'DNS name of the control plane, for example shipkeep.example.com' valid_domain 'A lowercase DNS name is required, for example shipkeep.example.com.' --domain
   # Without its DNS record Caddy cannot obtain the certificate, and failed attempts are rate limited.
@@ -882,6 +982,7 @@ main() {
     printf 'mode=%s\n' "$( ((single)) && printf single || printf separate)"
     printf 'domain=%s\nemail=%s\nemail_mode=%s\n' "$domain" "$owner_email" "$( ((sends_email)) && printf smtp || printf none)"
     ((!agent)) || printf 'organization=%s\n' "$organization"
+    [[ -z $build_disk ]] || printf 'build_disk=%s\n' "$build_disk"
   } >"$directory/install-state.new" || fail "Cannot create $directory/install-state.new."
   set +o noclobber
   mv -- "$directory/install-state.new" "$directory/install-state"
