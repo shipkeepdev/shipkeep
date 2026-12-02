@@ -226,7 +226,7 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
       [two.nodeId, [`${two.wireguardIp}/32`]],
     ]);
     // A server that holds a higher version, after a restore, makes every set continue above it.
-    await peers.hello({ organizationId: mesh, nodeId: two.nodeId }, 41n);
+    await peers.hello({ organizationId: mesh, nodeId: two.nodeId, serial: '0a' }, 41n);
     expect((await setOf(one.nodeId, `wg:42:${one.nodeId}`)).version).toBe(42n);
     expect((await setOf(two.nodeId, `wg:42:${two.nodeId}`)).peers).toHaveLength(1);
     expect(

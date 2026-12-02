@@ -108,7 +108,7 @@ describe('MeshPeers (ADR 0033)', () => {
   it('continues above a version a server holds, after a restore', async () => {
     const { meshes, sent, peers, nodes } = setup();
     meshes.versions.set(org, 2n);
-    await peers.hello({ organizationId: org, nodeId: id(1) }, 9n, now);
+    await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, 9n, now);
     expect(meshes.versions.get(org)).toBe(10n);
     expect(sent.map((s) => s.idempotencyKey)).toEqual([`wg:10:${id(1)}`, `wg:10:${id(2)}`]);
     expect(nodes.nodes[0]?.peerListVersion).toBe(9n);
@@ -117,22 +117,22 @@ describe('MeshPeers (ADR 0033)', () => {
   it('sends a server that holds an older set the current one, unless one is on its way', async () => {
     const { meshes, sent, waiting, peers } = setup();
     meshes.versions.set(org, 4n);
-    await peers.hello({ organizationId: org, nodeId: id(2) }, 1n, now);
+    await peers.hello({ organizationId: org, nodeId: id(2), serial: '0a' }, 1n, now);
     expect(sent.map((s) => [s.nodeId, s.idempotencyKey])).toEqual([
       [id(2), `wg:4:${id(2)}:${String(now.getTime())}`],
     ]);
     expect(peerSet(sent[0]).version).toBe(4n);
     waiting.push({ kind: 'configurePeers' } as AgentActionRecord);
-    await peers.hello({ organizationId: org, nodeId: id(2) }, 1n, now);
+    await peers.hello({ organizationId: org, nodeId: id(2), serial: '0a' }, 1n, now);
     expect(sent).toHaveLength(1);
   });
 
   it('sends nothing to a server that holds the current set, or that is not in the mesh', async () => {
     const { meshes, sent, peers } = setup();
     meshes.versions.set(org, 4n);
-    await peers.hello({ organizationId: org, nodeId: id(1) }, 4n, now);
-    await peers.hello({ organizationId: org, nodeId: id(4) }, 0n, now);
-    await peers.hello({ organizationId: org, nodeId: id(3) }, 0n, now);
+    await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, 4n, now);
+    await peers.hello({ organizationId: org, nodeId: id(4), serial: '0a' }, 0n, now);
+    await peers.hello({ organizationId: org, nodeId: id(3), serial: '0a' }, 0n, now);
     expect(sent).toEqual([]);
     expect(meshes.versions.get(org)).toBe(4n);
   });
@@ -141,7 +141,7 @@ describe('MeshPeers (ADR 0033)', () => {
     const { nodes, peers, reports } = setup();
     peers.onModuleInit();
     await reports.deliver(
-      { organizationId: org, nodeId: id(2) },
+      { organizationId: org, nodeId: id(2), serial: '0a' },
       create(StateReportSchema, { peerListVersion: 6n }),
     );
     expect(nodes.nodes[1]?.peerListVersion).toBe(6n);
