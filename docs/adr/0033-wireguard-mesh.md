@@ -53,7 +53,17 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
   - its address as the only allowed IP (`/32`);
   - a persistent keepalive of 25 seconds.
 - The control plane sends the set when a server connects with an older `peer_list_version`, and to every server of the organization when a server is enrolled, removed, changes key or changes its public addresses.
-- The agent validates every field (keys of 32 bytes in base64, endpoints as `host:port` with a public address, allowed IPs inside its organization's range, at most 254 peers) and journals the action.
+- The set has a version, in a new `ConfigurePeers.version`. The server reports the version it applied in `Hello.peer_list_version` and in its state reports.
+  - A server never goes back to an older set: it accepts a lower version without applying it.
+  - The control plane's versions only grow. After a restore from a snapshot, it continues above the highest version a server reports.
+- The agent validates every field and journals the action:
+  - `local_address` is the server's address with its organization's prefix (`10.210.x.y/24`), inside the pool's private space;
+  - `listen_port` is 51820;
+  - keys are 32 bytes in base64, distinct, and never the server's own;
+  - an endpoint is empty, or an IP address and a port, with an address that is globally routable, as `public_addresses` are (SPEC 4). The agent never resolves a name for the mesh;
+  - each peer has exactly one allowed IP: a host of the server's `/24`, as a `/32`, never the server's own address, and never another peer's;
+  - the keepalive is 0 to 120 seconds;
+  - there are at most 253 peers.
 - It keeps the last set it applied, with its version, and applies it again when it starts. A reboot during an outage of the control plane brings the mesh back.
 
 **NAT.**
