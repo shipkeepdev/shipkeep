@@ -266,11 +266,18 @@ done
 [[ ${unit%%ExecStart=*} == *ExecStartPre=* ]] || die 'the upgrade guard runs after the agent'
 [[ $unit != *OnFailure=* ]] || die 'the agent unit has an OnFailure rollback'
 [[ $unit == *$'\nAfter=network-online.target docker.service shipkeep-caddy.service systemd-tmpfiles-setup.service\nWants=network-online.target shipkeep-caddy.service\n'* ]] || die 'a server agent does not wait for its Caddy'
+# A server's agent holds CAP_NET_ADMIN and nothing else, for the private network (ADR 0033).
+[[ $unit == *$'\nAmbientCapabilities=CAP_NET_ADMIN\nCapabilityBoundingSet=CAP_NET_ADMIN\nNoNewPrivileges=true\n'* ]] || die 'a server agent lacks CAP_NET_ADMIN'
+[[ $(grep -c '^AmbientCapabilities=' <<<"$unit") == 1 && $(grep -c '^CapabilityBoundingSet=' <<<"$unit") == 1 ]] || die 'a server agent has other capability lines'
 # On a control plane machine there is no Caddy of the agent's own to wait for, and the same guard.
 alone=$(agent_unit control-plane-only) || die 'no control-plane-only agent unit'
 [[ $alone != *shipkeep-caddy* ]] || die 'a control-plane-only agent waits for a Caddy it has not'
-[[ ${alone//$'\nAfter=network-online.target docker.service systemd-tmpfiles-setup.service\nWants=network-online.target\n'/$'\n'} == "${unit//$'\nAfter=network-online.target docker.service shipkeep-caddy.service systemd-tmpfiles-setup.service\nWants=network-online.target shipkeep-caddy.service\n'/$'\n'}" ]] ||
-  die 'the control-plane-only agent unit differs in more than Caddy'
+# It joins the private network later (ADR 0033): no capability yet.
+[[ $alone == *$'\nCapabilityBoundingSet=\nNoNewPrivileges=true\n'* && $alone != *AmbientCapabilities* ]] || die 'a control-plane-only agent has a capability'
+[[ $alone == *$'\nAfter=network-online.target docker.service systemd-tmpfiles-setup.service\nWants=network-online.target\n'* ]] || die 'a control-plane-only agent does not wait for the network and Docker'
+# Besides those lines and comments, it is a server's unit.
+unit_body() { grep -v -e '^# ' -e '^After=' -e '^Wants=' -e '^AmbientCapabilities=' -e '^CapabilityBoundingSet='; }
+[[ $(unit_body <<<"$alone") == "$(unit_body <<<"$unit")" ]] || die 'the control-plane-only agent unit differs in more than Caddy and the capability'
 caddy=$(caddy_unit) || die 'no Caddy unit'
 for line in 'ExecStart=/usr/bin/caddy run --resume --config /etc/shipkeep-caddy.json' User=shipkeep-caddy CapabilityBoundingSet=CAP_NET_BIND_SERVICE ReadWritePaths=/run/shipkeep; do
   [[ $caddy == *$'\n'"$line"$'\n'* ]] || die "Caddy unit lacks $line"
@@ -302,26 +309,37 @@ for options in "--control-plane-only no --agent-file $work/agent" '--control-pla
   if grep -q "$token" "$work/output"; then die 'the token was shown'; fi
   grep -Eq 'control-plane-only|control plane machine' "$work/output" || die "refused $options for another reason: $(cat "$work/output")"
 done
-# --migrate (#490) recognizes the agent unit of 0.1.0-alpha.1 to 0.1.0-alpha.3: today's unit
-# without the five lines the upgrade guard brought (ADR 0028) and the builds' directory (#548),
-# and nothing else.
+# --migrate (#490) recognizes the agent unit of 0.1.0-alpha.1 to 0.1.0-alpha.3: the unit of before
+# the private network without the five lines the upgrade guard brought (ADR 0028) and the builds'
+# directory (#548), and nothing else.
 guard_lines=$'Type=notify\nNotifyAccess=main\nStartLimitIntervalSec=0\nExecStartPre=/usr/local/libexec/shipkeep-egress upgrade-guard --config /etc/shipkeep/agent.yaml\nTimeoutStartSec=360'
-[[ $(grep -vxF -- "$guard_lines" <<<"$unit" | sed 's| -/var/lib/shipkeep-build/exports$||') == "$(legacy_agent_unit)" ]] ||
-  die 'the legacy unit is not the current one without the guard'
+[[ $(agent_unit before-mesh | grep -vxF -- "$guard_lines" | sed 's| -/var/lib/shipkeep-build/exports$||') == "$(legacy_agent_unit)" ]] ||
+  die 'the legacy unit is not the one of before the private network without the guard'
+# The unit of before the private network is the one the installers wrote until ADR 0033, exactly.
+[[ $(agent_unit before-mesh | sha256sum) == 'a92316dd70f89a9c248343c244d4a17f687922d7ac126102ab73f1cab747a3bf  -' ]] ||
+  die 'the unit of before the private network is not the one the installers wrote'
+# Today's unit is that one with CAP_NET_ADMIN, and nothing else changed.
+[[ $(diff <(agent_unit before-mesh) <(agent_unit) | grep '^[<>]' | sort) == "$(printf '%s\n' '< # No capabilities: Caddy owns the ports, and WireGuard adds what it needs with M4.1.' '< CapabilityBoundingSet=' '> # CAP_NET_ADMIN alone, for the private network (ADR 0033): the WireGuard interface of the' '> # agent and its firewall table. Caddy owns the ports.' '> AmbientCapabilities=CAP_NET_ADMIN' '> CapabilityBoundingSet=CAP_NET_ADMIN' | sort)" ]] ||
+  die 'the agent unit changed in more than its capability'
 [[ $(legacy_agent_unit | sha256sum) == '77e93a552bd905e07030fc50a5ed95d0f838551cc3baac7da910b13bf1d36f23  -' ]] || die 'the legacy unit is not the one 0.1.0-alpha.1 to alpha.3 wrote'
 legacy_agent_unit >"$work/legacy.service"
 agent_unit >"$work/current.service"
 [[ $(agent_unit_layout "$work/legacy.service") == legacy ]] || die 'the legacy unit was not recognized'
 [[ $(agent_unit_layout "$work/current.service") == current ]] || die 'the current unit was not recognized'
-# The unit of before the builds' filesystem (#548) is rewritten like the current one.
-sed 's| -/var/lib/shipkeep-build/exports$||' "$work/current.service" >"$work/before-548.service"
-! cmp -s "$work/current.service" "$work/before-548.service" || die 'the agent unit does not name the builds directory'
+# The units of before the private network (ADR 0033) and of before the builds' filesystem (#548)
+# are rewritten like the current one.
+agent_unit before-mesh >"$work/before-mesh.service"
+[[ $(agent_unit_layout "$work/before-mesh.service") == current ]] || die 'the unit of before the private network was not recognized'
+sed 's| -/var/lib/shipkeep-build/exports$||' "$work/before-mesh.service" >"$work/before-548.service"
+! cmp -s "$work/before-mesh.service" "$work/before-548.service" || die 'the agent unit does not name the builds directory'
 [[ $(agent_unit_layout "$work/before-548.service") == current ]] || die 'the unit of before #548 was not recognized'
+# A unit edited to hold more than CAP_NET_ADMIN is not an installer's.
+sed 's/^AmbientCapabilities=CAP_NET_ADMIN$/AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_ADMIN/' "$work/current.service" >"$work/more.service"
 { legacy_agent_unit; printf 'Environment=EXTRA=1\n'; } >"$work/edited.service"
 sed 's/^RestartSec=5$/RestartSec=1/' "$work/current.service" >"$work/changed.service"
 sed 's/^# No capabilities.*/# edited/' "$work/legacy.service" >"$work/comment.service"
 ln -s "$work/legacy.service" "$work/link.service"
-for file in edited changed comment link missing; do
+for file in edited changed comment more link missing; do
   refused agent_unit_layout "$work/$file.service" || die "recognized the $file unit"
 done
 config=$'control_plane:\n  address: \'cp.example.com:7443\'\n  ca_fingerprint: \'sha256:'"$pin"$'\'\n  join_token_file: /etc/shipkeep/join-token'
