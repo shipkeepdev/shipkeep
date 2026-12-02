@@ -54,7 +54,7 @@ export class MeshPeers implements OnModuleInit {
   /** Sends every server of the organization's mesh its set at the next version, above `above`. */
   sync(organizationId: string, above = 0n, now = new Date()): Promise<bigint> {
     return this.transaction.runTenant(organizationId, async () => {
-      const version = await this.meshes.next(organizationId, above);
+      const version = await this.meshes.next(organizationId, above, BigInt(now.getTime()));
       const members = meshMembers(await this.allNodes(organizationId));
       for (const member of members)
         await this.send(

@@ -287,13 +287,14 @@ export class PrismaMeshStore implements MeshStore {
     return mesh?.version ?? 0n;
   }
 
-  async next(organizationId: string, above: bigint): Promise<bigint> {
+  async next(organizationId: string, above: bigint, floor: bigint): Promise<bigint> {
     // One statement takes the row's lock, so concurrent changes get distinct versions.
     const rows = await this.database.client.$queryRaw<{ version: bigint }[]>`
       INSERT INTO wireguard_meshes (organization_id, version)
-      VALUES (${organizationId}::uuid, ${above}::bigint + 1)
+      VALUES (${organizationId}::uuid, GREATEST(${above}::bigint + 1, ${floor}::bigint))
       ON CONFLICT (organization_id) DO UPDATE
-        SET version = GREATEST(wireguard_meshes.version, ${above}::bigint) + 1, updated_at = now()
+        SET version = GREATEST(wireguard_meshes.version + 1, ${above}::bigint + 1, ${floor}::bigint),
+          updated_at = now()
       RETURNING version`;
     const row = rows.at(0);
     if (!row) throw new Error('no WireGuard mesh version');

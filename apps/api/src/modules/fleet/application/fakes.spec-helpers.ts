@@ -261,9 +261,10 @@ export class MemoryMeshStore implements MeshStore {
   current(organizationId: string): Promise<bigint> {
     return Promise.resolve(this.versions.get(organizationId) ?? 0n);
   }
-  next(organizationId: string, above: bigint): Promise<bigint> {
+  next(organizationId: string, above: bigint, floor: bigint): Promise<bigint> {
     const current = this.versions.get(organizationId) ?? 0n;
-    const version = (current > above ? current : above) + 1n;
+    const next = (current > above ? current : above) + 1n;
+    const version = next > floor ? next : floor;
     this.versions.set(organizationId, version);
     return Promise.resolve(version);
   }

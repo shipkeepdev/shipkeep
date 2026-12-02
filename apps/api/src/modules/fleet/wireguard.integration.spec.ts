@@ -209,7 +209,10 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     expect(queued[0]?.['runs']).toBeGreaterThan(0);
 
     const peers = app.get(MeshPeers);
-    expect(await peers.sync(mesh)).toBe(1n);
+    // Versions follow the clock, in milliseconds.
+    const at = new Date();
+    const v = BigInt(at.getTime());
+    expect(await peers.sync(mesh, 0n, at)).toBe(v);
     const store = app.get<AgentActionStore>(AGENT_ACTION_STORE);
     const unit = app.get(PrismaUnitOfWork);
     const setOf = async (nodeId: string, key: string) => {
@@ -219,22 +222,29 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
       if (request.action.case !== 'configurePeers') throw new Error('not a peer set');
       return request.action.value;
     };
-    const first = await setOf(one.nodeId, `wg:1:${one.nodeId}`);
-    expect(first.version).toBe(1n);
+    const first = await setOf(one.nodeId, `wg:${String(v)}:${one.nodeId}`);
+    expect(first.version).toBe(v);
     expect(first.localAddress).toBe(`${one.wireguardIp}/24`);
     expect(first.peers.map((peer) => [peer.nodeId, peer.allowedIps])).toEqual([
       [two.nodeId, [`${two.wireguardIp}/32`]],
     ]);
     // A server that holds a higher version, after a restore, makes every set continue above it.
-    await peers.hello({ organizationId: mesh, nodeId: two.nodeId, serial: '0a' }, 41n);
-    expect((await setOf(one.nodeId, `wg:42:${one.nodeId}`)).version).toBe(42n);
-    expect((await setOf(two.nodeId, `wg:42:${two.nodeId}`)).peers).toHaveLength(1);
+    await peers.hello({ organizationId: mesh, nodeId: two.nodeId, serial: '0a' }, v + 41n, at);
+    const above = String(v + 42n);
+    expect((await setOf(one.nodeId, `wg:${above}:${one.nodeId}`)).version).toBe(v + 42n);
+    expect((await setOf(two.nodeId, `wg:${above}:${two.nodeId}`)).peers).toHaveLength(1);
     expect(
       await rows(
-        'SELECT version::int AS version FROM wireguard_meshes WHERE organization_id = $1',
+        'SELECT version::text AS version FROM wireguard_meshes WHERE organization_id = $1',
         [mesh],
       ),
-    ).toEqual([{ version: 42 }]);
+    ).toEqual([{ version: above }]);
+    // A restore from a snapshot taken before: the next change still issues a version above.
+    await db.admin.query('UPDATE wireguard_meshes SET version = 2 WHERE organization_id = $1', [
+      mesh,
+    ]);
+    const later = new Date(at.getTime() + 60_000);
+    expect(await peers.sync(mesh, 0n, later)).toBe(BigInt(later.getTime()));
   });
 
   it('refuses a range given twice, one that is not a /24, and a node address that is not a host', async () => {

@@ -16,6 +16,8 @@ const org = '0192f0c0-0000-7000-8000-0000000000aa';
 const id = (n: number) => `0192f0c0-0000-7000-8000-00000000000${String(n)}`;
 const key = (fill: number) => Buffer.alloc(32, fill).toString('base64');
 const now = new Date('2026-12-02T12:00:00Z');
+/** The first version at `now`: versions follow the clock, in milliseconds. */
+const T = BigInt(now.getTime());
 
 interface Sent {
   nodeId: string;
@@ -86,13 +88,13 @@ const peerSet = (sent: Sent | undefined) => {
 describe('MeshPeers (ADR 0033)', () => {
   it('sends every server of the mesh its set at the next version, the others nothing', async () => {
     const { sent, published, peers } = setup();
-    expect(await peers.sync(org, 0n, now)).toBe(1n);
+    expect(await peers.sync(org, 0n, now)).toBe(T);
     expect(sent.map((s) => [s.nodeId, s.idempotencyKey])).toEqual([
-      [id(1), `wg:1:${id(1)}`],
-      [id(2), `wg:1:${id(2)}`],
+      [id(1), `wg:${String(T)}:${id(1)}`],
+      [id(2), `wg:${String(T)}:${id(2)}`],
     ]);
     const first = peerSet(sent[0]);
-    expect(first.version).toBe(1n);
+    expect(first.version).toBe(T);
     expect(first.localAddress).toBe('10.210.0.1/24');
     expect(first.listenPort).toBe(51820);
     expect(
@@ -101,17 +103,32 @@ describe('MeshPeers (ADR 0033)', () => {
     expect(peerSet(sent[1]).peers.map((p) => p.endpoint)).toEqual(['198.51.100.1:51820']);
     expect(sent[0]?.deadline.getTime()).toBe(now.getTime() + 60 * 60_000);
     expect(published.map((e) => [e.type, e.payload])).toEqual([
-      ['fleet.wireguard_peers.sent', { version: '1', servers: 2 }],
+      ['fleet.wireguard_peers.sent', { version: String(T), servers: 2 }],
     ]);
+  });
+
+  it('takes versions from the clock, so a restored control plane never issues one again', async () => {
+    const { meshes, peers } = setup();
+    // Two changes within the same millisecond still get distinct versions.
+    expect(await peers.sync(org, 0n, now)).toBe(T);
+    expect(await peers.sync(org, 0n, now)).toBe(T + 1n);
+    // Restored from a snapshot taken at version 2: the next version is the time, above T + 1n.
+    meshes.versions.set(org, 2n);
+    const later = new Date(now.getTime() + 60_000);
+    expect(await peers.sync(org, 0n, later)).toBe(BigInt(later.getTime()));
   });
 
   it('continues above a version a server holds, after a restore', async () => {
     const { meshes, sent, peers, nodes } = setup();
     meshes.versions.set(org, 2n);
-    await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, 9n, now);
-    expect(meshes.versions.get(org)).toBe(10n);
-    expect(sent.map((s) => s.idempotencyKey)).toEqual([`wg:10:${id(1)}`, `wg:10:${id(2)}`]);
-    expect(nodes.nodes[0]?.peerListVersion).toBe(9n);
+    await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, T + 9n, now);
+    expect(meshes.versions.get(org)).toBe(T + 10n);
+    const next = String(T + 10n);
+    expect(sent.map((s) => s.idempotencyKey)).toEqual([
+      `wg:${next}:${id(1)}`,
+      `wg:${next}:${id(2)}`,
+    ]);
+    expect(nodes.nodes[0]?.peerListVersion).toBe(T + 9n);
   });
 
   it('sends a server the current set at every Hello, unless one is on its way', async () => {

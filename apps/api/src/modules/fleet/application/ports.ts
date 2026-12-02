@@ -310,8 +310,10 @@ export interface MeshStore {
   /** The current version, 0 before the first set. */
   current(organizationId: string): Promise<bigint>;
   /**
-   * Takes the next version, above `above` too, and returns it. The row stays locked until the
-   * transaction ends, so two changes never share a version.
+   * Takes the next version and returns it: above the current one and `above`, and at least
+   * `floor`, the time of the change in milliseconds. Versions that follow the clock keep a control
+   * plane restored from a snapshot from issuing a version again (ADR 0033). The row stays locked
+   * until the transaction ends, so two changes never share a version.
    */
-  next(organizationId: string, above: bigint): Promise<bigint>;
+  next(organizationId: string, above: bigint, floor: bigint): Promise<bigint>;
 }
