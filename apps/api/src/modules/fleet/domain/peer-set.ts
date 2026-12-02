@@ -31,6 +31,8 @@ export interface MeshMember {
   readonly address: string;
   readonly publicKey: string;
   readonly publicAddresses: readonly string[];
+  /** Where a server with a public address last heard it from: its NAT's mapping. */
+  readonly seenEndpoint?: string | null;
 }
 
 export interface PeerSetPeer {
@@ -69,16 +71,20 @@ export function meshMembers(nodes: readonly NodeRecord[]): MeshMember[] {
               address: node.wireguardIp,
               publicKey: node.wireguardPublicKey,
               publicAddresses: node.publicAddresses,
+              seenEndpoint: node.seenEndpoint ?? null,
             },
           ]
         : [],
     );
 }
 
-/** Where a server is reached: its first public address on the mesh's port, or nowhere. */
+/**
+ * Where a server is reached: its first public address on the mesh's port; else, behind a NAT,
+ * where a server with a public address last heard it from (endpoint discovery); else nowhere.
+ */
 export function meshEndpoint(member: MeshMember): string {
   const address = member.publicAddresses[0];
-  if (!address) return '';
+  if (!address) return member.seenEndpoint ?? '';
   return address.includes(':')
     ? `[${address}]:${String(MESH_PORT)}`
     : `${address}:${String(MESH_PORT)}`;
@@ -133,4 +139,27 @@ export function releasableAddresses(
       ? [{ id: node.id, address: node.wireguardIp }]
       : [],
   );
+}
+
+/**
+ * The canonical text of an endpoint a server reported (`ip:port`, IPv6 in brackets), or undefined
+ * unless it is an IP address `isPublic` accepts and a port from 1 to 65535, in that very form.
+ */
+export function seenEndpoint(
+  text: string,
+  canonicalIp: (value: string) => string | undefined,
+  isPublic: (address: string) => boolean,
+): string | undefined {
+  if (text.length > 64) return undefined;
+  // An IPv6 address is bracketed, an IPv4 one never: one spelling per endpoint.
+  const bracketed = /^\[([0-9a-f:.]+)\]:([1-9][0-9]{0,4})$/.exec(text);
+  const match = bracketed ?? /^([0-9.]+):([1-9][0-9]{0,4})$/.exec(text);
+  const raw = match?.at(1);
+  const port = Number(match?.at(2));
+  if (raw === undefined || !(port <= 65_535)) return undefined;
+  const address = canonicalIp(raw);
+  if (!address || address !== raw || address.includes(':') !== (bracketed !== null))
+    return undefined;
+  if (!isPublic(address)) return undefined;
+  return text;
 }

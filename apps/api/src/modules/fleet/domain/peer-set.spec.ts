@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import type { NodeRecord } from './node';
-import { meshEndpoint, meshMembers, peerSetFor, releasableAddresses } from './peer-set';
+import { canonicalIpAddress } from './node-address';
+import {
+  meshEndpoint,
+  meshMembers,
+  peerSetFor,
+  releasableAddresses,
+  seenEndpoint,
+} from './peer-set';
 
 const key = (fill: number) => Buffer.alloc(32, fill).toString('base64');
 
@@ -116,5 +123,46 @@ describe('the peer sets of a mesh (ADR 0033)', () => {
         5n,
       ),
     ).toEqual([]);
+  });
+
+  // Endpoint discovery: a server behind a NAT is reached where a public server heard it from.
+  it('reaches a server without a public address where it was heard from, a declared one first', () => {
+    const behind = { id: a, address: '10.210.0.1', publicKey: key(1), publicAddresses: [] };
+    expect(meshEndpoint({ ...behind, seenEndpoint: '198.51.100.9:40123' })).toBe(
+      '198.51.100.9:40123',
+    );
+    expect(
+      meshEndpoint({
+        ...behind,
+        publicAddresses: ['203.0.113.10'],
+        seenEndpoint: '198.51.100.9:40123',
+      }),
+    ).toBe('203.0.113.10:51820');
+    expect(meshEndpoint({ ...behind, seenEndpoint: null })).toBe('');
+  });
+
+  it('takes a reported endpoint only as a canonical, public address and port', () => {
+    const isPublic = (address: string) => !address.startsWith('10.') && address !== '::1';
+    const check = (text: string) => seenEndpoint(text, canonicalIpAddress, isPublic);
+    expect(check('198.51.100.9:40123')).toBe('198.51.100.9:40123');
+    expect(check('[2001:db8::9]:51820')).toBe('[2001:db8::9]:51820');
+    for (const refused of [
+      '10.0.0.1:51820', // not public
+      '[::1]:51820',
+      '198.51.100.9', // no port
+      '198.51.100.9:0',
+      '198.51.100.9:65536',
+      '198.51.100.9:051820',
+      '198.051.100.9:51820', // not canonical
+      '[2001:0db8::9]:51820',
+      '2001:db8::9:51820', // IPv6 without brackets
+      '[198.51.100.9]:51820', // IPv4 in brackets
+      'example.com:51820',
+      ' 198.51.100.9:40123',
+      '198.51.100.9:40123\n',
+      '[fe80::1%eth0]:51820',
+      `${'1'.repeat(70)}:1`,
+    ])
+      expect(check(refused), refused).toBeUndefined();
   });
 });

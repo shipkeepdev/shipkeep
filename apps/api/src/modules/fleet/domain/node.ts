@@ -26,6 +26,8 @@ export interface NodeRecord {
   readonly peerListVersion?: bigint;
   /** Once removed: the version of the first peer set sent without it, until its address is free. */
   readonly droppedVersion?: bigint | null;
+  /** Where a server with a public address last heard it from (ADR 0033), `ip:port`. */
+  readonly seenEndpoint?: string | null;
 }
 
 export interface NodeCertificateRecord {

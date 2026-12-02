@@ -156,6 +156,24 @@ export class PrismaNodeStore implements NodeStore {
     });
   }
 
+  async setSeenEndpoint(
+    organizationId: string,
+    id: string,
+    endpoint: string,
+    at: Date,
+  ): Promise<boolean> {
+    const result = await this.database.client.node.updateMany({
+      where: {
+        organizationId,
+        id,
+        status: { not: 'removed' },
+        OR: [{ seenEndpoint: null }, { seenEndpoint: { not: endpoint } }],
+      },
+      data: { seenEndpoint: endpoint, seenAt: at },
+    });
+    return result.count === 1;
+  }
+
   async releaseWireGuard(organizationId: string, id: string, address: string): Promise<boolean> {
     const result = await this.database.client.node.updateMany({
       where: { organizationId, id, status: 'removed', wireguardIp: address },
@@ -233,6 +251,7 @@ function nodeRecord(row: Node): NodeRecord {
     wireguardPublicKey: row.wireguardPublicKey,
     peerListVersion: row.peerListVersion,
     droppedVersion: row.droppedVersion,
+    seenEndpoint: row.seenEndpoint,
   };
 }
 

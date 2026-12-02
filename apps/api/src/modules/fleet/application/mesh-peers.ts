@@ -1,24 +1,29 @@
 import { create } from '@bufbuild/protobuf';
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { SYSTEM_ACTOR } from '@shipkeep/domain';
-import { ConfigurePeersSchema } from '@shipkeep/proto-ts';
+import { timestampDate } from '@bufbuild/protobuf/wkt';
+import { ConfigurePeersSchema, type WireGuardPeerSeen } from '@shipkeep/proto-ts';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import {
   nodePeerListVersionAhead,
   nodePeerListVersionChanged,
   nodeWireguardAddressReleased,
+  nodeWireguardEndpointSeen,
   wireguardPeersSent,
 } from '../domain/events';
 import type { NodeRecord } from '../domain/node';
 import type { NodeIdentity } from '../domain/node-identity';
+import { canonicalIpAddress } from '../domain/node-address';
 import {
   type MeshMember,
   meshMembers,
   peerSetFor,
   plausibleVersion,
   releasableAddresses,
+  seenEndpoint,
 } from '../domain/peer-set';
+import { isPublicAddress } from '../../../platform/net/public-address';
 
 import { AgentActions } from './agent-actions';
 import {
@@ -32,6 +37,11 @@ import {
   type NodeStore,
 } from './ports';
 import { StateReports } from './state-reports';
+
+/** A handshake older than this says nothing of where a server is now (ADR 0033). */
+const SEEN_WITHIN_MS = 3 * 60_000;
+/** A /24 holds 254 servers: a report never names more peers. */
+const MAX_SEEN_PEERS = 253;
 
 /** How long a peer set waits for its server; one that missed it gets the current set on its Hello. */
 export const PEER_SET_LIFETIME_MS = 60 * 60_000;
@@ -61,7 +71,10 @@ export class MeshPeers implements OnModuleInit {
 
   onModuleInit(): void {
     // A server's state reports say which set it holds once it applied one, without reconnecting.
-    this.reports.register((identity, report) => this.observe(identity, report.peerListVersion));
+    this.reports.register(async (identity, report) => {
+      await this.observe(identity, report.peerListVersion);
+      await this.discover(identity, report.wireguardPeers);
+    });
   }
 
   /**
@@ -128,6 +141,54 @@ export class MeshPeers implements OnModuleInit {
     await this.transaction.runTenant(identity.organizationId, () =>
       this.record(identity, reported, now, false),
     );
+  }
+
+  /**
+   * Endpoint discovery (ADR 0033): where a server with a public address heard each peer from,
+   * recorded for the peers that have none of their own, so that the other servers, behind NATs
+   * too, reach them there. Only a recent handshake, from a member, at a globally routable address
+   * counts; a change is audited and sends new sets.
+   */
+  discover(
+    identity: NodeIdentity,
+    peers: readonly WireGuardPeerSeen[],
+    now = new Date(),
+  ): Promise<void> {
+    const { organizationId, nodeId } = identity;
+    if (peers.length === 0) return Promise.resolve();
+    return this.transaction.runTenant(organizationId, async () => {
+      const nodes = await this.allNodes(organizationId);
+      const members = meshMembers(nodes);
+      const observer = members.find((member) => member.id === nodeId);
+      // A server behind a NAT sees its peers through its own NAT: only a public one is a reference.
+      if (!observer || observer.publicAddresses.length === 0) return;
+      const byKey = new Map(members.map((member) => [member.publicKey, member]));
+      const seen = [];
+      for (const peer of peers.slice(0, MAX_SEEN_PEERS)) {
+        const member = byKey.get(peer.publicKey);
+        const handshake = peer.lastHandshake ? timestampDate(peer.lastHandshake) : undefined;
+        const endpoint = seenEndpoint(peer.endpoint, canonicalIpAddress, isPublicAddress);
+        if (
+          !member ||
+          member.id === nodeId ||
+          member.publicAddresses.length > 0 ||
+          !endpoint ||
+          !handshake ||
+          Math.abs(now.getTime() - handshake.getTime()) > SEEN_WITHIN_MS
+        )
+          continue;
+        if (await this.nodes.setSeenEndpoint(organizationId, member.id, endpoint, now))
+          seen.push(
+            nodeWireguardEndpointSeen({
+              organizationId,
+              nodeId: member.id,
+              endpoint,
+              observerId: nodeId,
+            }),
+          );
+      }
+      if (seen.length > 0) await this.events.publish(seen);
+    });
   }
 
   /**

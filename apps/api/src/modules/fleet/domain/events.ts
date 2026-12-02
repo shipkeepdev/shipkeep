@@ -161,6 +161,25 @@ export function nodeWireguardAddressReleased(input: {
   });
 }
 
+/**
+ * A server with a public address heard this node from a new endpoint (ADR 0033): its NAT's mapping,
+ * which the other servers of the mesh now reach it at.
+ */
+export function nodeWireguardEndpointSeen(input: {
+  organizationId: string;
+  nodeId: string;
+  endpoint: string;
+  observerId: string;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.wireguard_endpoint_seen',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.observerId },
+    target: { type: 'node', id: input.nodeId },
+    payload: { endpoint: input.endpoint },
+  });
+}
+
 /** Installation-wide key material (no organization): the CA or the confirmation signing key. */
 export function installationKeyCreated(input: {
   keyId: string;

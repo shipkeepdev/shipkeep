@@ -145,6 +145,19 @@ export class MemoryNodeStore implements NodeStore {
     });
     return Promise.resolve();
   }
+  setSeenEndpoint(organizationId: string, id: string, endpoint: string): Promise<boolean> {
+    const index = this.nodes.findIndex(
+      (node) =>
+        node.organizationId === organizationId &&
+        node.id === id &&
+        node.status !== 'removed' &&
+        node.seenEndpoint !== endpoint,
+    );
+    const node = this.nodes.at(index);
+    if (index < 0 || !node) return Promise.resolve(false);
+    this.nodes[index] = { ...node, seenEndpoint: endpoint };
+    return Promise.resolve(true);
+  }
   releaseWireGuard(organizationId: string, id: string, address: string): Promise<boolean> {
     const index = this.nodes.findIndex(
       (node) =>

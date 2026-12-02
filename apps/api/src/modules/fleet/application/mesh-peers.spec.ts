@@ -1,6 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import type { DomainEvent } from '@shipkeep/domain';
-import { type ActionRequest, StateReportSchema } from '@shipkeep/proto-ts';
+import { timestampFromDate } from '@bufbuild/protobuf/wkt';
+import { type ActionRequest, StateReportSchema, WireGuardPeerSeenSchema } from '@shipkeep/proto-ts';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import type { AgentActionRecord } from '../domain/agent-action';
@@ -284,5 +285,46 @@ describe('MeshPeers (ADR 0033)', () => {
     expect(
       published.filter((e) => e.type === 'fleet.node.wireguard_address_released'),
     ).toHaveLength(1);
+  });
+
+  // ADR 0033: server 1 has a public address, server 2 sits behind a NAT.
+  it('records where a public server heard a server behind a NAT from, and sends it to the others', async () => {
+    const { nodes, published, peers, sent } = setup();
+    const heard = (key2: string, endpoint: string, ago: number) =>
+      create(WireGuardPeerSeenSchema, {
+        publicKey: key2,
+        endpoint,
+        lastHandshake: timestampFromDate(new Date(now.getTime() - ago)),
+      });
+    const fromPublic = { organizationId: org, nodeId: id(1), serial: '0a' };
+    const fromNat = { organizationId: org, nodeId: id(2), serial: '0a' };
+    // A server behind a NAT is no reference: what it sees went through its own NAT.
+    await peers.discover(fromNat, [heard(key(1), '198.51.100.1:51820', 1000)], now);
+    // Refused: a private endpoint, a stale handshake, an unknown key, the observer itself.
+    await peers.discover(
+      fromPublic,
+      [
+        heard(key(2), '10.0.0.7:40123', 1000),
+        heard(key(2), '11.34.0.7:40123', 10 * 60_000),
+        heard(key(9), '11.34.0.7:40123', 1000),
+        heard(key(1), '11.34.0.7:40123', 1000),
+      ],
+      now,
+    );
+    expect(nodes.nodes.map((node) => node.seenEndpoint ?? null)).toEqual([null, null, null, null]);
+    expect(published).toEqual([]);
+    await peers.discover(fromPublic, [heard(key(2), '11.34.0.77:40123', 1000)], now);
+    expect(nodes.nodes[1]?.seenEndpoint).toBe('11.34.0.77:40123');
+    expect(published.map((event) => [event.type, event.actor.id, event.payload])).toEqual([
+      ['fleet.node.wireguard_endpoint_seen', id(1), { endpoint: '11.34.0.77:40123' }],
+    ]);
+    // The same endpoint again changes nothing.
+    await peers.discover(fromPublic, [heard(key(2), '11.34.0.77:40123', 1000)], now);
+    expect(published).toHaveLength(1);
+    // The next sets give it to the others.
+    await peers.sync(org, 0n, now);
+    expect(peerSet(sent[0]).peers.map((peer) => [peer.nodeId, peer.endpoint])).toEqual([
+      [id(2), '11.34.0.77:40123'],
+    ]);
   });
 });
