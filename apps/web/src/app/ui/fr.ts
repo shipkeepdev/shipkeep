@@ -1902,8 +1902,15 @@ export const FR: Readonly<Record<string, string>> = {
     'Seules les 8192 dernières lignes du build sont affichées.',
   'The build has written nothing yet.': 'Le build n’a encore rien écrit.',
   'No build output was kept.': 'Aucune sortie de build n’a été conservée.',
-  'The output of the release command will appear here once it is collected.':
-    'La sortie de la commande de release apparaîtra ici une fois collectée.',
+  'Release command output': 'Sortie de la commande de release',
+  'The release command output could not be loaded.':
+    'La sortie de la commande de release n’a pas pu être chargée.',
+  'reading the release command output…': 'lecture de la sortie de la commande de release…',
+  'Only the last 8192 lines of the release command are shown.':
+    'Seules les 8192 dernières lignes de la commande de release sont affichées.',
+  'The release command has written nothing yet.': 'La commande de release n’a encore rien écrit.',
+  'No release command output was kept.':
+    'Aucune sortie de la commande de release n’a été conservée.',
   'by {name}': 'par {name}',
   'Stop queued': 'Arrêt mis en file',
   'Deployment queued': 'Déploiement mis en file',

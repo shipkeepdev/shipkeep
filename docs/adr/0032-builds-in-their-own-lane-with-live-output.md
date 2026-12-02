@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-27
 - Amends: ADR 0029, ADR 0030
+- Amended: 2026-12-01, a release task's output takes the same path (issue #265)
 
 ## Context
 
@@ -25,8 +26,9 @@ The maintainer chose both on 2026-11-27.
 ### Live output on the log stream
 
 - The agent sends a build's output over the existing `ShipLogs` stream, as `LogEntry`s with a new field, `action_id`, and no `container`. A line keeps the existing bounds: 16 KiB, valid UTF-8, secret values redacted. The agent also redacts the action's Git token and registry password.
-- The control plane maps `action_id` to the agent action it queued on that node, and from there to its deployment. It writes the lines to VictoriaLogs under the deployment's labels: organization, project, environment, application and deployment, plus the node, with the stream `build`. An entry for an action that is not a build on that node is dropped, like an unknown container's.
-- The deployment page reads them back, live while the build runs and kept afterwards for the 30 days of ADR 0029.
+- The control plane maps `action_id` to the agent action it queued on that node, and from there to its deployment. It writes the lines to VictoriaLogs under the deployment's labels: organization, project, environment, application and deployment, plus the node, with the stream `build`. An entry for an action that is not a build or a release task on that node is dropped, like an unknown container's.
+- A release task's output (`RunReleaseTask`, issue #265) takes the same path, with the stream `release`. Its container is removed as soon as it exits, before the shipper could find it, so the action follows the container's output itself, from its start, and redacts it as the shipper redacts a container's: with the container's own secret values. Once the task has exited, it waits a few seconds for the rest of the output before it removes the container, and its result never depends on it.
+- The deployment page reads them back, live while the build runs and kept afterwards for the 30 days of ADR 0029. The release task's output has its own path beside the build's (`release-output`) and its own panel, shown once the deployment has reached its release step.
 - Delivery is at least once while the stream is up. While it is down, the agent buffers a bounded amount of output and drops the oldest lines first. The build itself never waits for the stream.
 - `actions.proto` does not change: the action's identifier is all the control plane needs.
 

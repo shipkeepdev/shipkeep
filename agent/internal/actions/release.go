@@ -4,23 +4,47 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
+	"github.com/shipkeepdev/shipkeep/agent/internal/logship"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 )
 
 const (
 	defaultReleaseTimeout = 10 * time.Minute
 	maxReleaseTimeout     = time.Hour
+	// taskOutputDrain is how long a task's output may take to end once the task has exited.
+	taskOutputDrain = 5 * time.Second
 )
 
 var errReleaseTimeout = errors.New("release task timed out")
 
+// TaskLines receives the output of a release task, a line at a time, tagged with its action. It
+// must not block: a task never waits for its output to be sent.
+type TaskLines interface {
+	TaskLine(actionID string, line docker.LogLine)
+}
+
+// WithTaskLines sends the output of release tasks to lines, on the log stream as builds' output
+// (ADR 0032). Without it, a task's output goes nowhere.
+func WithTaskLines(lines TaskLines) Option {
+	return func(o *handlerOptions) { o.tasks = &taskOutput{lines: lines, drain: taskOutputDrain} }
+}
+
+type taskOutput struct {
+	lines TaskLines
+	// drain bounds the wait for the output to end once the task has exited.
+	drain time.Duration
+}
+
 // releaseTask runs a one-off container (for example migrations) once: create, run until exit
-// within the timeout, record the exit code, remove. It never restarts.
-func releaseTask(engine Engine, action *agentv1.RunReleaseTask, workloads Workloads) (journal.Plan, error) {
+// within the timeout, record the exit code, remove. It never restarts. Its output goes to output,
+// when there is one, under the request's action.
+func releaseTask(engine Engine, req *agentv1.ActionRequest, workloads Workloads, output *taskOutput) (journal.Plan, error) {
+	action := req.GetRunReleaseTask()
 	name, config, err := containerConfig(action.GetSpec(), workloads)
 	if err != nil {
 		return journal.Plan{}, err
@@ -93,6 +117,9 @@ func releaseTask(engine Engine, action *agentv1.RunReleaseTask, workloads Worklo
 				if err := engine.StartContainer(ctx, existing.ID); err != nil {
 					return journal.Outcome{}, fmt.Errorf("start release task: %w", err)
 				}
+				// Every path waits for the follower to end, and the container outlives it.
+				lines := output.follow(ctx, engine, req.GetActionId(), existing)
+				defer lines.stop()
 				waitCtx, cancel := context.WithTimeout(ctx, timeout)
 				defer cancel()
 				code, err := engine.WaitContainer(waitCtx, existing.ID)
@@ -100,11 +127,13 @@ func releaseTask(engine Engine, action *agentv1.RunReleaseTask, workloads Worklo
 				defer stop()
 				if err != nil {
 					_ = engine.StopContainer(cleanupCtx, existing.ID, 0)
+					lines.drain()
 					if errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
 						return journal.Outcome{}, errReleaseTimeout
 					}
 					return journal.Outcome{}, fmt.Errorf("wait for release task: %w", err)
 				}
+				lines.drain()
 				if err := remove(cleanupCtx); err != nil {
 					return journal.Outcome{}, err
 				}
@@ -117,4 +146,68 @@ func releaseTask(engine Engine, action *agentv1.RunReleaseTask, workloads Worklo
 
 func releaseResult(outcome journal.Outcome) *agentv1.ActionResult {
 	return &agentv1.ActionResult{Result: &agentv1.ActionResult_ReleaseTask{ReleaseTask: &agentv1.ActionResult_ReleaseTaskResult{ExitCode: outcome.ExitCode}}}
+}
+
+// taskFollower is the follower of one task's output, owned by the step that runs the task.
+type taskFollower struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+	limit  time.Duration
+}
+
+// follow sends the output of the task's container to the task lines from its start, so that a
+// task that exits before the follower attaches loses nothing, until the output ends or the
+// follower is stopped. Each line is redacted of the container's own secret values, as the shipper
+// redacts a container's (ADR 0029). A failure to follow loses output, never the task's result.
+func (o *taskOutput) follow(ctx context.Context, engine Engine, actionID string, container docker.Container) taskFollower {
+	if o == nil {
+		return taskFollower{}
+	}
+	names, known := container.Config.Labels[SecretEnvLabel]
+	redactor := logship.LegacyRedactor(container.Config.Env)
+	if known {
+		redactor = logship.NewRedactor(container.Config.Env, names)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	follower := taskFollower{cancel: cancel, done: make(chan struct{}), limit: o.drain}
+	go func() {
+		defer close(follower.done)
+		_ = engine.FollowLogs(ctx, container.ID, time.Time{}, func(line docker.LogLine) error {
+			redact := redactor.Redact
+			if line.Truncated {
+				// Cut at its bound, the line may end with the start of a secret.
+				redact = redactor.RedactCut
+			}
+			// Valid UTF-8 within the bound: "[redacted]" can be longer than what it replaced.
+			text := strings.ToValidUTF8(redact(line.Text), "\uFFFD")
+			line.Truncated = line.Truncated || len(text) > docker.MaxLogLine
+			line.Text = boundedLine(text)
+			o.lines.TaskLine(actionID, line)
+			return nil
+		})
+	}()
+	return follower
+}
+
+// drain waits for the output of the exited task to end, at most its limit, then stops following.
+func (f taskFollower) drain() {
+	if f.done == nil {
+		return
+	}
+	limit := time.NewTimer(f.limit)
+	defer limit.Stop()
+	select {
+	case <-f.done:
+	case <-limit.C:
+	}
+	f.stop()
+}
+
+// stop ends the follower and waits for it. Stopping it again does nothing more.
+func (f taskFollower) stop() {
+	if f.done == nil {
+		return
+	}
+	f.cancel()
+	<-f.done
 }

@@ -13,7 +13,7 @@ import {
 } from 'class-validator';
 
 import type { LogsAnswer } from '../application/logs-queries';
-import type { BuildLine } from '../domain/logs';
+import type { OutputLine } from '../domain/logs';
 import { MAX_LOG_RESULTS, MAX_LOG_TEXT } from '../domain/logs';
 
 /** A time the server cannot read in its own time zone. */
@@ -112,7 +112,7 @@ export function logsDto(answer: LogsAnswer): LogsDto {
   return { kept: answer.kept, lines: answer.lines.map((line) => ({ ...line })) };
 }
 
-export class BuildOutputQueryDto {
+export class ActionOutputQueryDto {
   @ApiProperty({
     required: false,
     format: 'date-time',
@@ -139,21 +139,23 @@ export class BuildOutputQueryDto {
   limit?: number;
 }
 
-export class BuildLineDto {
+export class OutputLineDto {
   @ApiProperty({ format: 'date-time' }) time!: string;
-  @ApiProperty({ description: 'The line as the builder wrote it, its secrets redacted.' })
+  @ApiProperty({
+    description: 'The line as the builder or the release command wrote it, its secrets redacted.',
+  })
   line!: string;
   @ApiProperty({ description: 'The line was longer than 16 KiB and was cut.' }) truncated!: boolean;
 }
 
-export class BuildOutputDto {
+export class ActionOutputDto {
   @ApiProperty({ description: 'False when this installation keeps no logs.' }) kept!: boolean;
-  @ApiProperty({ type: [BuildLineDto], description: 'Oldest first.' }) lines!: BuildLineDto[];
+  @ApiProperty({ type: [OutputLineDto], description: 'Oldest first.' }) lines!: OutputLineDto[];
 }
 
-export function buildOutputDto(answer: {
+export function actionOutputDto(answer: {
   readonly kept: boolean;
-  readonly lines: readonly BuildLine[];
-}): BuildOutputDto {
+  readonly lines: readonly OutputLine[];
+}): ActionOutputDto {
   return { kept: answer.kept, lines: answer.lines.map((line) => ({ ...line })) };
 }

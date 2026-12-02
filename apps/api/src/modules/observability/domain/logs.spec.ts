@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  type ActionOutput,
   batchBytes,
-  buildLineOf,
-  buildLogsQuery,
   ByteRate,
-  distinctBuildLines,
   distinctLines,
+  distinctOutputLines,
   exactTime,
   LOG_BATCH_MIN_BYTES,
   LOG_RETENTION_MS,
@@ -16,6 +15,8 @@ import {
   logsQuery,
   MAX_LOG_ENTRIES,
   MAX_LOG_LINE_BYTES,
+  outputLineOf,
+  outputLogsQuery,
   validEntries,
 } from './logs';
 import type { ContainerTarget } from './metrics';
@@ -43,11 +44,14 @@ const scope = { organizationId: 'o1', nodeId: 'n1' };
 const ACTION = '019d0000-0000-7000-8000-0000000000b1';
 const build = {
   actionId: ACTION,
+  output: 'build',
   deploymentId: '019d0000-0000-7000-8000-0000000000d1',
   applicationId: 'a1',
   projectId: 'p1',
   environmentId: 'e1',
-};
+} as const;
+const TASK = '019d0000-0000-7000-8000-0000000000c1';
+const task = { ...build, actionId: TASK, output: 'release' } as const;
 
 describe('build output (ADR 0032)', () => {
   it("is a container's line or an action's output, never both nor neither", () => {
@@ -91,10 +95,38 @@ describe('build output (ADR 0032)', () => {
     expect(records[1]).not.toHaveProperty('deployment');
   });
 
+  it("labels a release task's line with its deployment, apart from the build's (issue #265)", () => {
+    const records = logRecords(
+      [
+        entry({ container: '', actionId: TASK, line: 'Running migrations' }),
+        entry({ container: '', actionId: TASK, stream: 'stderr', line: 'relation exists' }),
+        entry({ container: '', actionId: ACTION, line: '#2 RUN npm ci' }),
+      ],
+      [target],
+      scope,
+      NOW,
+      [build, task],
+    );
+    expect(records).toEqual([
+      expect.objectContaining({
+        _msg: 'Running migrations',
+        app: 'a1',
+        instance: 'release',
+        stream: 'release',
+        deployment: build.deploymentId,
+      }),
+      expect.objectContaining({ _msg: 'relation exists', instance: 'release', stream: 'release' }),
+      expect.objectContaining({ _msg: '#2 RUN npm ci', instance: 'build', stream: 'build' }),
+    ]);
+    // A container's line never takes an action's labels, even named after one.
+    expect(logRecords([entry({ container: TASK })], [target], scope, NOW, [task])).toEqual([]);
+  });
+
   it("never comes back with an application's lines", () => {
-    expect(
-      logLineOf({ _time: '2026-11-24T11:59:59.1Z', _msg: 'x', stream: 'build', instance: 'build' }),
-    ).toBeUndefined();
+    for (const output of ['build', 'release'])
+      expect(
+        logLineOf({ _time: '2026-11-24T11:59:59.1Z', _msg: 'x', stream: output, instance: output }),
+      ).toBeUndefined();
   });
 });
 
@@ -242,7 +274,7 @@ describe('log searches (ADR 0029)', () => {
   it('filters on the labels the control plane wrote, newest first', () => {
     expect(logsQuery({ ...search, stream: 'stderr', instance: 2, text: 'timeout' })).toBe(
       '{org="019d0000-0000-7000-8000-00000000000a",app="019d0000-0000-7000-8000-0000000000a1"} ' +
-        '_time:[2026-11-24T11:00:00.000Z, 2026-11-24T12:00:00.000Z] -stream:=build stream:=stderr instance:="2" *"timeout"* ' +
+        '_time:[2026-11-24T11:00:00.000Z, 2026-11-24T12:00:00.000Z] -stream:=build -stream:=release stream:=stderr instance:="2" *"timeout"* ' +
         '| sort by (_time desc) | limit 200',
     );
   });
@@ -340,68 +372,97 @@ describe('log searches (ADR 0029)', () => {
   });
 });
 
-describe('build output searches (ADR 0032)', () => {
+describe('action output searches (ADR 0032)', () => {
   const search = {
     organizationId: '019d0000-0000-7000-8000-00000000000a',
     applicationId: '019d0000-0000-7000-8000-0000000000a1',
     deploymentId: '019d0000-0000-7000-8000-0000000000d1',
+    output: 'build' as const,
     from: new Date('2026-11-24T11:00:00Z'),
     to: new Date('2026-11-24T12:00:00Z'),
     limit: 500,
   };
 
   it("reads one deployment's build lines, oldest first", () => {
-    expect(buildLogsQuery(search)).toBe(
+    expect(outputLogsQuery(search)).toBe(
       '{org="019d0000-0000-7000-8000-00000000000a",app="019d0000-0000-7000-8000-0000000000a1",instance="build",stream="build"} ' +
         'deployment:="019d0000-0000-7000-8000-0000000000d1" ' +
         '_time:[2026-11-24T11:00:00.000Z, 2026-11-24T12:00:00.000Z] | sort by (_time) | limit 500',
     );
   });
 
+  it("reads one deployment's release task lines, and those only", () => {
+    expect(outputLogsQuery({ ...search, output: 'release' })).toBe(
+      '{org="019d0000-0000-7000-8000-00000000000a",app="019d0000-0000-7000-8000-0000000000a1",instance="release",stream="release"} ' +
+        'deployment:="019d0000-0000-7000-8000-0000000000d1" ' +
+        '_time:[2026-11-24T11:00:00.000Z, 2026-11-24T12:00:00.000Z] | sort by (_time) | limit 500',
+    );
+  });
+
   it('starts at the exact time a live view gives, and at nothing else', () => {
-    expect(buildLogsQuery({ ...search, fromExact: '2026-11-24T11:00:00.123456789Z' })).toContain(
+    expect(outputLogsQuery({ ...search, fromExact: '2026-11-24T11:00:00.123456789Z' })).toContain(
       '_time:[2026-11-24T11:00:00.123456789Z, ',
     );
     for (const fromExact of ['2026-11-24T11:00:00+01:00] OR *', '2026-11-24T11:00:00Z] OR *', 'x'])
-      expect(buildLogsQuery({ ...search, fromExact })).toContain(
+      expect(outputLogsQuery({ ...search, fromExact })).toContain(
         '_time:[2026-11-24T11:00:00.000Z,',
       );
   });
 
   it('refuses a scope that is not three identifiers', () => {
     for (const field of ['organizationId', 'applicationId', 'deploymentId'])
-      expect(() => buildLogsQuery({ ...search, [field]: 'x" OR deployment:*' })).toThrow();
+      expect(() => outputLogsQuery({ ...search, [field]: 'x" OR deployment:*' })).toThrow();
   });
 
-  it('reads back only build lines', () => {
-    expect(
-      buildLineOf({
-        _time: '2026-11-24T11:30:00.97Z',
-        _msg: '#5 [2/3] RUN npm ci',
-        stream: 'build',
-        instance: 'build',
-        truncated: 'true',
-      }),
-    ).toEqual({
+  it('refuses an output that is not a build or a release task', () => {
+    for (const output of ['stdout', '0', 'build",stream="stdout', ''])
+      expect(() =>
+        outputLogsQuery({ ...search, output: output as unknown as ActionOutput }),
+      ).toThrow();
+  });
+
+  it('reads back only the lines of the output asked for', () => {
+    const build = {
+      _time: '2026-11-24T11:30:00.97Z',
+      _msg: '#5 [2/3] RUN npm ci',
+      stream: 'build',
+      instance: 'build',
+      truncated: 'true',
+    };
+    expect(outputLineOf(build, 'build')).toEqual({
       time: '2026-11-24T11:30:00.970000000Z',
       line: '#5 [2/3] RUN npm ci',
       truncated: true,
     });
+    expect(outputLineOf(build, 'release')).toBeUndefined();
+    const release = {
+      ...build,
+      _msg: 'migration 0042 applied',
+      stream: 'release',
+      instance: 'release',
+    };
+    expect(outputLineOf(release, 'release')).toEqual({
+      time: '2026-11-24T11:30:00.970000000Z',
+      line: 'migration 0042 applied',
+      truncated: true,
+    });
+    expect(outputLineOf(release, 'build')).toBeUndefined();
     for (const record of [
       null,
       'line',
       { _time: '2026-11-24T11:30:00Z', _msg: 'x', stream: 'stdout', instance: 'build' },
       { _time: '2026-11-24T11:30:00Z', _msg: 'x', stream: 'build', instance: '0' },
+      { _time: '2026-11-24T11:30:00Z', _msg: 'x', stream: 'release', instance: 'build' },
       { _time: 'yesterday', _msg: 'x', stream: 'build', instance: 'build' },
       { _time: '2026-11-24T11:30:00Z', _msg: 7, stream: 'build', instance: 'build' },
     ])
-      expect(buildLineOf(record)).toBeUndefined();
+      expect(outputLineOf(record, 'build')).toBeUndefined();
   });
 
   it('shows once a line the agent sent again, and keeps two equal lines of different times', () => {
     const line = (time: string, text: string) => ({ time, line: text, truncated: false });
     expect(
-      distinctBuildLines([
+      distinctOutputLines([
         line('2026-11-24T11:30:00.000000001Z', 'step'),
         line('2026-11-24T11:30:00.000000001Z', 'step'),
         line('2026-11-24T11:30:00.000000002Z', 'step'),
