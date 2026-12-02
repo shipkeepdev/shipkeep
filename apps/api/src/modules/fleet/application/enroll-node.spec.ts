@@ -2,6 +2,7 @@ import { ConflictError, type DomainEvent, Secret } from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { JoinTokenRejectedError } from '../domain/join-token';
+import { DEFAULT_WIREGUARD_POOL, parseWireGuardPool } from '../domain/wireguard';
 
 import { EnrollNode } from './enroll-node';
 import {
@@ -10,9 +11,11 @@ import {
   FakeConfirmationKeys,
   MemoryJoinTokenStore,
   MemoryNodeStore,
+  MemoryWireGuardStore,
   RecordingTransaction,
 } from './fakes.spec-helpers';
 import { IssueJoinToken } from './issue-join-token';
+import { WireGuardAddresses } from './wireguard-addresses';
 
 const org = '0192f0c0-0000-7000-8000-0000000000aa';
 const actor = { kind: 'user' as const, id: 'usr_1', ip: '203.0.113.5' };
@@ -29,8 +32,20 @@ function setup() {
   const ca = new FakeCertificateAuthority();
   const transaction = new RecordingTransaction();
   const issue = new IssueJoinToken(tokens, ca, bus, transaction);
-  const enroll = new EnrollNode(tokens, nodes, ca, new FakeConfirmationKeys(), bus, transaction);
-  return { bus, published, tokens, nodes, ca, issue, enroll, transaction };
+  const wireguard = new MemoryWireGuardStore(nodes);
+  const pool = parseWireGuardPool(DEFAULT_WIREGUARD_POOL);
+  if (!pool) throw new Error('no pool');
+  const addresses = new WireGuardAddresses(wireguard, pool, bus);
+  const enroll = new EnrollNode(
+    tokens,
+    nodes,
+    ca,
+    new FakeConfirmationKeys(),
+    bus,
+    transaction,
+    addresses,
+  );
+  return { bus, published, tokens, nodes, ca, issue, enroll, transaction, wireguard };
 }
 
 describe('IssueJoinToken', () => {
@@ -52,6 +67,65 @@ describe('IssueJoinToken', () => {
 });
 
 describe('EnrollNode', () => {
+  // ADR 0033: the organization's /24 with its first node, then the lowest free host per node.
+  it("gives each node an address in its organization's WireGuard range, and keeps its key", async () => {
+    const { issue, enroll, nodes, published, wireguard } = setup();
+    const key = Buffer.alloc(32, 9).toString('base64');
+    const enrolled = [];
+    for (const [hostname, wireguardPublicKey] of [
+      ['first', key],
+      ['second', ''],
+    ] as const) {
+      const token = await issue.execute({ organizationId: org, actor });
+      enrolled.push(
+        await enroll.execute({
+          joinToken: token.value,
+          csrPem: FAKE_CSR,
+          facts: { hostname },
+          agentVersion: '0.1.0',
+          wireguardPublicKey,
+        }),
+      );
+    }
+    expect(enrolled.map((result) => result.wireguardIp)).toEqual(['10.210.0.1', '10.210.0.2']);
+    expect(nodes.nodes.map((node) => [node.wireguardIp, node.wireguardPublicKey])).toEqual([
+      ['10.210.0.1', key],
+      ['10.210.0.2', null],
+    ]);
+    expect(wireguard.ranges_.get(org)).toBe('10.210.0.0/24');
+    // Ranges are given under the installation's lock, addresses under the organization's.
+    expect(wireguard.locks).toEqual(['ranges', `addresses:${org}`, `addresses:${org}`]);
+    const assigned = published.filter((event) => event.type === 'fleet.wireguard_range.assigned');
+    expect(assigned.map((event) => event.payload)).toEqual([{ network: '10.210.0.0/24' }]);
+    const enrolledEvents = published.filter((event) => event.type === 'fleet.node.enrolled');
+    expect(enrolledEvents.map((event) => event.payload['wireguardIp'])).toEqual([
+      '10.210.0.1',
+      '10.210.0.2',
+    ]);
+  });
+
+  it('refuses a WireGuard public key that is not 32 bytes in base64, before any database work', async () => {
+    const { issue, enroll, transaction } = setup();
+    const token = await issue.execute({ organizationId: org, actor });
+    const opened = transaction.opened;
+    for (const wireguardPublicKey of [
+      Buffer.alloc(31, 1).toString('base64'),
+      'not a key',
+      `${Buffer.alloc(32, 1).toString('base64')}\n`,
+      'x'.repeat(10_000),
+    ])
+      await expect(
+        enroll.execute({
+          joinToken: token.value,
+          csrPem: FAKE_CSR,
+          facts: { hostname: 'badkey' },
+          agentVersion: '0.1.0',
+          wireguardPublicKey,
+        }),
+      ).rejects.toMatchObject({ code: 'wireguard_public_key_invalid' });
+    expect(transaction.opened).toBe(opened);
+  });
+
   it('finds the token by hash alone, then writes only inside its organization', async () => {
     const { issue, enroll, tokens, nodes, transaction } = setup();
     const token = await issue.execute({ organizationId: org, actor });
@@ -121,11 +195,13 @@ describe('EnrollNode', () => {
     expect(ca.issued[0]).toEqual({ csrPem: FAKE_CSR, organizationId: org, nodeId: result.nodeId });
     expect(tokens.records.get(token.id)).toMatchObject({ usedByNodeId: result.nodeId });
     expect(tokens.records.get(token.id)?.usedAt).not.toBeNull();
+    // The organization's first node also gives it its WireGuard range (ADR 0033).
     expect(published.map((e) => e.type)).toEqual([
       'fleet.join_token.issued',
+      'fleet.wireguard_range.assigned',
       'fleet.node.enrolled',
     ]);
-    expect(published[1]?.actor).toEqual({ kind: 'node', id: result.nodeId, ip: '198.51.100.7' });
+    expect(published[2]?.actor).toEqual({ kind: 'node', id: result.nodeId, ip: '198.51.100.7' });
   });
 
   it('rejects a reused token with the same message as an unknown one', async () => {

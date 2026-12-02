@@ -9,6 +9,7 @@ import type {
   IssuedCertificate,
   JoinTokenStore,
   NodeStore,
+  WireGuardStore,
 } from './ports';
 
 /** Runs work inline and records every database context it was asked to open, in order. */
@@ -54,6 +55,38 @@ export class MemoryJoinTokenStore implements JoinTokenStore {
     if (!record || record.usedAt !== null) return Promise.resolve(false);
     this.records.set(id, { ...record, usedAt, usedByNodeId: nodeId });
     return Promise.resolve(true);
+  }
+}
+
+/** The WireGuard ranges in memory, and the addresses of a MemoryNodeStore's nodes (ADR 0033). */
+export class MemoryWireGuardStore implements WireGuardStore {
+  readonly ranges_ = new Map<string, string>();
+  readonly locks: string[] = [];
+  constructor(private readonly nodes: MemoryNodeStore) {}
+  lockRanges(): Promise<void> {
+    this.locks.push('ranges');
+    return Promise.resolve();
+  }
+  ranges(): Promise<string[]> {
+    return Promise.resolve([...this.ranges_.values()]);
+  }
+  rangeOf(organizationId: string): Promise<string | undefined> {
+    return Promise.resolve(this.ranges_.get(organizationId));
+  }
+  insertRange(organizationId: string, network: string): Promise<void> {
+    this.ranges_.set(organizationId, network);
+    return Promise.resolve();
+  }
+  lockAddresses(organizationId: string): Promise<void> {
+    this.locks.push(`addresses:${organizationId}`);
+    return Promise.resolve();
+  }
+  addresses(organizationId: string): Promise<string[]> {
+    return Promise.resolve(
+      this.nodes.nodes.flatMap((node) =>
+        node.organizationId === organizationId && node.wireguardIp ? [node.wireguardIp] : [],
+      ),
+    );
   }
 }
 

@@ -158,11 +158,14 @@ type EnrollRequest struct {
 	// 32 random bytes, base64url. Single use, 15 minute TTL.
 	JoinToken string `protobuf:"bytes,1,opt,name=join_token,json=joinToken,proto3" json:"join_token,omitempty"`
 	// PEM encoded CSR for an Ed25519 key generated on the node.
-	CsrPem        string     `protobuf:"bytes,2,opt,name=csr_pem,json=csrPem,proto3" json:"csr_pem,omitempty"`
-	Facts         *NodeFacts `protobuf:"bytes,3,opt,name=facts,proto3" json:"facts,omitempty"`
-	AgentVersion  string     `protobuf:"bytes,4,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CsrPem       string     `protobuf:"bytes,2,opt,name=csr_pem,json=csrPem,proto3" json:"csr_pem,omitempty"`
+	Facts        *NodeFacts `protobuf:"bytes,3,opt,name=facts,proto3" json:"facts,omitempty"`
+	AgentVersion string     `protobuf:"bytes,4,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
+	// Public key of the node's WireGuard interface, 32 bytes in base64 (ADR 0033). The agent
+	// generates the private key and never sends it. Empty from agents that predate the mesh.
+	WireguardPublicKey string `protobuf:"bytes,5,opt,name=wireguard_public_key,json=wireguardPublicKey,proto3" json:"wireguard_public_key,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *EnrollRequest) Reset() {
@@ -219,6 +222,13 @@ func (x *EnrollRequest) GetFacts() *NodeFacts {
 func (x *EnrollRequest) GetAgentVersion() string {
 	if x != nil {
 		return x.AgentVersion
+	}
+	return ""
+}
+
+func (x *EnrollRequest) GetWireguardPublicKey() string {
+	if x != nil {
+		return x.WireguardPublicKey
 	}
 	return ""
 }
@@ -729,8 +739,11 @@ type Hello struct {
 	PeerListVersion uint64 `protobuf:"varint,6,opt,name=peer_list_version,json=peerListVersion,proto3" json:"peer_list_version,omitempty"`
 	// Operations still pending or running in the local journal, so the control plane can reconcile.
 	InFlightActionIds []string `protobuf:"bytes,7,rep,name=in_flight_action_ids,json=inFlightActionIds,proto3" json:"in_flight_action_ids,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Public key of the node's WireGuard interface (ADR 0033), for nodes enrolled before the mesh
+	// and after a key change. Empty from agents that predate the mesh.
+	WireguardPublicKey string `protobuf:"bytes,8,opt,name=wireguard_public_key,json=wireguardPublicKey,proto3" json:"wireguard_public_key,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {
@@ -810,6 +823,13 @@ func (x *Hello) GetInFlightActionIds() []string {
 		return x.InFlightActionIds
 	}
 	return nil
+}
+
+func (x *Hello) GetWireguardPublicKey() string {
+	if x != nil {
+		return x.WireguardPublicKey
+	}
+	return ""
 }
 
 type Heartbeat struct {
@@ -2499,13 +2519,14 @@ var File_shipkeep_agent_v1_gateway_proto protoreflect.FileDescriptor
 
 const file_shipkeep_agent_v1_gateway_proto_rawDesc = "" +
 	"\n" +
-	"\x1fshipkeep/agent/v1/gateway.proto\x12\x11shipkeep.agent.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1fshipkeep/agent/v1/actions.proto\x1a\x1cshipkeep/agent/v1/exec.proto\x1a\x1cshipkeep/agent/v1/logs.proto\"\xa5\x01\n" +
+	"\x1fshipkeep/agent/v1/gateway.proto\x12\x11shipkeep.agent.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1fshipkeep/agent/v1/actions.proto\x1a\x1cshipkeep/agent/v1/exec.proto\x1a\x1cshipkeep/agent/v1/logs.proto\"\xd7\x01\n" +
 	"\rEnrollRequest\x12\"\n" +
 	"\n" +
 	"join_token\x18\x01 \x01(\tB\x03\x80\x01\x01R\tjoinToken\x12\x17\n" +
 	"\acsr_pem\x18\x02 \x01(\tR\x06csrPem\x122\n" +
 	"\x05facts\x18\x03 \x01(\v2\x1c.shipkeep.agent.v1.NodeFactsR\x05facts\x12#\n" +
-	"\ragent_version\x18\x04 \x01(\tR\fagentVersion\"\xc2\x02\n" +
+	"\ragent_version\x18\x04 \x01(\tR\fagentVersion\x120\n" +
+	"\x14wireguard_public_key\x18\x05 \x01(\tR\x12wireguardPublicKey\"\xc2\x02\n" +
 	"\x0eEnrollResponse\x12\x19\n" +
 	"\bcert_pem\x18\x01 \x01(\tR\acertPem\x12\x15\n" +
 	"\x06ca_pem\x18\x02 \x01(\tR\x05caPem\x12\x17\n" +
@@ -2536,7 +2557,7 @@ const file_shipkeep_agent_v1_gateway_proto_rawDesc = "" +
 	"\tpeer_list\x18\x05 \x01(\v2\x1b.shipkeep.agent.v1.PeerListH\x00R\bpeerList\x12F\n" +
 	"\rlease_renewal\x18\x06 \x01(\v2\x1f.shipkeep.agent.v1.LeaseRenewalH\x00R\fleaseRenewal\x12F\n" +
 	"\rconfig_update\x18\a \x01(\v2\x1f.shipkeep.agent.v1.ConfigUpdateH\x00R\fconfigUpdateB\x05\n" +
-	"\x03msg\"\xa0\x02\n" +
+	"\x03msg\"\xd2\x02\n" +
 	"\x05Hello\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12#\n" +
 	"\ragent_version\x18\x02 \x01(\tR\fagentVersion\x122\n" +
@@ -2545,7 +2566,8 @@ const file_shipkeep_agent_v1_gateway_proto_rawDesc = "" +
 	"leaseEpoch\x12'\n" +
 	"\x0frouting_version\x18\x05 \x01(\x04R\x0eroutingVersion\x12*\n" +
 	"\x11peer_list_version\x18\x06 \x01(\x04R\x0fpeerListVersion\x12/\n" +
-	"\x14in_flight_action_ids\x18\a \x03(\tR\x11inFlightActionIds\"a\n" +
+	"\x14in_flight_action_ids\x18\a \x03(\tR\x11inFlightActionIds\x120\n" +
+	"\x14wireguard_public_key\x18\b \x01(\tR\x12wireguardPublicKey\"a\n" +
 	"\tHeartbeat\x123\n" +
 	"\asent_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x06sentAt\x12\x1f\n" +
 	"\vlease_epoch\x18\x02 \x01(\x04R\n" +

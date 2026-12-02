@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 
 import { API_VERSION } from '../../platform/health/health.controller';
 import { JobsModule } from '../../platform/jobs/jobs.module';
@@ -41,13 +42,22 @@ import {
   AGENT_UPGRADE_STORE,
   JOIN_TOKEN_STORE,
   NODE_STORE,
+  WIREGUARD_POOL,
+  WIREGUARD_STORE,
   NODE_CREDENTIAL_STORE,
   NODE_READOPTION_STORE,
   FLEET_TRANSACTION,
   EXEC_SESSION_CHECKS,
   EXEC_SESSION_CLOSING_LOCK,
 } from './application/ports';
-import { PrismaJoinTokenStore, PrismaNodeStore } from './infrastructure/prisma-fleet.stores';
+import {
+  PrismaJoinTokenStore,
+  PrismaNodeStore,
+  PrismaWireGuardStore,
+} from './infrastructure/prisma-fleet.stores';
+import { WireGuardAddresses } from './application/wireguard-addresses';
+import { parseWireGuardPool } from './domain/wireguard';
+import type { ParsedConfig } from '../../platform/config/config.schema';
 import { AgentUpgradeQueue } from './infrastructure/agent-upgrade-queue';
 import { AgentUpgradeWorker } from './infrastructure/agent-upgrade-worker';
 import { GithubAgentReleases } from './infrastructure/github-agent-releases';
@@ -96,6 +106,21 @@ import { StateReports } from './application/state-reports';
     NodeReadoptions,
     { provide: JOIN_TOKEN_STORE, useClass: PrismaJoinTokenStore },
     { provide: NODE_STORE, useClass: PrismaNodeStore },
+    { provide: WIREGUARD_STORE, useClass: PrismaWireGuardStore },
+    {
+      provide: WIREGUARD_POOL,
+      inject: [ConfigService],
+      // Refused at startup: a pool that is not private and aligned would hand out wrong addresses.
+      useFactory: (config: ConfigService<ParsedConfig, true>) => {
+        const pool = parseWireGuardPool(config.get('SHIPKEEP_WIREGUARD_POOL', { infer: true }));
+        if (!pool)
+          throw new Error(
+            'SHIPKEEP_WIREGUARD_POOL must be a private, aligned IPv4 CIDR of /8 to /24, such as 10.210.0.0/16.',
+          );
+        return pool;
+      },
+    },
+    WireGuardAddresses,
     { provide: AGENT_ACTION_STORE, useClass: PrismaAgentActionStore },
     AgentActions,
     { provide: AGENT_UPGRADE_STORE, useClass: PrismaAgentUpgradeStore },

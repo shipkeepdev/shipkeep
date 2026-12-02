@@ -65,6 +65,24 @@ export interface JoinTokenStore {
   consume(id: string, nodeId: string, usedAt: Date): Promise<boolean>;
 }
 
+export const WIREGUARD_STORE = Symbol('WIREGUARD_STORE');
+/** The installation's WireGuard pool, read from `SHIPKEEP_WIREGUARD_POOL` (ADR 0033). */
+export const WIREGUARD_POOL = Symbol('WIREGUARD_POOL');
+
+/** The WireGuard ranges of the organizations and the addresses of their nodes (ADR 0033). */
+export interface WireGuardStore {
+  /** Until the transaction ends, no other one gives a range: ranges are installation-wide. */
+  lockRanges(): Promise<void>;
+  /** Every range given, of every organization, in canonical CIDR text. */
+  ranges(): Promise<string[]>;
+  rangeOf(organizationId: string): Promise<string | undefined>;
+  insertRange(organizationId: string, network: string): Promise<void>;
+  /** Run under `runTenant`: until the transaction ends, no other one gives an address there. */
+  lockAddresses(organizationId: string): Promise<void>;
+  /** Run under `runTenant`: the addresses the organization's nodes hold. */
+  addresses(organizationId: string): Promise<string[]>;
+}
+
 export interface NodeStore {
   insert(node: NodeRecord): Promise<void>;
   findByName(organizationId: string, name: string): Promise<NodeRecord | undefined>;
