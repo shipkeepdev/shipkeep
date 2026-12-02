@@ -49,6 +49,8 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
   let db: FleetDatabase;
   let adminUrl = '';
   const previousUrl = process.env['DATABASE_URL'];
+  // The assertions name addresses of the default pool, whatever the environment sets.
+  const previousPool = process.env['SHIPKEEP_WIREGUARD_POOL'];
 
   beforeAll(async () => {
     if (!previousUrl) container = await new PostgreSqlContainer(POSTGRES_TEST_IMAGE).start();
@@ -63,6 +65,7 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     await writeFile(kekPath, randomBytes(32), { mode: 0o400 });
     process.env['SHIPKEEP_KEK_FILE'] = kekPath;
     process.env['LOG_LEVEL'] = 'error';
+    process.env['SHIPKEEP_WIREGUARD_POOL'] = '10.210.0.0/16';
     const bootstrap = await import('../../bootstrap.js');
     const created = await bootstrap.createApp();
     await created.init();
@@ -75,6 +78,8 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     await container?.stop();
     if (previousUrl === undefined) Reflect.deleteProperty(process.env, 'DATABASE_URL');
     else process.env['DATABASE_URL'] = previousUrl;
+    if (previousPool === undefined) Reflect.deleteProperty(process.env, 'SHIPKEEP_WIREGUARD_POOL');
+    else process.env['SHIPKEEP_WIREGUARD_POOL'] = previousPool;
   });
 
   const enroll = async (organizationId: string, hostname: string) => {
@@ -120,37 +125,65 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
   // traffic: its address waits for every server to drop it, which comes with the peer sets (#604).
   it('keeps the address of a removed node from the next one', async () => {
     if (!app) throw new Error('application did not start');
-    const removed = await enroll(second, 'gone');
-    expect(removed.wireguardIp).toBe('10.210.1.2');
+    // An organization of its own, so the addresses do not depend on the other tests.
+    const org = '0192f0c0-0000-7000-8000-00000000a133';
+    await db.createOrganization(org);
+    const base = await enroll(org, 'stays');
+    const range = base.wireguardIp.replace(/\.1$/, '');
+    expect(`${range}.1`).toBe(base.wireguardIp);
+    const removed = await enroll(org, 'gone');
+    expect(removed.wireguardIp).toBe(`${range}.2`);
     const nodes = app.get<NodeStore>(NODE_STORE);
     await app
       .get(PrismaUnitOfWork)
-      .runTenant(second, () => nodes.remove(second, removed.nodeId, new Date()));
-    expect((await enroll(second, 'next')).wireguardIp).toBe('10.210.1.3');
+      .runTenant(org, () => nodes.remove(org, removed.nodeId, new Date()));
+    expect((await enroll(org, 'next')).wireguardIp).toBe(`${range}.3`);
     const kept = await rows('SELECT host(wireguard_ip) AS ip, status FROM nodes WHERE id = $1', [
       removed.nodeId,
     ]);
-    expect(kept).toEqual([{ ip: '10.210.1.2', status: 'removed' }]);
+    expect(kept).toEqual([{ ip: `${range}.2`, status: 'removed' }]);
   });
 
-  it('refuses an overlapping or malformed range and a node address that is not a host', async () => {
-    const refused = async (sql: string, values: readonly unknown[]) => {
-      await expect(db.admin.query(sql, [...values])).rejects.toThrow();
+  it('refuses a range given twice, one that is not a /24, and a node address that is not a host', async () => {
+    const refused = async (sql: string, values: readonly unknown[], code: string) => {
+      await expect(db.admin.query(sql, [...values])).rejects.toMatchObject({ code });
     };
+    const insert = 'INSERT INTO wireguard_ranges (network, organization_id) VALUES ($1, $2)';
     const third = '0192f0c0-0000-7000-8000-00000000d033';
     await db.createOrganization(third);
-    await refused('INSERT INTO wireguard_ranges (network, organization_id) VALUES ($1, $2)', [
-      '10.210.0.0/23', // overlaps two given ranges
-      third,
-    ]);
-    for (const network of ['10.210.9.1/24', '10.210.9.0/25', 'fd00::/120'])
-      await refused('INSERT INTO wireguard_ranges (network, organization_id) VALUES ($1, $2)', [
-        network,
-        third,
-      ]);
-    await refused("UPDATE nodes SET wireguard_ip = '10.210.0.0/24' WHERE organization_id = $1", [
-      first,
-    ]);
+    const own = await enroll(third, 'own');
+    const range = `${own.wireguardIp.replace(/\.1$/, '')}.0/24`;
+    await refused(insert, [range, first], '23505');
+    for (const network of ['10.210.0.0/23', '10.210.9.1/24', '10.210.9.0/25', 'fd00::/120'])
+      await refused(insert, [network, third], '23514');
+    await refused(
+      "UPDATE nodes SET wireguard_ip = '10.210.0.0/24' WHERE id = $1",
+      [own.nodeId],
+      '23514',
+    );
+  });
+
+  // With canonical /24 ranges, the primary key already refuses the only overlap left: equal
+  // ranges. The exclusion constraint stays for a later pool whose ranges are not all /24; this
+  // proves it holds by itself, without the /24 check, in a transaction that is rolled back.
+  it('refuses overlapping ranges by its exclusion constraint alone', async () => {
+    await enroll(first, 'overlap-base');
+    await db.admin.query('BEGIN');
+    try {
+      await db.admin.query('ALTER TABLE wireguard_ranges DROP CONSTRAINT wireguard_ranges_ipv4_24');
+      await expect(
+        db.admin.query('INSERT INTO wireguard_ranges (network, organization_id) VALUES ($1, $2)', [
+          '10.210.0.0/16',
+          second,
+        ]),
+      ).rejects.toMatchObject({ code: '23P01', constraint: 'wireguard_ranges_no_overlap' });
+    } finally {
+      await db.admin.query('ROLLBACK');
+    }
+    const checks = await rows(
+      "SELECT conname FROM pg_constraint WHERE conrelid = 'wireguard_ranges'::regclass AND contype = 'c'",
+    );
+    expect(checks.map((row) => row['conname'])).toContain('wireguard_ranges_ipv4_24');
   });
 
   it('lets the API read and add ranges, never change or remove them', async () => {
