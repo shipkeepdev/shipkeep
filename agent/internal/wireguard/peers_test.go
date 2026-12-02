@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -225,6 +226,38 @@ func TestValidateNeedsTheNodesOwnKeyAndASet(t *testing.T) {
 	}
 }
 
+// Fields this agent does not know, on the set or on a peer, never reach the disk; the caller's
+// message keeps them, and what the disk holds reads back as the known fields alone.
+func TestPeersAreKeptWithoutUnknownFields(t *testing.T) {
+	dir := t.TempDir()
+	message := validPeers()
+	// Field 99, varint 7: what a later control plane could send and this agent cannot read.
+	unknown := []byte{0x98, 0x06, 0x07}
+	message.ProtoReflect().SetUnknown(unknown)
+	message.GetPeers()[1].ProtoReflect().SetUnknown(unknown)
+	if err := SavePeers(dir, message); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(message.ProtoReflect().GetUnknown(), unknown) || !bytes.Equal(message.GetPeers()[1].ProtoReflect().GetUnknown(), unknown) {
+		t.Fatal("the caller's message lost its unknown fields")
+	}
+	data, err := readPrivateFile(dir, PeersFile, maxPeersFileBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := proto.MarshalOptions{Deterministic: true}.Marshal(validPeers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, want) {
+		t.Fatal("the kept set holds more than its known fields")
+	}
+	kept, _, err := LoadPeers(dir, ownKey)
+	if err != nil || !proto.Equal(kept, validPeers()) {
+		t.Fatalf("the kept set does not read back: %v", err)
+	}
+}
+
 func TestPeersAreKeptAndCheckedAgainWhenRead(t *testing.T) {
 	dir := t.TempDir()
 	if _, _, err := LoadPeers(dir, ownKey); !errors.Is(err, ErrNoPeers) {
@@ -291,15 +324,88 @@ func FuzzValidate(f *testing.F) {
 			t.Fatalf("accepted %+v", config)
 		}
 		own, _ := decodeKey(ownKey)
+		if !oracleInPrivateSpace(network.Addr()) {
+			t.Fatalf("accepted a range outside private space: %v", network)
+		}
 		keys, hosts := map[[32]byte]bool{own: true}, map[netip.Addr]bool{config.Address.Addr(): true}
+		ids := map[string]bool{}
 		for _, peer := range config.Peers {
 			if keys[peer.PublicKey] || hosts[peer.AllowedIP] || !hostOf(network, peer.AllowedIP) || peer.Keepalive < 0 || peer.Keepalive > MaxKeepalive {
 				t.Fatalf("accepted peer %+v", peer)
 			}
-			if peer.Endpoint.IsValid() && (peer.Endpoint.Port() == 0 || peer.Endpoint.Addr().IsPrivate() || peer.Endpoint.Addr().IsLoopback()) {
+			if peer.Endpoint.IsValid() && !oracleRoutable(peer.Endpoint) {
 				t.Fatalf("accepted endpoint %v", peer.Endpoint)
 			}
-			keys[peer.PublicKey], hosts[peer.AllowedIP] = true, true
+			if ids[peer.NodeID] || !oracleNodeID.MatchString(peer.NodeID) || peer.PublicKey == ([32]byte{}) || peer.Keepalive%time.Second != 0 {
+				t.Fatalf("accepted peer %+v", peer)
+			}
+			keys[peer.PublicKey], hosts[peer.AllowedIP], ids[peer.NodeID] = true, true, true
 		}
 	})
+}
+
+// The fuzz oracle's own view of ADR 0033, written apart from the validator's: a lowercase UUID,
+// a range in private space, and endpoints that are globally routable unicast addresses.
+var (
+	oracleNodeID  = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+	oraclePrivate = []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"),
+		netip.MustParsePrefix("192.168.0.0/16"), netip.MustParsePrefix("100.64.0.0/10"),
+	}
+	// Special-purpose ranges the standard library does not classify: shared, reserved,
+	// documentation, benchmarking, 6to4 relay, IPv6 transition and site-local.
+	oracleSpecial = []netip.Prefix{
+		netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
+		netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"),
+		netip.MustParsePrefix("192.88.99.0/24"), netip.MustParsePrefix("198.18.0.0/15"),
+		netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"),
+		netip.MustParsePrefix("240.0.0.0/4"), netip.MustParsePrefix("64:ff9b::/96"),
+		netip.MustParsePrefix("64:ff9b:1::/48"), netip.MustParsePrefix("100::/64"),
+		netip.MustParsePrefix("2001::/23"), netip.MustParsePrefix("2001:db8::/32"),
+		netip.MustParsePrefix("2002::/16"), netip.MustParsePrefix("fec0::/10"),
+	}
+)
+
+func oracleInPrivateSpace(address netip.Addr) bool {
+	for _, block := range oraclePrivate {
+		if block.Contains(address) {
+			return true
+		}
+	}
+	return false
+}
+
+func oracleRoutable(endpoint netip.AddrPort) bool {
+	address := endpoint.Addr()
+	if endpoint.Port() == 0 || address.Zone() != "" || address.Is4In6() || !address.IsGlobalUnicast() || address.IsPrivate() {
+		return false
+	}
+	for _, block := range oracleSpecial {
+		if block.Contains(address) {
+			return false
+		}
+	}
+	return true
+}
+
+// The oracle itself refuses each class of endpoint ADR 0033 forbids, so a regression of the
+// validator that let one through would fail the fuzzer.
+func TestFuzzOracleRefusesEveryForbiddenEndpoint(t *testing.T) {
+	for _, text := range []string{
+		"0.0.0.1:51820", "10.0.0.2:51820", "100.64.0.2:51820", "127.0.0.1:51820", "169.254.1.1:51820",
+		"172.16.0.2:51820", "192.0.2.1:51820", "192.168.1.1:51820", "198.18.0.1:51820",
+		"198.51.100.1:51820", "203.0.113.1:51820", "224.0.0.2:51820", "240.0.0.1:51820",
+		"255.255.255.255:51820", "[::1]:51820", "[::]:51820", "[fc00::1]:51820", "[fe80::1]:51820",
+		"[ff02::1]:51820", "[2001:db8::1]:51820", "[::ffff:1.2.3.4]:51820", "[64:ff9b::1.2.3.4]:51820",
+		"1.2.3.4:0",
+	} {
+		if oracleRoutable(netip.MustParseAddrPort(text)) {
+			t.Errorf("the oracle accepts %s", text)
+		}
+	}
+	for _, text := range []string{"1.2.3.4:51820", "[2001:4860::8888]:40000"} {
+		if !oracleRoutable(netip.MustParseAddrPort(text)) {
+			t.Errorf("the oracle refuses %s", text)
+		}
+	}
 }
