@@ -153,7 +153,7 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
       old.nodeId,
     ]);
     const membership = app.get(WireGuardMembership);
-    const identity = { organizationId: first, nodeId: old.nodeId };
+    const identity = { organizationId: first, nodeId: old.nodeId, serial: '0a' };
     const key = randomBytes(32).toString('base64');
     await membership.hello(identity, key);
     const [node] = await rows(

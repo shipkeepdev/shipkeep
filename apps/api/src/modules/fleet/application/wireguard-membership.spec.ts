@@ -10,7 +10,7 @@ import { WireGuardMembership } from './wireguard-membership';
 
 const org = '0192f0c0-0000-7000-8000-0000000000aa';
 const nodeId = '0192f0c0-0000-7000-8000-0000000000b1';
-const identity = { organizationId: org, nodeId };
+const identity = { organizationId: org, nodeId, serial: '0a' };
 const key = (fill: number) => Buffer.alloc(32, fill).toString('base64');
 
 function setup(node: Partial<NodeRecord> = {}) {
