@@ -108,17 +108,21 @@ export function peerSetFor(
 
 /**
  * The addresses of removed servers that no server of the mesh uses any more (ADR 0033, #604): each
- * was left out of the sets from a version that every member says it holds, or a later one. A
- * member that never applied a set, offline for example, keeps them all until it does or leaves.
+ * was left out of the sets from a version that every member says it holds, or a later one, up to
+ * `current`, the organization's version. A member that never applied a set, offline for example,
+ * keeps them all until it does or leaves. So does a member that holds a version above `current`:
+ * it was issued before a restore of the control plane, for a set that may still hold them.
  */
 export function releasableAddresses(
   nodes: readonly NodeRecord[],
+  current: bigint,
 ): { readonly id: string; readonly address: string }[] {
   const members = new Set(meshMembers(nodes).map((member) => member.id));
   let oldest: bigint | undefined;
   for (const node of nodes) {
     if (!members.has(node.id)) continue;
-    const held = node.peerListVersion ?? 0n;
+    const reported = node.peerListVersion ?? 0n;
+    const held = reported > current ? 0n : reported;
     if (oldest === undefined || held < oldest) oldest = held;
   }
   return nodes.flatMap((node) =>

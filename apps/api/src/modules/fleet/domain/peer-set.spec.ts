@@ -97,16 +97,24 @@ describe('the peer sets of a mesh (ADR 0033)', () => {
       node(b, { peerListVersion: vb }),
       gone,
     ];
-    expect(releasableAddresses(at(3n, 5n))).toEqual([{ id: c, address: '10.210.0.3' }]);
-    expect(releasableAddresses(at(2n, 5n))).toEqual([]);
+    expect(releasableAddresses(at(3n, 5n), 5n)).toEqual([{ id: c, address: '10.210.0.3' }]);
+    expect(releasableAddresses(at(2n, 5n), 5n)).toEqual([]);
     // A member that never applied a set, offline for example, holds it back.
-    expect(releasableAddresses(at(0n, 9n))).toEqual([]);
+    expect(releasableAddresses(at(0n, 9n), 9n)).toEqual([]);
+    // A version above the control plane's was issued before a restore, for a set that may hold
+    // the removed server: it holds the address back.
+    expect(releasableAddresses(at(3n, 7n), 5n)).toEqual([]);
     // With no member left, nothing can use it.
-    expect(releasableAddresses([gone])).toEqual([{ id: c, address: '10.210.0.3' }]);
+    expect(releasableAddresses([gone], 5n)).toEqual([{ id: c, address: '10.210.0.3' }]);
     // Not yet left out of a set, or already free: nothing to release.
-    expect(releasableAddresses([node(c, { status: 'removed', droppedVersion: null })])).toEqual([]);
+    expect(releasableAddresses([node(c, { status: 'removed', droppedVersion: null })], 5n)).toEqual(
+      [],
+    );
     expect(
-      releasableAddresses([node(c, { status: 'removed', droppedVersion: 3n, wireguardIp: null })]),
+      releasableAddresses(
+        [node(c, { status: 'removed', droppedVersion: 3n, wireguardIp: null })],
+        5n,
+      ),
     ).toEqual([]);
   });
 });

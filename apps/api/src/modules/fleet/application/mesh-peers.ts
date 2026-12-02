@@ -136,7 +136,8 @@ export class MeshPeers implements OnModuleInit {
    */
   private async release(organizationId: string, nodes: readonly NodeRecord[]): Promise<void> {
     const released = [];
-    for (const { id, address } of releasableAddresses(nodes))
+    const current = await this.meshes.current(organizationId);
+    for (const { id, address } of releasableAddresses(nodes, current))
       if (await this.nodes.releaseWireGuard(organizationId, id, address))
         released.push(nodeWireguardAddressReleased({ organizationId, nodeId: id, address }));
     if (released.length > 0) await this.events.publish(released);
