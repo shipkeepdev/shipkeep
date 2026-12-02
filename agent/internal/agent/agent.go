@@ -136,11 +136,22 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	reconciling.Go(func() {
 		diskbudget.Watcher{Engine: engine, State: store, Logger: a.logger}.Run(reconcileCtx)
 	})
-	// The mesh's firewall table (ADR 0033, #604): set before any WireGuard interface exists, then
-	// every 30 seconds, on every server that joins the mesh. A control-plane-only machine joins later.
+	// The node's WireGuard key (ADR 0033), created at its first start with the mesh, before it
+	// enrolls. Without one the server stays out of the private network and runs its applications.
+	key, err := wireguard.LoadOrCreateKey(a.cfg.Paths.StateDir)
+	if err != nil {
+		a.logger.Error("WireGuard key unusable: the server stays out of the private network", "error", err, "file", filepath.Join(a.cfg.Paths.StateDir, wireguard.KeyFile))
+	}
+	// The mesh, on every server that joins it; a control-plane-only machine joins later. Its kept
+	// peer set comes back before the control plane is reached (ADR 0006), behind its firewall table
+	// (#604), which it writes again every 30 seconds.
+	var mesh *wireguard.Mesh
 	if ownsCaddy(a.cfg.Node.Role) {
-		firewall := &wireguard.Firewall{Logger: a.logger}
-		reconciling.Go(func() { firewall.Run(reconcileCtx) })
+		mesh = &wireguard.Mesh{StateDir: a.cfg.Paths.StateDir, Key: key, Firewall: &wireguard.Firewall{Logger: a.logger}, Link: wireguard.NetlinkLink{}, Logger: a.logger}
+		if err := mesh.Restore(); err != nil {
+			a.logger.Warn("private network not restored: the control plane sends the peer set again", "error", err)
+		}
+		reconciling.Go(func() { mesh.Run(reconcileCtx) })
 	}
 
 	a.logger.Info("agent started",
@@ -157,7 +168,7 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	// systemd learns the agent runs; an upgraded binary waits for the control plane's welcome.
 	boot.started(ctx)
 
-	if err := a.runGateway(ctx, store, engine, router, routes, boot, restart); err != nil && ctx.Err() == nil {
+	if err := a.runGateway(ctx, store, engine, router, routes, boot, restart, key, mesh); err != nil && ctx.Err() == nil {
 		return err
 	}
 

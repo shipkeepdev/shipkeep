@@ -80,6 +80,7 @@ type handlerOptions struct {
 	exec            *execSettings
 	builds          *buildSettings
 	tasks           *taskOutput
+	mesh            Mesh
 	controlPlane    bool
 }
 

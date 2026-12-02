@@ -34,7 +34,7 @@ import (
 	"github.com/shipkeepdev/shipkeep/lib/secret"
 )
 
-func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *docker.Client, router *caddy.Client, routes *actions.RouteBook, boot *startup, restart *restarter) error {
+func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *docker.Client, router *caddy.Client, routes *actions.RouteBook, boot *startup, restart *restarter, key wireguard.Key, mesh *wireguard.Mesh) error {
 	if ctx.Err() != nil {
 		return nil // Parent cancellation is a clean shutdown.
 	}
@@ -50,14 +50,8 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 	reservation := actions.Reservation{CPUMillis: a.cfg.Node.Reservation.CPUMillis, MemoryBytes: a.cfg.Node.Reservation.MemoryBytes, Role: nodeRole(a.cfg.Node.Role)}
 	facts := actions.Facts(ctx, a.cfg.Paths.StateDir, engine, reservation)
 	facts.Hostname = name
-	// The node's WireGuard key (ADR 0033), created at its first start with the mesh, before it
-	// enrolls. Without one the server stays out of the private network and runs its applications.
-	var wireguardPublicKey string
-	if key, err := wireguard.LoadOrCreateKey(a.cfg.Paths.StateDir); err != nil {
-		a.logger.Error("WireGuard key unusable: the server stays out of the private network", "error", err, "file", filepath.Join(a.cfg.Paths.StateDir, wireguard.KeyFile))
-	} else {
-		wireguardPublicKey = key.PublicKey()
-	}
+	// The node's WireGuard public key, empty when it has none (ADR 0033).
+	wireguardPublicKey := key.PublicKey()
 	bundle, err := credentials.Load(a.cfg.Paths.StateDir, a.cfg.ControlPlane.CAFingerprint)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -170,10 +164,16 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 	} else {
 		options = append(options, actions.ControlPlaneOnly())
 	}
+	// The peer sets of the node's organization (ADR 0033), on a server that has its key.
+	peerListVersion := func() uint64 { return 0 }
+	if mesh != nil && !key.IsZero() {
+		options = append(options, actions.WithMesh(mesh))
+		peerListVersion = mesh.Version
+	}
 	dispatcher := &actions.Dispatcher{Journal: store, Handlers: actions.Registry(engine, confirmations, router, store, collectFacts, options...), Epoch: func() uint64 { return epoch }}
 	runner := gateway.Runner{
 		Endpoint: a.endpoint(), StateDir: a.cfg.Paths.StateDir, Version: buildinfo.Version, Facts: facts, Logger: a.logger, Actions: dispatcher,
-		WireGuardPublicKey: wireguardPublicKey, Metrics: sampler.Sample,
+		WireGuardPublicKey: wireguardPublicKey, PeerListVersion: peerListVersion, Metrics: sampler.Sample,
 		Connected: boot.connected,
 		Sent:      restart.delivered,
 		Streams:   streams,
@@ -187,6 +187,7 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 			if err != nil {
 				return nil, err
 			}
+			report.PeerListVersion = peerListVersion()
 			// The containers first: the certificates take the room they leave in the report,
 			// with a margin for the epoch and the time added when it is sent.
 			report.Certificates = certwatch.Within(certificates.Snapshot(time.Now()), gateway.MaxReportBytes-64-proto.Size(report))

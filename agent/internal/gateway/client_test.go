@@ -74,6 +74,8 @@ type testGateway struct {
 	// wireguardKey and helloKey are the WireGuard public keys of the last enrollment and Hello.
 	wireguardKey atomic.Pointer[string]
 	helloKey     atomic.Pointer[string]
+	// helloPeers is the peer list version of the last Hello.
+	helloPeers atomic.Uint64
 	// authority is the :authority of the last enrollment request.
 	authority atomic.Pointer[string]
 }
