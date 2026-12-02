@@ -348,6 +348,10 @@ The agent only adopts or changes resources that carry its `sk.managed=true` labe
 - `spec_json` stores secret references (name and version), never secret values. Typed protobuf snapshots are cloned and every `debug_redact` field is cleared recursively before JSON serialization; caller-owned execution data is unchanged. Unknown protobuf fields are removed and snapshots are capped at 1 MiB. See section 9 for how secrets reach containers.
 - Desired and routing versions cannot move backwards; same-version replays must have identical canonical JSON. Actual observations cannot regress in time. Lease epochs cannot regress, and a same-epoch expiry cannot shorten. Confirmation IDs are consumed transactionally once until their verified expiry (at most five minutes); signature and scope validation belongs to the confirmation handler.
 - The agent reconciles its own containers against `desired` every 30 s, restarting crashed managed containers within their restart policy, even without control plane contact.
+- The mesh's firewall (ADR 0033, #604) is the agent's own nftables table, `inet shipkeep_mesh`:
+  - On `shipkeep0`, it accepts replies to connections the server opened and ICMP echo requests, and drops everything else. It also drops what would be forwarded from or to `shipkeep0`. Its chains accept by default, so they decide for `shipkeep0` alone.
+  - On a server that joins the mesh (not a control-plane-only machine yet), the agent writes it over netlink when it starts, then every 30 s. Each write is one transaction that adds, deletes and writes the table again, so a table that was removed or changed comes back whole, and nothing ever meets it half written. The agent never touches another table.
+  - A write that fails, for example without `CAP_NET_ADMIN`, is logged once with its reason, and again only when the state changes. The WireGuard interface comes up only after a write that succeeded.
 
 ## 4. Data model
 
