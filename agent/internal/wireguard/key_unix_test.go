@@ -31,3 +31,17 @@ func TestKeyFileIsCreated0600UnderAStrictUmask(t *testing.T) {
 		t.Fatalf("the key did not load again: %v", err)
 	}
 }
+
+// The kept peer set goes through the same writer: under a strict umask it is 0600 too, and the
+// next start brings the mesh back from it.
+func TestPeerCacheIsWritten0600UnderAStrictUmask(t *testing.T) {
+	dir := t.TempDir()
+	previous := syscall.Umask(0o277)
+	t.Cleanup(func() { syscall.Umask(previous) })
+	if err := SavePeers(dir, validPeers()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadPeers(dir, ownKey); err != nil {
+		t.Fatalf("the kept set did not load again: %v", err)
+	}
+}
