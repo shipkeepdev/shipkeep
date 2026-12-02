@@ -3,7 +3,8 @@
 # Run it as root, from the directory of compose.yml (/opt/shipkeep):
 #
 #   ./backup.sh keygen IDENTITY_FILE            once: a key pair; keep IDENTITY_FILE off this server
-#   ./backup.sh create ARCHIVE                  the database and the key-encryption key, encrypted
+#   ./backup.sh create ARCHIVE                  the database and the key-encryption key, encrypted,
+#                                               to ARCHIVE with the time and a random part added
 #   ./backup.sh create --s3                     the same, straight to the S3 destination of .env
 #   ./backup.sh list | check                    the archives in that destination | test its settings
 #   ./backup.sh restore ARCHIVE IDENTITY_FILE   into a fresh installation, same version or later;
@@ -104,10 +105,14 @@ case ${1:-} in
     create() {
       compose run --rm -T --env SHIPKEEP_DATABASE_MIGRATION="$migration" backup create "$1"
     }
+    # An archive's name tells it apart from the others, which is all a restore can check (#439), so
+    # no name is ever used twice: each gets the time and a random part (#580). The random part keeps
+    # two installations that share a bucket, or a folder, from ever choosing the same name.
+    stamp=$(date -u +%Y%m%d-%H%M%S)-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
+    [[ $stamp =~ ^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ ]] || fail 'Cannot read the time or random bytes; nothing was written.'
     if [[ $2 == --s3 ]]; then
-      # Straight to the storage: the archive is never a file on this server. The random part keeps
-      # two installations that share a bucket from ever choosing the same name.
-      name=shipkeep-$(date -u +%Y%m%d-%H%M%S)-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n').age
+      # Straight to the storage: the archive is never a file on this server.
+      name=shipkeep-$stamp.age
       set +e
       dump | create "$name" | compose run --rm -T backup-transfer upload "$name"
       status=("${PIPESTATUS[@]}")
@@ -124,16 +129,24 @@ case ${1:-} in
       fi
       printf 'Backup stored as %s.\n' "$name" >&2
     else
-      # Without a command substitution, which would drop a trailing line break from the name.
+      # The file given, with the time and the random part before .age: a rotation such as
+      # daily-Mon.age writes daily-Mon-20261201-030000-3f9a1c2e.age, never the name of an earlier
+      # archive. The name given is checked first, then the one written. Without a command
+      # substitution, which would drop a trailing line break from the name.
       name=${2##*/}
       archive_name "$name" 'The archive is restored under the name it is created with.'
-      fresh "$2"
+      name=${name%.age}-$stamp.age
+      archive_name "$name" 'The name is too long once the time and a random part are added.'
+      if [[ $2 == */* ]]; then archive=${2%/*}/$name; else archive=$name; fi
+      fresh "$archive"
       if ! dump | create "$name" >"$partial"; then
         fail 'The backup was not created; nothing was written.'
       fi
-      mv -- "$partial" "$2"
+      mv -- "$partial" "$archive"
       partial=''
-      printf 'Backup written to %s. Copy it off this server.\n' "$2" >&2
+      printf 'Backup written to %s. Copy it off this server under that name: a restore asks for it.\n' "$archive" >&2
+      # The path alone on standard output, for a script that copies it elsewhere.
+      printf '%s\n' "$archive"
     fi
     ;;
   list | check)
