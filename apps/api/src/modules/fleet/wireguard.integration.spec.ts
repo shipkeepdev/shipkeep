@@ -17,6 +17,7 @@ import { resetDatabase } from '../../testing/reset-database';
 import { EnrollNode } from './application/enroll-node';
 import { IssueJoinToken } from './application/issue-join-token';
 import { NODE_STORE, type NodeStore } from './application/ports';
+import { WireGuardMembership } from './application/wireguard-membership';
 import {
   generateEd25519KeyPair,
   importPrivateKey,
@@ -142,6 +143,47 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
       removed.nodeId,
     ]);
     expect(kept).toEqual([{ ip: `${range}.2`, status: 'removed' }]);
+  });
+
+  // A node enrolled before the mesh has neither key nor address: its next Hello gives it both.
+  it('gives a node enrolled before the mesh its key and address in its Hello, and a new key', async () => {
+    if (!app) throw new Error('application did not start');
+    const old = await enroll(first, 'before-mesh');
+    await rows('UPDATE nodes SET wireguard_ip = NULL, wireguard_public_key = NULL WHERE id = $1', [
+      old.nodeId,
+    ]);
+    const membership = app.get(WireGuardMembership);
+    const identity = { organizationId: first, nodeId: old.nodeId, serial: '0a' };
+    const key = randomBytes(32).toString('base64');
+    await membership.hello(identity, key);
+    const [node] = await rows(
+      'SELECT host(wireguard_ip) AS ip, wireguard_public_key AS key FROM nodes WHERE id = $1',
+      [old.nodeId],
+    );
+    expect(node).toEqual({ ip: old.wireguardIp, key });
+    const next = randomBytes(32).toString('base64');
+    await membership.hello(identity, next);
+    const audited = await rows(
+      'SELECT action, metadata, created_at FROM audit_events WHERE target_id = $1 AND action LIKE $2',
+      [old.nodeId, 'fleet.node.wireguard_%'],
+    );
+    // Events of one Hello can share a timestamp, so the rows are compared as a set.
+    expect(audited.map(({ action, metadata }) => ({ action, metadata }))).toEqual(
+      expect.arrayContaining([
+        { action: 'fleet.node.wireguard_key_changed', metadata: { from: null, to: key } },
+        { action: 'fleet.node.wireguard_address_assigned', metadata: { address: old.wireguardIp } },
+        { action: 'fleet.node.wireguard_key_changed', metadata: { from: key, to: next } },
+      ]),
+    );
+    expect(audited).toHaveLength(3);
+    // The second Hello's change is never dated before the first one's.
+    const changedAt = (from: string | null) =>
+      audited.find(
+        (row) =>
+          row['action'] === 'fleet.node.wireguard_key_changed' &&
+          (row['metadata'] as { from: string | null }).from === from,
+      )?.['created_at'] as Date;
+    expect(changedAt(key).getTime()).toBeGreaterThanOrEqual(changedAt(null).getTime());
   });
 
   it('refuses a range given twice, one that is not a /24, and a node address that is not a host', async () => {

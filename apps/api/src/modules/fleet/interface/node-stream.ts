@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import {
   ConnectResponseSchema,
   type ConnectRequest,
@@ -14,6 +14,7 @@ import { NodeLiveness } from '../application/node-liveness';
 import { LogBatches } from '../application/log-batches';
 import { MetricsReports } from '../application/metrics-reports';
 import { StateReports } from '../application/state-reports';
+import { WireGuardMembership } from '../application/wireguard-membership';
 import { NodeAuthenticationError, type NodeIdentity } from '../domain/node-identity';
 
 import { nextFrame, tick, waitForFrame } from './stream-frames';
@@ -30,6 +31,7 @@ const recordEveryMs = 10_000;
 @Injectable()
 export class NodeStream {
   private readonly active = new Map<string, AbortController>();
+  private readonly logger = new Logger(NodeStream.name);
 
   constructor(
     private readonly authenticate: AuthenticateNode,
@@ -38,6 +40,7 @@ export class NodeStream {
     private readonly reports: StateReports,
     private readonly metrics: MetricsReports,
     private readonly logs: LogBatches,
+    private readonly membership: WireGuardMembership,
   ) {}
 
   async *connect(
@@ -86,6 +89,15 @@ export class NodeStream {
             throw new ConnectError('invalid agent hello or stale epoch', Code.FailedPrecondition);
           hello = true;
           await this.liveness.hello(identity, message.value.agentVersion);
+          // The node's WireGuard key (ADR 0033). A node left out of the mesh, its range full for
+          // example, still connects: nothing of it was recorded, and its next Hello tries again.
+          try {
+            await this.membership.hello(identity, message.value.wireguardPublicKey);
+          } catch (error) {
+            this.logger.warn(
+              `WireGuard key of node ${identity.nodeId} not recorded: ${error instanceof Error ? error.message : 'unknown error'}`,
+            );
+          }
           recordedAt = Date.now();
           yield create(ConnectResponseSchema, {
             msg: {
