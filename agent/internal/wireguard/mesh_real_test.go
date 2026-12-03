@@ -149,6 +149,17 @@ func TestRealMeshCarriesTrafficOnlyThroughItsFirewall(t *testing.T) {
 			Name: "uplink", NetNS: rtnetlink.NetNSForFD(uint32(peer.Fd())), //nolint:gosec // a file descriptor
 		}}}},
 	}}))
+	// Removed here, not left to the peer namespace's end, so the next test finds only loopback.
+	t.Cleanup(func() {
+		cleanup, err := rtnetlink.Dial(nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = cleanup.Close() }()
+		if uplink, err := net.InterfaceByName("uplink"); err == nil {
+			_ = cleanup.Link.Delete(uint32(uplink.Index)) //nolint:gosec // an interface index
+		}
+	})
 	addressAndUp(t, conn, "uplink", "11.0.0.1/24")
 
 	// The peer: WireGuard at 10.210.7.2, its endpoint 11.0.0.2:51820, a server on port 8080.
@@ -237,7 +248,7 @@ func TestRealMeshCarriesTrafficOnlyThroughItsFirewall(t *testing.T) {
 
 	// After a restart, the kept set comes back without the control plane.
 	must(t, set(3, "10.210.7.1/24", thePeer))
-	must(t, NetlinkLink{}.Down())
+	must(t, NetlinkLink{}.Down(t.Context()))
 	if reach(t.Context(), "10.210.7.2:8080") == nil {
 		t.Fatal("still reached without shipkeep0")
 	}
@@ -251,7 +262,77 @@ func TestRealMeshCarriesTrafficOnlyThroughItsFirewall(t *testing.T) {
 	if !errors.Is(err, ErrConflict) {
 		t.Fatalf("applied over the server's own network: %v", err)
 	}
-	if present, err := (NetlinkLink{}).Present(); err != nil || present {
+	if present, err := (NetlinkLink{}).Present(t.Context()); err != nil || present {
 		t.Fatalf("%s is up over a conflicting range", Interface)
+	}
+}
+
+// A shipkeep0 that something else made, here a dummy interface with an address, is not the mesh's:
+// Up and Down refuse it, and it stays as it was, its kind and its address included.
+func TestRealLinkLeavesAForeignShipkeep0Alone(t *testing.T) {
+	throwawayNamespace(t)
+	conn, err := rtnetlink.Dial(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	foreign := &rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Attributes: &rtnetlink.LinkAttributes{Name: Interface, Info: &rtnetlink.LinkInfo{Kind: "dummy"}}}
+	if err := conn.Link.New(foreign); err != nil {
+		t.Fatal(err)
+	}
+	index, wireguard, err := find(conn)
+	if err != nil || index == 0 || wireguard {
+		t.Fatalf("the dummy %s: index %d, wireguard %v, %v", Interface, index, wireguard, err)
+	}
+	// Its own socket: the test's is closed by the time cleanups run.
+	t.Cleanup(func() {
+		cleanup, err := rtnetlink.Dial(nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = cleanup.Close() }()
+		_ = cleanup.Link.Delete(index)
+	})
+	address := netip.MustParsePrefix("10.210.3.7/24")
+	ip := address.Addr().AsSlice()
+	if err := conn.Address.New(&rtnetlink.AddressMessage{Family: unix.AF_INET, PrefixLength: 24, Index: index, Attributes: &rtnetlink.AddressAttributes{Address: ip, Local: ip}}); err != nil {
+		t.Fatal(err)
+	}
+
+	link := NetlinkLink{}
+	if err := link.Up(t.Context(), netip.MustParsePrefix("10.210.9.1/24")); !errors.Is(err, errNotWireGuard) {
+		t.Fatalf("Up on a foreign %s: %v", Interface, err)
+	}
+	if err := link.Down(t.Context()); !errors.Is(err, errNotWireGuard) {
+		t.Fatalf("Down on a foreign %s: %v", Interface, err)
+	}
+
+	links, err := conn.Link.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind := ""
+	for _, candidate := range links {
+		if candidate.Index == index && candidate.Attributes != nil && candidate.Attributes.Info != nil {
+			kind = candidate.Attributes.Info.Kind
+		}
+	}
+	if kind != "dummy" {
+		t.Fatalf("the foreign %s is now %q", Interface, kind)
+	}
+	addresses, err := conn.Address.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, existing := range addresses {
+		if existing.Index == index && existing.Attributes != nil {
+			if addr, ok := netip.AddrFromSlice(existing.Attributes.Address); ok {
+				kept = append(kept, netip.PrefixFrom(addr.Unmap(), int(existing.PrefixLength)).String())
+			}
+		}
+	}
+	if len(kept) != 1 || kept[0] != address.String() {
+		t.Fatalf("the foreign %s's addresses: %v", Interface, kept)
 	}
 }

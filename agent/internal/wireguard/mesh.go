@@ -22,10 +22,11 @@ var (
 	errNoKey = errors.New("the node has no WireGuard key")
 )
 
-// Mesh applies the peer sets of the node's organization to shipkeep0 and holds the last one
-// (ADR 0033). It brings shipkeep0 up only once its firewall table is written and the range
+// Mesh applies the peer sets of the node's organization to shipkeep0 and holds the newest one, its
+// target (ADR 0033). It brings shipkeep0 up only once its firewall table is written and the range
 // conflicts with nothing on the server, and takes it down whenever either stops being true. It
-// applies the set kept on disk at start, with or without the control plane (ADR 0006).
+// applies the set kept on disk at start, with or without the control plane (ADR 0006), and keeps
+// trying to bring its target up until it can.
 type Mesh struct {
 	StateDir string
 	Key      Key
@@ -35,47 +36,51 @@ type Mesh struct {
 	// Interval between two checks of Run; zero means 30 seconds.
 	Interval time.Duration
 
-	mu      sync.Mutex
-	held    *agentv1.ConfigurePeers
-	config  Config
-	version uint64
-	up      bool
+	mu sync.Mutex
+	// target is the newest set the node accepted, kept on disk, and config its validated form.
+	target *agentv1.ConfigurePeers
+	config Config
+	// live is the version of the set shipkeep0 runs: 0 once it is down, and still the old one
+	// while a removal that failed is pending, since that set may still run.
+	live        uint64
+	up          bool
+	downPending bool
 }
 
 // PublicKey is the node's public key, which a peer set must never give to a peer.
 func (m *Mesh) PublicKey() string { return m.Key.PublicKey() }
 
-// Version is the version of the set the node applied, 0 when none: what Hello and the state
-// reports tell the control plane.
+// Version is the version of the set shipkeep0 runs, 0 when none: what Hello and the state reports
+// tell the control plane, which frees a removed node's address on it (#604).
 func (m *Mesh) Version() uint64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.version
+	return m.live
 }
 
-// Apply brings shipkeep0 to config, the validated form of message, and keeps message on disk. A
-// set older than the one the node holds changes nothing: a late delivery never takes the mesh back.
-// A set at the version the node holds is applied: the same set, which the control plane sends at
-// every connection, puts back what was changed underneath, and another one replaces the node's,
-// as a control plane restored from a snapshot can issue a version again (ADR 0033).
+// Apply makes config, the validated form of message, the node's target: kept on disk first, then
+// brought to shipkeep0. A set that cannot be kept changes nothing, so the disk and shipkeep0 keep
+// the same set. A set that cannot be brought up stays the target, and Run tries it again. A set
+// older than the target changes nothing: a late delivery never takes the mesh back. A set at the
+// target's version is applied: the same set, which the control plane sends at every connection,
+// puts back what was changed underneath, and another one replaces the node's, as a control plane
+// restored from a snapshot can issue a version again (ADR 0033).
 func (m *Mesh) Apply(ctx context.Context, message *agentv1.ConfigurePeers, config Config) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if config.Version < m.version {
-		m.log().Info("older peer set ignored", "version", config.Version, "held", m.version)
+	if m.target != nil && config.Version < m.config.Version {
+		m.log().Info("older peer set ignored", "version", config.Version, "held", m.config.Version)
 		return nil
-	}
-	if err := m.bring(ctx, config); err != nil {
-		return err
 	}
 	if err := SavePeers(m.StateDir, message); err != nil {
 		return fmt.Errorf("keep the peer set: %w", err)
 	}
 	m.hold(message, config)
-	return nil
+	return m.bring(ctx)
 }
 
-// Restore applies the set the node kept, at start. Without one, it does nothing.
+// Restore makes the set the node kept its target, at start, and brings it up. Without one, it
+// does nothing. When it cannot bring it up yet, the target stays, and Run tries it again.
 func (m *Mesh) Restore(ctx context.Context) error {
 	message, config, err := LoadPeers(m.StateDir, m.Key.PublicKey())
 	if errors.Is(err, ErrNoPeers) {
@@ -86,16 +91,14 @@ func (m *Mesh) Restore(ctx context.Context) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.bring(ctx, config); err != nil {
-		return err
-	}
 	m.hold(message, config)
-	return nil
+	return m.bring(ctx)
 }
 
 // Run checks the mesh until ctx ends: at once, as soon as the kernel reports a change to the
 // firewall table, and every 30 seconds. It writes the table again and takes shipkeep0 down when it
-// cannot, and brings the held set back when shipkeep0 is gone.
+// cannot, brings the target back when shipkeep0 is gone or was never up, takes it down when the
+// range came to overlap a network of the server, and tries again a removal that failed.
 func (m *Mesh) Run(ctx context.Context) {
 	m.Firewall.keep(ctx, m.Interval, m.check)
 }
@@ -104,68 +107,86 @@ func (m *Mesh) check(ctx context.Context) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.Firewall.SetNow(ctx) {
-		if m.up {
-			m.down()
+		if m.up || m.downPending {
+			m.down(ctx)
 		}
 		return
 	}
-	if m.held == nil {
+	if m.downPending {
+		if m.down(ctx); m.downPending {
+			return
+		}
+	}
+	if m.target == nil {
 		return
 	}
 	if m.up {
-		present, err := m.Link.Present()
+		present, err := m.Link.Present(ctx)
 		if err == nil && present {
+			// A network the server gained since may overlap the range.
+			conflict, err := m.Link.Conflicts(ctx, m.config.Address.Masked())
+			if err != nil || !conflict {
+				return
+			}
+			m.log().Warn("private network taken down: its range overlaps a network of this server", "range", m.config.Address.Masked().String())
+			m.down(ctx)
 			return
 		}
-		m.up = false
+		m.up, m.live = false, 0
 	}
-	if err := m.bring(ctx, m.config); err != nil {
+	if err := m.bring(ctx); err != nil {
 		m.log().Warn("private network not brought back", "error", err)
 		return
 	}
 	m.log().Info("private network brought back", "interface", Interface, "version", m.config.Version)
 }
 
-// bring applies config to shipkeep0, firewall first; on any failure shipkeep0 goes down. The
+// bring applies the target to shipkeep0, firewall first; on any failure shipkeep0 goes down. The
 // caller holds mu.
-func (m *Mesh) bring(ctx context.Context, config Config) error {
+func (m *Mesh) bring(ctx context.Context) error {
 	if m.Key.IsZero() {
 		return errNoKey
 	}
 	if !m.Firewall.SetNow(ctx) {
-		m.down()
+		m.down(ctx)
 		return ErrFirewall
 	}
-	conflict, err := m.Link.Conflicts(config.Address.Masked())
+	config := m.config
+	conflict, err := m.Link.Conflicts(ctx, config.Address.Masked())
 	if err == nil && conflict {
 		err = ErrConflict
 	}
 	if err == nil {
-		err = m.Link.Up(config.Address)
+		err = m.Link.Up(ctx, config.Address)
 	}
 	if err == nil {
-		err = m.Link.Configure(m.Key, config.ListenPort, config.Peers)
+		err = m.Link.Configure(ctx, m.Key, config.ListenPort, config.Peers)
 	}
 	if err != nil {
-		m.down()
+		m.down(ctx)
 		return err
 	}
-	m.up = true
+	m.up, m.live = true, config.Version
 	return nil
 }
 
-// down removes shipkeep0, logging a failure: nothing better can be done about it here.
-func (m *Mesh) down() {
+// down removes shipkeep0. A removal that fails stays pending, and every check tries it again, the
+// ones whose firewall write fails included; until it succeeds, the set that may still run is the
+// one reported. An interface of that name that is not WireGuard is not the mesh's to remove. The
+// caller holds mu.
+func (m *Mesh) down(ctx context.Context) {
 	m.up = false
-	if err := m.Link.Down(); err != nil {
-		m.log().Error("private network interface not removed", "error", err)
+	if err := m.Link.Down(ctx); err != nil && !errors.Is(err, errNotWireGuard) {
+		m.downPending = true
+		m.log().Error("private network interface not removed; tried again at the next check", "error", err)
+		return
 	}
+	m.downPending, m.live = false, 0
 }
 
 func (m *Mesh) hold(message *agentv1.ConfigurePeers, config Config) {
-	m.held = proto.CloneOf(message)
+	m.target = proto.CloneOf(message)
 	m.config = config
-	m.version = config.Version
 }
 
 func (m *Mesh) log() *slog.Logger {

@@ -3,6 +3,7 @@
 package wireguard
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -39,21 +40,39 @@ func find(conn *rtnetlink.Conn) (uint32, bool, error) {
 	return 0, false, nil
 }
 
-func dial() (*rtnetlink.Conn, error) {
+// dial opens rtnetlink until ctx ends: closing the socket then ends a request waiting for the
+// kernel. The caller calls the returned function when it is done.
+func dial(ctx context.Context) (*rtnetlink.Conn, func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, fmt.Errorf("open rtnetlink: %w", err)
+	}
 	conn, err := rtnetlink.Dial(nil)
 	if err != nil {
-		return nil, fmt.Errorf("open rtnetlink: %w", err)
+		return nil, nil, fmt.Errorf("open rtnetlink: %w", err)
 	}
-	return conn, nil
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	return conn, func() {
+		stop()
+		_ = conn.Close()
+	}, nil
+}
+
+// cause is err, or the context's error when the context ended it.
+func cause(ctx context.Context, err error) error {
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("%w (%w)", ctx.Err(), err)
+	}
+	return err
 }
 
 // Conflicts implements Link.
-func (NetlinkLink) Conflicts(network netip.Prefix) (bool, error) {
-	conn, err := dial()
+func (NetlinkLink) Conflicts(ctx context.Context, network netip.Prefix) (found bool, err error) {
+	conn, done, err := dial(ctx)
 	if err != nil {
 		return false, err
 	}
-	defer conn.Close() //nolint:errcheck // read-only socket
+	defer done()
+	defer func() { err = cause(ctx, err) }()
 	own, _, err := find(conn)
 	if err != nil {
 		return false, err
@@ -92,12 +111,13 @@ func (NetlinkLink) Conflicts(network netip.Prefix) (bool, error) {
 }
 
 // Up implements Link.
-func (NetlinkLink) Up(address netip.Prefix) error {
-	conn, err := dial()
+func (NetlinkLink) Up(ctx context.Context, address netip.Prefix) (err error) {
+	conn, done, err := dial(ctx)
 	if err != nil {
 		return err
 	}
-	defer conn.Close() //nolint:errcheck // nothing pending after the calls below
+	defer done()
+	defer func() { err = cause(ctx, err) }()
 	index, wireguard, err := find(conn)
 	if err != nil {
 		return err
@@ -164,16 +184,25 @@ func setAddress(conn *rtnetlink.Conn, index uint32, address netip.Prefix) error 
 }
 
 // Configure implements Link.
-func (NetlinkLink) Configure(key Key, port int, peers []Peer) error {
+func (NetlinkLink) Configure(ctx context.Context, key Key, port int, peers []Peer) (err error) {
 	private, err := wgtypes.ParseKey(key.Private().Expose())
 	if err != nil {
 		return errors.New("the node's WireGuard key does not parse")
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("open WireGuard's netlink: %w", err)
 	}
 	client, err := wgctrl.New()
 	if err != nil {
 		return fmt.Errorf("open WireGuard's netlink: %w", err)
 	}
-	defer client.Close() //nolint:errcheck // nothing pending after ConfigureDevice
+	// Closing the client ends a request waiting for the kernel.
+	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
+	defer func() {
+		stop()
+		_ = client.Close()
+	}()
+	defer func() { err = cause(ctx, err) }()
 	device, err := client.Device(Interface)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", Interface, err)
@@ -206,23 +235,24 @@ func (NetlinkLink) Configure(key Key, port int, peers []Peer) error {
 }
 
 // Present implements Link.
-func (NetlinkLink) Present() (bool, error) {
-	conn, err := dial()
+func (NetlinkLink) Present(ctx context.Context) (bool, error) {
+	conn, done, err := dial(ctx)
 	if err != nil {
 		return false, err
 	}
-	defer conn.Close() //nolint:errcheck // read-only socket
+	defer done()
 	index, _, err := find(conn)
-	return index != 0, err
+	return index != 0, cause(ctx, err)
 }
 
 // Down implements Link.
-func (NetlinkLink) Down() error {
-	conn, err := dial()
+func (NetlinkLink) Down(ctx context.Context) (err error) {
+	conn, done, err := dial(ctx)
 	if err != nil {
 		return err
 	}
-	defer conn.Close() //nolint:errcheck // nothing pending after Delete
+	defer done()
+	defer func() { err = cause(ctx, err) }()
 	index, wireguard, err := find(conn)
 	if err != nil || index == 0 {
 		return err

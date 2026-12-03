@@ -110,6 +110,7 @@ jobs:
           grep -q -- '--- PASS: TestRealFirewallIsSetWholeAndComesBackAfterAChange' "$RUNNER_TEMP/mesh.log"
           grep -q -- '--- PASS: TestRealFirewallComesBackAtOnceAfterEveryChangeAndNeverLoops' "$RUNNER_TEMP/mesh.log"
           grep -q -- '--- PASS: TestRealMeshCarriesTrafficOnlyThroughItsFirewall' "$RUNNER_TEMP/mesh.log"
+          grep -q -- '--- PASS: TestRealLinkLeavesAForeignShipkeep0Alone' "$RUNNER_TEMP/mesh.log"
       - name: Every fuzz target runs nightly
         run: |
           missing=$(git grep -h -o '^func Fuzz[A-Za-z0-9_]*' -- '*.go' | sed 's/^func //' | while read -r target; do
