@@ -34,6 +34,7 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON node_readoptions TO shipkeep_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON unmatched_containers TO shipkeep_runtime;
 -- Certificate readings are replaced in place and go with their domain or node by cascade.
 GRANT SELECT,INSERT,UPDATE ON domain_certificates TO shipkeep_runtime;
+GRANT SELECT,INSERT,UPDATE ON wireguard_meshes TO shipkeep_runtime;
 -- An organization's GitHub App and its encrypted secrets: replacing it will be a confirmed command
 -- of its own (ADR 0031); until then the API only reads and adds.
 GRANT SELECT,INSERT ON github_apps TO shipkeep_runtime;

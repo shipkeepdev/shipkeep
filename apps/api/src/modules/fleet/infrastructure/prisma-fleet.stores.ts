@@ -3,7 +3,7 @@ import { ConflictError } from '@shipkeep/domain';
 
 import { type Node, Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { JoinTokenStore, NodeStore, WireGuardStore } from '../application/ports';
+import type { JoinTokenStore, MeshStore, NodeStore, WireGuardStore } from '../application/ports';
 import type { JoinTokenRecord } from '../domain/join-token';
 import type { NodeCertificateRecord, NodeFacts, NodeRecord, NodeStatus } from '../domain/node';
 
@@ -120,6 +120,30 @@ export class PrismaNodeStore implements NodeStore {
     });
   }
 
+  async setPeerListVersion(
+    organizationId: string,
+    id: string,
+    version: bigint,
+  ): Promise<{ readonly from: bigint } | undefined> {
+    // Unchanged most of the time: a state report every 30 seconds writes nothing then.
+    const node = await this.database.client.node.findFirst({
+      where: { organizationId, id, status: { not: 'removed' } },
+      select: { peerListVersion: true },
+    });
+    if (!node || node.peerListVersion === version) return undefined;
+    // Compare-and-set: of two reports at once, one changes the version and says what it replaced.
+    const written = await this.database.client.node.updateMany({
+      where: {
+        organizationId,
+        id,
+        status: { not: 'removed' },
+        peerListVersion: node.peerListVersion,
+      },
+      data: { peerListVersion: version },
+    });
+    return written.count === 1 ? { from: node.peerListVersion } : undefined;
+  }
+
   async setWireGuard(
     organizationId: string,
     id: string,
@@ -187,12 +211,14 @@ function nodeRecord(row: Node): NodeRecord {
     lastHeartbeatAt: row.lastHeartbeatAt,
     wireguardIp: row.wireguardIp,
     wireguardPublicKey: row.wireguardPublicKey,
+    peerListVersion: row.peerListVersion,
   };
 }
 
 /** Arbitrary keys of the transaction locks that serialize WireGuard allocations (ADR 0033). */
 const WIREGUARD_RANGES_LOCK = 7_315_330;
 const WIREGUARD_ADDRESSES_LOCK = 7_315_331;
+const WIREGUARD_MESH_LOCK = 7_315_332;
 
 @Injectable()
 export class PrismaWireGuardStore implements WireGuardStore {
@@ -263,5 +289,37 @@ export class PrismaInstallationKeyStore implements InstallationKeyStore {
         createdAt: key.createdAt,
       },
     });
+  }
+}
+
+@Injectable()
+export class PrismaMeshStore implements MeshStore {
+  constructor(private readonly database: PrismaUnitOfWork) {}
+
+  async current(organizationId: string): Promise<bigint> {
+    const mesh = await this.database.client.wireguardMesh.findUnique({
+      where: { organizationId },
+      select: { version: true },
+    });
+    return mesh?.version ?? 0n;
+  }
+
+  async lock(organizationId: string): Promise<void> {
+    await this.database.client
+      .$executeRaw`SELECT pg_advisory_xact_lock(${WIREGUARD_MESH_LOCK}::int, hashtext(${organizationId}))`;
+  }
+
+  async next(organizationId: string, above: bigint, floor: bigint): Promise<bigint> {
+    // One statement takes the row's lock, so concurrent changes get distinct versions.
+    const rows = await this.database.client.$queryRaw<{ version: bigint }[]>`
+      INSERT INTO wireguard_meshes (organization_id, version)
+      VALUES (${organizationId}::uuid, GREATEST(${above}::bigint + 1, ${floor}::bigint))
+      ON CONFLICT (organization_id) DO UPDATE
+        SET version = GREATEST(wireguard_meshes.version + 1, ${above}::bigint + 1, ${floor}::bigint),
+          updated_at = now()
+      RETURNING version`;
+    const row = rows.at(0);
+    if (!row) throw new Error('no WireGuard mesh version');
+    return row.version;
   }
 }

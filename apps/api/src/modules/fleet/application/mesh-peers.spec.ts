@@ -1,0 +1,231 @@
+import { create } from '@bufbuild/protobuf';
+import type { DomainEvent } from '@shipkeep/domain';
+import { type ActionRequest, StateReportSchema } from '@shipkeep/proto-ts';
+
+import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import type { AgentActionRecord } from '../domain/agent-action';
+import type { NodeRecord } from '../domain/node';
+
+import type { AgentActions } from './agent-actions';
+import { MemoryMeshStore, MemoryNodeStore, RecordingTransaction } from './fakes.spec-helpers';
+import { MeshPeers } from './mesh-peers';
+import type { AgentActionStore } from './ports';
+import { StateReports } from './state-reports';
+
+const org = '0192f0c0-0000-7000-8000-0000000000aa';
+const id = (n: number) => `0192f0c0-0000-7000-8000-00000000000${String(n)}`;
+const key = (fill: number) => Buffer.alloc(32, fill).toString('base64');
+const now = new Date('2026-12-02T12:00:00Z');
+/** The first version at `now`: versions follow the clock, in milliseconds. */
+const T = BigInt(now.getTime());
+
+interface Sent {
+  nodeId: string;
+  idempotencyKey: string;
+  action: ActionRequest['action'];
+  deadline: Date;
+}
+
+function setup() {
+  const nodes = new MemoryNodeStore();
+  const server = (n: number, change: Partial<NodeRecord> = {}) =>
+    nodes.nodes.push({
+      id: id(n),
+      organizationId: org,
+      name: `server-${String(n)}`,
+      status: 'ready',
+      labels: {},
+      facts: {},
+      publicAddresses: [],
+      leaseEpoch: 1,
+      createdAt: now,
+      lastHeartbeatAt: null,
+      wireguardIp: `10.210.0.${String(n)}`,
+      wireguardPublicKey: key(n),
+      peerListVersion: 0n,
+      ...change,
+    });
+  server(1, { publicAddresses: ['198.51.100.1'] });
+  server(2);
+  server(3, { status: 'removed' });
+  server(4, { facts: { role: 'control-plane-only' } });
+  const meshes = new MemoryMeshStore();
+  const sent: Sent[] = [];
+  const actions = {
+    enqueue: (input: Sent) => {
+      sent.push(input);
+      return Promise.resolve({ id: input.idempotencyKey, created: true });
+    },
+  } as unknown as AgentActions;
+  const waiting: AgentActionRecord[] = [];
+  const actionStore = {
+    deliverable: () => Promise.resolve(waiting),
+  } as unknown as AgentActionStore;
+  const bus = new DomainEventBus();
+  const published: DomainEvent[] = [];
+  bus.subscribe((event) => {
+    published.push(event);
+    return Promise.resolve();
+  });
+  const reports = new StateReports();
+  const peers = new MeshPeers(
+    nodes,
+    meshes,
+    actionStore,
+    new RecordingTransaction(),
+    actions,
+    bus,
+    reports,
+  );
+  return { nodes, meshes, sent, waiting, published, peers, reports };
+}
+
+const peerSet = (sent: Sent | undefined) => {
+  if (sent?.action.case !== 'configurePeers') throw new Error('not a peer set');
+  return sent.action.value;
+};
+
+describe('MeshPeers (ADR 0033)', () => {
+  it('sends every server of the mesh its set at the next version, the others nothing', async () => {
+    const { sent, published, peers } = setup();
+    expect(await peers.sync(org, 0n, now)).toBe(T);
+    expect(sent.map((s) => [s.nodeId, s.idempotencyKey])).toEqual([
+      [id(1), `wg:${String(T)}:${id(1)}`],
+      [id(2), `wg:${String(T)}:${id(2)}`],
+    ]);
+    const first = peerSet(sent[0]);
+    expect(first.version).toBe(T);
+    expect(first.localAddress).toBe('10.210.0.1/24');
+    expect(first.listenPort).toBe(51820);
+    expect(
+      first.peers.map((p) => [p.nodeId, p.endpoint, p.allowedIps, p.persistentKeepalive?.seconds]),
+    ).toEqual([[id(2), '', ['10.210.0.2/32'], 25n]]);
+    expect(peerSet(sent[1]).peers.map((p) => p.endpoint)).toEqual(['198.51.100.1:51820']);
+    expect(sent[0]?.deadline.getTime()).toBe(now.getTime() + 60 * 60_000);
+    expect(published.map((e) => [e.type, e.payload])).toEqual([
+      ['fleet.wireguard_peers.sent', { version: String(T), servers: 2 }],
+    ]);
+  });
+
+  it('takes versions from the clock, so a restored control plane never issues one again', async () => {
+    const { meshes, peers } = setup();
+    // Two changes within the same millisecond still get distinct versions.
+    expect(await peers.sync(org, 0n, now)).toBe(T);
+    expect(await peers.sync(org, 0n, now)).toBe(T + 1n);
+    // Restored from a snapshot taken at version 2: the next version is the time, above T + 1n.
+    meshes.versions.set(org, 2n);
+    const later = new Date(now.getTime() + 60_000);
+    expect(await peers.sync(org, 0n, later)).toBe(BigInt(later.getTime()));
+  });
+
+  it('queues a run above a version a server holds, after a restore, then continues above it', async () => {
+    const { meshes, sent, peers, nodes, published } = setup();
+    meshes.versions.set(org, 2n);
+    await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, T + 9n, now);
+    // Nothing is sent from the Hello: its event queues a run, which the queue retries.
+    expect(sent).toEqual([]);
+    expect(nodes.nodes[0]?.peerListVersion).toBe(T + 9n);
+    expect(published.map((e) => [e.type, e.payload])).toEqual([
+      ['fleet.node.peer_list_version_changed', { from: '0', to: String(T + 9n) }],
+      ['fleet.node.peer_list_version_ahead', { version: String(T + 9n), current: '2' }],
+    ]);
+    // The run reads the version the server holds and continues above it.
+    expect(await peers.sync(org, 0n, now)).toBe(T + 10n);
+    const next = String(T + 10n);
+    expect(sent.map((s) => s.idempotencyKey)).toEqual([
+      `wg:${next}:${id(1)}`,
+      `wg:${next}:${id(2)}`,
+    ]);
+  });
+
+  it('takes the mesh lock before a run reads the servers', async () => {
+    const { meshes, peers } = setup();
+    await peers.sync(org, 0n, now);
+    expect(meshes.calls).toEqual([`lock ${org}`]);
+  });
+
+  it('ignores a version further ahead than the clock allows, from a Hello or a state report', async () => {
+    const { meshes, sent, peers, nodes, published, reports } = setup();
+    peers.onModuleInit();
+    const hostile = 9_223_372_036_854_775_806n;
+    await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, hostile, now);
+    await reports.deliver(
+      { organizationId: org, nodeId: id(2), serial: '0a' },
+      create(StateReportSchema, { peerListVersion: hostile }),
+    );
+    expect(nodes.nodes.slice(0, 2).map((node) => node.peerListVersion)).toEqual([0n, 0n]);
+    expect(published).toEqual([]);
+    expect(sent).toEqual([]);
+    // A day ahead is still a version: the bound leaves room for a clock set back.
+    const dayAhead = T + 24n * 3600_000n;
+    await peers.observe({ organizationId: org, nodeId: id(2), serial: '0a' }, dayAhead, now);
+    expect(nodes.nodes[1]?.peerListVersion).toBe(dayAhead);
+    expect(await peers.sync(org, 0n, now)).toBe(dayAhead + 1n);
+    expect(meshes.versions.get(org)).toBe(dayAhead + 1n);
+  });
+
+  it('audits a change of the version a server holds once, and a version ahead when it changes', async () => {
+    const { meshes, peers, published } = setup();
+    meshes.versions.set(org, 4n);
+    const server = { organizationId: org, nodeId: id(2), serial: '0a' };
+    await peers.observe(server, 4n, now);
+    await peers.observe(server, 4n, now);
+    expect(published.map((e) => [e.type, e.payload])).toEqual([
+      ['fleet.node.peer_list_version_changed', { from: '0', to: '4' }],
+    ]);
+    published.length = 0;
+    await peers.observe(server, 7n, now);
+    await peers.observe(server, 7n, now);
+    expect(published.map((e) => e.type)).toEqual([
+      'fleet.node.peer_list_version_changed',
+      'fleet.node.peer_list_version_ahead',
+    ]);
+  });
+
+  it('sends a server the current set at every Hello, unless one is on its way', async () => {
+    const { meshes, sent, waiting, peers } = setup();
+    meshes.versions.set(org, 4n);
+    await peers.hello({ organizationId: org, nodeId: id(2), serial: '0a' }, 1n, now);
+    expect(sent.map((s) => [s.nodeId, s.idempotencyKey])).toEqual([
+      [id(2), `wg:4:${id(2)}:${String(now.getTime())}`],
+    ]);
+    expect(peerSet(sent[0]).version).toBe(4n);
+    waiting.push({ kind: 'configurePeers' } as AgentActionRecord);
+    await peers.hello({ organizationId: org, nodeId: id(2), serial: '0a' }, 1n, now);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('sends the current set to a server that holds its version, which a restore can reissue', async () => {
+    const { meshes, sent, peers } = setup();
+    meshes.versions.set(org, 4n);
+    const later = new Date(now.getTime() + 1000);
+    await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, 4n, now);
+    await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, 4n, later);
+    expect(sent.map((s) => s.idempotencyKey)).toEqual([
+      `wg:4:${id(1)}:${String(now.getTime())}`,
+      `wg:4:${id(1)}:${String(later.getTime())}`,
+    ]);
+    expect(peerSet(sent[0]).version).toBe(4n);
+    expect(meshes.versions.get(org)).toBe(4n);
+  });
+
+  it('sends nothing to a server that is not in the mesh, or before any set', async () => {
+    const { meshes, sent, peers } = setup();
+    await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, 0n, now);
+    meshes.versions.set(org, 4n);
+    await peers.hello({ organizationId: org, nodeId: id(4), serial: '0a' }, 0n, now);
+    await peers.hello({ organizationId: org, nodeId: id(3), serial: '0a' }, 0n, now);
+    expect(sent).toEqual([]);
+    expect(meshes.versions.get(org)).toBe(4n);
+  });
+
+  it('records the version a state report gives', async () => {
+    const { nodes, peers, reports } = setup();
+    peers.onModuleInit();
+    await reports.deliver(
+      { organizationId: org, nodeId: id(2), serial: '0a' },
+      create(StateReportSchema, { peerListVersion: 6n }),
+    );
+    expect(nodes.nodes[1]?.peerListVersion).toBe(6n);
+  });
+});

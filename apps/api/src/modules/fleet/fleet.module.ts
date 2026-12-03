@@ -44,6 +44,7 @@ import {
   NODE_STORE,
   WIREGUARD_POOL,
   WIREGUARD_STORE,
+  MESH_STORE,
   NODE_CREDENTIAL_STORE,
   NODE_READOPTION_STORE,
   FLEET_TRANSACTION,
@@ -54,9 +55,12 @@ import {
   PrismaJoinTokenStore,
   PrismaNodeStore,
   PrismaWireGuardStore,
+  PrismaMeshStore,
 } from './infrastructure/prisma-fleet.stores';
 import { WireGuardAddresses } from './application/wireguard-addresses';
 import { WireGuardMembership } from './application/wireguard-membership';
+import { MeshPeers } from './application/mesh-peers';
+import { MeshPeersQueue } from './infrastructure/mesh-peers-queue';
 import { parseWireGuardPool } from './domain/wireguard';
 import type { ParsedConfig } from '../../platform/config/config.schema';
 import { AgentUpgradeQueue } from './infrastructure/agent-upgrade-queue';
@@ -108,6 +112,7 @@ import { StateReports } from './application/state-reports';
     { provide: JOIN_TOKEN_STORE, useClass: PrismaJoinTokenStore },
     { provide: NODE_STORE, useClass: PrismaNodeStore },
     { provide: WIREGUARD_STORE, useClass: PrismaWireGuardStore },
+    { provide: MESH_STORE, useClass: PrismaMeshStore },
     {
       provide: WIREGUARD_POOL,
       inject: [ConfigService],
@@ -123,6 +128,8 @@ import { StateReports } from './application/state-reports';
     },
     WireGuardAddresses,
     WireGuardMembership,
+    MeshPeers,
+    MeshPeersQueue,
     { provide: AGENT_ACTION_STORE, useClass: PrismaAgentActionStore },
     AgentActions,
     { provide: AGENT_UPGRADE_STORE, useClass: PrismaAgentUpgradeStore },
@@ -149,6 +156,7 @@ import { StateReports } from './application/state-reports';
     RenewNodeCertificate,
     AgentActions,
     AgentUpgradeWorker,
+    MeshPeersQueue,
     StateReports,
     MetricsReports,
     LogBatches,
