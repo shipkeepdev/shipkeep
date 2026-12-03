@@ -20,6 +20,7 @@ import (
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
 	"github.com/shipkeepdev/shipkeep/agent/internal/reconcile"
+	"github.com/shipkeepdev/shipkeep/agent/internal/wireguard"
 	"github.com/shipkeepdev/shipkeep/lib/buildinfo"
 )
 
@@ -135,6 +136,12 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	reconciling.Go(func() {
 		diskbudget.Watcher{Engine: engine, State: store, Logger: a.logger}.Run(reconcileCtx)
 	})
+	// The mesh's firewall table (ADR 0033, #604): set before any WireGuard interface exists, then
+	// every 30 seconds, on every server that joins the mesh. A control-plane-only machine joins later.
+	if ownsCaddy(a.cfg.Node.Role) {
+		firewall := &wireguard.Firewall{Logger: a.logger}
+		reconciling.Go(func() { firewall.Run(reconcileCtx) })
+	}
 
 	a.logger.Info("agent started",
 		"version", buildinfo.Version,
