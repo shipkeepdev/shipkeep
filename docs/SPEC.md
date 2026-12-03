@@ -360,6 +360,17 @@ The agent only adopts or changes resources that carry its `sk.managed=true` labe
   - On `shipkeep0`, it accepts replies to connections the server opened and ICMP echo requests, and drops everything else. It also drops what would be forwarded from or to `shipkeep0`. Its chains accept by default, so they decide for `shipkeep0` alone.
   - On a server that joins the mesh (not a control-plane-only machine yet), the agent writes it over netlink when it starts. It then listens to nftables' netlink notifications: a change to the table, its deletion, a rule or chain added, the table made dormant or `flush ruleset`, brings it back at once, and a check every 30 s covers a lost notification. A table that already holds exactly the mesh's chains and rules, compared in their netlink form, is left alone, so the agent's own writes never wake it again. Each write is one transaction that adds, deletes and writes the table again, so a table that was removed or changed comes back whole, and nothing ever meets it half written. The agent never touches another table.
   - A write that fails, for example without `CAP_NET_ADMIN`, is logged once with its reason, and again only when the state changes. The WireGuard interface comes up only after a write that succeeded.
+- The mesh's interface (ADR 0033) is `shipkeep0`, a kernel WireGuard interface the agent drives over netlink (rtnetlink and WireGuard's generic netlink, never `ip` or `wg`).
+  - **Order.** A peer set is first kept on disk: one that cannot be kept changes nothing, so the disk and `shipkeep0` keep the same set. It then becomes the node's target and is applied in this order, and any failure takes `shipkeep0` down, the set staying the target that the checks try again:
+    1. write the firewall table;
+    2. check that no address or route of the server outside `shipkeep0` overlaps the organization's `/24`; a default route does not count;
+    3. create `shipkeep0` if needed, refusing an interface of that name that is not WireGuard;
+    4. turn IP forwarding off on it, leave the set's address as its only address, and bring it up;
+    5. set the key, port 51820 and the peers.
+  - **Peers.** A peer that leaves the set is removed alone. A peer that stays keeps its session, and the endpoint it roamed to when the set names none.
+  - **Versions.** A set older than the target is accepted and changes nothing. The same version is applied again. Hello and the state reports give the version `shipkeep0` runs: 0 once it is down, and the previous one while a removal that failed is pending, since that set may still run.
+  - **Kept set.** The target is kept in `wireguard-peers.pb`. At start, the agent applies it again, with or without the control plane; when it cannot yet, it stays the target.
+  - **Checks.** Every 30 s, and when nftables reports a change, the agent writes the firewall table again and takes `shipkeep0` down when the write fails. It brings the target back when `shipkeep0` has gone or never came up, takes it down when the range has come to overlap a network of the server, and tries again a removal that failed, also while the firewall write fails. Every call to the kernel stops with the agent.
 
 ## 4. Data model
 
