@@ -55,7 +55,7 @@ func TestLoadOrCreateKeyCreatesOneKeyAndKeepsIt(t *testing.T) {
 	if public, err := base64.StdEncoding.DecodeString(created.PublicKey()); err != nil || len(public) != 32 {
 		t.Fatal("public key is not 32 bytes in base64")
 	}
-	if leftovers, _ := filepath.Glob(filepath.Join(dir, ".wireguard-key-*")); len(leftovers) != 0 {
+	if leftovers, _ := filepath.Glob(filepath.Join(dir, "."+KeyFile+"-*")); len(leftovers) != 0 {
 		t.Fatalf("temporary files left: %v", leftovers)
 	}
 }
