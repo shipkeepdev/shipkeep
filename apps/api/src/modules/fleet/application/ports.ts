@@ -213,6 +213,12 @@ export interface AgentActionStore {
     key: string,
   ): Promise<AgentActionRecord | undefined>;
   /**
+   * Whether the node was sent a WireGuard peer set at `version` (`wg:<version>:<node>`, from a run
+   * or a Hello). After a restore, the actions are the restored control plane's own: a version a
+   * server holds from before the restore was never sent by it.
+   */
+  sentPeerSet(organizationId: string, nodeId: string, version: bigint): Promise<boolean>;
+  /**
    * The organization's action with this key, whichever node it went to, locked until the
    * transaction ends. A deployment's keys name it (`d:<deployment>:…`), so they are its own.
    */

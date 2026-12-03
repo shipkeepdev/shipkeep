@@ -331,9 +331,17 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     for (const server of [one, two])
       await peers.observe({ organizationId: org, nodeId: server.nodeId, serial: '0a' }, first);
     expect(await addressOf(gone.nodeId)).toBe(gone.wireguardIp);
+    // A version this control plane never sent, as a server restored from before a restore would
+    // hold, frees nothing, even once the next run has issued versions above it.
+    const never = first + 1n;
+    await peers.observe({ organizationId: org, nodeId: two.nodeId, serial: '0a' }, never);
     // Once that server leaves too, every server left holds a set without the first one.
     await remove(late.nodeId);
-    await peers.sync(org);
+    const second = await peers.sync(org);
+    expect(second).toBeGreaterThan(never);
+    expect(await addressOf(gone.nodeId)).toBe(gone.wireguardIp);
+    // The set this control plane sent: the address is free.
+    await peers.observe({ organizationId: org, nodeId: two.nodeId, serial: '0a' }, second);
     expect(await addressOf(gone.nodeId)).toBeNull();
     expect(await addressOf(late.nodeId)).toBe(late.wireguardIp);
     expect((await enroll(org, 'takes-it')).wireguardIp).toBe(gone.wireguardIp);

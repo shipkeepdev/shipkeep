@@ -135,9 +135,25 @@ export class MeshPeers implements OnModuleInit {
    * #604), each audited. A new server may take them from then on.
    */
   private async release(organizationId: string, nodes: readonly NodeRecord[]): Promise<void> {
-    const released = [];
+    if (!nodes.some((node) => node.status === 'removed' && node.wireguardIp && node.droppedVersion))
+      return;
     const current = await this.meshes.current(organizationId);
-    for (const { id, address } of releasableAddresses(nodes, current))
+    // A version counts only if this control plane sent the server a set at it. One a server holds
+    // from before a restore was never sent by the restored control plane, and frees nothing, even
+    // once the versions issued since have passed it.
+    const members = new Set(meshMembers(nodes).map((member) => member.id));
+    const vouched: NodeRecord[] = [];
+    for (const node of nodes) {
+      const held = node.peerListVersion ?? 0n;
+      const sent =
+        !members.has(node.id) ||
+        (held > 0n &&
+          held <= current &&
+          (await this.actionStore.sentPeerSet(organizationId, node.id, held)));
+      vouched.push(sent ? node : { ...node, peerListVersion: 0n });
+    }
+    const released = [];
+    for (const { id, address } of releasableAddresses(vouched, current))
       if (await this.nodes.releaseWireGuard(organizationId, id, address))
         released.push(nodeWireguardAddressReleased({ organizationId, nodeId: id, address }));
     if (released.length > 0) await this.events.publish(released);

@@ -60,6 +60,13 @@ function setup() {
   const waiting: AgentActionRecord[] = [];
   const actionStore = {
     deliverable: () => Promise.resolve(waiting),
+    sentPeerSet: (_organizationId: string, nodeId: string, version: bigint) =>
+      Promise.resolve(
+        sent.some(
+          (s) =>
+            s.nodeId === nodeId && s.idempotencyKey.startsWith(`wg:${String(version)}:${nodeId}`),
+        ),
+      ),
   } as unknown as AgentActionStore;
   const bus = new DomainEventBus();
   const published: DomainEvent[] = [];
@@ -227,6 +234,32 @@ describe('MeshPeers (ADR 0033)', () => {
       create(StateReportSchema, { peerListVersion: 6n }),
     );
     expect(nodes.nodes[1]?.peerListVersion).toBe(6n);
+  });
+
+  // After a restore, a server can hold a version from before it: the restored control plane never
+  // sent it, so it frees nothing, even once a run has issued versions above it.
+  it('never frees an address on a version this control plane did not send', async () => {
+    const { nodes, meshes, peers, published } = setup();
+    meshes.versions.set(org, 5n);
+    const gone = nodes.nodes.at(2);
+    if (!gone) throw new Error('no removed server');
+    nodes.nodes[2] = { ...gone, droppedVersion: 5n };
+    const one = { organizationId: org, nodeId: id(1), serial: '0a' };
+    const two = { organizationId: org, nodeId: id(2), serial: '0a' };
+    await peers.observe(one, 9n, now);
+    await peers.observe(two, 9n, now);
+    expect(nodes.nodes[2]?.wireguardIp).toBe('10.210.0.3');
+    // The run continues above 9: the servers' 9 is now below the current version.
+    expect(await peers.sync(org, 0n, now)).toBe(T);
+    expect(nodes.nodes[2]?.wireguardIp).toBe('10.210.0.3');
+    // Once both hold the set this control plane sent, the address is free.
+    await peers.observe(one, T, now);
+    expect(nodes.nodes[2]?.wireguardIp).toBe('10.210.0.3');
+    await peers.observe(two, T, now);
+    expect(nodes.nodes[2]?.wireguardIp).toBeNull();
+    expect(
+      published.filter((e) => e.type === 'fleet.node.wireguard_address_released'),
+    ).toHaveLength(1);
   });
 
   it("frees a removed server's address once every server applied a set without it", async () => {

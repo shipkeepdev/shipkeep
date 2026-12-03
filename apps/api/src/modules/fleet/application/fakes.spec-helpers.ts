@@ -153,7 +153,7 @@ export class MemoryNodeStore implements NodeStore {
         node.status === 'removed' &&
         node.wireguardIp === address,
     );
-    const node = this.nodes.at(index);
+    const node = index < 0 ? undefined : this.nodes[index];
     if (!node) return Promise.resolve(false);
     this.nodes[index] = { ...node, wireguardIp: null, droppedVersion: null };
     return Promise.resolve(true);
