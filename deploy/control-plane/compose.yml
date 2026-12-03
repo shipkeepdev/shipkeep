@@ -20,11 +20,12 @@ x-app-url: &app-url postgresql://shipkeep_app:${POSTGRES_APP_PASSWORD:?set POSTG
 services:
   postgres:
     image: postgres:17@sha256:87c8b42f423b45d5247e6aa8fdb2e7762fec164c68a50fe3eb07e7bfcaf4dbcf
-    # TCP keepalives end a half-open session within two minutes (#429). `up -d` with a new image
-    # recreates `net` before it stops the old control plane, whose connections then never close:
-    # without them, PostgreSQL keeps those sessions about two hours, holding connection slots and
-    # the database a restore renames. Linux sends no keepalive while data waits to be acknowledged,
-    # so tcp_user_timeout bounds that case to two minutes too, instead of the retransmissions' 15.
+    # TCP keepalives end a half-open session within two minutes (#429). When `up -d` recreates
+    # `net` (a new pause image, or other ports), it does so before it stops the old control plane,
+    # whose connections then never close: without them, PostgreSQL keeps those sessions about two
+    # hours, holding connection slots and the database a restore renames. Linux sends no keepalive
+    # while data waits to be acknowledged, so tcp_user_timeout bounds that case to two minutes too,
+    # instead of the retransmissions' 15.
     command:
       - postgres
       - -c
@@ -83,10 +84,11 @@ services:
   # Holds the network namespace that the control plane and Caddy share, and the published ports.
   # It does nothing else, so it does not restart: either of the two can restart or crash without
   # cutting the other off. (A container that joins another one's namespace loses it when that
-  # one restarts.)
+  # one restarts.) It runs Kubernetes' pause container, which a release of Shipkeep does not
+  # change: `up -d` with a new SHIPKEEP_IMAGE leaves it in place, and the old control plane closes
+  # its PostgreSQL connections while its network still exists (#623).
   net:
-    <<: *shipkeep
-    command: ['node', '-e', 'setInterval(() => {}, 2147483647)']
+    image: registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
     healthcheck:
       disable: true
     ports:
