@@ -8,7 +8,9 @@ import type {
   FleetTransaction,
   IssuedCertificate,
   JoinTokenStore,
+  MeshStore,
   NodeStore,
+  WireGuardStore,
 } from './ports';
 
 /** Runs work inline and records every database context it was asked to open, in order. */
@@ -57,6 +59,38 @@ export class MemoryJoinTokenStore implements JoinTokenStore {
   }
 }
 
+/** The WireGuard ranges in memory, and the addresses of a MemoryNodeStore's nodes (ADR 0033). */
+export class MemoryWireGuardStore implements WireGuardStore {
+  readonly ranges_ = new Map<string, string>();
+  readonly locks: string[] = [];
+  constructor(private readonly nodes: MemoryNodeStore) {}
+  lockRanges(): Promise<void> {
+    this.locks.push('ranges');
+    return Promise.resolve();
+  }
+  ranges(): Promise<string[]> {
+    return Promise.resolve([...this.ranges_.values()]);
+  }
+  rangeOf(organizationId: string): Promise<string | undefined> {
+    return Promise.resolve(this.ranges_.get(organizationId));
+  }
+  insertRange(organizationId: string, network: string): Promise<void> {
+    this.ranges_.set(organizationId, network);
+    return Promise.resolve();
+  }
+  lockAddresses(organizationId: string): Promise<void> {
+    this.locks.push(`addresses:${organizationId}`);
+    return Promise.resolve();
+  }
+  addresses(organizationId: string): Promise<string[]> {
+    return Promise.resolve(
+      this.nodes.nodes.flatMap((node) =>
+        node.organizationId === organizationId && node.wireguardIp ? [node.wireguardIp] : [],
+      ),
+    );
+  }
+}
+
 export class MemoryNodeStore implements NodeStore {
   readonly nodes: NodeRecord[] = [];
   readonly certificates: NodeCertificateRecord[] = [];
@@ -82,6 +116,65 @@ export class MemoryNodeStore implements NodeStore {
     const node = this.nodes.at(index);
     if (index < 0 || !node) return Promise.resolve(false);
     this.nodes[index] = { ...node, status: 'removed' };
+    return Promise.resolve(true);
+  }
+  setPeerListVersion(
+    organizationId: string,
+    id: string,
+    version: bigint,
+  ): Promise<{ readonly from: bigint } | undefined> {
+    const index = this.nodes.findIndex(
+      (node) =>
+        node.organizationId === organizationId && node.id === id && node.status !== 'removed',
+    );
+    const node = index < 0 ? undefined : this.nodes[index];
+    const from = node?.peerListVersion ?? 0n;
+    if (!node || from === version) return Promise.resolve(undefined);
+    this.nodes[index] = { ...node, peerListVersion: version };
+    return Promise.resolve({ from });
+  }
+  markDropped(organizationId: string, version: bigint): Promise<void> {
+    this.nodes.forEach((node, index) => {
+      if (
+        node.organizationId === organizationId &&
+        node.status === 'removed' &&
+        node.wireguardIp &&
+        !node.droppedVersion
+      )
+        this.nodes[index] = { ...node, droppedVersion: version };
+    });
+    return Promise.resolve();
+  }
+  releaseWireGuard(organizationId: string, id: string, address: string): Promise<boolean> {
+    const index = this.nodes.findIndex(
+      (node) =>
+        node.organizationId === organizationId &&
+        node.id === id &&
+        node.status === 'removed' &&
+        node.wireguardIp === address,
+    );
+    const node = index < 0 ? undefined : this.nodes[index];
+    if (!node) return Promise.resolve(false);
+    this.nodes[index] = { ...node, wireguardIp: null, droppedVersion: null };
+    return Promise.resolve(true);
+  }
+  setWireGuard(
+    organizationId: string,
+    id: string,
+    expected: string | null,
+    publicKey: string,
+    address: string,
+  ): Promise<boolean> {
+    const index = this.nodes.findIndex(
+      (node) =>
+        node.organizationId === organizationId &&
+        node.id === id &&
+        node.status !== 'removed' &&
+        (node.wireguardPublicKey ?? null) === expected,
+    );
+    const node = this.nodes.at(index);
+    if (index < 0 || !node) return Promise.resolve(false);
+    this.nodes[index] = { ...node, wireguardPublicKey: publicKey, wireguardIp: address };
     return Promise.resolve(true);
   }
   /** Admissions locked, in order: `organizationId/id`. */
@@ -192,3 +285,24 @@ export class FakeConfirmationKeys implements ConfirmationKeyProvider {
 
 export const FAKE_CSR =
   '-----BEGIN CERTIFICATE REQUEST-----\nMIIB\n-----END CERTIFICATE REQUEST-----\n';
+
+/** Peer set versions by organization, as `wireguard_meshes` keeps them. */
+export class MemoryMeshStore implements MeshStore {
+  readonly versions = new Map<string, bigint>();
+  /** What took the mesh lock, in order, with what the run read after it. */
+  readonly calls: string[] = [];
+  lock(organizationId: string): Promise<void> {
+    this.calls.push(`lock ${organizationId}`);
+    return Promise.resolve();
+  }
+  current(organizationId: string): Promise<bigint> {
+    return Promise.resolve(this.versions.get(organizationId) ?? 0n);
+  }
+  next(organizationId: string, above: bigint, floor: bigint): Promise<bigint> {
+    const current = this.versions.get(organizationId) ?? 0n;
+    const next = (current > above ? current : above) + 1n;
+    const version = next > floor ? next : floor;
+    this.versions.set(organizationId, version);
+    return Promise.resolve(version);
+  }
+}

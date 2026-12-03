@@ -31,6 +31,9 @@ func (g *testGateway) Connect(stream grpc.BidiStreamingServer[agentv1.ConnectReq
 	if request.GetHello() == nil {
 		return status.Error(codes.InvalidArgument, "missing Hello")
 	}
+	key := request.GetHello().GetWireguardPublicKey()
+	g.helloKey.Store(&key)
+	g.helloPeers.Store(request.GetHello().GetPeerListVersion())
 	connection := g.connects.Add(1)
 	if err := stream.Send(&agentv1.ConnectResponse{Msg: &agentv1.ConnectResponse_Welcome{Welcome: &agentv1.Welcome{NodeId: testNode, LeaseEpoch: 1, HeartbeatInterval: durationpb.New(time.Second), Metrics: g.acceptsMetrics.Load()}}}); err != nil {
 		return err
@@ -97,12 +100,12 @@ func (g *testGateway) Connect(stream grpc.BidiStreamingServer[agentv1.ConnectReq
 
 func TestRunnerReconnectsAndSendsHeartbeats(t *testing.T) {
 	address, server := startGateway(t, true)
-	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test")
+	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	server.disconnect.Store(true)
-	runner := Runner{Endpoint: Endpoint{Address: address}, StateDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	runner := Runner{Endpoint: Endpoint{Address: address}, StateDir: t.TempDir(), WireGuardPublicKey: testWireGuardKey, PeerListVersion: func() uint64 { return 7 }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	ctx, cancel := context.WithCancel(t.Context())
 	stopped := make(chan error, 1)
 	go func() { stopped <- runner.Run(ctx, bundle) }()
@@ -128,12 +131,19 @@ func TestRunnerReconnectsAndSendsHeartbeats(t *testing.T) {
 			t.Fatal("agent did not reconnect and heartbeat")
 		}
 	}
+	// A node enrolled before the mesh gives its key on every connection (ADR 0033).
+	if key := server.helloKey.Load(); key == nil || *key != testWireGuardKey {
+		t.Fatal("the Hello did not carry the node's WireGuard public key")
+	}
+	if server.helloPeers.Load() != 7 {
+		t.Fatal("the Hello did not carry the version of the node's peer set")
+	}
 }
 
 func TestRunnerPersistsRenewalBeforeReconnecting(t *testing.T) {
 	address, server := startGateway(t, true)
 	server.renewSoon.Store(true)
-	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test")
+	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +169,7 @@ func TestRunnerPersistsRenewalBeforeReconnecting(t *testing.T) {
 
 func TestRunnerStopsRetryingRejectedCredentials(t *testing.T) {
 	address, server := startGateway(t, true)
-	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test")
+	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +186,7 @@ func TestRunnerStopsRetryingRejectedCredentials(t *testing.T) {
 // connects once it is accepted, without enrolling again.
 func TestRunnerPresentsARefusedCertificateAgainLater(t *testing.T) {
 	address, server := startGateway(t, true)
-	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test")
+	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +235,7 @@ func TestBackoffIsBoundedAndJittered(t *testing.T) {
 func TestRunnerRetriesSavingRenewedCredentials(t *testing.T) {
 	address, server := startGateway(t, true)
 	server.renewSoon.Store(true)
-	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test")
+	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +267,7 @@ func TestRunnerRetriesSavingRenewedCredentials(t *testing.T) {
 func TestRunnerFinishesRenewalWhenShutdownIsRequested(t *testing.T) {
 	address, server := startGateway(t, true)
 	server.renewSoon.Store(true)
-	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test")
+	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +304,7 @@ func (f fakeActions) Cancel(id string) bool {
 
 func TestRunnerDeliversActionsAndForwardsUpdates(t *testing.T) {
 	address, server := startGateway(t, true)
-	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test")
+	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +349,7 @@ func TestRunnerSendsMetricsOnlyWhenTheControlPlaneAcceptsThem(t *testing.T) {
 		address, server := startGateway(t, true)
 		server.acceptsMetrics.Store(accepts)
 		server.metrics = make(chan *agentv1.MetricsReport, 8)
-		bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test")
+		bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -383,7 +393,7 @@ func TestRunnerSendsMetricsOnlyWhenTheControlPlaneAcceptsThem(t *testing.T) {
 // connection and without running its step twice.
 func TestRunnerReattachesARunningActionToTheReplacementStream(t *testing.T) {
 	address, server := startGateway(t, true)
-	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test")
+	bundle, err := Enroll(t.Context(), Endpoint{Address: address}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}

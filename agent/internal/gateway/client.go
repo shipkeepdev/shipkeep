@@ -58,8 +58,9 @@ func LoopbackConnect(connect string) bool {
 	return err == nil && address.String() == connect && address.Addr().IsLoopback() && address.Port() != 0
 }
 
-// Enroll proves the installation CA's identity before sending the single-use join token.
-func Enroll(ctx context.Context, endpoint Endpoint, fingerprint string, dev bool, token secret.String, facts *agentv1.NodeFacts, version string) (nodecredentials.Bundle, error) {
+// Enroll proves the installation CA's identity before sending the single-use join token. The node's
+// WireGuard public key goes with it, or nothing when the agent has none (ADR 0033).
+func Enroll(ctx context.Context, endpoint Endpoint, fingerprint string, dev bool, token secret.String, facts *agentv1.NodeFacts, version, wireguardPublicKey string) (nodecredentials.Bundle, error) {
 	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
 	if !tokenPattern.MatchString(token.Expose()) {
@@ -78,7 +79,7 @@ func Enroll(ctx context.Context, endpoint Endpoint, fingerprint string, dev bool
 		return nodecredentials.Bundle{}, err
 	}
 	defer conn.Close() //nolint:errcheck // no pending RPC after the call below
-	response, err := agentv1.NewAgentGatewayServiceClient(conn).Enroll(ctx, &agentv1.EnrollRequest{JoinToken: token.Expose(), CsrPem: csr, Facts: facts, AgentVersion: version})
+	response, err := agentv1.NewAgentGatewayServiceClient(conn).Enroll(ctx, &agentv1.EnrollRequest{JoinToken: token.Expose(), CsrPem: csr, Facts: facts, AgentVersion: version, WireguardPublicKey: wireguardPublicKey})
 	if err != nil {
 		// Keep the gRPC code for callers (status.Code works through %w) but never the remote text.
 		return nodecredentials.Bundle{}, fmt.Errorf("enrollment failed: %w", status.Error(status.Code(err), "enrollment rejected"))

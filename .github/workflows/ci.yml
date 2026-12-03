@@ -97,6 +97,20 @@ jobs:
           working-directory: cli
           install-mode: none
       - run: go test -race -count=1 ./agent/... ./cli/... ./lib/...
+      # The mesh (ADR 0033) needs root: its tests run in a network namespace of their own, with
+      # nothing but loopback, so the runner's network is never touched. A skip fails the step.
+      # `shell: bash` adds pipefail: a failed test fails the step through tee, and each test must
+      # also have passed, not been skipped.
+      - name: Mesh tests as root, in a network namespace of their own
+        shell: bash
+        run: |
+          CGO_ENABLED=0 go test -c -tags integration -o "$RUNNER_TEMP/wireguard.test" ./agent/internal/wireguard/
+          sudo modprobe wireguard
+          sudo SHIPKEEP_IT_NETNS=1 unshare --net "$RUNNER_TEMP/wireguard.test" -test.run '^TestReal' -test.v | tee "$RUNNER_TEMP/mesh.log"
+          grep -q -- '--- PASS: TestRealFirewallIsSetWholeAndComesBackAfterAChange' "$RUNNER_TEMP/mesh.log"
+          grep -q -- '--- PASS: TestRealFirewallComesBackAtOnceAfterEveryChangeAndNeverLoops' "$RUNNER_TEMP/mesh.log"
+          grep -q -- '--- PASS: TestRealMeshCarriesTrafficOnlyThroughItsFirewall' "$RUNNER_TEMP/mesh.log"
+          grep -q -- '--- PASS: TestRealLinkLeavesAForeignShipkeep0Alone' "$RUNNER_TEMP/mesh.log"
       - name: Every fuzz target runs nightly
         run: |
           missing=$(git grep -h -o '^func Fuzz[A-Za-z0-9_]*' -- '*.go' | sed 's/^func //' | while read -r target; do
@@ -106,12 +120,14 @@ jobs:
             echo "Fuzz targets missing from fuzz-nightly.yml: $missing"
             exit 1
           fi
-      - name: Agent binary size budget (30 MB, PLAN M1.1)
+      # 30 MB until the WireGuard mesh (ADR 0033) took the agent past it; SQLite, BuildKit, gRPC and
+      # Sigstore hold most of the binary (PLAN M1.1).
+      - name: Agent binary size budget (32 MiB, PLAN M1.1)
         run: |
           CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /tmp/shipkeep-agent ./agent/cmd/shipkeep-agent
           size=$(stat -c%s /tmp/shipkeep-agent)
           echo "shipkeep-agent is $size bytes"
-          test "$size" -lt 31457280
+          test "$size" -lt 33554432
 
   agent-real:
     # Acceptance of M1.4 and M1.5 (#16, #17): the agent's own handlers against the runner's Docker,
@@ -149,9 +165,11 @@ jobs:
           echo "SHIPKEEP_IT_CADDY_ADDRESS=$address:80" >> "$GITHUB_ENV"
       - name: Start BuildKit and a registry on the test network
         # ADR 0030: BuildKit builds this repository from GitHub at the commit under test and pushes
-        # to a registry it reaches over plain HTTP on the test network.
+        # to a registry it reaches over plain HTTP on the test network. On a pull request that is
+        # github.sha, the merge commit the tests were checked out from: the head may predate a sample
+        # the tests ask for (#582). GitHub serves it by its hash, for pull requests from forks too.
         env:
-          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          COMMIT: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
         run: |
           mkdir -p "$RUNNER_TEMP/buildkit"
@@ -177,7 +195,12 @@ jobs:
             echo "SHIPKEEP_IT_BUILD_REPOSITORY=https://github.com/$REPOSITORY.git"
             echo "SHIPKEEP_IT_BUILD_COMMIT=$COMMIT"
           } >> "$GITHUB_ENV"
-      - run: go test -tags integration -count=1 -v -run '^TestReal' ./agent/internal/actions/ ./agent/internal/docker/ ./agent/internal/logship/ ./agent/internal/buildkit/
+      - name: Containers, routes and logs against Docker and Caddy
+        run: go test -tags integration -count=1 -v -run '^TestReal' ./agent/internal/actions/ ./agent/internal/docker/ ./agent/internal/logship/
+      # Alone, after the others: its parallel builds kept Docker from answering their calls for over
+      # 30 seconds when go test ran the packages side by side (#517).
+      - name: Builds against BuildKit
+        run: go test -tags integration -count=1 -v -run '^TestReal' ./agent/internal/buildkit/
       - name: Caddy, BuildKit and registry logs
         if: failure()
         run: |

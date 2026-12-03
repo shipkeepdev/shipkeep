@@ -3,7 +3,17 @@
 Static marketing page, deployed on Vercel at <https://shipkeep.vercel.app> (project `shipkeep`, not linked to Git).
 
 - `index.html` (English, the default, at `/`) and `fr/index.html` (French, at `/fr`) are static pages. Edit them directly: they have no build step. `/en`, the English page's former address, redirects to `/` (`vercel.json`).
-- `site.css` holds the styles and `site.js` the interactions, with no dependency. `hero-art.js` draws the hero's watermark on a canvas: a container ship, modelled in 3D, painted in greys and written in faint characters, fading behind the text. Only the sea moves, about three times a second, and the masthead light blinks; it is still under reduced motion and paused off screen. `theme.js` applies the saved light or dark theme before the page is painted, the only thing the page stores. The page is dark unless the visitor chose light. `vercel.json` sets the Content-Security-Policy.
+- `site.css` holds the styles and `site.js` the interactions, with no dependency. `hero-art.js` draws the hero's watermark on a canvas: a container ship, modelled in 3D, painted in greys and written in faint characters, fading behind the text. Only the sea moves, about three times a second, and the masthead light blinks; it is still under reduced motion and paused off screen. `theme.js` applies the saved light or dark theme before the page is painted, the only thing the page stores. The page is dark unless the visitor chose light. `vercel.json` sets the Content-Security-Policy, which allows the site's own origin only.
+- **Nothing is loaded from another site** (#210): a visitor's browser asks no third party for anything, so none of them sees the visit.
+  - `fonts/` holds Geist and Geist Mono, copied from `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` (OFL-1.1, license beside them), and a cut of the Tabler Icons font with only the icons the pages use (MIT).
+  - `logos/` holds the brand marks, Simple Icons SVG files (CC0-1.0) in the greys of the page: `<slug>.svg`, and `<slug>-on.svg` for the light mark of a service while it is lit (CSS, `li.on`).
+  - A new brand mark: download `https://cdn.simpleicons.org/<slug>/<colour>` into `logos/`, give its `<span class="lg">` a `data-slug`, and add its rule at the end of `site.css`.
+  - A new icon: add its class and code point (from `tabler-icons.css` of `@tabler/icons-webfont` 3.19.0) to `fonts/icons.txt` and to `site.css`, then cut the font again with fontTools from that package's `tabler-icons.woff2`:
+
+    ```sh
+    python3 -m fontTools.subset tabler-icons.woff2 --flavor=woff2 --layout-features='' --no-hinting --desubroutinize \
+      --unicodes="$(grep -v '^#' fonts/icons.txt | awk '{print "U+" $2}' | paste -sd, -)" --output-file=fonts/tabler-icons-landing.woff2
+    ```
 - The page follows the "Shipkeep Landing Cadre" design. Its examples use reserved names (`example.com`, `srv-par-1`) and the `shipkeep.yml` lines are valid against the JSON Schema.
 - `og.jpg` is the image shown when a link to the site is shared: a 1200 × 630 screenshot of the top of the English page, in English like the shared page's title and description. The French page uses `og-fr.jpg`, the same from the French page. Both show the status line, so take them again whenever the status line, the navigation or the hero changes.
 

@@ -68,6 +68,14 @@ export const configSchema = z
     /** Enrollment attempts one client network may make per minute (#346). */
     AGENT_ENROLLMENTS_PER_MINUTE: z.coerce.number().int().min(1).max(10_000).default(20),
     /**
+     * The private IPv4 pool of the WireGuard mesh, a /24 of it per organization (ADR 0033). Set at
+     * installation: it cannot change once servers are enrolled. The fleet module checks the rest.
+     */
+    SHIPKEEP_WIREGUARD_POOL: z
+      .string()
+      .regex(/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/, 'must be an IPv4 CIDR such as 10.210.0.0/16')
+      .default('10.210.0.0/16'),
+    /**
      * Where logs are written and read (ADR 0029). Unset, Welcome tells agents not to ship any.
      */
     VICTORIALOGS_URL: z.preprocess(emptyAsUnset, httpUrl.optional()),

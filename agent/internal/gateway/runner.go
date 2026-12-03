@@ -41,7 +41,12 @@ type Runner struct {
 	StateDir string
 	Version  string
 	Facts    *agentv1.NodeFacts
-	Logger   *slog.Logger
+	// WireGuardPublicKey goes in every Hello, so a node enrolled before the mesh gives its key
+	// (ADR 0033); empty when the agent has none.
+	WireGuardPublicKey string
+	// PeerListVersion is the version of the peer set the node applied, for every Hello; nil sends 0.
+	PeerListVersion func() uint64
+	Logger          *slog.Logger
 	// Actions executes ActionRequests; nil refuses them (identity and heartbeats only).
 	Actions ActionHandler
 	// Report is enabled by the daemon once the control plane supports state-report ingestion.
@@ -69,6 +74,13 @@ type Runner struct {
 	// RefusedRetry is how long a refused agent waits before it presents its certificate again;
 	// zero means refusedRetryDefault. Tests shorten it.
 	RefusedRetry time.Duration
+}
+
+func (r *Runner) peerListVersion() uint64 {
+	if r.PeerListVersion == nil {
+		return 0
+	}
+	return r.PeerListVersion()
 }
 
 // refusedRetryDefault: a refused certificate is presented again this long after the refusal.
@@ -216,7 +228,7 @@ func (r *Runner) session(ctx context.Context, client agentv1.AgentGatewayService
 	if err != nil {
 		return fmt.Errorf("connect agent stream: %w", err)
 	}
-	if err := stream.Send(&agentv1.ConnectRequest{Msg: &agentv1.ConnectRequest_Hello{Hello: &agentv1.Hello{NodeId: bundle.NodeID, LeaseEpoch: bundle.LeaseEpoch, AgentVersion: r.Version, Facts: r.Facts}}}); err != nil {
+	if err := stream.Send(&agentv1.ConnectRequest{Msg: &agentv1.ConnectRequest_Hello{Hello: &agentv1.Hello{NodeId: bundle.NodeID, LeaseEpoch: bundle.LeaseEpoch, AgentVersion: r.Version, Facts: r.Facts, WireguardPublicKey: r.WireGuardPublicKey, PeerListVersion: r.peerListVersion()}}}); err != nil {
 		if errors.Is(err, io.EOF) {
 			// The gateway ended the stream first, for example to refuse these credentials.
 			if _, reason := stream.Recv(); reason != nil {

@@ -415,6 +415,14 @@ Docker stays installed. The installer then runs again as on a new machine.
 
 ## What has been tested
 
+With the published artifacts of `v0.1.0-beta.2`, on 2 December 2026, in Ubuntu 24.04 containers with systemd (amd64):
+
+- The bundle's signature, the signature of `checksums.txt` and the agent archives' checksums check out against the release workflow of the tag, as do an agent archive's own signature, the image's signature, and the build provenance of the bundle and the agents.
+- The upgrade from `v0.1.0-alpha.8`, on a control plane with a separate server running an application, following [Upgrade](#upgrade): the bundle's signature checked on the machine, then a backup with the new `backup.sh`, which wrote it under its new name (`before-upgrade-<time>-<random>.age`) and printed that path. The control plane came up on `0.1.0-beta.2` with all its services. **Upgrade agents** took both agents, the control plane machine's and the server's, from `0.1.0-alpha.8` to `0.1.0-beta.2`, keeping the previous binary. The application answered before, during and after.
+- A new single machine installed from this bundle with `--build-disk 5`: its agent, Caddy, the egress proxy and the builder started, and an application deployed on it answers through its Caddy.
+
+The test name was not public, so Caddy used its internal certificate authority, set by hand: the only change made outside this page.
+
 With the published artifacts of `v0.1.0-alpha.8`, on 29 November 2026, in Ubuntu 24.04 containers with systemd (amd64):
 
 - The bundle's signature, its checksums, its build provenance and the image's signature check out against the release workflow of the tag.
@@ -484,4 +492,4 @@ Not tested yet:
 - A public DNS name: Caddy obtaining certificates from Let's Encrypt, for the control plane and for an application domain. Applications were checked over HTTP on the server.
 - A real SMTP provider.
 - Deploying from GitHub against github.com itself: the GitHub App and its webhooks were tested against a stand-in for GitHub's API.
-- arm64 at run time, an agent upgrade (servers installed with `v0.1.0-alpha.4` or later), removing a server, and the released CLI against an installation.
+- arm64 at run time, an agent upgrade from a release before `v0.1.0-alpha.8` (servers installed with `v0.1.0-alpha.4` to `v0.1.0-alpha.7`), removing a server, and the released CLI against an installation.
