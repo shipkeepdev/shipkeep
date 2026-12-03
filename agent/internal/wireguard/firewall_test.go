@@ -67,7 +67,7 @@ func TestFirewallIsSetAgainAsSoonAsTheKernelReportsAChange(t *testing.T) {
 	var sets counter
 	changes := make(chan struct{}, 1)
 	firewall := &Firewall{
-		Set:   func() error { sets.add(); return nil },
+		Set:   func(context.Context) error { sets.add(); return nil },
 		Watch: func(context.Context) (<-chan struct{}, error) { return changes, nil },
 		// Only a notification can set it again within the test.
 		Interval: time.Hour,
@@ -88,7 +88,7 @@ func TestFirewallNotificationsThatStopStartAgainAndTheTableIsSetMeanwhile(t *tes
 	var sets, watches counter
 	streams := make(chan chan struct{}, 4)
 	firewall := &Firewall{
-		Set: func() error { sets.add(); return nil },
+		Set: func(context.Context) error { sets.add(); return nil },
 		Watch: func(context.Context) (<-chan struct{}, error) {
 			watches.add()
 			stream := make(chan struct{}, 1)
@@ -125,7 +125,7 @@ func TestFirewallNotificationsThatCannotStartAreTriedAgainAndSaidOnce(t *testing
 	)
 	var logs syncBuffer
 	firewall := &Firewall{
-		Set: func() error { return nil },
+		Set: func(context.Context) error { return nil },
 		Watch: func(context.Context) (<-chan struct{}, error) {
 			watches.add()
 			mu.Lock()
@@ -159,7 +159,7 @@ func TestFirewallIsSetAtOnceThenKeptAndSaysWhyNot(t *testing.T) {
 		attempts int
 		failWith error
 	)
-	set := func() error {
+	set := func(context.Context) error {
 		mu.Lock()
 		defer mu.Unlock()
 		attempts++
@@ -217,13 +217,40 @@ func TestFirewallIsSetAtOnceThenKeptAndSaysWhyNot(t *testing.T) {
 
 func TestFirewallSetNowReportsEveryOtherFailure(t *testing.T) {
 	var logs syncBuffer
-	firewall := &Firewall{Set: func() error { return errors.New("no nf_tables") }, Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	firewall := &Firewall{Set: func(context.Context) error { return errors.New("no nf_tables") }, Logger: slog.New(slog.NewTextHandler(&logs, nil))}
 	for range 2 {
-		if firewall.SetNow() {
+		if firewall.SetNow(t.Context()) {
 			t.Fatal("a failed setting reported success")
 		}
 	}
 	if strings.Count(logs.String(), "private network stays down") != 1 {
 		t.Fatalf("logs:\n%s", logs.String())
+	}
+}
+
+// A setting under way ends with the keeper: shutting the agent down never waits for the kernel.
+func TestFirewallRunEndsWhileASettingWaits(t *testing.T) {
+	started := make(chan struct{})
+	firewall := &Firewall{
+		Set: func(ctx context.Context) error {
+			close(started)
+			<-ctx.Done()
+			return ctx.Err()
+		},
+		Watch:    unwatched,
+		Interval: time.Hour,
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); firewall.Run(ctx) }()
+	<-started
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not end while its setting waited")
+	}
+	if ready, reason := firewall.Ready(); ready || !errors.Is(reason, context.Canceled) {
+		t.Fatalf("ready %v, reason %v", ready, reason)
 	}
 }

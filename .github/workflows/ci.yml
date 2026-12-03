@@ -99,11 +99,15 @@ jobs:
       - run: go test -race -count=1 ./agent/... ./cli/... ./lib/...
       # The mesh's firewall (ADR 0033) needs root: its tests run in a network namespace of their own,
       # with nothing but loopback, so the runner's network is never touched. A skip fails the step.
+      # `shell: bash` adds pipefail: a failed test fails the step through tee, and each test must
+      # also have passed, not been skipped.
       - name: Mesh tests as root, in a network namespace of their own
+        shell: bash
         run: |
           CGO_ENABLED=0 go test -c -tags integration -o "$RUNNER_TEMP/wireguard.test" ./agent/internal/wireguard/
           sudo SHIPKEEP_IT_NETNS=1 unshare --net "$RUNNER_TEMP/wireguard.test" -test.run '^TestReal' -test.v | tee "$RUNNER_TEMP/mesh.log"
-          grep -q -- '--- PASS: TestRealFirewall' "$RUNNER_TEMP/mesh.log"
+          grep -q -- '--- PASS: TestRealFirewallIsSetWholeAndComesBackAfterAChange' "$RUNNER_TEMP/mesh.log"
+          grep -q -- '--- PASS: TestRealFirewallComesBackAtOnceAfterEveryChangeAndNeverLoops' "$RUNNER_TEMP/mesh.log"
       - name: Every fuzz target runs nightly
         run: |
           missing=$(git grep -h -o '^func Fuzz[A-Za-z0-9_]*' -- '*.go' | sed 's/^func //' | while read -r target; do

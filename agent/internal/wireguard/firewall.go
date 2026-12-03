@@ -23,9 +23,9 @@ const (
 // reports a change to it, and every 30 seconds in case a report was lost, so a table removed or
 // changed comes back (ADR 0033, #604). The interface comes up only while Ready.
 type Firewall struct {
-	// Set makes the table what the mesh needs, leaving it alone when it already is; nil means
-	// SetFirewall.
-	Set func() error
+	// Set makes the table what the mesh needs, leaving it alone when it already is, until ctx
+	// ends; nil means SetFirewall.
+	Set func(ctx context.Context) error
 	// Watch reports changes to the table until ctx ends; nil means WatchFirewall.
 	Watch func(ctx context.Context) (<-chan struct{}, error)
 	// Interval between two settings; zero means 30 seconds.
@@ -51,14 +51,14 @@ func (f *Firewall) Ready() (bool, error) {
 // Run sets the table until ctx ends. It logs a change of state, not every attempt: an agent
 // without CAP_NET_ADMIN says so once, not every 30 seconds.
 func (f *Firewall) Run(ctx context.Context) {
-	f.keep(ctx, f.Interval, func() { f.SetNow() })
+	f.keep(ctx, f.Interval, func(ctx context.Context) { f.SetNow(ctx) })
 }
 
 // keep calls check at once, whenever the kernel reports a change to the table, and every interval
 // (30 seconds when zero), until ctx ends. Notifications that stop, because the kernel dropped
 // some, start again a second later, and check runs in between; notifications that cannot start
 // are tried again at the next interval.
-func (f *Firewall) keep(ctx context.Context, interval time.Duration, check func()) {
+func (f *Firewall) keep(ctx context.Context, interval time.Duration, check func(context.Context)) {
 	if interval <= 0 {
 		interval = firewallInterval
 	}
@@ -71,7 +71,7 @@ func (f *Firewall) keep(ctx context.Context, interval time.Duration, check func(
 	changes := f.watch(ctx)
 	var retry <-chan time.Time
 	for {
-		check()
+		check(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -118,12 +118,12 @@ func (f *Firewall) watch(ctx context.Context) <-chan struct{} {
 
 // SetNow sets the table once and records the outcome; the interface code calls it right before
 // it brings shipkeep0 up.
-func (f *Firewall) SetNow() bool {
+func (f *Firewall) SetNow(ctx context.Context) bool {
 	set := f.Set
 	if set == nil {
 		set = SetFirewall
 	}
-	err := set()
+	err := set(ctx)
 	f.mu.Lock()
 	changed := (err == nil) != f.ready || (err != nil && f.reason == nil)
 	f.ready, f.reason = err == nil, err

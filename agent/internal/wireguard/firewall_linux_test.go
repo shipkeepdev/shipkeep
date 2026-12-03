@@ -4,6 +4,7 @@ package wireguard
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"testing"
 
@@ -109,5 +110,14 @@ func TestSameExprsComparesTheNetlinkForm(t *testing.T) {
 	other := []expr.Any{&expr.Meta{Key: expr.MetaKeyIIFNAME, Register: 1}, &expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: append([]byte("eth0"), make([]byte, 12)...)}, &expr.Verdict{Kind: expr.VerdictDrop}}
 	if sameExprs(drop, other) || sameExprs(drop, drop[:2]) {
 		t.Fatal("another interface, or a shorter rule, compares equal")
+	}
+}
+
+// An ended context sends nothing to the kernel, and says why.
+func TestSetFirewallDoesNothingOnceItsContextEnded(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := SetFirewall(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("SetFirewall with an ended context: %v", err)
 	}
 }

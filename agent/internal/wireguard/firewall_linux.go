@@ -17,16 +17,30 @@ import (
 // holds exactly them is left alone, so the agent's own writes never wake it up again. Any other
 // table, missing, changed, dormant or with a chain or rule added, is replaced in one netlink
 // transaction: no packet ever meets a missing or half-written table. It needs CAP_NET_ADMIN.
-func SetFirewall() error {
-	conn, err := nftables.New()
+// When ctx ends, a request waiting for the kernel's answer stops, and the transaction is not sent.
+func SetFirewall(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("set the mesh firewall: %w", err)
+	}
+	conn, err := nftables.New(nftables.AsLasting())
 	if err != nil {
 		return fmt.Errorf("open netlink for the mesh firewall: %w", err)
 	}
+	defer func() { _ = conn.CloseLasting() }()
+	// Closing the connection ends the request under way.
+	stop := context.AfterFunc(ctx, func() { _ = conn.CloseLasting() })
+	defer stop()
 	if intact, err := firewallIntact(conn); err == nil && intact {
 		return nil
 	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("set the mesh firewall: %w", err)
+	}
 	writeFirewall(conn)
 	if err := conn.Flush(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return fmt.Errorf("set the mesh firewall: %w", ctxErr)
+		}
 		return fmt.Errorf("set the mesh firewall: %w", err)
 	}
 	return nil

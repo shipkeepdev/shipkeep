@@ -89,12 +89,12 @@ func TestRealFirewallIsSetWholeAndComesBackAfterAChange(t *testing.T) {
 		}
 	}
 	// On a fresh server: no table yet.
-	if err := SetFirewall(); err != nil {
+	if err := SetFirewall(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	check("first setting")
 	// Again: the same table, not a second copy of its rules.
-	if err := SetFirewall(); err != nil {
+	if err := SetFirewall(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	check("second setting")
@@ -119,7 +119,7 @@ func TestRealFirewallIsSetWholeAndComesBackAfterAChange(t *testing.T) {
 	if intact, err := firewallIntact(conn); err != nil || intact {
 		t.Fatalf("a changed table reads as intact: %v, %v", intact, err)
 	}
-	if err := SetFirewall(); err != nil {
+	if err := SetFirewall(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	check("after a changed table")
@@ -132,7 +132,7 @@ func TestRealFirewallIsSetWholeAndComesBackAfterAChange(t *testing.T) {
 	if got := meshRules(t, conn); got != nil {
 		t.Fatalf("the table is still there: %v", got)
 	}
-	if err := SetFirewall(); err != nil {
+	if err := SetFirewall(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	check("after a deleted table")
