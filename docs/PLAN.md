@@ -93,7 +93,7 @@ The milestones below describe the whole MVP. The first stable version ships part
 
 - [x] **M1.1 Agent skeleton and config** (A). Depends: M0.3
   - `agent/cmd/shipkeep-agent`, config file `/etc/shipkeep/agent.yaml`, structured JSON logging, graceful shutdown, `--dev` mode.
-  - Acceptance: binary under 30 MB; starts and stops cleanly; unit tests for config validation.
+  - Acceptance: binary under 30 MB; starts and stops cleanly; unit tests for config validation. The CI budget is 32 MiB since the WireGuard mesh (ADR 0033) took the agent just past 30 MB: its netlink libraries add about 300 KiB, and SQLite, BuildKit, gRPC and Sigstore hold most of the binary.
 - [x] **M1.2 Enrollment and mTLS stream** (A + C). Depends: M1.1, M2.1. Split into M1.2a, M1.2b and M1.2c. Acceptance met. The join-token REST endpoint, node list/revoke and the install command with the CA fingerprint moved to M2.7, because they need RBAC and tenant row-level security first.
   - [x] **M1.2a** API `fleet` module: join tokens (hashed, single use, 15 min), internal Ed25519 CA with private keys encrypted by the KEK, confirmation signing key, `EnrollNode` and `IssueJoinToken` commands, node and certificate records.
     - Acceptance: CA issues a client certificate from a CSR with the SPIFFE identity decided by the control plane; a reused or expired token is rejected; audit events emitted.
