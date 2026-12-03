@@ -330,8 +330,15 @@ valid_local_control_plane() {
 # upgrade never replaces, counts a new binary's starts and puts the previous one back after three.
 agent_unit() {
   local caddy=' shipkeep-caddy.service'
-  # A control plane machine runs no Caddy of its own: the control plane's Caddy serves it.
-  [[ ${1:-} != control-plane-only ]] || caddy=''
+  local capabilities=$'# CAP_NET_ADMIN alone, for the private network (ADR 0033): the WireGuard interface of the\n# agent and its firewall table. Caddy owns the ports.\nAmbientCapabilities=CAP_NET_ADMIN\nCapabilityBoundingSet=CAP_NET_ADMIN'
+  # A control plane machine runs no Caddy of its own: the control plane's Caddy serves it. It joins
+  # the private network later (ADR 0033), so it has no capability yet.
+  if [[ ${1:-} == control-plane-only ]]; then
+    caddy=''
+    capabilities=$'# No capabilities: a control plane machine joins the private network later (ADR 0033).\nCapabilityBoundingSet='
+  fi
+  # The unit of a server as the installers wrote it before the private network: --migrate knows it.
+  [[ ${1:-} != before-mesh ]] || capabilities=$'# No capabilities: Caddy owns the ports, and WireGuard adds what it needs with M4.1.\nCapabilityBoundingSet='
   cat <<UNIT
 [Unit]
 Description=Shipkeep node agent
@@ -350,8 +357,7 @@ ExecStart=/var/lib/shipkeep/bin/shipkeep-agent --config /etc/shipkeep/agent.yaml
 TimeoutStartSec=360
 Restart=always
 RestartSec=5
-# No capabilities: Caddy owns the ports, and WireGuard adds what it needs with M4.1.
-CapabilityBoundingSet=
+$capabilities
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
@@ -390,6 +396,13 @@ UMask=0077
 WantedBy=multi-user.target
 UNIT
 }
+# The private network between servers (ADR 0033) listens on this UDP port, on every server.
+mesh_port=51820
+# Says what the private network needs from the network around the server, which the installer
+# cannot open: a cloud firewall or a router.
+mesh_note() {
+  printf 'The private network between servers uses UDP %s: if this server has a public address, let UDP %s in from your other servers.\n' "$mesh_port" "$mesh_port"
+}
 # Prints which installer wrote the server agent's unit $1: legacy (0.1.0-alpha.3 or earlier) or
 # current. Any other text fails: a unit changed by hand is reconciled by hand, never overwritten.
 agent_unit_layout() {
@@ -398,8 +411,9 @@ agent_unit_layout() {
   unit=$(<"$1")
   if [[ $unit == "$(legacy_agent_unit)" ]]; then
     printf 'legacy\n'
-  elif [[ $unit == "$(agent_unit)" || $unit == "$(agent_unit | sed 's| -/var/lib/shipkeep-build/exports$||')" ]]; then
-    # The unit of before the builds' filesystem (#548) is rewritten like the current one.
+  elif [[ $unit == "$(agent_unit)" || $unit == "$(agent_unit before-mesh)" || $unit == "$(agent_unit before-mesh | sed 's| -/var/lib/shipkeep-build/exports$||')" ]]; then
+    # The units of before the private network (ADR 0033) and of before the builds' filesystem
+    # (#548) are rewritten like the current one.
     printf 'current\n'
   else
     return 1
@@ -952,6 +966,7 @@ if [[ -n $migrate ]]; then
     sleep 1
   done
   printf 'Migrated (from the %s layout). Refresh Servers to verify ready; the agent can now be upgraded.\n' "$layout"
+  mesh_note
   exit 0
 fi
 for path in /etc/shipkeep /var/lib/shipkeep /var/lib/shipkeep-caddy /run/shipkeep /etc/shipkeep-caddy.json /etc/shipkeep-egress.nft /etc/shipkeep-nftables.nft /etc/shipkeep-nftables-stop.nft /etc/systemd/system/shipkeep.slice /etc/systemd/system/shipkeep-workloads.slice /usr/local/libexec/shipkeep-egress /etc/systemd/system/shipkeep-agent.service /etc/systemd/system/shipkeep-caddy.service /etc/systemd/system/shipkeep-egress.service /etc/systemd/system/docker.service.d/shipkeep-egress.conf /etc/systemd/system/nftables.service.d/shipkeep-egress.conf /etc/tmpfiles.d/shipkeep.conf /etc/shipkeep-build /var/lib/shipkeep-build /run/shipkeep-build /usr/local/libexec/shipkeep-build /etc/systemd/system/shipkeep-build.service /etc/systemd/system/shipkeep-build.slice "$build_disk_image" "/etc/systemd/system/$(systemd-escape --path --suffix=mount "$build_disk_mount")"; do
@@ -980,6 +995,9 @@ if [[ -z $control_plane_only ]]; then
   [[ -z $listeners ]] || fail 'Port 443 is occupied.'
   listeners=$(ss -H -ltn 'sport = :7480') || fail 'Cannot inspect TCP ports.'
   [[ -z $listeners ]] || fail 'Port 7480 is occupied; the egress proxy of the Docker daemon listens there.'
+  # Every UDP socket on the port, a connected one included: -l alone shows only listening ones.
+  listeners=$(ss -H -uan "sport = :$mesh_port") || fail 'Cannot inspect UDP ports.'
+  [[ -z $listeners ]] || fail "UDP port $mesh_port is occupied; the private network between servers listens there (ADR 0033)."
   [[ ! -e /usr/bin/caddy && ! -e /etc/apt/sources.list.d/shipkeep-caddy.sources && ! -e /etc/apt/keyrings/shipkeep-caddy.gpg && ! -e /etc/apt/keyrings/shipkeep-caddy.asc ]] || fail 'Caddy is already installed; reconcile it manually.'
   for service in caddy.service caddy-api.service; do
     if systemctl is-active --quiet "$service" || systemctl is-enabled --quiet "$service"; then fail 'Existing Caddy service; reconcile it manually.'; fi
@@ -1073,3 +1091,4 @@ else
   systemctl enable --now shipkeep-caddy shipkeep-agent
 fi
 printf 'Services started. Refresh Servers to verify ready; inspect journalctl -u shipkeep-agent on failure.\n'
+[[ -n $control_plane_only ]] || mesh_note
