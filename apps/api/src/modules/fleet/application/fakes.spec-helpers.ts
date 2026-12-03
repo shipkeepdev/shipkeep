@@ -118,14 +118,20 @@ export class MemoryNodeStore implements NodeStore {
     this.nodes[index] = { ...node, status: 'removed' };
     return Promise.resolve(true);
   }
-  setPeerListVersion(organizationId: string, id: string, version: bigint): Promise<void> {
+  setPeerListVersion(
+    organizationId: string,
+    id: string,
+    version: bigint,
+  ): Promise<{ readonly from: bigint } | undefined> {
     const index = this.nodes.findIndex(
       (node) =>
         node.organizationId === organizationId && node.id === id && node.status !== 'removed',
     );
-    const node = this.nodes.at(index);
-    if (node) this.nodes[index] = { ...node, peerListVersion: version };
-    return Promise.resolve();
+    const node = index < 0 ? undefined : this.nodes[index];
+    const from = node?.peerListVersion ?? 0n;
+    if (!node || from === version) return Promise.resolve(undefined);
+    this.nodes[index] = { ...node, peerListVersion: version };
+    return Promise.resolve({ from });
   }
   setWireGuard(
     organizationId: string,
@@ -258,6 +264,12 @@ export const FAKE_CSR =
 /** Peer set versions by organization, as `wireguard_meshes` keeps them. */
 export class MemoryMeshStore implements MeshStore {
   readonly versions = new Map<string, bigint>();
+  /** What took the mesh lock, in order, with what the run read after it. */
+  readonly calls: string[] = [];
+  lock(organizationId: string): Promise<void> {
+    this.calls.push(`lock ${organizationId}`);
+    return Promise.resolve();
+  }
   current(organizationId: string): Promise<bigint> {
     return Promise.resolve(this.versions.get(organizationId) ?? 0n);
   }

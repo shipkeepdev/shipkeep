@@ -8,6 +8,23 @@ export const MESH_PORT = 51820;
 /** Keeps a server's NAT mapping open, and its peers learning where it is (ADR 0033). */
 export const PEER_KEEPALIVE_SECONDS = 25;
 
+/**
+ * How far ahead of the control plane's clock a reported version may be. Versions follow the
+ * clock in milliseconds, so a server can only hold one at most a burst of changes ahead of it; a
+ * day leaves room for a clock set back a little, and keeps every version far below PostgreSQL's
+ * bigint limit.
+ */
+export const MAX_VERSION_AHEAD_MS = 24 * 60 * 60_000;
+
+/**
+ * The version a server reports, or 0 (none) when it is further ahead of `now` than any version
+ * the control plane can have issued: a bogus or hostile report never moves the mesh's version.
+ */
+export function plausibleVersion(reported: bigint, now: Date): bigint {
+  const ceiling = BigInt(now.getTime() + MAX_VERSION_AHEAD_MS);
+  return reported >= 0n && reported <= ceiling ? reported : 0n;
+}
+
 /** A server of the mesh: it has a key and an address, and is not removed. */
 export interface MeshMember {
   readonly id: string;

@@ -129,8 +129,15 @@ export interface NodeStore {
     publicKey: string,
     address: string,
   ): Promise<boolean>;
-  /** Run under `runTenant(organizationId)`: the peer set version a node says it applied. */
-  setPeerListVersion(organizationId: string, id: string, version: bigint): Promise<void>;
+  /**
+   * Run under `runTenant(organizationId)`: the peer set version a node says it applied. Returns
+   * the version it replaced, or undefined when nothing changed (same version, or no such node).
+   */
+  setPeerListVersion(
+    organizationId: string,
+    id: string,
+    version: bigint,
+  ): Promise<{ readonly from: bigint } | undefined>;
   /** Run under `runTenant(organizationId)`: at most 100 nodes, newest first, exclusive cursor. */
   list(organizationId: string, beforeId?: string): Promise<NodeRecord[]>;
   /**
@@ -316,4 +323,10 @@ export interface MeshStore {
    * until the transaction ends, so two changes never share a version.
    */
   next(organizationId: string, above: bigint, floor: bigint): Promise<bigint>;
+  /**
+   * Takes the organization's mesh lock until the transaction ends. A change to the mesh takes it
+   * before it queues its run, and a run before it reads the mesh's servers: a run either sees the
+   * change, or ends before the change queues the run that will.
+   */
+  lock(organizationId: string): Promise<void>;
 }

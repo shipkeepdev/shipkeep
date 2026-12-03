@@ -118,17 +118,68 @@ describe('MeshPeers (ADR 0033)', () => {
     expect(await peers.sync(org, 0n, later)).toBe(BigInt(later.getTime()));
   });
 
-  it('continues above a version a server holds, after a restore', async () => {
-    const { meshes, sent, peers, nodes } = setup();
+  it('queues a run above a version a server holds, after a restore, then continues above it', async () => {
+    const { meshes, sent, peers, nodes, published } = setup();
     meshes.versions.set(org, 2n);
     await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, T + 9n, now);
-    expect(meshes.versions.get(org)).toBe(T + 10n);
+    // Nothing is sent from the Hello: its event queues a run, which the queue retries.
+    expect(sent).toEqual([]);
+    expect(nodes.nodes[0]?.peerListVersion).toBe(T + 9n);
+    expect(published.map((e) => [e.type, e.payload])).toEqual([
+      ['fleet.node.peer_list_version_changed', { from: '0', to: String(T + 9n) }],
+      ['fleet.node.peer_list_version_ahead', { version: String(T + 9n), current: '2' }],
+    ]);
+    // The run reads the version the server holds and continues above it.
+    expect(await peers.sync(org, 0n, now)).toBe(T + 10n);
     const next = String(T + 10n);
     expect(sent.map((s) => s.idempotencyKey)).toEqual([
       `wg:${next}:${id(1)}`,
       `wg:${next}:${id(2)}`,
     ]);
-    expect(nodes.nodes[0]?.peerListVersion).toBe(T + 9n);
+  });
+
+  it('takes the mesh lock before a run reads the servers', async () => {
+    const { meshes, peers } = setup();
+    await peers.sync(org, 0n, now);
+    expect(meshes.calls).toEqual([`lock ${org}`]);
+  });
+
+  it('ignores a version further ahead than the clock allows, from a Hello or a state report', async () => {
+    const { meshes, sent, peers, nodes, published, reports } = setup();
+    peers.onModuleInit();
+    const hostile = 9_223_372_036_854_775_806n;
+    await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, hostile, now);
+    await reports.deliver(
+      { organizationId: org, nodeId: id(2), serial: '0a' },
+      create(StateReportSchema, { peerListVersion: hostile }),
+    );
+    expect(nodes.nodes.slice(0, 2).map((node) => node.peerListVersion)).toEqual([0n, 0n]);
+    expect(published).toEqual([]);
+    expect(sent).toEqual([]);
+    // A day ahead is still a version: the bound leaves room for a clock set back.
+    const dayAhead = T + 24n * 3600_000n;
+    await peers.observe({ organizationId: org, nodeId: id(2), serial: '0a' }, dayAhead, now);
+    expect(nodes.nodes[1]?.peerListVersion).toBe(dayAhead);
+    expect(await peers.sync(org, 0n, now)).toBe(dayAhead + 1n);
+    expect(meshes.versions.get(org)).toBe(dayAhead + 1n);
+  });
+
+  it('audits a change of the version a server holds once, and a version ahead when it changes', async () => {
+    const { meshes, peers, published } = setup();
+    meshes.versions.set(org, 4n);
+    const server = { organizationId: org, nodeId: id(2), serial: '0a' };
+    await peers.observe(server, 4n, now);
+    await peers.observe(server, 4n, now);
+    expect(published.map((e) => [e.type, e.payload])).toEqual([
+      ['fleet.node.peer_list_version_changed', { from: '0', to: '4' }],
+    ]);
+    published.length = 0;
+    await peers.observe(server, 7n, now);
+    await peers.observe(server, 7n, now);
+    expect(published.map((e) => e.type)).toEqual([
+      'fleet.node.peer_list_version_changed',
+      'fleet.node.peer_list_version_ahead',
+    ]);
   });
 
   it('sends a server the current set at every Hello, unless one is on its way', async () => {

@@ -1,13 +1,17 @@
 import { create } from '@bufbuild/protobuf';
-import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { SYSTEM_ACTOR } from '@shipkeep/domain';
 import { ConfigurePeersSchema } from '@shipkeep/proto-ts';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
-import { wireguardPeersSent } from '../domain/events';
+import {
+  nodePeerListVersionAhead,
+  nodePeerListVersionChanged,
+  wireguardPeersSent,
+} from '../domain/events';
 import type { NodeRecord } from '../domain/node';
 import type { NodeIdentity } from '../domain/node-identity';
-import { type MeshMember, meshMembers, peerSetFor } from '../domain/peer-set';
+import { type MeshMember, meshMembers, peerSetFor, plausibleVersion } from '../domain/peer-set';
 
 import { AgentActions } from './agent-actions';
 import {
@@ -31,11 +35,13 @@ export const PEER_SET_KEY = /^wg:\d+:/;
 /**
  * Sends each server of an organization's WireGuard mesh its peer set (ADR 0033). A change of the
  * mesh's servers sends every one of them the set at the next version; a server gets the current
- * set when it connects. The version only grows: a server that
- * holds a higher one, after a restore of the control plane, makes it continue above.
+ * set when it connects. The version only grows: a server that holds a higher one, after a restore
+ * of the control plane, makes it continue above.
  */
 @Injectable()
 export class MeshPeers implements OnModuleInit {
+  private readonly logger = new Logger(MeshPeers.name);
+
   constructor(
     @Inject(NODE_STORE) private readonly nodes: NodeStore,
     @Inject(MESH_STORE) private readonly meshes: MeshStore,
@@ -51,11 +57,23 @@ export class MeshPeers implements OnModuleInit {
     this.reports.register((identity, report) => this.observe(identity, report.peerListVersion));
   }
 
-  /** Sends every server of the organization's mesh its set at the next version, above `above`. */
+  /**
+   * Sends every server of the organization's mesh its set at the next version: above `above`, and
+   * above the highest version a server of the mesh says it holds, after a restore.
+   */
   sync(organizationId: string, above = 0n, now = new Date()): Promise<bigint> {
     return this.transaction.runTenant(organizationId, async () => {
-      const version = await this.meshes.next(organizationId, above, BigInt(now.getTime()));
-      const members = meshMembers(await this.allNodes(organizationId));
+      // Before the servers are read: a change takes the same lock before it queues its run.
+      await this.meshes.lock(organizationId);
+      const nodes = await this.allNodes(organizationId);
+      const members = meshMembers(nodes);
+      const ids = new Set(members.map((member) => member.id));
+      let highest = above;
+      for (const node of nodes) {
+        const held = plausibleVersion(node.peerListVersion ?? 0n, now);
+        if (ids.has(node.id) && held > highest) highest = held;
+      }
+      const version = await this.meshes.next(organizationId, highest, BigInt(now.getTime()));
       for (const member of members)
         await this.send(
           organizationId,
@@ -73,36 +91,60 @@ export class MeshPeers implements OnModuleInit {
   }
 
   /**
-   * A server's Hello: records the version it holds. A higher one than the organization's makes
-   * every server get a set above it. Otherwise the server gets the current set, unless a set is
-   * already on its way to it: at the version it holds too, since a control plane restored from a
-   * snapshot can issue a version again for another set (ADR 0033), and the agent applies a set at
-   * its own version.
+   * A server's Hello: records the version it holds. A higher one than the organization's queues a
+   * run that sends every server a set above it. Otherwise the server gets the current set, unless
+   * a set is already on its way to it: at the version it holds too, since a control plane restored
+   * from a snapshot can issue a version again for another set (ADR 0033), and the agent applies a
+   * set at its own version.
    */
-  async hello(identity: NodeIdentity, held: bigint, now = new Date()): Promise<void> {
+  async hello(identity: NodeIdentity, reported: bigint, now = new Date()): Promise<void> {
     const { organizationId, nodeId } = identity;
-    const above = await this.transaction.runTenant(organizationId, async () => {
-      await this.nodes.setPeerListVersion(organizationId, nodeId, held);
-      const current = await this.meshes.current(organizationId);
-      if (held > current) return held;
-      if (current === 0n) return undefined;
+    await this.transaction.runTenant(organizationId, async () => {
+      const { held, current } = await this.record(identity, reported, now, true);
+      if (held > current || current === 0n) return;
       const members = meshMembers(await this.allNodes(organizationId));
       const member = members.find((candidate) => candidate.id === nodeId);
-      if (!member) return undefined;
+      if (!member) return;
       const waiting = await this.actionStore.deliverable(organizationId, nodeId, now);
-      if (waiting.some((action) => action.kind === 'configurePeers')) return undefined;
+      if (waiting.some((action) => action.kind === 'configurePeers')) return;
       const key = `wg:${current.toString()}:${nodeId}:${String(now.getTime())}`;
       await this.send(organizationId, member, members, current, key, now);
-      return undefined;
     });
-    if (above !== undefined) await this.sync(organizationId, above, now);
   }
 
   /** A state report: records the version the server holds. */
-  observe(identity: NodeIdentity, held: bigint): Promise<void> {
-    return this.transaction.runTenant(identity.organizationId, () =>
-      this.nodes.setPeerListVersion(identity.organizationId, identity.nodeId, held),
+  async observe(identity: NodeIdentity, reported: bigint, now = new Date()): Promise<void> {
+    await this.transaction.runTenant(identity.organizationId, () =>
+      this.record(identity, reported, now, false),
     );
+  }
+
+  /**
+   * Records the version a server holds, audited when it changes. One higher than the
+   * organization's queues a run above it, through its event: at a Hello, or when a state report
+   * changes it. A run that fails is retried by the queue, without waiting for another change.
+   */
+  private async record(
+    identity: NodeIdentity,
+    reported: bigint,
+    now: Date,
+    hello: boolean,
+  ): Promise<{ held: bigint; current: bigint }> {
+    const { organizationId, nodeId } = identity;
+    const held = plausibleVersion(reported, now);
+    if (held !== reported)
+      this.logger.warn({ organizationId, nodeId }, 'peer set version too far ahead, ignored');
+    const changed = await this.nodes.setPeerListVersion(organizationId, nodeId, held);
+    const current = await this.meshes.current(organizationId);
+    const events = [];
+    if (changed)
+      events.push(
+        nodePeerListVersionChanged({ organizationId, nodeId, from: changed.from, to: held }),
+      );
+    if (held > current && (hello || changed))
+      events.push(nodePeerListVersionAhead({ organizationId, nodeId, version: held, current }));
+    if (events.length > 0) await this.events.publish(events);
+    return { held, current };
   }
 
   private async send(

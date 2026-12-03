@@ -120,12 +120,28 @@ export class PrismaNodeStore implements NodeStore {
     });
   }
 
-  async setPeerListVersion(organizationId: string, id: string, version: bigint): Promise<void> {
-    await this.database.client.node.updateMany({
-      // Unchanged most of the time: a state report every 30 seconds writes nothing then.
-      where: { organizationId, id, status: { not: 'removed' }, peerListVersion: { not: version } },
+  async setPeerListVersion(
+    organizationId: string,
+    id: string,
+    version: bigint,
+  ): Promise<{ readonly from: bigint } | undefined> {
+    // Unchanged most of the time: a state report every 30 seconds writes nothing then.
+    const node = await this.database.client.node.findFirst({
+      where: { organizationId, id, status: { not: 'removed' } },
+      select: { peerListVersion: true },
+    });
+    if (!node || node.peerListVersion === version) return undefined;
+    // Compare-and-set: of two reports at once, one changes the version and says what it replaced.
+    const written = await this.database.client.node.updateMany({
+      where: {
+        organizationId,
+        id,
+        status: { not: 'removed' },
+        peerListVersion: node.peerListVersion,
+      },
       data: { peerListVersion: version },
     });
+    return written.count === 1 ? { from: node.peerListVersion } : undefined;
   }
 
   async setWireGuard(
@@ -202,6 +218,7 @@ function nodeRecord(row: Node): NodeRecord {
 /** Arbitrary keys of the transaction locks that serialize WireGuard allocations (ADR 0033). */
 const WIREGUARD_RANGES_LOCK = 7_315_330;
 const WIREGUARD_ADDRESSES_LOCK = 7_315_331;
+const WIREGUARD_MESH_LOCK = 7_315_332;
 
 @Injectable()
 export class PrismaWireGuardStore implements WireGuardStore {
@@ -285,6 +302,11 @@ export class PrismaMeshStore implements MeshStore {
       select: { version: true },
     });
     return mesh?.version ?? 0n;
+  }
+
+  async lock(organizationId: string): Promise<void> {
+    await this.database.client
+      .$executeRaw`SELECT pg_advisory_xact_lock(${WIREGUARD_MESH_LOCK}::int, hashtext(${organizationId}))`;
   }
 
   async next(organizationId: string, above: bigint, floor: bigint): Promise<bigint> {
