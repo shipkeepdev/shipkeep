@@ -11,8 +11,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/shipkeepdev/shipkeep/lib/secret"
@@ -66,32 +64,15 @@ func (k Key) IsZero() bool { return k.public == "" }
 // is refused and left as it is: replacing it would silently change the node's identity in the mesh.
 // Removing it by hand, then restarting the agent, gives the node a new key.
 func LoadOrCreateKey(dir string) (Key, error) {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return Key{}, fmt.Errorf("open state directory: %w", err)
-	}
-	defer root.Close() //nolint:errcheck // read-only directory handle
-	info, err := root.Lstat(KeyFile)
+	data, err := readPrivateFile(dir, KeyFile, keyFileBytes)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return createKey(dir)
 	case err != nil:
-		return Key{}, fmt.Errorf("inspect WireGuard key: %w", err)
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || info.Size() != keyFileBytes {
-		return Key{}, errors.New("WireGuard key must be a regular 0600 file of one key")
-	}
-	file, err := root.Open(KeyFile)
-	if err != nil {
-		return Key{}, fmt.Errorf("open WireGuard key: %w", err)
-	}
-	defer file.Close() //nolint:errcheck // read-only file
-	data, err := io.ReadAll(io.LimitReader(file, keyFileBytes+1))
-	if err != nil {
-		return Key{}, fmt.Errorf("read WireGuard key: %w", err)
+		return Key{}, fmt.Errorf("WireGuard key: %w", err)
 	}
 	text, ok := strings.CutSuffix(string(data), "\n")
-	if !ok {
+	if !ok || len(data) != keyFileBytes {
 		return Key{}, errors.New("WireGuard key file holds no key")
 	}
 	return parsePrivateKey(text)
@@ -110,7 +91,7 @@ func parsePrivateKey(text string) (Key, error) {
 	return Key{private: secret.NewString(text), public: base64.StdEncoding.EncodeToString(private.PublicKey().Bytes())}, nil
 }
 
-// createKey generates a key and writes it whole, synced, before it takes the key file's name.
+// createKey generates a key and stores it whole before it takes the key file's name.
 func createKey(dir string) (Key, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -124,36 +105,8 @@ func createKey(dir string) (Key, error) {
 	if err != nil {
 		return Key{}, err
 	}
-	file, err := os.CreateTemp(dir, ".wireguard-key-*")
-	if err != nil {
-		return Key{}, fmt.Errorf("create WireGuard key: %w", err)
-	}
-	defer os.Remove(file.Name()) //nolint:errcheck // gone once renamed
-	defer file.Close()           //nolint:errcheck // closed before the rename below
-	// CreateTemp asks for 0600 but the umask can take more away (0400 under umask 0277), and the
-	// next start refuses anything but 0600: the mode is set whole before the key is written.
-	if err := file.Chmod(0o600); err != nil {
-		return Key{}, fmt.Errorf("set the WireGuard key's mode: %w", err)
-	}
-	if _, err := file.WriteString(text + "\n"); err != nil {
-		return Key{}, fmt.Errorf("write WireGuard key: %w", err)
-	}
-	if err := file.Sync(); err != nil {
-		return Key{}, fmt.Errorf("sync WireGuard key: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		return Key{}, fmt.Errorf("close WireGuard key: %w", err)
-	}
-	if err := os.Rename(file.Name(), filepath.Join(dir, KeyFile)); err != nil {
-		return Key{}, fmt.Errorf("store WireGuard key: %w", err)
-	}
-	directory, err := os.Open(dir) //nolint:gosec // the agent's own state directory, never remote input
-	if err != nil {
-		return Key{}, fmt.Errorf("open state directory: %w", err)
-	}
-	defer directory.Close() //nolint:errcheck // sync result checked below
-	if err := directory.Sync(); err != nil {
-		return Key{}, fmt.Errorf("sync state directory: %w", err)
+	if err := writePrivateFile(dir, KeyFile, []byte(text+"\n")); err != nil {
+		return Key{}, fmt.Errorf("WireGuard key: %w", err)
 	}
 	return key, nil
 }

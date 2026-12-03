@@ -2745,11 +2745,15 @@ func (x *RestoreDatabase) GetConfirmationToken() string {
 // Replace the WireGuard peer set of the node.
 type ConfigurePeers struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Peers []*WireGuardPeer       `protobuf:"bytes,1,rep,name=peers,proto3" json:"peers,omitempty"`
-	// The node's own address inside the organization's WireGuard CIDR.
+	// The whole peer set, never a difference (ADR 0033).
+	Peers []*WireGuardPeer `protobuf:"bytes,1,rep,name=peers,proto3" json:"peers,omitempty"`
+	// The node's own address with its organization's prefix, for example `10.210.0.7/24`.
 	LocalAddress string `protobuf:"bytes,2,opt,name=local_address,json=localAddress,proto3" json:"local_address,omitempty"`
-	// Listen port of the local WireGuard interface.
-	ListenPort    uint32 `protobuf:"varint,3,opt,name=listen_port,json=listenPort,proto3" json:"listen_port,omitempty"`
+	// Listen port of the local WireGuard interface: 51820.
+	ListenPort uint32 `protobuf:"varint,3,opt,name=listen_port,json=listenPort,proto3" json:"listen_port,omitempty"`
+	// Version of this peer set. A node never applies a version lower than the one it holds, and
+	// reports the one it holds in `Hello.peer_list_version` and in its state reports.
+	Version       uint64 `protobuf:"varint,4,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2801,6 +2805,13 @@ func (x *ConfigurePeers) GetLocalAddress() string {
 func (x *ConfigurePeers) GetListenPort() uint32 {
 	if x != nil {
 		return x.ListenPort
+	}
+	return 0
+}
+
+func (x *ConfigurePeers) GetVersion() uint64 {
+	if x != nil {
+		return x.Version
 	}
 	return 0
 }
@@ -3932,12 +3943,13 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\ts3_target\x18\x03 \x01(\v2\x1b.shipkeep.agent.v1.S3TargetR\bs3Target\x12\x1a\n" +
 	"\bdatabase\x18\x04 \x01(\tR\bdatabase\x12'\n" +
 	"\x0fexpected_sha256\x18\x05 \x01(\tR\x0eexpectedSha256\x122\n" +
-	"\x12confirmation_token\x18\x06 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\"\x8e\x01\n" +
+	"\x12confirmation_token\x18\x06 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\"\xa8\x01\n" +
 	"\x0eConfigurePeers\x126\n" +
 	"\x05peers\x18\x01 \x03(\v2 .shipkeep.agent.v1.WireGuardPeerR\x05peers\x12#\n" +
 	"\rlocal_address\x18\x02 \x01(\tR\flocalAddress\x12\x1f\n" +
 	"\vlisten_port\x18\x03 \x01(\rR\n" +
-	"listenPort\"\x0e\n" +
+	"listenPort\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\x04R\aversion\"\x0e\n" +
 	"\fCollectFacts\"\x98\x01\n" +
 	"\fUpgradeAgent\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x10\n" +

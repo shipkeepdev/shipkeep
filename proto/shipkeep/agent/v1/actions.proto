@@ -421,11 +421,15 @@ message RestoreDatabase {
 
 // Replace the WireGuard peer set of the node.
 message ConfigurePeers {
+  // The whole peer set, never a difference (ADR 0033).
   repeated WireGuardPeer peers = 1;
-  // The node's own address inside the organization's WireGuard CIDR.
+  // The node's own address with its organization's prefix, for example `10.210.0.7/24`.
   string local_address = 2;
-  // Listen port of the local WireGuard interface.
+  // Listen port of the local WireGuard interface: 51820.
   uint32 listen_port = 3;
+  // Version of this peer set. A node never applies a version lower than the one it holds, and
+  // reports the one it holds in `Hello.peer_list_version` and in its state reports.
+  uint64 version = 4;
 }
 
 // Report hardware and software facts.
