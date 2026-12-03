@@ -81,58 +81,6 @@
     if (motion.matches) showStep((step = 6));
   });
 
-  // Gutters: columns of dots, drawn once per size.
-  $$('.gut canvas').forEach((canvas) => {
-    const draw = () => {
-      const width = canvas.clientWidth;
-      const height = canvas.clientHeight;
-      if (!width || !height) return;
-      canvas.width = width;
-      canvas.height = height;
-      const context = canvas.getContext('2d');
-      let seed = Number(canvas.dataset.seed);
-      const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-      for (let x = 3; x < width; x += 5) {
-        let y = -random() * 200;
-        while (y < height) {
-          const length = 30 + Math.pow(random(), 1.6) * 320;
-          const gap = 40 + random() * 260;
-          const hot = random() < 0.08;
-          const alpha = hot ? 0.45 + random() * 0.35 : 0.07 + random() * 0.2;
-          const tone = hot ? 236 : 150 + Math.floor(random() * 60);
-          context.fillStyle = `rgba(${tone},${tone},${tone + 4},${alpha.toFixed(3)})`;
-          for (let yy = y; yy < y + length && yy < height; yy += 3)
-            context.fillRect(x, yy, 1.6, 1.6);
-          y += length + gap;
-        }
-      }
-    };
-    draw();
-    new ResizeObserver(draw).observe(canvas);
-  });
-
-  // Gutter badge: the deployment advances as the page scrolls.
-  const badge = $('#sk-trav');
-  const stages = JSON.parse(badge.dataset.stages);
-  const marks = ['region', 'opensource', 'pourquoi', 'comparer', 'equipe', 'installer'].map((id) =>
-    document.getElementById(id),
-  );
-  let stage = -1;
-  const onScroll = () => {
-    const middle = innerHeight * 0.55;
-    let reached = 0;
-    marks.forEach((mark, i) => {
-      if (mark.getBoundingClientRect().top < middle) reached = i;
-    });
-    if (reached === stage) return;
-    stage = reached;
-    $('.lb', badge).textContent = stages[stage];
-    $('.nn', badge).textContent = `${stage + 1}/6`;
-    badge.classList.toggle('live', stage === 5);
-  };
-  addEventListener('scroll', onScroll, { passive: true });
-  onScroll();
-
   // Anatomy: an exploded view of the five layers, which open one by one.
   const figure = $('#sk-anatomy');
   const layers = $$('#anatomie .layer');

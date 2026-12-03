@@ -125,18 +125,16 @@ h1{max-width:820px;font-size:clamp(40px,6.4vw,84px);font-weight:400;letter-spaci
 .step .k span{overflow:hidden;text-overflow:ellipsis}
 .step .v{margin-top:4px;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-/* Middle column with the gutters */
+/* Middle column, framed like a drawing: two dashed rails, a faint grid of dots in the margins, and
+   at the top of every section a dashed rule with a node where it crosses each rail. Nothing moves. */
 .mid{position:relative;max-width:1240px;margin:0 auto;border-left:1px dashed #2A2A2E;border-right:1px dashed #2A2A2E;padding-bottom:130px}
-.gut{position:absolute;top:0;bottom:0;width:clamp(16px,7vw,120px);pointer-events:none}
+.gut{position:absolute;top:0;bottom:0;width:clamp(16px,7vw,120px);pointer-events:none;background-image:radial-gradient(circle,rgba(242,242,243,0.13) 0.8px,transparent 1.2px);background-size:12px 12px;background-position:6px 6px;-webkit-mask-image:linear-gradient(to bottom,transparent,#000 240px,#000 calc(100% - 240px),transparent);mask-image:linear-gradient(to bottom,transparent,#000 240px,#000 calc(100% - 240px),transparent)}
 .gut.l{left:0;border-right:1px dashed #2A2A2E}
 .gut.r{right:0;border-left:1px dashed #2A2A2E}
-.gut canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-.trav{position:sticky;top:44vh;margin:48px auto;width:max-content;white-space:nowrap;text-align:center;display:flex;flex-direction:column;align-items:center;gap:7px;padding:11px 9px;background:#000;border:1px solid #2A2A2E;border-radius:10px;font-size:10.5px;color:#8E8E94}
-.trav .dot{width:11px;height:11px;border-radius:50%;border:2px solid #F2F2F3;transition:background 300ms}
-.trav.live .dot{background:#F2F2F3}
-.trav .sha{color:#F2F2F3}
-.trav .nn{color:#5A5A60}
-@media (max-width:1180px){.trav{display:none}}
+.mid>.sec~.sec{border-top:1px dashed #2A2A2E}
+.mid>.sec::before,.mid>.sec::after{content:"";position:absolute;top:-5px;width:9px;height:9px;background:#000;border:1px solid #3A3A3E;border-radius:2px;z-index:2}
+.mid>.sec::before{left:calc(clamp(16px,7vw,120px) - 5px)}
+.mid>.sec::after{right:calc(clamp(16px,7vw,120px) - 5px)}
 
 .sec{position:relative;padding:130px clamp(16px,7vw,120px) 0;text-align:center;scroll-margin-top:20px}
 .sec h2{font-size:clamp(32px,4.4vw,50px);font-weight:400;letter-spacing:-0.035em;line-height:1.05;text-wrap:balance}
