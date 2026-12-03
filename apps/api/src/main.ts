@@ -20,6 +20,7 @@ import { ImageRetentionWorker } from './modules/deployments/infrastructure/image
 import { PushWorker } from './modules/deployments/infrastructure/push-worker';
 import { ExecSessionChecks } from './modules/fleet/infrastructure/exec-session-checks';
 import { AgentUpgradeWorker } from './modules/fleet/infrastructure/agent-upgrade-worker';
+import { MeshPeersQueue } from './modules/fleet/infrastructure/mesh-peers-queue';
 import { AppConfig } from './platform/config/app-config';
 import { API_VERSION } from './platform/health/health.controller';
 import { API_PREFIX } from './platform/http/constants';
@@ -61,6 +62,7 @@ async function main(): Promise<void> {
     await app.get(PushWorker).start();
     await app.get(ImageRetentionWorker).start();
     await app.get(AgentUpgradeWorker).start();
+    await app.get(MeshPeersQueue).start();
     // Before the API listens: no exec session of this process exists yet (issue #489).
     await app.get(ExecSessionChecks).start();
     await app.listen(port);

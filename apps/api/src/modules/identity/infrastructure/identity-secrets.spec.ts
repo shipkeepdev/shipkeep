@@ -21,18 +21,25 @@ describe('identity secrets', () => {
     expect(hashToken('session', first)).not.toBe(hashToken('reset', first));
     expect(hashToken('session', first)).toBe(hashToken('session', first));
   });
-  it('uses salted Argon2id and performs equivalent work for unknown accounts', async () => {
-    const hasher = new PasswordHasher();
-    const password = new Secret('long enough test password');
-    const first = await hasher.hash(password);
-    const second = await hasher.hash(password);
-    expect(first.expose()).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=1\$/);
-    expect(first.expose()).not.toBe(second.expose());
-    expect(await hasher.verify(first, password)).toBe(true);
-    expect(await hasher.verify(first, new Secret('incorrect password'))).toBe(false);
-    expect(await hasher.verify(undefined, password)).toBe(false);
-    expect(await hasher.verify(new Secret('invalid hash'), password)).toBe(false);
-  });
+  // Six Argon2id runs at the production cost (64 MiB, t=3): under a second together on a
+  // workstation, but past Vitest's default 5 s on a CI runner busy with other projects' tasks
+  // (run 47129017012).
+  it(
+    'uses salted Argon2id and performs equivalent work for unknown accounts',
+    { timeout: 30_000 },
+    async () => {
+      const hasher = new PasswordHasher();
+      const password = new Secret('long enough test password');
+      const first = await hasher.hash(password);
+      const second = await hasher.hash(password);
+      expect(first.expose()).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=1\$/);
+      expect(first.expose()).not.toBe(second.expose());
+      expect(await hasher.verify(first, password)).toBe(true);
+      expect(await hasher.verify(first, new Secret('incorrect password'))).toBe(false);
+      expect(await hasher.verify(undefined, password)).toBe(false);
+      expect(await hasher.verify(new Secret('invalid hash'), password)).toBe(false);
+    },
+  );
   it('validates RFC 6238 SHA-1 codes with a bounded window and rejects replays', () => {
     const secret = new Secret(OTPAuth.Secret.fromUTF8('12345678901234567890').base32);
     expect(matchTotp(secret, '287082', 59_000, null)).toBe(1);
