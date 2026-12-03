@@ -995,7 +995,8 @@ if [[ -z $control_plane_only ]]; then
   [[ -z $listeners ]] || fail 'Port 443 is occupied.'
   listeners=$(ss -H -ltn 'sport = :7480') || fail 'Cannot inspect TCP ports.'
   [[ -z $listeners ]] || fail 'Port 7480 is occupied; the egress proxy of the Docker daemon listens there.'
-  listeners=$(ss -H -lun "sport = :$mesh_port") || fail 'Cannot inspect UDP ports.'
+  # Every UDP socket on the port, a connected one included: -l alone shows only listening ones.
+  listeners=$(ss -H -uan "sport = :$mesh_port") || fail 'Cannot inspect UDP ports.'
   [[ -z $listeners ]] || fail "UDP port $mesh_port is occupied; the private network between servers listens there (ADR 0033)."
   [[ ! -e /usr/bin/caddy && ! -e /etc/apt/sources.list.d/shipkeep-caddy.sources && ! -e /etc/apt/keyrings/shipkeep-caddy.gpg && ! -e /etc/apt/keyrings/shipkeep-caddy.asc ]] || fail 'Caddy is already installed; reconcile it manually.'
   for service in caddy.service caddy-api.service; do
