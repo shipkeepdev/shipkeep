@@ -7,11 +7,18 @@ import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import {
   nodePeerListVersionAhead,
   nodePeerListVersionChanged,
+  nodeWireguardAddressReleased,
   wireguardPeersSent,
 } from '../domain/events';
 import type { NodeRecord } from '../domain/node';
 import type { NodeIdentity } from '../domain/node-identity';
-import { type MeshMember, meshMembers, peerSetFor, plausibleVersion } from '../domain/peer-set';
+import {
+  type MeshMember,
+  meshMembers,
+  peerSetFor,
+  plausibleVersion,
+  releasableAddresses,
+} from '../domain/peer-set';
 
 import { AgentActions } from './agent-actions';
 import {
@@ -74,6 +81,8 @@ export class MeshPeers implements OnModuleInit {
         if (ids.has(node.id) && held > highest) highest = held;
       }
       const version = await this.meshes.next(organizationId, highest, BigInt(now.getTime()));
+      // The removed nodes this set is the first to leave out: their addresses wait for it (#604).
+      await this.nodes.markDropped(organizationId, version);
       for (const member of members)
         await this.send(
           organizationId,
@@ -86,6 +95,8 @@ export class MeshPeers implements OnModuleInit {
       await this.events.publish([
         wireguardPeersSent({ organizationId, version, servers: members.length }),
       ]);
+      // Read again: the nodes this set dropped carry their version now.
+      await this.release(organizationId, await this.allNodes(organizationId));
       return version;
     });
   }
@@ -120,6 +131,35 @@ export class MeshPeers implements OnModuleInit {
   }
 
   /**
+   * Frees the addresses of removed nodes that every server of the mesh has stopped using (ADR 0033,
+   * #604), each audited. A new server may take them from then on.
+   */
+  private async release(organizationId: string, nodes: readonly NodeRecord[]): Promise<void> {
+    if (!nodes.some((node) => node.status === 'removed' && node.wireguardIp && node.droppedVersion))
+      return;
+    const current = await this.meshes.current(organizationId);
+    // A version counts only if this control plane sent the server a set at it. One a server holds
+    // from before a restore was never sent by the restored control plane, and frees nothing, even
+    // once the versions issued since have passed it.
+    const members = new Set(meshMembers(nodes).map((member) => member.id));
+    const vouched: NodeRecord[] = [];
+    for (const node of nodes) {
+      const held = node.peerListVersion ?? 0n;
+      const sent =
+        !members.has(node.id) ||
+        (held > 0n &&
+          held <= current &&
+          (await this.actionStore.sentPeerSet(organizationId, node.id, held)));
+      vouched.push(sent ? node : { ...node, peerListVersion: 0n });
+    }
+    const released = [];
+    for (const { id, address } of releasableAddresses(vouched, current))
+      if (await this.nodes.releaseWireGuard(organizationId, id, address))
+        released.push(nodeWireguardAddressReleased({ organizationId, nodeId: id, address }));
+    if (released.length > 0) await this.events.publish(released);
+  }
+
+  /**
    * Records the version a server holds, audited when it changes. One higher than the
    * organization's queues a run above it, through its event: at a Hello, or when a state report
    * changes it. A run that fails is retried by the queue, without waiting for another change.
@@ -135,6 +175,8 @@ export class MeshPeers implements OnModuleInit {
     if (held !== reported)
       this.logger.warn({ organizationId, nodeId }, 'peer set version too far ahead, ignored');
     const changed = await this.nodes.setPeerListVersion(organizationId, nodeId, held);
+    // A server that moved to a newer set may have been the last to hold a removed node's address.
+    if (changed) await this.release(organizationId, await this.allNodes(organizationId));
     const current = await this.meshes.current(organizationId);
     const events = [];
     if (changed)

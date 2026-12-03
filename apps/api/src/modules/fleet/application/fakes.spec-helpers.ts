@@ -133,6 +133,31 @@ export class MemoryNodeStore implements NodeStore {
     this.nodes[index] = { ...node, peerListVersion: version };
     return Promise.resolve({ from });
   }
+  markDropped(organizationId: string, version: bigint): Promise<void> {
+    this.nodes.forEach((node, index) => {
+      if (
+        node.organizationId === organizationId &&
+        node.status === 'removed' &&
+        node.wireguardIp &&
+        !node.droppedVersion
+      )
+        this.nodes[index] = { ...node, droppedVersion: version };
+    });
+    return Promise.resolve();
+  }
+  releaseWireGuard(organizationId: string, id: string, address: string): Promise<boolean> {
+    const index = this.nodes.findIndex(
+      (node) =>
+        node.organizationId === organizationId &&
+        node.id === id &&
+        node.status === 'removed' &&
+        node.wireguardIp === address,
+    );
+    const node = index < 0 ? undefined : this.nodes[index];
+    if (!node) return Promise.resolve(false);
+    this.nodes[index] = { ...node, wireguardIp: null, droppedVersion: null };
+    return Promise.resolve(true);
+  }
   setWireGuard(
     organizationId: string,
     id: string,

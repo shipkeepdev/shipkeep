@@ -143,6 +143,24 @@ export function nodePeerListVersionAhead(input: {
   });
 }
 
+/**
+ * A removed node's WireGuard address is free again: every server of its organization applied a
+ * peer set without it (ADR 0033, #604), so a new server may take it.
+ */
+export function nodeWireguardAddressReleased(input: {
+  organizationId: string;
+  nodeId: string;
+  address: string;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.wireguard_address_released',
+    organizationId: input.organizationId,
+    actor: SYSTEM_ACTOR,
+    target: { type: 'node', id: input.nodeId },
+    payload: { address: input.address },
+  });
+}
+
 /** Installation-wide key material (no organization): the CA or the confirmation signing key. */
 export function installationKeyCreated(input: {
   keyId: string;

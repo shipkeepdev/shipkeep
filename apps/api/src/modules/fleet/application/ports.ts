@@ -138,6 +138,16 @@ export interface NodeStore {
     id: string,
     version: bigint,
   ): Promise<{ readonly from: bigint } | undefined>;
+  /**
+   * Run under `runTenant(organizationId)`: records `version` as the first peer set without each
+   * removed node that still holds its address and has no such version yet.
+   */
+  markDropped(organizationId: string, version: bigint): Promise<void>;
+  /**
+   * Run under `runTenant(organizationId)`: frees the address of a removed node that still holds
+   * `address`. False when it no longer does.
+   */
+  releaseWireGuard(organizationId: string, id: string, address: string): Promise<boolean>;
   /** Run under `runTenant(organizationId)`: at most 100 nodes, newest first, exclusive cursor. */
   list(organizationId: string, beforeId?: string): Promise<NodeRecord[]>;
   /**
@@ -202,6 +212,12 @@ export interface AgentActionStore {
     nodeId: string,
     key: string,
   ): Promise<AgentActionRecord | undefined>;
+  /**
+   * Whether the node was sent a WireGuard peer set at `version` (`wg:<version>:<node>`, from a run
+   * or a Hello). After a restore, the actions are the restored control plane's own: a version a
+   * server holds from before the restore was never sent by it.
+   */
+  sentPeerSet(organizationId: string, nodeId: string, version: bigint): Promise<boolean>;
   /**
    * The organization's action with this key, whichever node it went to, locked until the
    * transaction ends. A deployment's keys name it (`d:<deployment>:…`), so they are its own.
