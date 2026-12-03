@@ -308,6 +308,51 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     expect(await run).toBeGreaterThan(0n);
   });
 
+  // #604: once every server applied a set without a removed node, its address goes to a new one.
+  it("gives a removed node's address again once every server acknowledged its removal", async () => {
+    if (!app) throw new Error('application did not start');
+    const org = '0192f0c0-0000-7000-8000-00000000f033';
+    await db.createOrganization(org);
+    const one = await enroll(org, 'stays-one');
+    const two = await enroll(org, 'stays-two');
+    const gone = await enroll(org, 'leaves');
+    const unit = app.get(PrismaUnitOfWork);
+    const nodes = app.get<NodeStore>(NODE_STORE);
+    const remove = (nodeId: string) =>
+      unit.runTenant(org, () => nodes.remove(org, nodeId, new Date()));
+    const addressOf = async (nodeId: string) =>
+      (await rows('SELECT host(wireguard_ip) AS ip FROM nodes WHERE id = $1', [nodeId]))[0]?.['ip'];
+    const peers = app.get(MeshPeers);
+    await remove(gone.nodeId);
+    const first = await peers.sync(org);
+    // A server enrolled now cannot take it, and, holding no set yet, holds it back too.
+    const late = await enroll(org, 'late');
+    expect(late.wireguardIp).not.toBe(gone.wireguardIp);
+    for (const server of [one, two])
+      await peers.observe({ organizationId: org, nodeId: server.nodeId, serial: '0a' }, first);
+    expect(await addressOf(gone.nodeId)).toBe(gone.wireguardIp);
+    // A version this control plane never sent, as a server restored from before a restore would
+    // hold, frees nothing, even once the next run has issued versions above it.
+    const never = first + 1n;
+    await peers.observe({ organizationId: org, nodeId: two.nodeId, serial: '0a' }, never);
+    // Once that server leaves too, every server left holds a set without the first one.
+    await remove(late.nodeId);
+    const second = await peers.sync(org);
+    expect(second).toBeGreaterThan(never);
+    expect(await addressOf(gone.nodeId)).toBe(gone.wireguardIp);
+    // The set this control plane sent: the address is free.
+    await peers.observe({ organizationId: org, nodeId: two.nodeId, serial: '0a' }, second);
+    expect(await addressOf(gone.nodeId)).toBeNull();
+    expect(await addressOf(late.nodeId)).toBe(late.wireguardIp);
+    expect((await enroll(org, 'takes-it')).wireguardIp).toBe(gone.wireguardIp);
+    expect(
+      await rows(
+        "SELECT metadata FROM audit_events WHERE target_id = $1 AND action = 'fleet.node.wireguard_address_released'",
+        [gone.nodeId],
+      ),
+    ).toEqual([{ metadata: { address: gone.wireguardIp } }]);
+  });
+
   it('refuses a range given twice, one that is not a /24, and a node address that is not a host', async () => {
     const refused = async (sql: string, values: readonly unknown[], code: string) => {
       await expect(db.admin.query(sql, [...values])).rejects.toMatchObject({ code });

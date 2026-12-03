@@ -84,6 +84,21 @@ export class PrismaAgentActionStore implements AgentActionStore {
     return row ? this.record(row) : undefined;
   }
 
+  async sentPeerSet(organizationId: string, nodeId: string, version: bigint): Promise<boolean> {
+    // `wg:<version>:<node>` from a run, the same with `:<time>` from a Hello. Node ids have a
+    // fixed length, so no other node's key starts with this one.
+    const row = await this.database.client.agentAction.findFirst({
+      where: {
+        organizationId,
+        nodeId,
+        kind: 'configurePeers',
+        idempotencyKey: { startsWith: `wg:${version.toString()}:${nodeId}` },
+      },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
   async hasUnfinished(
     organizationId: string,
     nodeId: string,

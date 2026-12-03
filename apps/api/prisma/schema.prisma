@@ -331,6 +331,8 @@ model Node {
   wireguardPublicKey  String?              @map("wireguard_public_key") @db.VarChar(44)
   /// The version of the WireGuard peer set the node says it applied (ADR 0033).
   peerListVersion     BigInt               @default(0) @map("peer_list_version")
+  /// For a removed node: the version of the first peer set sent without it (ADR 0033, #604).
+  droppedVersion      BigInt?              @map("wireguard_dropped_version")
   certificates        NodeCertificate[]
   readoption          NodeReadoption?
   domainCertificates  DomainCertificate[]

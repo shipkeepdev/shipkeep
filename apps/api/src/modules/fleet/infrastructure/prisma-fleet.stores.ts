@@ -144,6 +144,26 @@ export class PrismaNodeStore implements NodeStore {
     return written.count === 1 ? { from: node.peerListVersion } : undefined;
   }
 
+  async markDropped(organizationId: string, version: bigint): Promise<void> {
+    await this.database.client.node.updateMany({
+      where: {
+        organizationId,
+        status: 'removed',
+        wireguardIp: { not: null },
+        droppedVersion: null,
+      },
+      data: { droppedVersion: version },
+    });
+  }
+
+  async releaseWireGuard(organizationId: string, id: string, address: string): Promise<boolean> {
+    const result = await this.database.client.node.updateMany({
+      where: { organizationId, id, status: 'removed', wireguardIp: address },
+      data: { wireguardIp: null, droppedVersion: null },
+    });
+    return result.count === 1;
+  }
+
   async setWireGuard(
     organizationId: string,
     id: string,
@@ -212,6 +232,7 @@ function nodeRecord(row: Node): NodeRecord {
     wireguardIp: row.wireguardIp,
     wireguardPublicKey: row.wireguardPublicKey,
     peerListVersion: row.peerListVersion,
+    droppedVersion: row.droppedVersion,
   };
 }
 
