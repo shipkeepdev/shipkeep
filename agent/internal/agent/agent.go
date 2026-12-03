@@ -144,12 +144,12 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	}
 	// The mesh, on every server that joins it; a control-plane-only machine joins later. Its kept
 	// peer set comes back before the control plane is reached (ADR 0006), behind its firewall table
-	// (#604), which it writes again every 30 seconds.
+	// (#604), which it writes again when nftables reports a change and every 30 seconds.
 	var mesh *wireguard.Mesh
 	if ownsCaddy(a.cfg.Node.Role) {
 		mesh = &wireguard.Mesh{StateDir: a.cfg.Paths.StateDir, Key: key, Firewall: &wireguard.Firewall{Logger: a.logger}, Link: wireguard.NetlinkLink{}, Logger: a.logger}
-		if err := mesh.Restore(); err != nil {
-			a.logger.Warn("private network not restored: the control plane sends the peer set again", "error", err)
+		if err := mesh.Restore(reconcileCtx); err != nil {
+			a.logger.Warn("private network not restored yet: it comes up once it can, and the control plane sends the peer set again", "error", err)
 		}
 		reconciling.Go(func() { mesh.Run(reconcileCtx) })
 	}
