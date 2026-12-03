@@ -90,6 +90,59 @@ export function nodeWireguardAddressAssigned(input: {
   });
 }
 
+/**
+ * Every server of an organization's mesh was sent its peer set at a new version (ADR 0033): after a
+ * server joined, left, changed its key or its public addresses, or reported a higher version.
+ */
+export function wireguardPeersSent(input: {
+  organizationId: string;
+  version: bigint;
+  servers: number;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.wireguard_peers.sent',
+    organizationId: input.organizationId,
+    actor: SYSTEM_ACTOR,
+    target: { type: 'organization', id: input.organizationId },
+    payload: { version: input.version.toString(), servers: input.servers },
+  });
+}
+
+/** The peer set version a node holds changed, from its Hello or a state report (ADR 0033). */
+export function nodePeerListVersionChanged(input: {
+  organizationId: string;
+  nodeId: string;
+  from: bigint;
+  to: bigint;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.peer_list_version_changed',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.nodeId },
+    target: { type: 'node', id: input.nodeId },
+    payload: { from: input.from.toString(), to: input.to.toString() },
+  });
+}
+
+/**
+ * A node holds a peer set version above the organization's, issued before a restore of the
+ * control plane (ADR 0033): every server gets a set above it, through a queued run.
+ */
+export function nodePeerListVersionAhead(input: {
+  organizationId: string;
+  nodeId: string;
+  version: bigint;
+  current: bigint;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.peer_list_version_ahead',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.nodeId },
+    target: { type: 'node', id: input.nodeId },
+    payload: { version: input.version.toString(), current: input.current.toString() },
+  });
+}
+
 /** Installation-wide key material (no organization): the CA or the confirmation signing key. */
 export function installationKeyCreated(input: {
   keyId: string;

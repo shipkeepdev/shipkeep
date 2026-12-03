@@ -6,6 +6,8 @@ import { join, resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import * as x509 from '@peculiar/x509';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { fromBinary } from '@bufbuild/protobuf';
+import { ActionRequestSchema } from '@shipkeep/proto-ts';
 import { Client } from 'pg';
 
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
@@ -16,7 +18,15 @@ import { resetDatabase } from '../../testing/reset-database';
 
 import { EnrollNode } from './application/enroll-node';
 import { IssueJoinToken } from './application/issue-join-token';
-import { NODE_STORE, type NodeStore } from './application/ports';
+import { MeshPeers } from './application/mesh-peers';
+import {
+  AGENT_ACTION_STORE,
+  type AgentActionStore,
+  MESH_STORE,
+  type MeshStore,
+  NODE_STORE,
+  type NodeStore,
+} from './application/ports';
 import { WireGuardMembership } from './application/wireguard-membership';
 import {
   generateEd25519KeyPair,
@@ -184,6 +194,118 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
           (row['metadata'] as { from: string | null }).from === from,
       )?.['created_at'] as Date;
     expect(changedAt(key).getTime()).toBeGreaterThanOrEqual(changedAt(null).getTime());
+  });
+
+  // ADR 0033: every server of a mesh gets its set; a change queues the organization's run.
+  it('sends every server of a mesh its peer set, versioned, and queues a run on each change', async () => {
+    if (!app) throw new Error('application did not start');
+    const mesh = '0192f0c0-0000-7000-8000-00000000e033';
+    await db.createOrganization(mesh);
+    const one = await enroll(mesh, 'mesh-one');
+    const two = await enroll(mesh, 'mesh-two');
+    // Each enrollment queued the organization's run, in its own transaction.
+    const queued = await rows(
+      "SELECT count(*)::int AS runs FROM shipkeep_jobs.job WHERE name = 'mesh-peers' AND data->>'organizationId' = $1",
+      [mesh],
+    );
+    expect(queued[0]?.['runs']).toBeGreaterThan(0);
+
+    const peers = app.get(MeshPeers);
+    // Versions follow the clock, in milliseconds.
+    const at = new Date();
+    const v = BigInt(at.getTime());
+    expect(await peers.sync(mesh, 0n, at)).toBe(v);
+    const store = app.get<AgentActionStore>(AGENT_ACTION_STORE);
+    const unit = app.get(PrismaUnitOfWork);
+    const setOf = async (nodeId: string, key: string) => {
+      const action = await unit.runTenant(mesh, () => store.findByKey(mesh, nodeId, key));
+      if (!action) throw new Error(`no action ${key}`);
+      const request = fromBinary(ActionRequestSchema, action.payload);
+      if (request.action.case !== 'configurePeers') throw new Error('not a peer set');
+      return request.action.value;
+    };
+    const first = await setOf(one.nodeId, `wg:${String(v)}:${one.nodeId}`);
+    expect(first.version).toBe(v);
+    expect(first.localAddress).toBe(`${one.wireguardIp}/24`);
+    expect(first.peers.map((peer) => [peer.nodeId, peer.allowedIps])).toEqual([
+      [two.nodeId, [`${two.wireguardIp}/32`]],
+    ]);
+    // A server that holds a higher version, after a restore, queues a run in its Hello's
+    // transaction, and the run continues above it.
+    await rows("DELETE FROM shipkeep_jobs.job WHERE name = $1 AND data->>'organizationId' = $2", [
+      'mesh-peers',
+      mesh,
+    ]);
+    await peers.hello({ organizationId: mesh, nodeId: two.nodeId, serial: '0a' }, v + 41n, at);
+    expect(
+      await rows(
+        "SELECT count(*)::int AS runs FROM shipkeep_jobs.job WHERE name = 'mesh-peers' AND data->>'organizationId' = $1",
+        [mesh],
+      ),
+    ).toEqual([{ runs: 1 }]);
+    expect(
+      await rows(
+        "SELECT action, metadata FROM audit_events WHERE target_id = $1 AND action LIKE 'fleet.node.peer_list_version_%' ORDER BY action",
+        [two.nodeId],
+      ),
+    ).toEqual([
+      {
+        action: 'fleet.node.peer_list_version_ahead',
+        metadata: { version: String(v + 41n), current: String(v) },
+      },
+      {
+        action: 'fleet.node.peer_list_version_changed',
+        metadata: { from: '0', to: String(v + 41n) },
+      },
+    ]);
+    expect(await peers.sync(mesh, 0n, at)).toBe(v + 42n);
+    const above = String(v + 42n);
+    expect((await setOf(one.nodeId, `wg:${above}:${one.nodeId}`)).version).toBe(v + 42n);
+    expect((await setOf(two.nodeId, `wg:${above}:${two.nodeId}`)).peers).toHaveLength(1);
+    expect(
+      await rows(
+        'SELECT version::text AS version FROM wireguard_meshes WHERE organization_id = $1',
+        [mesh],
+      ),
+    ).toEqual([{ version: above }]);
+    // A restore from a snapshot taken before: the next change still issues a version above.
+    await db.admin.query('UPDATE wireguard_meshes SET version = 2 WHERE organization_id = $1', [
+      mesh,
+    ]);
+    const later = new Date(at.getTime() + 60_000);
+    expect(await peers.sync(mesh, 0n, later)).toBe(BigInt(later.getTime()));
+  });
+
+  // ADR 0033: a run reads the mesh's servers only once a change that took the lock has committed.
+  it('makes a run wait for a change that holds the mesh lock, and read it', async () => {
+    if (!app) throw new Error('application did not start');
+    const mesh = '0192f0c0-0000-7000-8000-00000000e133';
+    await db.createOrganization(mesh);
+    await enroll(mesh, 'lock-one');
+    const peers = app.get(MeshPeers);
+    const meshes = app.get<MeshStore>(MESH_STORE);
+    const unit = app.get(PrismaUnitOfWork);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked: () => void = () => undefined;
+    const taken = new Promise<void>((resolve) => (locked = resolve));
+    // A change that takes the lock, then waits before it commits.
+    const change = unit.runTenant(mesh, async () => {
+      await meshes.lock(mesh);
+      locked();
+      await held;
+    });
+    await taken;
+    let done = false;
+    const run = peers.sync(mesh).then((version) => {
+      done = true;
+      return version;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(done).toBe(false);
+    release();
+    await change;
+    expect(await run).toBeGreaterThan(0n);
   });
 
   it('refuses a range given twice, one that is not a /24, and a node address that is not a host', async () => {

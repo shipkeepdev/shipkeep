@@ -22,6 +22,8 @@ export interface NodeRecord {
   readonly wireguardIp?: string | null;
   /** The public key of its WireGuard interface, 32 bytes in base64; none until it sent one. */
   readonly wireguardPublicKey?: string | null;
+  /** The version of the WireGuard peer set it says it applied (ADR 0033); 0 for none. */
+  readonly peerListVersion?: bigint;
 }
 
 export interface NodeCertificateRecord {

@@ -129,6 +129,15 @@ export interface NodeStore {
     publicKey: string,
     address: string,
   ): Promise<boolean>;
+  /**
+   * Run under `runTenant(organizationId)`: the peer set version a node says it applied. Returns
+   * the version it replaced, or undefined when nothing changed (same version, or no such node).
+   */
+  setPeerListVersion(
+    organizationId: string,
+    id: string,
+    version: bigint,
+  ): Promise<{ readonly from: bigint } | undefined>;
   /** Run under `runTenant(organizationId)`: at most 100 nodes, newest first, exclusive cursor. */
   list(organizationId: string, beforeId?: string): Promise<NodeRecord[]>;
   /**
@@ -299,4 +308,25 @@ export interface ExecSessionCheckScheduler {
     userId: string;
     endsAt: Date;
   }): Promise<void>;
+}
+
+export const MESH_STORE = Symbol('MeshStore');
+
+/** The version of each organization's WireGuard peer set (ADR 0033). Run under `runTenant`. */
+export interface MeshStore {
+  /** The current version, 0 before the first set. */
+  current(organizationId: string): Promise<bigint>;
+  /**
+   * Takes the next version and returns it: above the current one and `above`, and at least
+   * `floor`, the time of the change in milliseconds. Versions that follow the clock keep a control
+   * plane restored from a snapshot from issuing a version again (ADR 0033). The row stays locked
+   * until the transaction ends, so two changes never share a version.
+   */
+  next(organizationId: string, above: bigint, floor: bigint): Promise<bigint>;
+  /**
+   * Takes the organization's mesh lock until the transaction ends. A change to the mesh takes it
+   * before it queues its run, and a run before it reads the mesh's servers: a run either sees the
+   * change, or ends before the change queues the run that will.
+   */
+  lock(organizationId: string): Promise<void>;
 }
