@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -47,6 +50,11 @@ type Mesh struct {
 	live        uint64
 	up          bool
 	downPending bool
+	// configured is when shipkeep0 was last given each peer's endpoint by a set: until a later
+	// handshake, the endpoint it reports for that peer is the set's, not where it heard from.
+	configured map[[32]byte]time.Time
+	// clock is time.Now, unless a test sets it.
+	clock func() time.Time
 }
 
 // PublicKey is the node's public key, which a peer set must never give to a peer.
@@ -169,7 +177,21 @@ func (m *Mesh) bring(ctx context.Context) error {
 		return err
 	}
 	m.up, m.live = true, config.Version
+	at := m.now()
+	m.configured = make(map[[32]byte]time.Time, len(config.Peers))
+	for _, peer := range config.Peers {
+		if peer.Endpoint.IsValid() {
+			m.configured[peer.PublicKey] = at
+		}
+	}
 	return nil
+}
+
+func (m *Mesh) now() time.Time {
+	if m.clock != nil {
+		return m.clock()
+	}
+	return time.Now()
 }
 
 // down removes shipkeep0. A removal that fails stays pending, and every check tries it again, the
@@ -190,11 +212,14 @@ func (m *Mesh) down(ctx context.Context) {
 // handshakes again every two minutes while packets flow, and the keepalive keeps them flowing.
 const seenWithin = 3 * time.Minute
 
-// Seen is where shipkeep0 heard each peer from in the last three minutes, for the control plane's
-// endpoint discovery (ADR 0033). Nothing when the mesh is down or cannot be read.
+// Seen is, for each peer whose latest handshake is less than three minutes old, the address of
+// its latest authenticated packet, for the control plane's endpoint discovery (ADR 0033). A peer
+// whose endpoint a set gave since that handshake is left out: the kernel reports the given
+// endpoint until the peer is heard from again. Nothing when the mesh is down or cannot be read.
 func (m *Mesh) Seen(ctx context.Context, now time.Time) []Seen {
 	m.mu.Lock()
 	up := m.up
+	configured := maps.Clone(m.configured)
 	m.mu.Unlock()
 	if !up {
 		return nil
@@ -206,6 +231,9 @@ func (m *Mesh) Seen(ctx context.Context, now time.Time) []Seen {
 	}
 	recent := make([]Seen, 0, len(all))
 	for _, peer := range all {
+		if given, ok := configured[peer.PublicKey]; ok && !peer.LastHandshake.After(given) {
+			continue
+		}
 		if peer.Endpoint.IsValid() && !peer.LastHandshake.IsZero() && now.Sub(peer.LastHandshake) <= seenWithin && len(recent) < MaxPeers {
 			recent = append(recent, peer)
 		}
@@ -213,18 +241,31 @@ func (m *Mesh) Seen(ctx context.Context, now time.Time) []Seen {
 	return recent
 }
 
-// SeenReport is seen as a state report carries it.
-func SeenReport(seen []Seen) []*agentv1.WireGuardPeerSeen {
-	report := make([]*agentv1.WireGuardPeerSeen, 0, len(seen))
-	for _, peer := range seen {
-		report = append(report, &agentv1.WireGuardPeerSeen{
+// SeenReport is seen as a state report carries it, within budget bytes: the room the containers
+// leave, which are never cut. The peers heard from last come first when not all of them fit.
+func SeenReport(seen []Seen, budget int) []*agentv1.WireGuardPeerSeen {
+	byLatest := slices.Clone(seen)
+	slices.SortStableFunc(byLatest, func(a, b Seen) int { return b.LastHandshake.Compare(a.LastHandshake) })
+	report := make([]*agentv1.WireGuardPeerSeen, 0, len(byLatest))
+	for _, peer := range byLatest {
+		entry := &agentv1.WireGuardPeerSeen{
 			PublicKey:     base64.StdEncoding.EncodeToString(peer.PublicKey[:]),
 			Endpoint:      peer.Endpoint.String(),
 			LastHandshake: timestamppb.New(peer.LastHandshake),
-		})
+		}
+		// The field's tag, the entry's length, then the entry itself.
+		size := protowire.SizeTag(wireguardPeersField) + protowire.SizeBytes(proto.Size(entry))
+		if size > budget {
+			break
+		}
+		budget -= size
+		report = append(report, entry)
 	}
 	return report
 }
+
+// wireguardPeersField is the number of StateReport.wireguard_peers, read from the generated code.
+var wireguardPeersField = (&agentv1.StateReport{}).ProtoReflect().Descriptor().Fields().ByName("wireguard_peers").Number()
 
 func (m *Mesh) hold(message *agentv1.ConfigurePeers, config Config) {
 	m.target = proto.CloneOf(message)

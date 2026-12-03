@@ -435,16 +435,25 @@ func TestMeshWithoutAKeyStaysOut(t *testing.T) {
 	}
 }
 
-// Endpoint discovery (ADR 0033): only peers heard from lately, with where they were heard from.
+// Endpoint discovery (ADR 0033): only peers heard from lately, with where they were heard from,
+// and never an endpoint a set gave since the peer's latest handshake.
 func TestMeshReportsThePeersItHeardFromLately(t *testing.T) {
 	mesh, link, _ := testMesh(t)
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	// The set is applied two minutes before the report.
+	mesh.clock = func() time.Time { return now.Add(-2 * time.Minute) }
 	key := func(fill byte) [32]byte { return [32]byte(bytes.Repeat([]byte{fill}, 32)) }
 	link.seen = []Seen{
+		// The set gives this peer an endpoint; it handshook since, from where it is now.
 		{PublicKey: key(2), Endpoint: netip.MustParseAddrPort("198.51.100.4:40123"), LastHandshake: now.Add(-time.Minute)},
-		{PublicKey: key(3), Endpoint: netip.MustParseAddrPort("198.51.100.5:51820"), LastHandshake: now.Add(-10 * time.Minute)},
-		{PublicKey: key(4), LastHandshake: now.Add(-time.Minute)},
-		{PublicKey: key(5), Endpoint: netip.MustParseAddrPort("[2001:db8::5]:51820")},
+		// No endpoint in the set: behind a NAT, heard from 30 seconds ago.
+		{PublicKey: key(3), Endpoint: netip.MustParseAddrPort("198.51.100.5:40000"), LastHandshake: now.Add(-30 * time.Second)},
+		// The set gave this peer its endpoint after its latest handshake: the kernel shows the
+		// given endpoint, not one a packet came from.
+		{PublicKey: key(4), Endpoint: netip.MustParseAddrPort("[2001:4860::8888]:40000"), LastHandshake: now.Add(-150 * time.Second)},
+		{PublicKey: key(5), Endpoint: netip.MustParseAddrPort("198.51.100.6:51820"), LastHandshake: now.Add(-10 * time.Minute)},
+		{PublicKey: key(6), LastHandshake: now.Add(-time.Minute)},
+		{PublicKey: key(7), Endpoint: netip.MustParseAddrPort("[2001:db8::5]:51820")},
 	}
 	if seen := mesh.Seen(t.Context(), now); seen != nil {
 		t.Fatalf("a mesh that is down reported %v", seen)
@@ -453,12 +462,40 @@ func TestMeshReportsThePeersItHeardFromLately(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen := mesh.Seen(t.Context(), now)
-	if len(seen) != 1 || seen[0].PublicKey != key(2) {
+	if len(seen) != 2 || seen[0].PublicKey != key(2) || seen[1].PublicKey != key(3) {
 		t.Fatalf("seen %v", seen)
 	}
-	report := SeenReport(seen)
-	if len(report) != 1 || report[0].GetPublicKey() != base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32)) ||
-		report[0].GetEndpoint() != "198.51.100.4:40123" || !report[0].GetLastHandshake().AsTime().Equal(now.Add(-time.Minute)) {
+	report := SeenReport(seen, gatewayRoom)
+	if len(report) != 2 || report[0].GetPublicKey() != base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32)) ||
+		report[0].GetEndpoint() != "198.51.100.5:40000" || !report[0].GetLastHandshake().AsTime().Equal(now.Add(-30*time.Second)) {
 		t.Fatalf("report %v", report)
+	}
+}
+
+// gatewayRoom is a budget no test reaches.
+const gatewayRoom = 1 << 20
+
+// The report keeps what fits in the room the containers leave, the peers heard from last first.
+func TestSeenReportFitsItsBudget(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	key := func(fill byte) [32]byte { return [32]byte(bytes.Repeat([]byte{fill}, 32)) }
+	seen := []Seen{
+		{PublicKey: key(2), Endpoint: netip.MustParseAddrPort("198.51.100.2:51820"), LastHandshake: now.Add(-90 * time.Second)},
+		{PublicKey: key(3), Endpoint: netip.MustParseAddrPort("198.51.100.3:51820"), LastHandshake: now.Add(-10 * time.Second)},
+		{PublicKey: key(4), Endpoint: netip.MustParseAddrPort("198.51.100.4:51820"), LastHandshake: now.Add(-50 * time.Second)},
+	}
+	all := SeenReport(seen, gatewayRoom)
+	if len(all) != 3 || all[0].GetEndpoint() != "198.51.100.3:51820" || all[2].GetEndpoint() != "198.51.100.2:51820" {
+		t.Fatalf("all %v", all)
+	}
+	whole := proto.Size(&agentv1.StateReport{WireguardPeers: all})
+	if two := SeenReport(seen, whole-1); len(two) != 2 || two[1].GetEndpoint() != "198.51.100.4:51820" {
+		t.Fatalf("one byte short: %v", two)
+	}
+	if got := proto.Size(&agentv1.StateReport{WireguardPeers: SeenReport(seen, whole)}); got != whole {
+		t.Fatalf("an exact budget kept %d bytes of %d", got, whole)
+	}
+	if none := SeenReport(seen, 0); len(none) != 0 {
+		t.Fatalf("no room: %v", none)
 	}
 }
