@@ -90,7 +90,7 @@ func testMesh(t *testing.T) (*Mesh, *fakeLink, func(bool)) {
 	}
 	var mu sync.Mutex
 	firewallOK := true
-	set := func() error {
+	set := func(context.Context) error {
 		mu.Lock()
 		defer mu.Unlock()
 		if firewallOK {
@@ -187,8 +187,8 @@ func TestMeshRestoresTheKeptSetAtStart(t *testing.T) {
 	}
 	// The agent starts again, the control plane out of reach.
 	link := &fakeLink{}
-	again := &Mesh{StateDir: mesh.StateDir, Key: mesh.Key, Firewall: &Firewall{Set: func() error { return nil }, Watch: unwatched}, Link: link}
-	if err := again.Restore(); err != nil {
+	again := &Mesh{StateDir: mesh.StateDir, Key: mesh.Key, Firewall: &Firewall{Set: func(context.Context) error { return nil }, Watch: unwatched}, Link: link}
+	if err := again.Restore(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if again.Version() != 5 || !link.present || len(link.peers) != 3 {
@@ -196,7 +196,7 @@ func TestMeshRestoresTheKeptSetAtStart(t *testing.T) {
 	}
 	// A server that never had a set starts without one.
 	empty, link, _ := testMesh(t)
-	if err := empty.Restore(); err != nil || empty.Version() != 0 || len(link.take()) != 0 {
+	if err := empty.Restore(t.Context()); err != nil || empty.Version() != 0 || len(link.take()) != 0 {
 		t.Fatalf("restored nothing into something: %v", err)
 	}
 }
@@ -207,23 +207,23 @@ func TestMeshRunTakesItDownWithoutFirewallAndBringsItBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	link.take()
-	mesh.check()
+	mesh.check(t.Context())
 	if calls := link.take(); len(calls) != 0 {
 		t.Fatalf("a healthy mesh was touched: %v", calls)
 	}
 	// The firewall cannot be written any more: shipkeep0 goes.
 	firewall(false)
-	mesh.check()
+	mesh.check(t.Context())
 	if calls := link.take(); !slices.Equal(calls, []string{"down"}) || link.present {
 		t.Fatalf("calls %v", calls)
 	}
-	mesh.check()
+	mesh.check(t.Context())
 	if calls := link.take(); len(calls) != 0 {
 		t.Fatalf("taken down twice: %v", calls)
 	}
 	// It can again: the held set comes back.
 	firewall(true)
-	mesh.check()
+	mesh.check(t.Context())
 	if calls := link.take(); !slices.Equal(calls, []string{"conflicts 10.210.3.0/24", "up 10.210.3.7/24", "configure"}) {
 		t.Fatalf("calls %v", calls)
 	}
@@ -232,7 +232,7 @@ func TestMeshRunTakesItDownWithoutFirewallAndBringsItBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	link.take()
-	mesh.check()
+	mesh.check(t.Context())
 	if calls := link.take(); !strings.HasPrefix(strings.Join(calls, ","), "conflicts") || !link.present {
 		t.Fatalf("calls %v", calls)
 	}
@@ -268,7 +268,7 @@ func TestMeshRunChecksAsSoonAsTheFirewallChanges(t *testing.T) {
 	mesh, _, _ := testMesh(t)
 	var sets counter
 	changes := make(chan struct{}, 1)
-	mesh.Firewall.Set = func() error { sets.add(); return nil }
+	mesh.Firewall.Set = func(context.Context) error { sets.add(); return nil }
 	mesh.Firewall.Watch = func(context.Context) (<-chan struct{}, error) { return changes, nil }
 	mesh.Interval = time.Hour
 	ctx, cancel := context.WithCancel(t.Context())
@@ -285,7 +285,7 @@ func TestMeshRunChecksUntilItsContextEnds(t *testing.T) {
 	mesh, _, _ := testMesh(t)
 	var mu sync.Mutex
 	sets := 0
-	mesh.Firewall.Set = func() error { mu.Lock(); sets++; mu.Unlock(); return nil }
+	mesh.Firewall.Set = func(context.Context) error { mu.Lock(); sets++; mu.Unlock(); return nil }
 	mesh.Interval = time.Millisecond
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -309,7 +309,7 @@ func TestMeshRunChecksUntilItsContextEnds(t *testing.T) {
 
 func TestMeshWithoutAKeyStaysOut(t *testing.T) {
 	link := &fakeLink{}
-	mesh := &Mesh{StateDir: t.TempDir(), Firewall: &Firewall{Set: func() error { return nil }, Watch: unwatched}, Link: link}
+	mesh := &Mesh{StateDir: t.TempDir(), Firewall: &Firewall{Set: func(context.Context) error { return nil }, Watch: unwatched}, Link: link}
 	config, err := Validate(validPeers(), ownKey)
 	if err != nil {
 		t.Fatal(err)

@@ -220,7 +220,7 @@ func TestRealMeshCarriesTrafficOnlyThroughItsFirewall(t *testing.T) {
 	tables.DelTable(&nftables.Table{Family: nftables.TableFamilyINet, Name: FirewallTable})
 	must(t, tables.Flush())
 	must(t, fromPeer())
-	mesh.check()
+	mesh.check(t.Context())
 	if fromPeer() == nil {
 		t.Fatal("the firewall did not come back at the next check")
 	}
@@ -242,7 +242,7 @@ func TestRealMeshCarriesTrafficOnlyThroughItsFirewall(t *testing.T) {
 		t.Fatal("still reached without shipkeep0")
 	}
 	restarted := &Mesh{StateDir: dir, Key: key, Firewall: &Firewall{}, Link: NetlinkLink{}}
-	must(t, restarted.Restore())
+	must(t, restarted.Restore(t.Context()))
 	must(t, reach(t.Context(), "10.210.7.2:8080"))
 
 	// A range that overlaps a network of the server leaves shipkeep0 down.

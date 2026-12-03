@@ -58,14 +58,14 @@ func (m *Mesh) Version() uint64 {
 // A set at the version the node holds is applied: the same set, which the control plane sends at
 // every connection, puts back what was changed underneath, and another one replaces the node's,
 // as a control plane restored from a snapshot can issue a version again (ADR 0033).
-func (m *Mesh) Apply(_ context.Context, message *agentv1.ConfigurePeers, config Config) error {
+func (m *Mesh) Apply(ctx context.Context, message *agentv1.ConfigurePeers, config Config) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if config.Version < m.version {
 		m.log().Info("older peer set ignored", "version", config.Version, "held", m.version)
 		return nil
 	}
-	if err := m.bring(config); err != nil {
+	if err := m.bring(ctx, config); err != nil {
 		return err
 	}
 	if err := SavePeers(m.StateDir, message); err != nil {
@@ -76,7 +76,7 @@ func (m *Mesh) Apply(_ context.Context, message *agentv1.ConfigurePeers, config 
 }
 
 // Restore applies the set the node kept, at start. Without one, it does nothing.
-func (m *Mesh) Restore() error {
+func (m *Mesh) Restore(ctx context.Context) error {
 	message, config, err := LoadPeers(m.StateDir, m.Key.PublicKey())
 	if errors.Is(err, ErrNoPeers) {
 		return nil
@@ -86,7 +86,7 @@ func (m *Mesh) Restore() error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.bring(config); err != nil {
+	if err := m.bring(ctx, config); err != nil {
 		return err
 	}
 	m.hold(message, config)
@@ -100,10 +100,10 @@ func (m *Mesh) Run(ctx context.Context) {
 	m.Firewall.keep(ctx, m.Interval, m.check)
 }
 
-func (m *Mesh) check() {
+func (m *Mesh) check(ctx context.Context) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.Firewall.SetNow() {
+	if !m.Firewall.SetNow(ctx) {
 		if m.up {
 			m.down()
 		}
@@ -119,7 +119,7 @@ func (m *Mesh) check() {
 		}
 		m.up = false
 	}
-	if err := m.bring(m.config); err != nil {
+	if err := m.bring(ctx, m.config); err != nil {
 		m.log().Warn("private network not brought back", "error", err)
 		return
 	}
@@ -128,11 +128,11 @@ func (m *Mesh) check() {
 
 // bring applies config to shipkeep0, firewall first; on any failure shipkeep0 goes down. The
 // caller holds mu.
-func (m *Mesh) bring(config Config) error {
+func (m *Mesh) bring(ctx context.Context, config Config) error {
 	if m.Key.IsZero() {
 		return errNoKey
 	}
-	if !m.Firewall.SetNow() {
+	if !m.Firewall.SetNow(ctx) {
 		m.down()
 		return ErrFirewall
 	}
