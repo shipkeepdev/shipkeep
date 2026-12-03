@@ -25,6 +25,9 @@ func (NetlinkLink) Up(context.Context, netip.Prefix) error { return errNoNetlink
 // Configure implements Link.
 func (NetlinkLink) Configure(context.Context, Key, int, []Peer) error { return errNoNetlink }
 
+// Seen implements Link.
+func (NetlinkLink) Seen(context.Context) ([]Seen, error) { return nil, nil }
+
 // Present implements Link.
 func (NetlinkLink) Present(context.Context) (bool, error) { return false, nil }
 

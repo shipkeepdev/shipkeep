@@ -172,6 +172,18 @@ message StateReport {
   // The certificates the node's Caddy serves for its HTTPS routes (PLAN M3.6b2), read with a TLS
   // handshake on loopback; a host without a certificate for its name yet is absent.
   repeated CertificateStatus certificates = 7;
+  // Where the node's WireGuard interface last heard each peer from (ADR 0033), for endpoint
+  // discovery between servers behind NAT: peers heard from in the last three minutes, at most 253.
+  repeated WireGuardPeerSeen wireguard_peers = 8;
+}
+
+// Where a node's WireGuard interface last heard one peer from (ADR 0033).
+message WireGuardPeerSeen {
+  // The peer's public key, 32 bytes in base64.
+  string public_key = 1;
+  // `ip:port` its latest authenticated packet came from, in canonical form.
+  string endpoint = 2;
+  google.protobuf.Timestamp last_handshake = 3;
 }
 
 // The certificate Caddy serves for one host name.

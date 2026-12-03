@@ -234,6 +234,37 @@ func (NetlinkLink) Configure(ctx context.Context, key Key, port int, peers []Pee
 	return nil
 }
 
+// Seen implements Link.
+func (NetlinkLink) Seen(ctx context.Context) ([]Seen, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("open WireGuard's netlink: %w", err)
+	}
+	client, err := wgctrl.New()
+	if err != nil {
+		return nil, fmt.Errorf("open WireGuard's netlink: %w", err)
+	}
+	// Closing the client ends a request waiting for the kernel.
+	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
+	defer func() {
+		stop()
+		_ = client.Close()
+	}()
+	device, err := client.Device(Interface)
+	if err != nil {
+		return nil, cause(ctx, fmt.Errorf("read %s: %w", Interface, err))
+	}
+	seen := make([]Seen, 0, len(device.Peers))
+	for _, peer := range device.Peers {
+		entry := Seen{PublicKey: peer.PublicKey, LastHandshake: peer.LastHandshakeTime}
+		if peer.Endpoint != nil {
+			endpoint := peer.Endpoint.AddrPort()
+			entry.Endpoint = netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())
+		}
+		seen = append(seen, entry)
+	}
+	return seen, nil
+}
+
 // Present implements Link.
 func (NetlinkLink) Present(ctx context.Context) (bool, error) {
 	conn, done, err := dial(ctx)
