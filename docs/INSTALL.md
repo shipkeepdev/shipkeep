@@ -133,9 +133,10 @@ When the installer asks **Run applications on this machine too?** and you answer
 - It asks for the name of the first organization (or `--organization`), creates it with the first account as owner, and installs the agent and the server's Caddy from the control plane image, enrolled over loopback with a join token that never shows on the screen.
 - The server's Caddy owns ports 80 and 443. The control plane runs without its own Caddy and listens on `127.0.0.1:3000` only, and its registry on `127.0.0.1:5000`; the agent keeps their routes in Caddy (`/v2/` of the control plane's name to the registry, the rest to the control plane), puts them back if Caddy loses them, and refuses that name to applications.
 - 0.5 CPU and 1 GiB stay reserved for the control plane: applications are placed in what is left, and a redeployment whose old and new releases do not fit together beside the reservation is refused before anything starts, with the reason.
+- Builds from a repository run on this machine, and get their own filesystem as on any server ([below](#add-a-server)): a fifth of the disk that holds `/var/lib` by default. Pass `--build-disk <GiB>` (5 to 4096) to the control plane installer for another size. `--resume yes` keeps the size the interrupted run was given, and takes `--build-disk` to change it (#572).
 - PostgreSQL and the API run in `shipkeep-controlplane.slice`, whose memory up to the reservation the kernel reclaims last, and their containers are the least likely the out-of-memory killer picks. Applications run in `shipkeep-workloads.slice`, limited to the rest of the memory, and are the most likely. This is a preference the kernel follows, not a guarantee: under enough pressure it can still reclaim protected memory or stop a process of the control plane.
 
-It needs Ubuntu 24.04 with systemd (the system every server needs), at least 2 CPUs and 3 GiB of memory, cgroup v2 mounted with `memory_recursiveprot` (systemd 247 or later, as on Ubuntu 24.04), Docker's `systemd` cgroup driver (the default with cgroup v2), Docker Engine 28 or later (older engines let other machines of the local network reach ports published on `127.0.0.1`, where the control plane listens) and Docker Compose 2.24.4 or later (the first that reads the `!override` of `compose.single-machine.yml`), with ports 3000, 5000 and 7480 free. The installer checks all of them before it changes anything and refuses the single-machine form otherwise; answer no to install the control plane alone, on any Linux with Docker.
+It needs Ubuntu 24.04 with systemd (the system every server needs), at least 2 CPUs and 3 GiB of memory, cgroup v2 mounted with `memory_recursiveprot` (systemd 247 or later, as on Ubuntu 24.04), Docker's `systemd` cgroup driver (the default with cgroup v2), Docker Engine 28 or later (older engines let other machines of the local network reach ports published on `127.0.0.1`, where the control plane listens) and Docker Compose 2.24.4 or later (the first that reads the `!override` of `compose.single-machine.yml`), with ports 3000, 5000 and 7480 free, and room on `/var/lib` for the builds' filesystem and 5 GiB more. The installer checks all of them before it changes anything and refuses the single-machine form otherwise; answer no to install the control plane alone, on any Linux with Docker.
 
 On such a machine, give Docker Compose both files: `sudo docker compose -f compose.yml -f compose.single-machine.yml <command>`, for example to upgrade. The certificate comes from the server's Caddy: `sudo journalctl -u shipkeep-caddy` shows its reasons.
 
@@ -166,7 +167,7 @@ To turn email on later, set `SMTP_HOST` and `SMTP_FROM` in `.env`, and `SMTP_USE
 
 ## Add a server
 
-Each server needs a fresh Ubuntu 24.04 (amd64 or arm64) with `curl` and `sudo`, free ports 80 and 443 (and 7480 on loopback), and outbound access to the control plane on ports 443 and 7443, and to `github.com` while it installs (the builder's BuildKit, below). The control plane never connects to it. If `/etc/docker/daemon.json` exists, it must not set a proxy (`proxies`, `http-proxy`, `https-proxy`, `no-proxy`): the installer refuses it.
+Each server needs a fresh Ubuntu 24.04 (amd64 or arm64) with `curl` and `sudo`, free ports 80 and 443 (and 7480 on loopback), UDP port 51820 free for the private network between servers (ADR 0033), and outbound access to the control plane on ports 443 and 7443, and to `github.com` while it installs (the builder's BuildKit, below). The control plane never connects to it. If `/etc/docker/daemon.json` exists, it must not set a proxy (`proxies`, `http-proxy`, `https-proxy`, `no-proxy`): the installer refuses it.
 
 1. In the web UI, open **Servers**, enter your password and choose **Create a join token**. The token is shown once and expires after 15 minutes.
 2. Choose **Copy the command** and run it on the server. It downloads the installer from your control plane, checks its checksum, and runs it with `sudo`. If the checksum does not match, it says so and runs nothing.
@@ -185,8 +186,10 @@ Builds from a repository run on the server that runs the application, in `shipke
 - The installer downloads BuildKit's official release from GitHub and checks it against a SHA-256 written into the installer, which is itself checked by its own digest. It installs `rootlesskit`, `slirp4netns`, `uidmap` and `git` from Ubuntu, and gives the account 65536 subordinate ids after every range already given.
 - A build reaches public addresses only, on any port. The `build` chain of `inet shipkeep_egress` refuses loopback, private, shared and link-local ranges (cloud metadata included), and the server's own addresses except port 443, where its Caddy serves only what the internet sees. The name servers of `/etc/resolv.conf` stay reachable on port 53.
 - Builds run in `shipkeep-build.slice`, at most half the memory, and are the first the kernel kills.
-- Builds have a disk of their own: the installer takes a fifth of the disk that holds `/var/lib`, between 10 and 100 GiB, as `/var/lib/shipkeep-build.img`, an ext4 image whose blocks it reserves, and mounts it on `/var/lib/shipkeep-build`. Pass `--build-disk <GiB>` (5 to 4096) for another size; the installer refuses when `/var/lib` lacks that size and 5 GiB more. BuildKit keeps its cache there, within 70 % of it, and the agent the copy of the repository a Railpack build reads. A build that fills it fails with "no space left on device"; the applications' disk is not touched. To give builds a disk of your own, mount it on `/var/lib/shipkeep-build`, empty, before running the installer: it is used as it is. An existing builds filesystem is kept: `--build-disk` applies to a new one only.
-- An application server installed before builds gets the builder with `--migrate yes` on the installation command. A machine that also runs the control plane cannot get it that way yet (an open question in SPEC, section 16). Until then, builds on such a server fail with "the server's builder does not answer".
+- Builds have a disk of their own: the installer takes a fifth of the disk that holds `/var/lib`, between 10 and 100 GiB, as `/var/lib/shipkeep-build.img`, an ext4 image whose blocks it reserves, and mounts it on `/var/lib/shipkeep-build`. Pass `--build-disk <GiB>` (5 to 4096) for another size; the installer refuses before it changes anything when `/var/lib` lacks that size and 5 GiB more. BuildKit keeps its cache there, within 70 % of it, and the agent the copy of the repository a Railpack build reads. A build that fills it fails with "no space left on device"; the applications' disk is not touched. To give builds a disk of your own, mount it on `/var/lib/shipkeep-build`, empty, before running the installer: it is used as it is. An existing builds filesystem is kept: `--build-disk` applies to a new one only.
+- The agent holds `CAP_NET_ADMIN`, and no other capability, for the private network between servers (ADR 0033). It sets that network up itself, starting with its firewall table, `inet shipkeep_mesh`. When a server has a public address, let UDP 51820 in from your other servers: in a cloud firewall or a router, which the installer cannot open.
+- An application server installed before the private network gets `CAP_NET_ADMIN` with `--migrate yes` on the installation command, and a single machine from the control plane installer with `--migrate yes`, the same way as the builder. Until then its agent logs once that it lacks the capability, and the server stays out of the private network while its applications keep running.
+- An application server installed before builds gets the builder with `--migrate yes` on the installation command. A single machine gets it from the control plane installer, with `--migrate yes` too ([Upgrade](#upgrade)). Until then, builds there fail with "The server's builder does not answer".
 
 On failure, `journalctl -u shipkeep-agent` (or `-u shipkeep-egress` for a refused pull, `-u shipkeep-build` for a build) on the server says why. The installer refuses a server that already has Shipkeep or Caddy; [`deploy/README.md`](../deploy/README.md) lists what to remove to start over.
 
@@ -205,8 +208,10 @@ Copy `backup-identity.txt` to a password manager or another place that is not th
 Create a backup, then copy it off this server:
 
 ```sh
-sudo ./backup.sh create shipkeep-$(date +%Y%m%d-%H%M).age
+sudo ./backup.sh create shipkeep.age
 ```
+
+The archive is written under the name given, with the time and a random part added: `shipkeep-20261123-100000-3f9a1c2e.age`. The script prints that path, alone on its standard output, for a script that copies it elsewhere. A restore asks for that exact name, so no two archives ever share one, even with a fixed name such as `daily.age` in a cron line. Delete old archives by age, not by name, for example with `find /var/backups/shipkeep -name 'daily-*.age' -mtime +7 -delete`.
 
 `pg_dump` runs in the PostgreSQL container and streams through the encryption. No plaintext dump is written to disk.
 
@@ -231,7 +236,7 @@ Restore into a fresh installation of the same version or a later one, on the sam
 3. Run:
 
 ```sh
-sudo ./backup.sh restore shipkeep-20261123-1000.age backup-identity.txt
+sudo ./backup.sh restore shipkeep-20261123-100000-3f9a1c2e.age backup-identity.txt
 # or, from the S3 destination (the same settings in .env):
 sudo ./backup.sh restore s3:shipkeep-20261123-100000-3f9a1c2e.age backup-identity.txt
 ```
@@ -239,13 +244,13 @@ sudo ./backup.sh restore s3:shipkeep-20261123-100000-3f9a1c2e.age backup-identit
 It asks you to type `replace`, then:
 
 1. stops the control plane;
-2. restores the database into a new one, which takes the place of the current database only once complete; the current one is kept as `shipkeep_before_restore_…`, to drop once you are satisfied (the script prints the command);
+2. restores the database into a new one, and checks it against what the archive says: the schema it was at, at least one account, and no audit event more than five minutes later than the backup. A database that does not match is dropped, and nothing else changes. An archive made before this check names the newest migration of the image that made it, not its database's: when it was taken during an upgrade, as [Upgrade](#upgrade) says to, its database is behind that migration, and the check accepts it, as long as the database is not ahead. Then it records the restore in each organization's audit log (`instance.restored`, with the archive's name and creation time), and the new database takes the place of the current one. The current one is kept as `shipkeep_before_restore_…`, to drop once you are satisfied (the script prints the command);
 3. replaces the key-encryption key, keeping the previous one beside it, and keeps backing up to the identity you restored with;
 4. starts everything again, which applies the migrations of this version.
 
-The restore prints the time the backup was made: check that it is the one you meant. Someone who can write to where archives are kept cannot forge one, but could put an older backup in its place.
+Restore an archive under the name it was created with. The archive records that name. Before it changes anything, the restore checks the whole archive, and refuses one that was changed, one that the server of this identity did not make, and one created under another name. Someone who can write where archives are kept can therefore not put another archive in the requested one's place: every archive's name is its own, since `create` adds the time and a random part to it, to a file as to an object in S3. Archives made before that (`v0.1.0-alpha.8` and earlier) kept the name given, so an older one under a name used again passes. An archive renamed since is refused: give it back its name. Archives made before this check (`v0.1.0-alpha.7` and earlier) have no name, and this protection does not apply to them: the restore warns that it cannot tell which archive it is, and prints the time it was made. Check that it is the one you meant.
 
-Point the domain to the new machine: the servers reconnect on their own, with the identity they already have. A server whose certificate was renewed after the backup was made (every 20 days) presents one the restored installation does not know, and is refused. **Servers** then lists it under _Servers to re-adopt_. An administrator who recognizes it chooses **Re-adopt** and gives their password, and the same server comes back with its applications, which kept running meanwhile. An agent of `v0.1.0-alpha.7` or earlier connects once it is restarted on that server (`sudo systemctl restart shipkeep-agent`); later ones connect within 5 minutes. Everyone signs in again: the restore ends every session.
+Point the domain to the new machine: the servers reconnect on their own, with the identity they already have. A server whose certificate was renewed after the backup was made (every 20 days) presents one the restored installation does not know, and is refused. **Servers** then lists it under _Servers to re-adopt_. An administrator who recognizes it chooses **Re-adopt**, checks on that server that the serial shown is its certificate's (the page gives the command), and gives their password: the same server comes back with its applications, which kept running meanwhile. If another certificate takes its place before the confirmation, nothing is re-adopted and the page asks for a new check. An agent of `v0.1.0-alpha.7` or earlier connects once it is restarted on that server (`sudo systemctl restart shipkeep-agent`); later ones connect within 5 minutes. Everyone signs in again: the restore ends every session.
 
 The restore brings back the installation as it was when the backup was made. A password changed since then is the previous one again, an API token revoked since is valid again, and a member removed since is back. After a compromise, change those passwords, revoke those tokens and remove those members again. A backup from a newer version is refused. Sessions come back with the database, ended: everyone signs in again. Deployments made after the backup are unknown to it, but their containers keep running on the servers: each of them makes one deployment of that application fail, in turn, saying that another container already has its name, and each of those containers keeps running. A server's page lists them under _Untracked containers_, and an administrator removes each one there, by typing its name. Its volumes stay ([#501](https://github.com/shipkeepdev/shipkeep/issues/501)). Metrics, Caddy's certificate and the `.env` settings do not: the SMTP settings are typed again.
 
@@ -265,11 +270,48 @@ Store the output in a password manager or another place that is not this server.
 
 ## Upgrade
 
-The installer does not upgrade. In the installation directory, replace `compose.yml`, `Caddyfile` and `registry.yml` with the ones of the new release's bundle, and `compose.single-machine.yml` too on a single machine: they pin the PostgreSQL, Caddy, registry, VictoriaMetrics and VictoriaLogs images of that release and set their limits. On a single machine, pass both files to every command below (`docker compose -f compose.yml -f compose.single-machine.yml …`). Change `SHIPKEEP_IMAGE` in `.env` to the new release's tag and digest (the `image` file of the same bundle), then run `docker compose pull`. Nothing restarts yet: take a backup now, with the `backup.sh` of the same bundle ([Back up and restore](#back-up-and-restore)), since automatic snapshots before upgrades are not built yet. It runs from the new image and dumps the database that is still running, so it also works on an installation made before the script existed. Then run `docker compose up -d`. The `migrate` and `database-role` steps run again before the new control plane starts. VictoriaMetrics keeps 30 days of metrics in its own volume, `victoriametrics-data`; it is not in a PostgreSQL backup, and losing it loses that history only (ADR 0024). VictoriaLogs keeps 30 days of application logs in `victorialogs-data`, likewise (ADR 0029). Once the disk is 80 % full it drops its oldest days, and below 1 GiB free it accepts no new line, so that logs never take the space PostgreSQL needs. The registry keeps the images builds push in `registry-data` (ADR 0030); they are not in the backup either, since each one can be built again from its commit.
+The installer does not upgrade. In the installation directory, replace `compose.yml`, `Caddyfile`, `registry.yml`, `backup.sh` and `registry-gc.sh` with the ones of the new release's bundle, and `compose.single-machine.yml` too on a single machine. Copy the files an earlier release did not have, and keep both scripts executable (`install -m 0755`). The compose files pin the PostgreSQL, Caddy, registry, VictoriaMetrics, VictoriaLogs and pause images of that release and set their limits. On a single machine, pass both files to every command below (`docker compose -f compose.yml -f compose.single-machine.yml …`). Change `SHIPKEEP_IMAGE` in `.env` to the new release's tag and digest (the `image` file of the same bundle), then run `docker compose pull`. Nothing restarts yet: take a backup now, with the `backup.sh` of the same bundle ([Back up and restore](#back-up-and-restore)), since automatic snapshots before upgrades are not built yet. It runs from the new image and dumps the database that is still running, so it also works on an installation made before the script existed. Then run `docker compose up -d`. The `migrate` and `database-role` steps run again before the new control plane starts. A release does not change `net`, the pause container that holds the network of the control plane and Caddy, so the old control plane closes its PostgreSQL connections as it stops (#623). When `net` itself is recreated, after a new pause image or a change of its ports, the old control plane loses its network first, and PostgreSQL ends the sessions it leaves open within two minutes, through TCP keepalives and a timeout on unacknowledged data (#429). VictoriaMetrics keeps 30 days of metrics in its own volume, `victoriametrics-data`; it is not in a PostgreSQL backup, and losing it loses that history only (ADR 0024). VictoriaLogs keeps 30 days of application logs in `victorialogs-data`, likewise (ADR 0029). Once the disk is 80 % full it drops its oldest days, and below 1 GiB free it accepts no new line, so that logs never take the space PostgreSQL needs. The registry keeps the images builds push in `registry-data` (ADR 0030); they are not in the backup either, since each one can be built again from its commit.
+
+**From `v0.1.0-alpha.7` or earlier**, also add the timer of the registry's nightly garbage collection (ADR 0030), which only the installer writes. Run this once as root, after `docker compose up -d`, with `dir` set to the installation directory:
+
+```sh
+dir=/opt/shipkeep
+cat >/etc/systemd/system/shipkeep-registry-gc.service <<EOF
+[Unit]
+Description=Shipkeep: free the layers of the images the registry no longer keeps
+Requires=docker.service
+After=docker.service
+[Service]
+Type=oneshot
+WorkingDirectory=$dir
+ExecStart=$dir/registry-gc.sh
+EOF
+cat >/etc/systemd/system/shipkeep-registry-gc.timer <<'EOF'
+[Unit]
+Description=Shipkeep: the registry garbage collection, daily
+[Timer]
+OnCalendar=*-*-* 03:30:00 UTC
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now shipkeep-registry-gc.timer
+```
+
+To try it once, `systemctl start shipkeep-registry-gc.service` runs it, and `journalctl -u shipkeep-registry-gc` shows how it went. The registry refuses pushes for the minute it runs.
 
 A server's agent can replace itself with a signed release (ADR 0028). After a control plane upgrade, **Servers** lists the agents that run an older release, and **Upgrade agents** upgrades them to the control plane's version, one server at a time. The first server that fails stops the rollout, and the page names it with the reason.
 
 - **How it goes.** The agent checks the release's signature and keeps its running binary as `/var/lib/shipkeep/bin/shipkeep-agent.previous`. It restarts on the new one, which has 5 minutes to reach the control plane. A new binary that fails 3 starts is replaced by the previous one, and `journalctl -u shipkeep-agent` says that the upgrade was rolled back.
+- **Builds, on servers installed before `v0.1.0-alpha.8`.** Upgrading an agent does not install the builder (ADR 0030) or the builds' filesystem. Such a server deploys images as before. A build there fails with "The server's builder does not answer". On each server that builds Git applications, run the migration below: it adds both. On a single machine, the control plane installer runs it ([#569](https://github.com/shipkeepdev/shipkeep/issues/569)). Once `docker compose up -d` has started the new release, run the installer of the new bundle, from the directory where you unpacked it, with the installation's directory:
+
+  ```bash
+  sudo bash shipkeep-control-plane/install.sh --dir /opt/shipkeep --migrate yes
+  ```
+
+  It takes the server installer and the agent of the image that runs, and migrates this machine's server part as described below. It asks for no join token. Add `--build-disk <GiB>` to size the builds' filesystem. It accepts only a finished single machine whose agent configuration and units are the ones the installers wrote, and it can run again.
+
 - **Servers installed with `v0.1.0-alpha.3` or earlier.** Their agent does not know the upgrade: the rollout stops on its server with "not supported by this agent", and nothing changes there. Until it is migrated, that agent keeps running applications for the upgraded control plane. Migrate it in place, keeping its identity, its applications, their routes and Caddy's certificates:
   1. In **Servers**, choose **Create a join token**. The page then shows the installation command. The migration does not ask for the token, which expires after 15 minutes.
   2. Run that command on the server, with `--migrate yes` added at the end of the `sudo bash` line.
@@ -277,7 +319,7 @@ A server's agent can replace itself with a signed release (ADR 0028). After a co
 
   The migration checks everything before changing anything. It accepts only a server this installer set up for applications, for the control plane that shows the command. Its units must be unchanged. Otherwise it refuses and names what to reconcile.
 
-  It records the route of each application on the server, then installs the new agent, its service with the upgrade guard, and the egress proxy of the Docker daemon (ADR 0023). The builds get their filesystem as on a new server, `--build-disk` included; the builder's cache of before is dropped once. Docker restarts once, and running containers restart with it. Routes follow them to their new addresses. A route whose traffic already goes elsewhere stops the migration before the agent or Docker changes. So does an application none of whose containers runs. Deploy that application again, then run the command again.
+  It records the route of each application on the server, then installs the new agent, its service with the upgrade guard, the egress proxy of the Docker daemon (ADR 0023), and the builder behind its own network rule (ADR 0030). The builds get their filesystem as on a new server, `--build-disk` included; the builder's cache of before is dropped once. Docker restarts once, and running containers restart with it. Routes follow them to their new addresses. A route whose traffic already goes elsewhere stops the migration before the agent or Docker changes. So does an application none of whose containers runs. Deploy that application again, then run the command again.
 
   If the migration stops, the agent runs again, and running the same command again goes on from where it stopped. An agent that says its service predates upgrades is migrated the same way.
 
@@ -359,9 +401,12 @@ if systemctl is-active --quiet nftables; then systemctl restart nftables; fi
 
 ```sh
 dir=/opt/shipkeep
+# Stop the registry's collection first, a run in progress included, or it brings the registry back.
+systemctl disable --now shipkeep-registry-gc.timer 2>/dev/null || true
+systemctl stop shipkeep-registry-gc.service 2>/dev/null || true
 (cd "$dir" && docker compose -f compose.yml -f compose.single-machine.yml down --volumes)
 # ... the server part above (on a separate machine: -f compose.yml only, then the agent part) ...
-rm -f /etc/systemd/system/shipkeep-controlplane.slice
+rm -f /etc/systemd/system/shipkeep-controlplane.slice /etc/systemd/system/shipkeep-registry-gc.service /etc/systemd/system/shipkeep-registry-gc.timer
 systemctl daemon-reload
 rm -rf -- "$dir"
 ```
@@ -369,6 +414,21 @@ rm -rf -- "$dir"
 Docker stays installed. The installer then runs again as on a new machine.
 
 ## What has been tested
+
+With the published artifacts of `v0.1.0-beta.2`, on 2 December 2026, in Ubuntu 24.04 containers with systemd (amd64):
+
+- The bundle's signature, the signature of `checksums.txt` and the agent archives' checksums check out against the release workflow of the tag, as do an agent archive's own signature, the image's signature, and the build provenance of the bundle and the agents.
+- The upgrade from `v0.1.0-alpha.8`, on a control plane with a separate server running an application, following [Upgrade](#upgrade): the bundle's signature checked on the machine, then a backup with the new `backup.sh`, which wrote it under its new name (`before-upgrade-<time>-<random>.age`) and printed that path. The control plane came up on `0.1.0-beta.2` with all its services. **Upgrade agents** took both agents, the control plane machine's and the server's, from `0.1.0-alpha.8` to `0.1.0-beta.2`, keeping the previous binary. The application answered before, during and after.
+- A new single machine installed from this bundle with `--build-disk 5`: its agent, Caddy, the egress proxy and the builder started, and an application deployed on it answers through its Caddy.
+
+The test name was not public, so Caddy used its internal certificate authority, set by hand: the only change made outside this page.
+
+With the published artifacts of `v0.1.0-alpha.8`, on 29 November 2026, in Ubuntu 24.04 containers with systemd (amd64):
+
+- The bundle's signature, its checksums, its build provenance and the image's signature check out against the release workflow of the tag.
+- The upgrade from `v0.1.0-alpha.7` with a separate server, following [Upgrade](#upgrade): the new bundle's `compose.yml`, `Caddyfile`, `registry.yml`, `backup.sh` and `registry-gc.sh` copied, a backup taken while `v0.1.0-alpha.7` kept running, then `docker compose up -d`. Every service came back up, the registry among them, and the control plane reports `0.1.0-alpha.8`. The first run of the registry's collection failed, because nothing had been pushed to the registry yet ([#573](https://github.com/shipkeepdev/shipkeep/issues/573)).
+- On the server, `--migrate yes` refused to create the builds' filesystem: its default size, a fifth of a 460 GiB disk, did not fit in the free space. `--migrate yes --build-disk 20` then installed the builder and a 20 GiB builds filesystem. The application kept answering throughout.
+- A new single machine on the same disk stopped at its last step for the same reason, after its control plane had started, and its control plane installer had no way to pass another size ([#572](https://github.com/shipkeepdev/shipkeep/issues/572)). Given 20 GiB, this release's server installer finished the machine, and its builder runs.
 
 With the published artifacts of `v0.1.0-alpha.5`, on 25 November 2026, in fresh Ubuntu 24.04 containers with systemd and without Docker (amd64), following this page from its first command and without any email account:
 
@@ -431,4 +491,5 @@ Not tested yet:
 - A real server or virtual machine, its reboot, and a firewall. The server of the test was a privileged container.
 - A public DNS name: Caddy obtaining certificates from Let's Encrypt, for the control plane and for an application domain. Applications were checked over HTTP on the server.
 - A real SMTP provider.
-- arm64 at run time, an agent upgrade (servers installed with `v0.1.0-alpha.4` or later), removing a server, and the released CLI against an installation.
+- Deploying from GitHub against github.com itself: the GitHub App and its webhooks were tested against a stand-in for GitHub's API.
+- arm64 at run time, an agent upgrade from a release before `v0.1.0-alpha.8` (servers installed with `v0.1.0-alpha.4` to `v0.1.0-alpha.7`), removing a server, and the released CLI against an installation.

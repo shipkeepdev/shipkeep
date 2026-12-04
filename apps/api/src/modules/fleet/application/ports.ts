@@ -41,7 +41,17 @@ export interface NodeReadoptionStore {
   adopt(request: ReadoptionRequest, certificateId: string, now: Date): Promise<string[]>;
 }
 
+/**
+ * Serializes the closing decision of one exec session (issue #489). Called inside `runTenant`, it
+ * waits for the session's lock and holds it until that transaction ends, so two checks, or a check
+ * and the end's retry, read the recorded closing one after the other and record at most one.
+ */
+export interface ExecSessionClosingLock {
+  lock(sessionId: string): Promise<void>;
+}
+
 export const NODE_CREDENTIAL_STORE = Symbol('NodeCredentialStore');
+export const EXEC_SESSION_CLOSING_LOCK = Symbol('ExecSessionClosingLock');
 export const NODE_READOPTION_STORE = Symbol('NodeReadoptionStore');
 export const FLEET_TRANSACTION = Symbol('FleetTransaction');
 
@@ -53,6 +63,24 @@ export interface JoinTokenStore {
    * enrollments with the same token cannot both succeed.
    */
   consume(id: string, nodeId: string, usedAt: Date): Promise<boolean>;
+}
+
+export const WIREGUARD_STORE = Symbol('WIREGUARD_STORE');
+/** The installation's WireGuard pool, read from `SHIPKEEP_WIREGUARD_POOL` (ADR 0033). */
+export const WIREGUARD_POOL = Symbol('WIREGUARD_POOL');
+
+/** The WireGuard ranges of the organizations and the addresses of their nodes (ADR 0033). */
+export interface WireGuardStore {
+  /** Until the transaction ends, no other one gives a range: ranges are installation-wide. */
+  lockRanges(): Promise<void>;
+  /** Every range given, of every organization, in canonical CIDR text. */
+  ranges(): Promise<string[]>;
+  rangeOf(organizationId: string): Promise<string | undefined>;
+  insertRange(organizationId: string, network: string): Promise<void>;
+  /** Run under `runTenant`: until the transaction ends, no other one gives an address there. */
+  lockAddresses(organizationId: string): Promise<void>;
+  /** Run under `runTenant`: the addresses the organization's nodes hold. */
+  addresses(organizationId: string): Promise<string[]>;
 }
 
 export interface NodeStore {
@@ -90,6 +118,41 @@ export interface NodeStore {
     expected: readonly string[],
     addresses: readonly string[],
   ): Promise<NodeRecord | undefined>;
+  /**
+   * Run under `runTenant(organizationId)`: compare-and-swap of the WireGuard key of a node that is
+   * not removed, with its address. False when the node is gone or its key is no longer `expected`.
+   */
+  setWireGuard(
+    organizationId: string,
+    id: string,
+    expected: string | null,
+    publicKey: string,
+    address: string,
+  ): Promise<boolean>;
+  /**
+   * Run under `runTenant(organizationId)`: the peer set version a node says it applied. Returns
+   * the version it replaced, or undefined when nothing changed (same version, or no such node).
+   */
+  setPeerListVersion(
+    organizationId: string,
+    id: string,
+    version: bigint,
+  ): Promise<{ readonly from: bigint } | undefined>;
+  /**
+   * Run under `runTenant(organizationId)`: records `version` as the first peer set without each
+   * removed node that still holds its address and has no such version yet.
+   */
+  markDropped(organizationId: string, version: bigint): Promise<void>;
+  /**
+   * Run under `runTenant(organizationId)`: frees the address of a removed node that still holds
+   * `address`. False when it no longer does.
+   */
+  releaseWireGuard(organizationId: string, id: string, address: string): Promise<boolean>;
+  /**
+   * Run under `runTenant(organizationId)`: records where a node was heard from, unless it already
+   * holds that endpoint or is removed. True when it changed.
+   */
+  setSeenEndpoint(organizationId: string, id: string, endpoint: string, at: Date): Promise<boolean>;
   /** Run under `runTenant(organizationId)`: at most 100 nodes, newest first, exclusive cursor. */
   list(organizationId: string, beforeId?: string): Promise<NodeRecord[]>;
   /**
@@ -154,6 +217,12 @@ export interface AgentActionStore {
     nodeId: string,
     key: string,
   ): Promise<AgentActionRecord | undefined>;
+  /**
+   * Whether the node was sent a WireGuard peer set at `version` (`wg:<version>:<node>`, from a run
+   * or a Hello). After a restore, the actions are the restored control plane's own: a version a
+   * server holds from before the restore was never sent by it.
+   */
+  sentPeerSet(organizationId: string, nodeId: string, version: bigint): Promise<boolean>;
   /**
    * The organization's action with this key, whichever node it went to, locked until the
    * transaction ends. A deployment's keys name it (`d:<deployment>:…`), so they are its own.
@@ -260,4 +329,25 @@ export interface ExecSessionCheckScheduler {
     userId: string;
     endsAt: Date;
   }): Promise<void>;
+}
+
+export const MESH_STORE = Symbol('MeshStore');
+
+/** The version of each organization's WireGuard peer set (ADR 0033). Run under `runTenant`. */
+export interface MeshStore {
+  /** The current version, 0 before the first set. */
+  current(organizationId: string): Promise<bigint>;
+  /**
+   * Takes the next version and returns it: above the current one and `above`, and at least
+   * `floor`, the time of the change in milliseconds. Versions that follow the clock keep a control
+   * plane restored from a snapshot from issuing a version again (ADR 0033). The row stays locked
+   * until the transaction ends, so two changes never share a version.
+   */
+  next(organizationId: string, above: bigint, floor: bigint): Promise<bigint>;
+  /**
+   * Takes the organization's mesh lock until the transaction ends. A change to the mesh takes it
+   * before it queues its run, and a run before it reads the mesh's servers: a run either sees the
+   * change, or ends before the change queues the run that will.
+   */
+  lock(organizationId: string): Promise<void>;
 }

@@ -23,6 +23,8 @@ export function nodeEnrolled(input: {
   certificateSerial: string;
   certificateNotAfter: Date;
   ip?: string;
+  /** Its address in the organization's WireGuard range (ADR 0033). */
+  wireguardIp?: string;
 }): DomainEvent {
   return createEvent({
     type: 'fleet.node.enrolled',
@@ -34,7 +36,147 @@ export function nodeEnrolled(input: {
       joinTokenId: input.tokenId,
       certificateSerial: input.certificateSerial,
       certificateNotAfter: input.certificateNotAfter.toISOString(),
+      ...(input.wireguardIp ? { wireguardIp: input.wireguardIp } : {}),
     },
+  });
+}
+
+/** An organization's /24 of the installation's WireGuard pool, given with its first node (ADR 0033). */
+export function wireguardRangeAssigned(input: {
+  organizationId: string;
+  network: string;
+  nodeId: string;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.wireguard_range.assigned',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.nodeId },
+    target: { type: 'organization', id: input.organizationId },
+    payload: { network: input.network },
+  });
+}
+
+/**
+ * A node gave its WireGuard public key on its own authenticated stream (ADR 0033): the first one
+ * of a node enrolled before the mesh, or a new one. Public keys are not secret: both are kept.
+ */
+export function nodeWireguardKeyChanged(input: {
+  organizationId: string;
+  nodeId: string;
+  from: string | null;
+  to: string;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.wireguard_key_changed',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.nodeId },
+    target: { type: 'node', id: input.nodeId },
+    payload: { from: input.from, to: input.to },
+  });
+}
+
+/** A node enrolled before the mesh got its address in its organization's range (ADR 0033). */
+export function nodeWireguardAddressAssigned(input: {
+  organizationId: string;
+  nodeId: string;
+  address: string;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.wireguard_address_assigned',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.nodeId },
+    target: { type: 'node', id: input.nodeId },
+    payload: { address: input.address },
+  });
+}
+
+/**
+ * Every server of an organization's mesh was sent its peer set at a new version (ADR 0033): after a
+ * server joined, left, changed its key or its public addresses, or reported a higher version.
+ */
+export function wireguardPeersSent(input: {
+  organizationId: string;
+  version: bigint;
+  servers: number;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.wireguard_peers.sent',
+    organizationId: input.organizationId,
+    actor: SYSTEM_ACTOR,
+    target: { type: 'organization', id: input.organizationId },
+    payload: { version: input.version.toString(), servers: input.servers },
+  });
+}
+
+/** The peer set version a node holds changed, from its Hello or a state report (ADR 0033). */
+export function nodePeerListVersionChanged(input: {
+  organizationId: string;
+  nodeId: string;
+  from: bigint;
+  to: bigint;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.peer_list_version_changed',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.nodeId },
+    target: { type: 'node', id: input.nodeId },
+    payload: { from: input.from.toString(), to: input.to.toString() },
+  });
+}
+
+/**
+ * A node holds a peer set version above the organization's, issued before a restore of the
+ * control plane (ADR 0033): every server gets a set above it, through a queued run.
+ */
+export function nodePeerListVersionAhead(input: {
+  organizationId: string;
+  nodeId: string;
+  version: bigint;
+  current: bigint;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.peer_list_version_ahead',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.nodeId },
+    target: { type: 'node', id: input.nodeId },
+    payload: { version: input.version.toString(), current: input.current.toString() },
+  });
+}
+
+/**
+ * A removed node's WireGuard address is free again: every server of its organization applied a
+ * peer set without it (ADR 0033, #604), so a new server may take it.
+ */
+export function nodeWireguardAddressReleased(input: {
+  organizationId: string;
+  nodeId: string;
+  address: string;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.wireguard_address_released',
+    organizationId: input.organizationId,
+    actor: SYSTEM_ACTOR,
+    target: { type: 'node', id: input.nodeId },
+    payload: { address: input.address },
+  });
+}
+
+/**
+ * A server with a public address heard this node from a new endpoint (ADR 0033): its NAT's mapping,
+ * which the other servers of the mesh now reach it at.
+ */
+export function nodeWireguardEndpointSeen(input: {
+  organizationId: string;
+  nodeId: string;
+  endpoint: string;
+  observerId: string;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.wireguard_endpoint_seen',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.observerId },
+    target: { type: 'node', id: input.nodeId },
+    payload: { endpoint: input.endpoint },
   });
 }
 

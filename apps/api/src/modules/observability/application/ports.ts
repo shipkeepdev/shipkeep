@@ -1,4 +1,4 @@
-import type { BuildTarget, LogRecord } from '../domain/logs';
+import type { ActionTarget, LogRecord } from '../domain/logs';
 import type { ContainerTarget, HostTarget } from '../domain/metrics';
 
 export const METRICS_TARGETS = Symbol('MetricsTargets');
@@ -15,14 +15,14 @@ export interface MetricsTargets {
     hosts: readonly string[],
   ): Promise<{ containers: ContainerTarget[]; hosts: HostTarget[] }>;
   /**
-   * The build actions among these identifiers that the control plane queued on the node for a
-   * deployment, with that deployment's application (ADR 0032).
+   * The build and release task actions among these identifiers that the control plane queued on
+   * the node for a deployment, with that deployment's application (ADR 0032).
    */
-  buildsOnNode(
+  actionsOnNode(
     organizationId: string,
     nodeId: string,
     actionIds: readonly string[],
-  ): Promise<BuildTarget[]>;
+  ): Promise<ActionTarget[]>;
   /** Whether the node belongs to the organization. */
   nodeExists(organizationId: string, nodeId: string): Promise<boolean>;
   /** When a deployment of this application started; undefined when it is not one of its. */

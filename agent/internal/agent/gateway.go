@@ -28,12 +28,13 @@ import (
 	"github.com/shipkeepdev/shipkeep/agent/internal/metrics"
 	"github.com/shipkeepdev/shipkeep/agent/internal/reporting"
 	"github.com/shipkeepdev/shipkeep/agent/internal/upgrade"
+	"github.com/shipkeepdev/shipkeep/agent/internal/wireguard"
 	"github.com/shipkeepdev/shipkeep/lib/buildinfo"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 	"github.com/shipkeepdev/shipkeep/lib/secret"
 )
 
-func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *docker.Client, router *caddy.Client, routes *actions.RouteBook, boot *startup, restart *restarter) error {
+func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *docker.Client, router *caddy.Client, routes *actions.RouteBook, boot *startup, restart *restarter, key wireguard.Key, mesh *wireguard.Mesh) error {
 	if ctx.Err() != nil {
 		return nil // Parent cancellation is a clean shutdown.
 	}
@@ -49,6 +50,8 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 	reservation := actions.Reservation{CPUMillis: a.cfg.Node.Reservation.CPUMillis, MemoryBytes: a.cfg.Node.Reservation.MemoryBytes, Role: nodeRole(a.cfg.Node.Role)}
 	facts := actions.Facts(ctx, a.cfg.Paths.StateDir, engine, reservation)
 	facts.Hostname = name
+	// The node's WireGuard public key, empty when it has none (ADR 0033).
+	wireguardPublicKey := key.PublicKey()
 	bundle, err := credentials.Load(a.cfg.Paths.StateDir, a.cfg.ControlPlane.CAFingerprint)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -67,7 +70,7 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 		if err != nil {
 			return err
 		}
-		bundle, err = gateway.Enroll(ctx, a.endpoint(), a.cfg.ControlPlane.CAFingerprint, a.cfg.Dev, token, facts, buildinfo.Version)
+		bundle, err = gateway.Enroll(ctx, a.endpoint(), a.cfg.ControlPlane.CAFingerprint, a.cfg.Dev, token, facts, buildinfo.Version, wireguardPublicKey)
 		if err != nil {
 			return err
 		}
@@ -139,8 +142,9 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 	defer sessions.Close()
 	options = append(options, actions.WithExec(actions.DockerExec(engine), execStreams{streams}, sessions))
 	// Builds with the server's rootless BuildKit (ADR 0030), in their own lane (ADR 0032). Their
-	// output goes on the log stream, never to the agent's own log.
+	// output goes on the log stream, never to the agent's own log, and so does release tasks'.
 	buildOutput := logship.NewBuildOutput()
+	options = append(options, actions.WithTaskLines(buildOutput))
 	// The key of the applications' build cache namespaces, the agent's own. Without it, builds
 	// fail and say so; everything else runs.
 	cacheSecret, err := buildkit.LoadCacheSecret(filepath.Join(a.cfg.Paths.StateDir, "build-cache.key"))
@@ -160,10 +164,16 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 	} else {
 		options = append(options, actions.ControlPlaneOnly())
 	}
+	// The peer sets of the node's organization (ADR 0033), on a server that has its key.
+	peerListVersion := func() uint64 { return 0 }
+	if mesh != nil && !key.IsZero() {
+		options = append(options, actions.WithMesh(mesh))
+		peerListVersion = mesh.Version
+	}
 	dispatcher := &actions.Dispatcher{Journal: store, Handlers: actions.Registry(engine, confirmations, router, store, collectFacts, options...), Epoch: func() uint64 { return epoch }}
 	runner := gateway.Runner{
 		Endpoint: a.endpoint(), StateDir: a.cfg.Paths.StateDir, Version: buildinfo.Version, Facts: facts, Logger: a.logger, Actions: dispatcher,
-		Metrics:   sampler.Sample,
+		WireGuardPublicKey: wireguardPublicKey, PeerListVersion: peerListVersion, Metrics: sampler.Sample,
 		Connected: boot.connected,
 		Sent:      restart.delivered,
 		Streams:   streams,
@@ -176,6 +186,12 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 			report, err := reporting.SnapshotWithReasons(ctx, engine, reasons)
 			if err != nil {
 				return nil, err
+			}
+			report.PeerListVersion = peerListVersion()
+			// Where the mesh last heard each peer from, for endpoint discovery (ADR 0033), in the
+			// room the containers leave, which are never cut.
+			if mesh != nil {
+				report.WireguardPeers = wireguard.SeenReport(mesh.Seen(ctx, time.Now()), gateway.MaxReportBytes-64-proto.Size(report))
 			}
 			// The containers first: the certificates take the room they leave in the report,
 			// with a margin for the epoch and the time added when it is sent.

@@ -14,7 +14,7 @@ const identity = {
 };
 const targets: MetricsTargets = {
   onNode: () => Promise.resolve({ containers: [], hosts: [] }),
-  buildsOnNode: () => Promise.resolve([]),
+  actionsOnNode: () => Promise.resolve([]),
   nodeExists: () => Promise.resolve(true),
   deploymentStart: () => Promise.resolve(undefined),
   environments: () => Promise.resolve([]),

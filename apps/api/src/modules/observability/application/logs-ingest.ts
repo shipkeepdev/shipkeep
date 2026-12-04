@@ -136,13 +136,13 @@ export class LogsIngest implements OnModuleInit {
         ? (await this.targets.onNode(identity.organizationId, identity.nodeId, containers, []))
             .containers
         : [],
-      // A build's output (ADR 0032): only builds this node was given.
-      builds: actions.length
-        ? await this.targets.buildsOnNode(identity.organizationId, identity.nodeId, actions)
+      // A build's or a release task's output (ADR 0032): only actions this node was given.
+      actions: actions.length
+        ? await this.targets.actionsOnNode(identity.organizationId, identity.nodeId, actions)
         : [],
     }));
     signal.throwIfAborted();
-    await store.write(logRecords(entries, found.containers, identity, now, found.builds), signal);
+    await store.write(logRecords(entries, found.containers, identity, now, found.actions), signal);
   }
 
   private rate(nodeId: string): ByteRate {

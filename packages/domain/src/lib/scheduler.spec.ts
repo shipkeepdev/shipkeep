@@ -1,4 +1,5 @@
 import {
+  describeRejection,
   DISK_MARGIN_BYTES,
   type PlacementRequest,
   placeReplica,
@@ -30,6 +31,23 @@ const request: PlacementRequest = {
   spread: 'node',
   nodes: [],
 };
+
+describe('describeRejection', () => {
+  it.each([
+    ['not_ready', 'is not ready'],
+    ['architecture', 'has an architecture the image does not support'],
+    ['labels', 'does not have the required labels'],
+    ['not_allowed', 'is outside the allowed node list'],
+    ['volume', 'does not have the required volume'],
+    ['cpu', 'does not have enough free CPU'],
+    ['memory', 'does not have enough free memory'],
+    ['surge', 'cannot fit both releases alongside the control plane reservation'],
+    ['disk', 'does not have enough disk space for the replica and the required margin'],
+    ['ports', 'already uses a required host port'],
+  ] as const)('describes %s for the rejected node', (code, reason) => {
+    expect(describeRejection(code, 'edge-2')).toBe(`edge-2 ${reason}`);
+  });
+});
 
 describe('SPEC 6 scheduler examples', () => {
   it('filters on status, architecture, labels, allow-list, capacity, ports and volume', () => {

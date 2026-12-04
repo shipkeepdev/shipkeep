@@ -20,6 +20,7 @@ import (
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
 	"github.com/shipkeepdev/shipkeep/agent/internal/reconcile"
+	"github.com/shipkeepdev/shipkeep/agent/internal/wireguard"
 	"github.com/shipkeepdev/shipkeep/lib/buildinfo"
 )
 
@@ -135,6 +136,23 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	reconciling.Go(func() {
 		diskbudget.Watcher{Engine: engine, State: store, Logger: a.logger}.Run(reconcileCtx)
 	})
+	// The node's WireGuard key (ADR 0033), created at its first start with the mesh, before it
+	// enrolls. Without one the server stays out of the private network and runs its applications.
+	key, err := wireguard.LoadOrCreateKey(a.cfg.Paths.StateDir)
+	if err != nil {
+		a.logger.Error("WireGuard key unusable: the server stays out of the private network", "error", err, "file", filepath.Join(a.cfg.Paths.StateDir, wireguard.KeyFile))
+	}
+	// The mesh, on every server that joins it; a control-plane-only machine joins later. Its kept
+	// peer set comes back before the control plane is reached (ADR 0006), behind its firewall table
+	// (#604), which it writes again when nftables reports a change and every 30 seconds.
+	var mesh *wireguard.Mesh
+	if ownsCaddy(a.cfg.Node.Role) {
+		mesh = &wireguard.Mesh{StateDir: a.cfg.Paths.StateDir, Key: key, Firewall: &wireguard.Firewall{Logger: a.logger}, Link: wireguard.NetlinkLink{}, Logger: a.logger}
+		if err := mesh.Restore(reconcileCtx); err != nil {
+			a.logger.Warn("private network not restored yet: it comes up once it can, and the control plane sends the peer set again", "error", err)
+		}
+		reconciling.Go(func() { mesh.Run(reconcileCtx) })
+	}
 
 	a.logger.Info("agent started",
 		"version", buildinfo.Version,
@@ -150,7 +168,7 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	// systemd learns the agent runs; an upgraded binary waits for the control plane's welcome.
 	boot.started(ctx)
 
-	if err := a.runGateway(ctx, store, engine, router, routes, boot, restart); err != nil && ctx.Err() == nil {
+	if err := a.runGateway(ctx, store, engine, router, routes, boot, restart, key, mesh); err != nil && ctx.Err() == nil {
 		return err
 	}
 

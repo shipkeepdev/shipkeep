@@ -28,7 +28,7 @@ func TestConnectDialsLoopbackAndVerifiesThePublicName(t *testing.T) {
 	endpoint := Endpoint{Address: "shipkeep.example.com:" + port, Connect: local}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	bundle, err := Enroll(ctx, endpoint, nodecredentials.Fingerprint(server.ca), false, testToken, &agentv1.NodeFacts{Hostname: "test-node"}, "test")
+	bundle, err := Enroll(ctx, endpoint, nodecredentials.Fingerprint(server.ca), false, testToken, &agentv1.NodeFacts{Hostname: "test-node"}, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestConnectDialsLoopbackAndVerifiesThePublicName(t *testing.T) {
 	}
 	// Without Connect, the agent dials the loopback address itself, which the certificate does not
 	// name: the address alone is not enough.
-	if _, err := Enroll(ctx, Endpoint{Address: local}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test"); err == nil {
+	if _, err := Enroll(ctx, Endpoint{Address: local}, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test", ""); err == nil {
 		t.Fatal("accepted a certificate that does not name the dialed address")
 	}
 }
@@ -67,7 +67,7 @@ func TestConnectKeepsEveryCheck(t *testing.T) {
 		{"no fingerprint", Endpoint{Address: "shipkeep.example.com:" + port, Connect: local}, ""},
 	} {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-		_, err := Enroll(ctx, test.endpoint, test.fingerprint, false, testToken, nil, "test")
+		_, err := Enroll(ctx, test.endpoint, test.fingerprint, false, testToken, nil, "test", "")
 		cancel()
 		if err == nil {
 			t.Fatalf("%s: enrolled", test.name)
@@ -110,7 +110,7 @@ func TestOpenRefusesAConnectAddressThatIsNotLoopback(t *testing.T) {
 	endpoint := Endpoint{Address: "shipkeep.example.com:" + port, Connect: local}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	bundle, err := Enroll(ctx, endpoint, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test")
+	bundle, err := Enroll(ctx, endpoint, nodecredentials.Fingerprint(server.ca), false, testToken, nil, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}

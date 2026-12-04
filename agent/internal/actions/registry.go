@@ -29,5 +29,9 @@ func Registry(engine Engine, confirmations Confirmer, router Router, intents Int
 	if settings.upgrader != nil {
 		handlers["upgrade_agent"] = UpgradeHandler(*settings.upgrader)
 	}
+	if settings.mesh != nil && !settings.controlPlane {
+		// A control-plane-only machine joins the mesh later (ADR 0033).
+		handlers["configure_peers"] = PeersHandler(settings.mesh)
+	}
 	return handlers
 }

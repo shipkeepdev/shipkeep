@@ -85,6 +85,7 @@ export class AgentGateway implements OnModuleDestroy {
             facts: factsFromProto(request.facts),
             agentVersion: request.agentVersion,
             ip,
+            wireguardPublicKey: request.wireguardPublicKey,
           };
           this.enroll.validate(command);
           const result = await this.admission.run(
@@ -99,6 +100,7 @@ export class AgentGateway implements OnModuleDestroy {
             leaseEpoch: BigInt(result.leaseEpoch),
             confirmationPublicKey: result.confirmationPublicKeyPem,
             certNotAfter: timestampFromDate(result.certificateNotAfter),
+            wireguardIp: result.wireguardIp,
           };
         });
         router.rpc(AgentGatewayService.method.renewCertificate, async (request, context) => {

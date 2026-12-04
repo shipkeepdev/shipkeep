@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  DEFAULT_WIREGUARD_POOL,
+  isWireGuardPublicKey,
+  nextWireGuardAddress,
+  nextWireGuardRange,
+  parseWireGuardPool,
+  wireGuardAddressInRange,
+} from './wireguard';
+
+describe('the WireGuard address plan (ADR 0033)', () => {
+  const pool = parseWireGuardPool(DEFAULT_WIREGUARD_POOL);
+
+  it('reads the default pool: 256 ranges of a /24', () => {
+    expect(pool).toEqual({ cidr: '10.210.0.0/16', ranges: 256 });
+  });
+
+  it('takes a private, aligned IPv4 pool of /8 to /24 only', () => {
+    for (const valid of [
+      '10.0.0.0/8',
+      '172.16.0.0/12',
+      '192.168.4.0/22',
+      '100.64.0.0/10',
+      '10.210.7.0/24',
+    ])
+      expect(parseWireGuardPool(valid), valid).toBeDefined();
+    expect(parseWireGuardPool('192.168.4.0/22')?.ranges).toBe(4);
+    for (const invalid of [
+      '10.210.0.0/25', // smaller than one range
+      '10.0.0.0/7',
+      '10.210.0.1/16', // host bits set
+      '8.8.0.0/16', // public
+      '172.32.0.0/16',
+      '10.210.0.0',
+      '10.210.0.0/16 ',
+      ' 10.210.0.0/16',
+      '010.210.0.0/16',
+      '10.210.0.0/016',
+      '10.210.0.0/-1',
+      '10.210.0.0/16/16',
+      '10.256.0.0/16',
+      'fd00::/48',
+      '10.210.0.0/16\n',
+      '',
+      `${'1'.repeat(100)}/16`,
+    ])
+      expect(parseWireGuardPool(invalid), JSON.stringify(invalid)).toBeUndefined();
+  });
+
+  it('gives an organization the lowest free /24 of the pool, and nothing once it is full', () => {
+    if (!pool) throw new Error('no pool');
+    expect(nextWireGuardRange(pool, [])).toBe('10.210.0.0/24');
+    expect(nextWireGuardRange(pool, ['10.210.0.0/24', '10.210.1.0/24'])).toBe('10.210.2.0/24');
+    expect(nextWireGuardRange(pool, ['10.210.0.0/24', '10.210.2.0/24'])).toBe('10.210.1.0/24');
+    // A range of another pool, set before a change of configuration, does not block this one.
+    expect(nextWireGuardRange(pool, ['10.99.0.0/24'])).toBe('10.210.0.0/24');
+    const all = Array.from({ length: 256 }, (_, i) => `10.210.${String(i)}.0/24`);
+    expect(nextWireGuardRange(pool, all)).toBeUndefined();
+  });
+
+  it("gives a server the lowest free host of its organization's range, never .0 or .255", () => {
+    expect(nextWireGuardAddress('10.210.3.0/24', [])).toBe('10.210.3.1');
+    expect(nextWireGuardAddress('10.210.3.0/24', ['10.210.3.1', '10.210.3.2'])).toBe('10.210.3.3');
+    expect(nextWireGuardAddress('10.210.3.0/24', ['10.210.3.2'])).toBe('10.210.3.1');
+    const all = Array.from({ length: 254 }, (_, i) => `10.210.3.${String(i + 1)}`);
+    expect(nextWireGuardAddress('10.210.3.0/24', all)).toBeUndefined();
+    for (const invalid of ['10.210.3.0/25', '10.210.3.1/24', 'garbage', '10.210.3.0/24 '])
+      expect(() => nextWireGuardAddress(invalid, []), invalid).toThrow();
+  });
+
+  it('places an address inside its range only', () => {
+    expect(wireGuardAddressInRange('10.210.3.7', '10.210.3.0/24')).toBe(true);
+    for (const address of [
+      '10.210.4.7',
+      '10.210.3.0',
+      '10.210.3.255',
+      '10.210.3.07',
+      '::1',
+      '10.210.3.7/32',
+      '',
+    ])
+      expect(wireGuardAddressInRange(address, '10.210.3.0/24'), address).toBe(false);
+  });
+
+  it('takes a public key of exactly 32 bytes in canonical base64', () => {
+    const key = Buffer.alloc(32, 7).toString('base64');
+    expect(isWireGuardPublicKey(key)).toBe(true);
+    for (const invalid of [
+      Buffer.alloc(31, 7).toString('base64'),
+      Buffer.alloc(33, 7).toString('base64'),
+      key.replace('=', ''),
+      `${key} `,
+      ` ${key}`,
+      key.replace(/.$/, 'A'), // not the canonical encoding of 32 bytes
+      Buffer.alloc(32, 255).toString('base64url'),
+      `${key}\n`,
+      '',
+      'x'.repeat(4096),
+    ])
+      expect(isWireGuardPublicKey(invalid), JSON.stringify(invalid.slice(0, 50))).toBe(false);
+    expect(isWireGuardPublicKey(42)).toBe(false);
+  });
+});

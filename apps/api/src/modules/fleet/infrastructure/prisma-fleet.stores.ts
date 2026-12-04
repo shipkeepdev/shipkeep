@@ -3,7 +3,7 @@ import { ConflictError } from '@shipkeep/domain';
 
 import { type Node, Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { JoinTokenStore, NodeStore } from '../application/ports';
+import type { JoinTokenStore, MeshStore, NodeStore, WireGuardStore } from '../application/ports';
 import type { JoinTokenRecord } from '../domain/join-token';
 import type { NodeCertificateRecord, NodeFacts, NodeRecord, NodeStatus } from '../domain/node';
 
@@ -66,6 +66,8 @@ export class PrismaNodeStore implements NodeStore {
         leaseEpoch: node.leaseEpoch,
         createdAt: node.createdAt,
         lastHeartbeatAt: node.lastHeartbeatAt,
+        wireguardIp: node.wireguardIp ?? null,
+        wireguardPublicKey: node.wireguardPublicKey ?? null,
       },
     });
   }
@@ -83,6 +85,8 @@ export class PrismaNodeStore implements NodeStore {
   }
 
   async remove(organizationId: string, id: string, now: Date): Promise<boolean> {
+    // It keeps its WireGuard address: no other node gets it before every server of the organization
+    // has applied a peer set without it (ADR 0033, #604).
     const result = await this.database.client.node.updateMany({
       where: { organizationId, id, status: { not: 'removed' } },
       data: { status: 'removed' },
@@ -114,6 +118,82 @@ export class PrismaNodeStore implements NodeStore {
       where: { organizationId, id, status: { not: 'removed' } },
       data: { facts },
     });
+  }
+
+  async setPeerListVersion(
+    organizationId: string,
+    id: string,
+    version: bigint,
+  ): Promise<{ readonly from: bigint } | undefined> {
+    // Unchanged most of the time: a state report every 30 seconds writes nothing then.
+    const node = await this.database.client.node.findFirst({
+      where: { organizationId, id, status: { not: 'removed' } },
+      select: { peerListVersion: true },
+    });
+    if (!node || node.peerListVersion === version) return undefined;
+    // Compare-and-set: of two reports at once, one changes the version and says what it replaced.
+    const written = await this.database.client.node.updateMany({
+      where: {
+        organizationId,
+        id,
+        status: { not: 'removed' },
+        peerListVersion: node.peerListVersion,
+      },
+      data: { peerListVersion: version },
+    });
+    return written.count === 1 ? { from: node.peerListVersion } : undefined;
+  }
+
+  async markDropped(organizationId: string, version: bigint): Promise<void> {
+    await this.database.client.node.updateMany({
+      where: {
+        organizationId,
+        status: 'removed',
+        wireguardIp: { not: null },
+        droppedVersion: null,
+      },
+      data: { droppedVersion: version },
+    });
+  }
+
+  async setSeenEndpoint(
+    organizationId: string,
+    id: string,
+    endpoint: string,
+    at: Date,
+  ): Promise<boolean> {
+    const result = await this.database.client.node.updateMany({
+      where: {
+        organizationId,
+        id,
+        status: { not: 'removed' },
+        OR: [{ seenEndpoint: null }, { seenEndpoint: { not: endpoint } }],
+      },
+      data: { seenEndpoint: endpoint, seenAt: at },
+    });
+    return result.count === 1;
+  }
+
+  async releaseWireGuard(organizationId: string, id: string, address: string): Promise<boolean> {
+    const result = await this.database.client.node.updateMany({
+      where: { organizationId, id, status: 'removed', wireguardIp: address },
+      data: { wireguardIp: null, droppedVersion: null },
+    });
+    return result.count === 1;
+  }
+
+  async setWireGuard(
+    organizationId: string,
+    id: string,
+    expected: string | null,
+    publicKey: string,
+    address: string,
+  ): Promise<boolean> {
+    const result = await this.database.client.node.updateMany({
+      where: { organizationId, id, status: { not: 'removed' }, wireguardPublicKey: expected },
+      data: { wireguardPublicKey: publicKey, wireguardIp: address },
+    });
+    return result.count === 1;
   }
 
   async setPublicAddresses(
@@ -167,7 +247,57 @@ function nodeRecord(row: Node): NodeRecord {
     leaseEpoch: row.leaseEpoch,
     createdAt: row.createdAt,
     lastHeartbeatAt: row.lastHeartbeatAt,
+    wireguardIp: row.wireguardIp,
+    wireguardPublicKey: row.wireguardPublicKey,
+    peerListVersion: row.peerListVersion,
+    droppedVersion: row.droppedVersion,
+    seenEndpoint: row.seenEndpoint,
   };
+}
+
+/** Arbitrary keys of the transaction locks that serialize WireGuard allocations (ADR 0033). */
+const WIREGUARD_RANGES_LOCK = 7_315_330;
+const WIREGUARD_ADDRESSES_LOCK = 7_315_331;
+const WIREGUARD_MESH_LOCK = 7_315_332;
+
+@Injectable()
+export class PrismaWireGuardStore implements WireGuardStore {
+  constructor(private readonly database: PrismaUnitOfWork) {}
+
+  async lockRanges(): Promise<void> {
+    await this.database.client
+      .$executeRaw`SELECT pg_advisory_xact_lock(${WIREGUARD_RANGES_LOCK}::int, 0)`;
+  }
+
+  async ranges(): Promise<string[]> {
+    const rows = await this.database.client.wireguardRange.findMany({ select: { network: true } });
+    return rows.map((row) => row.network);
+  }
+
+  async rangeOf(organizationId: string): Promise<string | undefined> {
+    const row = await this.database.client.wireguardRange.findUnique({
+      where: { organizationId },
+      select: { network: true },
+    });
+    return row?.network;
+  }
+
+  async insertRange(organizationId: string, network: string): Promise<void> {
+    await this.database.client.wireguardRange.create({ data: { organizationId, network } });
+  }
+
+  async lockAddresses(organizationId: string): Promise<void> {
+    await this.database.client
+      .$executeRaw`SELECT pg_advisory_xact_lock(${WIREGUARD_ADDRESSES_LOCK}::int, hashtext(${organizationId}))`;
+  }
+
+  async addresses(organizationId: string): Promise<string[]> {
+    const rows = await this.database.client.node.findMany({
+      where: { organizationId, wireguardIp: { not: null } },
+      select: { wireguardIp: true },
+    });
+    return rows.flatMap((row) => (row.wireguardIp ? [row.wireguardIp] : []));
+  }
 }
 
 @Injectable()
@@ -199,5 +329,37 @@ export class PrismaInstallationKeyStore implements InstallationKeyStore {
         createdAt: key.createdAt,
       },
     });
+  }
+}
+
+@Injectable()
+export class PrismaMeshStore implements MeshStore {
+  constructor(private readonly database: PrismaUnitOfWork) {}
+
+  async current(organizationId: string): Promise<bigint> {
+    const mesh = await this.database.client.wireguardMesh.findUnique({
+      where: { organizationId },
+      select: { version: true },
+    });
+    return mesh?.version ?? 0n;
+  }
+
+  async lock(organizationId: string): Promise<void> {
+    await this.database.client
+      .$executeRaw`SELECT pg_advisory_xact_lock(${WIREGUARD_MESH_LOCK}::int, hashtext(${organizationId}))`;
+  }
+
+  async next(organizationId: string, above: bigint, floor: bigint): Promise<bigint> {
+    // One statement takes the row's lock, so concurrent changes get distinct versions.
+    const rows = await this.database.client.$queryRaw<{ version: bigint }[]>`
+      INSERT INTO wireguard_meshes (organization_id, version)
+      VALUES (${organizationId}::uuid, GREATEST(${above}::bigint + 1, ${floor}::bigint))
+      ON CONFLICT (organization_id) DO UPDATE
+        SET version = GREATEST(wireguard_meshes.version + 1, ${above}::bigint + 1, ${floor}::bigint),
+          updated_at = now()
+      RETURNING version`;
+    const row = rows.at(0);
+    if (!row) throw new Error('no WireGuard mesh version');
+    return row.version;
   }
 }

@@ -33,7 +33,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export interface LogInput {
   /** Empty for an action's output. */
   readonly container: string;
-  /** The action whose output this is, a build's (ADR 0032); empty for a container's line. */
+  /** The action whose output this is, a build's or a release task's; empty for a container's line. */
   readonly actionId: string;
   readonly stream: 'stdout' | 'stderr';
   readonly time: Date;
@@ -51,18 +51,26 @@ export interface LogRecord {
   readonly project: string;
   readonly env: string;
   readonly app: string;
-  /** The replica, or `build` for a build's output. */
+  /** The replica, or `build` or `release` for an action's output. */
   readonly instance: string;
   readonly node: string;
-  readonly stream: 'stdout' | 'stderr' | 'build';
-  /** The deployment a build's output belongs to (ADR 0032). */
+  readonly stream: 'stdout' | 'stderr' | ActionOutput;
+  /** The deployment an action's output belongs to (ADR 0032). */
   readonly deployment?: string;
   readonly truncated?: true;
 }
 
-/** A build action the control plane queued on a node, and its deployment (ADR 0032). */
-export interface BuildTarget {
+/** The output of a deployment's action: its build's, or its release task's. */
+export const ACTION_OUTPUTS = ['build', 'release'] as const;
+export type ActionOutput = (typeof ACTION_OUTPUTS)[number];
+
+/**
+ * A build or release task action the control plane queued on a node, and its deployment (ADR
+ * 0032).
+ */
+export interface ActionTarget {
   readonly actionId: string;
+  readonly output: ActionOutput;
   readonly deploymentId: string;
   readonly applicationId: string;
   readonly projectId: string;
@@ -87,25 +95,28 @@ export function validEntries(entries: readonly LogInput[]): LogInput[] {
 
 /**
  * The records of entries whose container is one of the node's placed allocations, labelled from
- * that allocation, and of entries whose action is a build the control plane queued on that node,
- * labelled with its deployment (ADR 0032): an agent can write lines for its own workloads and
- * builds only, and none of its names becomes a label. Other entries, or past retention, are
- * dropped.
+ * that allocation, and of entries whose action is a build or a release task the control plane
+ * queued on that node, labelled with its deployment and, as `instance` and `stream`, `build` or
+ * `release` (ADR 0032): an agent can write lines for its own workloads and actions only, and none
+ * of its names becomes a label. Other entries, or past retention, are dropped.
  */
 export function logRecords(
   entries: readonly LogInput[],
   targets: readonly ContainerTarget[],
   scope: { organizationId: string; nodeId: string },
   now: Date,
-  builds: readonly BuildTarget[] = [],
+  actions: readonly ActionTarget[] = [],
 ): LogRecord[] {
   const byName = new Map(targets.map((target) => [target.container, target]));
-  const byAction = new Map(builds.map((build) => [build.actionId, build]));
+  const byAction = new Map(actions.map((action) => [action.actionId, action]));
   const records: LogRecord[] = [];
   for (const entry of entries) {
     const target = entry.actionId === '' ? byName.get(entry.container) : undefined;
-    const build = entry.actionId === '' ? undefined : byAction.get(entry.actionId);
-    const owner = target ?? build;
+    const action = entry.actionId === '' ? undefined : byAction.get(entry.actionId);
+    // A replica's line keeps its stream; an action's output is labelled with what it is.
+    const owner = target
+      ? { labels: target, instance: String(target.replica), stream: entry.stream }
+      : action && { labels: action, instance: action.output, stream: action.output };
     if (!owner) continue;
     const age = now.getTime() - entry.time.getTime();
     if (age > LOG_RETENTION_MS) continue;
@@ -116,13 +127,13 @@ export function logRecords(
           : logTime(entry.time, entry.nanos),
       _msg: entry.line,
       org: scope.organizationId,
-      project: owner.projectId,
-      env: owner.environmentId,
-      app: owner.applicationId,
-      instance: target ? String(target.replica) : 'build',
+      project: owner.labels.projectId,
+      env: owner.labels.environmentId,
+      app: owner.labels.applicationId,
+      instance: owner.instance,
       node: scope.nodeId,
-      stream: target ? entry.stream : 'build',
-      ...(build ? { deployment: build.deploymentId } : {}),
+      stream: owner.stream,
+      ...(action ? { deployment: action.deploymentId } : {}),
       ...(entry.truncated ? { truncated: true as const } : {}),
     });
   }
@@ -213,8 +224,9 @@ export function logsQuery(search: LogSearch): string {
   const parts = [
     `{org="${search.organizationId}",app="${search.applicationId}"}`,
     `_time:[${exactTime(search.fromExact) ?? search.from.toISOString()}, ${search.to.toISOString()}]`,
-    // A build's output is read with its deployment, never with the application's lines.
+    // An action's output is read with its deployment, never with the application's lines.
     '-stream:=build',
+    '-stream:=release',
   ];
   if (search.stream) parts.push(`stream:=${search.stream}`);
   if (search.instance !== undefined) parts.push(`instance:="${String(search.instance)}"`);
@@ -312,11 +324,12 @@ export function distinctLines(lines: readonly LogLine[]): LogLine[] {
   });
 }
 
-/** A search of one deployment's build output (ADR 0032), read forward from `from`. */
-export interface BuildLogSearch {
+/** A search of one deployment's build or release task output (ADR 0032), read from `from`. */
+export interface OutputSearch {
   readonly organizationId: string;
   readonly applicationId: string;
   readonly deploymentId: string;
+  readonly output: ActionOutput;
   readonly from: Date;
   /** `from` to the nanosecond, as a live view gives the time of its last line. */
   readonly fromExact?: string | undefined;
@@ -325,33 +338,35 @@ export interface BuildLogSearch {
 }
 
 /**
- * The LogsQL query of a deployment's build output: the lines the control plane labelled with that
- * deployment, oldest first, from identifiers it validated.
+ * The LogsQL query of a deployment's build or release task output: the lines the control plane
+ * labelled with that deployment and that output, oldest first, from values it validated.
  */
-export function buildLogsQuery(search: BuildLogSearch): string {
+export function outputLogsQuery(search: OutputSearch): string {
   if (
     !UUID.test(search.organizationId) ||
     !UUID.test(search.applicationId) ||
-    !UUID.test(search.deploymentId)
+    !UUID.test(search.deploymentId) ||
+    !ACTION_OUTPUTS.includes(search.output)
   )
-    throw new Error('invalid build log search scope');
+    throw new Error('invalid output search scope');
+  const output = search.output;
   return [
-    `{org="${search.organizationId}",app="${search.applicationId}",instance="build",stream="build"}`,
+    `{org="${search.organizationId}",app="${search.applicationId}",instance="${output}",stream="${output}"}`,
     `deployment:="${search.deploymentId}"`,
     `_time:[${exactTime(search.fromExact) ?? search.from.toISOString()}, ${search.to.toISOString()}]`,
     `| sort by (_time) | limit ${String(search.limit)}`,
   ].join(' ');
 }
 
-/** One line of a build's output, as the API returns it. */
-export interface BuildLine {
+/** One line of a build's or a release task's output, as the API returns it. */
+export interface OutputLine {
   readonly time: string;
   readonly line: string;
   readonly truncated: boolean;
 }
 
-/** A build line of VictoriaLogs' answer, or undefined when it is not one. */
-export function buildLineOf(record: unknown): BuildLine | undefined {
+/** A line of that output in VictoriaLogs' answer, or undefined when it is not one. */
+export function outputLineOf(record: unknown, output: ActionOutput): OutputLine | undefined {
   if (!record || typeof record !== 'object') return undefined;
   const value = record as Record<string, unknown>;
   const time = fullTime(value['_time']);
@@ -359,15 +374,15 @@ export function buildLineOf(record: unknown): BuildLine | undefined {
   if (
     time === undefined ||
     typeof line !== 'string' ||
-    value['stream'] !== 'build' ||
-    value['instance'] !== 'build'
+    value['stream'] !== output ||
+    value['instance'] !== output
   )
     return undefined;
   return { time, line, truncated: value['truncated'] === 'true' };
 }
 
 /** The lines without the copies an agent sent again after an outage, in their order. */
-export function distinctBuildLines(lines: readonly BuildLine[]): BuildLine[] {
+export function distinctOutputLines(lines: readonly OutputLine[]): OutputLine[] {
   const seen = new Set<string>();
   return lines.filter((line) => {
     const key = JSON.stringify([line.time, line.line]);

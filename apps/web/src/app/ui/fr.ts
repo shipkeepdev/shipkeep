@@ -729,6 +729,12 @@ export const FR: Readonly<Record<string, string>> = {
   'refused since {since} · certificate valid until {until}':
     "refusé depuis le {since} · certificat valable jusqu'au {until}",
   'Re-adopt': 'Réadopter',
+  certificate: 'certificat',
+  'Check first that {name} holds this certificate: on that server, this command prints serial={serial}.':
+    'Vérifiez d’abord que {name} détient ce certificat : sur ce serveur, cette commande affiche serial={serial}.',
+  'Command to read the serial': 'Commande pour lire le numéro de série',
+  'The certificate waiting for {name} changed before it was re-adopted, and nothing was re-adopted. Check the new serial on the server before you re-adopt it.':
+    'Le certificat en attente pour {name} a changé avant sa réadoption, et rien n’a été réadopté. Vérifiez le nouveau numéro de série sur le serveur avant de le réadopter.',
   'Re-adopt {name}': 'Réadopter {name}',
   'Re-adopting…': 'Réadoption…',
   'Your password is required: {name} gets back what this organization lets a server do.':
@@ -1349,6 +1355,8 @@ export const FR: Readonly<Record<string, string>> = {
     "Le serveur n'a pas créé le conteneur : l'image déclare un volume que la configuration ne monte pas, et avec run.read_only_root Docker lui donnerait un volume anonyme sans limite. Déclarez ce chemin sous volumes, ou désactivez run.read_only_root.",
   'The server did not create the container: another container already has its name. After a restore from an older backup, it is likely the container of a deployment that the backup does not know, and each such deployment makes one more attempt fail: deploy again until one succeeds. That container then shows as untracked on the page of its server, where it can be removed once you have checked that it is no longer needed.':
     "Le serveur n'a pas créé le conteneur : un autre conteneur porte déjà son nom. Après la restauration d'une sauvegarde plus ancienne, c'est sans doute le conteneur d'un déploiement que la sauvegarde ne connaît pas, et chacun de ces déploiements fait échouer une tentative de plus : redéployez jusqu'à ce qu'une tentative réussisse. Ce conteneur apparaît ensuite comme non suivi sur la page de son serveur, où il peut être supprimé une fois vérifié qu'il ne sert plus.",
+  "The server's builder does not answer. To add it, run the installer that set up the server again with --migrate yes: on a server, the command of its Servers page; on the machine of the control plane, the control plane's installer (docs/INSTALL.md, Upgrade). Otherwise, inspect journalctl -u shipkeep-build on that server.":
+    "Le builder du serveur ne répond pas. Pour l'ajouter, relancez avec --migrate yes l'installeur qui a mis le serveur en place : sur un serveur, la commande de sa page Serveurs ; sur la machine du plan de contrôle, l'installeur du plan de contrôle (docs/INSTALL.md, Upgrade). Sinon, consultez journalctl -u shipkeep-build sur ce serveur.",
   "The server refused to pull the image: its Docker daemon does not go through Shipkeep's egress proxy, which keeps a registry from reaching the server's own network. Run the server installer again with --migrate yes to restore it.":
     "Le serveur a refusé de récupérer l'image : son démon Docker ne passe pas par le proxy de sortie de Shipkeep, qui empêche un registre d'atteindre le réseau du serveur lui-même. Relancez l'installeur du serveur avec --migrate yes pour le rétablir.",
   'The server could not pull the image: its disk is full.':
@@ -1894,8 +1902,15 @@ export const FR: Readonly<Record<string, string>> = {
     'Seules les 8192 dernières lignes du build sont affichées.',
   'The build has written nothing yet.': 'Le build n’a encore rien écrit.',
   'No build output was kept.': 'Aucune sortie de build n’a été conservée.',
-  'The output of the release command will appear here once it is collected.':
-    'La sortie de la commande de release apparaîtra ici une fois collectée.',
+  'Release command output': 'Sortie de la commande de release',
+  'The release command output could not be loaded.':
+    'La sortie de la commande de release n’a pas pu être chargée.',
+  'reading the release command output…': 'lecture de la sortie de la commande de release…',
+  'Only the last 8192 lines of the release command are shown.':
+    'Seules les 8192 dernières lignes de la commande de release sont affichées.',
+  'The release command has written nothing yet.': 'La commande de release n’a encore rien écrit.',
+  'No release command output was kept.':
+    'Aucune sortie de la commande de release n’a été conservée.',
   'by {name}': 'par {name}',
   'Stop queued': 'Arrêt mis en file',
   'Deployment queued': 'Déploiement mis en file',
@@ -2095,8 +2110,44 @@ export const FR: Readonly<Record<string, string>> = {
     'Une autre application utilise déjà l’un de ses domaines.',
   'One of its domains is the control plane’s own address.':
     'L’un de ses domaines est l’adresse du control plane.',
-  'This configuration is the {path} of {repository}, on {branch}. Change it in the repository: a push to {branch} deploys it, unless the environment is protected.':
-    'Cette configuration est le {path} de {repository}, sur {branch}. Modifiez-la dans le dépôt : un push sur {branch} la déploie, sauf si l’environnement est protégé.',
+  'This configuration is the {path} of {repository}, on {branch}. A change made here goes to the repository, as a pull request or a commit as the project says; a push to {branch} then deploys it, unless the environment is protected.':
+    'Cette configuration est le {path} de {repository}, sur {branch}. Un changement fait ici part dans le dépôt, en pull request ou en commit selon le projet ; un push sur {branch} le déploie ensuite, sauf si l’environnement est protégé.',
+  'The file in the repository is not a valid configuration for this application: correct it below, or in the repository.':
+    'Le fichier du dépôt n’est pas une configuration valide pour cette application : corrigez-le ci-dessous, ou dans le dépôt.',
+  'The file changed in the repository: this application runs the one of commit {applied}, and {branch} is at {head}. A push to {branch} applies it, unless the environment is protected.':
+    'Le fichier a changé dans le dépôt : cette application exécute celui du commit {applied}, et {branch} est à {head}. Un push sur {branch} l’applique, sauf si l’environnement est protégé.',
+  'The application runs this file, at commit {head}.':
+    'L’application exécute ce fichier, au commit {head}.',
+  'The file could not be read from the repository.': 'Le fichier n’a pas pu être lu dans le dépôt.',
+  'The file changed in the repository since you opened it. Your draft has been kept.':
+    'Le fichier a changé dans le dépôt depuis son ouverture. Votre brouillon est conservé.',
+  'Load the latest file': 'Charger le dernier fichier',
+  'Pull request #{number} opened. Merging it into {branch} deploys the change, unless the environment is protected.':
+    'Pull request #{number} ouverte. La fusionner dans {branch} déploie le changement, sauf si l’environnement est protégé.',
+  'Committed to {branch}. Its push deploys the change, unless the environment is protected.':
+    'Commité sur {branch}. Son push déploie le changement, sauf si l’environnement est protégé.',
+  'Changes to write': 'Changements à écrire',
+  '− In the repository · + Written': '− Dans le dépôt · + Écrit',
+  '⋯ {count} unchanged lines': '⋯ {count} lignes inchangées',
+  'It is committed to {branch}. If {branch} is protected, a pull request is opened instead.':
+    'Il est commité sur {branch}. Si {branch} est protégée, une pull request est ouverte à la place.',
+  'It goes to a branch of its own, in a pull request into {branch}.':
+    'Il part sur une branche à lui, dans une pull request vers {branch}.',
+  'Writing…': 'Écriture…',
+  'Commit to {branch}': 'Commiter sur {branch}',
+  'Back to editing': 'Revenir à l’édition',
+  'This draft leaves the file as it is: there is nothing to write.':
+    'Ce brouillon laisse le fichier tel quel : il n’y a rien à écrire.',
+  'The latest file is loaded. Your draft is unchanged: review it again.':
+    'Le dernier fichier est chargé. Votre brouillon est inchangé : vérifiez-le de nouveau.',
   'The configuration of this application, read from its repository at each push.':
     'La configuration de cette application, lue dans son dépôt à chaque push.',
+  'Use from the CLI': 'Utiliser depuis le CLI',
+  'Create an API token for this environment': 'Créer un jeton d’API pour cet environnement',
+  'Copy organization ID': 'Copier l’identifiant de l’organisation',
+  'Copy project ID': 'Copier l’identifiant du projet',
+  'Copy environment ID': 'Copier l’identifiant de l’environnement',
+  'CLI environment variables': 'Variables d’environnement CLI',
+  'Copy export command': 'Copier la commande export',
+  'The linked environment is no longer available.': 'L’environnement lié n’est plus disponible.',
 };

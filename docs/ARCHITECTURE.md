@@ -62,15 +62,15 @@ flowchart TB
 
 ### Agent (`agent/`)
 
-- One Go binary run by systemd as a dedicated `shipkeep` user with membership in the `docker` group, plus two capabilities: `CAP_NET_ADMIN` (WireGuard) and `CAP_NET_BIND_SERVICE` (internal DNS on port 53 of the WireGuard address).
+- One Go binary run by systemd as a dedicated `shipkeep` user with membership in the `docker` group, plus two capabilities: `CAP_NET_ADMIN` (WireGuard, ADR 0033) and `CAP_NET_BIND_SERVICE` (internal DNS on port 53 of each environment network's gateway, ADR 0034).
 - The binary lives in `/var/lib/shipkeep/bin/` (owned by `shipkeep`) so `UpgradeAgent` can replace it with an atomic rename, keeping the running one as `shipkeep-agent.previous`. The agent exits once the result is sent, and systemd starts the new version (ADR 0028).
 - The unit is `Type=notify`, restarts always and has no start limit. A normal start tells systemd it is ready at once, without the control plane. A new binary does so only once the control plane answers its first `Hello` with `Welcome`, and exits after 5 minutes without that answer. Before each start, the upgrade guard runs from the installer's root-owned copy of the agent, which an upgrade never replaces: it counts a new binary's starts and puts the previous binary back after 3.
 - Caddy's admin API listens on `unix//run/shipkeep/caddy-admin.sock|0660`, group `shipkeep`; Caddy's TCP admin endpoint is disabled.
-- Containers resolve `*.internal` names because the agent sets their DNS server to the node's WireGuard address, where its embedded DNS answers internal names and forwards everything else to the host's resolvers.
+- Containers resolve `*.internal` names because the agent sets their DNS server to the gateway of their environment's network, where its embedded DNS answers the names of that environment only and forwards everything else to the host's resolvers (ADR 0034).
 - Note: membership in the `docker` group is root-equivalent. The agent is therefore treated as root in the threat model, which is why its action list is closed and every input is validated.
 - Opens a gRPC bidirectional stream to the control plane over mTLS and keeps it alive with reconnect and backoff.
 - Executes typed actions (see SPEC, "Agent actions"), journals each one in local SQLite, reports results and actual state.
-- Manages: Docker containers, networks and volumes (Docker Engine API); Caddy routes (admin API on a Unix socket); WireGuard interface `shipkeep0`; log shipping. It samples node, container and route metrics every 30 seconds and sends them on its stream; the control plane labels them and writes them to VictoriaMetrics (ADR 0024).
+- Manages: Docker containers, networks and volumes (Docker Engine API); Caddy routes (admin API on a Unix socket); WireGuard interface `shipkeep0` (ADR 0033: one `/24` of `10.210.0.0/16` per organization, peers set by `ConfigurePeers`, nothing accepted on it unless Shipkeep opens it); log shipping. It samples node, container and route metrics every 30 seconds and sends them on its stream; the control plane labels them and writes them to VictoriaMetrics (ADR 0024).
 - Keeps serving routing from its local cache if the control plane is unreachable.
 
 ### CLI (`cli/`)
@@ -103,7 +103,7 @@ flowchart TB
 
 - DNS for an app domain points to one or more nodes (A/AAAA records the user sets, or a load balancer).
 - Caddy on the receiving node terminates TLS (Let's Encrypt via HTTP-01 or DNS-01) and proxies to a local healthy instance if any, else to a healthy instance on another node through WireGuard.
-- Private service-to-service traffic uses internal DNS names `<app>.<env>.<project>.internal` resolved by the agent's embedded DNS on the WireGuard network.
+- Private service-to-service traffic uses internal DNS names `<app>.<env>.<project>.internal` resolved by the agent's embedded DNS. Each server's container networks are routed over the WireGuard network, and an environment reaches only itself (ADR 0034).
 
 ### 4. Node failure
 

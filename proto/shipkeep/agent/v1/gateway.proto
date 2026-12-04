@@ -32,6 +32,9 @@ message EnrollRequest {
   string csr_pem = 2;
   NodeFacts facts = 3;
   string agent_version = 4;
+  // Public key of the node's WireGuard interface, 32 bytes in base64 (ADR 0033). The agent
+  // generates the private key and never sends it. Empty from agents that predate the mesh.
+  string wireguard_public_key = 5;
 }
 
 message EnrollResponse {
@@ -93,6 +96,11 @@ message Hello {
   uint64 peer_list_version = 6;
   // Operations still pending or running in the local journal, so the control plane can reconcile.
   repeated string in_flight_action_ids = 7;
+  // Public key of the node's WireGuard interface (ADR 0033), for nodes enrolled before the mesh
+  // and after a key change. Empty from agents that predate the mesh.
+  string wireguard_public_key = 8;
+  // Version of the private network set the node applied (ADR 0034), 0 when none.
+  uint64 private_network_version = 9;
 }
 
 message Heartbeat {
@@ -166,6 +174,20 @@ message StateReport {
   // The certificates the node's Caddy serves for its HTTPS routes (PLAN M3.6b2), read with a TLS
   // handshake on loopback; a host without a certificate for its name yet is absent.
   repeated CertificateStatus certificates = 7;
+  // Where the node's WireGuard interface last heard each peer from (ADR 0033), for endpoint
+  // discovery between servers behind NAT: peers heard from in the last three minutes, at most 253.
+  repeated WireGuardPeerSeen wireguard_peers = 8;
+  // Version of the private network set the node applied (ADR 0034), 0 when none.
+  uint64 private_network_version = 9;
+}
+
+// Where a node's WireGuard interface last heard one peer from (ADR 0033).
+message WireGuardPeerSeen {
+  // The peer's public key, 32 bytes in base64.
+  string public_key = 1;
+  // `ip:port` its latest authenticated packet came from, in canonical form.
+  string endpoint = 2;
+  google.protobuf.Timestamp last_handshake = 3;
 }
 
 // The certificate Caddy serves for one host name.
@@ -274,6 +296,7 @@ message ActionRequest {
     UpgradeAgent upgrade_agent = 30;
     StopStatefulWorkloads stop_stateful_workloads = 31;
     UpgradeControlPlane upgrade_control_plane = 32;
+    ConfigurePrivateNetwork configure_private_network = 33;
   }
 }
 

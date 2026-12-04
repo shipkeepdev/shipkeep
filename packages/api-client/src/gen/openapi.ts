@@ -1012,6 +1012,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/release-output": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["releaseOutput"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/rollback": {
         readonly parameters: {
             readonly query?: never;
@@ -1166,6 +1182,54 @@ export type paths = {
         readonly get: operations["listReplicas"];
         readonly put?: never;
         readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/repository-config": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["getRepositoryConfig"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/repository-config/changes": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["changeRepositoryConfig"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/repository-config/preview": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["previewRepositoryConfig"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -1455,6 +1519,12 @@ export type components = {
             /** @description True when the account has more live sessions than the 100 most recently active listed. */
             readonly truncated: boolean;
         };
+        readonly ActionOutputDto: {
+            /** @description False when this installation keeps no logs. */
+            readonly kept: boolean;
+            /** @description Oldest first. */
+            readonly lines: readonly components["schemas"]["OutputLineDto"][];
+        };
         readonly AddMemberDto: {
             /**
              * Format: email
@@ -1482,7 +1552,7 @@ export type components = {
              * @description The typed action (SPEC 3.3).
              * @enum {string}
              */
-            readonly kind: "ensureNetwork" | "pullImage" | "buildImage" | "createContainer" | "startContainer" | "stopContainer" | "removeContainer" | "ensureVolume" | "removeVolume" | "healthCheck" | "upsertRoute" | "removeRoute" | "runReleaseTask" | "execSession" | "backupVolume" | "restoreVolume" | "dumpDatabase" | "restoreDatabase" | "configurePeers" | "collectFacts" | "upgradeAgent" | "stopStatefulWorkloads" | "upgradeControlPlane";
+            readonly kind: "ensureNetwork" | "pullImage" | "buildImage" | "createContainer" | "startContainer" | "stopContainer" | "removeContainer" | "ensureVolume" | "removeVolume" | "healthCheck" | "upsertRoute" | "removeRoute" | "runReleaseTask" | "execSession" | "backupVolume" | "restoreVolume" | "dumpDatabase" | "restoreDatabase" | "configurePeers" | "collectFacts" | "upgradeAgent" | "stopStatefulWorkloads" | "upgradeControlPlane" | "configurePrivateNetwork";
             /** Format: uuid */
             readonly nodeId: string;
             readonly nodeName: string;
@@ -1761,20 +1831,6 @@ export type components = {
             /** Format: uuid */
             readonly userId: string;
         };
-        readonly BuildLineDto: {
-            /** @description The line as the builder wrote it, its secrets redacted. */
-            readonly line: string;
-            /** Format: date-time */
-            readonly time: string;
-            /** @description The line was longer than 16 KiB and was cut. */
-            readonly truncated: boolean;
-        };
-        readonly BuildOutputDto: {
-            /** @description False when this installation keeps no logs. */
-            readonly kept: boolean;
-            /** @description Oldest first. */
-            readonly lines: readonly components["schemas"]["BuildLineDto"][];
-        };
         readonly ClonedEnvironmentDto: {
             /** @description The copied applications: not deployed, without domains. */
             readonly applications: readonly components["schemas"]["ApplicationDto"][];
@@ -1898,6 +1954,14 @@ export type components = {
             readonly steps: readonly components["schemas"]["DeploymentStepDto"][];
             /** @description True when the deployment requested more actions than listed. */
             readonly truncated: boolean;
+        };
+        readonly DiffLineDto: {
+            /** @description Unchanged lines left out; skipped only. */
+            readonly count?: number;
+            /** @enum {string} */
+            readonly kind: "same" | "removed" | "added" | "skipped";
+            /** @description The line, without its line break; not for skipped. */
+            readonly text?: string;
         };
         readonly DisplayNameDto: {
             /** @description The name to show; empty or null removes it. Trimmed, at most 64 characters. */
@@ -2361,6 +2425,14 @@ export type components = {
             readonly name: string;
             readonly slug: string;
         };
+        readonly OutputLineDto: {
+            /** @description The line as the builder or the release command wrote it, its secrets redacted. */
+            readonly line: string;
+            /** Format: date-time */
+            readonly time: string;
+            /** @description The line was longer than 16 KiB and was cut. */
+            readonly truncated: boolean;
+        };
         readonly ProjectApiTokenDto: {
             /** Format: date-time */
             readonly createdAt: string;
@@ -2429,6 +2501,14 @@ export type components = {
             readonly checks: components["schemas"]["ReadinessChecksDto"];
             /** @enum {string} */
             readonly status: "ok";
+        };
+        readonly ReadoptNodeDto: {
+            /** @description Serial of the certificate reviewed, as the list of servers to re-adopt gives it. When another certificate waits for this server, the answer is 409 `readoption_changed` and nothing is adopted. */
+            readonly certificateSerial: string;
+            /** Format: password */
+            readonly password: string;
+            readonly recovery?: string;
+            readonly totp?: string;
         };
         readonly ReauthenticateMfaDto: {
             /** Format: password */
@@ -2539,6 +2619,50 @@ export type components = {
         };
         readonly ReplicaListDto: {
             readonly items: readonly components["schemas"]["ReplicaDto"][];
+        };
+        readonly RepositoryConfigChangeDto: {
+            /** @description blobSha of the file the change was made against. Another one answers 409 config_file_changed. */
+            readonly blobSha: string;
+            /** @description The whole shipkeep.yml document as JSON (SPEC 2), validated against the schema, with the same name. The file keeps its comments and order where the document does not change it. */
+            readonly config: {
+                readonly [key: string]: unknown;
+            };
+        };
+        readonly RepositoryConfigDto: {
+            /** @description Whether the application's configuration is the file's. */
+            readonly applied: boolean;
+            /** @description The commit the application's configuration was last read from. */
+            readonly appliedCommitSha: string;
+            /** @description The file's blob: a change names it, so that it applies to this text only. */
+            readonly blobSha: string;
+            readonly branch: string;
+            /** @description The branch's head, where the file was read. */
+            readonly commitSha: string;
+            readonly configPath: string;
+            /** @description The repository's current owner/name. */
+            readonly fullName: string;
+            /** @description The file as the repository holds it. */
+            readonly text: string;
+            /** @description Whether the file is a valid configuration for this application. */
+            readonly valid: boolean;
+        };
+        readonly RepositoryConfigPreviewDto: {
+            readonly blobSha: string;
+            readonly branch: string;
+            /** @description The file with the change. */
+            readonly changedText: string;
+            readonly commitSha: string;
+            readonly configPath: string;
+            /** @description Its changed lines, with three around each. */
+            readonly diff: readonly components["schemas"]["DiffLineDto"][];
+            readonly fullName: string;
+            /** @description The file as the repository holds it. */
+            readonly text: string;
+            /**
+             * @description How writing it goes: the project's gitWriteMode.
+             * @enum {string}
+             */
+            readonly writeMode: "commit" | "pull_request";
         };
         readonly RequestConfirmationDto: {
             /** @enum {string} */
@@ -2667,6 +2791,21 @@ export type components = {
              */
             readonly password: string;
             readonly token: string;
+        };
+        readonly WrittenConfigChangeDto: {
+            /** @description The pull request's branch, with via pull_request. */
+            readonly branch?: string;
+            /** @description The commit that holds the change. */
+            readonly commitSha: string;
+            /** @description The pull request, with via pull_request. */
+            readonly number?: number;
+            /** @description The commit's or the pull request's page on GitHub. */
+            readonly url: string;
+            /**
+             * @description A commit on the application's branch, or a pull request into it.
+             * @enum {string}
+             */
+            readonly via: "commit" | "pull_request";
         };
     };
     responses: never;
@@ -3883,7 +4022,7 @@ export interface operations {
         };
         readonly requestBody: {
             readonly content: {
-                readonly "application/json": components["schemas"]["ReauthenticateMfaDto"];
+                readonly "application/json": components["schemas"]["ReadoptNodeDto"];
             };
         };
         readonly responses: {
@@ -4560,7 +4699,7 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["BuildOutputDto"];
+                    readonly "application/json": components["schemas"]["ActionOutputDto"];
                 };
             };
         };
@@ -4586,6 +4725,35 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["DeploymentDto"];
+                };
+            };
+        };
+    };
+    readonly releaseOutput: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description The start of the deployment by default. A live view reads again from its last line's time, and again at once while an answer is full. With its offset (`Z` or `±hh:mm`). */
+                readonly from?: string;
+                readonly limit?: number;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly applicationId: string;
+                readonly deploymentId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ActionOutputDto"];
                 };
             };
         };
@@ -4847,6 +5015,89 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["ReplicaListDto"];
+                };
+            };
+        };
+    };
+    readonly getRepositoryConfig: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly applicationId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RepositoryConfigDto"];
+                };
+            };
+        };
+    };
+    readonly changeRepositoryConfig: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: {
+                /** @description Lowercase UUIDv4/v7. A retry with the same key and body is answered with the first answer, kept encrypted for five minutes, and writes nothing again. */
+                readonly "Idempotency-Key"?: string;
+            };
+            readonly path: {
+                readonly applicationId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RepositoryConfigChangeDto"];
+            };
+        };
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WrittenConfigChangeDto"];
+                };
+            };
+        };
+    };
+    readonly previewRepositoryConfig: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly applicationId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RepositoryConfigChangeDto"];
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RepositoryConfigPreviewDto"];
                 };
             };
         };

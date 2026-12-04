@@ -55,6 +55,26 @@ refuse 'Invalid --resume' --resume "yes;id"
 refuse 'Give --resume yes with --dir only' --resume yes --domain shipkeep.example.com
 refuse 'Give --resume yes with --dir only' --resume yes --smtp-user ''
 refuse 'Run with sudo' --resume yes --dir /opt/shipkeep
+# Except the builds' size of a single machine, which a run refused for it changes on resuming (#572).
+refuse 'Run with sudo' --resume yes --dir /opt/shipkeep --build-disk 20
+# A migration of the single machine's server part (#569) takes its settings from the installation,
+# and only the builds' size as an option.
+refuse 'Invalid --migrate' --migrate no
+refuse 'Invalid --migrate' --migrate "yes;id"
+refuse 'Give --migrate yes with --dir only' --migrate yes --domain shipkeep.example.com
+refuse 'Give --migrate yes with --dir only' --migrate yes --resume yes
+refuse 'Give --migrate yes with --dir only' --migrate yes --single-machine yes
+refuse 'Give --migrate yes with --dir only' --migrate yes --smtp-user ''
+refuse 'Run with sudo' --migrate yes --dir /opt/shipkeep
+refuse 'Run with sudo' --migrate yes --dir /opt/shipkeep --build-disk 20
+refuse 'Invalid --build-disk' --migrate yes --build-disk 4
+# shellcheck disable=SC2016
+for size in 0 4 4097 05 10G -1 1e3 ' 10' $'10\n' '$(id)' 99999; do
+  refuse 'Invalid --build-disk' --build-disk "$size"
+done
+for answer in no n; do
+  refuse 'The builds run on a server' --single-machine "$answer" --build-disk 20 --domain shipkeep.example.com --email owner@example.com
+done
 # Email is optional, but its settings come together: a port or a sender without a host is a mistake.
 refuse 'Give --smtp-host' --smtp-port 465
 refuse 'Give --smtp-host' --smtp-from shipkeep@example.com
@@ -70,6 +90,7 @@ refuse 'Without a terminal, give --single-machine yes or no, --domain and --emai
 refuse 'Run with sudo' --single-machine no --dir /opt/shipkeep --domain shipkeep.example.com --email owner@example.com --smtp-host smtp.example.com --smtp-port 465 --smtp-from shipkeep@example.com --smtp-user user@example.com
 # So does an installation without email, which is the ordinary one, on one machine or two.
 refuse 'Run with sudo' --single-machine yes --organization 'Acme Corp' --domain shipkeep.example.com --email owner@example.com
+refuse 'Run with sudo' --single-machine yes --build-disk 20 --organization 'Acme Corp' --domain shipkeep.example.com --email owner@example.com
 refuse 'Run with sudo' --single-machine no --domain shipkeep.example.com --email owner@example.com
 
 # The remaining checks call the installer's own functions.
@@ -354,6 +375,88 @@ refused read_back || die 'resumed without an install-state'
 { printf 'mode=separate\ndomain=shipkeep.example.com\nemail=owner@example.com\n'; repeat 'started\n' 600 | sed 's/\\n/\n/g'; } >"$state/install-state"
 refused read_back || die 'accepted an oversized install-state'
 
+# The builds' size a single machine was given (#572): the last one recorded, refused elsewhere.
+recorded_size() (
+  # shellcheck disable=SC2034
+  directory=$state single=0 compose_files='-f compose.yml' domain='' owner_email='' organization='' organization_id='' started=0 account_done=0 organization_done=0 server_done=0 sends_email=0 recorded_build_disk=''
+  read_state "$state/install-state"
+  printf '%s\n' "$recorded_build_disk"
+)
+printf 'mode=single\ndomain=shipkeep.example.com\nemail=owner@example.com\nemail_mode=none\norganization=Acme Corp\nbuild_disk=20\nstarted\nbuild_disk=8\n' >"$state/install-state"
+[[ $(recorded_size) == 8 ]] || die "the last recorded builds' size was not read back: $(recorded_size)"
+# shellcheck disable=SC2016
+for bad in 'mode=separate\ndomain=shipkeep.example.com\nemail=owner@example.com\nbuild_disk=20\n' \
+  'mode=single\ndomain=shipkeep.example.com\nemail=owner@example.com\norganization=Acme Corp\nbuild_disk=4\n' \
+  'mode=single\ndomain=shipkeep.example.com\nemail=owner@example.com\norganization=Acme Corp\nbuild_disk=$(id)\n' \
+  'mode=single\ndomain=shipkeep.example.com\nemail=owner@example.com\norganization=Acme Corp\nbuild_disk\n'; do
+  # shellcheck disable=SC2059
+  printf "$bad" >"$state/install-state"
+  refused recorded_size || die "accepted the install-state: $bad"
+done
+
+# Room for the builds' filesystem, as the server installer will ask (#572), with df and mountpoint
+# replaced: $1 is the size of /var/lib in GiB, $2 what is free there, $3 --build-disk.
+room_for() (
+  local lib_gib=$1 lib_free=$2
+  # shellcheck disable=SC2034 # read by assert_build_disk_room
+  build_disk_image=$work/no-builds.img build_disk_mount=$work/no-builds
+  # shellcheck disable=SC2329
+  df() { case $1 in --output=size) printf 'Size\n%s\n' $((lib_gib * 1073741824)) ;; --output=avail) printf 'Avail\n%s\n' "${free_bytes:-$((lib_free * 1073741824))}" ;; esac; }
+  # shellcheck disable=SC2329
+  mountpoint() { [[ -n ${own_mount:-} ]]; }
+  assert_build_disk_room "${3:-}"
+)
+room_for 100 25 || die 'a disk with room for a fifth and 5 GiB was refused'
+refused room_for 460 77 || die 'a disk without room for a fifth was accepted'
+grep -qF 'need 92 GiB of their own and 5 GiB to spare on /var/lib: free some space, or pass a smaller --build-disk' "$work/output" || die "the refusal does not say what to do: $(<"$work/output")"
+grep -qF 'Nothing was changed' "$work/output" || die 'the refusal does not say nothing changed'
+room_for 460 77 20 || die 'a given size that fits was refused'
+refused room_for 100 24 || die 'a disk short of 5 GiB to spare was accepted'
+own_mount=yes room_for 460 1 || die 'a filesystem the operator mounted for the builds was checked'
+: >"$work/no-builds.img"
+room_for 460 1 || die 'an existing builds filesystem was checked'
+rm -f -- "$work/no-builds.img"
+# An image an interrupted run allocated counts as free, as the server installer counts it; a link
+# in its place counts for nothing, even to a file of that size.
+head -c 1048576 /dev/zero >"$work/no-builds.img.new"
+short=$((25 * 1073741824 - $(stat -c '%b * %B' "$work/no-builds.img.new")))
+free_bytes=$short room_for 100 0 || die 'the space of an interrupted image was not counted'
+mv -- "$work/no-builds.img.new" "$work/no-builds.real"
+free_bytes=$short refused room_for 100 0 || die 'a disk short of its last MiB was accepted'
+ln -s "$work/no-builds.real" "$work/no-builds.img.new"
+free_bytes=$short refused room_for 100 0 || die 'a link in place of an interrupted image was counted'
+rm -f -- "$work/no-builds.img.new" "$work/no-builds.real"
+# The same sizes as the server installer's, which makes the filesystem.
+# shellcheck source=/dev/null # its own function, in a subshell
+server_build_disk_gib() ( . deploy/install.sh && build_disk_gib "$@" )
+for case in "$((460 * 1073741824)) " "$((30 * 1073741824)) " "$((100 * 1073741824)) 5" "0 4096"; do
+  read -r bytes given <<<"$case"
+  [[ $(build_disk_gib "$bytes" "${given:-}") == $(server_build_disk_gib "$bytes" "${given:-}") ]] || die "the installers size the builds differently for $case"
+done
+
+# A single machine is checked with the other requirements, before the questions and any change.
+# shellcheck disable=SC2016 # the installer's line, as written
+check_line=$(grep -n '^    assert_build_disk_room "$build_disk"$' "$installer" | cut -d: -f1)
+ask_line=$(grep -n '^  ask domain ' "$installer" | cut -d: -f1)
+[[ $check_line =~ ^[0-9]+$ && $ask_line =~ ^[0-9]+$ ]] || die 'the room for the builds is not checked on a single machine'
+((check_line < ask_line)) || die 'the room for the builds is checked after the questions'
+
+# On resuming: the size given now, else the recorded one, recorded when it changed.
+resume_size() (
+  # shellcheck disable=SC2034
+  directory=$state single=$1 server_done=0 build_disk=$2 recorded_build_disk=$3
+  # shellcheck disable=SC2329
+  assert_build_disk_room() { printf 'checked %s\n' "$1" >>"$work/resume-calls"; }
+  : >"$work/resume-calls"
+  : >"$state/install-state"
+  resume_build_disk
+  printf 'size %s\n' "$build_disk" >>"$work/resume-calls"
+)
+resume_size 1 20 '' && [[ $(<"$work/resume-calls") == $'checked 20\nsize 20' && $(<"$state/install-state") == build_disk=20 ]] || die "a size given on resuming was not checked and recorded: $(<"$work/resume-calls")"
+resume_size 1 '' 20 && [[ $(<"$work/resume-calls") == $'checked 20\nsize 20' && ! -s $state/install-state ]] || die "the recorded size was not kept: $(<"$work/resume-calls")"
+resume_size 1 '' '' && [[ $(<"$work/resume-calls") == $'checked \nsize ' && ! -s $state/install-state ]] || die "the default size was not checked: $(<"$work/resume-calls")"
+refused resume_size 0 20 '' || die 'a separate installation took --build-disk on resuming'
+
 # The steps a resumed run takes, with the commands of Docker and of the server installer replaced:
 # $1 is the state left by the interrupted run, the other arguments set the stand-ins' answers.
 resume_with() (
@@ -429,6 +532,42 @@ grep -q 'Remove its agent part' "$work/resume-output" || die "the separate machi
 resume_with "${separate_state}started\naccount\n" 0 1 0 >"$work/resume-output" 2>&1 || die "a separate resume without an agent failed: $(<"$work/resume-output")"
 [[ $(<"$work/resume-calls") == "compose up -d" ]] || die "a machine without an agent got one: $(<"$work/resume-calls")"
 ! grep -q 'runs an agent' "$work/resume-output" || die 'an agent was said on a machine without one'
+
+# The single machine's migration (#569) runs the server installer of the image with --migrate yes,
+# the machine's role and the agent of the image, the builds' size when given, and no join token.
+migrate_with() (
+  # shellcheck disable=SC2034
+  single=1 domain=shipkeep.example.com build_disk=$1 test_work=$work
+  : >"$work/migrate-calls"
+  # shellcheck disable=SC2329
+  compose() {
+    case "$*" in
+      *'server ca-fingerprint') printf 'sha256:%s\n' "$(printf 'c%.0s' {1..64})" ;;
+      *manifest.json) printf '{"installer":"%s","amd64":"%s","arm64":"%s"}\n' "$(printf '1%.0s' {1..64})" "$(printf '2%.0s' {1..64})" "$(printf '3%.0s' {1..64})" ;;
+      *) return 1 ;;
+    esac
+  }
+  # shellcheck disable=SC2329
+  # The function under test has a work variable of its own.
+  mktemp() { command mktemp -d "$test_work/cp-install.XXXXXX"; }
+  # The image's files, as image_file checks them: a stand-in installer that records how it ran.
+  # Its lines expand when it runs, not here.
+  # shellcheck disable=SC2329,SC2016
+  image_file() {
+    case $2 in
+      install-*) printf '%s\n' 'printf "%s\n" "$*" >>"$CALLS"; if read -r line; then printf "stdin %s\n" "$line" >>"$CALLS"; fi' >"$3" ;;
+      agent-*) : >"$3" ;;
+    esac
+  }
+  CALLS=$work/migrate-calls migrate_this_server
+)
+migrate_with '' >"$work/migrate-output" 2>&1 || die "the migration failed: $(<"$work/migrate-output")"
+[[ $(<"$work/migrate-calls") == "--migrate yes --control-plane shipkeep.example.com:7443 --ca-fingerprint sha256:$(printf 'c%.0s' {1..64}) --origin https://shipkeep.example.com --amd64-sha256 $(printf '2%.0s' {1..64}) --arm64-sha256 $(printf '3%.0s' {1..64}) --local-control-plane 127.0.0.1:3000 --agent-file $work/cp-install."??????"/agent" ]] ||
+  die "the server installer did not run as a migration of this single machine: $(<"$work/migrate-calls")"
+migrate_with 20 >"$work/migrate-output" 2>&1 || die "the migration with a builds size failed: $(<"$work/migrate-output")"
+grep -q -- ' --build-disk 20$' "$work/migrate-calls" || die "the builds size was not passed: $(<"$work/migrate-calls")"
+! grep -q '^stdin' "$work/migrate-calls" || die 'the migration was given something to read: no join token is asked for'
+[[ -z $(find "$work" -maxdepth 1 -name 'cp-install.*' -print -quit) ]] || die 'the image files were left behind'
 
 # What an earlier run of the server installer left, read from a tree that stands in for /.
 server=$work/server
@@ -608,7 +747,7 @@ grep -Eq '^SMTP_HOST=$' "$work/no-email/.env.example" || die 'the example settin
 archive=$(bash deploy/control-plane/build-bundle.sh 1.2.3 "$reference" "$work/bundle")
 [[ $archive == "$work/bundle/shipkeep-control-plane_1.2.3.tar.gz" ]] || die 'unexpected archive name'
 tar -tzf "$archive" | sort >"$work/listing"
-printf 'shipkeep-control-plane/%s\n' '' .env.example Caddyfile LICENSE NOTICE backup.sh compose.single-machine.yml compose.yml image install.sh registry.yml | cmp -s - "$work/listing" || die 'unexpected bundle content'
+printf 'shipkeep-control-plane/%s\n' '' .env.example Caddyfile LICENSE NOTICE backup.sh compose.single-machine.yml compose.yml image install.sh registry-gc.sh registry.yml | cmp -s - "$work/listing" || die 'unexpected bundle content'
 tar -xzf "$archive" -C "$work"
 cmp -s "$installer" "$work/shipkeep-control-plane/install.sh" || die 'the bundled installer differs'
 [[ -x $work/shipkeep-control-plane/install.sh ]] || die 'the bundled installer is not executable'
@@ -649,4 +788,135 @@ for options in '--single-machine maybe' "--single-machine yes --organization $(p
   if bash "$installer" $options </dev/null >"$work/output" 2>&1; then die "accepted $options"; fi
   grep -Eq 'single-machine|organization name' "$work/output" || die "refused $options for another reason: $(cat "$work/output")"
 done
+# The registry's garbage collection (ADR 0030): registry-gc.sh, with the read-only switch of
+# compose.yml, frees what retention deleted, keeps what a tag names, and leaves the registry
+# writable. Token authentication is left out: it is not what this checks.
+gc=$work/gc
+mkdir "$gc"
+registry_image=$(sed -n 's/^    image: \(registry:.*\)$/\1/p' deploy/control-plane/compose.yml)
+readonly_switch=$(grep -F 'REGISTRY_STORAGE_MAINTENANCE_READONLY:' deploy/control-plane/compose.yml)
+[[ -n $registry_image && -n $readonly_switch ]] || die 'the registry service has no image or no read-only switch'
+sed '/^auth:/,$d' deploy/control-plane/registry.yml >"$gc/registry.yml"
+printf 'services:\n  registry:\n    image: %s\n    environment:\n%s\n    volumes:\n      - ./registry.yml:/etc/distribution/config.yml:ro\n      - data:/var/lib/registry\n    ports: ["127.0.0.1::5000"]\nvolumes:\n  data:\n' \
+  "$registry_image" "$readonly_switch" >"$gc/compose.yml"
+cp deploy/control-plane/registry-gc.sh "$gc/"
+gc_compose() { (cd "$gc" && docker compose "$@"); }
+# The test registry goes, with its volume, even when a check fails.
+trap 'gc_compose down -v >/dev/null 2>&1 || true; rm -rf -- "$work"' EXIT
+gc_compose up -d --wait >/dev/null
+registry_url() { printf 'http://%s' "$(gc_compose port registry 5000)"; }
+# A registry nothing was pushed to yet: there is nothing to collect, and it stays writable.
+(cd "$gc" && bash registry-gc.sh >"$gc/output" 2>&1) || die "the collection of an empty registry failed: $(cat "$gc/output")"
+grep -qF 'nothing to collect' "$gc/output" || die "the collection of an empty registry said: $(cat "$gc/output")"
+[[ $(curl -s -o /dev/null -w '%{http_code}' -X POST "$(registry_url)/v2/acme/app/blobs/uploads/") == 202 ]] || die 'the collection of an empty registry left it read-only'
+upload() {
+  local data=$1 digest location
+  digest="sha256:$(printf '%s' "$data" | sha256sum | cut -d' ' -f1)"
+  location=$(curl -fsS -D - -o /dev/null -X POST "$(registry_url)/v2/acme/app/blobs/uploads/" | sed -n 's/^[Ll]ocation: //p' | tr -d '\r')
+  [[ $location == http* ]] || location="$(registry_url)$location"
+  [[ $location == *\?* ]] && location="$location&digest=$digest" || location="$location?digest=$digest"
+  curl -fsS -o /dev/null -X PUT -H 'content-type: application/octet-stream' --data-binary "$data" "$location"
+  printf '{"digest":"%s","size":%d}' "$digest" "${#data}"
+}
+push_image() {
+  local config layer manifest
+  config=$(upload "{\"seed\":\"$1\"}")
+  layer=$(upload "layer of $1")
+  manifest="{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"config\":${config%\}},\"mediaType\":\"application/vnd.oci.image.config.v1+json\"},\"layers\":[${layer%\}},\"mediaType\":\"application/vnd.oci.image.layer.v1.tar+gzip\"}]}"
+  curl -fsS -o /dev/null -X PUT -H 'content-type: application/vnd.oci.image.manifest.v1+json' --data-binary "$manifest" "$(registry_url)/v2/acme/app/manifests/$1"
+  printf 'sha256:%s' "$(printf '%s' "$manifest" | sha256sum | cut -d' ' -f1)"
+}
+blobs() { gc_compose exec -T registry find /var/lib/registry/docker/registry/v2/blobs -name data | wc -l; }
+push_image 1 >/dev/null
+push_image 2 >/dev/null
+# Tag 3 names the manifest of tag 2, as a release a rollback copied does.
+manifest=$(curl -fsS -H 'accept: application/vnd.oci.image.manifest.v1+json' "$(registry_url)/v2/acme/app/manifests/2")
+curl -fsS -o /dev/null -X PUT -H 'content-type: application/vnd.oci.image.manifest.v1+json' --data-binary "$manifest" "$(registry_url)/v2/acme/app/manifests/3"
+[[ $(blobs) == 6 ]] || die 'the test images were not pushed'
+# What retention does: it removes tags, never a manifest.
+for tag in 1 2; do
+  curl -fsS -o /dev/null -X DELETE "$(registry_url)/v2/acme/app/manifests/$tag" || die "the tag $tag was not deleted"
+done
+(cd "$gc" && bash registry-gc.sh >"$gc/output" 2>&1) || die "the garbage collection failed: $(cat "$gc/output")"
+# The manifest no tag names goes with its layers; the one tag 3 still names stays.
+[[ $(blobs) == 3 ]] || die "the garbage collection left $(blobs) blobs, not 3"
+[[ $(curl -fsS "$(registry_url)/v2/acme/app/tags/list") == '{"name":"acme/app","tags":["3"]}' ]] || die 'the kept tag is gone'
+[[ $(curl -fsS -H 'accept: application/vnd.oci.image.manifest.v1+json' "$(registry_url)/v2/acme/app/manifests/3") == "$manifest" ]] || die 'the kept image is not served'
+[[ $(curl -s -o /dev/null -w '%{http_code}' -X POST "$(registry_url)/v2/acme/app/blobs/uploads/") == 202 ]] || die 'the registry is still read-only'
+# A second collection while one runs is refused, and leaves the registry as it was.
+if (cd "$gc" && flock registry-gc.lock bash registry-gc.sh >"$gc/output" 2>&1); then die 'two collections ran at once'; fi
+grep -qF 'Another collection is running.' "$gc/output" || die "the second collection failed for another reason: $(cat "$gc/output")"
+[[ $(curl -s -o /dev/null -w '%{http_code}' -X POST "$(registry_url)/v2/acme/app/blobs/uploads/") == 202 ]] || die 'a refused collection changed the registry'
+# A Docker in front of the real one: GC_TEST=unwritable fails making the registry writable again,
+# GC_TEST=hang holds the collection until a signal stops it.
+mkdir "$gc/bin"
+cat >"$gc/bin/docker" <<EOF2
+#!/usr/bin/env bash
+case \${GC_TEST:-} in
+unwritable) [[ \${SHIPKEEP_REGISTRY_READ_ONLY:-} != false ]] || exit 1 ;;
+hang) [[ " \$* " != *' garbage-collect '* ]] || { : >"$gc/collecting"; exec sleep 60; } ;;
+esac
+exec $(command -v docker) "\$@"
+EOF2
+chmod +x "$gc/bin/docker"
+# A run that cannot make the registry writable again fails, even when the collection worked.
+if (cd "$gc" && GC_TEST=unwritable PATH="$gc/bin:$PATH" bash registry-gc.sh >"$gc/output" 2>&1); then die 'a run that left the registry read-only succeeded'; fi
+grep -qF 'could not be made writable again' "$gc/output" || die "the run failed for another reason: $(cat "$gc/output")"
+gc_compose up -d --wait >/dev/null
+# A run stopped by a signal, as systemctl stop sends it to every process of the unit, still makes
+# the registry writable again.
+(cd "$gc" && GC_TEST=hang PATH="$gc/bin:$PATH" exec setsid bash registry-gc.sh >"$gc/output" 2>&1) &
+stopped=$!
+for _ in $(seq 100); do
+  [[ -e $gc/collecting ]] && break
+  sleep 0.1
+done
+[[ -e $gc/collecting ]] || die "the collection did not start: $(cat "$gc/output")"
+[[ $(curl -s -o /dev/null -w '%{http_code}' -X POST "$(registry_url)/v2/acme/app/blobs/uploads/") != 202 ]] || die 'the registry takes pushes while it collects'
+kill -TERM -- "-$stopped"
+if wait "$stopped"; then die 'a stopped collection reported success'; fi
+[[ $(curl -s -o /dev/null -w '%{http_code}' -X POST "$(registry_url)/v2/acme/app/blobs/uploads/") == 202 ]] || die "a stopped collection left the registry read-only: $(cat "$gc/output")"
+gc_compose down -v >/dev/null 2>&1 || true
+trap 'rm -rf -- "$work"' EXIT
+# It collects only once the registry refuses pushes.
+awk '/SHIPKEEP_REGISTRY_READ_ONLY=true/ { readonly = NR } /garbage-collect/ { collect = NR } END { exit !(readonly && collect && readonly < collect) }' \
+  deploy/control-plane/registry-gc.sh || die 'the collection runs while the registry takes pushes'
+# The units that run it daily: as root, from the installation's directory, after Docker.
+service=$(registry_gc_service /opt/shipkeep)
+grep -qxF 'WorkingDirectory=/opt/shipkeep' <<<"$service" || die 'the collection runs elsewhere'
+grep -qxF 'ExecStart=/opt/shipkeep/registry-gc.sh' <<<"$service" || die 'the collection runs something else'
+grep -qxF 'After=docker.service' <<<"$service" || die 'the collection may run before Docker'
+grep -qxF 'OnCalendar=*-*-* 03:30:00 UTC' <<<"$(registry_gc_timer)" || die 'the collection does not run at 03:30 UTC'
+# The upgrade from an earlier release writes the same units by hand (INSTALL.md, Upgrade).
+documented_unit() {
+  awk -v start="cat >/etc/systemd/system/shipkeep-registry-gc.$1 <<$2" '$0 == start { on = 1; next } on && $0 == "EOF" { exit } on' docs/INSTALL.md
+}
+# shellcheck disable=SC2016 # $dir is the documentation's own variable, replaced here
+[[ $(documented_unit service EOF | sed 's|\$dir|/opt/shipkeep|g') == "$(registry_gc_service /opt/shipkeep)" ]] || die 'INSTALL.md writes another collection service than the installer'
+[[ $(documented_unit timer "'EOF'") == "$(registry_gc_timer)" ]] || die 'INSTALL.md writes another collection timer than the installer'
+# The registry receives only nothing or one bounded bearer token (#543): the Caddyfile, run by the
+# Caddy that Compose pins. There is no registry or API behind it here, so what passes answers 502.
+caddy_test=shipkeep-caddyfile-test-$$
+docker run -d --rm --name "$caddy_test" -e SHIPKEEP_DOMAIN=http://localhost:8080 \
+  -v "$PWD/deploy/control-plane/Caddyfile:/etc/caddy/Caddyfile:ro" \
+  --entrypoint timeout "$probe" 120 caddy run --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+answer() {
+  local path=$1
+  shift
+  docker exec "$caddy_test" wget -q -S -O /dev/null "$@" "http://localhost:8080$path" 2>&1 |
+    sed -n 's/^ *HTTP\/[0-9.]* \([0-9]*\).*/\1/p' | head -1
+}
+for _ in $(seq 1 30); do [[ -n $(answer /v2/) ]] && break; sleep 1; done
+segment() { printf 'A%.0s' $(seq "$1"); }
+ours="Bearer $(segment 110).$(segment 470).$(segment 86)"
+[[ $(answer /v2/) == 502 ]] || die 'a request without a token did not reach the registry'
+[[ $(answer /v2/acme/app/manifests/1 --header "Authorization: $ours") == 502 ]] || die 'a token of ours did not reach the registry'
+[[ $(answer /v2/ --header "Authorization: bearer ${ours#Bearer }") == 502 ]] || die 'a token with a lowercase scheme did not reach the registry'
+[[ $(answer /v2/ --header "Authorization: Bearer $(segment 513).$(segment 470).$(segment 86)") == 401 ]] || die 'an oversized token header reached the registry'
+[[ $(answer /v2/ --header 'Authorization: Bearer {"protected":"x","payload":"x","signature":"x"}') == 401 ]] || die 'a JSON token reached the registry'
+[[ $(answer /v2/ --header 'Authorization: Basic dXNlcjpwYXNz') == 401 ]] || die 'basic credentials reached the registry'
+[[ $(answer /v2/ --header "Authorization: $ours" --header "Authorization: $ours") == 401 ]] || die 'two tokens reached the registry'
+[[ $(answer /api/v1/ready --header "Authorization: Bearer $(segment 600).x.y") == 502 ]] || die 'the filter reaches beyond the registry'
+docker rm -f "$caddy_test" >/dev/null 2>&1 || true
+
 printf 'Control plane installer checks passed.\n'

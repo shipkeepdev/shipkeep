@@ -86,9 +86,13 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: '1'
+          # Dated exceptions only, for a finding that cannot apply to how Shipkeep runs.
+          trivyignores: .trivyignore-shipkeep.yaml
 
-  # The image the release workflow publishes, built here for amd64. It accepts no exception: a
-  # fixable HIGH or CRITICAL vulnerability, or a secret, in what Shipkeep ships fails the job.
+  # The image the release workflow publishes, built here for amd64. A fixable HIGH or CRITICAL
+  # vulnerability, or a secret, in what Shipkeep ships fails the job. The only exceptions are the
+  # dated ones of .trivyignore-shipkeep.yaml, for a finding that cannot apply to how Shipkeep runs;
+  # secrets have none.
   trivy-image:
     name: Trivy control plane image
     runs-on: ubuntu-latest
@@ -105,6 +109,7 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: '1'
+          trivyignores: .trivyignore-shipkeep.yaml
       # Every secret fails, whatever severity Trivy gives it (some tokens are rated MEDIUM), in the
       # files and in the image configuration (ENV values, labels, history).
       - name: Scan for secrets
@@ -126,7 +131,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [postgres, caddy, victoriametrics, victorialogs]
+        service: [postgres, caddy, victoriametrics, victorialogs, registry, net]
         # A server installed on arm64 pulls the arm64 variant of the same digest.
         platform: [linux/amd64, linux/arm64]
     steps:
@@ -201,6 +206,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test closed Shipwright relay inputs offline
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends python3-yaml
+          /usr/bin/python3 tools/ci/test_shipwright_relays.py
       - name: actionlint
         run: >-
           docker run --rm -v "$PWD:/repo" --workdir /repo

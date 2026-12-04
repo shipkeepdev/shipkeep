@@ -533,8 +533,9 @@ const BUILD_FAILURES: Partial<Record<ActionReason, string>> = {
     "The build failed: its output, on this deployment's page, says why. Fix the Dockerfile or the repository, then deploy again.",
   build_timeout:
     'The build did not finish within its time limit. Make it faster, for example with a smaller context or cached layers, then deploy again.',
+  // A single machine migrates through its control plane's installer (#569).
   builder_unavailable:
-    "The server's builder does not answer. Run the server installer with --migrate yes to add it, or inspect journalctl -u shipkeep-build on that server.",
+    "The server's builder does not answer. To add it, run the installer that set up the server again with --migrate yes: on a server, the command of its Servers page; on the machine of the control plane, the control plane's installer (docs/INSTALL.md, Upgrade). Otherwise, inspect journalctl -u shipkeep-build on that server.",
 };
 
 function prepare(context: PipelineContext, nodeId: string, image: string): PipelineStep[] {

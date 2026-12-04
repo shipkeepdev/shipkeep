@@ -1,0 +1,21 @@
+# Vulnerabilities that the scans of Shipkeep's own code (the repository and the control plane
+# image) accept for a few days. Only a finding that cannot apply to how Shipkeep runs, whose fix
+# cannot be installed yet, goes here: each entry says why, and expires on the day the fix can be.
+# Anything else fails the scan. Third-party images have their own file, .trivyignore.yaml.
+vulnerabilities:
+  # cross-spawn 7.0.6 (via eslint, execa, cross-env, foreground-child and webpack-cli, and in the
+  # control plane image's dependencies). Both flaws are on Windows only: command injection when
+  # spawning batch files, and argument injection through backslashes before a double quote. The
+  # repository's tooling, CI and the image run on Linux. Both are fixed from 7.1.0 (2026-11-28);
+  # 7.1.2 was published on 2026-11-29, and pnpm-workspace.yaml installs nothing younger than 7 days
+  # (minimumReleaseAge): on 2026-12-06, override cross-spawn to 7.1.2 and remove both entries.
+  - id: CVE-2026-137199
+    statement: >-
+      cross-spawn command injection on Windows only; Shipkeep runs on Linux. Fixed in 7.1.2, which
+      the 7-day minimum release age lets in on 2026-12-06.
+    expired_at: 2026-12-07
+  - id: CVE-2026-137198
+    statement: >-
+      cross-spawn argument injection on Windows only; Shipkeep runs on Linux. Fixed in 7.1.2, which
+      the 7-day minimum release age lets in on 2026-12-06.
+    expired_at: 2026-12-07

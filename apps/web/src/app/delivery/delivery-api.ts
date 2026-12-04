@@ -15,9 +15,12 @@ export type ApplicationMetrics = Schema<'ApplicationMetricsDto'>;
 export type MetricsRange = '1h' | '24h' | '7d';
 export type ApplicationLogs = Schema<'LogsDto'>;
 export type LogLine = Schema<'LogLineDto'>;
-export type BuildOutput = Schema<'BuildOutputDto'>;
-export type BuildLine = Schema<'BuildLineDto'>;
+export type ActionOutput = Schema<'ActionOutputDto'>;
+export type OutputLine = Schema<'OutputLineDto'>;
 export type ExecSession = Schema<'ExecSessionDto'>;
+export type RepositoryConfig = Schema<'RepositoryConfigDto'>;
+export type RepositoryConfigPreview = Schema<'RepositoryConfigPreviewDto'>;
+export type WrittenConfigChange = Schema<'WrittenConfigChangeDto'>;
 
 /** Agent actions per page on the application screen. */
 export const AGENT_ACTION_PAGE = 20;
@@ -101,6 +104,53 @@ export class DeliveryApi extends WorkspaceApi {
       ),
     );
   }
+  /** A Git application's shipkeep.yml in its repository, and whether it runs it (#214). */
+  repositoryConfig(environment: EnvironmentRef, applicationId: string): Promise<RepositoryConfig> {
+    return this.required(() =>
+      this.client.GET(
+        '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/repository-config',
+        { params: { path: { ...environment, applicationId } } },
+      ),
+    );
+  }
+  /** What a change of that file would write, before anything is written (#214). */
+  previewRepositoryConfig(
+    environment: EnvironmentRef,
+    applicationId: string,
+    config: object,
+    blobSha: string,
+  ): Promise<RepositoryConfigPreview> {
+    return this.required(() =>
+      this.client.POST(
+        '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/repository-config/preview',
+        {
+          params: { path: { ...environment, applicationId } },
+          body: { config: { ...config }, blobSha },
+        },
+      ),
+    );
+  }
+  /**
+   * Writes that change to the repository, as a pull request or a commit (#214). `key` makes a
+   * retry answer the first answer instead of writing the change again.
+   */
+  changeRepositoryConfig(
+    environment: EnvironmentRef,
+    applicationId: string,
+    config: object,
+    blobSha: string,
+    key: string,
+  ): Promise<WrittenConfigChange> {
+    return this.required(() =>
+      this.client.POST(
+        '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/repository-config/changes',
+        {
+          params: { ...this.mutation(key), path: { ...environment, applicationId } },
+          body: { config: { ...config }, blobSha },
+        },
+      ),
+    );
+  }
   async replicas(environment: EnvironmentRef, applicationId: string): Promise<readonly Replica[]> {
     return (
       await this.required(() =>
@@ -171,18 +221,25 @@ export class DeliveryApi extends WorkspaceApi {
       ),
     );
   }
-  /** One deployment's build output, oldest first (ADR 0032). */
-  async buildOutput(
+  /** One deployment's build or release task output, oldest first (ADR 0032). */
+  async actionOutput(
     environment: EnvironmentRef,
     applicationId: string,
     deploymentId: string,
+    output: 'build' | 'release',
     query: { from?: string; limit?: number },
-  ): Promise<BuildOutput> {
+  ): Promise<ActionOutput> {
+    const params = { params: { path: { ...environment, applicationId, deploymentId }, query } };
     return this.required(() =>
-      this.client.GET(
-        '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/build-output',
-        { params: { path: { ...environment, applicationId, deploymentId }, query } },
-      ),
+      output === 'build'
+        ? this.client.GET(
+            '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/build-output',
+            params,
+          )
+        : this.client.GET(
+            '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/release-output',
+            params,
+          ),
     );
   }
   /** Opens an exec session in a running replica; the browser then joins it over a WebSocket. */

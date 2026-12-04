@@ -81,8 +81,8 @@ type batch struct {
 
 // Run ships logs on stream until ctx ends or the stream fails. Running containers are followed
 // from their cursor; a line arrives at least once, and none is lost while Docker still holds it.
-func (s *Shipper) Run(ctx context.Context, stream Stream, epoch uint64) error {
-	ctx, cancel := context.WithCancel(ctx)
+func (s *Shipper) Run(caller context.Context, stream Stream, epoch uint64) error {
+	ctx, cancel := context.WithCancel(caller)
 	defer cancel()
 	if err := stream.Send(&agentv1.ShipLogsRequest{Frame: &agentv1.ShipLogsRequest_Open{Open: &agentv1.LogsOpen{LeaseEpoch: epoch}}}); err != nil {
 		return fmt.Errorf("open log stream: %w", err)
@@ -119,7 +119,7 @@ func (s *Shipper) Run(ctx context.Context, stream Stream, epoch uint64) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case err := <-acked:
-			return stopped(ctx, err)
+			return stopped(caller, err)
 		}
 		if err := stream.Send(&agentv1.ShipLogsRequest{Frame: &agentv1.ShipLogsRequest_Batch{Batch: &agentv1.LogBatch{Seq: seq, Entries: pending}}}); err != nil {
 			return fmt.Errorf("send log batch: %w", err)
@@ -132,16 +132,16 @@ func (s *Shipper) Run(ctx context.Context, stream Stream, epoch uint64) error {
 		case <-ctx.Done():
 			return nil
 		case err := <-acked:
-			return stopped(ctx, err)
+			return stopped(caller, err)
 		case <-flush.C:
 			if err := send(); err != nil {
-				return stopped(ctx, err)
+				return stopped(caller, err)
 			}
 		case next := <-lines:
 			cost := proto.Size(next.entry) + 8
 			if len(pending) == MaxEntries || size+cost > MaxBatch {
 				if err := send(); err != nil {
-					return stopped(ctx, err)
+					return stopped(caller, err)
 				}
 			}
 			pending = append(pending, next.entry)
@@ -323,8 +323,10 @@ func (s *Shipper) every(value, fallback time.Duration) time.Duration {
 	return fallback
 }
 
-// stopped is what Run returns when the stream stops: nothing when its context ended, since the
-// stream then fails with it, and the stream's error otherwise.
+// stopped is what Run returns when the stream stops: nothing when the caller's context ended,
+// since the stream then fails with it, and the stream's error otherwise. It reads the caller's
+// context, not the one Run derives from it: a context ends before those derived from it hear of it,
+// and the stream, opened with the caller's, can fail in between.
 func stopped(ctx context.Context, err error) error {
 	select {
 	case <-ctx.Done():

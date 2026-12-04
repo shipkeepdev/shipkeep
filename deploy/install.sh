@@ -219,6 +219,14 @@ root = "/var/lib/shipkeep-build/buildkit"
   minFreeSpace = "20%"
 [worker.containerd]
   enabled = false
+# Frontends a build may run (#544): BuildKit's own Dockerfile frontend, the official one a
+# Dockerfile may name with `# syntax=docker/dockerfile:…`, and Railpack's, which the agent pins.
+# Any other `# syntax=` refuses the build.
+[frontend."dockerfile.v0"]
+  enabled = true
+[frontend."gateway.v0"]
+  enabled = true
+  allowedRepositories = ["docker.io/docker/dockerfile", "ghcr.io/railwayapp/railpack-frontend"]
 CONFIG
 }
 # The builds' slice: half the memory at most, a lower CPU weight than the applications.
@@ -322,8 +330,15 @@ valid_local_control_plane() {
 # upgrade never replaces, counts a new binary's starts and puts the previous one back after three.
 agent_unit() {
   local caddy=' shipkeep-caddy.service'
-  # A control plane machine runs no Caddy of its own: the control plane's Caddy serves it.
-  [[ ${1:-} != control-plane-only ]] || caddy=''
+  local capabilities=$'# CAP_NET_ADMIN alone, for the private network (ADR 0033): the WireGuard interface of the\n# agent and its firewall table. Caddy owns the ports.\nAmbientCapabilities=CAP_NET_ADMIN\nCapabilityBoundingSet=CAP_NET_ADMIN'
+  # A control plane machine runs no Caddy of its own: the control plane's Caddy serves it. It joins
+  # the private network later (ADR 0033), so it has no capability yet.
+  if [[ ${1:-} == control-plane-only ]]; then
+    caddy=''
+    capabilities=$'# No capabilities: a control plane machine joins the private network later (ADR 0033).\nCapabilityBoundingSet='
+  fi
+  # The unit of a server as the installers wrote it before the private network: --migrate knows it.
+  [[ ${1:-} != before-mesh ]] || capabilities=$'# No capabilities: Caddy owns the ports, and WireGuard adds what it needs with M4.1.\nCapabilityBoundingSet='
   cat <<UNIT
 [Unit]
 Description=Shipkeep node agent
@@ -342,8 +357,7 @@ ExecStart=/var/lib/shipkeep/bin/shipkeep-agent --config /etc/shipkeep/agent.yaml
 TimeoutStartSec=360
 Restart=always
 RestartSec=5
-# No capabilities: Caddy owns the ports, and WireGuard adds what it needs with M4.1.
-CapabilityBoundingSet=
+$capabilities
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
@@ -382,6 +396,13 @@ UMask=0077
 WantedBy=multi-user.target
 UNIT
 }
+# The private network between servers (ADR 0033) listens on this UDP port, on every server.
+mesh_port=51820
+# Says what the private network needs from the network around the server, which the installer
+# cannot open: a cloud firewall or a router.
+mesh_note() {
+  printf 'The private network between servers uses UDP %s: if this server has a public address, let UDP %s in from your other servers.\n' "$mesh_port" "$mesh_port"
+}
 # Prints which installer wrote the server agent's unit $1: legacy (0.1.0-alpha.3 or earlier) or
 # current. Any other text fails: a unit changed by hand is reconciled by hand, never overwritten.
 agent_unit_layout() {
@@ -390,8 +411,9 @@ agent_unit_layout() {
   unit=$(<"$1")
   if [[ $unit == "$(legacy_agent_unit)" ]]; then
     printf 'legacy\n'
-  elif [[ $unit == "$(agent_unit)" || $unit == "$(agent_unit | sed 's| -/var/lib/shipkeep-build/exports$||')" ]]; then
-    # The unit of before the builds' filesystem (#548) is rewritten like the current one.
+  elif [[ $unit == "$(agent_unit)" || $unit == "$(agent_unit before-mesh)" || $unit == "$(agent_unit before-mesh | sed 's| -/var/lib/shipkeep-build/exports$||')" ]]; then
+    # The units of before the private network (ADR 0033) and of before the builds' filesystem
+    # (#548) are rewritten like the current one.
     printf 'current\n'
   else
     return 1
@@ -403,6 +425,48 @@ agent_unit_layout() {
 server_config_of() {
   [[ -f $1 && ! -L $1 ]] && grep -qxF "  address: '$2'" "$1" && grep -qxF "  ca_fingerprint: '$3'" "$1" &&
     ! grep -Eq '^[[:space:]]*(connect|role):' "$1"
+}
+# Prints the agent's configuration this installer writes, from the options: a server's, a single
+# machine's (ADR 0021) or a control plane machine's (ADR 0028).
+agent_config() {
+  cat <<CONFIG
+control_plane:
+  address: '$control_plane'
+  ca_fingerprint: '$fingerprint'
+  join_token_file: /etc/shipkeep/join-token
+CONFIG
+  if [[ -n $local_control_plane ]]; then
+    # ADR 0021: the agent connects over loopback and still verifies the public name, keeps the
+    # control plane's route in this node's Caddy, reports the reservation, and puts applications in
+    # their slice, first in the kernel's kill order.
+    cat <<CONFIG
+  connect: '127.0.0.1:${control_plane##*:}'
+  route:
+    host: '${control_plane%:*}'
+    upstream: '$local_control_plane'
+node:
+  role: control-plane
+  reservation:
+    cpu_millis: $reserved_cpu_millis
+    memory_bytes: $reserved_memory_bytes
+docker:
+  workloads_slice: shipkeep-workloads.slice
+  workloads_oom_score_adj: 1000
+CONFIG
+  elif [[ -n $control_plane_only ]]; then
+    # ADR 0028: the agent of the control plane's own machine connects over loopback and still
+    # verifies the public name. Its role keeps applications off this machine.
+    cat <<CONFIG
+  connect: '127.0.0.1:${control_plane##*:}'
+node:
+  role: control-plane-only
+CONFIG
+  fi
+}
+# True when the agent configuration $1 is, to the byte, the one this installer writes for the single
+# machine of these options (#569): what an earlier one wrote differently is reconciled by hand.
+single_config_of() {
+  [[ -n $local_control_plane && -f $1 && ! -L $1 && $(<"$1") == "$(agent_config)" ]]
 }
 # True when the Docker daemon already runs in the slice with cgroup $1, behind the egress proxy and
 # its guard (ADR 0023): restarting it would change nothing.
@@ -655,34 +719,50 @@ Options=loop,nodev,noatime,nodiscard
 WantedBy=local-fs.target
 UNIT
 }
+# Sets build_disk_size to the size in GiB of the builds' filesystem this run makes: $1 when given,
+# else the default. Nothing when it makes none: one exists, whatever its size, or the operator
+# mounted one there before the first run. Refuses when /var/lib cannot hold it and 5 GiB more. It
+# only reads, so that a refusal comes before the first change and leaves the machine as it was.
+build_disk_check() {
+  local unit available blocks block_size
+  build_disk_size=''
+  unit=$(systemd-escape --path --suffix=mount "$build_disk_mount")
+  [[ ! -e $build_disk_image ]] || return 0
+  [[ -e /etc/systemd/system/$unit ]] || ! mountpoint -q "$build_disk_mount" || return 0
+  build_disk_size=$(build_disk_gib "$(df --output=size -B1 /var/lib | tail -n 1)" "$1") || fail 'Cannot read the size of /var/lib.'
+  available=$(df --output=avail -B1 /var/lib | tail -n 1)
+  [[ $available =~ ^[0-9]+$ ]] || fail 'Cannot read the free space of /var/lib.'
+  # An image an interrupted run allocated is never in use and goes before the new one: its space counts.
+  if [[ -f $build_disk_image.new && ! -L $build_disk_image.new ]]; then
+    read -r blocks block_size < <(stat -c '%b %B' -- "$build_disk_image.new") && [[ $blocks$block_size =~ ^[0-9]+$ ]] ||
+      fail "Cannot read the size of $build_disk_image.new."
+    available=$((available + blocks * block_size))
+  fi
+  ((available >= (build_disk_size + 5) * 1073741824)) ||
+    fail "The builds need ${build_disk_size} GiB of their own and 5 GiB to spare on /var/lib: free some space, or pass a smaller --build-disk (5 GiB at least)."
+}
 # Makes the builds' filesystem once, with the builder stopped, and mounts it: of $1 GiB when given,
 # else of the default size. An existing one is kept, whatever its size, and so is a filesystem the
 # operator mounted there before the first run. What the builder kept before is cache, and goes.
 prepare_build_disk() {
-  local unit size='' available own=''
+  local unit own=''
   unit=$(systemd-escape --path --suffix=mount "$build_disk_mount")
-  # An image an interrupted run allocated is never in use: it goes first, so that its space counts.
+  # Checked again, before anything stops: on a refusal the builder goes on as it was.
+  build_disk_check "$1"
   rm -f -- "$build_disk_image.new"
-  # Refused before anything stops: the builder goes on as it was.
   if [[ ! -e $build_disk_image && ! -e /etc/systemd/system/$unit ]] && mountpoint -q "$build_disk_mount"; then
     own=yes
     printf 'The builds use the filesystem mounted at %s.\n' "$build_disk_mount"
-  elif [[ ! -e $build_disk_image ]]; then
-    size=$(build_disk_gib "$(df --output=size -B1 /var/lib | tail -n 1)" "$1") || fail 'Cannot read the size of /var/lib.'
-    available=$(df --output=avail -B1 /var/lib | tail -n 1)
-    [[ $available =~ ^[0-9]+$ ]] || fail 'Cannot read the free space of /var/lib.'
-    ((available >= (size + 5) * 1073741824)) ||
-      fail "The builds need ${size} GiB of their own and 5 GiB to spare on /var/lib; pass a smaller --build-disk (5 GiB at least)."
-  elif [[ -n $1 ]]; then
+  elif [[ -e $build_disk_image && -n $1 ]]; then
     printf 'The builds filesystem exists already (%s): --build-disk applies to a new one only.\n' "$build_disk_image"
   fi
   systemctl stop shipkeep-build 2>/dev/null || true
-  if [[ -n $size ]]; then
+  if [[ -n $build_disk_size ]]; then
     if ! mountpoint -q "$build_disk_mount"; then rm -rf -- "$build_disk_mount/buildkit"; fi
     # Its blocks are taken on /var/lib now, and stay taken: a discard at formatting, or the
     # zeroing of inode tables after the first mount, would punch holes in the image, and a build
     # would then take the server's disk as it writes. The tables are zeroed at formatting instead.
-    if ! fallocate -l "${size}G" "$build_disk_image.new" || ! chmod 0600 "$build_disk_image.new" ||
+    if ! fallocate -l "${build_disk_size}G" "$build_disk_image.new" || ! chmod 0600 "$build_disk_image.new" ||
       ! mkfs.ext4 -q -F -m 0 -E nodiscard,lazy_itable_init=0,lazy_journal_init=0 -L shipkeep-build "$build_disk_image.new"; then
       rm -f -- "$build_disk_image.new"
       fail 'Cannot make the builds filesystem.'
@@ -754,9 +834,10 @@ port=${control_plane##*:}
 [[ -z $control_plane_only || -n $agent_file ]] || fail 'A control plane machine installs the agent of its control plane image: pass --agent-file.'
 [[ -z $migrate || $migrate == yes ]] || fail 'Invalid --migrate: yes is the only value.'
 if [[ -n $build_disk ]]; then build_disk_gib 0 "$build_disk" >/dev/null || fail 'Invalid --build-disk: a size in GiB, from 5 to 4096.'; fi
-[[ -z $migrate || -z $local_control_plane$agent_file$control_plane_only ]] || fail 'Only a server for applications migrates: a control plane machine was set up by its own installer, with the current layout.'
-# The control plane's name, the host of the gateway address, is the name its route serves.
-control_plane_host=${control_plane%:*}
+# A server for applications migrates, and so does the single machine (#569), through its control
+# plane's installer, which gives the agent of its image. A control plane machine runs no application.
+[[ -z $migrate || -z $control_plane_only ]] || fail 'Only a server for applications migrates: a control plane machine runs none.'
+[[ -z $migrate || -z $agent_file || -n $local_control_plane ]] || fail 'Only a server for applications migrates: --agent-file is for the single machine, with --local-control-plane.'
 ((EUID == 0)) || fail 'Run with sudo.'
 [[ -d /run/systemd/system ]] || fail 'A systemd host is required.'
 # shellcheck source=/dev/null
@@ -793,9 +874,18 @@ if [[ -n $migrate ]]; then
   for path in /etc/systemd/system/shipkeep-agent.service.d /etc/systemd/system/shipkeep-caddy.service.d; do
     [[ ! -e $path && ! -L $path ]] || fail "$path changes a Shipkeep unit; reconcile it manually."
   done
-  [[ ! -e /etc/systemd/system/shipkeep-workloads.slice ]] || fail 'This machine also hosts the control plane, whose installer set it up with the current layout: there is nothing to migrate.'
-  server_config_of /etc/shipkeep/agent.yaml "$control_plane" "$fingerprint" ||
-    fail "/etc/shipkeep/agent.yaml names another control plane or CA than this command, or a control plane machine. Run the command that this server's control plane shows."
+  if [[ -n $local_control_plane ]]; then
+    # The single machine: its applications' slice, and the configuration its installer wrote.
+    [[ -f /etc/systemd/system/shipkeep-workloads.slice && ! -L /etc/systemd/system/shipkeep-workloads.slice ]] ||
+      fail 'This machine has no slice for applications beside the control plane: it is not a single machine.'
+    single_config_of /etc/shipkeep/agent.yaml ||
+      fail '/etc/shipkeep/agent.yaml is not the configuration the installer writes for this single machine; reconcile it manually.'
+  else
+    [[ ! -e /etc/systemd/system/shipkeep-workloads.slice && ! -L /etc/systemd/system/shipkeep-workloads.slice ]] ||
+      fail 'This machine also hosts the control plane: migrate it with the installer of the control plane, --migrate yes (docs/INSTALL.md, Upgrade).'
+    server_config_of /etc/shipkeep/agent.yaml "$control_plane" "$fingerprint" ||
+      fail "/etc/shipkeep/agent.yaml names another control plane or CA than this command, or a control plane machine. Run the command that this server's control plane shows."
+  fi
   # What an earlier migration or a current installation wrote is a regular file, rewritten below.
   for path in /usr/local/libexec/shipkeep-egress /etc/shipkeep-egress.nft /etc/shipkeep-nftables.nft /etc/shipkeep-nftables-stop.nft /etc/systemd/system/shipkeep.slice /etc/systemd/system/shipkeep-egress.service /etc/systemd/system/docker.service.d/shipkeep-egress.conf /etc/systemd/system/nftables.service.d/shipkeep-egress.conf /etc/shipkeep-build/buildkitd.toml /usr/local/libexec/shipkeep-build/buildkitd /usr/local/libexec/shipkeep-build/buildkit-runc /etc/systemd/system/shipkeep-build.service /etc/systemd/system/shipkeep-build.slice; do
     [[ ! -L $path && (! -e $path || -f $path) ]] || fail "$path is not a regular file; reconcile it manually."
@@ -814,6 +904,7 @@ if [[ -n $migrate ]]; then
     [[ -z $listeners ]] || fail 'Port 7480 is occupied; the egress proxy of the Docker daemon listens there.'
   fi
   curl --fail --silent --unix-socket /var/run/docker.sock http://localhost/v1.47/info -o /dev/null || fail 'Docker API 1.47 is unavailable.'
+  build_disk_check "$build_disk"
   work=$(mktemp -d /var/lib/shipkeep-install.XXXXXX)
   agent_stopped=''
   # Whatever stops the migration, the agent runs again: the old one, or the new one under the old or
@@ -825,7 +916,12 @@ if [[ -n $migrate ]]; then
   }
   trap migration_cleanup EXIT
   export DEBIAN_FRONTEND=noninteractive
-  curl --fail --silent --show-error --proto '=https' --max-time 300 --max-filesize 50331648 "$origin/install/agent-$digest.bin" -o "$work/agent"
+  # The single machine's agent comes from its control plane's image, through its installer.
+  if [[ -n $agent_file ]]; then
+    install -m 0600 -- "$agent_file" "$work/agent"
+  else
+    curl --fail --silent --show-error --proto '=https' --max-time 300 --max-filesize 50331648 "$origin/install/agent-$digest.bin" -o "$work/agent"
+  fi
   printf '%s  %s\n' "$digest" "$work/agent" | sha256sum --check --status || fail 'Agent checksum mismatch.'
   chmod 0700 "$work/agent"
   "$work/agent" --validate --config /etc/shipkeep/agent.yaml >/dev/null || fail 'The new agent refuses /etc/shipkeep/agent.yaml (see above); nothing was changed.'
@@ -870,6 +966,7 @@ if [[ -n $migrate ]]; then
     sleep 1
   done
   printf 'Migrated (from the %s layout). Refresh Servers to verify ready; the agent can now be upgraded.\n' "$layout"
+  mesh_note
   exit 0
 fi
 for path in /etc/shipkeep /var/lib/shipkeep /var/lib/shipkeep-caddy /run/shipkeep /etc/shipkeep-caddy.json /etc/shipkeep-egress.nft /etc/shipkeep-nftables.nft /etc/shipkeep-nftables-stop.nft /etc/systemd/system/shipkeep.slice /etc/systemd/system/shipkeep-workloads.slice /usr/local/libexec/shipkeep-egress /etc/systemd/system/shipkeep-agent.service /etc/systemd/system/shipkeep-caddy.service /etc/systemd/system/shipkeep-egress.service /etc/systemd/system/docker.service.d/shipkeep-egress.conf /etc/systemd/system/nftables.service.d/shipkeep-egress.conf /etc/tmpfiles.d/shipkeep.conf /etc/shipkeep-build /var/lib/shipkeep-build /run/shipkeep-build /usr/local/libexec/shipkeep-build /etc/systemd/system/shipkeep-build.service /etc/systemd/system/shipkeep-build.slice "$build_disk_image" "/etc/systemd/system/$(systemd-escape --path --suffix=mount "$build_disk_mount")"; do
@@ -898,10 +995,15 @@ if [[ -z $control_plane_only ]]; then
   [[ -z $listeners ]] || fail 'Port 443 is occupied.'
   listeners=$(ss -H -ltn 'sport = :7480') || fail 'Cannot inspect TCP ports.'
   [[ -z $listeners ]] || fail 'Port 7480 is occupied; the egress proxy of the Docker daemon listens there.'
+  # Every UDP socket on the port, a connected one included: -l alone shows only listening ones.
+  listeners=$(ss -H -uan "sport = :$mesh_port") || fail 'Cannot inspect UDP ports.'
+  [[ -z $listeners ]] || fail "UDP port $mesh_port is occupied; the private network between servers listens there (ADR 0033)."
   [[ ! -e /usr/bin/caddy && ! -e /etc/apt/sources.list.d/shipkeep-caddy.sources && ! -e /etc/apt/keyrings/shipkeep-caddy.gpg && ! -e /etc/apt/keyrings/shipkeep-caddy.asc ]] || fail 'Caddy is already installed; reconcile it manually.'
   for service in caddy.service caddy-api.service; do
     if systemctl is-active --quiet "$service" || systemctl is-enabled --quiet "$service"; then fail 'Existing Caddy service; reconcile it manually.'; fi
   done
+  # The builds' filesystem (#548): refused now rather than after the agent is written (#572).
+  build_disk_check "$build_disk"
 fi
 work=$(mktemp -d /var/lib/shipkeep-install.XXXXXX)
 cleanup() { rm -rf -- "$work"; }
@@ -935,39 +1037,7 @@ else
   curl --fail --silent --show-error --proto '=https' --max-time 300 --max-filesize 50331648 "$origin/install/agent-$digest.bin" -o "$work/agent"
 fi
 printf '%s  %s\n' "$digest" "$work/agent" | sha256sum --check --status || fail 'Agent checksum mismatch.'
-cat > "$work/agent.yaml" <<CONFIG
-control_plane:
-  address: '$control_plane'
-  ca_fingerprint: '$fingerprint'
-  join_token_file: /etc/shipkeep/join-token
-CONFIG
-if [[ -n $local_control_plane ]]; then
-  # ADR 0021: the agent connects over loopback and still verifies the public name, keeps the control
-  # plane's route in this node's Caddy, reports the reservation, and puts applications in their
-  # slice, first in the kernel's kill order.
-  cat >> "$work/agent.yaml" <<CONFIG
-  connect: '127.0.0.1:${control_plane##*:}'
-  route:
-    host: '$control_plane_host'
-    upstream: '$local_control_plane'
-node:
-  role: control-plane
-  reservation:
-    cpu_millis: $reserved_cpu_millis
-    memory_bytes: $reserved_memory_bytes
-docker:
-  workloads_slice: shipkeep-workloads.slice
-  workloads_oom_score_adj: 1000
-CONFIG
-elif [[ -n $control_plane_only ]]; then
-  # ADR 0028: the agent of the control plane's own machine connects over loopback and still
-  # verifies the public name. Its role keeps applications off this machine.
-  cat >> "$work/agent.yaml" <<CONFIG
-  connect: '127.0.0.1:${control_plane##*:}'
-node:
-  role: control-plane-only
-CONFIG
-fi
+agent_config >"$work/agent.yaml"
 chmod 0700 "$work/agent"
 "$work/agent" --validate --config "$work/agent.yaml"
 printf 'Join token (input hidden; paste it, then Enter): ' >&2
@@ -1021,3 +1091,4 @@ else
   systemctl enable --now shipkeep-caddy shipkeep-agent
 fi
 printf 'Services started. Refresh Servers to verify ready; inspect journalctl -u shipkeep-agent on failure.\n'
+[[ -n $control_plane_only ]] || mesh_note

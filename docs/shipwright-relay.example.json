@@ -1,0 +1,55 @@
+{
+  "worksheet_only_not_runtime_config": true,
+  "enabled": false,
+  "relay_app": {
+    "client_id": null,
+    "installation_id": null,
+    "bot_login": null,
+    "private_key_secret_name": "SHIPWRIGHT_RELAY_PRIVATE_KEY",
+    "permissions": {
+      "actions": "write"
+    },
+    "only_repository": {
+      "id": 1483275589,
+      "name": "shipkeepdev/shipwright"
+    }
+  },
+  "private_worker": {
+    "workflow_id": null,
+    "path": ".github/workflows/actions-worker.yml",
+    "ref": "main"
+  },
+  "collector_workflow_id": null,
+  "source_policies": [
+    {
+      "repository": {
+        "name": "shipkeepdev/shipkeep",
+        "id": 1444096955,
+        "owner_id": 353710982,
+        "default_branch": "main"
+      },
+      "workflow_id": null,
+      "workflow_path": ".github/workflows/shipwright-comment-relay.yml",
+      "workflow_digest": "56e514713a5bf1e5ad6f18ffacbfb39b72ecd7e843faf53a8265b1e889c8528c",
+      "producer_job": "relay",
+      "trigger": "issue_comment"
+    },
+    {
+      "repository": {
+        "name": "shipkeepdev/shipkeep",
+        "id": 1444096955,
+        "owner_id": 353710982,
+        "default_branch": "main"
+      },
+      "workflow_id": null,
+      "workflow_path": ".github/workflows/shipwright-pull-relay.yml",
+      "workflow_digest": "9e1dd8ddc0d3bb909e807f91262ef9edd1e3c66b6e783e3cd57cd2f8e8bdc50d",
+      "producer_job": "relay",
+      "trigger": "workflow_run"
+    }
+  ],
+  "activation_anchor_run_ids": {
+    "issue_comment": null,
+    "workflow_run": null
+  }
+}

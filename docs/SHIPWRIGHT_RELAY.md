@@ -1,0 +1,90 @@
+# Optional Shipwright Actions relay
+
+The three `shipwright-*.yml` workflows are disabled unless repository variable
+`SHIPWRIGHT_RELAYS_ENABLED` is exactly `true`. This change installs no credential,
+does not enable a provider and does not authorize a live review. The integration
+belongs to the separate private Shipwright review engine; it does not change the
+Shipkeep control plane, node agent, deployment contract or user data model.
+
+## Events and trust boundary
+
+`shipwright-collector.yml` emits a fixed signal for pull requests opened,
+synchronized or marked ready for review. It has no repository permissions or
+secrets. This signal is untrusted input, never proof of target correctness.
+`shipwright-pull-relay.yml` runs from the default branch after that signal and
+checks the configured workflow ID, exact source head and unique PR association.
+`shipwright-comment-relay.yml` retains created-comment coordinates and an exact
+UTF-8 body digest for commands and ordinary comments alike. It does not copy the
+comment body into its receipt or decide who may trigger paid work.
+
+Every executable statement is inline. No workflow checks out target code, runs a
+PR's tools, consumes a target artifact, installs a dependency or evaluates a comment
+as shell/Python source. A relay produces one bounded `receipt.json` in an immutable
+artifact named `shipwright-relay-{run_id}-1`, retained for one day. The private
+engine verifies native run/job/artifact provenance, pinned workflow bytes and fresh
+PR/comment/permission data before admitting anything. Artifacts and dispatch inputs
+are not authority, budgets or authorization.
+
+The receipt is uploaded before the separate wake step. A lost token-mint/dispatch
+response leaves the receipt available to private cursor polling. That step has no
+provider call and sends only `{"ref":"main"}` to the fixed private
+`actions-worker.yml`. It carries no command, model, PR number or budget override.
+
+## Explicit owner setup
+
+Keep the enable variable absent while reviewing the private controller, state
+authority, reader policy, actual App permissions and source-activation anchors.
+[The disabled worksheet](shipwright-relay.example.json) contains known repository
+bindings and exact proposed workflow SHA-256 values; unknown IDs are deliberately
+null and are not valid runtime configuration.
+
+Configure a dedicated relay GitHub App installed on only the private
+`shipkeepdev/shipwright` repository (ID 1483275589), with Actions write and implicit
+Metadata read. Its token can write Actions across that repository: GitHub does not
+offer a token permission restricted to one workflow. Only the reviewed relay code
+restricts its dispatch endpoint. Do not grant Contents, Pull requests, repository
+administration or secrets permissions. Do not reuse the private reviewer App.
+
+The required source variables are `SHIPWRIGHT_RELAY_CLIENT_ID`,
+`SHIPWRIGHT_RELAY_INSTALLATION_ID`, `SHIPWRIGHT_RELAY_BOT_LOGIN`,
+`SHIPWRIGHT_WORKER_WORKFLOW_ID` and `SHIPWRIGHT_COLLECTOR_WORKFLOW_ID`. The dedicated
+key belongs only in `SHIPWRIGHT_RELAY_PRIVATE_KEY`. Neither provider nor reviewer
+App keys belong in Shipkeep. The fixed wake step verifies actual installation,
+App identity, the sole accessible repository and the expected private workflow
+before dispatch. The pinned token action revokes its token after the job.
+
+Install the exact reviewed workflow bytes on `main`, discover their real numeric
+IDs, and configure the private engine's source policies with those IDs and hashes.
+An administrator must select an intentional harmless successful first-attempt run
+as each stream's cutover anchor. The anchor itself and earlier runs are excluded;
+there is no sweep of old PRs. Changing workflow bytes requires an explicit private
+source-policy transition. Never reset the cursor or guess an ID to make startup
+appear successful.
+
+## Recovery limits
+
+The private cursor advances only through consecutive authenticated relay run
+numbers. No public concurrency group replaces pending events. Failed, cancelled,
+skipped or rerun relay attempts, expired/missing artifacts, modified/deleted
+comments and unverifiable collector coordinates stop that stream visibly. A failed
+or maliciously modified collector can therefore block the pull stream. The current
+protocol has no authenticated skip for that case; rerunning it is not recovery.
+
+Ordinary comments, bots, ordinary issues, closed PRs, drafts and superseded heads
+can be retained as inert observations when their provenance is verifiable. GitHub
+may suppress token-originated events or delay fork workflow approval; the relay
+cannot manufacture absent events. Private polling must run often enough for the
+one-day retention window. A long outage can require explicit operator recovery.
+
+Actions compute/storage and private wake costs are separate from provider spending.
+This integration does not claim free private Actions or guaranteed event delivery.
+
+## Validation
+
+`tools/ci/test_shipwright_relays.py` executes the actual inline Python offline with
+synthetic events/API responses. It covers Unicode and injection text, ordinary and
+command comments, strict JSON/size bounds, fork/superseded heads, ambiguous/failed
+collectors, fixed dispatch scope and safe failure output. The security workflow
+runs these tests and the existing pinned Actionlint. No test mints a real token,
+dispatches a workflow or contacts a model. Runtime steps use Python's standard
+library; Ubuntu's `python3-yaml` package is used only by the offline tests.

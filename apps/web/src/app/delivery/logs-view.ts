@@ -1,4 +1,4 @@
-import type { BuildLine, LogLine } from './delivery-api';
+import type { LogLine, OutputLine } from './delivery-api';
 
 /** Lines the view keeps; older ones scroll away. */
 export const MAX_LINES = 1000;
@@ -79,31 +79,31 @@ export async function readForward<L extends { readonly time: string }>(
   return { lines, resume: cursor };
 }
 
-/** Build lines the deployment page keeps: as many as the agent holds for one build. */
-export const MAX_BUILD_LINES = 8192;
+/** Lines of one output the deployment page keeps: as many as the agent holds. */
+export const MAX_OUTPUT_LINES = 8192;
 
-/** A build line's key: the same line comes back when the page reads again from a little before. */
-export function buildLineKey(line: BuildLine): string {
+/** An output line's key: the same line comes back when the page reads again from a little before. */
+export function outputLineKey(line: OutputLine): string {
   return `${line.time}|${line.line}`;
 }
 
 /**
- * A build's output, oldest first: fresh lines among the known ones, without repeats, and how many
- * of the oldest went to keep MAX_BUILD_LINES.
+ * A build's or a release task's output, oldest first: fresh lines among the known ones, without
+ * repeats, and how many of the oldest went to keep MAX_OUTPUT_LINES.
  */
-export function mergeBuildLines(
-  known: readonly BuildLine[],
-  fresh: readonly BuildLine[],
-): { lines: BuildLine[]; dropped: number } {
-  const seen = new Set(known.map(buildLineKey));
+export function mergeOutputLines(
+  known: readonly OutputLine[],
+  fresh: readonly OutputLine[],
+): { lines: OutputLine[]; dropped: number } {
+  const seen = new Set(known.map(outputLineKey));
   const added = fresh.filter((line) => {
-    const key = buildLineKey(line);
+    const key = outputLineKey(line);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
   // Times have nine digits of fraction: as text they sort as times.
   const all = [...known, ...added].sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
-  const dropped = Math.max(0, all.length - MAX_BUILD_LINES);
+  const dropped = Math.max(0, all.length - MAX_OUTPUT_LINES);
   return { lines: all.slice(dropped), dropped };
 }
