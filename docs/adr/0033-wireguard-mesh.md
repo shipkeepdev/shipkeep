@@ -1,6 +1,6 @@
 # ADR 0033: A WireGuard mesh per organization
 
-- Status: Accepted
+- Status: Accepted, amended by ADR 0034 (container traffic on the mesh, a peer's allowed IPs)
 - Date: 2026-12-02
 - Issues: #224 (M4.1), #604 (firewall readiness, address reuse)
 
