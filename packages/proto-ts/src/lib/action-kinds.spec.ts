@@ -5,7 +5,7 @@ import { ActionRequestSchema } from '../gen/shipkeep/agent/v1/gateway_pb.js';
 
 import { ACTION_KINDS, actionKind } from './action-kinds.js';
 
-// The 23 actions of SPEC section 3.3. Changing this list is a contract change (CLAUDE.md, rule 2).
+// The 24 actions of SPEC section 3.3. Changing this list is a contract change (CLAUDE.md, rule 2).
 const SPEC_ACTIONS = [
   'ensureNetwork',
   'pullImage',
@@ -30,6 +30,7 @@ const SPEC_ACTIONS = [
   'upgradeAgent',
   'stopStatefulWorkloads',
   'upgradeControlPlane',
+  'configurePrivateNetwork',
 ] as const;
 
 describe('ACTION_KINDS', () => {

@@ -145,7 +145,8 @@ message ContainerSpec {
   HealthCheckSpec health_check = 12;
   // Docker network name, `^sk-[a-z0-9-]{1,60}$`.
   string network = 13;
-  // DNS servers for the container. Normally the node's WireGuard address (embedded DNS).
+  // DNS servers for the container. On a routed network (ADR 0034) the agent sets the network's
+  // gateway, where its own DNS answers, and this list must be empty.
   repeated string dns_servers = 14;
   RestartPolicy restart_policy = 15;
   // Capabilities to add on top of the Docker default set. Allow-listed.
@@ -156,6 +157,13 @@ message ContainerSpec {
   string user = 18;
   // Stop grace period before SIGKILL.
   google.protobuf.Duration stop_timeout = 19;
+  // The container's address on a routed network (ADR 0034), given by the control plane: a host of
+  // the network's `/27` other than its gateway, in canonical text. Required on a routed network,
+  // empty on any other.
+  string ipv4_address = 20;
+  // The container's DNS search domain on a routed network, its environment's zone
+  // `<env>.<project>.internal` (ADR 0034). Required on a routed network, empty on any other.
+  string dns_search = 21;
 }
 
 // Short-lived credentials for a registry pull or push.
@@ -213,7 +221,9 @@ enum TlsMode {
 // One upstream of a route: a local container or an instance on another node over WireGuard.
 // Exactly one of `address` and `container` is set (ADR 0017).
 message Upstream {
-  // `host:port` on the Docker network or the WireGuard network. Nothing else is accepted.
+  // `host:port` on the Docker network or the WireGuard network. Nothing else is accepted. An
+  // instance on another node is at its container address, inside the container pool and outside
+  // this node's block (ADR 0034).
   string address = 1;
   // Node that runs this upstream, for diagnostics.
   string node_id = 2;
@@ -247,7 +257,8 @@ message WireGuardPeer {
   string public_key = 2;
   // `host:port` reachable endpoint. Empty when the peer is only reachable through NAT traversal.
   string endpoint = 3;
-  // CIDRs routed to this peer, all inside the organization's WireGuard range.
+  // CIDRs routed to this peer: its address in the organization's WireGuard range, as a `/32`, and,
+  // when `ConfigurePeers.container_pool` is set, its container block (ADR 0034).
   repeated string allowed_ips = 4;
   google.protobuf.Duration persistent_keepalive = 5;
 }
@@ -267,6 +278,10 @@ message EnsureNetwork {
   string name = 1;
   // Internal networks have no outbound access.
   bool internal = 2;
+  // A routed network (ADR 0034): its subnet, a private IPv4 `/27` in canonical text, for example
+  // `10.216.8.0/27`. Its gateway is always the subnet's first address. Empty for a network whose
+  // subnet Docker chooses.
+  string subnet = 3;
 }
 
 // Pull an image by digest.
@@ -430,6 +445,57 @@ message ConfigurePeers {
   // Version of this peer set. A node never applies a version lower than the one it holds, and
   // reports the one it holds in `Hello.peer_list_version` and in its state reports.
   uint64 version = 4;
+  // The organization's container pool (ADR 0034), for example `10.216.0.0/13`. Each peer's allowed
+  // IPs are then its address and the `/21` of the pool its address derives. Empty from a control
+  // plane that predates ADR 0034: one allowed IP per peer.
+  string container_pool = 5;
+}
+
+// One environment's private network on this node (ADR 0034).
+message PrivateEnvironment {
+  // Its routed Docker network on this node, `^sk-[a-z0-9-]{1,60}$`.
+  string network = 1;
+  // That network's subnet: a `/27` of the node's container block, in canonical text.
+  string subnet = 2;
+  // The zone of its names, `<env>.<project>.internal`: two labels of `^[a-z][a-z0-9-]{0,39}$`.
+  string zone = 3;
+  // The same environment's subnets on the other nodes of the organization: `/27`s of the container
+  // pool outside this node's block, at most 253.
+  repeated string remote_subnets = 4;
+  // Its names, at most 256.
+  repeated InternalName names = 5;
+  // Its local containers that routes of other nodes name as upstreams (M4.4), at most 256.
+  repeated PrivateUpstream upstreams = 6;
+}
+
+// One name of an environment (ADR 0034): `<label>.<zone>`.
+message InternalName {
+  // An application's slug, `^[a-z][a-z0-9-]{0,39}$`.
+  string label = 1;
+  // The addresses of its running, healthy instances, inside the environment's subnets, at most 64.
+  repeated string addresses = 2;
+}
+
+// A local container that a route of another node names as an upstream (ADR 0034).
+message PrivateUpstream {
+  // An address inside the environment's subnet on this node.
+  string address = 1;
+  // 1 to 65535.
+  uint32 port = 2;
+}
+
+// Replace the private network set of the node (ADR 0034): its environments' routes, firewall
+// pairs, names and upstreams.
+message ConfigurePrivateNetwork {
+  // Version of this set. A node never applies a version lower than the one it holds, and reports
+  // the one it holds in `Hello.private_network_version` and in its state reports.
+  uint64 version = 1;
+  // The organization's container pool, a private IPv4 `/13`, for example `10.216.0.0/13`.
+  string container_pool = 2;
+  // The node's own container block: the `/21` of the pool its WireGuard address derives.
+  string block = 3;
+  // The whole set, never a difference: every environment on the node, at most 64.
+  repeated PrivateEnvironment environments = 4;
 }
 
 // Report hardware and software facts.

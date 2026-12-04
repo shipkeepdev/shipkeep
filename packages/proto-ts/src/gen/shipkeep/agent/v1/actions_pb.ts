@@ -20,7 +20,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file shipkeep/agent/v1/actions.proto.
  */
 export const file_shipkeep_agent_v1_actions: GenFile = /*@__PURE__*/
-  fileDesc("Ch9zaGlwa2VlcC9hZ2VudC92MS9hY3Rpb25zLnByb3RvEhFzaGlwa2VlcC5hZ2VudC52MSIlCgZFbnZWYXISDAoEbmFtZRgBIAEoCRINCgV2YWx1ZRgCIAEoCSI+CglTZWNyZXRFbnYSDAoEbmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgNEhIKBXZhbHVlGAMgASgMQgOAAQEivQEKC1BvcnRNYXBwaW5nEhYKDmNvbnRhaW5lcl9wb3J0GAEgASgNEhEKCWhvc3RfcG9ydBgCIAEoDRI5Cghwcm90b2NvbBgDIAEoDjInLnNoaXBrZWVwLmFnZW50LnYxLlBvcnRNYXBwaW5nLlByb3RvY29sIkgKCFByb3RvY29sEhgKFFBST1RPQ09MX1VOU1BFQ0lGSUVEEAASEAoMUFJPVE9DT0xfVENQEAESEAoMUFJPVE9DT0xfVURQEAIirwEKBU1vdW50EhYKDmNvbnRhaW5lcl9wYXRoGAEgASgJEhEKCXJlYWRfb25seRgCIAEoCBIVCgt2b2x1bWVfbmFtZRgDIAEoCUgAEi8KBXRtcGZzGAQgASgLMh4uc2hpcGtlZXAuYWdlbnQudjEuTW91bnQuVG1wZnNIABopCgVUbXBmcxISCgpzaXplX2J5dGVzGAEgASgEEgwKBG1vZGUYAiABKA1CCAoGc291cmNlIl0KCVJlc291cmNlcxISCgpjcHVfbWlsbGlzGAEgASgNEhQKDG1lbW9yeV9ieXRlcxgCIAEoBBISCgpwaWRzX2xpbWl0GAMgASgNEhIKCmRpc2tfYnl0ZXMYBCABKAQihQIKD0hlYWx0aENoZWNrU3BlYxITCglodHRwX3BhdGgYASABKAlIABISCgh0Y3BfcG9ydBgCIAEoDUgAEisKCGludGVydmFsGAMgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEioKB3RpbWVvdXQYBCABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SLwoMc3RhcnRfcGVyaW9kGAUgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEhkKEWhlYWx0aHlfdGhyZXNob2xkGAYgASgNEhsKE3VuaGVhbHRoeV90aHJlc2hvbGQYByABKA1CBwoFcHJvYmUi2QEKDVJlc3RhcnRQb2xpY3kSMwoEbW9kZRgBIAEoDjIlLnNoaXBrZWVwLmFnZW50LnYxLlJlc3RhcnRQb2xpY3kuTW9kZRIUCgxtYXhfcmVzdGFydHMYAiABKA0SKQoGd2luZG93GAMgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uIlIKBE1vZGUSFAoQTU9ERV9VTlNQRUNJRklFRBAAEg4KCk1PREVfTkVWRVIQARITCg9NT0RFX09OX0ZBSUxVUkUQAhIPCgtNT0RFX0FMV0FZUxADIuEFCg1Db250YWluZXJTcGVjEgwKBG5hbWUYASABKAkSEQoJaW1hZ2VfcmVmGAIgASgJEg8KB2NvbW1hbmQYAyADKAkSEwoLd29ya2luZ19kaXIYBCABKAkSJgoDZW52GAUgAygLMhkuc2hpcGtlZXAuYWdlbnQudjEuRW52VmFyEi0KB3NlY3JldHMYBiADKAsyHC5zaGlwa2VlcC5hZ2VudC52MS5TZWNyZXRFbnYSGAoQc2VjcmV0c19hc19maWxlcxgHIAEoCBItCgVwb3J0cxgIIAMoCzIeLnNoaXBrZWVwLmFnZW50LnYxLlBvcnRNYXBwaW5nEigKBm1vdW50cxgJIAMoCzIYLnNoaXBrZWVwLmFnZW50LnYxLk1vdW50Ei8KCXJlc291cmNlcxgKIAEoCzIcLnNoaXBrZWVwLmFnZW50LnYxLlJlc291cmNlcxI8CgZsYWJlbHMYCyADKAsyLC5zaGlwa2VlcC5hZ2VudC52MS5Db250YWluZXJTcGVjLkxhYmVsc0VudHJ5EjgKDGhlYWx0aF9jaGVjaxgMIAEoCzIiLnNoaXBrZWVwLmFnZW50LnYxLkhlYWx0aENoZWNrU3BlYxIPCgduZXR3b3JrGA0gASgJEhMKC2Ruc19zZXJ2ZXJzGA4gAygJEjgKDnJlc3RhcnRfcG9saWN5GA8gASgLMiAuc2hpcGtlZXAuYWdlbnQudjEuUmVzdGFydFBvbGljeRIuCgdjYXBfYWRkGBAgAygOMh0uc2hpcGtlZXAuYWdlbnQudjEuQ2FwYWJpbGl0eRIYChByZWFkX29ubHlfcm9vdGZzGBEgASgIEgwKBHVzZXIYEiABKAkSLwoMc3RvcF90aW1lb3V0GBMgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uGi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEifgoTUmVnaXN0cnlDcmVkZW50aWFscxIOCgZzZXJ2ZXIYASABKAkSEAoIdXNlcm5hbWUYAiABKAkSFQoIcGFzc3dvcmQYAyABKAlCA4ABARIuCgpleHBpcmVzX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKdAQoIUzNUYXJnZXQSFQoNZW5kcG9pbnRfaG9zdBgBIAEoCRIaCg1wcmVzaWduZWRfdXJsGAIgASgJQgOAAQESEgoKb2JqZWN0X2tleRgDIAEoCRIuCgpleHBpcmVzX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIaChJlbmNyeXB0aW9uX2tleV9yZWYYBSABKAkiXQoIVXBzdHJlYW0SDwoHYWRkcmVzcxgBIAEoCRIPCgdub2RlX2lkGAIgASgJEg4KBndlaWdodBgDIAEoDRIRCgljb250YWluZXIYBCABKAkSDAoEcG9ydBgFIAEoDSLNAQoFUm91dGUSEAoIcm91dGVfaWQYASABKAkSDQoFaG9zdHMYAiADKAkSLgoJdXBzdHJlYW1zGAMgAygLMhsuc2hpcGtlZXAuYWdlbnQudjEuVXBzdHJlYW0SLAoIdGxzX21vZGUYBCABKA4yGi5zaGlwa2VlcC5hZ2VudC52MS5UbHNNb2RlEjAKDWRyYWluX3RpbWVvdXQYBSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SEwoLbWFpbnRlbmFuY2UYBiABKAgilAEKDVdpcmVHdWFyZFBlZXISDwoHbm9kZV9pZBgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgJEhAKCGVuZHBvaW50GAMgASgJEhMKC2FsbG93ZWRfaXBzGAQgAygJEjcKFHBlcnNpc3RlbnRfa2VlcGFsaXZlGAUgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uIiMKDENvc2lnbkJ1bmRsZRITCgtidW5kbGVfanNvbhgBIAEoDCIvCg1FbnN1cmVOZXR3b3JrEgwKBG5hbWUYASABKAkSEAoIaW50ZXJuYWwYAiABKAgiZAoJUHVsbEltYWdlEhEKCWltYWdlX3JlZhgBIAEoCRJEChRyZWdpc3RyeV9jcmVkZW50aWFscxgCIAEoCzImLnNoaXBrZWVwLmFnZW50LnYxLlJlZ2lzdHJ5Q3JlZGVudGlhbHMihQQKCkJ1aWxkSW1hZ2USEAoIcmVwb191cmwYASABKAkSEgoKY29tbWl0X3NoYRgCIAEoCRIWCglnaXRfdG9rZW4YAyABKAlCA4ABARIwCgpidWlsZF90eXBlGAQgASgOMhwuc2hpcGtlZXAuYWdlbnQudjEuQnVpbGRUeXBlEg8KB2NvbnRleHQYBSABKAkSEgoKZG9ja2VyZmlsZRgGIAEoCRI1CgRhcmdzGAcgAygLMicuc2hpcGtlZXAuYWdlbnQudjEuQnVpbGRJbWFnZS5BcmdzRW50cnkSEgoKdGFyZ2V0X3JlZhgIIAEoCRJAChBwdXNoX2NyZWRlbnRpYWxzGAkgASgLMiYuc2hpcGtlZXAuYWdlbnQudjEuUmVnaXN0cnlDcmVkZW50aWFscxI0CgZsaW1pdHMYCiABKAsyJC5zaGlwa2VlcC5hZ2VudC52MS5CdWlsZEltYWdlLkxpbWl0cxorCglBcmdzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ARpyCgZMaW1pdHMSEgoKY3B1X21pbGxpcxgBIAEoDRIUCgxtZW1vcnlfYnl0ZXMYAiABKAQSKgoHdGltZW91dBgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhISCgpkaXNrX2J5dGVzGAQgASgEIkEKD0NyZWF0ZUNvbnRhaW5lchIuCgRzcGVjGAEgASgLMiAuc2hpcGtlZXAuYWdlbnQudjEuQ29udGFpbmVyU3BlYyImCg5TdGFydENvbnRhaW5lchIUCgxjb250YWluZXJfaWQYASABKAkiVgoNU3RvcENvbnRhaW5lchIUCgxjb250YWluZXJfaWQYASABKAkSLwoMc3RvcF90aW1lb3V0GAIgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uImAKD1JlbW92ZUNvbnRhaW5lchIUCgxjb250YWluZXJfaWQYASABKAkSFgoOcmVtb3ZlX3ZvbHVtZXMYAiABKAgSHwoSY29uZmlybWF0aW9uX3Rva2VuGAMgASgJQgOAAQEiiAEKDEVuc3VyZVZvbHVtZRIMCgRuYW1lGAEgASgJEjsKBmxhYmVscxgCIAMoCzIrLnNoaXBrZWVwLmFnZW50LnYxLkVuc3VyZVZvbHVtZS5MYWJlbHNFbnRyeRotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIj0KDFJlbW92ZVZvbHVtZRIMCgRuYW1lGAEgASgJEh8KEmNvbmZpcm1hdGlvbl90b2tlbhgCIAEoCUIDgAEBIoIBCgtIZWFsdGhDaGVjaxIUCgxjb250YWluZXJfaWQYASABKAkSMAoEc3BlYxgCIAEoCzIiLnNoaXBrZWVwLmFnZW50LnYxLkhlYWx0aENoZWNrU3BlYxIrCghkZWFkbGluZRgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbiI2CgtVcHNlcnRSb3V0ZRInCgVyb3V0ZRgBIAEoCzIYLnNoaXBrZWVwLmFnZW50LnYxLlJvdXRlIlEKC1JlbW92ZVJvdXRlEhAKCHJvdXRlX2lkGAEgASgJEjAKDWRyYWluX3RpbWVvdXQYAiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24ibAoOUnVuUmVsZWFzZVRhc2sSLgoEc3BlYxgBIAEoCzIgLnNoaXBrZWVwLmFnZW50LnYxLkNvbnRhaW5lclNwZWMSKgoHdGltZW91dBgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbiKPAQoLRXhlY1Nlc3Npb24SFAoMY29udGFpbmVyX2lkGAEgASgJEgwKBGFyZ3YYAiADKAkSCwoDdHR5GAMgASgIEhIKCnNlc3Npb25faWQYBCABKAkSLQoKdGltZV9saW1pdBgFIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIMCgR1c2VyGAYgASgJIk4KDEJhY2t1cFZvbHVtZRIOCgZ2b2x1bWUYASABKAkSLgoJczNfdGFyZ2V0GAIgASgLMhsuc2hpcGtlZXAuYWdlbnQudjEuUzNUYXJnZXQiiQEKDVJlc3RvcmVWb2x1bWUSDgoGdm9sdW1lGAEgASgJEi4KCXMzX3RhcmdldBgCIAEoCzIbLnNoaXBrZWVwLmFnZW50LnYxLlMzVGFyZ2V0EhcKD2V4cGVjdGVkX3NoYTI1NhgDIAEoCRIfChJjb25maXJtYXRpb25fdG9rZW4YBCABKAlCA4ABASKZAQoMRHVtcERhdGFiYXNlEjEKBmVuZ2luZRgBIAEoDjIhLnNoaXBrZWVwLmFnZW50LnYxLkRhdGFiYXNlRW5naW5lEhQKDGNvbnRhaW5lcl9pZBgCIAEoCRIuCglzM190YXJnZXQYAyABKAsyGy5zaGlwa2VlcC5hZ2VudC52MS5TM1RhcmdldBIQCghkYXRhYmFzZRgEIAEoCSLWAQoPUmVzdG9yZURhdGFiYXNlEjEKBmVuZ2luZRgBIAEoDjIhLnNoaXBrZWVwLmFnZW50LnYxLkRhdGFiYXNlRW5naW5lEhQKDGNvbnRhaW5lcl9pZBgCIAEoCRIuCglzM190YXJnZXQYAyABKAsyGy5zaGlwa2VlcC5hZ2VudC52MS5TM1RhcmdldBIQCghkYXRhYmFzZRgEIAEoCRIXCg9leHBlY3RlZF9zaGEyNTYYBSABKAkSHwoSY29uZmlybWF0aW9uX3Rva2VuGAYgASgJQgOAAQEifgoOQ29uZmlndXJlUGVlcnMSLwoFcGVlcnMYASADKAsyIC5zaGlwa2VlcC5hZ2VudC52MS5XaXJlR3VhcmRQZWVyEhUKDWxvY2FsX2FkZHJlc3MYAiABKAkSEwoLbGlzdGVuX3BvcnQYAyABKA0SDwoHdmVyc2lvbhgEIAEoBCIOCgxDb2xsZWN0RmFjdHMidAoMVXBncmFkZUFnZW50Eg8KB3ZlcnNpb24YASABKAkSCwoDdXJsGAIgASgJEg4KBnNoYTI1NhgDIAEoCRI2Cg1jb3NpZ25fYnVuZGxlGAQgASgLMh8uc2hpcGtlZXAuYWdlbnQudjEuQ29zaWduQnVuZGxlIiYKFVN0b3BTdGF0ZWZ1bFdvcmtsb2FkcxINCgVlcG9jaBgBIAEoBCLbAQoTVXBncmFkZUNvbnRyb2xQbGFuZRIPCgd2ZXJzaW9uGAEgASgJEkkKCmltYWdlX3JlZnMYAiADKAsyNS5zaGlwa2VlcC5hZ2VudC52MS5VcGdyYWRlQ29udHJvbFBsYW5lLkltYWdlUmVmc0VudHJ5EjYKDWNvc2lnbl9idW5kbGUYAyABKAsyHy5zaGlwa2VlcC5hZ2VudC52MS5Db3NpZ25CdW5kbGUaMAoOSW1hZ2VSZWZzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKJAwoJTm9kZUZhY3RzEhAKCGhvc3RuYW1lGAEgASgJEgoKAm9zGAIgASgJEhIKCm9zX3ZlcnNpb24YAyABKAkSFgoOa2VybmVsX3ZlcnNpb24YBCABKAkSFAoMYXJjaGl0ZWN0dXJlGAUgASgJEhEKCWNwdV9jb3VudBgGIAEoDRIUCgxtZW1vcnlfYnl0ZXMYByABKAQSEgoKZGlza19ieXRlcxgIIAEoBBIXCg9kaXNrX2ZyZWVfYnl0ZXMYCSABKAQSFgoOZG9ja2VyX3ZlcnNpb24YCiABKAkSFQoNY2FkZHlfdmVyc2lvbhgLIAEoCRIZChF3aXJlZ3VhcmRfdmVyc2lvbhgMIAEoCRIVCg1hZ2VudF92ZXJzaW9uGA0gASgJEhsKE3Jlc2VydmVkX2NwdV9taWxsaXMYDiABKA0SHQoVcmVzZXJ2ZWRfbWVtb3J5X2J5dGVzGA8gASgEEikKBHJvbGUYECABKA4yGy5zaGlwa2VlcC5hZ2VudC52MS5Ob2RlUm9sZSJ1ChFIZWFsdGhDaGVja1Jlc3VsdBIPCgdoZWFsdGh5GAEgASgIEh0KFWNvbnNlY3V0aXZlX3N1Y2Nlc3NlcxgCIAEoDRIcChRjb25zZWN1dGl2ZV9mYWlsdXJlcxgDIAEoDRISCgpsYXN0X2Vycm9yGAQgASgJIpgFCgxBY3Rpb25SZXN1bHQSFgoMY29udGFpbmVyX2lkGAEgASgJSAASRwoLYnVpbGRfaW1hZ2UYAiABKAsyMC5zaGlwa2VlcC5hZ2VudC52MS5BY3Rpb25SZXN1bHQuQnVpbGRJbWFnZVJlc3VsdEgAEjwKDGhlYWx0aF9jaGVjaxgDIAEoCzIkLnNoaXBrZWVwLmFnZW50LnYxLkhlYWx0aENoZWNrUmVzdWx0SAASSQoMcmVsZWFzZV90YXNrGAQgASgLMjEuc2hpcGtlZXAuYWdlbnQudjEuQWN0aW9uUmVzdWx0LlJlbGVhc2VUYXNrUmVzdWx0SAASQgoIdHJhbnNmZXIYBSABKAsyLi5zaGlwa2VlcC5hZ2VudC52MS5BY3Rpb25SZXN1bHQuVHJhbnNmZXJSZXN1bHRIABItCgVmYWN0cxgGIAEoCzIcLnNoaXBrZWVwLmFnZW50LnYxLk5vZGVGYWN0c0gAEhYKDGltYWdlX2RpZ2VzdBgHIAEoCUgAGmkKEEJ1aWxkSW1hZ2VSZXN1bHQSFAoMaW1hZ2VfZGlnZXN0GAEgASgJEhIKCnNpemVfYnl0ZXMYAiABKAQSKwoIZHVyYXRpb24YAyABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24aOwoRUmVsZWFzZVRhc2tSZXN1bHQSEQoJZXhpdF9jb2RlGAEgASgFEhMKC291dHB1dF90YWlsGAIgASgJGmEKDlRyYW5zZmVyUmVzdWx0EhIKCnNpemVfYnl0ZXMYASABKAQSDgoGc2hhMjU2GAIgASgJEisKCGR1cmF0aW9uGAMgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uQggKBnJlc3VsdCqNAQoKQ2FwYWJpbGl0eRIaChZDQVBBQklMSVRZX1VOU1BFQ0lGSUVEEAASHwobQ0FQQUJJTElUWV9ORVRfQklORF9TRVJWSUNFEAESFAoQQ0FQQUJJTElUWV9DSE9XThACEhUKEUNBUEFCSUxJVFlfU0VUVUlEEAMSFQoRQ0FQQUJJTElUWV9TRVRHSUQQBCrBAQoORGF0YWJhc2VFbmdpbmUSHwobREFUQUJBU0VfRU5HSU5FX1VOU1BFQ0lGSUVEEAASHgoaREFUQUJBU0VfRU5HSU5FX1BPU1RHUkVTUUwQARIZChVEQVRBQkFTRV9FTkdJTkVfTVlTUUwQAhIbChdEQVRBQkFTRV9FTkdJTkVfTUFSSUFEQhADEhsKF0RBVEFCQVNFX0VOR0lORV9NT05HT0RCEAQSGQoVREFUQUJBU0VfRU5HSU5FX1JFRElTEAUqdAoJQnVpbGRUeXBlEhoKFkJVSUxEX1RZUEVfVU5TUEVDSUZJRUQQABIZChVCVUlMRF9UWVBFX0RPQ0tFUkZJTEUQARIXChNCVUlMRF9UWVBFX1JBSUxQQUNLEAISFwoTQlVJTERfVFlQRV9OSVhQQUNLUxADKmQKB1Rsc01vZGUSGAoUVExTX01PREVfVU5TUEVDSUZJRUQQABIWChJUTFNfTU9ERV9BVVRPX0hUVFAQARIVChFUTFNfTU9ERV9BVVRPX0ROUxACEhAKDFRMU19NT0RFX09GRhADKnoKCE5vZGVSb2xlEhkKFU5PREVfUk9MRV9VTlNQRUNJRklFRBAAEhQKEE5PREVfUk9MRV9TRVJWRVIQARIbChdOT0RFX1JPTEVfQ09OVFJPTF9QTEFORRACEiAKHE5PREVfUk9MRV9DT05UUk9MX1BMQU5FX09OTFkQA0LOAQoVY29tLnNoaXBrZWVwLmFnZW50LnYxQgxBY3Rpb25zUHJvdG9QAVpBZ2l0aHViLmNvbS9zaGlwa2VlcGRldi9zaGlwa2VlcC9saWIvZ2VuL3NoaXBrZWVwL2FnZW50L3YxO2FnZW50djGiAgNTQViqAhFTaGlwa2VlcC5BZ2VudC5WMcoCEVNoaXBrZWVwXEFnZW50XFYx4gIdU2hpcGtlZXBcQWdlbnRcVjFcR1BCTWV0YWRhdGHqAhNTaGlwa2VlcDo6QWdlbnQ6OlYxYgZwcm90bzM", [file_google_protobuf_duration, file_google_protobuf_timestamp]);
+  fileDesc("Ch9zaGlwa2VlcC9hZ2VudC92MS9hY3Rpb25zLnByb3RvEhFzaGlwa2VlcC5hZ2VudC52MSIlCgZFbnZWYXISDAoEbmFtZRgBIAEoCRINCgV2YWx1ZRgCIAEoCSI+CglTZWNyZXRFbnYSDAoEbmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgNEhIKBXZhbHVlGAMgASgMQgOAAQEivQEKC1BvcnRNYXBwaW5nEhYKDmNvbnRhaW5lcl9wb3J0GAEgASgNEhEKCWhvc3RfcG9ydBgCIAEoDRI5Cghwcm90b2NvbBgDIAEoDjInLnNoaXBrZWVwLmFnZW50LnYxLlBvcnRNYXBwaW5nLlByb3RvY29sIkgKCFByb3RvY29sEhgKFFBST1RPQ09MX1VOU1BFQ0lGSUVEEAASEAoMUFJPVE9DT0xfVENQEAESEAoMUFJPVE9DT0xfVURQEAIirwEKBU1vdW50EhYKDmNvbnRhaW5lcl9wYXRoGAEgASgJEhEKCXJlYWRfb25seRgCIAEoCBIVCgt2b2x1bWVfbmFtZRgDIAEoCUgAEi8KBXRtcGZzGAQgASgLMh4uc2hpcGtlZXAuYWdlbnQudjEuTW91bnQuVG1wZnNIABopCgVUbXBmcxISCgpzaXplX2J5dGVzGAEgASgEEgwKBG1vZGUYAiABKA1CCAoGc291cmNlIl0KCVJlc291cmNlcxISCgpjcHVfbWlsbGlzGAEgASgNEhQKDG1lbW9yeV9ieXRlcxgCIAEoBBISCgpwaWRzX2xpbWl0GAMgASgNEhIKCmRpc2tfYnl0ZXMYBCABKAQihQIKD0hlYWx0aENoZWNrU3BlYxITCglodHRwX3BhdGgYASABKAlIABISCgh0Y3BfcG9ydBgCIAEoDUgAEisKCGludGVydmFsGAMgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEioKB3RpbWVvdXQYBCABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SLwoMc3RhcnRfcGVyaW9kGAUgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEhkKEWhlYWx0aHlfdGhyZXNob2xkGAYgASgNEhsKE3VuaGVhbHRoeV90aHJlc2hvbGQYByABKA1CBwoFcHJvYmUi2QEKDVJlc3RhcnRQb2xpY3kSMwoEbW9kZRgBIAEoDjIlLnNoaXBrZWVwLmFnZW50LnYxLlJlc3RhcnRQb2xpY3kuTW9kZRIUCgxtYXhfcmVzdGFydHMYAiABKA0SKQoGd2luZG93GAMgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uIlIKBE1vZGUSFAoQTU9ERV9VTlNQRUNJRklFRBAAEg4KCk1PREVfTkVWRVIQARITCg9NT0RFX09OX0ZBSUxVUkUQAhIPCgtNT0RFX0FMV0FZUxADIosGCg1Db250YWluZXJTcGVjEgwKBG5hbWUYASABKAkSEQoJaW1hZ2VfcmVmGAIgASgJEg8KB2NvbW1hbmQYAyADKAkSEwoLd29ya2luZ19kaXIYBCABKAkSJgoDZW52GAUgAygLMhkuc2hpcGtlZXAuYWdlbnQudjEuRW52VmFyEi0KB3NlY3JldHMYBiADKAsyHC5zaGlwa2VlcC5hZ2VudC52MS5TZWNyZXRFbnYSGAoQc2VjcmV0c19hc19maWxlcxgHIAEoCBItCgVwb3J0cxgIIAMoCzIeLnNoaXBrZWVwLmFnZW50LnYxLlBvcnRNYXBwaW5nEigKBm1vdW50cxgJIAMoCzIYLnNoaXBrZWVwLmFnZW50LnYxLk1vdW50Ei8KCXJlc291cmNlcxgKIAEoCzIcLnNoaXBrZWVwLmFnZW50LnYxLlJlc291cmNlcxI8CgZsYWJlbHMYCyADKAsyLC5zaGlwa2VlcC5hZ2VudC52MS5Db250YWluZXJTcGVjLkxhYmVsc0VudHJ5EjgKDGhlYWx0aF9jaGVjaxgMIAEoCzIiLnNoaXBrZWVwLmFnZW50LnYxLkhlYWx0aENoZWNrU3BlYxIPCgduZXR3b3JrGA0gASgJEhMKC2Ruc19zZXJ2ZXJzGA4gAygJEjgKDnJlc3RhcnRfcG9saWN5GA8gASgLMiAuc2hpcGtlZXAuYWdlbnQudjEuUmVzdGFydFBvbGljeRIuCgdjYXBfYWRkGBAgAygOMh0uc2hpcGtlZXAuYWdlbnQudjEuQ2FwYWJpbGl0eRIYChByZWFkX29ubHlfcm9vdGZzGBEgASgIEgwKBHVzZXIYEiABKAkSLwoMc3RvcF90aW1lb3V0GBMgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEhQKDGlwdjRfYWRkcmVzcxgUIAEoCRISCgpkbnNfc2VhcmNoGBUgASgJGi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEifgoTUmVnaXN0cnlDcmVkZW50aWFscxIOCgZzZXJ2ZXIYASABKAkSEAoIdXNlcm5hbWUYAiABKAkSFQoIcGFzc3dvcmQYAyABKAlCA4ABARIuCgpleHBpcmVzX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKdAQoIUzNUYXJnZXQSFQoNZW5kcG9pbnRfaG9zdBgBIAEoCRIaCg1wcmVzaWduZWRfdXJsGAIgASgJQgOAAQESEgoKb2JqZWN0X2tleRgDIAEoCRIuCgpleHBpcmVzX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIaChJlbmNyeXB0aW9uX2tleV9yZWYYBSABKAkiXQoIVXBzdHJlYW0SDwoHYWRkcmVzcxgBIAEoCRIPCgdub2RlX2lkGAIgASgJEg4KBndlaWdodBgDIAEoDRIRCgljb250YWluZXIYBCABKAkSDAoEcG9ydBgFIAEoDSLNAQoFUm91dGUSEAoIcm91dGVfaWQYASABKAkSDQoFaG9zdHMYAiADKAkSLgoJdXBzdHJlYW1zGAMgAygLMhsuc2hpcGtlZXAuYWdlbnQudjEuVXBzdHJlYW0SLAoIdGxzX21vZGUYBCABKA4yGi5zaGlwa2VlcC5hZ2VudC52MS5UbHNNb2RlEjAKDWRyYWluX3RpbWVvdXQYBSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SEwoLbWFpbnRlbmFuY2UYBiABKAgilAEKDVdpcmVHdWFyZFBlZXISDwoHbm9kZV9pZBgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgJEhAKCGVuZHBvaW50GAMgASgJEhMKC2FsbG93ZWRfaXBzGAQgAygJEjcKFHBlcnNpc3RlbnRfa2VlcGFsaXZlGAUgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uIiMKDENvc2lnbkJ1bmRsZRITCgtidW5kbGVfanNvbhgBIAEoDCI/Cg1FbnN1cmVOZXR3b3JrEgwKBG5hbWUYASABKAkSEAoIaW50ZXJuYWwYAiABKAgSDgoGc3VibmV0GAMgASgJImQKCVB1bGxJbWFnZRIRCglpbWFnZV9yZWYYASABKAkSRAoUcmVnaXN0cnlfY3JlZGVudGlhbHMYAiABKAsyJi5zaGlwa2VlcC5hZ2VudC52MS5SZWdpc3RyeUNyZWRlbnRpYWxzIoUECgpCdWlsZEltYWdlEhAKCHJlcG9fdXJsGAEgASgJEhIKCmNvbW1pdF9zaGEYAiABKAkSFgoJZ2l0X3Rva2VuGAMgASgJQgOAAQESMAoKYnVpbGRfdHlwZRgEIAEoDjIcLnNoaXBrZWVwLmFnZW50LnYxLkJ1aWxkVHlwZRIPCgdjb250ZXh0GAUgASgJEhIKCmRvY2tlcmZpbGUYBiABKAkSNQoEYXJncxgHIAMoCzInLnNoaXBrZWVwLmFnZW50LnYxLkJ1aWxkSW1hZ2UuQXJnc0VudHJ5EhIKCnRhcmdldF9yZWYYCCABKAkSQAoQcHVzaF9jcmVkZW50aWFscxgJIAEoCzImLnNoaXBrZWVwLmFnZW50LnYxLlJlZ2lzdHJ5Q3JlZGVudGlhbHMSNAoGbGltaXRzGAogASgLMiQuc2hpcGtlZXAuYWdlbnQudjEuQnVpbGRJbWFnZS5MaW1pdHMaKwoJQXJnc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEacgoGTGltaXRzEhIKCmNwdV9taWxsaXMYASABKA0SFAoMbWVtb3J5X2J5dGVzGAIgASgEEioKB3RpbWVvdXQYAyABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SEgoKZGlza19ieXRlcxgEIAEoBCJBCg9DcmVhdGVDb250YWluZXISLgoEc3BlYxgBIAEoCzIgLnNoaXBrZWVwLmFnZW50LnYxLkNvbnRhaW5lclNwZWMiJgoOU3RhcnRDb250YWluZXISFAoMY29udGFpbmVyX2lkGAEgASgJIlYKDVN0b3BDb250YWluZXISFAoMY29udGFpbmVyX2lkGAEgASgJEi8KDHN0b3BfdGltZW91dBgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbiJgCg9SZW1vdmVDb250YWluZXISFAoMY29udGFpbmVyX2lkGAEgASgJEhYKDnJlbW92ZV92b2x1bWVzGAIgASgIEh8KEmNvbmZpcm1hdGlvbl90b2tlbhgDIAEoCUIDgAEBIogBCgxFbnN1cmVWb2x1bWUSDAoEbmFtZRgBIAEoCRI7CgZsYWJlbHMYAiADKAsyKy5zaGlwa2VlcC5hZ2VudC52MS5FbnN1cmVWb2x1bWUuTGFiZWxzRW50cnkaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASI9CgxSZW1vdmVWb2x1bWUSDAoEbmFtZRgBIAEoCRIfChJjb25maXJtYXRpb25fdG9rZW4YAiABKAlCA4ABASKCAQoLSGVhbHRoQ2hlY2sSFAoMY29udGFpbmVyX2lkGAEgASgJEjAKBHNwZWMYAiABKAsyIi5zaGlwa2VlcC5hZ2VudC52MS5IZWFsdGhDaGVja1NwZWMSKwoIZGVhZGxpbmUYAyABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24iNgoLVXBzZXJ0Um91dGUSJwoFcm91dGUYASABKAsyGC5zaGlwa2VlcC5hZ2VudC52MS5Sb3V0ZSJRCgtSZW1vdmVSb3V0ZRIQCghyb3V0ZV9pZBgBIAEoCRIwCg1kcmFpbl90aW1lb3V0GAIgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uImwKDlJ1blJlbGVhc2VUYXNrEi4KBHNwZWMYASABKAsyIC5zaGlwa2VlcC5hZ2VudC52MS5Db250YWluZXJTcGVjEioKB3RpbWVvdXQYAiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24ijwEKC0V4ZWNTZXNzaW9uEhQKDGNvbnRhaW5lcl9pZBgBIAEoCRIMCgRhcmd2GAIgAygJEgsKA3R0eRgDIAEoCBISCgpzZXNzaW9uX2lkGAQgASgJEi0KCnRpbWVfbGltaXQYBSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SDAoEdXNlchgGIAEoCSJOCgxCYWNrdXBWb2x1bWUSDgoGdm9sdW1lGAEgASgJEi4KCXMzX3RhcmdldBgCIAEoCzIbLnNoaXBrZWVwLmFnZW50LnYxLlMzVGFyZ2V0IokBCg1SZXN0b3JlVm9sdW1lEg4KBnZvbHVtZRgBIAEoCRIuCglzM190YXJnZXQYAiABKAsyGy5zaGlwa2VlcC5hZ2VudC52MS5TM1RhcmdldBIXCg9leHBlY3RlZF9zaGEyNTYYAyABKAkSHwoSY29uZmlybWF0aW9uX3Rva2VuGAQgASgJQgOAAQEimQEKDER1bXBEYXRhYmFzZRIxCgZlbmdpbmUYASABKA4yIS5zaGlwa2VlcC5hZ2VudC52MS5EYXRhYmFzZUVuZ2luZRIUCgxjb250YWluZXJfaWQYAiABKAkSLgoJczNfdGFyZ2V0GAMgASgLMhsuc2hpcGtlZXAuYWdlbnQudjEuUzNUYXJnZXQSEAoIZGF0YWJhc2UYBCABKAki1gEKD1Jlc3RvcmVEYXRhYmFzZRIxCgZlbmdpbmUYASABKA4yIS5zaGlwa2VlcC5hZ2VudC52MS5EYXRhYmFzZUVuZ2luZRIUCgxjb250YWluZXJfaWQYAiABKAkSLgoJczNfdGFyZ2V0GAMgASgLMhsuc2hpcGtlZXAuYWdlbnQudjEuUzNUYXJnZXQSEAoIZGF0YWJhc2UYBCABKAkSFwoPZXhwZWN0ZWRfc2hhMjU2GAUgASgJEh8KEmNvbmZpcm1hdGlvbl90b2tlbhgGIAEoCUIDgAEBIpYBCg5Db25maWd1cmVQZWVycxIvCgVwZWVycxgBIAMoCzIgLnNoaXBrZWVwLmFnZW50LnYxLldpcmVHdWFyZFBlZXISFQoNbG9jYWxfYWRkcmVzcxgCIAEoCRITCgtsaXN0ZW5fcG9ydBgDIAEoDRIPCgd2ZXJzaW9uGAQgASgEEhYKDmNvbnRhaW5lcl9wb29sGAUgASgJIsIBChJQcml2YXRlRW52aXJvbm1lbnQSDwoHbmV0d29yaxgBIAEoCRIOCgZzdWJuZXQYAiABKAkSDAoEem9uZRgDIAEoCRIWCg5yZW1vdGVfc3VibmV0cxgEIAMoCRIuCgVuYW1lcxgFIAMoCzIfLnNoaXBrZWVwLmFnZW50LnYxLkludGVybmFsTmFtZRI1Cgl1cHN0cmVhbXMYBiADKAsyIi5zaGlwa2VlcC5hZ2VudC52MS5Qcml2YXRlVXBzdHJlYW0iMAoMSW50ZXJuYWxOYW1lEg0KBWxhYmVsGAEgASgJEhEKCWFkZHJlc3NlcxgCIAMoCSIwCg9Qcml2YXRlVXBzdHJlYW0SDwoHYWRkcmVzcxgBIAEoCRIMCgRwb3J0GAIgASgNIo4BChdDb25maWd1cmVQcml2YXRlTmV0d29yaxIPCgd2ZXJzaW9uGAEgASgEEhYKDmNvbnRhaW5lcl9wb29sGAIgASgJEg0KBWJsb2NrGAMgASgJEjsKDGVudmlyb25tZW50cxgEIAMoCzIlLnNoaXBrZWVwLmFnZW50LnYxLlByaXZhdGVFbnZpcm9ubWVudCIOCgxDb2xsZWN0RmFjdHMidAoMVXBncmFkZUFnZW50Eg8KB3ZlcnNpb24YASABKAkSCwoDdXJsGAIgASgJEg4KBnNoYTI1NhgDIAEoCRI2Cg1jb3NpZ25fYnVuZGxlGAQgASgLMh8uc2hpcGtlZXAuYWdlbnQudjEuQ29zaWduQnVuZGxlIiYKFVN0b3BTdGF0ZWZ1bFdvcmtsb2FkcxINCgVlcG9jaBgBIAEoBCLbAQoTVXBncmFkZUNvbnRyb2xQbGFuZRIPCgd2ZXJzaW9uGAEgASgJEkkKCmltYWdlX3JlZnMYAiADKAsyNS5zaGlwa2VlcC5hZ2VudC52MS5VcGdyYWRlQ29udHJvbFBsYW5lLkltYWdlUmVmc0VudHJ5EjYKDWNvc2lnbl9idW5kbGUYAyABKAsyHy5zaGlwa2VlcC5hZ2VudC52MS5Db3NpZ25CdW5kbGUaMAoOSW1hZ2VSZWZzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKJAwoJTm9kZUZhY3RzEhAKCGhvc3RuYW1lGAEgASgJEgoKAm9zGAIgASgJEhIKCm9zX3ZlcnNpb24YAyABKAkSFgoOa2VybmVsX3ZlcnNpb24YBCABKAkSFAoMYXJjaGl0ZWN0dXJlGAUgASgJEhEKCWNwdV9jb3VudBgGIAEoDRIUCgxtZW1vcnlfYnl0ZXMYByABKAQSEgoKZGlza19ieXRlcxgIIAEoBBIXCg9kaXNrX2ZyZWVfYnl0ZXMYCSABKAQSFgoOZG9ja2VyX3ZlcnNpb24YCiABKAkSFQoNY2FkZHlfdmVyc2lvbhgLIAEoCRIZChF3aXJlZ3VhcmRfdmVyc2lvbhgMIAEoCRIVCg1hZ2VudF92ZXJzaW9uGA0gASgJEhsKE3Jlc2VydmVkX2NwdV9taWxsaXMYDiABKA0SHQoVcmVzZXJ2ZWRfbWVtb3J5X2J5dGVzGA8gASgEEikKBHJvbGUYECABKA4yGy5zaGlwa2VlcC5hZ2VudC52MS5Ob2RlUm9sZSJ1ChFIZWFsdGhDaGVja1Jlc3VsdBIPCgdoZWFsdGh5GAEgASgIEh0KFWNvbnNlY3V0aXZlX3N1Y2Nlc3NlcxgCIAEoDRIcChRjb25zZWN1dGl2ZV9mYWlsdXJlcxgDIAEoDRISCgpsYXN0X2Vycm9yGAQgASgJIpgFCgxBY3Rpb25SZXN1bHQSFgoMY29udGFpbmVyX2lkGAEgASgJSAASRwoLYnVpbGRfaW1hZ2UYAiABKAsyMC5zaGlwa2VlcC5hZ2VudC52MS5BY3Rpb25SZXN1bHQuQnVpbGRJbWFnZVJlc3VsdEgAEjwKDGhlYWx0aF9jaGVjaxgDIAEoCzIkLnNoaXBrZWVwLmFnZW50LnYxLkhlYWx0aENoZWNrUmVzdWx0SAASSQoMcmVsZWFzZV90YXNrGAQgASgLMjEuc2hpcGtlZXAuYWdlbnQudjEuQWN0aW9uUmVzdWx0LlJlbGVhc2VUYXNrUmVzdWx0SAASQgoIdHJhbnNmZXIYBSABKAsyLi5zaGlwa2VlcC5hZ2VudC52MS5BY3Rpb25SZXN1bHQuVHJhbnNmZXJSZXN1bHRIABItCgVmYWN0cxgGIAEoCzIcLnNoaXBrZWVwLmFnZW50LnYxLk5vZGVGYWN0c0gAEhYKDGltYWdlX2RpZ2VzdBgHIAEoCUgAGmkKEEJ1aWxkSW1hZ2VSZXN1bHQSFAoMaW1hZ2VfZGlnZXN0GAEgASgJEhIKCnNpemVfYnl0ZXMYAiABKAQSKwoIZHVyYXRpb24YAyABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24aOwoRUmVsZWFzZVRhc2tSZXN1bHQSEQoJZXhpdF9jb2RlGAEgASgFEhMKC291dHB1dF90YWlsGAIgASgJGmEKDlRyYW5zZmVyUmVzdWx0EhIKCnNpemVfYnl0ZXMYASABKAQSDgoGc2hhMjU2GAIgASgJEisKCGR1cmF0aW9uGAMgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uQggKBnJlc3VsdCqNAQoKQ2FwYWJpbGl0eRIaChZDQVBBQklMSVRZX1VOU1BFQ0lGSUVEEAASHwobQ0FQQUJJTElUWV9ORVRfQklORF9TRVJWSUNFEAESFAoQQ0FQQUJJTElUWV9DSE9XThACEhUKEUNBUEFCSUxJVFlfU0VUVUlEEAMSFQoRQ0FQQUJJTElUWV9TRVRHSUQQBCrBAQoORGF0YWJhc2VFbmdpbmUSHwobREFUQUJBU0VfRU5HSU5FX1VOU1BFQ0lGSUVEEAASHgoaREFUQUJBU0VfRU5HSU5FX1BPU1RHUkVTUUwQARIZChVEQVRBQkFTRV9FTkdJTkVfTVlTUUwQAhIbChdEQVRBQkFTRV9FTkdJTkVfTUFSSUFEQhADEhsKF0RBVEFCQVNFX0VOR0lORV9NT05HT0RCEAQSGQoVREFUQUJBU0VfRU5HSU5FX1JFRElTEAUqdAoJQnVpbGRUeXBlEhoKFkJVSUxEX1RZUEVfVU5TUEVDSUZJRUQQABIZChVCVUlMRF9UWVBFX0RPQ0tFUkZJTEUQARIXChNCVUlMRF9UWVBFX1JBSUxQQUNLEAISFwoTQlVJTERfVFlQRV9OSVhQQUNLUxADKmQKB1Rsc01vZGUSGAoUVExTX01PREVfVU5TUEVDSUZJRUQQABIWChJUTFNfTU9ERV9BVVRPX0hUVFAQARIVChFUTFNfTU9ERV9BVVRPX0ROUxACEhAKDFRMU19NT0RFX09GRhADKnoKCE5vZGVSb2xlEhkKFU5PREVfUk9MRV9VTlNQRUNJRklFRBAAEhQKEE5PREVfUk9MRV9TRVJWRVIQARIbChdOT0RFX1JPTEVfQ09OVFJPTF9QTEFORRACEiAKHE5PREVfUk9MRV9DT05UUk9MX1BMQU5FX09OTFkQA0LOAQoVY29tLnNoaXBrZWVwLmFnZW50LnYxQgxBY3Rpb25zUHJvdG9QAVpBZ2l0aHViLmNvbS9zaGlwa2VlcGRldi9zaGlwa2VlcC9saWIvZ2VuL3NoaXBrZWVwL2FnZW50L3YxO2FnZW50djGiAgNTQViqAhFTaGlwa2VlcC5BZ2VudC5WMcoCEVNoaXBrZWVwXEFnZW50XFYx4gIdU2hpcGtlZXBcQWdlbnRcVjFcR1BCTWV0YWRhdGHqAhNTaGlwa2VlcDo6QWdlbnQ6OlYxYgZwcm90bzM", [file_google_protobuf_duration, file_google_protobuf_timestamp]);
 
 /**
  * Non-secret environment variable.
@@ -465,7 +465,8 @@ export type ContainerSpec = Message<"shipkeep.agent.v1.ContainerSpec"> & {
   network: string;
 
   /**
-   * DNS servers for the container. Normally the node's WireGuard address (embedded DNS).
+   * DNS servers for the container. On a routed network (ADR 0034) the agent sets the network's
+   * gateway, where its own DNS answers, and this list must be empty.
    *
    * @generated from field: repeated string dns_servers = 14;
    */
@@ -503,6 +504,23 @@ export type ContainerSpec = Message<"shipkeep.agent.v1.ContainerSpec"> & {
    * @generated from field: google.protobuf.Duration stop_timeout = 19;
    */
   stopTimeout?: Duration | undefined;
+
+  /**
+   * The container's address on a routed network (ADR 0034), given by the control plane: a host of
+   * the network's `/27` other than its gateway, in canonical text. Required on a routed network,
+   * empty on any other.
+   *
+   * @generated from field: string ipv4_address = 20;
+   */
+  ipv4Address: string;
+
+  /**
+   * The container's DNS search domain on a routed network, its environment's zone
+   * `<env>.<project>.internal` (ADR 0034). Required on a routed network, empty on any other.
+   *
+   * @generated from field: string dns_search = 21;
+   */
+  dnsSearch: string;
 };
 
 /**
@@ -604,7 +622,9 @@ export const S3TargetSchema: GenMessage<S3Target> = /*@__PURE__*/
  */
 export type Upstream = Message<"shipkeep.agent.v1.Upstream"> & {
   /**
-   * `host:port` on the Docker network or the WireGuard network. Nothing else is accepted.
+   * `host:port` on the Docker network or the WireGuard network. Nothing else is accepted. An
+   * instance on another node is at its container address, inside the container pool and outside
+   * this node's block (ADR 0034).
    *
    * @generated from field: string address = 1;
    */
@@ -722,7 +742,8 @@ export type WireGuardPeer = Message<"shipkeep.agent.v1.WireGuardPeer"> & {
   endpoint: string;
 
   /**
-   * CIDRs routed to this peer, all inside the organization's WireGuard range.
+   * CIDRs routed to this peer: its address in the organization's WireGuard range, as a `/32`, and,
+   * when `ConfigurePeers.container_pool` is set, its container block (ADR 0034).
    *
    * @generated from field: repeated string allowed_ips = 4;
    */
@@ -779,6 +800,15 @@ export type EnsureNetwork = Message<"shipkeep.agent.v1.EnsureNetwork"> & {
    * @generated from field: bool internal = 2;
    */
   internal: boolean;
+
+  /**
+   * A routed network (ADR 0034): its subnet, a private IPv4 `/27` in canonical text, for example
+   * `10.216.8.0/27`. Its gateway is always the subnet's first address. Empty for a network whose
+   * subnet Docker chooses.
+   *
+   * @generated from field: string subnet = 3;
+   */
+  subnet: string;
 };
 
 /**
@@ -1396,6 +1426,15 @@ export type ConfigurePeers = Message<"shipkeep.agent.v1.ConfigurePeers"> & {
    * @generated from field: uint64 version = 4;
    */
   version: bigint;
+
+  /**
+   * The organization's container pool (ADR 0034), for example `10.216.0.0/13`. Each peer's allowed
+   * IPs are then its address and the `/21` of the pool its address derives. Empty from a control
+   * plane that predates ADR 0034: one allowed IP per peer.
+   *
+   * @generated from field: string container_pool = 5;
+   */
+  containerPool: string;
 };
 
 /**
@@ -1404,6 +1443,163 @@ export type ConfigurePeers = Message<"shipkeep.agent.v1.ConfigurePeers"> & {
  */
 export const ConfigurePeersSchema: GenMessage<ConfigurePeers> = /*@__PURE__*/
   messageDesc(file_shipkeep_agent_v1_actions, 32);
+
+/**
+ * One environment's private network on this node (ADR 0034).
+ *
+ * @generated from message shipkeep.agent.v1.PrivateEnvironment
+ */
+export type PrivateEnvironment = Message<"shipkeep.agent.v1.PrivateEnvironment"> & {
+  /**
+   * Its routed Docker network on this node, `^sk-[a-z0-9-]{1,60}$`.
+   *
+   * @generated from field: string network = 1;
+   */
+  network: string;
+
+  /**
+   * That network's subnet: a `/27` of the node's container block, in canonical text.
+   *
+   * @generated from field: string subnet = 2;
+   */
+  subnet: string;
+
+  /**
+   * The zone of its names, `<env>.<project>.internal`: two labels of `^[a-z][a-z0-9-]{0,39}$`.
+   *
+   * @generated from field: string zone = 3;
+   */
+  zone: string;
+
+  /**
+   * The same environment's subnets on the other nodes of the organization: `/27`s of the container
+   * pool outside this node's block, at most 253.
+   *
+   * @generated from field: repeated string remote_subnets = 4;
+   */
+  remoteSubnets: string[];
+
+  /**
+   * Its names, at most 256.
+   *
+   * @generated from field: repeated shipkeep.agent.v1.InternalName names = 5;
+   */
+  names: InternalName[];
+
+  /**
+   * Its local containers that routes of other nodes name as upstreams (M4.4), at most 256.
+   *
+   * @generated from field: repeated shipkeep.agent.v1.PrivateUpstream upstreams = 6;
+   */
+  upstreams: PrivateUpstream[];
+};
+
+/**
+ * Describes the message shipkeep.agent.v1.PrivateEnvironment.
+ * Use `create(PrivateEnvironmentSchema)` to create a new message.
+ */
+export const PrivateEnvironmentSchema: GenMessage<PrivateEnvironment> = /*@__PURE__*/
+  messageDesc(file_shipkeep_agent_v1_actions, 33);
+
+/**
+ * One name of an environment (ADR 0034): `<label>.<zone>`.
+ *
+ * @generated from message shipkeep.agent.v1.InternalName
+ */
+export type InternalName = Message<"shipkeep.agent.v1.InternalName"> & {
+  /**
+   * An application's slug, `^[a-z][a-z0-9-]{0,39}$`.
+   *
+   * @generated from field: string label = 1;
+   */
+  label: string;
+
+  /**
+   * The addresses of its running, healthy instances, inside the environment's subnets, at most 64.
+   *
+   * @generated from field: repeated string addresses = 2;
+   */
+  addresses: string[];
+};
+
+/**
+ * Describes the message shipkeep.agent.v1.InternalName.
+ * Use `create(InternalNameSchema)` to create a new message.
+ */
+export const InternalNameSchema: GenMessage<InternalName> = /*@__PURE__*/
+  messageDesc(file_shipkeep_agent_v1_actions, 34);
+
+/**
+ * A local container that a route of another node names as an upstream (ADR 0034).
+ *
+ * @generated from message shipkeep.agent.v1.PrivateUpstream
+ */
+export type PrivateUpstream = Message<"shipkeep.agent.v1.PrivateUpstream"> & {
+  /**
+   * An address inside the environment's subnet on this node.
+   *
+   * @generated from field: string address = 1;
+   */
+  address: string;
+
+  /**
+   * 1 to 65535.
+   *
+   * @generated from field: uint32 port = 2;
+   */
+  port: number;
+};
+
+/**
+ * Describes the message shipkeep.agent.v1.PrivateUpstream.
+ * Use `create(PrivateUpstreamSchema)` to create a new message.
+ */
+export const PrivateUpstreamSchema: GenMessage<PrivateUpstream> = /*@__PURE__*/
+  messageDesc(file_shipkeep_agent_v1_actions, 35);
+
+/**
+ * Replace the private network set of the node (ADR 0034): its environments' routes, firewall
+ * pairs, names and upstreams.
+ *
+ * @generated from message shipkeep.agent.v1.ConfigurePrivateNetwork
+ */
+export type ConfigurePrivateNetwork = Message<"shipkeep.agent.v1.ConfigurePrivateNetwork"> & {
+  /**
+   * Version of this set. A node never applies a version lower than the one it holds, and reports
+   * the one it holds in `Hello.private_network_version` and in its state reports.
+   *
+   * @generated from field: uint64 version = 1;
+   */
+  version: bigint;
+
+  /**
+   * The organization's container pool, a private IPv4 `/13`, for example `10.216.0.0/13`.
+   *
+   * @generated from field: string container_pool = 2;
+   */
+  containerPool: string;
+
+  /**
+   * The node's own container block: the `/21` of the pool its WireGuard address derives.
+   *
+   * @generated from field: string block = 3;
+   */
+  block: string;
+
+  /**
+   * The whole set, never a difference: every environment on the node, at most 64.
+   *
+   * @generated from field: repeated shipkeep.agent.v1.PrivateEnvironment environments = 4;
+   */
+  environments: PrivateEnvironment[];
+};
+
+/**
+ * Describes the message shipkeep.agent.v1.ConfigurePrivateNetwork.
+ * Use `create(ConfigurePrivateNetworkSchema)` to create a new message.
+ */
+export const ConfigurePrivateNetworkSchema: GenMessage<ConfigurePrivateNetwork> = /*@__PURE__*/
+  messageDesc(file_shipkeep_agent_v1_actions, 36);
 
 /**
  * Report hardware and software facts.
@@ -1418,7 +1614,7 @@ export type CollectFacts = Message<"shipkeep.agent.v1.CollectFacts"> & {
  * Use `create(CollectFactsSchema)` to create a new message.
  */
 export const CollectFactsSchema: GenMessage<CollectFacts> = /*@__PURE__*/
-  messageDesc(file_shipkeep_agent_v1_actions, 33);
+  messageDesc(file_shipkeep_agent_v1_actions, 37);
 
 /**
  * Replace the agent binary after verifying its signature.
@@ -1454,7 +1650,7 @@ export type UpgradeAgent = Message<"shipkeep.agent.v1.UpgradeAgent"> & {
  * Use `create(UpgradeAgentSchema)` to create a new message.
  */
 export const UpgradeAgentSchema: GenMessage<UpgradeAgent> = /*@__PURE__*/
-  messageDesc(file_shipkeep_agent_v1_actions, 34);
+  messageDesc(file_shipkeep_agent_v1_actions, 38);
 
 /**
  * Fencing: stop every stateful workload because the node's lease epoch is stale (ADR 0008).
@@ -1473,7 +1669,7 @@ export type StopStatefulWorkloads = Message<"shipkeep.agent.v1.StopStatefulWorkl
  * Use `create(StopStatefulWorkloadsSchema)` to create a new message.
  */
 export const StopStatefulWorkloadsSchema: GenMessage<StopStatefulWorkloads> = /*@__PURE__*/
-  messageDesc(file_shipkeep_agent_v1_actions, 35);
+  messageDesc(file_shipkeep_agent_v1_actions, 39);
 
 /**
  * Upgrade the control plane containers. Accepted only by the agent of the control-plane node.
@@ -1504,7 +1700,7 @@ export type UpgradeControlPlane = Message<"shipkeep.agent.v1.UpgradeControlPlane
  * Use `create(UpgradeControlPlaneSchema)` to create a new message.
  */
 export const UpgradeControlPlaneSchema: GenMessage<UpgradeControlPlane> = /*@__PURE__*/
-  messageDesc(file_shipkeep_agent_v1_actions, 36);
+  messageDesc(file_shipkeep_agent_v1_actions, 40);
 
 /**
  * Hardware and software facts reported at enrollment, in Hello and by CollectFacts.
@@ -1605,7 +1801,7 @@ export type NodeFacts = Message<"shipkeep.agent.v1.NodeFacts"> & {
  * Use `create(NodeFactsSchema)` to create a new message.
  */
 export const NodeFactsSchema: GenMessage<NodeFacts> = /*@__PURE__*/
-  messageDesc(file_shipkeep_agent_v1_actions, 37);
+  messageDesc(file_shipkeep_agent_v1_actions, 41);
 
 /**
  * Result of a health probe.
@@ -1639,7 +1835,7 @@ export type HealthCheckResult = Message<"shipkeep.agent.v1.HealthCheckResult"> &
  * Use `create(HealthCheckResultSchema)` to create a new message.
  */
 export const HealthCheckResultSchema: GenMessage<HealthCheckResult> = /*@__PURE__*/
-  messageDesc(file_shipkeep_agent_v1_actions, 38);
+  messageDesc(file_shipkeep_agent_v1_actions, 42);
 
 /**
  * Typed result of an action. Actions without a dedicated result leave the oneof empty.
@@ -1700,7 +1896,7 @@ export type ActionResult = Message<"shipkeep.agent.v1.ActionResult"> & {
  * Use `create(ActionResultSchema)` to create a new message.
  */
 export const ActionResultSchema: GenMessage<ActionResult> = /*@__PURE__*/
-  messageDesc(file_shipkeep_agent_v1_actions, 39);
+  messageDesc(file_shipkeep_agent_v1_actions, 43);
 
 /**
  * @generated from message shipkeep.agent.v1.ActionResult.BuildImageResult
@@ -1727,7 +1923,7 @@ export type ActionResult_BuildImageResult = Message<"shipkeep.agent.v1.ActionRes
  * Use `create(ActionResult_BuildImageResultSchema)` to create a new message.
  */
 export const ActionResult_BuildImageResultSchema: GenMessage<ActionResult_BuildImageResult> = /*@__PURE__*/
-  messageDesc(file_shipkeep_agent_v1_actions, 39, 0);
+  messageDesc(file_shipkeep_agent_v1_actions, 43, 0);
 
 /**
  * @generated from message shipkeep.agent.v1.ActionResult.ReleaseTaskResult
@@ -1751,7 +1947,7 @@ export type ActionResult_ReleaseTaskResult = Message<"shipkeep.agent.v1.ActionRe
  * Use `create(ActionResult_ReleaseTaskResultSchema)` to create a new message.
  */
 export const ActionResult_ReleaseTaskResultSchema: GenMessage<ActionResult_ReleaseTaskResult> = /*@__PURE__*/
-  messageDesc(file_shipkeep_agent_v1_actions, 39, 1);
+  messageDesc(file_shipkeep_agent_v1_actions, 43, 1);
 
 /**
  * Backup or restore outcome.
@@ -1780,7 +1976,7 @@ export type ActionResult_TransferResult = Message<"shipkeep.agent.v1.ActionResul
  * Use `create(ActionResult_TransferResultSchema)` to create a new message.
  */
 export const ActionResult_TransferResultSchema: GenMessage<ActionResult_TransferResult> = /*@__PURE__*/
-  messageDesc(file_shipkeep_agent_v1_actions, 39, 2);
+  messageDesc(file_shipkeep_agent_v1_actions, 43, 2);
 
 /**
  * Linux capabilities that may be added to a container. Everything else is rejected.
