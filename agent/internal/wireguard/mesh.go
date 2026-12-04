@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -133,8 +134,8 @@ func (m *Mesh) check(ctx context.Context) {
 	if m.up {
 		present, err := m.Link.Present(ctx)
 		if err == nil && present {
-			// A network the server gained since may overlap the range.
-			conflict, err := m.Link.Conflicts(ctx, m.config.Address.Masked())
+			// A network the server gained since may overlap the range or the container pool.
+			conflict, err := m.conflicts(ctx, m.config)
 			if err != nil || !conflict {
 				return
 			}
@@ -162,12 +163,12 @@ func (m *Mesh) bring(ctx context.Context) error {
 		return ErrFirewall
 	}
 	config := m.config
-	conflict, err := m.Link.Conflicts(ctx, config.Address.Masked())
+	conflict, err := m.conflicts(ctx, config)
 	if err == nil && conflict {
 		err = ErrConflict
 	}
 	if err == nil {
-		err = m.Link.Up(ctx, config.Address)
+		err = m.Link.Up(ctx, config.Address, config.ContainerPool)
 	}
 	if err == nil {
 		err = m.Link.Configure(ctx, m.Key, config.ListenPort, config.Peers)
@@ -185,6 +186,16 @@ func (m *Mesh) bring(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// conflicts reports whether a network of the server overlaps the organization's range or, with a
+// container pool, the pool outside the server's own block (ADR 0034).
+func (m *Mesh) conflicts(ctx context.Context, config Config) (bool, error) {
+	conflict, err := m.Link.Conflicts(ctx, config.Address.Masked(), netip.Prefix{})
+	if err != nil || conflict || !config.ContainerPool.IsValid() {
+		return conflict, err
+	}
+	return m.Link.Conflicts(ctx, config.ContainerPool, config.Block())
 }
 
 func (m *Mesh) now() time.Time {

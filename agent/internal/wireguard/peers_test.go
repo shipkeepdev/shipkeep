@@ -409,3 +409,113 @@ func TestFuzzOracleRefusesEveryForbiddenEndpoint(t *testing.T) {
 		}
 	}
 }
+
+// pooledPeers is validPeers with the container pool of ADR 0034: each peer's second allowed IP is
+// the /21 of the pool its host number names.
+func pooledPeers() *agentv1.ConfigurePeers {
+	message := validPeers()
+	message.ContainerPool = "10.216.0.0/13"
+	blocks := map[string]string{"10.210.3.1/32": "10.216.8.0/21", "10.210.3.9/32": "10.216.72.0/21", "10.210.3.254/32": "10.223.240.0/21"}
+	for _, peer := range message.Peers {
+		peer.AllowedIps = append(peer.AllowedIps, blocks[peer.AllowedIps[0]])
+	}
+	return message
+}
+
+func TestValidateAcceptsAContainerPool(t *testing.T) {
+	config, err := Validate(pooledPeers(), ownKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.ContainerPool != netip.MustParsePrefix("10.216.0.0/13") || config.Block() != netip.MustParsePrefix("10.216.56.0/21") {
+		t.Fatalf("pool %v, own block %v", config.ContainerPool, config.Block())
+	}
+	for index, want := range []string{"10.216.8.0/21", "10.216.72.0/21", "10.223.240.0/21"} {
+		if got := config.Peers[index].Block; got != netip.MustParsePrefix(want) {
+			t.Fatalf("peer %d block %v, want %s", index, got, want)
+		}
+	}
+	// Without a pool, no block anywhere.
+	plain, err := Validate(validPeers(), ownKey)
+	if err != nil || plain.ContainerPool.IsValid() || plain.Block().IsValid() || plain.Peers[0].Block.IsValid() {
+		t.Fatalf("plain set %+v, %v", plain, err)
+	}
+}
+
+func TestValidateRefusesAContainerPoolADR0034DoesNotAllow(t *testing.T) {
+	pool := func(value string) func(*agentv1.ConfigurePeers) {
+		return func(m *agentv1.ConfigurePeers) { m.ContainerPool = value }
+	}
+	allowed := func(values ...string) func(*agentv1.ConfigurePeers) {
+		return func(m *agentv1.ConfigurePeers) { m.Peers[0].AllowedIps = values }
+	}
+	// inPool moves the set to another pool, each peer's block with it, so that only the pool itself
+	// can be refused.
+	inPool := func(value string) func(*agentv1.ConfigurePeers) {
+		return func(m *agentv1.ConfigurePeers) {
+			m.ContainerPool = value
+			for _, peer := range m.Peers {
+				host := netip.MustParsePrefix(peer.AllowedIps[0]).Addr()
+				peer.AllowedIps[1] = BlockOf(netip.MustParsePrefix(value), host).String()
+			}
+		}
+	}
+	cases := map[string]func(*agentv1.ConfigurePeers){
+		"a /12":                 pool("10.208.0.0/12"),
+		"a /14":                 pool("10.216.0.0/14"),
+		"not aligned":           pool("10.217.0.0/13"),
+		"public":                inPool("8.0.0.0/13"),
+		"over the mesh range":   inPool("10.208.0.0/13"),
+		"leading zeros":         pool("010.216.0.0/13"),
+		"trailing space":        pool("10.216.0.0/13 "),
+		"IPv6":                  pool("fd00::/13"),
+		"IPv4-mapped":           pool("::ffff:10.216.0.0/109"),
+		"injection":             pool("10.216.0.0/13;flush ruleset"),
+		"oversized":             pool(strings.Repeat("1", 4096)),
+		"no block":              allowed("10.210.3.1/32"),
+		"another peer's block":  allowed("10.210.3.1/32", "10.216.16.0/21"),
+		"the node's own block":  allowed("10.210.3.1/32", "10.216.56.0/21"),
+		"block first":           allowed("10.216.8.0/21", "10.210.3.1/32"),
+		"three allowed IPs":     allowed("10.210.3.1/32", "10.216.8.0/21", "10.216.8.0/21"),
+		"a /20 block":           allowed("10.210.3.1/32", "10.216.0.0/20"),
+		"block not canonical":   allowed("10.210.3.1/32", "10.216.008.0/21"),
+		"block outside pool":    allowed("10.210.3.1/32", "10.224.8.0/21"),
+		"the whole pool":        allowed("10.210.3.1/32", "10.216.0.0/13"),
+		"block without a pool":  func(m *agentv1.ConfigurePeers) { m.ContainerPool = "" },
+		"default route instead": allowed("10.210.3.1/32", "0.0.0.0/0"),
+	}
+	moved := pooledPeers()
+	inPool("172.16.0.0/13")(moved)
+	if _, err := Validate(moved, ownKey); err != nil {
+		t.Fatalf("a set moved to another private pool was refused: %v", err)
+	}
+	for name, mutate := range cases {
+		message := pooledPeers()
+		mutate(message)
+		if _, err := Validate(message, ownKey); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: accepted (%v)", name, err)
+		} else if strings.Contains(err.Error(), "10.216") || strings.Contains(err.Error(), "flush") {
+			t.Errorf("%s: the refusal names a value: %v", name, err)
+		}
+	}
+}
+
+func TestBlockOfNumbersBlocksByHost(t *testing.T) {
+	pool := netip.MustParsePrefix("10.216.0.0/13")
+	for host, want := range map[string]string{"10.210.0.1": "10.216.8.0/21", "10.210.0.2": "10.216.16.0/21", "10.210.0.254": "10.223.240.0/21"} {
+		if got := BlockOf(pool, netip.MustParseAddr(host)); got != netip.MustParsePrefix(want) || !pool.Contains(got.Addr()) {
+			t.Errorf("BlockOf(%s) = %v, want %s", host, got, want)
+		}
+	}
+}
+
+func TestAContainerPoolIsKept(t *testing.T) {
+	dir := t.TempDir()
+	if err := SavePeers(dir, pooledPeers()); err != nil {
+		t.Fatal(err)
+	}
+	kept, config, err := LoadPeers(dir, ownKey)
+	if err != nil || kept.GetContainerPool() != "10.216.0.0/13" || config.Peers[0].Block != netip.MustParsePrefix("10.216.8.0/21") {
+		t.Fatalf("kept %v, %+v, %v", kept, config, err)
+	}
+}
