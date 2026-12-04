@@ -157,6 +157,9 @@ export class MeshPeers implements OnModuleInit {
     const { organizationId, nodeId } = identity;
     if (peers.length === 0) return Promise.resolve();
     return this.transaction.runTenant(organizationId, async () => {
+      // Before a member's row is read or written, as a run does: a run holds the mesh lock while it
+      // locks rows, so taking a row first and the lock after could deadlock with it.
+      await this.meshes.lock(organizationId);
       const nodes = await this.allNodes(organizationId);
       const members = meshMembers(nodes);
       const observer = members.find((member) => member.id === nodeId);
@@ -174,6 +177,8 @@ export class MeshPeers implements OnModuleInit {
           member.publicAddresses.length > 0 ||
           !endpoint ||
           !handshake ||
+          // A timestamp beyond what a date holds makes an invalid date, whose age compares false.
+          !Number.isFinite(handshake.getTime()) ||
           Math.abs(now.getTime() - handshake.getTime()) > SEEN_WITHIN_MS
         )
           continue;

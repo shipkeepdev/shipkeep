@@ -152,6 +152,23 @@ describe('MeshPeers (ADR 0033)', () => {
     expect(meshes.calls).toEqual([`lock ${org}`]);
   });
 
+  it('takes the mesh lock before discovery reads or writes a server', async () => {
+    const { meshes, nodes, peers } = setup();
+    const list = nodes.list.bind(nodes);
+    nodes.list = (organizationId, beforeId) => {
+      meshes.calls.push('list');
+      return list(organizationId, beforeId);
+    };
+    const report = create(WireGuardPeerSeenSchema, {
+      publicKey: key(2),
+      endpoint: '11.34.0.77:40123',
+      lastHandshake: timestampFromDate(new Date(now.getTime() - 1000)),
+    });
+    await peers.discover({ organizationId: org, nodeId: id(1), serial: '0a' }, [report], now);
+    expect(meshes.calls[0]).toBe(`lock ${org}`);
+    expect(meshes.calls).toContain('list');
+  });
+
   it('ignores a version further ahead than the clock allows, from a Hello or a state report', async () => {
     const { meshes, sent, peers, nodes, published, reports } = setup();
     peers.onModuleInit();
@@ -287,9 +304,18 @@ describe('MeshPeers (ADR 0033)', () => {
     ).toHaveLength(1);
   });
 
-  // ADR 0033: server 1 has a public address, server 2 sits behind a NAT.
+  // ADR 0033: server 1 has a public address, servers 2 and 5 sit behind a NAT.
   it('records where a public server heard a server behind a NAT from, and sends it to the others', async () => {
     const { nodes, published, peers, sent } = setup();
+    const second = nodes.nodes.find((node) => node.id === id(2));
+    if (!second) throw new Error('no server 2');
+    nodes.nodes.push({
+      ...second,
+      id: id(5),
+      name: 'server-5',
+      wireguardIp: '10.210.0.5',
+      wireguardPublicKey: key(5),
+    });
     const heard = (key2: string, endpoint: string, ago: number) =>
       create(WireGuardPeerSeenSchema, {
         publicKey: key2,
@@ -298,8 +324,9 @@ describe('MeshPeers (ADR 0033)', () => {
       });
     const fromPublic = { organizationId: org, nodeId: id(1), serial: '0a' };
     const fromNat = { organizationId: org, nodeId: id(2), serial: '0a' };
-    // A server behind a NAT is no reference: what it sees went through its own NAT.
-    await peers.discover(fromNat, [heard(key(1), '198.51.100.1:51820', 1000)], now);
+    // A server behind a NAT is no reference: what it sees went through its own NAT, even of a
+    // member that could take an endpoint.
+    await peers.discover(fromNat, [heard(key(5), '11.34.0.5:40123', 1000)], now);
     // Refused: a private endpoint, a stale handshake, an unknown key, the observer itself.
     await peers.discover(
       fromPublic,
@@ -311,7 +338,25 @@ describe('MeshPeers (ADR 0033)', () => {
       ],
       now,
     );
-    expect(nodes.nodes.map((node) => node.seenEndpoint ?? null)).toEqual([null, null, null, null]);
+    // A handshake time beyond what a date holds is no recent handshake.
+    await peers.discover(
+      fromPublic,
+      [
+        create(WireGuardPeerSeenSchema, {
+          publicKey: key(2),
+          endpoint: '11.34.0.7:40123',
+          lastHandshake: { seconds: 9_223_372_036_854_775_807n, nanos: 0 },
+        }),
+      ],
+      now,
+    );
+    expect(nodes.nodes.map((node) => node.seenEndpoint ?? null)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
     expect(published).toEqual([]);
     await peers.discover(fromPublic, [heard(key(2), '11.34.0.77:40123', 1000)], now);
     expect(nodes.nodes[1]?.seenEndpoint).toBe('11.34.0.77:40123');
@@ -325,6 +370,7 @@ describe('MeshPeers (ADR 0033)', () => {
     await peers.sync(org, 0n, now);
     expect(peerSet(sent[0]).peers.map((peer) => [peer.nodeId, peer.endpoint])).toEqual([
       [id(2), '11.34.0.77:40123'],
+      [id(5), ''],
     ]);
   });
 });
