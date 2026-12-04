@@ -148,6 +148,11 @@ export interface NodeStore {
    * `address`. False when it no longer does.
    */
   releaseWireGuard(organizationId: string, id: string, address: string): Promise<boolean>;
+  /**
+   * Run under `runTenant(organizationId)`: records where a node was heard from, unless it already
+   * holds that endpoint or is removed. True when it changed.
+   */
+  setSeenEndpoint(organizationId: string, id: string, endpoint: string, at: Date): Promise<boolean>;
   /** Run under `runTenant(organizationId)`: at most 100 nodes, newest first, exclusive cursor. */
   list(organizationId: string, beforeId?: string): Promise<NodeRecord[]>;
   /**

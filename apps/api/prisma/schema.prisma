@@ -333,6 +333,9 @@ model Node {
   peerListVersion     BigInt               @default(0) @map("peer_list_version")
   /// For a removed node: the version of the first peer set sent without it (ADR 0033, #604).
   droppedVersion      BigInt?              @map("wireguard_dropped_version")
+  /// Where a server with a public address last heard this node from (ADR 0033), and when.
+  seenEndpoint        String?              @map("wireguard_seen_endpoint") @db.VarChar(64)
+  seenAt              DateTime?            @map("wireguard_seen_at") @db.Timestamptz(6)
   certificates        NodeCertificate[]
   readoption          NodeReadoption?
   domainCertificates  DomainCertificate[]

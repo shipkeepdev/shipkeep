@@ -6,8 +6,9 @@ import { join, resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import * as x509 from '@peculiar/x509';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { fromBinary } from '@bufbuild/protobuf';
-import { ActionRequestSchema } from '@shipkeep/proto-ts';
+import { create, fromBinary } from '@bufbuild/protobuf';
+import { timestampFromDate } from '@bufbuild/protobuf/wkt';
+import { ActionRequestSchema, WireGuardPeerSeenSchema } from '@shipkeep/proto-ts';
 import { Client } from 'pg';
 
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
@@ -351,6 +352,49 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
         [gone.nodeId],
       ),
     ).toEqual([{ metadata: { address: gone.wireguardIp } }]);
+  });
+
+  // ADR 0033: a server behind a NAT is reached where a public server heard it from.
+  it('records where a public server heard a server behind a NAT from, and sends it on', async () => {
+    if (!app) throw new Error('application did not start');
+    const org = '0192f0c0-0000-7000-8000-00000000a233';
+    await db.createOrganization(org);
+    const open = await enroll(org, 'public-one');
+    const behind = await enroll(org, 'behind-nat');
+    const unit = app.get(PrismaUnitOfWork);
+    const nodes = app.get<NodeStore>(NODE_STORE);
+    await unit.runTenant(org, () => nodes.setPublicAddresses(org, open.nodeId, [], ['11.34.1.10']));
+    const behindKey = (
+      await rows('SELECT wireguard_public_key AS key FROM nodes WHERE id = $1', [behind.nodeId])
+    ).at(0)?.['key'];
+    const peers = app.get(MeshPeers);
+    await peers.discover({ organizationId: org, nodeId: open.nodeId, serial: '0a' }, [
+      create(WireGuardPeerSeenSchema, {
+        publicKey: String(behindKey),
+        endpoint: '11.34.2.20:40123',
+        lastHandshake: timestampFromDate(new Date()),
+      }),
+    ]);
+    expect(
+      await rows('SELECT wireguard_seen_endpoint AS endpoint FROM nodes WHERE id = $1', [
+        behind.nodeId,
+      ]),
+    ).toEqual([{ endpoint: '11.34.2.20:40123' }]);
+    expect(
+      await rows(
+        "SELECT actor_id, metadata FROM audit_events WHERE target_id = $1 AND action = 'fleet.node.wireguard_endpoint_seen'",
+        [behind.nodeId],
+      ),
+    ).toEqual([{ actor_id: open.nodeId, metadata: { endpoint: '11.34.2.20:40123' } }]);
+    const version = await peers.sync(org);
+    const actions = app.get<AgentActionStore>(AGENT_ACTION_STORE);
+    const action = await unit.runTenant(org, () =>
+      actions.findByKey(org, open.nodeId, `wg:${version.toString()}:${open.nodeId}`),
+    );
+    if (!action) throw new Error('no peer set');
+    const request = fromBinary(ActionRequestSchema, action.payload);
+    if (request.action.case !== 'configurePeers') throw new Error('not a peer set');
+    expect(request.action.value.peers.map((peer) => peer.endpoint)).toEqual(['11.34.2.20:40123']);
   });
 
   it('refuses a range given twice, one that is not a /24, and a node address that is not a host', async () => {

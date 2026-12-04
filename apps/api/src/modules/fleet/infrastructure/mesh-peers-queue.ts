@@ -28,6 +28,7 @@ export const MESH_CHANGES = new Set([
   'fleet.node.wireguard_address_assigned',
   'fleet.node.public_addresses_changed',
   'fleet.node.peer_list_version_ahead',
+  'fleet.node.wireguard_endpoint_seen',
 ]);
 
 /**
