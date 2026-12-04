@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -21,10 +22,12 @@ const digest = "sha256:" + "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12
 type fakeEngine struct {
 	mu       sync.Mutex
 	networks map[string]docker.Network
-	volumes  map[string]docker.Volume
-	images   map[string]docker.Image
-	pulls    []string
-	removed  []string
+	// createdNetworks counts the networks CreateNetwork made.
+	createdNetworks int
+	volumes         map[string]docker.Volume
+	images          map[string]docker.Image
+	pulls           []string
+	removed         []string
 
 	containers        []docker.Container
 	created           []docker.ContainerConfig
@@ -118,11 +121,17 @@ func (f *fakeEngine) NetworkByName(_ context.Context, name string) (docker.Netwo
 	return docker.Network{}, docker.ErrNotFound
 }
 
-func (f *fakeEngine) CreateNetwork(_ context.Context, name string, _ bool, labels map[string]string) (string, error) {
+func (f *fakeEngine) CreateNetwork(_ context.Context, spec docker.NetworkSpec) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.networks[name] = docker.Network{ID: "net" + name, Name: name, Labels: labels}
-	return "net" + name, nil
+	network := docker.Network{ID: "net" + spec.Name, Name: spec.Name, Labels: spec.Labels}
+	if spec.Subnet.IsValid() {
+		network.Options = map[string]string{docker.GatewayModeIPv4: "routed"}
+		network.IPAM.Config = []docker.IPAMConfig{{Subnet: spec.Subnet.String(), Gateway: spec.Gateway.String()}}
+	}
+	f.networks[spec.Name] = network
+	f.createdNetworks++
+	return "net" + spec.Name, nil
 }
 
 func (f *fakeEngine) Volume(_ context.Context, name string) (docker.Volume, error) {
@@ -254,6 +263,60 @@ func TestEnsureNetworkCreatesOnceAndRefusesForeignNetworks(t *testing.T) {
 	engine.networks["sk-foreign"] = docker.Network{ID: "x", Name: "sk-foreign"}
 	if succeeded(run(t, engine, &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureNetwork{EnsureNetwork: &agentv1.EnsureNetwork{Name: "sk-foreign"}}})) {
 		t.Fatal("adopted a network Shipkeep does not manage")
+	}
+}
+
+// ADR 0034: a routed network takes the given /27 with its first address as gateway, is ensured
+// again without a second creation, and is never confused with a network of another subnet or mode.
+func TestEnsureNetworkCreatesARoutedNetworkOnce(t *testing.T) {
+	engine := newFakeEngine()
+	ensure := func(name, subnet string) *agentv1.ActionUpdate {
+		return run(t, engine, &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureNetwork{EnsureNetwork: &agentv1.EnsureNetwork{Name: name, Subnet: subnet}}})
+	}
+	if update := ensure("sk-env-prod", "10.216.8.0/27"); !succeeded(update) {
+		t.Fatalf("routed network refused: %v", update)
+	}
+	network := engine.networks["sk-env-prod"]
+	if network.Options[docker.GatewayModeIPv4] != "routed" || len(network.IPAM.Config) != 1 ||
+		network.IPAM.Config[0] != (docker.IPAMConfig{Subnet: "10.216.8.0/27", Gateway: "10.216.8.1"}) {
+		t.Fatalf("network = %+v", network)
+	}
+	if update := ensure("sk-env-prod", "10.216.8.0/27"); !succeeded(update) || engine.createdNetworks != 1 {
+		t.Fatalf("ensuring again: %v, %d creations", update, engine.createdNetworks)
+	}
+	for _, mismatch := range []string{"10.216.8.32/27", ""} {
+		name := "sk-env-other"
+		engine.networks[name] = docker.Network{ID: "o", Name: name, Labels: map[string]string{docker.ManagedLabel: "true"}}
+		if mismatch != "" {
+			subnet := netip.MustParsePrefix(mismatch)
+			network := engine.networks[name]
+			network.Options = map[string]string{docker.GatewayModeIPv4: "routed"}
+			network.IPAM.Config = []docker.IPAMConfig{{Subnet: subnet.String(), Gateway: subnet.Addr().Next().String()}}
+			engine.networks[name] = network
+		}
+		if succeeded(ensure(name, "10.216.8.0/27")) {
+			t.Fatalf("took a managed network with subnet %q for 10.216.8.0/27", mismatch)
+		}
+	}
+	// A network whose subnet Docker chooses is still ensured as before.
+	if update := ensure("sk-env-plain", ""); !succeeded(update) || engine.networks["sk-env-plain"].IPAM.Config != nil {
+		t.Fatalf("plain network: %v", update)
+	}
+}
+
+// ADR 0034: the subnet is a private IPv4 /27 in canonical text, and nothing else.
+func TestEnsureNetworkRefusesMaliciousSubnets(t *testing.T) {
+	for _, subnet := range []string{
+		"10.216.8.0/26", "10.216.8.0/28", "10.216.8.0", // another size, or none
+		"10.216.8.1/27", "10.216.8.16/27", // not aligned
+		"010.216.8.0/27", "10.216.08.0/27", "10.216.8.0/027", " 10.216.8.0/27", "10.216.8.0/27\n", // not canonical
+		"8.8.8.0/27", "100.64.0.0/27", "127.0.0.0/27", "169.254.0.0/27", "0.0.0.0/27", // not private
+		"fd00::/27", "::ffff:10.216.8.0/123", // not IPv4
+		"10.216.8.0/27;rm", "10.216.8.0/27\x00", strings.Repeat("1", 4096), "../../etc/27",
+	} {
+		if _, err := ensureNetwork(newFakeEngine(), &agentv1.EnsureNetwork{Name: "sk-env-prod", Subnet: subnet}); err == nil {
+			t.Errorf("accepted subnet %q", subnet)
+		}
 	}
 }
 

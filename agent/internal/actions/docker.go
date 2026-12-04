@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,7 +22,7 @@ import (
 // Engine is the part of the Docker client the handlers use; tests substitute a fake daemon.
 type Engine interface {
 	NetworkByName(ctx context.Context, name string) (docker.Network, error)
-	CreateNetwork(ctx context.Context, name string, internal bool, labels map[string]string) (string, error)
+	CreateNetwork(ctx context.Context, spec docker.NetworkSpec) (string, error)
 	Volume(ctx context.Context, name string) (docker.Volume, error)
 	CreateVolume(ctx context.Context, name string, labels map[string]string) error
 	RemoveVolume(ctx context.Context, name string) error
@@ -45,6 +46,10 @@ var (
 	labelKey   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	errInput   = errors.New("invalid action input")
 	errForeign = errors.New("resource exists but is not managed by Shipkeep")
+	// errNetworkMismatch: a managed network of that name exists with another subnet or mode.
+	errNetworkMismatch = errors.New("network exists with another subnet or gateway mode")
+	// errRoutedAddress: a container's fixed address does not fit its network (ADR 0034).
+	errRoutedAddress = errors.New("container address does not fit its network")
 )
 
 const (
@@ -202,7 +207,17 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork) (journal.Plan, 
 	if !resourceName.MatchString(name) {
 		return journal.Plan{}, errInput
 	}
-	return journal.Plan{Version: "ensure-network-v1", Steps: []journal.Step{{
+	subnet, err := routedSubnet(action.GetSubnet())
+	if err != nil {
+		return journal.Plan{}, err
+	}
+	spec := docker.NetworkSpec{Name: name, Internal: action.GetInternal(), Labels: map[string]string{docker.ManagedLabel: "true"}}
+	version := "ensure-network-v1"
+	if subnet.IsValid() {
+		// ADR 0034: the gateway is always the subnet's first address, where the agent's DNS answers.
+		spec.Subnet, spec.Gateway, version = subnet, subnet.Addr().Next(), "ensure-routed-network-v1"
+	}
+	return journal.Plan{Version: version, Steps: []journal.Step{{
 		Name:      "ensure",
 		RetrySafe: true,
 		Apply: func(ctx context.Context) (journal.Outcome, error) {
@@ -212,11 +227,14 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork) (journal.Plan, 
 				if existing.Labels[docker.ManagedLabel] != "true" {
 					return journal.Outcome{}, errForeign
 				}
+				if spec.Subnet.IsValid() && !existing.Routed(spec.Subnet, spec.Gateway) {
+					return journal.Outcome{}, errNetworkMismatch
+				}
 				return journal.Outcome{ResourceID: existing.ID}, nil
 			case !errors.Is(err, docker.ErrNotFound):
 				return journal.Outcome{}, fmt.Errorf("inspect network: %w", err)
 			}
-			id, err := engine.CreateNetwork(ctx, name, action.GetInternal(), map[string]string{docker.ManagedLabel: "true"})
+			id, err := engine.CreateNetwork(ctx, spec)
 			if err != nil {
 				return journal.Outcome{}, fmt.Errorf("create network: %w", err)
 			}
@@ -225,6 +243,23 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork) (journal.Plan, 
 		// Ensuring is idempotent and a leftover empty network is harmless: nothing to undo.
 		Compensate: func(context.Context) error { return nil },
 	}}}, nil
+}
+
+// routedSubnet reads the subnet of a routed network (ADR 0034): empty for a network whose subnet
+// Docker chooses, else a private IPv4 /27 in canonical text.
+func routedSubnet(text string) (netip.Prefix, error) {
+	if text == "" {
+		return netip.Prefix{}, nil
+	}
+	if len(text) > len("255.255.255.255/27") {
+		return netip.Prefix{}, errInput
+	}
+	prefix, err := netip.ParsePrefix(text)
+	if err != nil || !prefix.Addr().Is4() || prefix.Bits() != 27 || prefix.Masked() != prefix ||
+		prefix.String() != text || !prefix.Addr().IsPrivate() {
+		return netip.Prefix{}, errInput
+	}
+	return prefix, nil
 }
 
 func pullImage(engine Engine, action *agentv1.PullImage, checkEgress bool) (journal.Plan, error) {

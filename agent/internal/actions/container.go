@@ -61,6 +61,9 @@ func createContainer(engine Engine, spec *agentv1.ContainerSpec, workloads Workl
 			if err := imageVolumesMounted(ctx, engine, config); err != nil {
 				return journal.Outcome{}, err
 			}
+			if err := onRoutedNetwork(ctx, engine, &config); err != nil {
+				return journal.Outcome{}, err
+			}
 			id, err := engine.CreateContainer(ctx, name, config)
 			if err != nil {
 				return journal.Outcome{}, fmt.Errorf("create container: %w", err)

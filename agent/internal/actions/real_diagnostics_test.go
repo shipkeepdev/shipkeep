@@ -46,9 +46,9 @@ func (e *recordingEngine) NetworkByName(ctx context.Context, name string) (docke
 	return network, e.record("network "+name, err)
 }
 
-func (e *recordingEngine) CreateNetwork(ctx context.Context, name string, internal bool, labels map[string]string) (string, error) {
-	id, err := e.Engine.CreateNetwork(ctx, name, internal, labels)
-	return id, e.record("create network "+name, err)
+func (e *recordingEngine) CreateNetwork(ctx context.Context, spec docker.NetworkSpec) (string, error) {
+	id, err := e.Engine.CreateNetwork(ctx, spec)
+	return id, e.record("create network "+spec.Name, err)
 }
 
 func (e *recordingEngine) Volume(ctx context.Context, name string) (docker.Volume, error) {
