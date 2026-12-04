@@ -1,0 +1,290 @@
+# Autonomous source: policy pins the SHA-256 of these exact workflow bytes.
+name: Shipwright pull relay
+'on':
+  workflow_run:
+    workflows: [Shipwright PR signal]
+    types: [completed]
+permissions: {}
+# No concurrency group: replacement of a pending run would create a cursor gap.
+jobs:
+  relay:
+    name: relay
+    if: >-
+      github.repository == 'shipkeepdev/shipkeep' &&
+      github.repository_id == '1444096955' &&
+      github.repository_owner_id == '353710982' &&
+      github.ref == 'refs/heads/main' && vars.SHIPWRIGHT_RELAYS_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Produce the closed observation receipt
+        timeout-minutes: 2
+        env:
+          RELAY_ENABLED: ${{ vars.SHIPWRIGHT_RELAYS_ENABLED }}
+          RELAY_KEY_PRESENT: ${{ secrets.SHIPWRIGHT_RELAY_PRIVATE_KEY != '' }}
+          APP_CLIENT_ID: ${{ vars.SHIPWRIGHT_RELAY_CLIENT_ID }}
+          APP_INSTALLATION_ID: ${{ vars.SHIPWRIGHT_RELAY_INSTALLATION_ID }}
+          APP_BOT_LOGIN: ${{ vars.SHIPWRIGHT_RELAY_BOT_LOGIN }}
+          WORKER_WORKFLOW_ID: ${{ vars.SHIPWRIGHT_WORKER_WORKFLOW_ID }}
+          COLLECTOR_WORKFLOW_ID: ${{ vars.SHIPWRIGHT_COLLECTOR_WORKFLOW_ID }}
+          GH_READ_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python3 -I -S -B - <<'PY'
+          import hashlib, json, os, re, sys, urllib.request
+
+          PUBLIC = "shipkeepdev/shipkeep"
+          PUBLIC_ID = 1444096955
+          OWNER_ID = 353710982
+
+          def require(ok):
+              if not ok:
+                  raise ValueError("Relay coordinates or configuration refused")
+
+          def ident(value):
+              require(type(value) is int and 0 < value <= 9223372036854775807)
+              return value
+
+          def number(value):
+              require(type(value) is int and 0 < value <= 1000000000)
+              return value
+
+          def sha(value):
+              require(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value))
+              return value
+
+          def pairs(items):
+              result = {}
+              for key, value in items:
+                  require(key not in result)
+                  result[key] = value
+              return result
+
+          def parse(data):
+              return json.loads(data, object_pairs_hook=pairs,
+                                parse_constant=lambda _: require(False))
+
+          def actor(value):
+              login = value["login"]
+              require(isinstance(login, str) and 0 < len(login) <= 100)
+              require(value["type"] in ("User", "Bot"))
+              if value["type"] == "Bot":
+                  require(login.endswith("[bot]"))
+                  name = login[:-5]
+              else:
+                  require(len(login) <= 39)
+                  name = login
+              require(re.fullmatch(r"[A-Za-z0-9-]+", name) and name.lower() != "ghost")
+              require(not name.startswith("-") and not name.endswith("-") and "--" not in name)
+              return {"id": ident(value["id"]), "login": login, "kind": value["type"]}
+
+          def repository(value):
+              require(value["id"] == PUBLIC_ID and value["full_name"] == PUBLIC)
+              require(value["owner"]["id"] == OWNER_ID and value["owner"]["login"] == "shipkeepdev")
+              require(value["private"] is False and value["default_branch"] == "main")
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+
+          def api(path, token):
+              require(path.startswith("/repos/" + PUBLIC + "/") and "#" not in path)
+              req = urllib.request.Request("https://api.github.com" + path, headers={
+                  "Authorization": "Bearer " + token,
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2026-03-10",
+                  "User-Agent": "shipwright-public-relay-v1",
+              })
+              opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+              with opener.open(req, timeout=15) as response:
+                  require(response.status == 200)
+                  data = response.read(1048577)
+                  require(len(data) <= 1048576)
+                  return parse(data)
+
+          def activation(env):
+              require(env["GITHUB_REPOSITORY"] == PUBLIC)
+              require(env["GITHUB_REPOSITORY_ID"] == str(PUBLIC_ID))
+              require(env["GITHUB_REPOSITORY_OWNER_ID"] == str(OWNER_ID))
+              require(env["GITHUB_REF"] == "refs/heads/main")
+              require(env["GITHUB_RUN_ATTEMPT"] == "1")
+              require(env["RELAY_ENABLED"] == "true" and env["RELAY_KEY_PRESENT"] == "true")
+              require(re.fullmatch(r"Iv[A-Za-z0-9._-]{3,97}", env["APP_CLIENT_ID"]))
+              require(re.fullmatch(r"[a-z0-9-]{1,100}\[bot\]", env["APP_BOT_LOGIN"]))
+              ident(int(env["APP_INSTALLATION_ID"]))
+              ident(int(env["WORKER_WORKFLOW_ID"]))
+              return ident(int(env["GITHUB_RUN_ID"]))
+
+          def load_event(env):
+              with open(env["GITHUB_EVENT_PATH"], "rb") as source:
+                  raw = source.read(4194305)
+              require(len(raw) <= 4194304)
+              event = parse(raw)
+              repository(event["repository"])
+              return event
+
+          def write_receipt(env, event, hint):
+              value = {"schema": 1, "repository_id": PUBLIC_ID,
+                       "relay_run_id": ident(int(env["GITHUB_RUN_ID"])),
+                       "relay_attempt": 1, "observation": hint}
+              raw = json.dumps(value, ensure_ascii=True, separators=(",", ":")).encode()
+              require(len(raw) <= 16384)
+              directory = os.path.join(env["RUNNER_TEMP"], "shipwright-relay")
+              os.mkdir(directory, 0o700)
+              path = os.path.join(directory, "receipt.json")
+              fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+              with os.fdopen(fd, "wb") as output:
+                  output.write(raw)
+                  output.flush()
+                  os.fsync(output.fileno())
+
+          def observe(event, env, get):
+              require(env["GITHUB_EVENT_NAME"] == "workflow_run" and event["action"] == "completed")
+              source_id = ident(event["workflow_run"]["id"])
+              expected_workflow = ident(int(env["COLLECTOR_WORKFLOW_ID"]))
+              root = f"/repos/{PUBLIC}"
+              original = get(f"{root}/actions/runs/{source_id}/attempts/1")
+              latest = get(f"{root}/actions/runs/{source_id}")
+              for value in (original, latest):
+                  require(value["id"] == source_id and value["workflow_id"] == expected_workflow)
+                  require(value["repository"]["id"] == PUBLIC_ID and value["repository"]["full_name"] == PUBLIC)
+                  require(value["run_attempt"] == 1 and value["event"] == "pull_request")
+                  require(value["status"] == "completed" and value["conclusion"] == "success")
+                  require(value["path"] == ".github/workflows/shipwright-collector.yml")
+              for field in ("head_sha", "head_repository", "pull_requests", "actor", "created_at"):
+                  require(original[field] == latest[field])
+              head = sha(original["head_sha"])
+              head_repo = ident(original["head_repository"]["id"])
+              links = original["pull_requests"]
+              require(isinstance(links, list))
+              fallback = not links
+              if fallback:
+                  links = get(f"{root}/commits/{head}/pulls?per_page=2&page=1")
+              require(isinstance(links, list) and len(links) == 1)
+              link = links[0]
+              n = number(link["number"])
+              pull = get(f"{root}/pulls/{n}")
+              require(ident(link["id"]) == ident(pull["id"]) and pull["number"] == n)
+              require(link["base"]["repo"]["id"] == PUBLIC_ID)
+              require(pull["base"]["repo"]["id"] == PUBLIC_ID)
+              require(link["head"]["repo"]["id"] == head_repo)
+              require(link["head"]["sha"] == (pull["head"]["sha"] if fallback else head))
+              require(pull["state"] in ("open", "closed") and type(pull["draft"]) is bool)
+              # Keep the source head. Never relabel a superseded collector as the current head.
+              return {"kind": "pull_completed", "pull_number": n,
+                      "collector_run_id": source_id, "collector_attempt": 1,
+                      "head_sha": head, "head_repository_id": head_repo}
+
+          def main():
+              env = os.environ
+              activation(env)
+              event = load_event(env)
+              hint = observe(event, env, lambda path: api(path, env.get("GH_READ_TOKEN", "")))
+              write_receipt(env, event, hint)
+
+          if __name__ == "__main__":
+              try:
+                  main()
+              except Exception:
+                  print("Relay observation refused; no receipt published", file=sys.stderr)
+                  sys.exit(1)
+          PY
+
+      - name: Publish receipt before best-effort wake
+        id: receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shipwright-relay-${{ github.run_id }}-1
+          path: ${{ runner.temp }}/shipwright-relay/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          archive: true
+          overwrite: false
+          include-hidden-files: false
+      - name: Mint a wake-only token for the private controller
+        id: relay-token
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SHIPWRIGHT_RELAY_CLIENT_ID }}
+          private-key: ${{ secrets.SHIPWRIGHT_RELAY_PRIVATE_KEY }}
+          owner: shipkeepdev
+          repositories: shipwright
+          permission-actions: write
+          github-api-url: https://api.github.com
+          skip-token-revoke: false
+      - name: Best-effort fixed private wake
+        if: steps.relay-token.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          RELAY_TOKEN: ${{ steps.relay-token.outputs.token }}
+          MINT_INSTALLATION_ID: ${{ steps.relay-token.outputs.installation-id }}
+          MINT_APP_SLUG: ${{ steps.relay-token.outputs.app-slug }}
+          APP_INSTALLATION_ID: ${{ vars.SHIPWRIGHT_RELAY_INSTALLATION_ID }}
+          APP_BOT_LOGIN: ${{ vars.SHIPWRIGHT_RELAY_BOT_LOGIN }}
+          WORKER_WORKFLOW_ID: ${{ vars.SHIPWRIGHT_WORKER_WORKFLOW_ID }}
+        shell: bash
+        run: |
+          python3 -I -S -B - <<'PY'
+          import json, os, re, sys, urllib.request
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+
+          def require(ok):
+              if not ok:
+                  raise ValueError("Wake identity refused")
+
+          def request(path, token, body=None):
+              require(path in ("/installation/repositories?per_page=2&page=1",
+                               "/repos/shipkeepdev/shipwright",
+                               "/repos/shipkeepdev/shipwright/actions/workflows/actions-worker.yml",
+                               "/repos/shipkeepdev/shipwright/actions/workflows/actions-worker.yml/dispatches"))
+              req = urllib.request.Request("https://api.github.com" + path,
+                  data=None if body is None else json.dumps(body, separators=(",", ":")).encode(),
+                  headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+                           "X-GitHub-Api-Version": "2026-03-10", "Content-Type": "application/json",
+                           "User-Agent": "shipwright-public-relay-v1"})
+              opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+              with opener.open(req, timeout=10) as response:
+                  if body is not None:
+                      require(response.status == 204)
+                      return None
+                  require(response.status == 200)
+                  raw = response.read(262145)
+                  require(len(raw) <= 262144)
+                  return json.loads(raw)
+
+          def wake(env, call):
+              require(env["MINT_INSTALLATION_ID"] == env["APP_INSTALLATION_ID"])
+              require(env["MINT_APP_SLUG"] + "[bot]" == env["APP_BOT_LOGIN"])
+              token = env["RELAY_TOKEN"]
+              require(0 < len(token) <= 4096 and all(32 < ord(c) < 127 for c in token))
+              listing = call("/installation/repositories?per_page=2&page=1", token)
+              require(listing["total_count"] == 1 and len(listing["repositories"]) == 1)
+              repo = listing["repositories"][0]
+              require(repo["id"] == 1483275589 and repo["full_name"] == "shipkeepdev/shipwright")
+              repo = call("/repos/shipkeepdev/shipwright", token)
+              require(repo["id"] == 1483275589 and repo["full_name"] == "shipkeepdev/shipwright")
+              require(repo["private"] is True and repo["owner"]["id"] == 353710982)
+              require(repo["default_branch"] == "main" and repo["archived"] is False and repo["disabled"] is False)
+              workflow = call("/repos/shipkeepdev/shipwright/actions/workflows/actions-worker.yml", token)
+              require(workflow["id"] == int(env["WORKER_WORKFLOW_ID"]))
+              require(workflow["path"] == ".github/workflows/actions-worker.yml" and workflow["state"] == "active")
+              call("/repos/shipkeepdev/shipwright/actions/workflows/actions-worker.yml/dispatches", token, {"ref": "main"})
+
+          if __name__ == "__main__":
+              try:
+                  wake(os.environ, request)
+                  print("Private worker wake requested")
+              except Exception:
+                  # No body, token or signed URL is logged. Polling can recover the successful receipt.
+                  print("::warning::Worker wake unavailable; durable relay receipt remains recoverable")
+          PY
