@@ -206,6 +206,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test closed Shipwright relay inputs offline
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends python3-yaml
+          /usr/bin/python3 tools/ci/test_shipwright_relays.py
       - name: actionlint
         run: >-
           docker run --rm -v "$PWD:/repo" --workdir /repo

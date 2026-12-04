@@ -1,0 +1,22 @@
+# Untrusted signal only. The privileged relay never consumes target code or artifacts.
+name: Shipwright PR signal
+'on':
+  pull_request:
+    types: [opened, synchronize, ready_for_review]
+permissions: {}
+jobs:
+  signal:
+    if: >-
+      github.repository == 'shipkeepdev/shipkeep' &&
+      github.repository_id == '1444096955' &&
+      github.repository_owner_id == '353710982' && vars.SHIPWRIGHT_RELAYS_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Signal only
+        env:
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        shell: bash
+        run: |
+          test "$RUN_ATTEMPT" = 1
+          printf '%s\n' 'Untrusted PR observation signal; no target checkout or execution.'
