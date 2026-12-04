@@ -190,3 +190,23 @@ func manyNames(count int) []*agentv1.InternalName {
 	}
 	return names
 }
+
+func TestASetIsKeptAndCheckedAgainWhenRead(t *testing.T) {
+	dir := t.TempDir()
+	if _, _, err := Load(dir, meshAddress); !errors.Is(err, ErrNoSet) {
+		t.Fatalf("an empty directory holds a set: %v", err)
+	}
+	message := validSet()
+	message.ProtoReflect().SetUnknown([]byte{0xf8, 0x01, 0x01}) // field 31, varint 1: unknown to this agent
+	if err := Save(dir, message); err != nil {
+		t.Fatal(err)
+	}
+	kept, config, err := Load(dir, meshAddress)
+	if err != nil || len(kept.ProtoReflect().GetUnknown()) != 0 || len(config.Environments) != 2 {
+		t.Fatalf("kept %v, %+v, %v", kept, config, err)
+	}
+	// Read on a node whose WireGuard address derives another block, the kept set is refused.
+	if _, _, err := Load(dir, netip.MustParseAddr("10.210.3.8")); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a kept set for another block was used: %v", err)
+	}
+}

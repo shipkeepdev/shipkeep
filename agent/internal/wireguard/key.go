@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/shipkeepdev/shipkeep/agent/internal/statefile"
 	"github.com/shipkeepdev/shipkeep/lib/secret"
 )
 
@@ -64,7 +65,7 @@ func (k Key) IsZero() bool { return k.public == "" }
 // is refused and left as it is: replacing it would silently change the node's identity in the mesh.
 // Removing it by hand, then restarting the agent, gives the node a new key.
 func LoadOrCreateKey(dir string) (Key, error) {
-	data, err := readPrivateFile(dir, KeyFile, keyFileBytes)
+	data, err := statefile.Read(dir, KeyFile, keyFileBytes)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return createKey(dir)
@@ -105,7 +106,7 @@ func createKey(dir string) (Key, error) {
 	if err != nil {
 		return Key{}, err
 	}
-	if err := writePrivateFile(dir, KeyFile, []byte(text+"\n")); err != nil {
+	if err := statefile.Write(dir, KeyFile, []byte(text+"\n")); err != nil {
 		return Key{}, fmt.Errorf("WireGuard key: %w", err)
 	}
 	return key, nil
