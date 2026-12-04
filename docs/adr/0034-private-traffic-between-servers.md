@@ -29,11 +29,14 @@ The maintainer also chose the default reach: **an environment reaches only itsel
 - A second installation pool, `SHIPKEEP_CONTAINER_POOL`, holds container addresses. The maintainer chose `10.216.0.0/13` as its default, with a `/21` per server and a `/27` per environment: private, aligned, and outside the mesh pool. It is set at installation and never changed once a server is enrolled, like the mesh pool.
 - A server's block is a `/21` of that pool, derived from its mesh address: the server at host `n` of its organization's `/24` holds block `n` of the pool. It needs no allocation of its own and is held and freed with the mesh address (ADR 0033, #604).
   - The same blocks serve every organization. Two organizations never route to each other, so their blocks may overlap.
-- An environment's network on a server takes a `/27` of the server's block: the lowest one free, recorded by the control plane, and freed when the environment leaves the server. A server holds up to 64 environments.
+- An environment's network on a server takes a `/27` of the server's block: the lowest one free, recorded by the control plane. A server holds up to 64 environments.
 - The control plane gives each container its address, from `.2` to `.30` of its environment's `/27`. The gateway, `.1`, is the agent's (DNS, below).
   - The address is recorded on the container's instance. It survives a restart of the container, which ADR 0017 could not rely on.
-  - A freed address is given again only once no container has held it for ten minutes. A name or a route that still points at it meanwhile reaches nothing.
   - Every container of these networks gets its address from the control plane, the short-lived container of a release command included, so Docker never picks one.
+- **Reuse waits for every server**, as for a mesh address (ADR 0033, #604). A server may hold an older set during an outage of the control plane: its pairs and names still name what left. A subnet or an address given again before it dropped them would let another environment through its firewall, or send a name to another container.
+  - An environment's `/27` that leaves a server, or a container's address that is freed, is recorded with the version of the first private network set sent without it.
+  - It is given again only once every server of the organization reports, from its Hello or a state report, that it holds that version or a later one, and every route that named the address as an upstream was updated on every server.
+  - A server that stays offline holds it back until it reconnects or is removed, so an organization can run short of `/27`s or addresses on a server meanwhile.
 - Limits: 254 servers per organization (the mesh's), 64 environments per server, 29 containers of one environment on one server. IPv4 only, like the mesh.
 
 **Docker networks.**
@@ -80,7 +83,7 @@ The maintainer also chose the default reach: **an environment reaches only itsel
   - the local addresses and ports that routes of other servers name as upstreams.
 - Like a peer set (ADR 0033), it is the whole set, never a difference. It has a version that only grows, which the server reports in `Hello` and in its state reports. The agent validates all of it before applying any of it, keeps it on disk, and applies it again when it starts, with or without the control plane (ADR 0006).
 - The control plane sends a new version to the servers of an organization when an instance starts, stops, changes health or moves, when an environment comes to or leaves a server, and when a route's upstreams change. One run waits per organization, as for peer sets.
-- During an outage of the control plane, each server keeps the set it last applied: names keep the instances they had, and the firewall the pairs it had.
+- During an outage of the control plane, each server keeps the set it last applied: names keep the instances they had, and the firewall the pairs it had. Nothing those name is given to another environment or container meanwhile (reuse, above).
 
 **Routing across servers (M4.4).**
 
@@ -108,11 +111,12 @@ The maintainer also chose the default reach: **an environment reaches only itsel
 
 ## Consequences
 
-- **An environment reaches only itself, on every server.** The receiving server checks the source's environment, so a container's own configuration cannot widen its reach. A compromised server reaches on the others only the environments it holds itself, and the upstream ports of their routes. It reaches no host service of another server, and no other environment.
+- **An environment reaches only itself, on every server.** The receiving server checks the source's environment, so a container's own configuration cannot widen its reach. A compromised server reaches on the others only the environments it holds itself, and the upstream ports of their routes. A server that has not applied a newer set yet still counts the environments the compromised server held when it applied its own: an environment that left the compromised server stays reachable from it until every server dropped it, which is also when its `/27` can be given again. It reaches no host service of another server, and no other environment.
 - **Names leak nothing across environments.** A container learns the names of its own environment, and `NXDOMAIN` for everything else under `.internal`.
 - **The control plane knows container addresses.** It gives them, so it can write names and remote upstreams. The agent still resolves local container upstreams itself (ADR 0017).
 - **More privilege for the agent.** `CAP_NET_BIND_SERVICE` lets it bind ports below 1024. The agent's `docker` group already gives it more.
 - **A Docker setting for the whole daemon.** `bridge-accept-fwmark` makes Docker accept every packet with the mark. Only the agent's table sets it, and a process able to set it is root on the server anyway.
 - **Moving takes a deployment.** An environment joins the private network at its next deployment on each server.
 - **Limits.** 64 environments per server and 29 containers of one environment on one server. A larger block per server needs a larger pool, chosen at installation.
-- **Stale names during an outage.** An instance that stops while the control plane is unreachable stays in the names of the other servers until it is back. Clients see a refused connection to it. Failover (M4.5) does not change this.
+- **Stale names during an outage.** An instance that stops while the control plane is unreachable stays in the names of the other servers until it is back. Clients see a refused connection to it, never another container, since its address is not given again before every server dropped it. Failover (M4.5) does not change this.
+- **Addresses can run short.** A server that stays offline holds back every `/27` and address that left since its last set, until it reconnects or is removed.
