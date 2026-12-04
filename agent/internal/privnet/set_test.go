@@ -28,7 +28,7 @@ func validSet() *agentv1.ConfigurePrivateNetwork {
 					{Label: "api", Addresses: []string{"10.216.56.2", "10.216.8.5"}},
 					{Label: "db", Addresses: []string{"10.216.72.34"}},
 				},
-				Upstreams: []*agentv1.PrivateUpstream{{Address: "10.216.56.2", Port: 8080}},
+				Upstreams: []*agentv1.PrivateUpstream{{Address: "10.216.56.2", Port: 8080, Sources: []string{"10.210.3.1", "10.210.3.9"}}},
 			},
 			{Network: "sk-env-staging", Subnet: "10.216.56.32/27", Zone: "staging.shop.internal"},
 		},
@@ -45,11 +45,17 @@ func TestValidateAcceptsASetOfADR0034(t *testing.T) {
 	}
 	prod := config.Environments[0]
 	if prod.Gateway != netip.MustParseAddr("10.216.56.1") || len(prod.Remote) != 2 || len(prod.Names) != 2 ||
-		prod.Names[0].Addresses[1] != netip.MustParseAddr("10.216.8.5") || prod.Upstreams[0] != netip.MustParseAddrPort("10.216.56.2:8080") {
+		prod.Names[0].Addresses[1] != netip.MustParseAddr("10.216.8.5") || prod.Upstreams[0].Target != netip.MustParseAddrPort("10.216.56.2:8080") || len(prod.Upstreams[0].Sources) != 2 {
 		t.Fatalf("prod %+v", prod)
 	}
-	// A node without a WireGuard address yet takes any block of the pool.
-	if _, err := Validate(validSet(), netip.Addr{}); err != nil {
+	// A node without a WireGuard address yet takes any block of the pool, but no upstream: no
+	// other node reaches it.
+	if _, err := Validate(validSet(), netip.Addr{}); err == nil {
+		t.Fatal("upstreams on a node without a mesh address")
+	}
+	noUpstream := validSet()
+	noUpstream.Environments[0].Upstreams = nil
+	if _, err := Validate(noUpstream, netip.Addr{}); err != nil {
 		t.Fatalf("without a mesh address: %v", err)
 	}
 	bare := validSet()
@@ -75,8 +81,11 @@ func TestValidateRefusesWhatADR0034DoesNotAllow(t *testing.T) {
 	}
 	upstream := func(address string, port uint32) func(*agentv1.ConfigurePrivateNetwork) {
 		return prod(func(e *agentv1.PrivateEnvironment) {
-			e.Upstreams = []*agentv1.PrivateUpstream{{Address: address, Port: port}}
+			e.Upstreams = []*agentv1.PrivateUpstream{{Address: address, Port: port, Sources: []string{"10.210.3.1"}}}
 		})
+	}
+	sources := func(values ...string) func(*agentv1.ConfigurePrivateNetwork) {
+		return prod(func(e *agentv1.PrivateEnvironment) { e.Upstreams[0].Sources = values })
 	}
 	// remote adds subnets to prod's, which its names still use.
 	remote := func(values ...string) func(*agentv1.ConfigurePrivateNetwork) {
@@ -137,8 +146,18 @@ func TestValidateRefusesWhatADR0034DoesNotAllow(t *testing.T) {
 		"upstream port 0":           upstream("10.216.56.2", 0),
 		"upstream port 65536":       upstream("10.216.56.2", 65536),
 		"upstream twice": prod(func(e *agentv1.PrivateEnvironment) {
-			e.Upstreams = append(e.Upstreams, &agentv1.PrivateUpstream{Address: "10.216.56.2", Port: 8080})
+			e.Upstreams = append(e.Upstreams, &agentv1.PrivateUpstream{Address: "10.216.56.2", Port: 8080, Sources: []string{"10.210.3.1"}})
 		}),
+		"no source":               sources(),
+		"the node's own address":  sources("10.210.3.7"),
+		"another organization":    sources("10.210.4.1"),
+		"the range's own address": sources("10.210.3.0"),
+		"the range's broadcast":   sources("10.210.3.255"),
+		"a source twice":          sources("10.210.3.1", "10.210.3.1"),
+		"a source not canonical":  sources("10.210.3.01"),
+		"a source with a prefix":  sources("10.210.3.1/32"),
+		"an IPv6 source":          sources("::ffff:10.210.3.1"),
+		"too many sources":        sources(manySources(MaxSources + 1)...),
 	}
 	for name, mutate := range cases {
 		var message *agentv1.ConfigurePrivateNetwork
@@ -209,4 +228,12 @@ func TestASetIsKeptAndCheckedAgainWhenRead(t *testing.T) {
 	if _, _, err := Load(dir, netip.MustParseAddr("10.210.3.8")); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a kept set for another block was used: %v", err)
 	}
+}
+
+func manySources(count int) []string {
+	values := make([]string, 0, count)
+	for index := range count {
+		values = append(values, fmt.Sprintf("10.210.3.%d", 1+index%254))
+	}
+	return values
 }

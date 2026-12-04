@@ -26,6 +26,8 @@ const (
 	MaxAddresses = 64
 	// MaxUpstreams bounds the upstreams of one environment.
 	MaxUpstreams = 256
+	// MaxSources is every other node of an organization: the nodes whose routes name an upstream.
+	MaxSources = 253
 )
 
 // ErrInvalid is every refusal of a set. Its reasons name a position, never a value.
@@ -63,7 +65,14 @@ type Environment struct {
 	// Remote are the same environment's subnets on the other nodes.
 	Remote    []netip.Prefix
 	Names     []Name
-	Upstreams []netip.AddrPort
+	Upstreams []Upstream
+}
+
+// Upstream is a local container that routes of other nodes name, and the WireGuard addresses of
+// those nodes: only their Caddy reaches it.
+type Upstream struct {
+	Target  netip.AddrPort
+	Sources []netip.Addr
 }
 
 // Name is one name of an environment, `<Label>.<zone>`.
@@ -106,7 +115,7 @@ func Validate(message *agentv1.ConfigurePrivateNetwork, meshAddress netip.Addr) 
 	// two environments in the firewall.
 	subnets := map[netip.Prefix]bool{}
 	for index, wire := range message.GetEnvironments() {
-		environment, err := validateEnvironment(wire, pool, block, subnets)
+		environment, err := validateEnvironment(wire, pool, block, meshAddress, subnets)
 		if err != nil {
 			return Config{}, fmt.Errorf("environment %d: %w", index, err)
 		}
@@ -122,7 +131,7 @@ func Validate(message *agentv1.ConfigurePrivateNetwork, meshAddress netip.Addr) 
 	return config, nil
 }
 
-func validateEnvironment(wire *agentv1.PrivateEnvironment, pool, block netip.Prefix, subnets map[netip.Prefix]bool) (Environment, error) {
+func validateEnvironment(wire *agentv1.PrivateEnvironment, pool, block netip.Prefix, meshAddress netip.Addr, subnets map[netip.Prefix]bool) (Environment, error) {
 	if wire == nil {
 		return Environment{}, invalid("empty")
 	}
@@ -189,9 +198,43 @@ func validateEnvironment(wire *agentv1.PrivateEnvironment, pool, block netip.Pre
 			return Environment{}, invalid("upstream %d is listed twice", index)
 		}
 		seen[target] = true
-		environment.Upstreams = append(environment.Upstreams, target)
+		sources, err := upstreamSources(upstream.GetSources(), meshAddress)
+		if err != nil {
+			return Environment{}, fmt.Errorf("upstream %d: %w", index, err)
+		}
+		environment.Upstreams = append(environment.Upstreams, Upstream{Target: target, Sources: sources})
 	}
 	return environment, nil
+}
+
+// upstreamSources reads the WireGuard addresses of the nodes whose routes name an upstream: 1 to
+// 253, distinct, in canonical text, hosts of the node's own /24 other than its address. A node
+// without a WireGuard address takes no upstream: no other node reaches it.
+func upstreamSources(texts []string, meshAddress netip.Addr) ([]netip.Addr, error) {
+	if !meshAddress.IsValid() {
+		return nil, invalid("the node has no WireGuard address for its upstreams' sources")
+	}
+	if len(texts) == 0 || len(texts) > MaxSources {
+		return nil, invalid("not 1 to %d sources", MaxSources)
+	}
+	mesh := netip.PrefixFrom(meshAddress, 24).Masked()
+	last := mesh.Addr().As4()
+	last[3] = 255
+	sources := make([]netip.Addr, 0, len(texts))
+	seen := map[netip.Addr]bool{}
+	for index, text := range texts {
+		source, err := netip.ParseAddr(text)
+		if err != nil || !source.Is4() || source.String() != text || !mesh.Contains(source) ||
+			source == mesh.Addr() || source == netip.AddrFrom4(last) || source == meshAddress {
+			return nil, invalid("source %d is not another host of the organization's /24", index)
+		}
+		if seen[source] {
+			return nil, invalid("source %d is listed twice", index)
+		}
+		seen[source] = true
+		sources = append(sources, source)
+	}
+	return sources, nil
 }
 
 func nameAddresses(texts []string, own []netip.Prefix) ([]netip.Addr, error) {
