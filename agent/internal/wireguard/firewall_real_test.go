@@ -84,17 +84,17 @@ func TestRealFirewallIsSetWholeAndComesBackAfterAChange(t *testing.T) {
 			t.Fatalf("%s: rules per chain %v, want %v", when, got, want)
 		}
 		// The kernel's copy reads back as the agent's: an intact table is left alone.
-		if intact, err := firewallIntact(conn); err != nil || !intact {
+		if intact, err := firewallIntact(conn, nil); err != nil || !intact {
 			t.Fatalf("%s: intact %v, %v", when, intact, err)
 		}
 	}
 	// On a fresh server: no table yet.
-	if err := SetFirewall(t.Context()); err != nil {
+	if err := SetFirewall(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	check("first setting")
 	// Again: the same table, not a second copy of its rules.
-	if err := SetFirewall(t.Context()); err != nil {
+	if err := SetFirewall(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	check("second setting")
@@ -116,10 +116,10 @@ func TestRealFirewallIsSetWholeAndComesBackAfterAChange(t *testing.T) {
 	if got := meshRules(t, conn); got["input"] != 4 {
 		t.Fatalf("the change did not land: %v", got)
 	}
-	if intact, err := firewallIntact(conn); err != nil || intact {
+	if intact, err := firewallIntact(conn, nil); err != nil || intact {
 		t.Fatalf("a changed table reads as intact: %v, %v", intact, err)
 	}
-	if err := SetFirewall(t.Context()); err != nil {
+	if err := SetFirewall(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	check("after a changed table")
@@ -132,7 +132,7 @@ func TestRealFirewallIsSetWholeAndComesBackAfterAChange(t *testing.T) {
 	if got := meshRules(t, conn); got != nil {
 		t.Fatalf("the table is still there: %v", got)
 	}
-	if err := SetFirewall(t.Context()); err != nil {
+	if err := SetFirewall(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	check("after a deleted table")
@@ -213,7 +213,7 @@ func TestRealFirewallComesBackAtOnceAfterEveryChangeAndNeverLoops(t *testing.T) 
 		t.Helper()
 		deadline := time.Now().Add(2 * time.Second)
 		for {
-			intact, err := firewallIntact(conn)
+			intact, err := firewallIntact(conn, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -17,7 +17,7 @@ import (
 // nothing forwarded either way.
 func TestFirewallRulesOpenOnlyRepliesAndPingOnTheMeshInterface(t *testing.T) {
 	table := &nftables.Table{Family: nftables.TableFamilyINet, Name: FirewallTable}
-	chains := firewallChains(table)
+	chains := firewallChains(table, nil, nil)
 	want := map[string][]expr.VerdictKind{
 		"input":   {expr.VerdictAccept, expr.VerdictAccept, expr.VerdictDrop},
 		"forward": {expr.VerdictDrop, expr.VerdictDrop},
@@ -99,8 +99,8 @@ func TestTouchesFirewallOnlyForTheMeshTable(t *testing.T) {
 // The comparison sees a rule's every byte: a drop turned into an accept, or another interface.
 func TestSameExprsComparesTheNetlinkForm(t *testing.T) {
 	table := &nftables.Table{Family: nftables.TableFamilyINet, Name: FirewallTable}
-	drop := firewallChains(table)[0].rules[2]
-	if !sameExprs(drop, firewallChains(table)[0].rules[2]) {
+	drop := firewallChains(table, nil, nil)[0].rules[2]
+	if !sameExprs(drop, firewallChains(table, nil, nil)[0].rules[2]) {
 		t.Fatal("a rule differs from itself")
 	}
 	accept := join(onInterface(expr.MetaKeyIIFNAME), verdict(expr.VerdictAccept))
@@ -117,7 +117,7 @@ func TestSameExprsComparesTheNetlinkForm(t *testing.T) {
 func TestSetFirewallDoesNothingOnceItsContextEnded(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := SetFirewall(ctx); !errors.Is(err, context.Canceled) {
+	if err := SetFirewall(ctx, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("SetFirewall with an ended context: %v", err)
 	}
 }

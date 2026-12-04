@@ -23,9 +23,9 @@ const (
 // reports a change to it, and every 30 seconds in case a report was lost, so a table removed or
 // changed comes back (ADR 0033, #604). The interface comes up only while Ready.
 type Firewall struct {
-	// Set makes the table what the mesh needs, leaving it alone when it already is, until ctx
-	// ends; nil means SetFirewall.
-	Set func(ctx context.Context) error
+	// Set makes the table what the mesh needs, with the private network's part when private is
+	// not nil, leaving it alone when it already is, until ctx ends; nil means SetFirewall.
+	Set func(ctx context.Context, private *Private) error
 	// Watch reports changes to the table until ctx ends; nil means WatchFirewall.
 	Watch func(ctx context.Context) (<-chan struct{}, error)
 	// Interval between two settings; zero means 30 seconds.
@@ -39,6 +39,17 @@ type Firewall struct {
 	ready     bool
 	reason    error
 	unwatched bool
+	// private is the private network's part of the table (ADR 0034), nil without one.
+	private *Private
+}
+
+// SetPrivate makes private the private network's part of the table, nil for none, and sets the
+// table at once. It reports whether the table was set.
+func (f *Firewall) SetPrivate(ctx context.Context, private *Private) bool {
+	f.mu.Lock()
+	f.private = private
+	f.mu.Unlock()
+	return f.SetNow(ctx)
 }
 
 // Ready reports whether the last setting succeeded, and why not when it did not.
@@ -123,7 +134,10 @@ func (f *Firewall) SetNow(ctx context.Context) bool {
 	if set == nil {
 		set = SetFirewall
 	}
-	err := set(ctx)
+	f.mu.Lock()
+	private := f.private
+	f.mu.Unlock()
+	err := set(ctx, private)
 	f.mu.Lock()
 	changed := (err == nil) != f.ready || (err != nil && f.reason == nil)
 	f.ready, f.reason = err == nil, err

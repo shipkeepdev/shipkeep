@@ -122,7 +122,7 @@ func testMesh(t *testing.T) (*Mesh, *fakeLink, func(bool)) {
 	}
 	var mu sync.Mutex
 	firewallOK := true
-	set := func(context.Context) error {
+	set := func(context.Context, *Private) error {
 		mu.Lock()
 		defer mu.Unlock()
 		if firewallOK {
@@ -313,7 +313,7 @@ func TestMeshRestoresTheKeptSetAtStart(t *testing.T) {
 	}
 	// The agent starts again, the control plane out of reach.
 	link := &fakeLink{}
-	again := &Mesh{StateDir: mesh.StateDir, Key: mesh.Key, Firewall: &Firewall{Set: func(context.Context) error { return nil }, Watch: unwatched}, Link: link}
+	again := &Mesh{StateDir: mesh.StateDir, Key: mesh.Key, Firewall: &Firewall{Set: func(context.Context, *Private) error { return nil }, Watch: unwatched}, Link: link}
 	if err := again.Restore(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +394,7 @@ func TestMeshRunChecksAsSoonAsTheFirewallChanges(t *testing.T) {
 	mesh, _, _ := testMesh(t)
 	var sets counter
 	changes := make(chan struct{}, 1)
-	mesh.Firewall.Set = func(context.Context) error { sets.add(); return nil }
+	mesh.Firewall.Set = func(context.Context, *Private) error { sets.add(); return nil }
 	mesh.Firewall.Watch = func(context.Context) (<-chan struct{}, error) { return changes, nil }
 	mesh.Interval = time.Hour
 	ctx, cancel := context.WithCancel(t.Context())
@@ -411,7 +411,7 @@ func TestMeshRunChecksUntilItsContextEnds(t *testing.T) {
 	mesh, _, _ := testMesh(t)
 	var mu sync.Mutex
 	sets := 0
-	mesh.Firewall.Set = func(context.Context) error { mu.Lock(); sets++; mu.Unlock(); return nil }
+	mesh.Firewall.Set = func(context.Context, *Private) error { mu.Lock(); sets++; mu.Unlock(); return nil }
 	mesh.Interval = time.Millisecond
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -435,7 +435,7 @@ func TestMeshRunChecksUntilItsContextEnds(t *testing.T) {
 
 func TestMeshWithoutAKeyStaysOut(t *testing.T) {
 	link := &fakeLink{}
-	mesh := &Mesh{StateDir: t.TempDir(), Firewall: &Firewall{Set: func(context.Context) error { return nil }, Watch: unwatched}, Link: link}
+	mesh := &Mesh{StateDir: t.TempDir(), Firewall: &Firewall{Set: func(context.Context, *Private) error { return nil }, Watch: unwatched}, Link: link}
 	config, err := Validate(validPeers(), ownKey)
 	if err != nil {
 		t.Fatal(err)
