@@ -10113,7 +10113,8 @@
               "collectFacts",
               "upgradeAgent",
               "stopStatefulWorkloads",
-              "upgradeControlPlane"
+              "upgradeControlPlane",
+              "configurePrivateNetwork"
             ],
             "description": "The typed action (SPEC 3.3)."
           },

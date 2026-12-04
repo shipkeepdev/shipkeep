@@ -52,7 +52,7 @@ The maintainer also chose the default reach: **an environment reaches only itsel
 - IP forwarding is turned on for `shipkeep0` once a peer set names the container pool, and off again without it. ADR 0033 kept it off; from then on the firewall's forward rules alone decide what crosses, and they drop everything they do not pair.
 - The firewall table, `inet shipkeep_mesh`, lets through:
   - between the subnets of one environment on two servers of the organization, new connections in both directions;
-  - from the organization's mesh addresses, new connections to a local container's address and port that a route of another server names as an upstream (M4.4): Caddy on that server dials it there;
+  - from another server's mesh address, new connections to a local container's address and port that a route of that very server names as an upstream (M4.4): Caddy on that server dials it there, and no other server's Caddy does;
   - replies to both.
 
   It drops everything else, as before. The pairs of subnets and the upstreams come from the control plane (below).
@@ -80,7 +80,7 @@ The maintainer also chose the default reach: **an environment reaches only itsel
   - the network's name, subnet and gateway;
   - the environment's subnets on the other servers;
   - its names and their addresses;
-  - the local addresses and ports that routes of other servers name as upstreams.
+  - the local addresses and ports that routes of other servers name as upstreams, each with the mesh addresses of the servers whose routes name it.
 - Like a peer set (ADR 0033), it is the whole set, never a difference. It has a version that only grows, which the server reports in `Hello` and in its state reports. The agent validates all of it before applying any of it, keeps it on disk, and applies it again when it starts, with or without the control plane (ADR 0006).
 - The control plane sends a new version to the servers of an organization when an instance starts, stops, changes health or moves, when an environment comes to or leaves a server, and when a route's upstreams change. One run waits per organization, as for peer sets.
 - During an outage of the control plane, each server keeps the set it last applied: names keep the instances they had, and the firewall the pairs it had. Nothing those name is given to another environment or container meanwhile (reuse, above).
