@@ -111,6 +111,8 @@ func TestRealPrivateNetworkFirewallPassesOnlyOneEnvironmentsPairs(t *testing.T) 
 		addressAndUp(t, peerConn, "uplink", "10.210.7.2/24")
 		extraAddress(t, peerConn, "uplink", "10.216.8.5/32")
 		extraAddress(t, peerConn, "uplink", "10.216.8.40/32")
+		// Another server's mesh address, whose routes name no upstream here.
+		extraAddress(t, peerConn, "uplink", "10.210.7.3/32")
 		route(t, peerConn, "10.216.56.0/21", "10.210.7.1", "uplink")
 		// A listener of staging on A, for the forged datagram below.
 		packets, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp", "10.216.8.40:9999")
@@ -138,7 +140,6 @@ func TestRealPrivateNetworkFirewallPassesOnlyOneEnvironmentsPairs(t *testing.T) 
 	})
 
 	private := &Private{
-		Range: netip.MustParsePrefix("10.210.7.0/24"),
 		Pool:  netip.MustParsePrefix("10.216.0.0/13"),
 		Block: netip.MustParsePrefix("10.216.56.0/21"),
 		Pairs: [][2]netip.Prefix{
@@ -147,7 +148,7 @@ func TestRealPrivateNetworkFirewallPassesOnlyOneEnvironmentsPairs(t *testing.T) 
 			{netip.MustParsePrefix("10.216.8.32/27"), netip.MustParsePrefix("10.216.56.32/27")},
 			{netip.MustParsePrefix("10.216.56.32/27"), netip.MustParsePrefix("10.216.8.32/27")},
 		},
-		Upstreams: []netip.AddrPort{netip.MustParseAddrPort("10.216.56.2:8081")},
+		Upstreams: []AllowedUpstream{{Source: netip.MustParseAddr("10.210.7.2"), Target: netip.MustParseAddrPort("10.216.56.2:8081")}},
 	}
 	must(t, SetFirewall(t.Context(), private))
 	tables, err := nftables.New()
@@ -197,6 +198,9 @@ func TestRealPrivateNetworkFirewallPassesOnlyOneEnvironmentsPairs(t *testing.T) 
 	}
 	if err := from("10.210.7.2", "10.216.56.2:8080"); err == nil {
 		t.Fatal("A's mesh address reached a port that is no upstream")
+	}
+	if err := from("10.210.7.3", "10.216.56.2:8081"); err == nil {
+		t.Fatal("a server reached an upstream that only another server's routes name")
 	}
 
 	forged := func() bool {

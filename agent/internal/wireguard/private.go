@@ -10,13 +10,18 @@ const AcceptMark = 0x1000000
 // Private is the private network's part of the mesh table (ADR 0034), built from the node's peer
 // set and its private network set. The zero value of a prefix leaves out the rules that need it.
 type Private struct {
-	// Range is the organization's /24: its servers' Caddy may reach the upstreams.
-	Range netip.Prefix
 	// Pool is the organization's container pool, Block the node's own /21 of it.
 	Pool  netip.Prefix
 	Block netip.Prefix
 	// Pairs are the (source, destination) subnets of one environment, in both directions.
 	Pairs [][2]netip.Prefix
-	// Upstreams are the local containers that routes of other nodes name.
-	Upstreams []netip.AddrPort
+	// Upstreams are the local containers that routes of other nodes name, each with one of those
+	// nodes: only that node's Caddy reaches it.
+	Upstreams []AllowedUpstream
+}
+
+// AllowedUpstream lets the node at Source, a WireGuard address, reach a local container at Target.
+type AllowedUpstream struct {
+	Source netip.Addr
+	Target netip.AddrPort
 }

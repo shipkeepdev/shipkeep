@@ -235,7 +235,7 @@ const (
 
 var (
 	pairsType     = nftables.MustConcatSetType(nftables.TypeIPAddr, nftables.TypeIPAddr)
-	upstreamsType = nftables.MustConcatSetType(nftables.TypeIPAddr, nftables.TypeInetService)
+	upstreamsType = nftables.MustConcatSetType(nftables.TypeIPAddr, nftables.TypeIPAddr, nftables.TypeInetService)
 )
 
 type firewallSet struct {
@@ -259,8 +259,8 @@ func firewallSets(table *nftables.Table, private *Private) []firewallSet {
 	upstreams := firewallSet{set: &nftables.Set{Table: table, Name: upstreamsSet, KeyType: upstreamsType, Concatenation: true}}
 	for _, upstream := range private.Upstreams {
 		// A concatenation pads each field to 4 bytes: the port, in network order, then two zeros.
-		port := binary.BigEndian.AppendUint16(nil, upstream.Port())
-		upstreams.elements = append(upstreams.elements, nftables.SetElement{Key: slices.Concat(upstream.Addr().AsSlice(), port, []byte{0, 0})})
+		port := binary.BigEndian.AppendUint16(nil, upstream.Target.Port())
+		upstreams.elements = append(upstreams.elements, nftables.SetElement{Key: slices.Concat(upstream.Source.AsSlice(), upstream.Target.Addr().AsSlice(), port, []byte{0, 0})})
 	}
 	return []firewallSet{pairs, upstreams}
 }
@@ -329,7 +329,7 @@ type firewallChain struct {
 // table accepts.
 //
 // With a private network (ADR 0034), the forward chain also lets through, before its drops, the
-// pairs of one environment's subnets and, from the organization's servers, the local upstreams. A
+// pairs of one environment's subnets and, from each node, the local upstreams its routes name. A
 // prerouting chain drops a forged source towards the container pool and marks the first packet of
 // what crosses for Docker, and a nat chain masquerades what the node's containers send elsewhere.
 // sets gives the ids of the sets written in the same transaction; nil leaves them out.
@@ -353,9 +353,7 @@ func firewallChains(table *nftables.Table, private *Private, sets map[string]*nf
 	if private != nil {
 		pairs := join(isIPv4(), addresses(), []expr.Any{lookup(pairsSet)})
 		forward = append(forward, join(in, established(), verdict(expr.VerdictAccept)), join(in, pairs, verdict(expr.VerdictAccept)))
-		if private.Range.IsValid() {
-			forward = append(forward, join(in, isIPv4(), addressIn(sourceOffset, private.Range, expr.CmpOpEq), upstream(lookup(upstreamsSet)), verdict(expr.VerdictAccept)))
-		}
+		forward = append(forward, join(in, isIPv4(), upstream(lookup(upstreamsSet)), verdict(expr.VerdictAccept)))
 		forward = append(forward, join(out, established(), verdict(expr.VerdictAccept)), join(out, pairs, verdict(expr.VerdictAccept)))
 	}
 	forward = append(forward, join(in, verdict(expr.VerdictDrop)), join(out, verdict(expr.VerdictDrop)))
@@ -378,9 +376,7 @@ func firewallChains(table *nftables.Table, private *Private, sets map[string]*nf
 			isIPv4(), addressIn(destinationOffset, private.Pool, expr.CmpOpEq), reversePathMissing(), verdict(expr.VerdictDrop)))
 	}
 	prerouting = append(prerouting, join(in, isNew(), isIPv4(), addresses(), []expr.Any{lookup(pairsSet)}, markAccepted()))
-	if private.Range.IsValid() {
-		prerouting = append(prerouting, join(in, isNew(), isIPv4(), addressIn(sourceOffset, private.Range, expr.CmpOpEq), upstream(lookup(upstreamsSet)), markAccepted()))
-	}
+	prerouting = append(prerouting, join(in, isNew(), isIPv4(), upstream(lookup(upstreamsSet)), markAccepted()))
 	chains = append(chains, firewallChain{chain("prerouting", nftables.ChainTypeFilter, nftables.ChainHookPrerouting, nftables.ChainPriorityMangle), prerouting})
 	if private.Block.IsValid() {
 		chains = append(chains, firewallChain{chain("postrouting", nftables.ChainTypeNAT, nftables.ChainHookPostrouting, nftables.ChainPriorityNATSource), [][]expr.Any{
@@ -424,13 +420,15 @@ func addresses() []expr.Any {
 	}
 }
 
-// upstream matches `ip daddr . tcp dport` in set.
+// upstream matches `ip saddr . ip daddr . tcp dport` in set: the node that dials, and the local
+// container it may reach.
 func upstream(set *expr.Lookup) []expr.Any {
 	return []expr.Any{
 		&expr.Meta{Key: expr.MetaKeyL4PROTO, Register: 1},
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{unix.IPPROTO_TCP}},
-		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: destinationOffset, Len: 4},
-		&expr.Payload{DestRegister: 9, Base: expr.PayloadBaseTransportHeader, Offset: 2, Len: 2},
+		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: sourceOffset, Len: 4},
+		&expr.Payload{DestRegister: 9, Base: expr.PayloadBaseNetworkHeader, Offset: destinationOffset, Len: 4},
+		&expr.Payload{DestRegister: 10, Base: expr.PayloadBaseTransportHeader, Offset: 2, Len: 2},
 		set,
 	}
 }
