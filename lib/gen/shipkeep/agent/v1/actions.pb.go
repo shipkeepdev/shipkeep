@@ -3016,7 +3016,10 @@ type PrivateUpstream struct {
 	// An address inside the environment's subnet on this node.
 	Address string `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
 	// 1 to 65535.
-	Port          uint32 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
+	Port uint32 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
+	// The WireGuard addresses of the nodes whose routes name this upstream: only their Caddy reaches
+	// it. 1 to 253, distinct, hosts of the organization's /24 other than this node's address.
+	Sources       []string `protobuf:"bytes,3,rep,name=sources,proto3" json:"sources,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3063,6 +3066,13 @@ func (x *PrivateUpstream) GetPort() uint32 {
 		return x.Port
 	}
 	return 0
+}
+
+func (x *PrivateUpstream) GetSources() []string {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
 }
 
 // Replace the private network set of the node (ADR 0034): its environments' routes, firewall
@@ -4288,10 +4298,11 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\tupstreams\x18\x06 \x03(\v2\".shipkeep.agent.v1.PrivateUpstreamR\tupstreams\"B\n" +
 	"\fInternalName\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x1c\n" +
-	"\taddresses\x18\x02 \x03(\tR\taddresses\"?\n" +
+	"\taddresses\x18\x02 \x03(\tR\taddresses\"Y\n" +
 	"\x0fPrivateUpstream\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x12\n" +
-	"\x04port\x18\x02 \x01(\rR\x04port\"\xbb\x01\n" +
+	"\x04port\x18\x02 \x01(\rR\x04port\x12\x18\n" +
+	"\asources\x18\x03 \x03(\tR\asources\"\xbb\x01\n" +
 	"\x17ConfigurePrivateNetwork\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\x12%\n" +
 	"\x0econtainer_pool\x18\x02 \x01(\tR\rcontainerPool\x12\x14\n" +

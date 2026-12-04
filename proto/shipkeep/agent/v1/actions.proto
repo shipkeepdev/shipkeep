@@ -482,6 +482,9 @@ message PrivateUpstream {
   string address = 1;
   // 1 to 65535.
   uint32 port = 2;
+  // The WireGuard addresses of the nodes whose routes name this upstream: only their Caddy reaches
+  // it. 1 to 253, distinct, hosts of the organization's /24 other than this node's address.
+  repeated string sources = 3;
 }
 
 // Replace the private network set of the node (ADR 0034): its environments' routes, firewall
