@@ -66,7 +66,7 @@ func cause(ctx context.Context, err error) error {
 }
 
 // Conflicts implements Link.
-func (NetlinkLink) Conflicts(ctx context.Context, network netip.Prefix) (found bool, err error) {
+func (NetlinkLink) Conflicts(ctx context.Context, network, mine netip.Prefix) (found bool, err error) {
 	conn, done, err := dial(ctx)
 	if err != nil {
 		return false, err
@@ -76,6 +76,10 @@ func (NetlinkLink) Conflicts(ctx context.Context, network netip.Prefix) (found b
 	own, _, err := find(conn)
 	if err != nil {
 		return false, err
+	}
+	// The server's own environments' networks are in its block (ADR 0034).
+	inMine := func(prefix netip.Prefix) bool {
+		return mine.IsValid() && mine.Bits() <= prefix.Bits() && mine.Contains(prefix.Addr())
 	}
 	addresses, err := conn.Address.List()
 	if err != nil {
@@ -87,7 +91,7 @@ func (NetlinkLink) Conflicts(ctx context.Context, network netip.Prefix) (found b
 		}
 		if ip, ok := netip.AddrFromSlice(address.Attributes.Address); ok {
 			prefix := netip.PrefixFrom(ip.Unmap(), int(address.PrefixLength)).Masked()
-			if prefix.IsValid() && prefix.Overlaps(network) {
+			if prefix.IsValid() && prefix.Overlaps(network) && !inMine(prefix) {
 				return true, nil
 			}
 		}
@@ -102,7 +106,7 @@ func (NetlinkLink) Conflicts(ctx context.Context, network netip.Prefix) (found b
 		}
 		if ip, ok := netip.AddrFromSlice(route.Attributes.Dst); ok {
 			prefix := netip.PrefixFrom(ip.Unmap(), int(route.DstLength)).Masked()
-			if prefix.IsValid() && prefix.Overlaps(network) {
+			if prefix.IsValid() && prefix.Overlaps(network) && !inMine(prefix) {
 				return true, nil
 			}
 		}
@@ -111,7 +115,7 @@ func (NetlinkLink) Conflicts(ctx context.Context, network netip.Prefix) (found b
 }
 
 // Up implements Link.
-func (NetlinkLink) Up(ctx context.Context, address netip.Prefix) (err error) {
+func (NetlinkLink) Up(ctx context.Context, address, pool netip.Prefix) (err error) {
 	conn, done, err := dial(ctx)
 	if err != nil {
 		return err
@@ -135,9 +139,15 @@ func (NetlinkLink) Up(ctx context.Context, address netip.Prefix) (err error) {
 	if index == 0 || !wireguard {
 		return errNotWireGuard
 	}
-	// The kernel never forwards what comes in on shipkeep0, whatever the server's own setting.
-	if err := os.WriteFile(filepath.Join("/proc/sys/net/ipv4/conf", Interface, "forwarding"), []byte("0\n"), 0o644); err != nil { //nolint:gosec // a sysctl file, mode unused
-		return fmt.Errorf("turn forwarding off on %s: %w", Interface, err)
+	// Without a container pool the kernel never forwards what comes in on shipkeep0, whatever the
+	// server's own setting. With one (ADR 0034) it forwards to the server's containers, and the
+	// firewall's forward rules alone decide what crosses.
+	forwarding := []byte("0\n")
+	if pool.IsValid() {
+		forwarding = []byte("1\n")
+	}
+	if err := os.WriteFile(filepath.Join("/proc/sys/net/ipv4/conf", Interface, "forwarding"), forwarding, 0o644); err != nil { //nolint:gosec // a sysctl file, mode unused
+		return fmt.Errorf("set forwarding on %s: %w", Interface, err)
 	}
 	if err := setAddress(conn, index, address); err != nil {
 		return err
@@ -145,6 +155,43 @@ func (NetlinkLink) Up(ctx context.Context, address netip.Prefix) (err error) {
 	up := &rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Index: index, Flags: unix.IFF_UP, Change: unix.IFF_UP}
 	if err := conn.Link.Set(up); err != nil {
 		return fmt.Errorf("bring %s up: %w", Interface, err)
+	}
+	return setPoolRoute(conn, index, pool)
+}
+
+// setPoolRoute leaves the container pool as the only route of the agent's own through shipkeep0
+// (ADR 0034), or none without a pool. The kernel's route for the organization's /24 is not the
+// agent's and stays.
+func setPoolRoute(conn *rtnetlink.Conn, index uint32, pool netip.Prefix) error {
+	routes, err := conn.Route.List()
+	if err != nil {
+		return fmt.Errorf("list routes: %w", err)
+	}
+	present := false
+	for _, route := range routes {
+		if route.Family != unix.AF_INET || route.Attributes.OutIface != index || route.Protocol != unix.RTPROT_STATIC ||
+			route.Table != unix.RT_TABLE_MAIN {
+			continue
+		}
+		if ip, ok := netip.AddrFromSlice(route.Attributes.Dst); ok && pool.IsValid() &&
+			netip.PrefixFrom(ip.Unmap(), int(route.DstLength)) == pool {
+			present = true
+			continue
+		}
+		if err := conn.Route.Delete(&route); err != nil {
+			return fmt.Errorf("remove a route through %s: %w", Interface, err)
+		}
+	}
+	if !pool.IsValid() || present {
+		return nil
+	}
+	add := &rtnetlink.RouteMessage{
+		Family: unix.AF_INET, DstLength: uint8(pool.Bits()), Table: unix.RT_TABLE_MAIN, //nolint:gosec // a /13, checked by Validate
+		Protocol: unix.RTPROT_STATIC, Scope: unix.RT_SCOPE_LINK, Type: unix.RTN_UNICAST,
+		Attributes: rtnetlink.RouteAttributes{Dst: pool.Addr().AsSlice(), OutIface: index},
+	}
+	if err := conn.Route.Add(add); err != nil {
+		return fmt.Errorf("route the container pool through %s: %w", Interface, err)
 	}
 	return nil
 }
@@ -214,6 +261,9 @@ func (NetlinkLink) Configure(ctx context.Context, key Key, port int, peers []Pee
 		wire := wgtypes.PeerConfig{
 			PublicKey: wgtypes.Key(peer.PublicKey), PersistentKeepaliveInterval: &keepalive, ReplaceAllowedIPs: true,
 			AllowedIPs: []net.IPNet{{IP: peer.AllowedIP.AsSlice(), Mask: net.CIDRMask(32, 32)}},
+		}
+		if peer.Block.IsValid() {
+			wire.AllowedIPs = append(wire.AllowedIPs, net.IPNet{IP: peer.Block.Addr().AsSlice(), Mask: net.CIDRMask(BlockBits, 32)})
 		}
 		if peer.Endpoint.IsValid() {
 			wire.Endpoint = net.UDPAddrFromAddrPort(peer.Endpoint)
