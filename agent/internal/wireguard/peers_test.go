@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	"github.com/shipkeepdev/shipkeep/agent/internal/statefile"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 )
 
@@ -241,7 +242,7 @@ func TestPeersAreKeptWithoutUnknownFields(t *testing.T) {
 	if !bytes.Equal(message.ProtoReflect().GetUnknown(), unknown) || !bytes.Equal(message.GetPeers()[1].ProtoReflect().GetUnknown(), unknown) {
 		t.Fatal("the caller's message lost its unknown fields")
 	}
-	data, err := readPrivateFile(dir, PeersFile, maxPeersFileBytes)
+	data, err := statefile.Read(dir, PeersFile, maxPeersFileBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,13 +286,13 @@ func TestPeersAreKeptAndCheckedAgainWhenRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writePrivateFile(dir, PeersFile, data); err != nil {
+	if err := statefile.Write(dir, PeersFile, data); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := LoadPeers(dir, ownKey); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a tampered set was read back: %v", err)
 	}
-	if err := writePrivateFile(dir, PeersFile, []byte("\xff\xff\xff not protobuf")); err != nil {
+	if err := statefile.Write(dir, PeersFile, []byte("\xff\xff\xff not protobuf")); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := LoadPeers(dir, ownKey); !errors.Is(err, ErrInvalid) {
