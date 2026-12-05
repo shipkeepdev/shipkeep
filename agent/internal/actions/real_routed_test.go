@@ -131,7 +131,7 @@ func TestRealDockerRunsARoutedContainer(t *testing.T) {
 	outside := whoamiSpec("sk-it-routed-outside", "outside")
 	outside.Network, outside.Ipv4Address, outside.DnsSearch = itRoutedNetwork, "10.216.248.40", itRoutedZone
 	agent.forget([]string{"sk-it-routed-outside"}, nil)
-	if succeeded(agent.send(itCreate(outside), time.Minute)) {
-		t.Fatal("created a container outside its network's subnet")
+	if update := agent.send(itCreate(outside), time.Minute); succeeded(update) || agent.recording.created(outside.GetName()) {
+		t.Fatalf("a container outside its network's subnet reached Docker: %v", update)
 	}
 }

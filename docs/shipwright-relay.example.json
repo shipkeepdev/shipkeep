@@ -43,7 +43,7 @@
       },
       "workflow_id": null,
       "workflow_path": ".github/workflows/shipwright-pull-relay.yml",
-      "workflow_digest": "9e1dd8ddc0d3bb909e807f91262ef9edd1e3c66b6e783e3cd57cd2f8e8bdc50d",
+      "workflow_digest": "56c03687f369bb87a96e41a19ca6196cb256ecb5617294fb865e5234f93cde74",
       "producer_job": "relay",
       "trigger": "workflow_run"
     }
