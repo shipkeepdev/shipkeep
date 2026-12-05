@@ -113,6 +113,20 @@ func TestAnswererGivesAnEnvironmentItsOwnNames(t *testing.T) {
 }
 
 // ADR 0034: another environment's names look exactly like names that do not exist.
+// A name never answers what an A record cannot hold, even if a set ever carried it.
+func TestAnswererAnswersOnlyIPv4Addresses(t *testing.T) {
+	config := testConfig()
+	config.Environments[0].Names[0].Addresses = []netip.Addr{
+		netip.MustParseAddr("fd00::2"), {}, netip.MustParseAddr("::ffff:10.216.56.3"), netip.MustParseAddr("10.216.56.2"),
+	}
+	answerer := &Answerer{}
+	answerer.Use(config)
+	got := ask(t, answerer, prodGateway, prodContainer, query(t, "api.prod.shop.internal.", dnsmessage.TypeA))
+	if len(got.answers) != 2 || got.answers[0] != netip.MustParseAddr("10.216.56.3") || got.answers[1] != netip.MustParseAddr("10.216.56.2") {
+		t.Fatalf("answers %v", got.answers)
+	}
+}
+
 func TestAnswererHidesOtherEnvironmentsNames(t *testing.T) {
 	answerer := testAnswerer()
 	for _, name := range []string{"api.staging.shop.internal.", "db.prod.shop.internal.", "x.api.prod.shop.internal.", "prod.shop.internal.", "internal.", "api.prod.other.internal."} {

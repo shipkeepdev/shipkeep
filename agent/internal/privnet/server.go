@@ -26,8 +26,17 @@ const (
 	maxResolvers = 3
 	// forwardTimeout bounds one exchange with a host resolver.
 	forwardTimeout = 2 * time.Second
-	// maxInFlight bounds the queries one gateway answers at once, UDP and TCP each.
-	maxInFlight = 64
+	// forwardBudget bounds a forwarded query, every resolver tried included: under the 5 seconds
+	// glibc and musl wait before they ask again.
+	forwardBudget = 4 * time.Second
+	// maxForwards bounds the queries one gateway forwards at once over UDP, and
+	// maxForwardsPerSource one container's share of them. Internal names never wait on these.
+	maxForwards          = 64
+	maxForwardsPerSource = 8
+	// maxInFlight bounds the TCP connections one gateway serves at once, and maxTCPPerSource one
+	// container's share: a /27's 29 containers cannot hold them all.
+	maxInFlight     = 64
+	maxTCPPerSource = 2
 	// tcpIdle closes a TCP connection that sends nothing for this long.
 	tcpIdle = 10 * time.Second
 	// listenRetry is how often a gateway whose bridge does not exist yet is tried again.
@@ -65,6 +74,8 @@ type Upstreams struct {
 	Servers []netip.AddrPort
 	// Timeout bounds one exchange; zero means two seconds.
 	Timeout time.Duration
+	// Budget bounds the whole query, every resolver tried; zero means four seconds.
+	Budget time.Duration
 }
 
 // Forward implements Forward: the query goes out under an id of its own, and only an answer to
@@ -77,7 +88,16 @@ func (u Upstreams) Forward(ctx context.Context, query []byte, tcp bool) ([]byte,
 	if timeout <= 0 {
 		timeout = forwardTimeout
 	}
+	budget := u.Budget
+	if budget <= 0 {
+		budget = forwardBudget
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	for _, server := range u.Servers {
+		if ctx.Err() != nil {
+			break
+		}
 		outgoing := append([]byte(nil), query...)
 		if _, err := rand.Read(outgoing[:2]); err != nil {
 			return nil, fmt.Errorf("draw a query id: %w", err)
@@ -165,21 +185,61 @@ func readTCPMessage(conn net.Conn) ([]byte, error) {
 }
 
 // Server listens on every gateway its Answerer serves, UDP and TCP, and keeps up with the set: a
-// gateway whose bridge does not exist yet is tried again, and one that left is closed. It needs
-// CAP_NET_BIND_SERVICE for port 53.
+// gateway whose bridge does not exist yet is tried again, one whose listener stopped on an error
+// is listened on again, and one that left is closed. It needs CAP_NET_BIND_SERVICE for port 53.
 type Server struct {
 	Answerer *Answerer
 	// Port is where it listens; zero means 53.
 	Port   uint16
 	Logger *slog.Logger
-	// Retry is how often a gateway that cannot be listened on yet is tried again; zero means ten
+	// Retry is how often a gateway that cannot be listened on is tried again; zero means ten
 	// seconds.
 	Retry time.Duration
 
 	mu      sync.Mutex
 	wake    chan struct{}
-	running map[netip.Addr]context.CancelFunc
+	running map[netip.Addr]*listener
 	failing map[netip.Addr]bool
+	// streams wraps each TCP listener, in tests; nil keeps it.
+	streams func(net.Listener) net.Listener
+}
+
+// listener is one gateway's pair of sockets.
+type listener struct {
+	stop context.CancelFunc
+}
+
+// limiter bounds what runs at once, in all and per source.
+type limiter struct {
+	mu        sync.Mutex
+	total     int
+	perSource map[netip.Addr]int
+	max, each int
+}
+
+func newLimiter(total, each int) *limiter {
+	return &limiter{perSource: map[netip.Addr]int{}, max: total, each: each}
+}
+
+// take reserves a place for source, false when there is none.
+func (l *limiter) take(source netip.Addr) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.total >= l.max || l.perSource[source] >= l.each {
+		return false
+	}
+	l.total++
+	l.perSource[source]++
+	return true
+}
+
+func (l *limiter) release(source netip.Addr) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.total--
+	if l.perSource[source]--; l.perSource[source] <= 0 {
+		delete(l.perSource, source)
+	}
 }
 
 // Sync asks Run to listen on the Answerer's gateways now.
@@ -215,8 +275,8 @@ func (s *Server) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			s.mu.Lock()
-			for _, stop := range s.running {
-				stop()
+			for _, listening := range s.running {
+				listening.stop()
 			}
 			s.running = nil
 			s.mu.Unlock()
@@ -246,11 +306,11 @@ func (s *Server) sync(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.running == nil {
-		s.running, s.failing = map[netip.Addr]context.CancelFunc{}, map[netip.Addr]bool{}
+		s.running, s.failing = map[netip.Addr]*listener{}, map[netip.Addr]bool{}
 	}
-	for gateway, stop := range s.running {
+	for gateway, listening := range s.running {
 		if !wanted[gateway] {
-			stop()
+			listening.stop()
 			delete(s.running, gateway)
 		}
 	}
@@ -258,7 +318,7 @@ func (s *Server) sync(ctx context.Context) {
 		if _, ok := s.running[gateway]; ok {
 			continue
 		}
-		stop, err := s.listen(ctx, gateway)
+		listening, err := s.listen(ctx, gateway)
 		if err != nil {
 			// The bridge comes with the environment's network: say it once, try again later.
 			if !s.failing[gateway] && s.Logger != nil {
@@ -268,11 +328,11 @@ func (s *Server) sync(ctx context.Context) {
 			continue
 		}
 		delete(s.failing, gateway)
-		s.running[gateway] = stop
+		s.running[gateway] = listening
 	}
 }
 
-func (s *Server) listen(ctx context.Context, gateway netip.Addr) (context.CancelFunc, error) {
+func (s *Server) listen(ctx context.Context, gateway netip.Addr) (*listener, error) {
 	port := s.Port
 	if port == 0 {
 		port = dnsPort
@@ -288,64 +348,87 @@ func (s *Server) listen(ctx context.Context, gateway netip.Addr) (context.Cancel
 		_ = packets.Close()
 		return nil, fmt.Errorf("listen on TCP: %w", err)
 	}
+	if s.streams != nil {
+		stream = s.streams(stream)
+	}
 	ctx, stop := context.WithCancel(ctx)
+	listening := &listener{stop: stop}
 	go func() {
 		<-ctx.Done()
 		_ = packets.Close()
 		_ = stream.Close()
 	}()
-	go s.serveUDP(ctx, gateway, packets)
-	go s.serveTCP(ctx, gateway, stream)
-	return stop, nil
+	// A serve loop that ends on its own leaves the gateway to the next check, which listens again.
+	lost := func(transport string, err error) {
+		if ctx.Err() != nil {
+			return
+		}
+		stop()
+		s.mu.Lock()
+		if s.running[gateway] == listening {
+			delete(s.running, gateway)
+		}
+		s.mu.Unlock()
+		if s.Logger != nil {
+			s.Logger.Warn("internal DNS stopped listening on a gateway; it listens again at the next check",
+				"gateway", gateway.String(), "transport", transport, "error", err)
+		}
+	}
+	go func() { lost("udp", s.serveUDP(ctx, gateway, packets)) }()
+	go func() { lost("tcp", s.serveTCP(ctx, gateway, stream)) }()
+	return listening, nil
 }
 
-func (s *Server) serveUDP(ctx context.Context, gateway netip.Addr, conn net.PacketConn) {
+// serveUDP answers internal names at once, and forwards the rest in a pool of their own, so a slow
+// host resolver never delays an internal name.
+func (s *Server) serveUDP(ctx context.Context, gateway netip.Addr, conn net.PacketConn) error {
 	udp, ok := conn.(*net.UDPConn)
 	if !ok {
-		return
+		return errors.New("not a UDP socket")
 	}
-	slots := make(chan struct{}, maxInFlight)
+	forwards := newLimiter(maxForwards, maxForwardsPerSource)
 	buffer := make([]byte, 65535)
 	for {
 		n, source, err := udp.ReadFromUDPAddrPort(buffer)
 		if err != nil {
-			return
+			return fmt.Errorf("read: %w", err)
 		}
-		select {
-		case slots <- struct{}{}:
-		default:
-			continue // Too many at once: the client asks again.
-		}
-		query := append([]byte(nil), buffer[:n]...)
-		go func() {
-			defer func() { <-slots }()
-			if answer, ok := s.Answerer.Answer(ctx, gateway, source.Addr(), query, false); ok {
+		from := source.Addr().Unmap()
+		answer, forward, ok := s.Answerer.local(gateway, from, buffer[:n], false)
+		switch {
+		case forward == nil:
+			if ok {
 				_, _ = udp.WriteToUDPAddrPort(answer, source)
 			}
-		}()
+		case !forwards.take(from):
+			// Too many forwarded at once: the client hears so at once.
+			_, _ = udp.WriteToUDPAddrPort(forward.failed(), source)
+		default:
+			query := append([]byte(nil), buffer[:n]...)
+			go func() {
+				defer forwards.release(from)
+				_, _ = udp.WriteToUDPAddrPort(s.Answerer.forwarded(ctx, forward, query, false), source)
+			}()
+		}
 	}
 }
 
-func (s *Server) serveTCP(ctx context.Context, gateway netip.Addr, listener net.Listener) {
-	slots := make(chan struct{}, maxInFlight)
+// serveTCP serves the containers of the gateway's subnet only, each with at most two connections.
+func (s *Server) serveTCP(ctx context.Context, gateway netip.Addr, stream net.Listener) error {
+	connections := newLimiter(maxInFlight, maxTCPPerSource)
 	for {
-		conn, err := listener.Accept()
+		conn, err := stream.Accept()
 		if err != nil {
-			return
+			return fmt.Errorf("accept: %w", err)
 		}
-		select {
-		case slots <- struct{}{}:
-		default:
+		source, err := netip.ParseAddrPort(conn.RemoteAddr().String())
+		if err != nil || !s.Answerer.Serves(gateway, source.Addr()) || !connections.take(source.Addr().Unmap()) {
 			_ = conn.Close()
 			continue
 		}
 		go func() {
-			defer func() { <-slots }()
+			defer connections.release(source.Addr().Unmap())
 			defer conn.Close() //nolint:errcheck // closed once the client stops asking
-			source, err := netip.ParseAddrPort(conn.RemoteAddr().String())
-			if err != nil {
-				return
-			}
 			for ctx.Err() == nil {
 				_ = conn.SetDeadline(time.Now().Add(tcpIdle))
 				query, err := readTCPMessage(conn)

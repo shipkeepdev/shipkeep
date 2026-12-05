@@ -3,12 +3,14 @@ package privnet
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -171,15 +173,229 @@ func TestServerAnswersOnEachGatewayOverUDPAndTCP(t *testing.T) {
 	}
 }
 
-// A gateway whose bridge does not exist yet is tried again, without listening anywhere else.
-func TestServerWaitsForAGatewayItCannotListenOnYet(t *testing.T) {
+// loopback serves prod on 127.0.0.0/27, gateway 127.0.0.1, with api at 10.216.56.2.
+func loopback() *Answerer {
 	answerer := &Answerer{}
-	answerer.Use(Config{Environments: []Environment{{Subnet: netip.MustParsePrefix("192.0.2.0/27"), Gateway: netip.MustParseAddr("192.0.2.1"), Zone: "prod.shop.internal"}}})
-	server := &Server{Answerer: answerer, Port: freePort(t), Retry: 20 * time.Millisecond}
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
-	server.Run(ctx)
+	answerer.Use(Config{Environments: []Environment{{
+		Subnet: netip.MustParsePrefix("127.0.0.0/27"), Gateway: netip.MustParseAddr("127.0.0.1"), Zone: "prod.shop.internal",
+		Names: []Name{{Label: "api", Addresses: []netip.Addr{netip.MustParseAddr("10.216.56.2")}}},
+	}}})
+	return answerer
+}
+
+// start runs server until the test ends.
+func start(t *testing.T, server *Server) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { server.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+}
+
+// eventually waits up to five seconds for condition.
+func eventually(condition func() bool) bool {
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if condition() {
+			return true
+		}
+	}
+	return condition()
+}
+
+// askUDP sends message from source to address and returns the reply.
+func askUDP(t *testing.T, source, address string, message []byte) parsed {
+	t.Helper()
+	dialer := &net.Dialer{LocalAddr: net.UDPAddrFromAddrPort(netip.MustParseAddrPort(source))}
+	conn, err := dialer.DialContext(t.Context(), "udp4", address)
+	must(t, err)
+	defer conn.Close() //nolint:errcheck // test socket
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	_, err = conn.Write(message)
+	must(t, err)
+	buffer := make([]byte, 1232)
+	n, err := conn.Read(buffer)
+	must(t, err)
+	return parse(t, buffer[:n])
+}
+
+// A gateway that cannot be listened on yet, as before its bridge exists, is tried again until it
+// can, and nothing listens meanwhile.
+func TestServerWaitsForAGatewayItCannotListenOnYet(t *testing.T) {
+	port := freePort(t)
+	address := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port).String()
+	taken, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp4", address)
+	must(t, err)
+	server := &Server{Answerer: loopback(), Port: port, Retry: 20 * time.Millisecond}
+	start(t, server)
+	time.Sleep(150 * time.Millisecond)
 	if len(server.Listening()) != 0 {
-		t.Fatal("listened on an address the host does not have")
+		t.Fatal("listening while the address was taken")
+	}
+	must(t, taken.Close())
+	if !eventually(func() bool { return len(server.Listening()) == 1 }) {
+		t.Fatal("the gateway was not tried again")
+	}
+	if got := askUDP(t, "127.0.0.2:0", address, query(t, "api.prod.shop.internal.", dnsmessage.TypeA)); len(got.answers) != 1 {
+		t.Fatalf("after waiting: %+v", got)
+	}
+}
+
+// failingListener fails its first Accept, as one out of file descriptors does.
+type failingListener struct {
+	net.Listener
+}
+
+func (failingListener) Accept() (net.Conn, error) {
+	return nil, errors.New("accept tcp: too many open files")
+}
+
+// A listener that stops on an error is listened on again at the next check.
+func TestServerListensAgainAfterAListenerStops(t *testing.T) {
+	port := freePort(t)
+	var listeners atomic.Int32
+	server := &Server{Answerer: loopback(), Port: port, Retry: 20 * time.Millisecond}
+	server.streams = func(stream net.Listener) net.Listener {
+		if listeners.Add(1) == 1 {
+			return failingListener{stream}
+		}
+		return stream
+	}
+	start(t, server)
+	if !eventually(func() bool { return listeners.Load() >= 2 && len(server.Listening()) == 1 }) {
+		t.Fatalf("listened %d times, listening on %v", listeners.Load(), server.Listening())
+	}
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp4", netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port).String())
+	must(t, err)
+	defer conn.Close() //nolint:errcheck // test socket
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	message := query(t, "api.prod.shop.internal.", dnsmessage.TypeA)
+	_, err = conn.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(message))), message...)) //nolint:gosec // a test message, far below 64 KiB
+	must(t, err)
+	answer, err := readTCPMessage(conn)
+	must(t, err)
+	if got := parse(t, answer); len(got.answers) != 1 {
+		t.Fatalf("TCP after the restart: %+v", got)
+	}
+}
+
+// TCP takes only the gateway's own containers, each with at most two connections.
+func TestServerBoundsTCPConnections(t *testing.T) {
+	port := freePort(t)
+	server := &Server{Answerer: loopback(), Port: port, Retry: 20 * time.Millisecond}
+	start(t, server)
+	if !eventually(func() bool { return len(server.Listening()) == 1 }) {
+		t.Fatal("not listening")
+	}
+	address := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port).String()
+	message := query(t, "api.prod.shop.internal.", dnsmessage.TypeA)
+	dial := func(source string) net.Conn {
+		t.Helper()
+		dialer := &net.Dialer{LocalAddr: net.TCPAddrFromAddrPort(netip.MustParseAddrPort(source))}
+		conn, err := dialer.DialContext(t.Context(), "tcp4", address)
+		must(t, err)
+		t.Cleanup(func() { _ = conn.Close() })
+		_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+		return conn
+	}
+	served := func(conn net.Conn) bool {
+		t.Helper()
+		if _, err := conn.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(message))), message...)); err != nil { //nolint:gosec // a test message, far below 64 KiB
+			return false
+		}
+		answer, err := readTCPMessage(conn)
+		return err == nil && len(parse(t, answer).answers) == 1
+	}
+	// closed reports whether the server closed conn without waiting for a query.
+	closed := func(conn net.Conn) bool {
+		t.Helper()
+		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+		_, err := conn.Read(make([]byte, 1))
+		var timeout net.Error
+		return err != nil && (!errors.As(err, &timeout) || !timeout.Timeout())
+	}
+	if !closed(dial("127.0.0.40:0")) {
+		t.Fatal("kept a connection from outside the gateway's subnet")
+	}
+	first, second := dial("127.0.0.2:0"), dial("127.0.0.2:0")
+	if !served(first) || !served(second) {
+		t.Fatal("two connections of one container were not served")
+	}
+	if !closed(dial("127.0.0.2:0")) {
+		t.Fatal("kept a third connection of one container")
+	}
+	if !served(dial("127.0.0.3:0")) {
+		t.Fatal("another container was not served")
+	}
+}
+
+// A slow host resolver holds only forwarded queries, within each container's share: internal names
+// and other containers' forwards are answered meanwhile.
+func TestServerAnswersInternalNamesWhileForwardsWait(t *testing.T) {
+	answerer := loopback()
+	release := make(chan struct{})
+	var waiting, most atomic.Int32
+	answerer.Forward = func(ctx context.Context, message []byte, _ bool) ([]byte, error) {
+		var parser dnsmessage.Parser
+		header, err := parser.Start(message)
+		if err != nil {
+			return nil, err
+		}
+		question, err := parser.Question()
+		if err != nil {
+			return nil, err
+		}
+		if question.Name.String() == "slow.example." {
+			now := waiting.Add(1)
+			defer waiting.Add(-1)
+			for current := most.Load(); now > current && !most.CompareAndSwap(current, now); current = most.Load() {
+			}
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return nil, errNoResolver
+		}
+		return reply(header, &question, dnsmessage.RCodeSuccess, false), nil
+	}
+	t.Cleanup(func() { close(release) })
+	port := freePort(t)
+	server := &Server{Answerer: answerer, Port: port, Retry: 20 * time.Millisecond}
+	start(t, server)
+	if !eventually(func() bool { return len(server.Listening()) == 1 }) {
+		t.Fatal("not listening")
+	}
+	address := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port).String()
+	slow := query(t, "slow.example.", dnsmessage.TypeA)
+	conn, err := (&net.Dialer{LocalAddr: net.UDPAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.2:0"))}).DialContext(t.Context(), "udp4", address)
+	must(t, err)
+	defer conn.Close() //nolint:errcheck // test socket
+	for range 100 {
+		_, err := conn.Write(slow)
+		must(t, err)
+	}
+	if !eventually(func() bool { return waiting.Load() == maxForwardsPerSource }) || most.Load() != maxForwardsPerSource {
+		t.Fatalf("%d forwards waiting, at most %d", waiting.Load(), most.Load())
+	}
+	if got := askUDP(t, "127.0.0.2:0", address, query(t, "api.prod.shop.internal.", dnsmessage.TypeA)); len(got.answers) != 1 {
+		t.Fatalf("an internal name while forwards wait: %+v", got)
+	}
+	if got := askUDP(t, "127.0.0.3:0", address, query(t, "fast.example.", dnsmessage.TypeA)); got.header.RCode != dnsmessage.RCodeSuccess {
+		t.Fatalf("another container's forward: %+v", got)
+	}
+}
+
+// A query that no resolver answers ends within the budget, whatever the number of resolvers.
+func TestUpstreamsStopWithinTheirBudget(t *testing.T) {
+	servers := make([]netip.AddrPort, 0, maxResolvers)
+	for range maxResolvers {
+		silent, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+		must(t, err)
+		t.Cleanup(func() { _ = silent.Close() })
+		servers = append(servers, netip.MustParseAddrPort(silent.LocalAddr().String()))
+	}
+	began := time.Now()
+	_, err := (Upstreams{Servers: servers, Timeout: 200 * time.Millisecond, Budget: 300 * time.Millisecond}).Forward(t.Context(), query(t, "example.com.", dnsmessage.TypeA), false)
+	if err == nil || time.Since(began) > 500*time.Millisecond {
+		t.Fatalf("forward ended after %v: %v", time.Since(began), err)
 	}
 }
