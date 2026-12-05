@@ -107,6 +107,11 @@ func Validate(message *agentv1.ConfigurePrivateNetwork, meshAddress netip.Addr) 
 	if meshAddress.IsValid() && !meshAddress.Is4() {
 		return Config{}, invalid("the node's WireGuard address is not IPv4")
 	}
+	// A pool over the organization's /24 would make a container address pass for another node's
+	// WireGuard address, as an upstream's source.
+	if meshAddress.IsValid() && pool.Overlaps(netip.PrefixFrom(meshAddress, 24).Masked()) {
+		return Config{}, invalid("container pool overlaps the organization's WireGuard range")
+	}
 	if meshAddress.IsValid() && block != wireguard.BlockOf(pool, meshAddress) {
 		return Config{}, invalid("block is not the one the node's WireGuard address derives")
 	}
