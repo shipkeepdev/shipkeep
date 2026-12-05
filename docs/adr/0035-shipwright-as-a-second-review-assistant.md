@@ -10,9 +10,10 @@ CodeRabbit gives pull requests a first read (ADR 0018). Shipwright is the projec
 
 ## Decision
 
-- Shipwright reviews a maintainer's pull request when it is opened, pushed to or marked ready for review, and any pull request when a maintainer comments `/shipwright review` on it.
+- Without being asked, Shipwright reviews a pull request when it is opened, pushed to or marked ready for review, provided that it is not a draft, that its branch is in this repository, that its author is an owner, a member or a collaborator and not a bot, and that it changes more than documentation.
+- On the comment `/shipwright review` written by an owner, a member or a collaborator, it reviews any pull request, a draft or a fork included.
 - Like CodeRabbit, it gives advice only. It is not a required check, and it replaces neither local checks, CI, nor human review of security-sensitive changes.
-- This repository holds no review credential and no provider key. `shipwright-review.yml` passes a pull request number to the reviewer's repository and nothing else (`docs/SHIPWRIGHT_RELAY.md`).
+- This repository holds no review credential and no provider key. `shipwright-review.yml` passes to the reviewer's repository a pull request number, a fixed reason (`push` or `comment`) and, for a command, the id of the comment, and nothing an author wrote (`docs/SHIPWRIGHT_RELAY.md`).
 - Generated code is not sent for review, as for CodeRabbit: it is checked by regenerating it (`CLAUDE.md`, rule 9).
 
 ## Consequences
