@@ -30,8 +30,10 @@ what asks:
 - A command starts it on any pull request, a draft or a fork included, when the
   comment is written by an owner, a member or a collaborator. Asking for the
   review of someone else's pull request is their decision to make. A comment
-  edited into a command counts, so a typo can be corrected in place; editing a
-  comment that already was a command asks for nothing more.
+  its author edits into a command counts, so a typo can be corrected in place,
+  in the trigger word or after it. An edit by anyone else, an App included,
+  asks for nothing, and so does an edit of a comment that already held
+  `review` or `help` after the trigger word: to ask again, write a new comment.
 
 The job checks out nothing and runs no code from the pull request. When there is
 something to ask for, it mints a token of the relay App, valid for Actions on the

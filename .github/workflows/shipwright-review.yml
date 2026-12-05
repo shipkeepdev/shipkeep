@@ -7,8 +7,8 @@ name: Shipwright review request
   workflow_run:
     workflows: [Shipwright PR signal]
     types: [completed]
-  # A comment corrected into a command counts too: a typo fixed a few seconds later is still
-  # a request.
+  # A comment its author corrects into a command counts too: a typo fixed a few seconds later
+  # is still a request. An edit of a comment that already held a command asks for nothing.
   issue_comment:
     types: [created, edited]
 permissions: {}
@@ -32,8 +32,11 @@ jobs:
           (contains(github.event.comment.body, '/shipwright') ||
             contains(github.event.comment.body, '@shipwrightbot')) &&
           (github.event.action == 'created' ||
-            (!contains(github.event.changes.body.from, '/shipwright') &&
-              !contains(github.event.changes.body.from, '@shipwrightbot'))))
+            (github.event.sender.id == github.event.comment.user.id &&
+              !contains(github.event.changes.body.from, '/shipwright review') &&
+              !contains(github.event.changes.body.from, '/shipwright help') &&
+              !contains(github.event.changes.body.from, '@shipwrightbot review') &&
+              !contains(github.event.changes.body.from, '@shipwrightbot help'))))
       )
     runs-on: ubuntu-24.04
     timeout-minutes: 5
