@@ -144,20 +144,36 @@ jobs:
           def observe(event, env, get):
               require(env["GITHUB_EVENT_NAME"] == "workflow_run" and event["action"] == "completed")
               source_id = ident(event["workflow_run"]["id"])
+              source_attempt = ident(event["workflow_run"]["run_attempt"])
               expected_workflow = ident(int(env["COLLECTOR_WORKFLOW_ID"]))
               root = f"/repos/{PUBLIC}"
-              original = get(f"{root}/actions/runs/{source_id}/attempts/1")
+              original = get(f"{root}/actions/runs/{source_id}/attempts/{source_attempt}")
               latest = get(f"{root}/actions/runs/{source_id}")
               for value in (original, latest):
                   require(value["id"] == source_id and value["workflow_id"] == expected_workflow)
                   require(value["repository"]["id"] == PUBLIC_ID and value["repository"]["full_name"] == PUBLIC)
-                  require(value["run_attempt"] == 1 and value["event"] == "pull_request")
-                  require(value["status"] == "completed" and value["conclusion"] == "success")
+                  ident(value["run_attempt"])
+                  require(value["event"] == "pull_request")
                   require(value["path"] == ".github/workflows/shipwright-collector.yml")
-              for field in ("head_sha", "head_repository", "pull_requests", "actor", "created_at"):
+              require(original["run_attempt"] == source_attempt)
+              require(latest["run_attempt"] >= source_attempt)
+              require(original["status"] == "completed")
+              require(original["conclusion"] in ("success", "failure", "neutral", "cancelled",
+                      "skipped", "timed_out", "action_required", "stale", "startup_failure"))
+              for field in ("head_sha", "head_repository", "actor", "created_at"):
                   require(original[field] == latest[field])
+              if latest["run_attempt"] == source_attempt:
+                  require(original["status"] == latest["status"])
+                  require(original["conclusion"] == latest["conclusion"])
               head = sha(original["head_sha"])
               head_repo = ident(original["head_repository"]["id"])
+              if latest["run_attempt"] != 1 or original["conclusion"] != "success":
+                  # No PR association is guessed for refused forks or reruns. The private
+                  # verifier derives ineligibility from these exact native coordinates.
+                  return {"kind": "pull_ineligible", "collector_run_id": source_id,
+                          "collector_attempt": source_attempt, "collector_workflow_id": expected_workflow,
+                          "head_sha": head, "head_repository_id": head_repo}
+              require(original["pull_requests"] == latest["pull_requests"])
               links = original["pull_requests"]
               require(isinstance(links, list))
               fallback = not links
