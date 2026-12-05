@@ -386,7 +386,7 @@ func TestEnsureNetworkRefusesMaliciousSubnets(t *testing.T) {
 		"10.216.8.1/27", "10.216.8.16/27", // not aligned
 		"010.216.8.0/27", "10.216.08.0/27", "10.216.8.0/027", " 10.216.8.0/27", "10.216.8.0/27\n", // not canonical
 		"8.8.8.0/27", "100.64.0.0/27", "127.0.0.0/27", "169.254.0.0/27", "0.0.0.0/27", // not private
-		"fd00::/27", "::ffff:10.216.8.0/123", // not IPv4
+		"fd00::/27", "::ffff:10.216.8.0/123", "::ffff:10.0.0.0/27", // not IPv4, the last one short enough to be parsed
 		"10.216.8.0/27;rm", "10.216.8.0/27\x00", strings.Repeat("1", 4096), "../../etc/27",
 	} {
 		if _, err := ensureNetwork(newFakeEngine(), &agentv1.EnsureNetwork{Name: "sk-env-prod", Subnet: subnet}, &fakeNetwork{}); err == nil {

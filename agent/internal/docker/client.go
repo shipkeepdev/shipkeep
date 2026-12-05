@@ -151,7 +151,9 @@ type IPAMConfig struct {
 	Gateway string `json:"Gateway"`
 }
 
-// GatewayModeIPv4 is the bridge driver's option that selects NAT or routing for IPv4.
+// GatewayModeIPv4 is the bridge driver's option that selects NAT or routing for IPv4. It came with
+// Docker 27.0 (API 1.46); a daemon without it, which would ignore it and create a NAT network,
+// never sees it: the pinned apiVersion is newer, so such a daemon refuses every request first.
 const GatewayModeIPv4 = "com.docker.network.bridge.gateway_mode_ipv4"
 
 // NetworkSpec describes a bridge network to create.
