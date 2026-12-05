@@ -269,9 +269,14 @@ func succeeded(update *agentv1.ActionUpdate) bool {
 type fakeNetwork struct {
 	notReady error
 	created  int
+	// asked are the networks Ready was asked about, as name and subnet.
+	asked []string
 }
 
-func (f *fakeNetwork) Ready(string, netip.Prefix) error { return f.notReady }
+func (f *fakeNetwork) Ready(network string, subnet netip.Prefix) error {
+	f.asked = append(f.asked, network+" "+subnet.String())
+	return f.notReady
+}
 
 func (f *fakeNetwork) NetworkCreated() { f.created++ }
 
@@ -351,9 +356,17 @@ func TestEnsureNetworkWaitsForAReadyPrivateNetwork(t *testing.T) {
 	if !succeeded(runPrivate(t, engine, routed, ready)) || engine.createdNetworks != 1 || ready.created != 1 {
 		t.Fatalf("a ready private network: %d created, DNS woken %d times", engine.createdNetworks, ready.created)
 	}
+	if !slices.Equal(ready.asked, []string{"sk-env-prod 10.216.8.0/27"}) {
+		t.Fatalf("Ready asked about %q", ready.asked)
+	}
 	// A retry that finds the network its first attempt created wakes the DNS too.
 	if !succeeded(runPrivate(t, engine, routed, ready)) || engine.createdNetworks != 1 || ready.created != 2 {
 		t.Fatalf("ensured again: %d created, DNS woken %d times", engine.createdNetworks, ready.created)
+	}
+	// A network that exists is confirmed only while the private network can serve it.
+	stopped := &fakeNetwork{notReady: errors.New("the set no longer names this subnet")}
+	if succeeded(runPrivate(t, engine, routed, stopped)) || stopped.created != 0 {
+		t.Fatal("an existing routed network confirmed while the private network cannot serve it")
 	}
 	// A plain network needs none.
 	plain := &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureNetwork{EnsureNetwork: &agentv1.EnsureNetwork{Name: "sk-plain"}}}
@@ -362,8 +375,12 @@ func TestEnsureNetworkWaitsForAReadyPrivateNetwork(t *testing.T) {
 	}
 }
 
-// ADR 0034: the subnet is a private IPv4 /27 in canonical text, and nothing else.
+// ADR 0034: the subnet is a private IPv4 /27 in canonical text, and nothing else, on a network
+// that is not internal.
 func TestEnsureNetworkRefusesMaliciousSubnets(t *testing.T) {
+	if _, err := ensureNetwork(newFakeEngine(), &agentv1.EnsureNetwork{Name: "sk-env-prod", Subnet: "10.216.8.0/27", Internal: true}, &fakeNetwork{}); err == nil {
+		t.Error("accepted an internal routed network")
+	}
 	for _, subnet := range []string{
 		"10.216.8.0/26", "10.216.8.0/28", "10.216.8.0", // another size, or none
 		"10.216.8.1/27", "10.216.8.16/27", // not aligned

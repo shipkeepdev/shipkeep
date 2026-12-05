@@ -205,8 +205,8 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 	return handlers
 }
 
-// ensureNetwork creates or confirms a network. A routed one (ADR 0034) is created only once the
-// node's private network can serve it, whose DNS is then woken for the new gateway.
+// ensureNetwork creates or confirms a network. A routed one (ADR 0034) is created, or confirmed,
+// only while the node's private network can serve it, whose DNS is then woken for its gateway.
 func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork, private PrivateNetwork) (journal.Plan, error) {
 	name := action.GetName()
 	if !resourceName.MatchString(name) {
@@ -221,6 +221,10 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork, private Private
 	if subnet.IsValid() {
 		// ADR 0034: the gateway is always the subnet's first address, where the agent's DNS answers.
 		spec.Subnet, spec.Gateway, version = subnet, subnet.Addr().Next(), "ensure-routed-network-v1"
+		// An internal bridge reaches no other subnet: no traffic between servers would cross it.
+		if spec.Internal {
+			return journal.Plan{}, errInput
+		}
 		if private == nil {
 			return journal.Plan{}, errNoPrivateNetwork
 		}
@@ -230,8 +234,9 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork, private Private
 		RetrySafe: true,
 		Apply: func(ctx context.Context) (journal.Outcome, error) {
 			existing, err := engine.NetworkByName(ctx, name)
+			found := err == nil
 			switch {
-			case err == nil:
+			case found:
 				if existing.Labels[docker.ManagedLabel] != "true" {
 					return journal.Outcome{}, errForeign
 				}
@@ -240,25 +245,25 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork, private Private
 					!spec.Subnet.IsValid() && existing.Options[docker.GatewayModeIPv4] == "routed" {
 					return journal.Outcome{}, errNetworkMismatch
 				}
-				if spec.Subnet.IsValid() {
-					// A retry may find the network its first attempt created: the DNS hears of it
-					// either way, and hearing twice changes nothing.
-					private.NetworkCreated()
-				}
-				return journal.Outcome{ResourceID: existing.ID}, nil
 			case !errors.Is(err, docker.ErrNotFound):
 				return journal.Outcome{}, fmt.Errorf("inspect network: %w", err)
 			}
 			if spec.Subnet.IsValid() {
+				// Found or about to be created: the node serves a routed network only while its
+				// private network can.
 				if err := private.Ready(name, spec.Subnet); err != nil {
 					return journal.Outcome{}, fmt.Errorf("private network: %w", err)
 				}
 			}
-			id, err := engine.CreateNetwork(ctx, spec)
-			if err != nil {
-				return journal.Outcome{}, fmt.Errorf("create network: %w", err)
+			id := existing.ID
+			if !found {
+				if id, err = engine.CreateNetwork(ctx, spec); err != nil {
+					return journal.Outcome{}, fmt.Errorf("create network: %w", err)
+				}
 			}
 			if spec.Subnet.IsValid() {
+				// A retry may find the network its first attempt created: the DNS hears of it either
+				// way, and hearing twice changes nothing.
 				private.NetworkCreated()
 			}
 			return journal.Outcome{ResourceID: id}, nil
