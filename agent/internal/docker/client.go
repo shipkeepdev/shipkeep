@@ -16,6 +16,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -135,9 +136,40 @@ func New(host string) (*Client, error) {
 
 // Network is the subset of a network the agent relies on.
 type Network struct {
-	ID     string            `json:"Id"`
-	Name   string            `json:"Name"`
-	Labels map[string]string `json:"Labels"`
+	ID      string            `json:"Id"`
+	Name    string            `json:"Name"`
+	Labels  map[string]string `json:"Labels"`
+	Options map[string]string `json:"Options"`
+	IPAM    struct {
+		Config []IPAMConfig `json:"Config"`
+	} `json:"IPAM"`
+}
+
+// IPAMConfig is one address range of a network.
+type IPAMConfig struct {
+	Subnet  string `json:"Subnet"`
+	Gateway string `json:"Gateway"`
+}
+
+// GatewayModeIPv4 is the bridge driver's option that selects NAT or routing for IPv4.
+const GatewayModeIPv4 = "com.docker.network.bridge.gateway_mode_ipv4"
+
+// NetworkSpec describes a bridge network to create.
+type NetworkSpec struct {
+	Name     string
+	Internal bool
+	Labels   map[string]string
+	// Subnet, when valid, makes a routed network (ADR 0034): no NAT and no masquerade, with Gateway
+	// as the bridge's address.
+	Subnet  netip.Prefix
+	Gateway netip.Addr
+}
+
+// Routed reports whether the network was created in the routed IPv4 gateway mode with exactly
+// subnet and gateway.
+func (n Network) Routed(subnet netip.Prefix, gateway netip.Addr) bool {
+	return n.Options[GatewayModeIPv4] == "routed" && len(n.IPAM.Config) == 1 &&
+		n.IPAM.Config[0].Subnet == subnet.String() && n.IPAM.Config[0].Gateway == gateway.String()
 }
 
 // Volume is the subset of a volume the agent relies on.
@@ -184,9 +216,13 @@ func (c *Client) NetworkByName(ctx context.Context, name string) (Network, error
 	return Network{}, ErrNotFound
 }
 
-// CreateNetwork creates a bridge network carrying the managed label and labels.
-func (c *Client) CreateNetwork(ctx context.Context, name string, internal bool, labels map[string]string) (string, error) {
-	body := map[string]any{"Name": name, "Driver": "bridge", "Internal": internal, "Labels": labels, "CheckDuplicate": true}
+// CreateNetwork creates the bridge network spec describes.
+func (c *Client) CreateNetwork(ctx context.Context, spec NetworkSpec) (string, error) {
+	body := map[string]any{"Name": spec.Name, "Driver": "bridge", "Internal": spec.Internal, "Labels": spec.Labels, "CheckDuplicate": true}
+	if spec.Subnet.IsValid() {
+		body["IPAM"] = map[string]any{"Driver": "default", "Config": []IPAMConfig{{Subnet: spec.Subnet.String(), Gateway: spec.Gateway.String()}}}
+		body["Options"] = map[string]string{GatewayModeIPv4: "routed"}
+	}
 	var created struct {
 		ID string `json:"Id"`
 	}

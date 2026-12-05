@@ -1,6 +1,9 @@
 package actions
 
 import (
+	"context"
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"net/netip"
 	"path"
@@ -48,6 +51,8 @@ const (
 )
 
 var (
+	// zone is an environment's DNS zone, `<env>.<project>.internal` (ADR 0034).
+	zone     = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}\.[a-z][a-z0-9-]{0,39}\.internal$`)
 	envName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 	userSpec = regexp.MustCompile(`^(?:[0-9]{1,10}|[a-z_][a-z0-9_-]{0,31})(?::(?:[0-9]{1,10}|[a-z_][a-z0-9_-]{0,31}))?$`)
 	// forbiddenRoots may never be mount targets (SPEC 2.2).
@@ -128,13 +133,17 @@ func containerConfig(spec *agentv1.ContainerSpec, workloads Workloads) (string, 
 	if host.DNS, err = dnsServers(spec.GetDnsServers()); err != nil {
 		return "", docker.ContainerConfig{}, err
 	}
+	networking, err := routedEndpoint(spec, &host)
+	if err != nil {
+		return "", docker.ContainerConfig{}, err
+	}
 	if host.CapAdd, err = capAdd(spec.GetCapAdd()); err != nil {
 		return "", docker.ContainerConfig{}, err
 	}
 	if host.RestartPolicy, err = restartPolicy(spec.GetRestartPolicy()); err != nil {
 		return "", docker.ContainerConfig{}, err
 	}
-	config := docker.ContainerConfig{Image: spec.GetImageRef(), Cmd: command, Env: env, Labels: labels, ExposedPorts: ports, HostConfig: host}
+	config := docker.ContainerConfig{Image: spec.GetImageRef(), Cmd: command, Env: env, Labels: labels, ExposedPorts: ports, HostConfig: host, NetworkingConfig: networking}
 	if dir := spec.GetWorkingDir(); dir != "" {
 		if !cleanAbsolute(dir, maxWorkingDir) {
 			return "", docker.ContainerConfig{}, errInput
@@ -306,6 +315,72 @@ func diskBudget(input *agentv1.Resources) (uint64, error) {
 		return 0, errInput
 	}
 	return disk, nil
+}
+
+// routedEndpoint reads the address and the search domain a container takes on a routed network
+// (ADR 0034): both or neither, the address a private IPv4 in canonical text, and no name server of
+// the control plane's, since the network's gateway is the name server. The agent checks the
+// address against the network when it creates the container (onRoutedNetwork).
+func routedEndpoint(spec *agentv1.ContainerSpec, host *docker.HostConfig) (*docker.NetworkingConfig, error) {
+	address, search := spec.GetIpv4Address(), spec.GetDnsSearch()
+	if address == "" && search == "" {
+		return nil, nil
+	}
+	ip, err := netip.ParseAddr(address)
+	if err != nil || !ip.Is4() || ip.String() != address || !ip.IsPrivate() || !zone.MatchString(search) ||
+		len(spec.GetDnsServers()) > 0 {
+		return nil, errInput
+	}
+	host.DNSSearch = []string{search}
+	// Musl and glibc try the search domain only for names with fewer dots than ndots: a host whose
+	// resolv.conf says ndots:0, as Docker's own does, would otherwise break short names.
+	host.DNSOptions = []string{"ndots:1"}
+	return &docker.NetworkingConfig{EndpointsConfig: map[string]docker.EndpointSettings{
+		spec.GetNetwork(): {IPAMConfig: &docker.EndpointIPAMConfig{IPv4Address: address}},
+	}}, nil
+}
+
+// onRoutedNetwork checks a container against its network just before it is created (ADR 0034). A
+// routed network takes only a container with a host address of its subnet other than its gateway,
+// whose name server becomes that gateway; any other network takes no fixed address. A network that
+// does not exist is left to Docker, which refuses the container.
+func onRoutedNetwork(ctx context.Context, engine Engine, config *docker.ContainerConfig) error {
+	address := config.NetworkingConfig.Address(config.HostConfig.NetworkMode)
+	network, err := engine.NetworkByName(ctx, config.HostConfig.NetworkMode)
+	switch {
+	case errors.Is(err, docker.ErrNotFound) && !address.IsValid():
+		return nil
+	case err != nil:
+		return fmt.Errorf("inspect network: %w", err)
+	}
+	if network.Options[docker.GatewayModeIPv4] != "routed" {
+		if address.IsValid() {
+			return errRoutedAddress
+		}
+		return nil
+	}
+	if network.Labels[docker.ManagedLabel] != "true" || len(network.IPAM.Config) != 1 {
+		return errForeign
+	}
+	subnet, err := netip.ParsePrefix(network.IPAM.Config[0].Subnet)
+	if err != nil || !subnet.Addr().Is4() {
+		return errRoutedAddress
+	}
+	gateway, err := netip.ParseAddr(network.IPAM.Config[0].Gateway)
+	if err != nil || !address.IsValid() || !subnet.Contains(address) || address == subnet.Addr() ||
+		address == gateway || address == lastAddress(subnet) {
+		return errRoutedAddress
+	}
+	config.HostConfig.DNS = []string{gateway.String()}
+	return nil
+}
+
+// lastAddress is the broadcast address of an IPv4 subnet.
+func lastAddress(subnet netip.Prefix) netip.Addr {
+	first := subnet.Masked().Addr().As4()
+	var last [4]byte
+	binary.BigEndian.PutUint32(last[:], binary.BigEndian.Uint32(first[:])|(uint32(1)<<(32-subnet.Bits())-1))
+	return netip.AddrFrom4(last)
 }
 
 func dnsServers(input []string) ([]string, error) {

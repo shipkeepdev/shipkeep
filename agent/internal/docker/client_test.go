@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,6 +53,52 @@ func TestClientMatchesNetworkNamesExactly(t *testing.T) {
 	}
 	if _, err := client.NetworkByName(context.Background(), "sk-ap"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("prefix matched: %v", err)
+	}
+}
+
+// ADR 0034: a routed network carries its subnet, its gateway and the routed IPv4 gateway mode; a
+// plain one leaves both to Docker.
+func TestClientCreatesRoutedNetworks(t *testing.T) {
+	var bodies []map[string]any
+	client := fakeDaemon(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/"+apiVersion+"/networks/create" {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "bad body", http.StatusBadRequest)
+			return
+		}
+		bodies = append(bodies, body)
+		_ = json.NewEncoder(w).Encode(map[string]string{"Id": "n1"})
+	})
+	subnet := netip.MustParsePrefix("10.216.8.0/27")
+	if _, err := client.CreateNetwork(context.Background(), NetworkSpec{Name: "sk-env-prod", Labels: map[string]string{ManagedLabel: "true"}, Subnet: subnet, Gateway: subnet.Addr().Next()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CreateNetwork(context.Background(), NetworkSpec{Name: "sk-plain"}); err != nil {
+		t.Fatal(err)
+	}
+	routed, _ := json.Marshal(bodies[0])
+	want := `"IPAM":{"Config":[{"Gateway":"10.216.8.1","Subnet":"10.216.8.0/27"}],"Driver":"default"}`
+	if !strings.Contains(string(routed), want) || !strings.Contains(string(routed), `"Options":{"`+GatewayModeIPv4+`":"routed"}`) {
+		t.Fatalf("routed body = %s", routed)
+	}
+	if _, ok := bodies[1]["IPAM"]; ok {
+		t.Fatalf("plain body has IPAM: %v", bodies[1])
+	}
+	if _, ok := bodies[1]["Options"]; ok {
+		t.Fatalf("plain body has options: %v", bodies[1])
+	}
+	network := Network{Options: map[string]string{GatewayModeIPv4: "routed"}}
+	network.IPAM.Config = []IPAMConfig{{Subnet: "10.216.8.0/27", Gateway: "10.216.8.1"}}
+	if !network.Routed(subnet, subnet.Addr().Next()) || network.Routed(netip.MustParsePrefix("10.216.8.32/27"), netip.MustParseAddr("10.216.8.33")) {
+		t.Fatal("Routed does not compare subnet and gateway")
+	}
+	network.Options[GatewayModeIPv4] = "nat"
+	if network.Routed(subnet, subnet.Addr().Next()) {
+		t.Fatal("a NAT network counted as routed")
 	}
 }
 

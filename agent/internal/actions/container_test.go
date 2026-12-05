@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -349,5 +350,120 @@ func TestCreateContainerLabelsTheSecretNamesOnly(t *testing.T) {
 		t.Fatalf("label %q", config.Labels[SecretEnvLabel])
 	} else if _, set := config.Labels[SecretEnvLabel]; !set {
 		t.Fatal("a container without secrets has no label")
+	}
+}
+
+// routedSpec is validSpec on the routed network of its environment (ADR 0034).
+func routedSpec(address string) *agentv1.ContainerSpec {
+	spec := validSpec()
+	spec.Network = "sk-env-prod"
+	spec.Ipv4Address = address
+	spec.DnsSearch = "prod.shop.internal"
+	return spec
+}
+
+// ensureRouted gives engine the routed network sk-env-prod on 10.216.8.0/27.
+func ensureRouted(t *testing.T, engine *fakeEngine) {
+	t.Helper()
+	update := run(t, engine, &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureNetwork{EnsureNetwork: &agentv1.EnsureNetwork{Name: "sk-env-prod", Subnet: "10.216.8.0/27"}}})
+	if !succeeded(update) {
+		t.Fatalf("routed network: %v", update)
+	}
+}
+
+// ADR 0034: on a routed network, a container takes the address the control plane gave, its
+// gateway as name server, its environment's zone as search domain, and ndots:1.
+func TestRoutedContainerTakesItsAddressAndTheGatewayAsNameServer(t *testing.T) {
+	engine := newFakeEngine()
+	ensureRouted(t, engine)
+	if update := create(t, engine, routedSpec("10.216.8.2")); !succeeded(update) {
+		t.Fatalf("routed container refused: %v", update)
+	}
+	config := engine.created[len(engine.created)-1]
+	if got := config.NetworkingConfig.Address("sk-env-prod"); got != netip.MustParseAddr("10.216.8.2") {
+		t.Fatalf("address = %v", got)
+	}
+	host := config.HostConfig
+	if !slices.Equal(host.DNS, []string{"10.216.8.1"}) || !slices.Equal(host.DNSSearch, []string{"prod.shop.internal"}) ||
+		!slices.Equal(host.DNSOptions, []string{"ndots:1"}) {
+		t.Fatalf("dns = %v %v %v", host.DNS, host.DNSSearch, host.DNSOptions)
+	}
+	// A release task on the same network gets the same treatment.
+	task := routedSpec("10.216.8.3")
+	task.Name = "sk-api-r42-release"
+	update := run(t, engine, &agentv1.ActionRequest{Action: &agentv1.ActionRequest_RunReleaseTask{RunReleaseTask: &agentv1.RunReleaseTask{Spec: task}}})
+	if !succeeded(update) {
+		t.Fatalf("routed release task refused: %v", update)
+	}
+	if got := engine.created[len(engine.created)-1].HostConfig.DNS; !slices.Equal(got, []string{"10.216.8.1"}) {
+		t.Fatalf("release task dns = %v", got)
+	}
+}
+
+// ADR 0034: the address must be a host of the network's /27 other than its gateway, a routed
+// network takes no container without one, and any other network takes no fixed address.
+func TestRoutedContainerRefusesAddressesThatDoNotFitItsNetwork(t *testing.T) {
+	for _, address := range []string{"10.216.8.0", "10.216.8.1", "10.216.8.31", "10.216.8.32", "10.216.16.2", "192.168.1.2"} {
+		engine := newFakeEngine()
+		ensureRouted(t, engine)
+		if succeeded(create(t, engine, routedSpec(address))) || len(engine.created) != 0 {
+			t.Errorf("created a container at %s on 10.216.8.0/27", address)
+		}
+	}
+	engine := newFakeEngine()
+	ensureRouted(t, engine)
+	plain := validSpec()
+	plain.Network = "sk-env-prod"
+	if succeeded(create(t, engine, plain)) || len(engine.created) != 0 {
+		t.Error("created a container without an address on a routed network")
+	}
+	engine = newFakeEngine()
+	engine.networks["sk-env-prod"] = docker.Network{ID: "p", Name: "sk-env-prod", Labels: map[string]string{docker.ManagedLabel: "true"}}
+	if succeeded(create(t, engine, routedSpec("10.216.8.2"))) || len(engine.created) != 0 {
+		t.Error("gave a fixed address on a network whose subnet Docker chooses")
+	}
+	engine = newFakeEngine()
+	foreign := docker.Network{ID: "f", Name: "sk-env-prod", Options: map[string]string{docker.GatewayModeIPv4: "routed"}}
+	foreign.IPAM.Config = []docker.IPAMConfig{{Subnet: "10.216.8.0/27", Gateway: "10.216.8.1"}}
+	engine.networks["sk-env-prod"] = foreign
+	if succeeded(create(t, engine, routedSpec("10.216.8.2"))) || len(engine.created) != 0 {
+		t.Error("created a container on a routed network Shipkeep does not manage")
+	}
+}
+
+// ADR 0034: the address and the search domain come together, in canonical text, without name
+// servers of the control plane's.
+func TestCreateContainerRejectsMaliciousRoutedFields(t *testing.T) {
+	cases := map[string]func(*agentv1.ContainerSpec){
+		"address alone":        func(s *agentv1.ContainerSpec) { s.DnsSearch = "" },
+		"search alone":         func(s *agentv1.ContainerSpec) { s.Ipv4Address = "" },
+		"name servers too":     func(s *agentv1.ContainerSpec) { s.DnsServers = []string{"10.216.8.1"} },
+		"public address":       func(s *agentv1.ContainerSpec) { s.Ipv4Address = "8.8.8.8" },
+		"address with zeros":   func(s *agentv1.ContainerSpec) { s.Ipv4Address = "10.216.8.02" },
+		"address with prefix":  func(s *agentv1.ContainerSpec) { s.Ipv4Address = "10.216.8.2/27" },
+		"mapped address":       func(s *agentv1.ContainerSpec) { s.Ipv4Address = "::ffff:10.216.8.2" },
+		"IPv6 address":         func(s *agentv1.ContainerSpec) { s.Ipv4Address = "fd00::2" },
+		"address with space":   func(s *agentv1.ContainerSpec) { s.Ipv4Address = "10.216.8.2 " },
+		"address with newline": func(s *agentv1.ContainerSpec) { s.Ipv4Address = "10.216.8.2\n" },
+		"search with dot":      func(s *agentv1.ContainerSpec) { s.DnsSearch = "prod.shop.internal." },
+		"search upper case":    func(s *agentv1.ContainerSpec) { s.DnsSearch = "Prod.shop.internal" },
+		"search one label":     func(s *agentv1.ContainerSpec) { s.DnsSearch = "prod.internal" },
+		"search three labels":  func(s *agentv1.ContainerSpec) { s.DnsSearch = "a.prod.shop.internal" },
+		"search other domain":  func(s *agentv1.ContainerSpec) { s.DnsSearch = "prod.shop.example.com" },
+		"search empty label":   func(s *agentv1.ContainerSpec) { s.DnsSearch = "prod..internal" },
+		"search hyphen first":  func(s *agentv1.ContainerSpec) { s.DnsSearch = "-prod.shop.internal" },
+		"search long label":    func(s *agentv1.ContainerSpec) { s.DnsSearch = strings.Repeat("a", 41) + ".shop.internal" },
+		"search injection":     func(s *agentv1.ContainerSpec) { s.DnsSearch = "prod.shop.internal\noptions ndots:15" },
+		"search NUL":           func(s *agentv1.ContainerSpec) { s.DnsSearch = "prod.shop.internal\x00" },
+	}
+	for name, mutate := range cases {
+		spec := routedSpec("10.216.8.2")
+		mutate(spec)
+		if _, _, err := containerConfig(spec, Workloads{}); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, _, err := containerConfig(routedSpec("10.216.8.2"), Workloads{}); err != nil {
+		t.Fatalf("a valid routed spec was refused: %v", err)
 	}
 }
