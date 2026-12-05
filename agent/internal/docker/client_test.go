@@ -93,9 +93,20 @@ func TestClientCreatesRoutedNetworks(t *testing.T) {
 	}
 	network := Network{Options: map[string]string{GatewayModeIPv4: "routed"}}
 	network.IPAM.Config = []IPAMConfig{{Subnet: "10.216.8.0/27", Gateway: "10.216.8.1"}}
-	if !network.Routed(subnet, subnet.Addr().Next()) || network.Routed(netip.MustParsePrefix("10.216.8.32/27"), netip.MustParseAddr("10.216.8.33")) {
+	gateway := subnet.Addr().Next()
+	if !network.Routed(subnet, gateway) ||
+		network.Routed(netip.MustParsePrefix("10.216.8.32/27"), gateway) ||
+		network.Routed(subnet, gateway.Next()) {
 		t.Fatal("Routed does not compare subnet and gateway")
 	}
+	// No range, or a second one (IPv6 that Docker added): not the network the agent made.
+	for _, ranges := range [][]IPAMConfig{nil, {{Subnet: "10.216.8.0/27", Gateway: "10.216.8.1"}, {Subnet: "fd36:43c6:adbd::/64", Gateway: "fd36:43c6:adbd::1"}}} {
+		network.IPAM.Config = ranges
+		if network.Routed(subnet, gateway) {
+			t.Fatalf("routed with ranges %v", ranges)
+		}
+	}
+	network.IPAM.Config = []IPAMConfig{{Subnet: "10.216.8.0/27", Gateway: "10.216.8.1"}}
 	network.Options[GatewayModeIPv4] = "nat"
 	if network.Routed(subnet, subnet.Addr().Next()) {
 		t.Fatal("a NAT network counted as routed")
