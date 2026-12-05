@@ -103,6 +103,10 @@ func Validate(message *agentv1.ConfigurePrivateNetwork, meshAddress netip.Addr) 
 	if !ok || !within(pool, block) {
 		return Config{}, invalid("block is not an aligned /%d of the pool", wireguard.BlockBits)
 	}
+	// The mesh's address is IPv4 (ADR 0033); anything else is refused, never derived from.
+	if meshAddress.IsValid() && !meshAddress.Is4() {
+		return Config{}, invalid("the node's WireGuard address is not IPv4")
+	}
 	if meshAddress.IsValid() && block != wireguard.BlockOf(pool, meshAddress) {
 		return Config{}, invalid("block is not the one the node's WireGuard address derives")
 	}

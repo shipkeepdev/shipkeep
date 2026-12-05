@@ -53,6 +53,12 @@ func TestValidateAcceptsASetOfADR0034(t *testing.T) {
 	if _, err := Validate(validSet(), netip.Addr{}); err == nil {
 		t.Fatal("upstreams on a node without a mesh address")
 	}
+	// A mesh address that is not IPv4 is refused, never derived from.
+	for _, address := range []string{"fd00::7", "::ffff:10.210.3.7"} {
+		if _, err := Validate(validSet(), netip.MustParseAddr(address)); !errors.Is(err, ErrInvalid) {
+			t.Errorf("mesh address %s: %v", address, err)
+		}
+	}
 	noUpstream := validSet()
 	noUpstream.Environments[0].Upstreams = nil
 	if _, err := Validate(noUpstream, netip.Addr{}); err != nil {
