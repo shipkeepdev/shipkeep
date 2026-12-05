@@ -67,7 +67,7 @@ func TestFirewallIsSetAgainAsSoonAsTheKernelReportsAChange(t *testing.T) {
 	var sets counter
 	changes := make(chan struct{}, 1)
 	firewall := &Firewall{
-		Set:   func(context.Context) error { sets.add(); return nil },
+		Set:   func(context.Context, *Private) error { sets.add(); return nil },
 		Watch: func(context.Context) (<-chan struct{}, error) { return changes, nil },
 		// Only a notification can set it again within the test.
 		Interval: time.Hour,
@@ -88,7 +88,7 @@ func TestFirewallNotificationsThatStopStartAgainAndTheTableIsSetMeanwhile(t *tes
 	var sets, watches counter
 	streams := make(chan chan struct{}, 4)
 	firewall := &Firewall{
-		Set: func(context.Context) error { sets.add(); return nil },
+		Set: func(context.Context, *Private) error { sets.add(); return nil },
 		Watch: func(context.Context) (<-chan struct{}, error) {
 			watches.add()
 			stream := make(chan struct{}, 1)
@@ -125,7 +125,7 @@ func TestFirewallNotificationsThatCannotStartAreTriedAgainAndSaidOnce(t *testing
 	)
 	var logs syncBuffer
 	firewall := &Firewall{
-		Set: func(context.Context) error { return nil },
+		Set: func(context.Context, *Private) error { return nil },
 		Watch: func(context.Context) (<-chan struct{}, error) {
 			watches.add()
 			mu.Lock()
@@ -159,7 +159,7 @@ func TestFirewallIsSetAtOnceThenKeptAndSaysWhyNot(t *testing.T) {
 		attempts int
 		failWith error
 	)
-	set := func(context.Context) error {
+	set := func(context.Context, *Private) error {
 		mu.Lock()
 		defer mu.Unlock()
 		attempts++
@@ -217,7 +217,7 @@ func TestFirewallIsSetAtOnceThenKeptAndSaysWhyNot(t *testing.T) {
 
 func TestFirewallSetNowReportsEveryOtherFailure(t *testing.T) {
 	var logs syncBuffer
-	firewall := &Firewall{Set: func(context.Context) error { return errors.New("no nf_tables") }, Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	firewall := &Firewall{Set: func(context.Context, *Private) error { return errors.New("no nf_tables") }, Logger: slog.New(slog.NewTextHandler(&logs, nil))}
 	for range 2 {
 		if firewall.SetNow(t.Context()) {
 			t.Fatal("a failed setting reported success")
@@ -232,7 +232,7 @@ func TestFirewallSetNowReportsEveryOtherFailure(t *testing.T) {
 func TestFirewallRunEndsWhileASettingWaits(t *testing.T) {
 	started := make(chan struct{})
 	firewall := &Firewall{
-		Set: func(ctx context.Context) error {
+		Set: func(ctx context.Context, _ *Private) error {
 			close(started)
 			<-ctx.Done()
 			return ctx.Err()
@@ -252,5 +252,38 @@ func TestFirewallRunEndsWhileASettingWaits(t *testing.T) {
 	}
 	if ready, reason := firewall.Ready(); ready || !errors.Is(reason, context.Canceled) {
 		t.Fatalf("ready %v, reason %v", ready, reason)
+	}
+}
+
+// A setting under way when a newer private part arrives finishes first: the newer part is the last
+// one written, never overwritten by the older one.
+func TestFirewallSettingsNeverWriteAnOlderPrivatePartLast(t *testing.T) {
+	older, newer := &Private{}, &Private{}
+	entered, release := make(chan struct{}), make(chan struct{})
+	var mu sync.Mutex
+	var written []*Private
+	firewall := &Firewall{Set: func(_ context.Context, private *Private) error {
+		if private == older {
+			close(entered)
+			<-release
+		}
+		mu.Lock()
+		written = append(written, private)
+		mu.Unlock()
+		return nil
+	}}
+	done := make(chan struct{}, 2)
+	go func() { firewall.SetPrivate(t.Context(), older); done <- struct{}{} }()
+	<-entered
+	go func() { firewall.SetPrivate(t.Context(), newer); done <- struct{}{} }()
+	// Give the newer setting time to reach the table while the older one waits.
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	<-done
+	<-done
+	mu.Lock()
+	defer mu.Unlock()
+	if len(written) != 2 || written[1] != newer {
+		t.Fatalf("written in this order: %v (older %p, newer %p)", written, older, newer)
 	}
 }

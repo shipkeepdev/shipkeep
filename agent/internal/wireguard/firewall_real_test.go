@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"net/netip"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -84,17 +85,17 @@ func TestRealFirewallIsSetWholeAndComesBackAfterAChange(t *testing.T) {
 			t.Fatalf("%s: rules per chain %v, want %v", when, got, want)
 		}
 		// The kernel's copy reads back as the agent's: an intact table is left alone.
-		if intact, err := firewallIntact(conn); err != nil || !intact {
+		if intact, err := firewallIntact(conn, nil); err != nil || !intact {
 			t.Fatalf("%s: intact %v, %v", when, intact, err)
 		}
 	}
 	// On a fresh server: no table yet.
-	if err := SetFirewall(t.Context()); err != nil {
+	if err := SetFirewall(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	check("first setting")
 	// Again: the same table, not a second copy of its rules.
-	if err := SetFirewall(t.Context()); err != nil {
+	if err := SetFirewall(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	check("second setting")
@@ -116,10 +117,10 @@ func TestRealFirewallIsSetWholeAndComesBackAfterAChange(t *testing.T) {
 	if got := meshRules(t, conn); got["input"] != 4 {
 		t.Fatalf("the change did not land: %v", got)
 	}
-	if intact, err := firewallIntact(conn); err != nil || intact {
+	if intact, err := firewallIntact(conn, nil); err != nil || intact {
 		t.Fatalf("a changed table reads as intact: %v, %v", intact, err)
 	}
-	if err := SetFirewall(t.Context()); err != nil {
+	if err := SetFirewall(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	check("after a changed table")
@@ -132,7 +133,7 @@ func TestRealFirewallIsSetWholeAndComesBackAfterAChange(t *testing.T) {
 	if got := meshRules(t, conn); got != nil {
 		t.Fatalf("the table is still there: %v", got)
 	}
-	if err := SetFirewall(t.Context()); err != nil {
+	if err := SetFirewall(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	check("after a deleted table")
@@ -213,7 +214,7 @@ func TestRealFirewallComesBackAtOnceAfterEveryChangeAndNeverLoops(t *testing.T) 
 		t.Helper()
 		deadline := time.Now().Add(2 * time.Second)
 		for {
-			intact, err := firewallIntact(conn)
+			intact, err := firewallIntact(conn, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -275,4 +276,94 @@ func TestRealFirewallComesBackAtOnceAfterEveryChangeAndNeverLoops(t *testing.T) 
 		conn.FlushRuleset()
 		flush()
 	})
+}
+
+// An element added by hand to a set of the private network goes at once, not at the next check
+// (ADR 0034): an element event names no table, and still wakes the keeper.
+func TestRealFirewallTakesBackAnElementAddedByHandAtOnce(t *testing.T) {
+	throwawayNamespace(t)
+	conn, err := nftables.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	private := &Private{
+		Pool: netip.MustParsePrefix("10.216.0.0/13"), Block: netip.MustParsePrefix("10.216.56.0/21"),
+		Pairs: [][2]netip.Prefix{
+			{netip.MustParsePrefix("10.216.8.0/27"), netip.MustParsePrefix("10.216.56.0/27")},
+			{netip.MustParsePrefix("10.216.56.0/27"), netip.MustParsePrefix("10.216.8.0/27")},
+		},
+		Upstreams: []AllowedUpstream{{Source: netip.MustParseAddr("10.210.7.2"), Target: netip.MustParseAddrPort("10.216.56.2:8081")}},
+	}
+	// Count the agent's writes, each of which adds the table again: its own elements, which wake
+	// it too, must not make it write in a loop.
+	var writes atomic.Int64
+	watcher, err := nftables.New(nftables.AsLasting())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = watcher.CloseLasting() }()
+	events, err := watcher.AddMonitor(nftables.NewMonitor(nftables.WithMonitorObject(nftables.MonitorObjectTables), nftables.WithMonitorEventBuffer(64)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for event := range events {
+			if table, ok := event.Data.(*nftables.Table); ok && event.Type == nftables.MonitorEventTypeNewTable && table.Name == FirewallTable {
+				writes.Add(1)
+			}
+		}
+	}()
+	ctx, cancel := context.WithCancel(t.Context())
+	firewall := &Firewall{Interval: time.Hour}
+	if !firewall.SetPrivate(ctx, private) {
+		_, reason := firewall.Ready()
+		t.Fatalf("the table was not set: %v", reason)
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); firewall.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	// The watch starts with Run: give it a moment before the change.
+	time.Sleep(200 * time.Millisecond)
+
+	table := &nftables.Table{Family: nftables.TableFamilyINet, Name: FirewallTable}
+	for _, added := range []struct {
+		set     string
+		element nftables.SetElement
+	}{
+		// staging on another node to prod here
+		{pairsSet, nftables.SetElement{Key: []byte{10, 216, 8, 32, 10, 216, 56, 0}, KeyEnd: []byte{10, 216, 8, 63, 10, 216, 56, 31}}},
+		// another node to an upstream no route of its names
+		{upstreamsSet, nftables.SetElement{Key: []byte{10, 210, 7, 3, 10, 216, 56, 2, 0x1f, 0x91, 0, 0}}},
+	} {
+		set, err := conn.GetSetByName(table, added.set)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.SetAddElements(set, []nftables.SetElement{added.element}); err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			intact, err := firewallIntact(conn, private)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if intact {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("an element added by hand to %s stayed for 2 seconds", added.set)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	time.Sleep(300 * time.Millisecond)
+	before := writes.Load()
+	time.Sleep(500 * time.Millisecond)
+	if after := writes.Load(); after != before {
+		t.Fatalf("the table was written %d more times with nothing changed: a loop", after-before)
+	}
 }
