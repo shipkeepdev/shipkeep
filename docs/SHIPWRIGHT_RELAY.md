@@ -15,9 +15,14 @@ other is off.
 
 It runs when a pull request is opened, reopened, pushed to or marked ready for
 review, and when a comment on a pull request contains `/shipwright` or
-`@shipwrightbot`. The job starts only for a pull request whose branch is in this
-repository and whose author is an owner, a member or a collaborator, or for a
-comment written by one of them. Drafts, forks and bot authors never start it.
+`@shipwrightbot`. Who starts the job depends on what asks:
+
+- An event starts it only for a pull request that is not a draft, whose branch
+  is in this repository and whose author is an owner, a member or a
+  collaborator. A draft, a fork or a bot author is never reviewed on an event.
+- A command starts it on any pull request, a draft or a fork included, when the
+  comment is written by an owner, a member or a collaborator. Asking for the
+  review of someone else's pull request is their decision to make.
 
 The job checks out nothing and runs no code from the pull request. It mints a
 token of the relay App, valid for Actions on the private repository only, and
