@@ -136,11 +136,12 @@ func New(host string) (*Client, error) {
 
 // Network is the subset of a network the agent relies on.
 type Network struct {
-	ID      string            `json:"Id"`
-	Name    string            `json:"Name"`
-	Labels  map[string]string `json:"Labels"`
-	Options map[string]string `json:"Options"`
-	IPAM    struct {
+	ID       string            `json:"Id"`
+	Name     string            `json:"Name"`
+	Labels   map[string]string `json:"Labels"`
+	Options  map[string]string `json:"Options"`
+	Internal bool              `json:"Internal"`
+	IPAM     struct {
 		Config []IPAMConfig `json:"Config"`
 	} `json:"IPAM"`
 }
@@ -171,9 +172,10 @@ type NetworkSpec struct {
 }
 
 // Routed reports whether the network was created in the routed IPv4 gateway mode with exactly
-// subnet and gateway.
+// subnet and gateway, and is not internal: an internal bridge would carry no traffic between
+// servers.
 func (n Network) Routed(subnet netip.Prefix, gateway netip.Addr) bool {
-	return n.Options[GatewayModeIPv4] == "routed" && len(n.IPAM.Config) == 1 &&
+	return n.Options[GatewayModeIPv4] == "routed" && !n.Internal && len(n.IPAM.Config) == 1 &&
 		n.IPAM.Config[0].Subnet == subnet.String() && n.IPAM.Config[0].Gateway == gateway.String()
 }
 

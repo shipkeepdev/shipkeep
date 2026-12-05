@@ -219,7 +219,8 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork, private Private
 	spec := docker.NetworkSpec{Name: name, Internal: action.GetInternal(), Labels: map[string]string{docker.ManagedLabel: "true"}}
 	version := "ensure-network-v1"
 	if subnet.IsValid() {
-		// ADR 0034: the gateway is always the subnet's first address, where the agent's DNS answers.
+		// ADR 0034: the gateway is always the subnet's first host address (10.216.8.1 for
+		// 10.216.8.0/27), where the agent's DNS answers.
 		spec.Subnet, spec.Gateway, version = subnet, subnet.Addr().Next(), "ensure-routed-network-v1"
 		// An internal bridge reaches no other subnet: no traffic between servers would cross it.
 		if spec.Internal {

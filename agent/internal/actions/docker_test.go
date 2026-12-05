@@ -292,7 +292,7 @@ func TestEnsureNetworkCreatesOnceAndRefusesForeignNetworks(t *testing.T) {
 	}
 }
 
-// ADR 0034: a routed network takes the given /27 with its first address as gateway, is ensured
+// ADR 0034: a routed network takes the given /27 with its first host address as gateway, is ensured
 // again without a second creation, and is never confused with a network of another subnet or mode.
 func TestEnsureNetworkCreatesARoutedNetworkOnce(t *testing.T) {
 	engine := newFakeEngine()
@@ -318,12 +318,17 @@ func TestEnsureNetworkCreatesARoutedNetworkOnce(t *testing.T) {
 		return network
 	}
 	routed := map[string]string{docker.GatewayModeIPv4: "routed"}
+	internal := func(network docker.Network) docker.Network {
+		network.Internal = true
+		return network
+	}
 	for name, existing := range map[string]docker.Network{
 		"routed on another subnet":         other("10.216.8.32/27", "10.216.8.33", routed),
 		"plain, its subnet Docker's":       other("", "", nil),
 		"on the same subnet, not routed":   other("10.216.8.0/27", "10.216.8.1", nil),
 		"on the same subnet, in NAT mode":  other("10.216.8.0/27", "10.216.8.1", map[string]string{docker.GatewayModeIPv4: "nat"}),
 		"on the same subnet, another gate": other("10.216.8.0/27", "10.216.8.30", routed),
+		"on the same subnet, internal":     internal(other("10.216.8.0/27", "10.216.8.1", routed)),
 	} {
 		engine.networks["sk-env-other"] = existing
 		if succeeded(ensure("sk-env-other", "10.216.8.0/27")) {
