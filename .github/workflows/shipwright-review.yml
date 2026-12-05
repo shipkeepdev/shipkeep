@@ -1,0 +1,113 @@
+# Asks Shipwright, in its own repository, to review a pull request. This workflow reads no code
+# from the pull request and holds no review credential: it passes a number and a reason.
+name: Shipwright review request
+'on':
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  request:
+    name: Request a Shipwright review
+    # Only maintainers' pull requests and maintainers' commands leave this repository. The
+    # reviewer checks the same facts again from the API before it spends anything.
+    if: >-
+      github.repository == 'shipkeepdev/shipkeep' &&
+      vars.SHIPWRIGHT_REVIEW_ENABLED == 'true' && (
+        (github.event_name == 'pull_request_target' &&
+          !github.event.pull_request.draft &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.type == 'User' &&
+          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
+            github.event.pull_request.author_association)) ||
+        (github.event_name == 'issue_comment' &&
+          github.event.issue.pull_request &&
+          github.event.comment.user.type == 'User' &&
+          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
+            github.event.comment.author_association) &&
+          (contains(github.event.comment.body, '/shipwright') ||
+            contains(github.event.comment.body, '@shipwrightbot')))
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Mint a token that can only start the reviewer
+        id: token
+        timeout-minutes: 2
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SHIPWRIGHT_RELAY_CLIENT_ID }}
+          private-key: ${{ secrets.SHIPWRIGHT_RELAY_PRIVATE_KEY }}
+          owner: shipkeepdev
+          repositories: shipwright
+          permission-actions: write
+          github-api-url: https://api.github.com
+          skip-token-revoke: false
+      - name: Start the review
+        timeout-minutes: 1
+        env:
+          RELAY_TOKEN: ${{ steps.token.outputs.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        shell: bash
+        run: |
+          python3 -I -S -B - <<'PY'
+          import json, os, re, sys, urllib.request
+
+          DISPATCH = "/repos/shipkeepdev/shipwright/actions/workflows/direct-review.yml/dispatches"
+          REASONS = {("pull_request_target", "opened"): "opened",
+                     ("pull_request_target", "reopened"): "opened",
+                     ("pull_request_target", "synchronize"): "push",
+                     ("pull_request_target", "ready_for_review"): "ready",
+                     ("issue_comment", "created"): "comment"}
+
+          def require(ok):
+              if not ok:
+                  raise ValueError("Review request refused")
+
+          def number(text):
+              require(isinstance(text, str) and re.fullmatch(r"[1-9][0-9]{0,17}", text))
+              return text
+
+          def plan(env):
+              # Everything sent is a number or one of five fixed words: no title, no branch
+              # name and no comment text ever leaves this job.
+              require(env["GITHUB_REPOSITORY"] == "shipkeepdev/shipkeep")
+              reason = REASONS.get((env["EVENT_NAME"], env["EVENT_ACTION"]))
+              require(reason is not None)
+              comment = number(env["COMMENT_ID"]) if reason == "comment" else ""
+              return {"pr": number(env["PR_NUMBER"]), "reason": reason, "comment_id": comment}
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+
+          def post(path, token, body):
+              require(path == DISPATCH)
+              req = urllib.request.Request("https://api.github.com" + path, method="POST",
+                  data=json.dumps(body, separators=(",", ":")).encode(),
+                  headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+                           "X-GitHub-Api-Version": "2026-03-10", "Content-Type": "application/json",
+                           "User-Agent": "shipwright-review-request-v1"})
+              opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+              with opener.open(req, timeout=15) as response:
+                  require(response.status in (200, 204))
+
+          def main(env, call):
+              token = env["RELAY_TOKEN"]
+              require(0 < len(token) <= 4096 and all(32 < ord(c) < 127 for c in token))
+              call(DISPATCH, token, {"ref": "main", "inputs": plan(env)})
+
+          if __name__ == "__main__":
+              try:
+                  main(os.environ, post)
+                  print("Review requested")
+              except Exception:
+                  # No token, body or URL is logged.
+                  print("::error::The Shipwright review could not be requested")
+                  sys.exit(1)
+          PY

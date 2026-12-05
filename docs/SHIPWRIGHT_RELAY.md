@@ -6,6 +6,34 @@ does not enable a provider and does not authorize a live review. The integration
 belongs to the separate private Shipwright review engine; it does not change the
 Shipkeep control plane, node agent, deployment contract or user data model.
 
+## Review request
+
+`shipwright-review.yml` is the direct path to the reviewer. It is disabled unless
+repository variable `SHIPWRIGHT_REVIEW_ENABLED` is exactly `true`, and it is
+independent of the three relay workflows below: either path can be on while the
+other is off.
+
+It runs when a pull request is opened, reopened, pushed to or marked ready for
+review, and when a comment on a pull request contains `/shipwright` or
+`@shipwrightbot`. The job starts only for a pull request whose branch is in this
+repository and whose author is an owner, a member or a collaborator, or for a
+comment written by one of them. Drafts, forks and bot authors never start it.
+
+The job checks out nothing and runs no code from the pull request. It mints a
+token of the relay App, valid for Actions on the private repository only, and
+dispatches the fixed workflow `direct-review.yml` there with three inputs: the
+pull request number, one of five fixed reasons (`opened`, `push`, `ready`,
+`comment`, `manual`) and, for a command, the id of the comment. No title, branch
+name, description or comment text leaves the job. The reviewer reads the pull
+request and the comment again through the API and decides by itself whether to
+review, so a forged dispatch can at most ask for a review that a maintainer could
+ask for. It uses the same variables and secret as the relays:
+`SHIPWRIGHT_RELAY_CLIENT_ID` and `SHIPWRIGHT_RELAY_PRIVATE_KEY`.
+
+Commands, in a comment on the pull request: `/shipwright review` reviews what
+changed since the last review, `/shipwright review full` reviews the whole
+change again, `/shipwright help` lists the commands.
+
 ## Events and trust boundary
 
 `shipwright-collector.yml` emits a fixed signal for pull requests opened,
