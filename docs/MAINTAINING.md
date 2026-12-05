@@ -58,6 +58,7 @@ Zero required approvals: with one maintainer, GitHub does not let an author appr
 - Renovate opens dependency updates (`renovate.json`).
 - Private vulnerability reporting is enabled in the repository's security settings.
 - CodeRabbit reviews pull requests (ADR 0018, `.coderabbit.yaml`).
+- Shipwright reviews maintainers' pull requests under the conditions of ADR 0035 (no draft, no fork, no bot author; a change that is only documentation is left alone), and any pull request when an owner, a member or a collaborator comments `/shipwright review` on it (`docs/SHIPWRIGHT_RELAY.md`).
 - GitHub Discussions takes questions and ideas. The forms are in `.github/DISCUSSION_TEMPLATE/`, named after each category's slug; categories are managed in the web UI.
 - Pull requests are squash-merged and their branches deleted.
 
