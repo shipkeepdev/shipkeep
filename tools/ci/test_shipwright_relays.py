@@ -321,6 +321,64 @@ class RelayTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ns["wake"](wake_env, lambda p,t,b=None: self.fail("must not POST") if b else remaining.pop(0))
 
+    def test_review_request_sends_numbers_and_a_fixed_reason_only(self):
+        w = workflow("shipwright-review.yml")
+        self.assertEqual(set(w["on"]), {"pull_request_target", "issue_comment"})
+        job = w["jobs"]["request"]
+        self.assertEqual(job["permissions"], {})
+        for guard in ("SHIPWRIGHT_REVIEW_ENABLED == 'true'", "!github.event.pull_request.draft",
+                      "head.repo.full_name == github.repository", "author_association"):
+            self.assertIn(guard, job["if"])
+        mint, start = job["steps"]
+        self.assertEqual(mint["with"]["repositories"], "shipwright")
+        self.assertEqual({k: v for k, v in mint["with"].items() if k.startswith("permission-")},
+                         {"permission-actions": "write"})
+        self.assertFalse(mint["with"]["skip-token-revoke"])
+        # Nothing an author writes reaches the job: no title, branch, body or login.
+        self.assertEqual(set(start["env"]), {"RELAY_TOKEN", "EVENT_NAME", "EVENT_ACTION", "PR_NUMBER", "COMMENT_ID"})
+        for value in start["env"].values():
+            for free_text in ("title", "body", "ref", "login", "label"):
+                self.assertNotIn(free_text, value)
+        ns = {"__name__": "contract_test"}
+        exec(compile(code(start), "inline-review-request", "exec"), ns)
+        push = {"GITHUB_REPOSITORY": "shipkeepdev/shipkeep", "EVENT_NAME": "pull_request_target",
+                "EVENT_ACTION": "synchronize", "PR_NUMBER": "7", "COMMENT_ID": "", "RELAY_TOKEN": "synthetic-token"}
+        self.assertEqual(ns["plan"](push), {"pr": "7", "reason": "push", "comment_id": ""})
+        self.assertEqual(ns["plan"]({**push, "EVENT_ACTION": "ready_for_review"})["reason"], "ready")
+        self.assertEqual(ns["plan"]({**push, "EVENT_ACTION": "reopened"})["reason"], "opened")
+        command = {**push, "EVENT_NAME": "issue_comment", "EVENT_ACTION": "created", "COMMENT_ID": "55"}
+        self.assertEqual(ns["plan"](command), {"pr": "7", "reason": "comment", "comment_id": "55"})
+        for refused in [{"PR_NUMBER": "7; id"}, {"PR_NUMBER": "0"}, {"PR_NUMBER": ""}, {"EVENT_ACTION": "edited"},
+                        {"EVENT_NAME": "push"}, {"GITHUB_REPOSITORY": "fork/shipkeep"}]:
+            with self.assertRaises(ValueError):
+                ns["plan"]({**push, **refused})
+        with self.assertRaises(ValueError):
+            ns["plan"]({**command, "COMMENT_ID": "55 --full"})
+        calls = []
+        ns["main"](command, lambda path, token, body: calls.append((path, token, body)))
+        self.assertEqual(calls, [("/repos/shipkeepdev/shipwright/actions/workflows/direct-review.yml/dispatches",
+                                  "synthetic-token",
+                                  {"ref": "main", "inputs": {"pr": "7", "reason": "comment", "comment_id": "55"}})])
+        for token in ("", "bad token", "x" * 4097):
+            with self.assertRaises(ValueError):
+                ns["main"]({**push, "RELAY_TOKEN": token}, lambda *args: self.fail("no request without a token"))
+        with self.assertRaises(ValueError):
+            ns["post"]("/repos/shipkeepdev/shipkeep/dispatches", "synthetic-token", {})
+
+    def test_review_request_failure_is_reported_without_sensitive_log(self):
+        source = code(workflow("shipwright-review.yml")["jobs"]["request"]["steps"][1])
+        request_env = {"GITHUB_REPOSITORY": "shipkeepdev/shipkeep", "EVENT_NAME": "pull_request_target",
+                       "EVENT_ACTION": "opened", "PR_NUMBER": "7", "COMMENT_ID": "", "RELAY_TOKEN": "synthetic-token"}
+        failure = urllib.error.URLError("synthetic-token and https://api.invalid/?sig=sensitive")
+        with patch.dict(os.environ, request_env, clear=True), \
+                patch("urllib.request.OpenerDirector.open", side_effect=failure) as call, \
+                patch("sys.stdout", new_callable=io.StringIO) as output, \
+                self.assertRaises(SystemExit) as stopped:
+            exec(compile(source, "inline-review-request", "exec"), {"__name__": "__main__"})
+        self.assertEqual(stopped.exception.code, 1)
+        self.assertEqual(call.call_count, 1)
+        self.assertEqual(output.getvalue(), "::error::The Shipwright review could not be requested\n")
+
     def test_wake_network_failure_exits_success_without_sensitive_log(self):
         source = code(workflow("shipwright-comment-relay.yml")["jobs"]["relay"]["steps"][3])
         wake_env = {**env(), "MINT_INSTALLATION_ID":"12", "MINT_APP_SLUG":"relay-fixture", "RELAY_TOKEN":"synthetic-token"}
