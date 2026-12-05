@@ -136,6 +136,7 @@ func TestValidateRefusesWhatADR0034DoesNotAllow(t *testing.T) {
 		"remote outside pool":       remote("10.224.8.0/27"),
 		"remote /24":                remote("10.216.8.0/24"),
 		"remote twice":              remote("10.216.8.0/27"),
+		"two remotes of one node":   remote("10.216.8.32/27"),
 		"remote of staging too":     func(m *agentv1.ConfigurePrivateNetwork) { m.Environments[1].RemoteSubnets = []string{"10.216.8.0/27"} },
 		"remote is a local subnet":  func(m *agentv1.ConfigurePrivateNetwork) { m.Environments[1].RemoteSubnets = []string{"10.216.56.0/27"} },
 		"too many remote":           remote(manyRemote(MaxRemoteSubnets + 1)...),

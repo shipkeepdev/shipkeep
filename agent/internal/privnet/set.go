@@ -162,6 +162,9 @@ func validateEnvironment(wire *agentv1.PrivateEnvironment, pool, block netip.Pre
 	if len(wire.GetRemoteSubnets()) > MaxRemoteSubnets {
 		return Environment{}, invalid("more than %d remote subnets", MaxRemoteSubnets)
 	}
+	// An environment has one /27 per node: a second in another node's block would be no subnet of
+	// it, and the firewall would pair it with this environment.
+	nodes := map[netip.Prefix]bool{}
 	for index, text := range wire.GetRemoteSubnets() {
 		remote, ok := canonical(text, SubnetBits)
 		if !ok || !within(pool, remote) || remote.Overlaps(block) {
@@ -170,7 +173,11 @@ func validateEnvironment(wire *agentv1.PrivateEnvironment, pool, block netip.Pre
 		if subnets[remote] {
 			return Environment{}, invalid("remote subnet %d is listed twice", index)
 		}
-		subnets[remote] = true
+		node := netip.PrefixFrom(remote.Addr(), wireguard.BlockBits).Masked()
+		if nodes[node] {
+			return Environment{}, invalid("remote subnet %d is a second one of the same node", index)
+		}
+		subnets[remote], nodes[node] = true, true
 		environment.Remote = append(environment.Remote, remote)
 	}
 	own := append([]netip.Prefix{subnet}, environment.Remote...)
