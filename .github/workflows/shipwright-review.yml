@@ -17,6 +17,8 @@ jobs:
     name: Request a Shipwright review
     # A signal counts only when it comes from a branch of this repository; a command only when
     # a maintainer wrote it. The reviewer checks the same facts again before it spends anything.
+    # "Is a command" is one test, applied to the text now and to the text before an edit, so
+    # that a comment asks once: when it is created as a command or when it becomes one.
     if: >-
       github.repository == 'shipkeepdev/shipkeep' &&
       vars.SHIPWRIGHT_REVIEW_ENABLED == 'true' && (
@@ -29,8 +31,10 @@ jobs:
           github.event.comment.user.type == 'User' &&
           contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
             github.event.comment.author_association) &&
-          (contains(github.event.comment.body, '/shipwright') ||
-            contains(github.event.comment.body, '@shipwrightbot')) &&
+          (contains(github.event.comment.body, '/shipwright review') ||
+            contains(github.event.comment.body, '/shipwright help') ||
+            contains(github.event.comment.body, '@shipwrightbot review') ||
+            contains(github.event.comment.body, '@shipwrightbot help')) &&
           (github.event.action == 'created' ||
             (github.event.sender.id == github.event.comment.user.id &&
               !contains(github.event.changes.body.from, '/shipwright review') &&
