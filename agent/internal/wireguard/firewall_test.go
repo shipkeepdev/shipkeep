@@ -254,3 +254,36 @@ func TestFirewallRunEndsWhileASettingWaits(t *testing.T) {
 		t.Fatalf("ready %v, reason %v", ready, reason)
 	}
 }
+
+// A setting under way when a newer private part arrives finishes first: the newer part is the last
+// one written, never overwritten by the older one.
+func TestFirewallSettingsNeverWriteAnOlderPrivatePartLast(t *testing.T) {
+	older, newer := &Private{}, &Private{}
+	entered, release := make(chan struct{}), make(chan struct{})
+	var mu sync.Mutex
+	var written []*Private
+	firewall := &Firewall{Set: func(_ context.Context, private *Private) error {
+		if private == older {
+			close(entered)
+			<-release
+		}
+		mu.Lock()
+		written = append(written, private)
+		mu.Unlock()
+		return nil
+	}}
+	done := make(chan struct{}, 2)
+	go func() { firewall.SetPrivate(t.Context(), older); done <- struct{}{} }()
+	<-entered
+	go func() { firewall.SetPrivate(t.Context(), newer); done <- struct{}{} }()
+	// Give the newer setting time to reach the table while the older one waits.
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	<-done
+	<-done
+	mu.Lock()
+	defer mu.Unlock()
+	if len(written) != 2 || written[1] != newer {
+		t.Fatalf("written in this order: %v (older %p, newer %p)", written, older, newer)
+	}
+}

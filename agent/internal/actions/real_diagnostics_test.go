@@ -24,6 +24,8 @@ type recordingEngine struct {
 	Engine
 	mu     sync.Mutex
 	errors []string
+	// creations names every container the agent asked Docker to create.
+	creations []string
 }
 
 func (e *recordingEngine) record(call string, err error) error {
@@ -83,7 +85,17 @@ func (e *recordingEngine) Container(ctx context.Context, ref string) (docker.Con
 	return container, e.record("container "+ref, err)
 }
 
+// created reports whether the agent asked Docker to create a container of that name.
+func (e *recordingEngine) created(name string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Contains(e.creations, name)
+}
+
 func (e *recordingEngine) CreateContainer(ctx context.Context, name string, config docker.ContainerConfig) (string, error) {
+	e.mu.Lock()
+	e.creations = append(e.creations, name)
+	e.mu.Unlock()
 	id, err := e.Engine.CreateContainer(ctx, name, config)
 	return id, e.record("create container "+name, err)
 }

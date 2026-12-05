@@ -334,9 +334,27 @@ func TestMeshRunTakesItDownWithoutFirewallAndBringsItBack(t *testing.T) {
 	}
 	link.take()
 	mesh.check(t.Context())
-	if calls := link.take(); !slices.Equal(calls, []string{"conflicts 10.210.3.0/24"}) {
+	// A healthy mesh is only checked: its address and routes put back, which changes nothing
+	// when they are there, and no peer touched.
+	if calls := link.take(); !slices.Equal(calls, []string{"conflicts 10.210.3.0/24", "up 10.210.3.7/24"}) {
 		t.Fatalf("a healthy mesh was touched: %v", calls)
 	}
+	// Its address or routes cannot be put back: shipkeep0 goes, and comes back at a later check.
+	link.mu.Lock()
+	link.failUp = errors.New("netlink: no buffer space")
+	link.mu.Unlock()
+	mesh.check(t.Context())
+	if calls := link.take(); !slices.Equal(calls, []string{"conflicts 10.210.3.0/24", "up 10.210.3.7/24", "down"}) || link.present {
+		t.Fatalf("routes that could not be put back: %v", calls)
+	}
+	link.mu.Lock()
+	link.failUp = nil
+	link.mu.Unlock()
+	mesh.check(t.Context())
+	if !link.present || mesh.Version() != 5 {
+		t.Fatalf("not brought back: present %v, version %d", link.present, mesh.Version())
+	}
+	link.take()
 	// The firewall cannot be written any more: shipkeep0 goes.
 	firewall(false)
 	mesh.check(t.Context())

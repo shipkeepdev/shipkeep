@@ -35,6 +35,10 @@ type Firewall struct {
 	// watchRetry is how long notifications that stopped wait to start again; zero means a second.
 	watchRetry time.Duration
 
+	// setting serializes whole settings, from the read of private to the outcome: a setting under
+	// way never writes an older private part over a newer one.
+	setting sync.Mutex
+
 	mu        sync.Mutex
 	ready     bool
 	reason    error
@@ -134,6 +138,8 @@ func (f *Firewall) SetNow(ctx context.Context) bool {
 	if set == nil {
 		set = SetFirewall
 	}
+	f.setting.Lock()
+	defer f.setting.Unlock()
 	f.mu.Lock()
 	private := f.private
 	f.mu.Unlock()
