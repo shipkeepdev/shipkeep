@@ -107,9 +107,16 @@ func TestClientCreatesRoutedNetworks(t *testing.T) {
 		}
 	}
 	network.IPAM.Config = []IPAMConfig{{Subnet: "10.216.8.0/27", Gateway: "10.216.8.1"}}
-	network.Options[GatewayModeIPv4] = "nat"
-	if network.Routed(subnet, subnet.Addr().Next()) {
-		t.Fatal("a NAT network counted as routed")
+	// NAT, named or as Docker's default without the option.
+	for _, mode := range []string{"nat", ""} {
+		if mode == "" {
+			delete(network.Options, GatewayModeIPv4)
+		} else {
+			network.Options[GatewayModeIPv4] = mode
+		}
+		if network.Routed(subnet, gateway) {
+			t.Fatalf("a network with gateway mode %q counted as routed", mode)
+		}
 	}
 }
 
