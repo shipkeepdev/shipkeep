@@ -9,7 +9,8 @@ jobs:
     if: >-
       github.repository == 'shipkeepdev/shipkeep' &&
       github.repository_id == '1444096955' &&
-      github.repository_owner_id == '353710982' && vars.SHIPWRIGHT_RELAYS_ENABLED == 'true'
+      github.repository_owner_id == '353710982' &&
+      (vars.SHIPWRIGHT_RELAYS_ENABLED == 'true' || vars.SHIPWRIGHT_REVIEW_ENABLED == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

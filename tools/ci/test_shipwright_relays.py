@@ -321,6 +321,129 @@ class RelayTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ns["wake"](wake_env, lambda p,t,b=None: self.fail("must not POST") if b else remaining.pop(0))
 
+    def review_pull(self, **changes):
+        head = "a" * 40
+        pull = {"number": 7, "state": "open", "draft": False, "author_association": "OWNER",
+                "user": {"login": "maintainer", "type": "User"},
+                "head": {"sha": head, "repo": {"full_name": "shipkeepdev/shipkeep"}},
+                "base": {"repo": {"full_name": "shipkeepdev/shipkeep"}}}
+        pull.update(changes)
+        return pull
+
+    def test_review_request_asks_only_for_a_maintainer_pull_request_or_command(self):
+        w = workflow("shipwright-review.yml")
+        self.assertEqual(set(w["on"]), {"workflow_run", "issue_comment"})
+        self.assertEqual(w["on"]["workflow_run"]["workflows"], ["Shipwright PR signal"])
+        self.assertEqual(workflow("shipwright-collector.yml")["name"], "Shipwright PR signal")
+        job = w["jobs"]["request"]
+        self.assertEqual(job["permissions"], {"pull-requests": "read"})
+        for guard in ("SHIPWRIGHT_REVIEW_ENABLED == 'true'", "workflow_run.conclusion == 'success'",
+                      "head_repository.full_name == github.repository", "comment.author_association"):
+            self.assertIn(guard, job["if"])
+        plan, mint, start = job["steps"]
+        # Nothing an author writes reaches a script: no title, branch name, body or login.
+        self.assertEqual(set(plan["env"]), {"GH_READ_TOKEN", "EVENT_NAME", "HEAD_SHA", "PR_NUMBER", "COMMENT_ID"})
+        self.assertEqual(set(start["env"]), {"RELAY_TOKEN", "PR", "REASON", "COMMENT_ID"})
+        for value in list(plan["env"].values()) + list(start["env"].values()):
+            for free_text in ("title", "body", "head_branch", "login", "label"):
+                self.assertNotIn(free_text, value)
+        # The token is minted only when there is something to ask for.
+        self.assertEqual(mint["if"], "steps.plan.outputs.pr != ''")
+        self.assertEqual(start["if"], "steps.plan.outputs.pr != ''")
+        self.assertEqual(mint["with"]["repositories"], "shipwright")
+        self.assertEqual({k: v for k, v in mint["with"].items() if k.startswith("permission-")},
+                         {"permission-actions": "write"})
+        self.assertFalse(mint["with"]["skip-token-revoke"])
+
+        ns = {"__name__": "contract_test"}
+        exec(compile(code(plan), "inline-review-plan", "exec"), ns)
+        head = "a" * 40
+        signal = {"GITHUB_REPOSITORY": "shipkeepdev/shipkeep", "EVENT_NAME": "workflow_run",
+                  "HEAD_SHA": head, "PR_NUMBER": "", "COMMENT_ID": "", "GH_READ_TOKEN": "synthetic-read"}
+        calls = []
+        def answer(pulls):
+            def call(path, token):
+                calls.append((path, token))
+                return pulls
+            return call
+        self.assertEqual(ns["plan"](signal, answer([self.review_pull()])),
+                         {"pr": "7", "reason": "push", "comment_id": ""})
+        self.assertEqual(calls, [(f"/repos/shipkeepdev/shipkeep/commits/{head}/pulls?per_page=20", "synthetic-read")])
+        fork = {"sha": head, "repo": {"full_name": "fixture/fork"}}
+        for refused in [self.review_pull(draft=True), self.review_pull(state="closed"),
+                        self.review_pull(author_association="CONTRIBUTOR"),
+                        self.review_pull(user={"login": "renovate[bot]", "type": "Bot"}),
+                        self.review_pull(head=fork), self.review_pull(head={"sha": head, "repo": None}),
+                        self.review_pull(head={"sha": "c" * 40, "repo": {"full_name": "shipkeepdev/shipkeep"}})]:
+            self.assertIsNone(ns["plan"](signal, answer([refused])))
+        # Two pull requests on one commit: no guess.
+        self.assertIsNone(ns["plan"](signal, answer([self.review_pull(), self.review_pull(number=8)])))
+        self.assertIsNone(ns["plan"](signal, answer([])))
+        for bad in [{"HEAD_SHA": "main"}, {"HEAD_SHA": "A" * 40}, {"GITHUB_REPOSITORY": "fork/shipkeep"},
+                    {"EVENT_NAME": "pull_request_target"}]:
+            with self.assertRaises(ValueError):
+                ns["plan"]({**signal, **bad}, lambda *args: self.fail("no API call for a refused event"))
+        with self.assertRaises(ValueError):
+            ns["get"]("/repos/shipkeepdev/shipkeep/pulls/7", "synthetic-read")
+        command = {**signal, "EVENT_NAME": "issue_comment", "HEAD_SHA": "", "PR_NUMBER": "7", "COMMENT_ID": "55"}
+        self.assertEqual(ns["plan"](command, lambda *args: self.fail("a command needs no lookup")),
+                         {"pr": "7", "reason": "comment", "comment_id": "55"})
+        for bad in [{"PR_NUMBER": "7; id"}, {"PR_NUMBER": "0"}, {"COMMENT_ID": ""}, {"COMMENT_ID": "55 --full"}]:
+            with self.assertRaises(ValueError):
+                ns["plan"]({**command, **bad}, lambda *args: None)
+
+    def test_review_request_writes_outputs_only_when_there_is_something_to_ask(self):
+        ns = {"__name__": "contract_test"}
+        exec(compile(code(workflow("shipwright-review.yml")["jobs"]["request"]["steps"][0]), "inline-review-plan", "exec"), ns)
+        head = "a" * 40
+        with tempfile.TemporaryDirectory() as directory:
+            output = os.path.join(directory, "output")
+            signal = {"GITHUB_REPOSITORY": "shipkeepdev/shipkeep", "EVENT_NAME": "workflow_run", "HEAD_SHA": head,
+                      "PR_NUMBER": "", "COMMENT_ID": "", "GH_READ_TOKEN": "synthetic-read", "GITHUB_OUTPUT": output}
+            open(output, "w").close()
+            ns["main"](signal, lambda path, token: [self.review_pull(draft=True)])
+            self.assertEqual(Path(output).read_text(), "")
+            ns["main"](signal, lambda path, token: [self.review_pull()])
+            self.assertEqual(Path(output).read_text(), "pr=7\nreason=push\ncomment_id=\n")
+
+    def test_review_request_dispatches_checked_numbers_to_one_endpoint(self):
+        start = workflow("shipwright-review.yml")["jobs"]["request"]["steps"][2]
+        ns = {"__name__": "contract_test"}
+        exec(compile(code(start), "inline-review-start", "exec"), ns)
+        push = {"RELAY_TOKEN": "synthetic-token", "PR": "7", "REASON": "push", "COMMENT_ID": ""}
+        calls = []
+        ns["main"](push, lambda path, token, body: calls.append((path, token, body)))
+        ns["main"]({**push, "REASON": "comment", "COMMENT_ID": "55"}, lambda path, token, body: calls.append((path, token, body)))
+        endpoint = "/repos/shipkeepdev/shipwright/actions/workflows/direct-review.yml/dispatches"
+        self.assertEqual(calls, [
+            (endpoint, "synthetic-token", {"ref": "main", "inputs": {"pr": "7", "reason": "push", "comment_id": ""}}),
+            (endpoint, "synthetic-token", {"ref": "main", "inputs": {"pr": "7", "reason": "comment", "comment_id": "55"}})])
+        for bad in [{"PR": "7 --full"}, {"PR": ""}, {"REASON": "manual"}, {"COMMENT_ID": "55"},
+                    {"REASON": "comment"}, {"RELAY_TOKEN": ""}, {"RELAY_TOKEN": "bad token"}]:
+            with self.assertRaises(ValueError):
+                ns["main"]({**push, **bad}, lambda *args: self.fail("no request for refused inputs"))
+        with self.assertRaises(ValueError):
+            ns["post"]("/repos/shipkeepdev/shipkeep/dispatches", "synthetic-token", {})
+
+    def test_review_request_failure_is_reported_without_sensitive_log(self):
+        steps = workflow("shipwright-review.yml")["jobs"]["request"]["steps"]
+        failure = urllib.error.URLError("synthetic-token and https://api.invalid/?sig=sensitive")
+        cases = [(steps[0], {"GITHUB_REPOSITORY": "shipkeepdev/shipkeep", "EVENT_NAME": "workflow_run",
+                             "HEAD_SHA": "a" * 40, "PR_NUMBER": "", "COMMENT_ID": "", "GH_READ_TOKEN": "synthetic-token",
+                             "GITHUB_OUTPUT": os.devnull},
+                  "::error::The Shipwright review request could not be prepared\n"),
+                 (steps[2], {"RELAY_TOKEN": "synthetic-token", "PR": "7", "REASON": "push", "COMMENT_ID": ""},
+                  "::error::The Shipwright review could not be requested\n")]
+        for step, step_env, message in cases:
+            with patch.dict(os.environ, step_env, clear=True), \
+                    patch("urllib.request.OpenerDirector.open", side_effect=failure) as call, \
+                    patch("sys.stdout", new_callable=io.StringIO) as output, \
+                    self.assertRaises(SystemExit) as stopped:
+                exec(compile(code(step), "inline-review-request", "exec"), {"__name__": "__main__"})
+            self.assertEqual(stopped.exception.code, 1)
+            self.assertEqual(call.call_count, 1)
+            self.assertEqual(output.getvalue(), message)
+
     def test_wake_network_failure_exits_success_without_sensitive_log(self):
         source = code(workflow("shipwright-comment-relay.yml")["jobs"]["relay"]["steps"][3])
         wake_env = {**env(), "MINT_INSTALLATION_ID":"12", "MINT_APP_SLUG":"relay-fixture", "RELAY_TOKEN":"synthetic-token"}
