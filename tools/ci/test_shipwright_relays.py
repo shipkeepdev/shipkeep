@@ -205,7 +205,7 @@ class RelayTests(unittest.TestCase):
                 def get(path):
                     paths.append(path)
                     return values.pop(0)
-                hint = observe({"action":"completed","workflow_run":{"id":800}},
+                hint = observe({"action":"completed","workflow_run":{"id":800,"run_attempt":1}},
                                {**env(), "GITHUB_EVENT_NAME":"workflow_run"}, get)
                 self.assertEqual(hint["head_sha"], "a" * 40)
                 self.assertEqual(hint["head_repository_id"], 2)
@@ -213,9 +213,9 @@ class RelayTests(unittest.TestCase):
                 self.assertEqual(len(paths), 4 if fallback else 3)
                 self.assertFalse(values)
 
-    def test_pull_ambiguity_failed_collector_rerun_or_repo_mismatch_stops(self):
+    def test_pull_ambiguity_inconsistent_collector_or_repo_mismatch_stops(self):
         observe = namespace("pull")["observe"]
-        for mutate in [lambda v:v[1].update(run_attempt=2),
+        for mutate in [lambda v:v[1].update(run_attempt=0),
                        lambda v:v[0].update(conclusion="failure"),
                        lambda v:v[0].update(workflow_id=99),
                        lambda v:v[0]["repository"].update(id=99),
@@ -223,7 +223,7 @@ class RelayTests(unittest.TestCase):
             values = pull_data()
             mutate(values)
             with self.assertRaises(ValueError):
-                observe({"action":"completed","workflow_run":{"id":800}},
+                observe({"action":"completed","workflow_run":{"id":800,"run_attempt":1}},
                         {**env(), "GITHUB_EVENT_NAME":"workflow_run"}, lambda _: values.pop(0))
 
     def test_api_origin_proxy_and_redirects_are_closed(self):
@@ -231,6 +231,67 @@ class RelayTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ns["api"]("https://evil.invalid/", "synthetic")
         self.assertIsNone(ns["NoRedirect"]().redirect_request(None, None, 302, "", {}, "https://evil.invalid/"))
+
+    def test_ineligible_collector_is_a_hint_without_pr_lookup_or_admission(self):
+        observe = namespace("pull")["observe"]
+        for attempt, latest_attempt, conclusion in [
+            (1, 1, "skipped"), (1, 1, "action_required"), (1, 1, "failure"),
+            (1, 1, "cancelled"), (1, 1, "timed_out"), (1, 1, "neutral"),
+            (1, 1, "stale"), (1, 1, "startup_failure"),
+            (2, 2, "success"), (2, 2, "failure"), (1, 2, "success"),
+        ]:
+            values = pull_data()[:2]
+            for value in values:
+                value.update(run_attempt=attempt, conclusion=conclusion, pull_requests=[])
+            values[1]["run_attempt"] = latest_attempt
+            if latest_attempt > attempt:
+                values[1].update(status="in_progress", conclusion=None)
+            paths = []
+            def get(path):
+                paths.append(path)
+                return values.pop(0)
+            hint = observe({"action":"completed","workflow_run":{"id":800,"run_attempt":attempt}},
+                           {**env(), "GITHUB_EVENT_NAME":"workflow_run"}, get)
+            self.assertEqual(hint, {"kind":"pull_ineligible", "collector_run_id":800,
+                "collector_attempt":attempt, "collector_workflow_id":14,
+                "head_sha":"a" * 40, "head_repository_id":2})
+            self.assertEqual(paths, [f"/repos/shipkeepdev/shipkeep/actions/runs/800/attempts/{attempt}",
+                                    "/repos/shipkeepdev/shipkeep/actions/runs/800"])
+            self.assertFalse(values)
+
+    def test_ineligible_hint_never_converts_errors_or_mismatched_identity(self):
+        observe = namespace("pull")["observe"]
+        for mutate in [lambda v:v[0].update(status="in_progress"),
+                       lambda v:v[0].update(conclusion="unknown_outcome"),
+                       lambda v:v[0].update(conclusion=None),
+                       lambda v:v[0].update(run_attempt=2),
+                       lambda v:v[0].update(workflow_id=99),
+                       lambda v:v[0].update(path=".github/workflows/other.yml"),
+                       lambda v:v[1].update(head_sha="b" * 40),
+                       lambda v:v[1].update(run_attempt=0),
+                       lambda v:v[1].update(conclusion="success")]:
+            values = pull_data()[:2]
+            for value in values:
+                value.update(conclusion="skipped", pull_requests=[])
+            mutate(values)
+            with self.assertRaises(ValueError):
+                observe({"action":"completed","workflow_run":{"id":800,"run_attempt":1}},
+                        {**env(), "GITHUB_EVENT_NAME":"workflow_run"}, lambda _: values.pop(0))
+        def unavailable(path):
+            raise urllib.error.URLError("synthetic failure")
+        with self.assertRaises(urllib.error.URLError):
+            observe({"action":"completed","workflow_run":{"id":800,"run_attempt":1}},
+                    {**env(), "GITHUB_EVENT_NAME":"workflow_run"}, unavailable)
+
+    def test_closed_and_draft_pr_keep_exact_positive_collector_contract(self):
+        observe = namespace("pull")["observe"]
+        for state, draft in [("closed", False), ("open", True)]:
+            values = pull_data()
+            values[-1].update(state=state, draft=draft)
+            hint = observe({"action":"completed","workflow_run":{"id":800,"run_attempt":1}},
+                           {**env(), "GITHUB_EVENT_NAME":"workflow_run"}, lambda _: values.pop(0))
+            self.assertEqual(hint["kind"], "pull_completed")
+            self.assertEqual(hint["collector_attempt"], 1)
 
     def test_wake_validates_installation_app_repo_and_fixed_workflow_before_post(self):
         ns = namespace("comment", 3)
