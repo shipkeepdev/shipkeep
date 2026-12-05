@@ -305,18 +305,24 @@ func TestEnsureNetworkCreatesARoutedNetworkOnce(t *testing.T) {
 	if update := ensure("sk-env-prod", "10.216.8.0/27"); !succeeded(update) || engine.createdNetworks != 1 {
 		t.Fatalf("ensuring again: %v, %d creations", update, engine.createdNetworks)
 	}
-	for _, mismatch := range []string{"10.216.8.32/27", ""} {
-		name := "sk-env-other"
-		engine.networks[name] = docker.Network{ID: "o", Name: name, Labels: map[string]string{docker.ManagedLabel: "true"}}
-		if mismatch != "" {
-			subnet := netip.MustParsePrefix(mismatch)
-			network := engine.networks[name]
-			network.Options = map[string]string{docker.GatewayModeIPv4: "routed"}
-			network.IPAM.Config = []docker.IPAMConfig{{Subnet: subnet.String(), Gateway: subnet.Addr().Next().String()}}
-			engine.networks[name] = network
+	other := func(subnet, gateway string, options map[string]string) docker.Network {
+		network := docker.Network{ID: "o", Name: "sk-env-other", Labels: map[string]string{docker.ManagedLabel: "true"}, Options: options}
+		if subnet != "" {
+			network.IPAM.Config = []docker.IPAMConfig{{Subnet: subnet, Gateway: gateway}}
 		}
-		if succeeded(ensure(name, "10.216.8.0/27")) {
-			t.Fatalf("took a managed network with subnet %q for 10.216.8.0/27", mismatch)
+		return network
+	}
+	routed := map[string]string{docker.GatewayModeIPv4: "routed"}
+	for name, existing := range map[string]docker.Network{
+		"routed on another subnet":         other("10.216.8.32/27", "10.216.8.33", routed),
+		"plain, its subnet Docker's":       other("", "", nil),
+		"on the same subnet, not routed":   other("10.216.8.0/27", "10.216.8.1", nil),
+		"on the same subnet, in NAT mode":  other("10.216.8.0/27", "10.216.8.1", map[string]string{docker.GatewayModeIPv4: "nat"}),
+		"on the same subnet, another gate": other("10.216.8.0/27", "10.216.8.30", routed),
+	} {
+		engine.networks["sk-env-other"] = existing
+		if succeeded(ensure("sk-env-other", "10.216.8.0/27")) {
+			t.Fatalf("took a managed network %s for a routed 10.216.8.0/27", name)
 		}
 	}
 	// Nor is a routed network taken for a plain one of the same name.
@@ -344,6 +350,10 @@ func TestEnsureNetworkWaitsForAReadyPrivateNetwork(t *testing.T) {
 	ready := &fakeNetwork{}
 	if !succeeded(runPrivate(t, engine, routed, ready)) || engine.createdNetworks != 1 || ready.created != 1 {
 		t.Fatalf("a ready private network: %d created, DNS woken %d times", engine.createdNetworks, ready.created)
+	}
+	// A retry that finds the network its first attempt created wakes the DNS too.
+	if !succeeded(runPrivate(t, engine, routed, ready)) || engine.createdNetworks != 1 || ready.created != 2 {
+		t.Fatalf("ensured again: %d created, DNS woken %d times", engine.createdNetworks, ready.created)
 	}
 	// A plain network needs none.
 	plain := &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureNetwork{EnsureNetwork: &agentv1.EnsureNetwork{Name: "sk-plain"}}}

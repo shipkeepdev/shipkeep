@@ -240,6 +240,11 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork, private Private
 					!spec.Subnet.IsValid() && existing.Options[docker.GatewayModeIPv4] == "routed" {
 					return journal.Outcome{}, errNetworkMismatch
 				}
+				if spec.Subnet.IsValid() {
+					// A retry may find the network its first attempt created: the DNS hears of it
+					// either way, and hearing twice changes nothing.
+					private.NetworkCreated()
+				}
 				return journal.Outcome{ResourceID: existing.ID}, nil
 			case !errors.Is(err, docker.ErrNotFound):
 				return journal.Outcome{}, fmt.Errorf("inspect network: %w", err)
