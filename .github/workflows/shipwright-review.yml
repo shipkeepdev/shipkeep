@@ -7,14 +7,18 @@ name: Shipwright review request
   workflow_run:
     workflows: [Shipwright PR signal]
     types: [completed]
+  # A comment its author corrects into a command counts too: a typo fixed a few seconds later
+  # is still a request. An edit of a comment that already held a command asks for nothing.
   issue_comment:
-    types: [created]
+    types: [created, edited]
 permissions: {}
 jobs:
   request:
     name: Request a Shipwright review
     # A signal counts only when it comes from a branch of this repository; a command only when
     # a maintainer wrote it. The reviewer checks the same facts again before it spends anything.
+    # "Is a command" is one test, applied to the text now and to the text before an edit, so
+    # that a comment asks once: when it is created as a command or when it becomes one.
     if: >-
       github.repository == 'shipkeepdev/shipkeep' &&
       vars.SHIPWRIGHT_REVIEW_ENABLED == 'true' && (
@@ -27,8 +31,16 @@ jobs:
           github.event.comment.user.type == 'User' &&
           contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
             github.event.comment.author_association) &&
-          (contains(github.event.comment.body, '/shipwright') ||
-            contains(github.event.comment.body, '@shipwrightbot')))
+          (contains(github.event.comment.body, '/shipwright review') ||
+            contains(github.event.comment.body, '/shipwright help') ||
+            contains(github.event.comment.body, '@shipwrightbot review') ||
+            contains(github.event.comment.body, '@shipwrightbot help')) &&
+          (github.event.action == 'created' ||
+            (github.event.sender.id == github.event.comment.user.id &&
+              !contains(github.event.changes.body.from, '/shipwright review') &&
+              !contains(github.event.changes.body.from, '/shipwright help') &&
+              !contains(github.event.changes.body.from, '@shipwrightbot review') &&
+              !contains(github.event.changes.body.from, '@shipwrightbot help'))))
       )
     runs-on: ubuntu-24.04
     timeout-minutes: 5

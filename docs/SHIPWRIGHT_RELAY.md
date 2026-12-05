@@ -19,8 +19,8 @@ Actions policy allows it, and this repository keeps the default. A pull request
 event therefore reaches the reviewer in two steps: the signal workflow runs on the
 event with no secret and no permission, and `shipwright-review.yml` runs from the
 default branch when that signal completes. It also runs when a comment on a pull
-request contains `/shipwright` or `@shipwrightbot`. Who starts a review depends on
-what asks:
+request holds a command: `/shipwright` or `@shipwrightbot`, one space, then
+`review` or `help`, in any letter case. Who starts a review depends on what asks:
 
 - After a signal, the job looks up the commit the signal names through the API.
   It asks for a review only when exactly one open pull request has that commit as
@@ -29,7 +29,13 @@ what asks:
   never reviewed on an event, and no token is minted for them.
 - A command starts it on any pull request, a draft or a fork included, when the
   comment is written by an owner, a member or a collaborator. Asking for the
-  review of someone else's pull request is their decision to make.
+  review of someone else's pull request is their decision to make. A comment
+  its author edits into a command counts, so a typo can be corrected in place,
+  in the trigger word or after it. The same test says what a command is before
+  and after the edit: a comment asks once, when it is created as a command or
+  when it becomes one. An edit by anyone else, an App included, asks for
+  nothing, and so does an edit of a comment that already held a command: to ask
+  again, write a new comment.
 
 The job checks out nothing and runs no code from the pull request. When there is
 something to ask for, it mints a token of the relay App, valid for Actions on the

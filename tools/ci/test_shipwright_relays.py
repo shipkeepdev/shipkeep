@@ -333,6 +333,20 @@ class RelayTests(unittest.TestCase):
     def test_review_request_asks_only_for_a_maintainer_pull_request_or_command(self):
         w = workflow("shipwright-review.yml")
         self.assertEqual(set(w["on"]), {"workflow_run", "issue_comment"})
+        # An edit asks for a review only when it turns a comment into a command: editing a
+        # comment that already was one must not ask again.
+        self.assertEqual(w["on"]["issue_comment"]["types"], ["created", "edited"])
+        self.assertIn("github.event.action == 'created'", w["jobs"]["request"]["if"])
+        # Only the author's own edit counts: an App or another maintainer rewriting the comment
+        # must not speak for its author.
+        self.assertIn("github.event.sender.id == github.event.comment.user.id", w["jobs"]["request"]["if"])
+        # One test of "is a command", for the text now and for the text before the edit: a
+        # comment asks once, when it is created as a command or when it becomes one.
+        for command in ("'/shipwright review'", "'/shipwright help'", "'@shipwrightbot review'", "'@shipwrightbot help'"):
+            self.assertIn(f"contains(github.event.comment.body, {command})", w["jobs"]["request"]["if"])
+            self.assertIn(f"!contains(github.event.changes.body.from, {command})", w["jobs"]["request"]["if"])
+        self.assertEqual(w["jobs"]["request"]["if"].count("contains(github.event.comment.body,"), 4)
+        self.assertEqual(w["jobs"]["request"]["if"].count("contains(github.event.changes.body.from,"), 4)
         self.assertEqual(w["on"]["workflow_run"]["workflows"], ["Shipwright PR signal"])
         self.assertEqual(workflow("shipwright-collector.yml")["name"], "Shipwright PR signal")
         job = w["jobs"]["request"]
