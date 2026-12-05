@@ -240,7 +240,17 @@ func (f *fakeEngine) PullImage(_ context.Context, repository, digest string, aut
 
 func run(t *testing.T, engine Engine, req *agentv1.ActionRequest) *agentv1.ActionUpdate {
 	t.Helper()
-	d := &Dispatcher{Journal: open(t), Handlers: DockerHandlers(engine, confirmer{}, nil), Epoch: func() uint64 { return 3 }}
+	return runPrivate(t, engine, req, &fakeNetwork{})
+}
+
+// runPrivate runs req with private as the node's private network (ADR 0034), nil for none.
+func runPrivate(t *testing.T, engine Engine, req *agentv1.ActionRequest, private PrivateNetwork) *agentv1.ActionUpdate {
+	t.Helper()
+	var options []Option
+	if private != nil {
+		options = append(options, WithPrivateNetwork(private))
+	}
+	d := &Dispatcher{Journal: open(t), Handlers: DockerHandlers(engine, confirmer{}, nil, options...), Epoch: func() uint64 { return 3 }}
 	req.ActionId = testID
 	req.IdempotencyKey = "test:key"
 	req.LeaseEpoch = 3
@@ -253,6 +263,17 @@ func run(t *testing.T, engine Engine, req *agentv1.ActionRequest) *agentv1.Actio
 func succeeded(update *agentv1.ActionUpdate) bool {
 	return update.GetState() == agentv1.OperationState_OPERATION_STATE_SUCCEEDED
 }
+
+// fakeNetwork is a node's private network (ADR 0034): ready unless notReady is set, and counting
+// the gateways it was told about.
+type fakeNetwork struct {
+	notReady error
+	created  int
+}
+
+func (f *fakeNetwork) Ready(string, netip.Prefix) error { return f.notReady }
+
+func (f *fakeNetwork) NetworkCreated() { f.created++ }
 
 func TestEnsureNetworkCreatesOnceAndRefusesForeignNetworks(t *testing.T) {
 	engine := newFakeEngine()
@@ -298,9 +319,36 @@ func TestEnsureNetworkCreatesARoutedNetworkOnce(t *testing.T) {
 			t.Fatalf("took a managed network with subnet %q for 10.216.8.0/27", mismatch)
 		}
 	}
+	// Nor is a routed network taken for a plain one of the same name.
+	if succeeded(ensure("sk-env-prod", "")) {
+		t.Fatal("took a routed network for a plain one")
+	}
 	// A network whose subnet Docker chooses is still ensured as before.
 	if update := ensure("sk-env-plain", ""); !succeeded(update) || engine.networks["sk-env-plain"].IPAM.Config != nil {
 		t.Fatalf("plain network: %v", update)
+	}
+}
+
+// ADR 0034: a routed network needs a private network that serves it, whose DNS is woken once the
+// network exists; without one, or while it is not ready, nothing is created.
+func TestEnsureNetworkWaitsForAReadyPrivateNetwork(t *testing.T) {
+	routed := &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureNetwork{EnsureNetwork: &agentv1.EnsureNetwork{Name: "sk-env-prod", Subnet: "10.216.8.0/27"}}}
+	engine := newFakeEngine()
+	if succeeded(runPrivate(t, engine, routed, nil)) || engine.createdNetworks != 0 {
+		t.Fatal("a routed network on a node without a private network")
+	}
+	waiting := &fakeNetwork{notReady: errors.New("the set does not name this subnet")}
+	if succeeded(runPrivate(t, engine, routed, waiting)) || engine.createdNetworks != 0 || waiting.created != 0 {
+		t.Fatal("a routed network before the private network was ready")
+	}
+	ready := &fakeNetwork{}
+	if !succeeded(runPrivate(t, engine, routed, ready)) || engine.createdNetworks != 1 || ready.created != 1 {
+		t.Fatalf("a ready private network: %d created, DNS woken %d times", engine.createdNetworks, ready.created)
+	}
+	// A plain network needs none.
+	plain := &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureNetwork{EnsureNetwork: &agentv1.EnsureNetwork{Name: "sk-plain"}}}
+	if !succeeded(runPrivate(t, engine, plain, nil)) {
+		t.Fatal("a plain network needed a private network")
 	}
 }
 
@@ -314,7 +362,7 @@ func TestEnsureNetworkRefusesMaliciousSubnets(t *testing.T) {
 		"fd00::/27", "::ffff:10.216.8.0/123", // not IPv4
 		"10.216.8.0/27;rm", "10.216.8.0/27\x00", strings.Repeat("1", 4096), "../../etc/27",
 	} {
-		if _, err := ensureNetwork(newFakeEngine(), &agentv1.EnsureNetwork{Name: "sk-env-prod", Subnet: subnet}); err == nil {
+		if _, err := ensureNetwork(newFakeEngine(), &agentv1.EnsureNetwork{Name: "sk-env-prod", Subnet: subnet}, &fakeNetwork{}); err == nil {
 			t.Errorf("accepted subnet %q", subnet)
 		}
 	}
@@ -518,7 +566,7 @@ func FuzzResourceAndImageValidation(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, value string) {
-		if _, err := ensureNetwork(newFakeEngine(), &agentv1.EnsureNetwork{Name: value}); err == nil &&
+		if _, err := ensureNetwork(newFakeEngine(), &agentv1.EnsureNetwork{Name: value}, nil); err == nil &&
 			(!strings.HasPrefix(value, "sk-") || len(value) > 63 || strings.ContainsAny(value, "/.\\ \n\x00;")) {
 			t.Fatalf("accepted network name %q", value)
 		}

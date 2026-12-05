@@ -73,7 +73,9 @@ func newRealAgent(t *testing.T, extra map[string]Handler) *realAgent {
 	// No egress proxy in front of this daemon: the egress check has its own tests (#351).
 	recording := &recordingEngine{Engine: engine}
 	tasks := &taskSink{}
-	handlers := DockerHandlers(recording, acceptAll{}, store, WithoutEgressCheck(), WithTaskLines(tasks))
+	// A private network that is always ready: its own tests cover the firewall and the DNS, this
+	// one Docker's side of a routed network (ADR 0034).
+	handlers := DockerHandlers(recording, acceptAll{}, store, WithoutEgressCheck(), WithTaskLines(tasks), WithPrivateNetwork(&fakeNetwork{}))
 	for kind, handler := range extra {
 		handlers[kind] = handler
 	}
