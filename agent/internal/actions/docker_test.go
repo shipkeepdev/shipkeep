@@ -124,7 +124,7 @@ func (f *fakeEngine) NetworkByName(_ context.Context, name string) (docker.Netwo
 func (f *fakeEngine) CreateNetwork(_ context.Context, spec docker.NetworkSpec) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	network := docker.Network{ID: "net" + spec.Name, Name: spec.Name, Labels: spec.Labels}
+	network := docker.Network{ID: "net" + spec.Name, Name: spec.Name, Labels: spec.Labels, Internal: spec.Internal}
 	if spec.Subnet.IsValid() {
 		network.Options = map[string]string{docker.GatewayModeIPv4: "routed"}
 		network.IPAM.Config = []docker.IPAMConfig{{Subnet: spec.Subnet.String(), Gateway: spec.Gateway.String()}}
@@ -285,6 +285,16 @@ func TestEnsureNetworkCreatesOnceAndRefusesForeignNetworks(t *testing.T) {
 	update := run(t, engine, &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureNetwork{EnsureNetwork: &agentv1.EnsureNetwork{Name: "sk-app-prod"}}})
 	if !succeeded(update) || engine.networks["sk-app-prod"].Labels[docker.ManagedLabel] != "true" {
 		t.Fatalf("network not created as managed: %v", update)
+	}
+	// An internal network is created internal, and never confused with one that is not.
+	ensure := func(name string, internal bool) *agentv1.ActionUpdate {
+		return run(t, engine, &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureNetwork{EnsureNetwork: &agentv1.EnsureNetwork{Name: name, Internal: internal}}})
+	}
+	if update := ensure("sk-app-isolated", true); !succeeded(update) || !engine.networks["sk-app-isolated"].Internal {
+		t.Fatalf("internal network not created internal: %v", update)
+	}
+	if !succeeded(ensure("sk-app-isolated", true)) || succeeded(ensure("sk-app-isolated", false)) || succeeded(ensure("sk-app-prod", true)) {
+		t.Fatal("an existing network taken whatever its internal flag")
 	}
 	engine.networks["sk-foreign"] = docker.Network{ID: "x", Name: "sk-foreign"}
 	if succeeded(run(t, engine, &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureNetwork{EnsureNetwork: &agentv1.EnsureNetwork{Name: "sk-foreign"}}})) {

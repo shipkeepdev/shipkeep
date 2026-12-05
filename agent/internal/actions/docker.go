@@ -241,9 +241,10 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork, private Private
 				if existing.Labels[docker.ManagedLabel] != "true" {
 					return journal.Outcome{}, errForeign
 				}
-				// Either way: a plain network is no routed one, and a routed one no plain one.
+				// Either way: a plain network is no routed one, and a routed one no plain one; a
+				// plain network keeps the internal flag it was asked for.
 				if spec.Subnet.IsValid() && !existing.Routed(spec.Subnet, spec.Gateway) ||
-					!spec.Subnet.IsValid() && existing.Options[docker.GatewayModeIPv4] == "routed" {
+					!spec.Subnet.IsValid() && (existing.Options[docker.GatewayModeIPv4] == "routed" || existing.Internal != spec.Internal) {
 					return journal.Outcome{}, errNetworkMismatch
 				}
 			case !errors.Is(err, docker.ErrNotFound):

@@ -231,6 +231,10 @@ func (c *Client) CreateNetwork(ctx context.Context, spec NetworkSpec) (string, e
 		// IPv6 off, whatever the daemon's default-network-opts: the private network and its
 		// firewall are IPv4 (ADR 0034), and Routed expects the one IPv4 range.
 		body["Options"] = map[string]string{GatewayModeIPv4: "routed", enableIPv6: "false"}
+	} else {
+		// NAT, whatever the daemon's default-network-opts: a plain network is never taken for a
+		// routed one, nor refused as one when it is ensured again.
+		body["Options"] = map[string]string{GatewayModeIPv4: "nat"}
 	}
 	var created struct {
 		ID string `json:"Id"`

@@ -88,8 +88,8 @@ func TestClientCreatesRoutedNetworks(t *testing.T) {
 	if _, ok := bodies[1]["IPAM"]; ok {
 		t.Fatalf("plain body has IPAM: %v", bodies[1])
 	}
-	if _, ok := bodies[1]["Options"]; ok {
-		t.Fatalf("plain body has options: %v", bodies[1])
+	if plain, _ := json.Marshal(bodies[1]["Options"]); string(plain) != `{"`+GatewayModeIPv4+`":"nat"}` {
+		t.Fatalf("plain body options = %s", plain)
 	}
 	network := Network{Options: map[string]string{GatewayModeIPv4: "routed"}}
 	network.IPAM.Config = []IPAMConfig{{Subnet: "10.216.8.0/27", Gateway: "10.216.8.1"}}
