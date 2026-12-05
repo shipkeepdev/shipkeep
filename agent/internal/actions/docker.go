@@ -48,6 +48,8 @@ var (
 	errForeign = errors.New("resource exists but is not managed by Shipkeep")
 	// errNetworkMismatch: a managed network of that name exists with another subnet or mode.
 	errNetworkMismatch = errors.New("network exists with another subnet or gateway mode")
+	// errNoPrivateNetwork: a routed network on a node that has no private network (ADR 0034).
+	errNoPrivateNetwork = errors.New("this node has no private network for a routed network")
 	// errRoutedAddress: a container's fixed address does not fit its network (ADR 0034).
 	errRoutedAddress = errors.New("container address does not fit its network")
 )
@@ -86,6 +88,7 @@ type handlerOptions struct {
 	builds          *buildSettings
 	tasks           *taskOutput
 	mesh            Mesh
+	privateNetwork  PrivateNetwork
 	controlPlane    bool
 }
 
@@ -173,7 +176,7 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 			return removeVolume(engine, confirmations, req.GetRemoveVolume())
 		}, Result: resourceResult},
 		"ensure_network": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
-			return ensureNetwork(engine, req.GetEnsureNetwork())
+			return ensureNetwork(engine, req.GetEnsureNetwork(), settings.privateNetwork)
 		}, Result: resourceResult},
 		"pull_image": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
 			return pullImage(engine, req.GetPullImage(), !settings.egressUnchecked)
@@ -202,7 +205,9 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 	return handlers
 }
 
-func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork) (journal.Plan, error) {
+// ensureNetwork creates or confirms a network. A routed one (ADR 0034) is created, or confirmed,
+// only while the node's private network can serve it, whose DNS is then woken for its gateway.
+func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork, private PrivateNetwork) (journal.Plan, error) {
 	name := action.GetName()
 	if !resourceName.MatchString(name) {
 		return journal.Plan{}, errInput
@@ -214,29 +219,54 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork) (journal.Plan, 
 	spec := docker.NetworkSpec{Name: name, Internal: action.GetInternal(), Labels: map[string]string{docker.ManagedLabel: "true"}}
 	version := "ensure-network-v1"
 	if subnet.IsValid() {
-		// ADR 0034: the gateway is always the subnet's first address, where the agent's DNS answers.
+		// ADR 0034: the gateway is always the subnet's first host address (10.216.8.1 for
+		// 10.216.8.0/27), where the agent's DNS answers.
 		spec.Subnet, spec.Gateway, version = subnet, subnet.Addr().Next(), "ensure-routed-network-v1"
+		// An internal bridge reaches no other subnet: no traffic between servers would cross it.
+		if spec.Internal {
+			return journal.Plan{}, errInput
+		}
+		if private == nil {
+			return journal.Plan{}, errNoPrivateNetwork
+		}
 	}
 	return journal.Plan{Version: version, Steps: []journal.Step{{
 		Name:      "ensure",
 		RetrySafe: true,
 		Apply: func(ctx context.Context) (journal.Outcome, error) {
 			existing, err := engine.NetworkByName(ctx, name)
+			found := err == nil
 			switch {
-			case err == nil:
+			case found:
 				if existing.Labels[docker.ManagedLabel] != "true" {
 					return journal.Outcome{}, errForeign
 				}
-				if spec.Subnet.IsValid() && !existing.Routed(spec.Subnet, spec.Gateway) {
+				// Either way: a plain network is no routed one, and a routed one no plain one; a
+				// plain network keeps the internal flag it was asked for.
+				if spec.Subnet.IsValid() && !existing.Routed(spec.Subnet, spec.Gateway) ||
+					!spec.Subnet.IsValid() && (existing.Options[docker.GatewayModeIPv4] == "routed" || existing.Internal != spec.Internal) {
 					return journal.Outcome{}, errNetworkMismatch
 				}
-				return journal.Outcome{ResourceID: existing.ID}, nil
 			case !errors.Is(err, docker.ErrNotFound):
 				return journal.Outcome{}, fmt.Errorf("inspect network: %w", err)
 			}
-			id, err := engine.CreateNetwork(ctx, spec)
-			if err != nil {
-				return journal.Outcome{}, fmt.Errorf("create network: %w", err)
+			if spec.Subnet.IsValid() {
+				// Found or about to be created: the node serves a routed network only while its
+				// private network can.
+				if err := private.Ready(name, spec.Subnet); err != nil {
+					return journal.Outcome{}, fmt.Errorf("private network: %w", err)
+				}
+			}
+			id := existing.ID
+			if !found {
+				if id, err = engine.CreateNetwork(ctx, spec); err != nil {
+					return journal.Outcome{}, fmt.Errorf("create network: %w", err)
+				}
+			}
+			if spec.Subnet.IsValid() {
+				// A retry may find the network its first attempt created: the DNS hears of it either
+				// way, and hearing twice changes nothing.
+				private.NetworkCreated()
 			}
 			return journal.Outcome{ResourceID: id}, nil
 		},

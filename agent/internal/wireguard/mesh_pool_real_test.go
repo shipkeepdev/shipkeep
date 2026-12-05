@@ -132,6 +132,22 @@ func TestRealMeshRoutesTheContainerPool(t *testing.T) {
 	if routes := poolRoutes(t); len(routes) != 1 {
 		t.Fatalf("routes after the same set again: %v", routes)
 	}
+	// shipkeep0 set down and up loses the pool route, and forwarding is turned off by hand: the
+	// next check puts both back, without a new set.
+	conn, err := rtnetlink.Dial(nil)
+	must(t, err)
+	index := linkIndex(t, conn, Interface)
+	must(t, conn.Link.Set(&rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Index: index, Change: unix.IFF_UP}))
+	must(t, conn.Link.Set(&rtnetlink.LinkMessage{Family: unix.AF_UNSPEC, Index: index, Flags: unix.IFF_UP, Change: unix.IFF_UP}))
+	_ = conn.Close()
+	must(t, os.WriteFile("/proc/sys/net/ipv4/conf/"+Interface+"/forwarding", []byte("0\n"), 0o644)) //nolint:gosec // a sysctl file, mode unused
+	if routes := poolRoutes(t); len(routes) != 0 {
+		t.Fatalf("the pool route survived the link going down, so this checks nothing: %v", routes)
+	}
+	mesh.check(t.Context())
+	if routes := poolRoutes(t); !slices.Equal(routes, []netip.Prefix{netip.MustParsePrefix("10.216.0.0/13")}) || forwarding(t) != "1" {
+		t.Fatalf("after a check: routes %v, forwarding %s", routes, forwarding(t))
+	}
 
 	// Without the pool: no route of the agent's own, forwarding off, the address alone.
 	must(t, set(2, ""))

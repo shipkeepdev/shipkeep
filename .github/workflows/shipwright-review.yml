@@ -1,0 +1,207 @@
+# Asks Shipwright, in its own repository, to review a pull request. This workflow reads no code
+# from the pull request and holds no review credential: it passes a number and a reason.
+name: Shipwright review request
+'on':
+  # A pull request event reaches this workflow through the signal workflow, which holds no
+  # secret. This one then runs from the default branch.
+  workflow_run:
+    workflows: [Shipwright PR signal]
+    types: [completed]
+  # A comment its author corrects into a command counts too: a typo fixed a few seconds later
+  # is still a request. An edit of a comment that already held a command asks for nothing.
+  issue_comment:
+    types: [created, edited]
+permissions: {}
+jobs:
+  request:
+    name: Request a Shipwright review
+    # A signal counts only when it comes from a branch of this repository; a command only when
+    # a maintainer wrote it. The reviewer checks the same facts again before it spends anything.
+    # "Is a command" is one test, applied to the text now and to the text before an edit, so
+    # that a comment asks once: when it is created as a command or when it becomes one.
+    if: >-
+      github.repository == 'shipkeepdev/shipkeep' &&
+      vars.SHIPWRIGHT_REVIEW_ENABLED == 'true' && (
+        (github.event_name == 'workflow_run' &&
+          github.event.workflow_run.event == 'pull_request' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.head_repository.full_name == github.repository) ||
+        (github.event_name == 'issue_comment' &&
+          github.event.issue.pull_request &&
+          github.event.comment.user.type == 'User' &&
+          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
+            github.event.comment.author_association) &&
+          (contains(github.event.comment.body, '/shipwright review') ||
+            contains(github.event.comment.body, '/shipwright help') ||
+            contains(github.event.comment.body, '@shipwrightbot review') ||
+            contains(github.event.comment.body, '@shipwrightbot help')) &&
+          (github.event.action == 'created' ||
+            (github.event.sender.id == github.event.comment.user.id &&
+              !contains(github.event.changes.body.from, '/shipwright review') &&
+              !contains(github.event.changes.body.from, '/shipwright help') &&
+              !contains(github.event.changes.body.from, '@shipwrightbot review') &&
+              !contains(github.event.changes.body.from, '@shipwrightbot help'))))
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Decide what to ask for
+        id: plan
+        timeout-minutes: 1
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        shell: bash
+        run: |
+          python3 -I -S -B - <<'PY'
+          import json, os, re, sys, urllib.request
+
+          REPOSITORY = "shipkeepdev/shipkeep"
+          MAINTAINERS = ("OWNER", "MEMBER", "COLLABORATOR")
+
+          def require(ok):
+              if not ok:
+                  raise ValueError("Review request refused")
+
+          def number(text):
+              require(isinstance(text, str) and re.fullmatch(r"[1-9][0-9]{0,17}", text))
+              return text
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+
+          def get(path, token):
+              require(path.startswith("/repos/" + REPOSITORY + "/commits/"))
+              req = urllib.request.Request("https://api.github.com" + path, headers={
+                  "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2026-03-10", "User-Agent": "shipwright-review-request-v1"})
+              opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+              with opener.open(req, timeout=15) as response:
+                  require(response.status == 200)
+                  raw = response.read(2097153)
+                  require(len(raw) <= 2097152)
+                  return json.loads(raw)
+
+          def pushed(env, call):
+              # The signal names a commit. The pull request is the open one of a maintainer,
+              # from a branch of this repository, whose head is that commit; anything else,
+              # a draft or a bot included, asks for nothing.
+              sha = env["HEAD_SHA"]
+              require(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha))
+              pulls = call(f"/repos/{REPOSITORY}/commits/{sha}/pulls?per_page=20", env["GH_READ_TOKEN"])
+              require(isinstance(pulls, list))
+              eligible = [p for p in pulls
+                          if p["state"] == "open" and p["draft"] is False
+                          and p["head"]["sha"] == sha
+                          and p["base"]["repo"]["full_name"] == REPOSITORY
+                          and p["head"]["repo"] is not None
+                          and p["head"]["repo"]["full_name"] == REPOSITORY
+                          and p["user"]["type"] == "User"
+                          and p["author_association"] in MAINTAINERS]
+              if len(eligible) != 1:
+                  return None
+              require(type(eligible[0]["number"]) is int)
+              return {"pr": number(str(eligible[0]["number"])), "reason": "push", "comment_id": ""}
+
+          def plan(env, call):
+              require(env["GITHUB_REPOSITORY"] == REPOSITORY)
+              if env["EVENT_NAME"] == "workflow_run":
+                  return pushed(env, call)
+              require(env["EVENT_NAME"] == "issue_comment")
+              return {"pr": number(env["PR_NUMBER"]), "reason": "comment",
+                      "comment_id": number(env["COMMENT_ID"])}
+
+          def main(env, call):
+              request = plan(env, call)
+              if request is None:
+                  print("Nothing to review for this event")
+                  return
+              # Everything written is a number or a fixed word.
+              with open(env["GITHUB_OUTPUT"], "a", encoding="ascii") as output:
+                  for key in ("pr", "reason", "comment_id"):
+                      output.write(f"{key}={request[key]}\n")
+              print("Review to request")
+
+          if __name__ == "__main__":
+              try:
+                  main(os.environ, get)
+              except Exception:
+                  # No token, body or URL is logged.
+                  print("::error::The Shipwright review request could not be prepared")
+                  sys.exit(1)
+          PY
+      - name: Mint a token that can only start the reviewer
+        id: token
+        if: steps.plan.outputs.pr != ''
+        timeout-minutes: 2
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SHIPWRIGHT_RELAY_CLIENT_ID }}
+          private-key: ${{ secrets.SHIPWRIGHT_RELAY_PRIVATE_KEY }}
+          owner: shipkeepdev
+          repositories: shipwright
+          permission-actions: write
+          github-api-url: https://api.github.com
+          skip-token-revoke: false
+      - name: Start the review
+        if: steps.plan.outputs.pr != ''
+        timeout-minutes: 1
+        env:
+          RELAY_TOKEN: ${{ steps.token.outputs.token }}
+          PR: ${{ steps.plan.outputs.pr }}
+          REASON: ${{ steps.plan.outputs.reason }}
+          COMMENT_ID: ${{ steps.plan.outputs.comment_id }}
+        shell: bash
+        run: |
+          python3 -I -S -B - <<'PY'
+          import json, os, re, sys, urllib.request
+
+          DISPATCH = "/repos/shipkeepdev/shipwright/actions/workflows/direct-review.yml/dispatches"
+
+          def require(ok):
+              if not ok:
+                  raise ValueError("Review request refused")
+
+          def inputs(env):
+              # Checked again here: this step trusts nothing but its own reading of the values.
+              require(re.fullmatch(r"[1-9][0-9]{0,17}", env["PR"]))
+              require(env["REASON"] in ("push", "comment"))
+              require(re.fullmatch(r"([1-9][0-9]{0,17})?", env["COMMENT_ID"]))
+              require((env["REASON"] == "comment") == (env["COMMENT_ID"] != ""))
+              return {"pr": env["PR"], "reason": env["REASON"], "comment_id": env["COMMENT_ID"]}
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+
+          def post(path, token, body):
+              require(path == DISPATCH)
+              req = urllib.request.Request("https://api.github.com" + path, method="POST",
+                  data=json.dumps(body, separators=(",", ":")).encode(),
+                  headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+                           "X-GitHub-Api-Version": "2026-03-10", "Content-Type": "application/json",
+                           "User-Agent": "shipwright-review-request-v1"})
+              opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+              with opener.open(req, timeout=15) as response:
+                  require(response.status in (200, 204))
+
+          def main(env, call):
+              token = env["RELAY_TOKEN"]
+              require(0 < len(token) <= 4096 and all(32 < ord(c) < 127 for c in token))
+              call(DISPATCH, token, {"ref": "main", "inputs": inputs(env)})
+
+          if __name__ == "__main__":
+              try:
+                  main(os.environ, post)
+                  print("Review requested")
+              except Exception:
+                  # No token, body or URL is logged.
+                  print("::error::The Shipwright review could not be requested")
+                  sys.exit(1)
+          PY

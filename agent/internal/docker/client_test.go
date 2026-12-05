@@ -82,23 +82,46 @@ func TestClientCreatesRoutedNetworks(t *testing.T) {
 	}
 	routed, _ := json.Marshal(bodies[0])
 	want := `"IPAM":{"Config":[{"Gateway":"10.216.8.1","Subnet":"10.216.8.0/27"}],"Driver":"default"}`
-	if !strings.Contains(string(routed), want) || !strings.Contains(string(routed), `"Options":{"`+GatewayModeIPv4+`":"routed"}`) {
+	if !strings.Contains(string(routed), want) || !strings.Contains(string(routed), `"Options":{"`+GatewayModeIPv4+`":"routed","`+enableIPv6+`":"false"}`) {
 		t.Fatalf("routed body = %s", routed)
 	}
 	if _, ok := bodies[1]["IPAM"]; ok {
 		t.Fatalf("plain body has IPAM: %v", bodies[1])
 	}
-	if _, ok := bodies[1]["Options"]; ok {
-		t.Fatalf("plain body has options: %v", bodies[1])
+	if plain, _ := json.Marshal(bodies[1]["Options"]); string(plain) != `{"`+GatewayModeIPv4+`":"nat"}` {
+		t.Fatalf("plain body options = %s", plain)
 	}
 	network := Network{Options: map[string]string{GatewayModeIPv4: "routed"}}
 	network.IPAM.Config = []IPAMConfig{{Subnet: "10.216.8.0/27", Gateway: "10.216.8.1"}}
-	if !network.Routed(subnet, subnet.Addr().Next()) || network.Routed(netip.MustParsePrefix("10.216.8.32/27"), netip.MustParseAddr("10.216.8.33")) {
+	gateway := subnet.Addr().Next()
+	if !network.Routed(subnet, gateway) ||
+		network.Routed(netip.MustParsePrefix("10.216.8.32/27"), gateway) ||
+		network.Routed(subnet, gateway.Next()) {
 		t.Fatal("Routed does not compare subnet and gateway")
 	}
-	network.Options[GatewayModeIPv4] = "nat"
-	if network.Routed(subnet, subnet.Addr().Next()) {
-		t.Fatal("a NAT network counted as routed")
+	// No range, or a second one (IPv6 that Docker added): not the network the agent made.
+	for _, ranges := range [][]IPAMConfig{nil, {{Subnet: "10.216.8.0/27", Gateway: "10.216.8.1"}, {Subnet: "fd36:43c6:adbd::/64", Gateway: "fd36:43c6:adbd::1"}}} {
+		network.IPAM.Config = ranges
+		if network.Routed(subnet, gateway) {
+			t.Fatalf("routed with ranges %v", ranges)
+		}
+	}
+	network.IPAM.Config = []IPAMConfig{{Subnet: "10.216.8.0/27", Gateway: "10.216.8.1"}}
+	network.Internal = true
+	if network.Routed(subnet, gateway) {
+		t.Fatal("an internal network counted as routed")
+	}
+	network.Internal = false
+	// NAT, named or as Docker's default without the option.
+	for _, mode := range []string{"nat", ""} {
+		if mode == "" {
+			delete(network.Options, GatewayModeIPv4)
+		} else {
+			network.Options[GatewayModeIPv4] = mode
+		}
+		if network.Routed(subnet, gateway) {
+			t.Fatalf("a network with gateway mode %q counted as routed", mode)
+		}
 	}
 }
 
