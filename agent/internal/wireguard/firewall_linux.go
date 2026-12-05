@@ -25,6 +25,9 @@ func SetFirewall(ctx context.Context, private *Private) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("set the mesh firewall: %w", err)
 	}
+	if err := private.check(); err != nil {
+		return fmt.Errorf("set the mesh firewall: %w", err)
+	}
 	conn, err := nftables.New(nftables.AsLasting())
 	if err != nil {
 		return fmt.Errorf("open netlink for the mesh firewall: %w", err)
@@ -185,6 +188,11 @@ func touchesFirewall(batch *nftables.MonitorEvents) bool {
 		if event.Error != nil || event.Type == nftables.MonitorEventTypeOOB {
 			return true
 		}
+		// An element event names no table (google/nftables drops it): it may be one of the
+		// private network's sets, so it counts. Reading the table again costs little.
+		if event.Type == nftables.MonitorEventTypeNewSetElem || event.Type == nftables.MonitorEventTypeDelSetElem {
+			return true
+		}
 		var table *nftables.Table
 		switch data := event.Data.(type) {
 		case *nftables.Table:
@@ -241,17 +249,20 @@ var (
 type firewallSet struct {
 	set      *nftables.Set
 	elements []nftables.SetElement
+	// held are the keys of elements, so an element listed twice is written once.
+	held map[string]bool
 }
 
 // firewallSets are the private network's sets, none without one: the subnets of one environment
-// paired both ways, as ranges, and the local upstreams as address and port.
+// paired both ways, as ranges, and the local upstreams as address and port. An element listed
+// twice is written once, as the kernel holds it, so the table still reads as intact.
 func firewallSets(table *nftables.Table, private *Private) []firewallSet {
 	if private == nil {
 		return nil
 	}
 	pairs := firewallSet{set: &nftables.Set{Table: table, Name: pairsSet, KeyType: pairsType, Interval: true, Concatenation: true}}
 	for _, pair := range private.Pairs {
-		pairs.elements = append(pairs.elements, nftables.SetElement{
+		pairs.add(nftables.SetElement{
 			Key:    slices.Concat(pair[0].Masked().Addr().AsSlice(), pair[1].Masked().Addr().AsSlice()),
 			KeyEnd: slices.Concat(lastOf(pair[0]).AsSlice(), lastOf(pair[1]).AsSlice()),
 		})
@@ -260,9 +271,23 @@ func firewallSets(table *nftables.Table, private *Private) []firewallSet {
 	for _, upstream := range private.Upstreams {
 		// A concatenation pads each field to 4 bytes: the port, in network order, then two zeros.
 		port := binary.BigEndian.AppendUint16(nil, upstream.Target.Port())
-		upstreams.elements = append(upstreams.elements, nftables.SetElement{Key: slices.Concat(upstream.Source.AsSlice(), upstream.Target.Addr().AsSlice(), port, []byte{0, 0})})
+		upstreams.add(nftables.SetElement{Key: slices.Concat(upstream.Source.AsSlice(), upstream.Target.Addr().AsSlice(), port, []byte{0, 0})})
 	}
 	return []firewallSet{pairs, upstreams}
+}
+
+// add appends element unless the set already has it. Keys have a fixed length per set, so the
+// key and its end, put together, name the element.
+func (s *firewallSet) add(element nftables.SetElement) {
+	key := string(slices.Concat(element.Key, element.KeyEnd))
+	if s.held[key] {
+		return
+	}
+	if s.held == nil {
+		s.held = map[string]bool{}
+	}
+	s.held[key] = true
+	s.elements = append(s.elements, element)
 }
 
 // lastOf is the last address of an IPv4 prefix.
