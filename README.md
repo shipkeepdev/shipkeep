@@ -228,3 +228,18 @@ To send real emails instead, change the `SMTP_*` lines in `.env`. To connect an 
 - [Route and role matrix](docs/generated/route-role-matrix.md) (generated)
 - [Rules for AI coding assistants](CLAUDE.md)
 - [Maintaining the repository](docs/MAINTAINING.md)
+
+## Authorization
+
+Every API route and the permission it requires are listed in the
+[route and role matrix](docs/generated/route-role-matrix.md), together with the
+allow/deny decision for each role (owner, admin, member, and the project- and
+environment-scoped roles) on tenant routes; role cells are blank for non-tenant
+routes such as anonymous and account routes. The matrix is generated from the
+registered routes and the domain policy by `apps/api/src/route-role-matrix.spec.ts`,
+so it always reflects what the code enforces rather than a hand-maintained copy. Its
+decisions describe the spec's protected-environment fixture (environment routes are
+evaluated with `protected: true`), not every resource configuration: for example, a
+developer denial for `secret.write` there does not apply to unprotected environments.
+To refresh it after changing routes or policy, run `pnpm nx test api -- -u`, then
+review the diff before committing.
