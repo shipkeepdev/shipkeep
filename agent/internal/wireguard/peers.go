@@ -3,6 +3,7 @@ package wireguard
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -20,6 +21,11 @@ const (
 	MaxPeers = 253
 	// MaxKeepalive bounds a peer's persistent keepalive.
 	MaxKeepalive = 120 * time.Second
+	// PoolBits sizes the container pool (ADR 0034).
+	PoolBits = 13
+	// BlockBits sizes a server's block of the pool: the server at host n of its organization's /24
+	// holds the pool's block n (ADR 0034).
+	BlockBits = 21
 )
 
 // ErrInvalid is every refusal of a peer set. Its reasons name a position, never a value.
@@ -32,6 +38,24 @@ type Config struct {
 	Address    netip.Prefix
 	ListenPort int
 	Peers      []Peer
+	// ContainerPool is the organization's container pool (ADR 0034), the zero prefix without one.
+	ContainerPool netip.Prefix
+}
+
+// Block is the node's own container block (ADR 0034), the zero prefix without a container pool.
+func (c Config) Block() netip.Prefix {
+	if !c.ContainerPool.IsValid() {
+		return netip.Prefix{}
+	}
+	return BlockOf(c.ContainerPool, c.Address.Addr())
+}
+
+// BlockOf is the /21 of pool that the server at address holds: block n for host n of its /24.
+func BlockOf(pool netip.Prefix, address netip.Addr) netip.Prefix {
+	base := pool.Masked().Addr().As4()
+	var block [4]byte
+	binary.BigEndian.PutUint32(block[:], binary.BigEndian.Uint32(base[:])+uint32(address.As4()[3])<<(32-BlockBits))
+	return netip.PrefixFrom(netip.AddrFrom4(block), BlockBits)
 }
 
 // Peer is one other server of the organization.
@@ -41,8 +65,11 @@ type Peer struct {
 	// Endpoint is where the peer is reached; the zero value when it has none and reaches this node
 	// itself, from behind a NAT.
 	Endpoint netip.AddrPort
-	// AllowedIP is the peer's mesh address, the only one routed to it, as a /32.
+	// AllowedIP is the peer's mesh address, routed to it as a /32.
 	AllowedIP netip.Addr
+	// Block is the peer's container block, routed to it too (ADR 0034); the zero prefix without a
+	// container pool.
+	Block     netip.Prefix
 	Keepalive time.Duration
 }
 
@@ -80,15 +107,19 @@ func Validate(message *agentv1.ConfigurePeers, ownPublicKey string) (Config, err
 	if err != nil {
 		return Config{}, err
 	}
+	pool, err := containerPool(message.GetContainerPool(), address)
+	if err != nil {
+		return Config{}, err
+	}
 	if len(message.GetPeers()) > MaxPeers {
 		return Config{}, invalid("more than %d peers", MaxPeers)
 	}
-	config := Config{Version: message.GetVersion(), Address: address, ListenPort: ListenPort, Peers: make([]Peer, 0, len(message.GetPeers()))}
+	config := Config{Version: message.GetVersion(), Address: address, ListenPort: ListenPort, Peers: make([]Peer, 0, len(message.GetPeers())), ContainerPool: pool}
 	keys := map[[32]byte]bool{own: true}
 	ids := map[string]bool{}
 	hosts := map[netip.Addr]bool{address.Addr(): true}
 	for index, wire := range message.GetPeers() {
-		peer, err := validatePeer(wire, address)
+		peer, err := validatePeer(wire, address, pool)
 		if err != nil {
 			return Config{}, fmt.Errorf("peer %d: %w", index, err)
 		}
@@ -124,6 +155,29 @@ func localAddress(text string) (netip.Prefix, error) {
 	return netip.Prefix{}, invalid("local address is not in private space")
 }
 
+// containerPool is the organization's container pool (ADR 0034): empty, or an aligned IPv4 /13 in
+// canonical text, inside private space and apart from the organization's range.
+func containerPool(text string, address netip.Prefix) (netip.Prefix, error) {
+	if text == "" {
+		return netip.Prefix{}, nil
+	}
+	prefix, err := netip.ParsePrefix(text)
+	if err != nil || !prefix.Addr().Is4() || prefix.Bits() != PoolBits || prefix.Masked() != prefix || prefix.String() != text {
+		return netip.Prefix{}, invalid("container pool is not an aligned IPv4 /%d", PoolBits)
+	}
+	private := false
+	for _, block := range privateBlocks {
+		private = private || (block.Bits() <= prefix.Bits() && block.Contains(prefix.Addr()))
+	}
+	if !private {
+		return netip.Prefix{}, invalid("container pool is not in private space")
+	}
+	if prefix.Overlaps(address.Masked()) {
+		return netip.Prefix{}, invalid("container pool overlaps the organization's range")
+	}
+	return prefix, nil
+}
+
 // hostOf reports whether address is .1 to .254 of the /24 network.
 func hostOf(network netip.Prefix, address netip.Addr) bool {
 	if !address.Is4() || !network.Contains(address) {
@@ -133,7 +187,7 @@ func hostOf(network netip.Prefix, address netip.Addr) bool {
 	return last != 0 && last != 255
 }
 
-func validatePeer(wire *agentv1.WireGuardPeer, address netip.Prefix) (Peer, error) {
+func validatePeer(wire *agentv1.WireGuardPeer, address, pool netip.Prefix) (Peer, error) {
 	if wire == nil {
 		return Peer{}, invalid("empty")
 	}
@@ -155,8 +209,13 @@ func validatePeer(wire *agentv1.WireGuardPeer, address netip.Prefix) (Peer, erro
 		}
 		peer.Endpoint = endpoint
 	}
-	if len(wire.GetAllowedIps()) != 1 {
-		return Peer{}, invalid("not exactly one allowed IP")
+	// Its address, and with a container pool its block (ADR 0034).
+	want := 1
+	if pool.IsValid() {
+		want = 2
+	}
+	if len(wire.GetAllowedIps()) != want {
+		return Peer{}, invalid("not exactly %d allowed IPs", want)
 	}
 	text := wire.GetAllowedIps()[0]
 	allowed, err := netip.ParsePrefix(text)
@@ -167,6 +226,13 @@ func validatePeer(wire *agentv1.WireGuardPeer, address netip.Prefix) (Peer, erro
 		return Peer{}, invalid("allowed IP is not a host of the node's /24")
 	}
 	peer.AllowedIP = allowed.Addr()
+	if pool.IsValid() {
+		block := BlockOf(pool, peer.AllowedIP)
+		if wire.GetAllowedIps()[1] != block.String() {
+			return Peer{}, invalid("second allowed IP is not the peer's container block")
+		}
+		peer.Block = block
+	}
 	if keepalive := wire.GetPersistentKeepalive(); keepalive != nil {
 		if err := keepalive.CheckValid(); err != nil || keepalive.GetNanos() != 0 || keepalive.GetSeconds() < 0 || keepalive.AsDuration() > MaxKeepalive {
 			return Peer{}, invalid("keepalive is not 0 to %d whole seconds", int(MaxKeepalive.Seconds()))

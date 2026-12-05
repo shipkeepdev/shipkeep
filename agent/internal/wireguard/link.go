@@ -12,11 +12,15 @@ import (
 // ends, a request waiting for the kernel included.
 type Link interface {
 	// Conflicts reports whether an address or a route of the server, outside shipkeep0, overlaps
-	// network: a cloud VPC, Tailscale or a LAN in the organization's range. A default route does not.
-	Conflicts(ctx context.Context, network netip.Prefix) (bool, error)
-	// Up makes shipkeep0 exist as a WireGuard interface with address as its only address, IP
-	// forwarding off, and up. It refuses an interface of that name that is not WireGuard.
-	Up(ctx context.Context, address netip.Prefix) error
+	// network: a cloud VPC, Tailscale or a LAN in the organization's range. A default route does not,
+	// nor one inside mine, the server's own container block, when mine is valid (ADR 0034).
+	Conflicts(ctx context.Context, network, mine netip.Prefix) (bool, error)
+	// Up makes shipkeep0 exist as a WireGuard interface with address as its only address, and up. It
+	// refuses an interface of that name that is not WireGuard. Without a container pool, IP
+	// forwarding is off on shipkeep0 and no route of the agent's own goes through it. With one
+	// (ADR 0034), forwarding is on, the firewall alone deciding what crosses, and the pool is routed
+	// through shipkeep0.
+	Up(ctx context.Context, address, pool netip.Prefix) error
 	// Configure sets the device's private key and port, and makes peers its whole peer set. A peer
 	// it keeps keeps its session, and the endpoint it roamed to when the set names none.
 	Configure(ctx context.Context, key Key, port int, peers []Peer) error

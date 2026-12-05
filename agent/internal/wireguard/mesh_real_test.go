@@ -306,7 +306,7 @@ func TestRealLinkLeavesAForeignShipkeep0Alone(t *testing.T) {
 	}
 
 	link := NetlinkLink{}
-	if err := link.Up(t.Context(), netip.MustParsePrefix("10.210.9.1/24")); !errors.Is(err, errNotWireGuard) {
+	if err := link.Up(t.Context(), netip.MustParsePrefix("10.210.9.1/24"), netip.Prefix{}); !errors.Is(err, errNotWireGuard) {
 		t.Fatalf("Up on a foreign %s: %v", Interface, err)
 	}
 	if err := link.Down(t.Context()); !errors.Is(err, errNotWireGuard) {
