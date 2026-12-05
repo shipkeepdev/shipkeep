@@ -82,7 +82,7 @@ func TestClientCreatesRoutedNetworks(t *testing.T) {
 	}
 	routed, _ := json.Marshal(bodies[0])
 	want := `"IPAM":{"Config":[{"Gateway":"10.216.8.1","Subnet":"10.216.8.0/27"}],"Driver":"default"}`
-	if !strings.Contains(string(routed), want) || !strings.Contains(string(routed), `"Options":{"`+GatewayModeIPv4+`":"routed"}`) {
+	if !strings.Contains(string(routed), want) || !strings.Contains(string(routed), `"Options":{"`+GatewayModeIPv4+`":"routed","`+enableIPv6+`":"false"}`) {
 		t.Fatalf("routed body = %s", routed)
 	}
 	if _, ok := bodies[1]["IPAM"]; ok {

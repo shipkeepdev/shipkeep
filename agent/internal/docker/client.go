@@ -156,6 +156,9 @@ type IPAMConfig struct {
 // never sees it: the pinned apiVersion is newer, so such a daemon refuses every request first.
 const GatewayModeIPv4 = "com.docker.network.bridge.gateway_mode_ipv4"
 
+// enableIPv6 is the network option a daemon's default-network-opts may set to true.
+const enableIPv6 = "com.docker.network.enable_ipv6"
+
 // NetworkSpec describes a bridge network to create.
 type NetworkSpec struct {
 	Name     string
@@ -223,7 +226,9 @@ func (c *Client) CreateNetwork(ctx context.Context, spec NetworkSpec) (string, e
 	body := map[string]any{"Name": spec.Name, "Driver": "bridge", "Internal": spec.Internal, "Labels": spec.Labels, "CheckDuplicate": true}
 	if spec.Subnet.IsValid() {
 		body["IPAM"] = map[string]any{"Driver": "default", "Config": []IPAMConfig{{Subnet: spec.Subnet.String(), Gateway: spec.Gateway.String()}}}
-		body["Options"] = map[string]string{GatewayModeIPv4: "routed"}
+		// IPv6 off, whatever the daemon's default-network-opts: the private network and its
+		// firewall are IPv4 (ADR 0034), and Routed expects the one IPv4 range.
+		body["Options"] = map[string]string{GatewayModeIPv4: "routed", enableIPv6: "false"}
 	}
 	var created struct {
 		ID string `json:"Id"`
