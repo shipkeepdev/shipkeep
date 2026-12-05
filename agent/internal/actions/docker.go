@@ -46,8 +46,9 @@ var (
 	labelKey   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	errInput   = errors.New("invalid action input")
 	errForeign = errors.New("resource exists but is not managed by Shipkeep")
-	// errNetworkMismatch: a managed network of that name exists with another subnet or mode.
-	errNetworkMismatch = errors.New("network exists with another subnet or gateway mode")
+	// errNetworkMismatch: a managed network of that name exists with another subnet, mode or
+	// internal flag.
+	errNetworkMismatch = errors.New("network exists with another subnet, gateway mode or internal flag")
 	// errNoPrivateNetwork: a routed network on a node that has no private network (ADR 0034).
 	errNoPrivateNetwork = errors.New("this node has no private network for a routed network")
 	// errRoutedAddress: a container's fixed address does not fit its network (ADR 0034).
