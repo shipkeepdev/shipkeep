@@ -136,11 +136,12 @@ func New(host string) (*Client, error) {
 
 // Network is the subset of a network the agent relies on.
 type Network struct {
-	ID      string            `json:"Id"`
-	Name    string            `json:"Name"`
-	Labels  map[string]string `json:"Labels"`
-	Options map[string]string `json:"Options"`
-	IPAM    struct {
+	ID       string            `json:"Id"`
+	Name     string            `json:"Name"`
+	Labels   map[string]string `json:"Labels"`
+	Options  map[string]string `json:"Options"`
+	Internal bool              `json:"Internal"`
+	IPAM     struct {
 		Config []IPAMConfig `json:"Config"`
 	} `json:"IPAM"`
 }
@@ -151,8 +152,13 @@ type IPAMConfig struct {
 	Gateway string `json:"Gateway"`
 }
 
-// GatewayModeIPv4 is the bridge driver's option that selects NAT or routing for IPv4.
+// GatewayModeIPv4 is the bridge driver's option that selects NAT or routing for IPv4. It came with
+// Docker 27.0 (API 1.46); a daemon without it, which would ignore it and create a NAT network,
+// never sees it: the pinned apiVersion is newer, so such a daemon refuses every request first.
 const GatewayModeIPv4 = "com.docker.network.bridge.gateway_mode_ipv4"
+
+// enableIPv6 is the network option a daemon's default-network-opts may set to true.
+const enableIPv6 = "com.docker.network.enable_ipv6"
 
 // NetworkSpec describes a bridge network to create.
 type NetworkSpec struct {
@@ -166,9 +172,10 @@ type NetworkSpec struct {
 }
 
 // Routed reports whether the network was created in the routed IPv4 gateway mode with exactly
-// subnet and gateway.
+// subnet and gateway, and is not internal: an internal bridge would carry no traffic between
+// servers.
 func (n Network) Routed(subnet netip.Prefix, gateway netip.Addr) bool {
-	return n.Options[GatewayModeIPv4] == "routed" && len(n.IPAM.Config) == 1 &&
+	return n.Options[GatewayModeIPv4] == "routed" && !n.Internal && len(n.IPAM.Config) == 1 &&
 		n.IPAM.Config[0].Subnet == subnet.String() && n.IPAM.Config[0].Gateway == gateway.String()
 }
 
@@ -221,7 +228,13 @@ func (c *Client) CreateNetwork(ctx context.Context, spec NetworkSpec) (string, e
 	body := map[string]any{"Name": spec.Name, "Driver": "bridge", "Internal": spec.Internal, "Labels": spec.Labels, "CheckDuplicate": true}
 	if spec.Subnet.IsValid() {
 		body["IPAM"] = map[string]any{"Driver": "default", "Config": []IPAMConfig{{Subnet: spec.Subnet.String(), Gateway: spec.Gateway.String()}}}
-		body["Options"] = map[string]string{GatewayModeIPv4: "routed"}
+		// IPv6 off, whatever the daemon's default-network-opts: the private network and its
+		// firewall are IPv4 (ADR 0034), and Routed expects the one IPv4 range.
+		body["Options"] = map[string]string{GatewayModeIPv4: "routed", enableIPv6: "false"}
+	} else {
+		// NAT, whatever the daemon's default-network-opts: a plain network is never taken for a
+		// routed one, nor refused as one when it is ensured again.
+		body["Options"] = map[string]string{GatewayModeIPv4: "nat"}
 	}
 	var created struct {
 		ID string `json:"Id"`

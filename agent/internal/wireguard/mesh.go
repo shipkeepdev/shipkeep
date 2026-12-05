@@ -108,8 +108,9 @@ func (m *Mesh) Restore(ctx context.Context) error {
 
 // Run checks the mesh until ctx ends: at once, as soon as the kernel reports a change to the
 // firewall table, and every 30 seconds. It writes the table again and takes shipkeep0 down when it
-// cannot, brings the target back when shipkeep0 is gone or was never up, takes it down when the
-// range came to overlap a network of the server, and tries again a removal that failed.
+// cannot, brings the target back when shipkeep0 is gone or was never up, puts back its address,
+// forwarding and pool route when they went, takes it down when the range came to overlap a network
+// of the server, and tries again a removal that failed.
 func (m *Mesh) Run(ctx context.Context) {
 	m.Firewall.keep(ctx, m.Interval, m.check)
 }
@@ -136,11 +137,22 @@ func (m *Mesh) check(ctx context.Context) {
 		if err == nil && present {
 			// A network the server gained since may overlap the range or the container pool.
 			conflict, err := m.conflicts(ctx, m.config)
-			if err != nil || !conflict {
+			if err != nil {
 				return
 			}
-			m.log().Warn("private network taken down: its range overlaps a network of this server", "range", m.config.Address.Masked().String())
-			m.down(ctx)
+			if conflict {
+				m.log().Warn("private network taken down: its range overlaps a network of this server", "range", m.config.Address.Masked().String())
+				m.down(ctx)
+				return
+			}
+			// shipkeep0 may stay while its address, its forwarding or the pool route went: a link
+			// set down and up loses the route, and the pool's traffic would then follow the
+			// server's other routes, outside the tunnel. Up puts them back, and changes nothing
+			// when they are there.
+			if err := m.Link.Up(ctx, m.config.Address, m.config.ContainerPool); err != nil {
+				m.log().Warn("private network taken down: its address or its routes could not be put back", "error", err)
+				m.down(ctx)
+			}
 			return
 		}
 		m.up, m.live = false, 0

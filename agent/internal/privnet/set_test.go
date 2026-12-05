@@ -53,6 +53,19 @@ func TestValidateAcceptsASetOfADR0034(t *testing.T) {
 	if _, err := Validate(validSet(), netip.Addr{}); err == nil {
 		t.Fatal("upstreams on a node without a mesh address")
 	}
+	// A pool over the organization's WireGuard /24 is refused: a container address would pass for
+	// another node's as an upstream's source.
+	overMesh := validSet()
+	overMesh.ContainerPool, overMesh.Block, overMesh.Environments = "10.208.0.0/13", "10.208.56.0/21", nil
+	if _, err := Validate(overMesh, meshAddress); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a pool over the WireGuard range: %v", err)
+	}
+	// A mesh address that is not IPv4 is refused, never derived from.
+	for _, address := range []string{"fd00::7", "::ffff:10.210.3.7"} {
+		if _, err := Validate(validSet(), netip.MustParseAddr(address)); !errors.Is(err, ErrInvalid) {
+			t.Errorf("mesh address %s: %v", address, err)
+		}
+	}
 	noUpstream := validSet()
 	noUpstream.Environments[0].Upstreams = nil
 	if _, err := Validate(noUpstream, netip.Addr{}); err != nil {
@@ -123,6 +136,7 @@ func TestValidateRefusesWhatADR0034DoesNotAllow(t *testing.T) {
 		"remote outside pool":       remote("10.224.8.0/27"),
 		"remote /24":                remote("10.216.8.0/24"),
 		"remote twice":              remote("10.216.8.0/27"),
+		"two remotes of one node":   remote("10.216.8.32/27"),
 		"remote of staging too":     func(m *agentv1.ConfigurePrivateNetwork) { m.Environments[1].RemoteSubnets = []string{"10.216.8.0/27"} },
 		"remote is a local subnet":  func(m *agentv1.ConfigurePrivateNetwork) { m.Environments[1].RemoteSubnets = []string{"10.216.56.0/27"} },
 		"too many remote":           remote(manyRemote(MaxRemoteSubnets + 1)...),
