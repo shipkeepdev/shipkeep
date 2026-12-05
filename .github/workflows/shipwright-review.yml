@@ -7,8 +7,10 @@ name: Shipwright review request
   workflow_run:
     workflows: [Shipwright PR signal]
     types: [completed]
+  # A comment corrected into a command counts too: a typo fixed a few seconds later is still
+  # a request.
   issue_comment:
-    types: [created]
+    types: [created, edited]
 permissions: {}
 jobs:
   request:
@@ -28,7 +30,10 @@ jobs:
           contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
             github.event.comment.author_association) &&
           (contains(github.event.comment.body, '/shipwright') ||
-            contains(github.event.comment.body, '@shipwrightbot')))
+            contains(github.event.comment.body, '@shipwrightbot')) &&
+          (github.event.action == 'created' ||
+            (!contains(github.event.changes.body.from, '/shipwright') &&
+              !contains(github.event.changes.body.from, '@shipwrightbot'))))
       )
     runs-on: ubuntu-24.04
     timeout-minutes: 5

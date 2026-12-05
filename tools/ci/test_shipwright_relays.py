@@ -333,6 +333,12 @@ class RelayTests(unittest.TestCase):
     def test_review_request_asks_only_for_a_maintainer_pull_request_or_command(self):
         w = workflow("shipwright-review.yml")
         self.assertEqual(set(w["on"]), {"workflow_run", "issue_comment"})
+        # An edit asks for a review only when it turns a comment into a command: editing a
+        # comment that already was one must not ask again.
+        self.assertEqual(w["on"]["issue_comment"]["types"], ["created", "edited"])
+        self.assertIn("github.event.action == 'created'", w["jobs"]["request"]["if"])
+        for call in ("'/shipwright'", "'@shipwrightbot'"):
+            self.assertIn(f"!contains(github.event.changes.body.from, {call})", w["jobs"]["request"]["if"])
         self.assertEqual(w["on"]["workflow_run"]["workflows"], ["Shipwright PR signal"])
         self.assertEqual(workflow("shipwright-collector.yml")["name"], "Shipwright PR signal")
         job = w["jobs"]["request"]
