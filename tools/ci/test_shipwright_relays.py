@@ -93,7 +93,8 @@ class RelayTests(unittest.TestCase):
             w = yaml.safe_load(path.read_text())
             self.assertEqual(w["permissions"], {})
             self.assertNotIn("concurrency", w)
-            self.assertEqual(len(w["jobs"]), 1)
+            # The review request decides in one job and asks in another; the relays have one.
+            self.assertEqual(len(w["jobs"]), 2 if path.name == "shipwright-review.yml" else 1)
             self.assertNotIn("workflow_dispatch", w["on"])
             self.assertNotIn("schedule", w["on"])
             for job in w["jobs"].values():
@@ -354,16 +355,46 @@ class RelayTests(unittest.TestCase):
         for guard in ("SHIPWRIGHT_REVIEW_ENABLED == 'true'", "workflow_run.conclusion == 'success'",
                       "head_repository.full_name == github.repository", "comment.author_association"):
             self.assertIn(guard, job["if"])
-        plan, mint, start = job["steps"]
+        # Two jobs. The one that reads the API holds no secret; the one that holds the App key
+        # reads nothing and only runs when the first has a review to ask for.
+        ask = w["jobs"]["ask"]
+        self.assertEqual(set(w["jobs"]), {"request", "ask"})
+        (plan,) = job["steps"]
+        wait, mint, start = ask["steps"]
+        self.assertNotIn("secrets.", json.dumps(job))
+        self.assertEqual(job["outputs"], {key: "${{ steps.plan.outputs.%s }}" % key
+                                          for key in ("pr", "reason", "comment_id", "wait")})
+        self.assertEqual((ask["needs"], ask["if"], ask["permissions"]),
+                         ("request", "needs.request.outputs.pr != ''", {}))
+        self.assertNotIn("github.token", json.dumps(ask))
         # Nothing an author writes reaches a script: no title, branch name, body or login.
-        self.assertEqual(set(plan["env"]), {"GH_READ_TOKEN", "EVENT_NAME", "HEAD_SHA", "PR_NUMBER", "COMMENT_ID"})
+        self.assertEqual(set(plan["env"]), {"GH_READ_TOKEN", "EVENT_NAME", "HEAD_SHA", "PR_NUMBER", "COMMENT_ID",
+                                            "QUIET_SECONDS"})
+        self.assertEqual(wait["env"], {"WAIT": "${{ needs.request.outputs.wait }}"})
         self.assertEqual(set(start["env"]), {"RELAY_TOKEN", "PR", "REASON", "COMMENT_ID"})
-        for value in list(plan["env"].values()) + list(start["env"].values()):
+        for value in list(plan["env"].values()) + list(wait["env"].values()) + list(start["env"].values()):
             for free_text in ("title", "body", "head_branch", "login", "label"):
                 self.assertNotIn(free_text, value)
-        # The token is minted only when there is something to ask for.
-        self.assertEqual(mint["if"], "steps.plan.outputs.pr != ''")
-        self.assertEqual(start["if"], "steps.plan.outputs.pr != ''")
+        # The wait holds nothing: it comes before the token, and only a checked number reaches it.
+        self.assertEqual(wait["if"], "needs.request.outputs.wait != '' && needs.request.outputs.wait != '0'")
+        self.assertNotIn("secrets.", json.dumps(wait))
+        self.assertLess(wait["timeout-minutes"], ask["timeout-minutes"])
+        self.assertEqual([step["name"] for step in ask["steps"]].index("Wait for the pushes to stop"), 0)
+        # One pending request per pull request: a push cancels the request of the push before
+        # it, a command never cancels anything and is never cancelled. The group is made of
+        # checked numbers, and only a run with something to ask for can enter it: a late signal
+        # about an older commit asks for nothing, so it cannot cancel the request of the head.
+        self.assertNotIn("concurrency", job)
+        self.assertNotIn("concurrency", w)
+        self.assertEqual(ask["concurrency"], {
+            "group": "shipwright-review-request-${{ needs.request.outputs.pr }}-"
+                     "${{ needs.request.outputs.comment_id || 'push' }}",
+            "cancel-in-progress": "${{ needs.request.outputs.reason == 'push' }}"})
+        self.assertEqual(start["env"]["PR"], "${{ needs.request.outputs.pr }}")
+        # The token is minted only when there is something to ask for: the whole job is
+        # conditional, and no step of it weakens that.
+        self.assertNotIn("if", mint)
+        self.assertNotIn("if", start)
         self.assertEqual(mint["with"]["repositories"], "shipwright")
         self.assertEqual({k: v for k, v in mint["with"].items() if k.startswith("permission-")},
                          {"permission-actions": "write"})
@@ -375,14 +406,42 @@ class RelayTests(unittest.TestCase):
         signal = {"GITHUB_REPOSITORY": "shipkeepdev/shipkeep", "EVENT_NAME": "workflow_run",
                   "HEAD_SHA": head, "PR_NUMBER": "", "COMMENT_ID": "", "GH_READ_TOKEN": "synthetic-read"}
         calls = []
-        def answer(pulls):
+        def answer(pulls, comments=()):
             def call(path, token):
                 calls.append((path, token))
-                return pulls
+                return list(comments) if "/issues/" in path else pulls
             return call
+        # A pull request the reviewer has not written on yet is reviewed at once.
         self.assertEqual(ns["plan"](signal, answer([self.review_pull()])),
-                         {"pr": "7", "reason": "push", "comment_id": ""})
-        self.assertEqual(calls, [(f"/repos/shipkeepdev/shipkeep/commits/{head}/pulls?per_page=20", "synthetic-read")])
+                         {"pr": "7", "reason": "push", "comment_id": "", "wait": "0"})
+        self.assertEqual(calls, [(f"/repos/shipkeepdev/shipkeep/commits/{head}/pulls?per_page=20", "synthetic-read"),
+                                 ("/repos/shipkeepdev/shipkeep/issues/7/comments?per_page=100", "synthetic-read")])
+        # Once it has, a push waits for the branch to be quiet: ten minutes, or the owner's setting.
+        status = {"user": {"login": "shipwrightbot[bot]", "type": "Bot"}, "body": "## Shipwright"}
+        others = [{"user": {"login": "maintainer", "type": "User"}, "body": "shipwrightbot[bot] reviewed this"},
+                  {"user": {"login": "shipwrightbot[bot]", "type": "User"}, "body": "a user cannot hold this login"},
+                  {"user": {"login": "coderabbitai[bot]", "type": "Bot"}, "body": "another reviewer"},
+                  {"user": None, "body": "deleted account"}, "not a comment"]
+        self.assertEqual(ns["plan"](signal, answer([self.review_pull()], others))["wait"], "0")
+        self.assertEqual(ns["plan"](signal, answer([self.review_pull()], others + [status]))["wait"], "600")
+        for setting, expected in [("120", "120"), ("0", "0"), ("1800", "1800"), ("1801", "600"), ("", "600"),
+                                  ("ten", "600"), ("-5", "600"), ("12345", "600"), ("60; id", "600"), (None, "600")]:
+            asked = ns["plan"]({**signal, "QUIET_SECONDS": setting}, answer([self.review_pull()], [status]))
+            self.assertEqual(asked["wait"], expected, setting)
+        # A list of comments that cannot be read, or is too large to read, does not lose the
+        # review: it is asked for after the wait.
+        def unreadable(path, token):
+            if "/issues/" in path:
+                raise urllib.error.URLError("synthetic-read")
+            return [self.review_pull()]
+        self.assertEqual(ns["plan"](signal, unreadable)["wait"], "600")
+        refused = lambda path, token: {"message": "Not Found"} if "/issues/" in path else [self.review_pull()]
+        self.assertEqual(ns["plan"](signal, refused)["wait"], "600")
+        # Only the first page is read. When it is full the reviewer's comment may be further
+        # down: the push waits instead of being taken for the first review.
+        self.assertEqual(ns["plan"](signal, answer([self.review_pull()], others[:1] * 99))["wait"], "0")
+        self.assertEqual(ns["plan"](signal, answer([self.review_pull()], others[:1] * 100))["wait"], "600")
+        calls.clear()
         fork = {"sha": head, "repo": {"full_name": "fixture/fork"}}
         for refused in [self.review_pull(draft=True), self.review_pull(state="closed"),
                         self.review_pull(author_association="CONTRIBUTOR"),
@@ -397,11 +456,18 @@ class RelayTests(unittest.TestCase):
                     {"EVENT_NAME": "pull_request_target"}]:
             with self.assertRaises(ValueError):
                 ns["plan"]({**signal, **bad}, lambda *args: self.fail("no API call for a refused event"))
-        with self.assertRaises(ValueError):
-            ns["get"]("/repos/shipkeepdev/shipkeep/pulls/7", "synthetic-read")
+        # The job reads two things and nothing else: no other path, no other query.
+        for path in ("/repos/shipkeepdev/shipkeep/pulls/7", "/repos/shipkeepdev/shipkeep/issues/7/comments",
+                     "/repos/shipkeepdev/shipkeep/issues/7/comments?per_page=100&page=2",
+                     "/repos/shipkeepdev/shipkeep/issues/0/comments?per_page=100",
+                     f"/repos/shipkeepdev/shipkeep/commits/{head}/pulls?per_page=20&x=1",
+                     f"/repos/shipkeepdev/shipkeep/commits/{head}/../../../other/repo/pulls?per_page=20",
+                     f"/repos/fork/shipkeep/commits/{head}/pulls?per_page=20"):
+            with self.assertRaises(ValueError):
+                ns["get"](path, "synthetic-read")
         command = {**signal, "EVENT_NAME": "issue_comment", "HEAD_SHA": "", "PR_NUMBER": "7", "COMMENT_ID": "55"}
         self.assertEqual(ns["plan"](command, lambda *args: self.fail("a command needs no lookup")),
-                         {"pr": "7", "reason": "comment", "comment_id": "55"})
+                         {"pr": "7", "reason": "comment", "comment_id": "55", "wait": "0"})
         for bad in [{"PR_NUMBER": "7; id"}, {"PR_NUMBER": "0"}, {"COMMENT_ID": ""}, {"COMMENT_ID": "55 --full"}]:
             with self.assertRaises(ValueError):
                 ns["plan"]({**command, **bad}, lambda *args: None)
@@ -417,11 +483,27 @@ class RelayTests(unittest.TestCase):
             open(output, "w").close()
             ns["main"](signal, lambda path, token: [self.review_pull(draft=True)])
             self.assertEqual(Path(output).read_text(), "")
-            ns["main"](signal, lambda path, token: [self.review_pull()])
-            self.assertEqual(Path(output).read_text(), "pr=7\nreason=push\ncomment_id=\n")
+            reviewer = {"user": {"login": "shipwrightbot[bot]", "type": "Bot"}}
+            ns["main"](signal, lambda path, token: [reviewer] if "/issues/" in path else [self.review_pull()])
+            self.assertEqual(Path(output).read_text(), "pr=7\nreason=push\ncomment_id=\nwait=600\n")
+
+    def test_review_request_waits_only_for_a_checked_number_of_seconds(self):
+        wait = workflow("shipwright-review.yml")["jobs"]["ask"]["steps"][0]
+        self.assertEqual(wait["shell"], "bash")
+        # The step's own script, with `sleep` replaced so that the test does not wait.
+        script = 'sleep() { printf "slept %s\\n" "$1"; }\n' + wait["run"]
+        def run(value):
+            return subprocess.run(["bash", "-c", script], env={"WAIT": value, "PATH": os.environ["PATH"]},
+                                  capture_output=True, text=True, timeout=10)
+        for value in ("1", "600", "1800"):
+            done = run(value)
+            self.assertEqual((done.returncode, done.stdout), (0, f"slept {value}\n"), value)
+        for value in ("", "0", "1801", "99999", "600; id", "$(id)", "-1", "1e3", " 600"):
+            done = run(value)
+            self.assertEqual((done.returncode, done.stdout), (1, ""), value)
 
     def test_review_request_dispatches_checked_numbers_to_one_endpoint(self):
-        start = workflow("shipwright-review.yml")["jobs"]["request"]["steps"][2]
+        start = workflow("shipwright-review.yml")["jobs"]["ask"]["steps"][2]
         ns = {"__name__": "contract_test"}
         exec(compile(code(start), "inline-review-start", "exec"), ns)
         push = {"RELAY_TOKEN": "synthetic-token", "PR": "7", "REASON": "push", "COMMENT_ID": ""}
@@ -440,13 +522,13 @@ class RelayTests(unittest.TestCase):
             ns["post"]("/repos/shipkeepdev/shipkeep/dispatches", "synthetic-token", {})
 
     def test_review_request_failure_is_reported_without_sensitive_log(self):
-        steps = workflow("shipwright-review.yml")["jobs"]["request"]["steps"]
+        jobs = workflow("shipwright-review.yml")["jobs"]
         failure = urllib.error.URLError("synthetic-token and https://api.invalid/?sig=sensitive")
-        cases = [(steps[0], {"GITHUB_REPOSITORY": "shipkeepdev/shipkeep", "EVENT_NAME": "workflow_run",
+        cases = [(jobs["request"]["steps"][0], {"GITHUB_REPOSITORY": "shipkeepdev/shipkeep", "EVENT_NAME": "workflow_run",
                              "HEAD_SHA": "a" * 40, "PR_NUMBER": "", "COMMENT_ID": "", "GH_READ_TOKEN": "synthetic-token",
                              "GITHUB_OUTPUT": os.devnull},
                   "::error::The Shipwright review request could not be prepared\n"),
-                 (steps[2], {"RELAY_TOKEN": "synthetic-token", "PR": "7", "REASON": "push", "COMMENT_ID": ""},
+                 (jobs["ask"]["steps"][2], {"RELAY_TOKEN": "synthetic-token", "PR": "7", "REASON": "push", "COMMENT_ID": ""},
                   "::error::The Shipwright review could not be requested\n")]
         for step, step_env, message in cases:
             with patch.dict(os.environ, step_env, clear=True), \
