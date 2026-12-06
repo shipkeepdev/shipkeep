@@ -262,3 +262,19 @@ func TestAnswererTruncatesALargeAnswerOverUDP(t *testing.T) {
 		t.Fatalf("EDNS 1232: %+v", got)
 	}
 }
+
+// A forwarded answer larger than the client takes over UDP comes back truncated, as an internal
+// name's does; over TCP it comes back whole.
+func TestAnswererTruncatesALargeForwardedAnswerOverUDP(t *testing.T) {
+	answerer := testAnswerer()
+	large := make([]byte, 2000)
+	answerer.Forward = func(context.Context, []byte, bool) ([]byte, error) { return large, nil }
+	message := query(t, "example.com.", dnsmessage.TypeTXT)
+	answer, ok := answerer.Answer(context.Background(), prodGateway, prodContainer, message, false)
+	if got := parse(t, answer); !ok || !got.header.Truncated || len(answer) > classicUDP {
+		t.Fatalf("over UDP: %d bytes, %+v", len(answer), got.header)
+	}
+	if answer, _ := answerer.Answer(context.Background(), prodGateway, prodContainer, message, true); len(answer) != len(large) {
+		t.Fatalf("over TCP: %d bytes", len(answer))
+	}
+}
