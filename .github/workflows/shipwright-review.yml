@@ -1,5 +1,7 @@
 # Asks Shipwright, in its own repository, to review a pull request. This workflow reads no code
 # from the pull request and holds no review credential: it passes a number and a reason.
+# Two jobs: `request` reads the API and decides, without any secret; `ask` holds the App key,
+# reads nothing, waits when told to and starts the reviewer.
 name: Shipwright review request
 'on':
   # A pull request event reaches this workflow through the signal workflow, which holds no
@@ -14,7 +16,7 @@ name: Shipwright review request
 permissions: {}
 jobs:
   request:
-    name: Request a Shipwright review
+    name: Decide whether to ask for a Shipwright review
     # A signal counts only when it comes from a branch of this repository; a command only when
     # a maintainer wrote it. The reviewer checks the same facts again before it spends anything.
     # "Is a command" is one test, applied to the text now and to the text before an edit, so
@@ -42,21 +44,15 @@ jobs:
               !contains(github.event.changes.body.from, '@shipwrightbot review') &&
               !contains(github.event.changes.body.from, '@shipwrightbot help'))))
       )
-    # One pending request per branch. A push cancels the request of the push before it while
-    # that one still waits (step "Wait for the pushes to stop"), so a burst of pushes asks
-    # for one review. A command has its own group and is never cancelled. The branch name is
-    # only this key: no script reads it.
-    concurrency:
-      group: >-
-        shipwright-review-request-${{ github.event_name == 'workflow_run' &&
-        format('{0}-{1}', github.event.workflow_run.head_repository.id,
-        github.event.workflow_run.head_branch) ||
-        format('comment-{0}', github.event.comment.id) }}
-      cancel-in-progress: ${{ github.event_name == 'workflow_run' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 5
     permissions:
       pull-requests: read
+    outputs:
+      pr: ${{ steps.plan.outputs.pr }}
+      reason: ${{ steps.plan.outputs.reason }}
+      comment_id: ${{ steps.plan.outputs.comment_id }}
+      wait: ${{ steps.plan.outputs.wait }}
     steps:
       - name: Decide what to ask for
         id: plan
@@ -141,14 +137,15 @@ jobs:
 
           def reviewed(env, call, pr):
               # The reviewer writes its status comment when its first review starts. Only who
-              # wrote each comment is looked at, never its text. Past the first hundred
-              # comments the answer is "not yet": the review is then asked for at once.
+              # wrote each comment is looked at, never its text, and only the first page is
+              # read.
               try:
                   comments = call(f"/repos/{REPOSITORY}/issues/{pr}/comments?per_page=100", env["GH_READ_TOKEN"])
               except Exception:
                   comments = None
-              if not isinstance(comments, list):
-                  # Not knowing must not lose the review: it is asked for after the wait.
+              if not isinstance(comments, list) or len(comments) >= 100:
+                  # Not knowing must neither lose the review nor skip the wait: a list that
+                  # cannot be read, or a first page that is full, counts as reviewed.
                   return True
               return any(isinstance(c, dict) and isinstance(c.get("user"), dict)
                          and c["user"].get("login") == REVIEWER and c["user"].get("type") == "Bot"
@@ -181,13 +178,30 @@ jobs:
                   print("::error::The Shipwright review request could not be prepared")
                   sys.exit(1)
           PY
+  ask:
+    name: Ask for the Shipwright review
+    needs: request
+    # Only a run with a review to ask for comes here, and so into the group below: a signal
+    # that is late, about a commit that is no longer the head, asks for nothing and can
+    # therefore cancel nothing.
+    if: needs.request.outputs.pr != ''
+    # One pending request per pull request. A push cancels the request of the push before it
+    # while that one still waits, so a burst of pushes asks for one review. A command has its
+    # own group: it cancels nothing and nothing cancels it.
+    concurrency:
+      group: shipwright-review-request-${{ needs.request.outputs.pr }}-${{ needs.request.outputs.comment_id || 'push' }}
+      cancel-in-progress: ${{ needs.request.outputs.reason == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions: {}
+    steps:
       - name: Wait for the pushes to stop
         # Nothing is held during the wait: the token is minted after it. The next push to the
-        # branch cancels this job here, before anything is asked.
-        if: steps.plan.outputs.wait != '' && steps.plan.outputs.wait != '0'
+        # pull request cancels this job here, before anything is asked.
+        if: needs.request.outputs.wait != '' && needs.request.outputs.wait != '0'
         timeout-minutes: 32
         env:
-          WAIT: ${{ steps.plan.outputs.wait }}
+          WAIT: ${{ needs.request.outputs.wait }}
         shell: bash
         run: |
           [[ "$WAIT" =~ ^[1-9][0-9]{0,3}$ ]] || exit 1
@@ -195,7 +209,6 @@ jobs:
           sleep "$WAIT"
       - name: Mint a token that can only start the reviewer
         id: token
-        if: steps.plan.outputs.pr != ''
         timeout-minutes: 2
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -207,13 +220,12 @@ jobs:
           github-api-url: https://api.github.com
           skip-token-revoke: false
       - name: Start the review
-        if: steps.plan.outputs.pr != ''
         timeout-minutes: 1
         env:
           RELAY_TOKEN: ${{ steps.token.outputs.token }}
-          PR: ${{ steps.plan.outputs.pr }}
-          REASON: ${{ steps.plan.outputs.reason }}
-          COMMENT_ID: ${{ steps.plan.outputs.comment_id }}
+          PR: ${{ needs.request.outputs.pr }}
+          REASON: ${{ needs.request.outputs.reason }}
+          COMMENT_ID: ${{ needs.request.outputs.comment_id }}
         shell: bash
         run: |
           python3 -I -S -B - <<'PY'
