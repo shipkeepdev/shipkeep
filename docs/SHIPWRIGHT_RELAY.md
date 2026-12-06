@@ -37,12 +37,24 @@ request holds a command: `/shipwright` or `@shipwrightbot`, one space, then
   nothing, and so does an edit of a comment that already held a command: to ask
   again, write a new comment.
 
+The first review of a pull request is asked for at once. Once the reviewer has
+written on a pull request, a push asks for the next review only after the branch
+has been quiet for ten minutes: the job waits, and the next push to that branch
+cancels it before any token is minted. A burst of pushes therefore ends in one
+review, of the last commit, instead of one paid review per push. Repository
+variable `SHIPWRIGHT_REVIEW_QUIET_SECONDS` sets the wait in seconds, from 0 (ask
+at once) to 1800; unset, or anything else, it is 600. A command is never delayed.
+To know whether the reviewer has written on the pull request, the job lists its
+comments and looks at who wrote each one, never at its text.
+
 The job checks out nothing and runs no code from the pull request. When there is
 something to ask for, it mints a token of the relay App, valid for Actions on the
 private repository only, and dispatches the fixed workflow `direct-review.yml`
 there with three inputs: the pull request number, a fixed reason (`push` or
-`comment`) and, for a command, the id of the comment. No title, branch name,
-description or comment text reaches a script or leaves the job. The reviewer reads
+`comment`) and, for a command, the id of the comment. No title, branch name or
+description reaches a script, the text of a comment is never read, and none of it
+leaves the job; the branch name is the key of the job's concurrency group and
+nothing else. The reviewer reads
 the pull request and the comment again through the API and decides by itself
 whether to review, so a forged dispatch can at most ask for a review that a
 maintainer could ask for. It uses the same variables and secret as the relays:
