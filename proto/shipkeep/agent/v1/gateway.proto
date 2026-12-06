@@ -101,6 +101,10 @@ message Hello {
   string wireguard_public_key = 8;
   // Version of the private network set the node applied (ADR 0034), 0 when none.
   uint64 private_network_version = 9;
+  // Why the node cannot serve a routed network yet (ADR 0034), empty when it can: the control
+  // plane places routed networks only on nodes that can. A fixed text of the agent's, at most 200
+  // bytes, never a value from the node.
+  string private_network_unready = 10;
 }
 
 message Heartbeat {
@@ -179,6 +183,8 @@ message StateReport {
   repeated WireGuardPeerSeen wireguard_peers = 8;
   // Version of the private network set the node applied (ADR 0034), 0 when none.
   uint64 private_network_version = 9;
+  // Why the node cannot serve a routed network yet (ADR 0034), empty when it can, as in Hello.
+  string private_network_unready = 10;
 }
 
 // Where a node's WireGuard interface last heard one peer from (ADR 0033).

@@ -61,6 +61,17 @@ type Mesh struct {
 // PublicKey is the node's public key, which a peer set must never give to a peer.
 func (m *Mesh) PublicKey() string { return m.Key.PublicKey() }
 
+// Address is the node's address with its organization's /24, from the set it holds; the zero
+// prefix while it holds none. The private network checks its block against it (ADR 0034).
+func (m *Mesh) Address() netip.Prefix {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.target == nil {
+		return netip.Prefix{}
+	}
+	return m.config.Address
+}
+
 // Version is the version of the set shipkeep0 runs, 0 when none: what Hello and the state reports
 // tell the control plane, which frees a removed node's address on it (#604).
 func (m *Mesh) Version() uint64 {

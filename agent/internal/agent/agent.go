@@ -19,6 +19,7 @@ import (
 	"github.com/shipkeepdev/shipkeep/agent/internal/diskbudget"
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
+	"github.com/shipkeepdev/shipkeep/agent/internal/privnet"
 	"github.com/shipkeepdev/shipkeep/agent/internal/reconcile"
 	"github.com/shipkeepdev/shipkeep/agent/internal/wireguard"
 	"github.com/shipkeepdev/shipkeep/lib/buildinfo"
@@ -146,12 +147,29 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	// peer set comes back before the control plane is reached (ADR 0006), behind its firewall table
 	// (#604), which it writes again when nftables reports a change and every 30 seconds.
 	var mesh *wireguard.Mesh
+	var network *privnet.Network
 	if ownsCaddy(a.cfg.Node.Role) {
 		mesh = &wireguard.Mesh{StateDir: a.cfg.Paths.StateDir, Key: key, Firewall: &wireguard.Firewall{Logger: a.logger}, Link: wireguard.NetlinkLink{}, Logger: a.logger}
 		if err := mesh.Restore(reconcileCtx); err != nil {
 			a.logger.Warn("private network not restored yet: it comes up once it can, and the control plane sends the peer set again", "error", err)
 		}
 		reconciling.Go(func() { mesh.Run(reconcileCtx) })
+		// The private network rides on the mesh and shares its table (ADR 0034). Containers'
+		// other names go to the host's resolvers, as Docker sent them.
+		answerer := &privnet.Answerer{}
+		if resolvers, err := privnet.ReadResolvers("/etc/resolv.conf"); err != nil {
+			a.logger.Warn("internal DNS forwards nothing: containers on routed networks resolve internal names only", "error", err)
+		} else {
+			answerer.Forward = privnet.Upstreams{Servers: resolvers}.Forward
+		}
+		network = &privnet.Network{
+			StateDir: a.cfg.Paths.StateDir, Firewall: mesh.Firewall, Mesh: mesh, Answerer: answerer,
+			Server: &privnet.Server{Answerer: answerer, Logger: a.logger}, Logger: a.logger,
+		}
+		if err := network.Restore(reconcileCtx); err != nil {
+			a.logger.Warn("private network set not restored: the control plane sends it again", "error", err)
+		}
+		reconciling.Go(func() { network.Run(reconcileCtx) })
 	}
 
 	a.logger.Info("agent started",
@@ -168,7 +186,7 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	// systemd learns the agent runs; an upgraded binary waits for the control plane's welcome.
 	boot.started(ctx)
 
-	if err := a.runGateway(ctx, store, engine, router, routes, boot, restart, key, mesh); err != nil && ctx.Err() == nil {
+	if err := a.runGateway(ctx, store, engine, router, routes, boot, restart, key, mesh, network); err != nil && ctx.Err() == nil {
 		return err
 	}
 
