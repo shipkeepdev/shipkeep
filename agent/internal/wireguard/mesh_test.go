@@ -155,7 +155,7 @@ func TestMeshAppliesASetFirewallFirstAndKeepsIt(t *testing.T) {
 	if mesh.Version() != 5 || link.port != ListenPort || len(link.peers) != 3 {
 		t.Fatalf("version %d, port %d, %d peers", mesh.Version(), link.port, len(link.peers))
 	}
-	kept, _, err := LoadPeers(mesh.StateDir, mesh.PublicKey())
+	kept, _, err := LoadPeers(t.Context(), mesh.StateDir, mesh.PublicKey())
 	if err != nil || !proto.Equal(kept, validPeers()) {
 		t.Fatalf("the applied set was not kept: %v", err)
 	}
@@ -208,7 +208,7 @@ func TestMeshStaysDownWithoutItsFirewallOrWithAConflictingRange(t *testing.T) {
 		t.Fatalf("calls %v", calls)
 	}
 	// The set stays the target, kept on disk: the next check brings it up once the kernel can.
-	if _, _, err := LoadPeers(mesh.StateDir, mesh.PublicKey()); err != nil {
+	if _, _, err := LoadPeers(t.Context(), mesh.StateDir, mesh.PublicKey()); err != nil {
 		t.Fatalf("the target was not kept: %v", err)
 	}
 	link.set(func(l *fakeLink) { l.failUp = nil })
@@ -242,7 +242,7 @@ func TestMeshKeepsItsSetWhenANewOneCannotBeKept(t *testing.T) {
 		t.Fatalf("calls %v, version %d, %d peers", calls, mesh.Version(), len(link.peers))
 	}
 	mesh.StateDir = dir
-	if kept, _, err := LoadPeers(dir, mesh.PublicKey()); err != nil || kept.GetVersion() != 5 {
+	if kept, _, err := LoadPeers(t.Context(), dir, mesh.PublicKey()); err != nil || kept.GetVersion() != 5 {
 		t.Fatalf("the disk no longer holds the running set: %v", err)
 	}
 }
@@ -250,7 +250,7 @@ func TestMeshKeepsItsSetWhenANewOneCannotBeKept(t *testing.T) {
 // At start, a kept set the firewall does not let up yet stays the target, and comes up later.
 func TestMeshBringsUpTheKeptSetOnceItCan(t *testing.T) {
 	mesh, link, firewall := testMesh(t)
-	if err := SavePeers(mesh.StateDir, validPeers()); err != nil {
+	if err := SavePeers(t.Context(), mesh.StateDir, validPeers()); err != nil {
 		t.Fatal(err)
 	}
 	firewall(false)
@@ -401,7 +401,7 @@ func TestMeshReplacesItsSetWithAnotherAtTheSameVersion(t *testing.T) {
 	if mesh.Version() != 5 || len(link.peers) != 2 {
 		t.Fatalf("version %d, %d peers", mesh.Version(), len(link.peers))
 	}
-	kept, _, err := LoadPeers(mesh.StateDir, mesh.PublicKey())
+	kept, _, err := LoadPeers(t.Context(), mesh.StateDir, mesh.PublicKey())
 	if err != nil || !proto.Equal(kept, reissued) {
 		t.Fatalf("the reissued set was not kept: %v", err)
 	}
