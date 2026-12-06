@@ -1645,8 +1645,8 @@ type EnsureNetwork struct {
 	// Internal networks have no outbound access.
 	Internal bool `protobuf:"varint,2,opt,name=internal,proto3" json:"internal,omitempty"`
 	// A routed network (ADR 0034): its subnet, a private IPv4 `/27` in canonical text, for example
-	// `10.216.8.0/27`. Its gateway is always the subnet's first address. Empty for a network whose
-	// subnet Docker chooses.
+	// `10.216.8.0/27`. Its gateway is always the subnet's first host address (`10.216.8.1`). Empty
+	// for a network whose subnet Docker chooses.
 	Subnet        string `protobuf:"bytes,3,opt,name=subnet,proto3" json:"subnet,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
