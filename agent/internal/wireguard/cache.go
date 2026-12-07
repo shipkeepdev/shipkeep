@@ -28,7 +28,7 @@ var ErrNoPeers = errors.New("no peer set applied yet")
 // fields marked secret: Validate ignores what it does not know, and the disk never keeps it.
 func SavePeers(ctx context.Context, dir string, message *agentv1.ConfigurePeers) error {
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("keep the peer set: %w", err)
+		return fmt.Errorf("not written: %w", err)
 	}
 	kept := proto.CloneOf(message)
 	statefile.Strip(kept.ProtoReflect())
@@ -46,7 +46,7 @@ func SavePeers(ctx context.Context, dir string, message *agentv1.ConfigurePeers)
 // one from the control plane: a file changed on disk gives no peer it would have refused.
 func LoadPeers(ctx context.Context, dir, ownPublicKey string) (*agentv1.ConfigurePeers, Config, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, Config{}, fmt.Errorf("read the peer set: %w", err)
+		return nil, Config{}, fmt.Errorf("not read: %w", err)
 	}
 	data, err := statefile.Read(dir, PeersFile, maxPeersFileBytes)
 	if errors.Is(err, fs.ErrNotExist) {

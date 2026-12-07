@@ -29,7 +29,7 @@ var ErrNoSet = errors.New("no private network set applied yet")
 // the disk has no unknown field (THREAT_MODEL).
 func Save(ctx context.Context, dir string, message *agentv1.ConfigurePrivateNetwork) error {
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("keep the private network set: %w", err)
+		return fmt.Errorf("not written: %w", err)
 	}
 	kept := proto.CloneOf(message)
 	statefile.Strip(kept.ProtoReflect())
@@ -47,7 +47,7 @@ func Save(ctx context.Context, dir string, message *agentv1.ConfigurePrivateNetw
 // file changed on disk gives no pair, name or upstream it would have refused.
 func Load(ctx context.Context, dir string, meshAddress netip.Addr) (*agentv1.ConfigurePrivateNetwork, Config, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, Config{}, fmt.Errorf("read the private network set: %w", err)
+		return nil, Config{}, fmt.Errorf("not read: %w", err)
 	}
 	data, err := statefile.Read(dir, File, maxFileBytes)
 	if errors.Is(err, fs.ErrNotExist) {

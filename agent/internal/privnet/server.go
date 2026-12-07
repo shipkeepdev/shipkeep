@@ -384,6 +384,9 @@ func (s *Server) listen(ctx context.Context, gateway netip.Addr) (*listener, err
 			return
 		}
 		stop()
+		// Closed here, not later by the goroutine waiting on ctx: listening again needs the port.
+		_ = packets.Close()
+		_ = stream.Close()
 		s.mu.Lock()
 		if s.running[gateway] == listening {
 			delete(s.running, gateway)
@@ -446,6 +449,11 @@ func (s *Server) serveTCP(ctx context.Context, gateway netip.Addr, stream net.Li
 		if err != nil {
 			if !outOfResources(err) {
 				return fmt.Errorf("accept: %w", err)
+			}
+			// Said once per run of failures: the agent may be leaking descriptors.
+			if delay == 0 && s.Logger != nil {
+				s.Logger.Warn("internal DNS cannot accept TCP connections on a gateway for want of resources; it tries again",
+					"gateway", gateway.String(), "error", err)
 			}
 			delay = min(max(2*delay, 5*time.Millisecond), time.Second)
 			select {

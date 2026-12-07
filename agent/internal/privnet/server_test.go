@@ -1,14 +1,17 @@
 package privnet
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -461,7 +464,8 @@ func (l *busyListener) Accept() (net.Conn, error) {
 func TestServerAcceptsAgainWhenOutOfDescriptors(t *testing.T) {
 	port := freePort(t)
 	var listeners atomic.Int32
-	server := &Server{Answerer: loopback(), Port: port, Retry: time.Hour}
+	logs := &syncBuffer{}
+	server := &Server{Answerer: loopback(), Port: port, Retry: time.Hour, Logger: slog.New(slog.NewTextHandler(logs, nil))}
 	server.streams = func(stream net.Listener) net.Listener {
 		listeners.Add(1)
 		return &busyListener{Listener: stream}
@@ -482,6 +486,9 @@ func TestServerAcceptsAgainWhenOutOfDescriptors(t *testing.T) {
 	must(t, err)
 	if got := parse(t, answer); len(got.answers) != 1 || listeners.Load() != 1 {
 		t.Fatalf("after a busy accept: %+v, %d listeners", got, listeners.Load())
+	}
+	if said := strings.Count(logs.String(), "for want of resources"); said != 1 {
+		t.Fatalf("the busy accept was logged %d times: %s", said, logs.String())
 	}
 }
 
@@ -510,4 +517,22 @@ func TestServerListensAgainAtOnceAfterAListenerThatServed(t *testing.T) {
 	if !eventually(func() bool { return listeners.Load() >= 2 && len(server.Listening()) == 1 }) {
 		t.Fatalf("listened %d times within 5 seconds, the next check being an hour away", listeners.Load())
 	}
+}
+
+// syncBuffer is a log destination the server's goroutines and the test share.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
