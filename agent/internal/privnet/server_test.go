@@ -536,3 +536,43 @@ func (b *syncBuffer) String() string {
 	defer b.mu.Unlock()
 	return b.buf.String()
 }
+
+// flappingListener fails every other Accept for want of descriptors, as a node at its limit does.
+type flappingListener struct {
+	net.Listener
+	calls atomic.Int32
+}
+
+func (l *flappingListener) Accept() (net.Conn, error) {
+	if l.calls.Add(1)%2 == 1 {
+		return nil, &net.OpError{Op: "accept", Net: "tcp", Err: os.NewSyscallError("accept4", syscall.EMFILE)}
+	}
+	return l.Listener.Accept()
+}
+
+// Accepts that fail and succeed in turn log the lack of resources once, not once per failure.
+func TestServerLogsAFlappingDescriptorLimitOnce(t *testing.T) {
+	port := freePort(t)
+	logs := &syncBuffer{}
+	server := &Server{Answerer: loopback(), Port: port, Retry: time.Hour, Logger: slog.New(slog.NewTextHandler(logs, nil))}
+	server.streams = func(stream net.Listener) net.Listener { return &flappingListener{Listener: stream} }
+	start(t, server)
+	if !eventually(func() bool { return len(server.Listening()) == 1 }) {
+		t.Fatal("not listening")
+	}
+	address := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port).String()
+	for range 5 {
+		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp4", address)
+		must(t, err)
+		_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+		message := query(t, "api.prod.shop.internal.", dnsmessage.TypeA)
+		_, err = conn.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(message))), message...)) //nolint:gosec // a test message, far below 64 KiB
+		must(t, err)
+		_, err = readTCPMessage(conn)
+		must(t, err)
+		_ = conn.Close()
+	}
+	if said := strings.Count(logs.String(), "for want of resources"); said != 1 {
+		t.Fatalf("a flapping limit was logged %d times", said)
+	}
+}

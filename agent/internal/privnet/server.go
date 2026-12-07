@@ -223,6 +223,9 @@ type listener struct {
 // relistenAfter is how long a listener must have served to be listened on again at once.
 const relistenAfter = time.Second
 
+// busyWarningEvery bounds how often a gateway logs accepts that fail for want of resources.
+const busyWarningEvery = time.Minute
+
 // outOfResources reports whether an accept failed for want of descriptors or memory, which passes.
 func outOfResources(err error) bool {
 	return errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) ||
@@ -444,14 +447,17 @@ func (s *Server) serveUDP(ctx context.Context, gateway netip.Addr, conn net.Pack
 func (s *Server) serveTCP(ctx context.Context, gateway netip.Addr, stream net.Listener) error {
 	connections := newLimiter(maxInFlight, maxTCPPerSource)
 	var delay time.Duration
+	var warned time.Time
 	for {
 		conn, err := stream.Accept()
 		if err != nil {
 			if !outOfResources(err) {
 				return fmt.Errorf("accept: %w", err)
 			}
-			// Said once per run of failures: the agent may be leaking descriptors.
-			if delay == 0 && s.Logger != nil {
+			// Said at most once a minute, even when accepts keep failing and succeeding in turn:
+			// the agent may be leaking descriptors.
+			if time.Since(warned) >= busyWarningEvery && s.Logger != nil {
+				warned = time.Now()
 				s.Logger.Warn("internal DNS cannot accept TCP connections on a gateway for want of resources; it tries again",
 					"gateway", gateway.String(), "error", err)
 			}
