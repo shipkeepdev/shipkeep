@@ -26,6 +26,7 @@ import (
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
 	"github.com/shipkeepdev/shipkeep/agent/internal/logship"
 	"github.com/shipkeepdev/shipkeep/agent/internal/metrics"
+	"github.com/shipkeepdev/shipkeep/agent/internal/privnet"
 	"github.com/shipkeepdev/shipkeep/agent/internal/reporting"
 	"github.com/shipkeepdev/shipkeep/agent/internal/upgrade"
 	"github.com/shipkeepdev/shipkeep/agent/internal/wireguard"
@@ -34,7 +35,7 @@ import (
 	"github.com/shipkeepdev/shipkeep/lib/secret"
 )
 
-func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *docker.Client, router *caddy.Client, routes *actions.RouteBook, boot *startup, restart *restarter, key wireguard.Key, mesh *wireguard.Mesh) error {
+func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *docker.Client, router *caddy.Client, routes *actions.RouteBook, boot *startup, restart *restarter, key wireguard.Key, mesh *wireguard.Mesh, network *privnet.Network) error {
 	if ctx.Err() != nil {
 		return nil // Parent cancellation is a clean shutdown.
 	}
@@ -170,10 +171,17 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 		options = append(options, actions.WithMesh(mesh))
 		peerListVersion = mesh.Version
 	}
+	// The private network of ADR 0034, on a server that joins the mesh.
+	privateNetworkVersion := func() uint64 { return 0 }
+	privateNetworkUnready := func() string { return gateway.NoPrivateNetwork }
+	if network != nil {
+		options = append(options, actions.WithPrivateNetwork(network))
+		privateNetworkVersion, privateNetworkUnready = network.Version, network.Unready
+	}
 	dispatcher := &actions.Dispatcher{Journal: store, Handlers: actions.Registry(engine, confirmations, router, store, collectFacts, options...), Epoch: func() uint64 { return epoch }}
 	runner := gateway.Runner{
 		Endpoint: a.endpoint(), StateDir: a.cfg.Paths.StateDir, Version: buildinfo.Version, Facts: facts, Logger: a.logger, Actions: dispatcher,
-		WireGuardPublicKey: wireguardPublicKey, PeerListVersion: peerListVersion, Metrics: sampler.Sample,
+		WireGuardPublicKey: wireguardPublicKey, PeerListVersion: peerListVersion, PrivateNetworkVersion: privateNetworkVersion, PrivateNetworkUnready: privateNetworkUnready, Metrics: sampler.Sample,
 		Connected: boot.connected,
 		Sent:      restart.delivered,
 		Streams:   streams,
@@ -188,6 +196,8 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 				return nil, err
 			}
 			report.PeerListVersion = peerListVersion()
+			report.PrivateNetworkVersion = privateNetworkVersion()
+			report.PrivateNetworkUnready = privateNetworkUnready()
 			// Where the mesh last heard each peer from, for endpoint discovery (ADR 0033), in the
 			// room the containers leave, which are never cut.
 			if mesh != nil {

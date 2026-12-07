@@ -34,6 +34,9 @@ func (g *testGateway) Connect(stream grpc.BidiStreamingServer[agentv1.ConnectReq
 	key := request.GetHello().GetWireguardPublicKey()
 	g.helloKey.Store(&key)
 	g.helloPeers.Store(request.GetHello().GetPeerListVersion())
+	g.helloPrivate.Store(request.GetHello().GetPrivateNetworkVersion())
+	unready := request.GetHello().GetPrivateNetworkUnready()
+	g.helloUnready.Store(&unready)
 	connection := g.connects.Add(1)
 	if err := stream.Send(&agentv1.ConnectResponse{Msg: &agentv1.ConnectResponse_Welcome{Welcome: &agentv1.Welcome{NodeId: testNode, LeaseEpoch: 1, HeartbeatInterval: durationpb.New(time.Second), Metrics: g.acceptsMetrics.Load()}}}); err != nil {
 		return err
@@ -105,7 +108,7 @@ func TestRunnerReconnectsAndSendsHeartbeats(t *testing.T) {
 		t.Fatal(err)
 	}
 	server.disconnect.Store(true)
-	runner := Runner{Endpoint: Endpoint{Address: address}, StateDir: t.TempDir(), WireGuardPublicKey: testWireGuardKey, PeerListVersion: func() uint64 { return 7 }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	runner := Runner{Endpoint: Endpoint{Address: address}, StateDir: t.TempDir(), WireGuardPublicKey: testWireGuardKey, PeerListVersion: func() uint64 { return 7 }, PrivateNetworkVersion: func() uint64 { return 11 }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	ctx, cancel := context.WithCancel(t.Context())
 	stopped := make(chan error, 1)
 	go func() { stopped <- runner.Run(ctx, bundle) }()
@@ -137,6 +140,13 @@ func TestRunnerReconnectsAndSendsHeartbeats(t *testing.T) {
 	}
 	if server.helloPeers.Load() != 7 {
 		t.Fatal("the Hello did not carry the version of the node's peer set")
+	}
+	if server.helloPrivate.Load() != 11 {
+		t.Fatal("the Hello did not carry the version of the node's private network set")
+	}
+	// A runner told nothing of a private network says the node has none (ADR 0034).
+	if unready := server.helloUnready.Load(); unready == nil || *unready != NoPrivateNetwork {
+		t.Fatal("the Hello did not say the node has no private network")
 	}
 }
 

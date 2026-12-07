@@ -46,7 +46,13 @@ type Runner struct {
 	WireGuardPublicKey string
 	// PeerListVersion is the version of the peer set the node applied, for every Hello; nil sends 0.
 	PeerListVersion func() uint64
-	Logger          *slog.Logger
+	// PrivateNetworkVersion is the version of the private network set the node applied (ADR 0034),
+	// for every Hello; nil sends 0.
+	PrivateNetworkVersion func() uint64
+	// PrivateNetworkUnready says why the node cannot serve a routed network yet (ADR 0034), for
+	// every Hello; nil sends that it has no private network.
+	PrivateNetworkUnready func() string
+	Logger                *slog.Logger
 	// Actions executes ActionRequests; nil refuses them (identity and heartbeats only).
 	Actions ActionHandler
 	// Report is enabled by the daemon once the control plane supports state-report ingestion.
@@ -74,6 +80,23 @@ type Runner struct {
 	// RefusedRetry is how long a refused agent waits before it presents its certificate again;
 	// zero means refusedRetryDefault. Tests shorten it.
 	RefusedRetry time.Duration
+}
+
+// NoPrivateNetwork is what a node without a private network reports (ADR 0034).
+const NoPrivateNetwork = "this node has no private network"
+
+func (r *Runner) privateNetworkUnready() string {
+	if r.PrivateNetworkUnready == nil {
+		return NoPrivateNetwork
+	}
+	return r.PrivateNetworkUnready()
+}
+
+func (r *Runner) privateNetworkVersion() uint64 {
+	if r.PrivateNetworkVersion == nil {
+		return 0
+	}
+	return r.PrivateNetworkVersion()
 }
 
 func (r *Runner) peerListVersion() uint64 {
@@ -228,7 +251,7 @@ func (r *Runner) session(ctx context.Context, client agentv1.AgentGatewayService
 	if err != nil {
 		return fmt.Errorf("connect agent stream: %w", err)
 	}
-	if err := stream.Send(&agentv1.ConnectRequest{Msg: &agentv1.ConnectRequest_Hello{Hello: &agentv1.Hello{NodeId: bundle.NodeID, LeaseEpoch: bundle.LeaseEpoch, AgentVersion: r.Version, Facts: r.Facts, WireguardPublicKey: r.WireGuardPublicKey, PeerListVersion: r.peerListVersion()}}}); err != nil {
+	if err := stream.Send(&agentv1.ConnectRequest{Msg: &agentv1.ConnectRequest_Hello{Hello: &agentv1.Hello{NodeId: bundle.NodeID, LeaseEpoch: bundle.LeaseEpoch, AgentVersion: r.Version, Facts: r.Facts, WireguardPublicKey: r.WireGuardPublicKey, PeerListVersion: r.peerListVersion(), PrivateNetworkVersion: r.privateNetworkVersion(), PrivateNetworkUnready: r.privateNetworkUnready()}}}); err != nil {
 		if errors.Is(err, io.EOF) {
 			// The gateway ended the stream first, for example to refuse these credentials.
 			if _, reason := stream.Recv(); reason != nil {

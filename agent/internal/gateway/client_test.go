@@ -76,6 +76,10 @@ type testGateway struct {
 	helloKey     atomic.Pointer[string]
 	// helloPeers is the peer list version of the last Hello.
 	helloPeers atomic.Uint64
+	// helloPrivate is the private network version of the last Hello.
+	helloPrivate atomic.Uint64
+	// helloUnready is the private network readiness of the last Hello.
+	helloUnready atomic.Pointer[string]
 	// authority is the :authority of the last enrollment request.
 	authority atomic.Pointer[string]
 }

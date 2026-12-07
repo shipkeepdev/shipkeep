@@ -33,5 +33,9 @@ func Registry(engine Engine, confirmations Confirmer, router Router, intents Int
 		// A control-plane-only machine joins the mesh later (ADR 0033).
 		handlers["configure_peers"] = PeersHandler(settings.mesh)
 	}
+	if settings.privateNetwork != nil && !settings.controlPlane {
+		// The private network rides on the mesh (ADR 0034).
+		handlers["configure_private_network"] = PrivateNetworkHandler(settings.privateNetwork)
+	}
 	return handlers
 }

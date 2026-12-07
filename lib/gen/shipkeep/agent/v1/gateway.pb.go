@@ -744,6 +744,10 @@ type Hello struct {
 	WireguardPublicKey string `protobuf:"bytes,8,opt,name=wireguard_public_key,json=wireguardPublicKey,proto3" json:"wireguard_public_key,omitempty"`
 	// Version of the private network set the node applied (ADR 0034), 0 when none.
 	PrivateNetworkVersion uint64 `protobuf:"varint,9,opt,name=private_network_version,json=privateNetworkVersion,proto3" json:"private_network_version,omitempty"`
+	// Why the node cannot serve a routed network yet (ADR 0034), empty when it can: the control
+	// plane places routed networks only on nodes that can. A fixed text of the agent's, at most 200
+	// bytes, never a value from the node.
+	PrivateNetworkUnready string `protobuf:"bytes,10,opt,name=private_network_unready,json=privateNetworkUnready,proto3" json:"private_network_unready,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -839,6 +843,13 @@ func (x *Hello) GetPrivateNetworkVersion() uint64 {
 		return x.PrivateNetworkVersion
 	}
 	return 0
+}
+
+func (x *Hello) GetPrivateNetworkUnready() string {
+	if x != nil {
+		return x.PrivateNetworkUnready
+	}
+	return ""
 }
 
 type Heartbeat struct {
@@ -1168,6 +1179,8 @@ type StateReport struct {
 	WireguardPeers []*WireGuardPeerSeen `protobuf:"bytes,8,rep,name=wireguard_peers,json=wireguardPeers,proto3" json:"wireguard_peers,omitempty"`
 	// Version of the private network set the node applied (ADR 0034), 0 when none.
 	PrivateNetworkVersion uint64 `protobuf:"varint,9,opt,name=private_network_version,json=privateNetworkVersion,proto3" json:"private_network_version,omitempty"`
+	// Why the node cannot serve a routed network yet (ADR 0034), empty when it can, as in Hello.
+	PrivateNetworkUnready string `protobuf:"bytes,10,opt,name=private_network_unready,json=privateNetworkUnready,proto3" json:"private_network_unready,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -1263,6 +1276,13 @@ func (x *StateReport) GetPrivateNetworkVersion() uint64 {
 		return x.PrivateNetworkVersion
 	}
 	return 0
+}
+
+func (x *StateReport) GetPrivateNetworkUnready() string {
+	if x != nil {
+		return x.PrivateNetworkUnready
+	}
+	return ""
 }
 
 // Where a node's WireGuard interface last heard one peer from (ADR 0033).
@@ -2664,7 +2684,7 @@ const file_shipkeep_agent_v1_gateway_proto_rawDesc = "" +
 	"\tpeer_list\x18\x05 \x01(\v2\x1b.shipkeep.agent.v1.PeerListH\x00R\bpeerList\x12F\n" +
 	"\rlease_renewal\x18\x06 \x01(\v2\x1f.shipkeep.agent.v1.LeaseRenewalH\x00R\fleaseRenewal\x12F\n" +
 	"\rconfig_update\x18\a \x01(\v2\x1f.shipkeep.agent.v1.ConfigUpdateH\x00R\fconfigUpdateB\x05\n" +
-	"\x03msg\"\x8a\x03\n" +
+	"\x03msg\"\xc2\x03\n" +
 	"\x05Hello\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12#\n" +
 	"\ragent_version\x18\x02 \x01(\tR\fagentVersion\x122\n" +
@@ -2675,7 +2695,9 @@ const file_shipkeep_agent_v1_gateway_proto_rawDesc = "" +
 	"\x11peer_list_version\x18\x06 \x01(\x04R\x0fpeerListVersion\x12/\n" +
 	"\x14in_flight_action_ids\x18\a \x03(\tR\x11inFlightActionIds\x120\n" +
 	"\x14wireguard_public_key\x18\b \x01(\tR\x12wireguardPublicKey\x126\n" +
-	"\x17private_network_version\x18\t \x01(\x04R\x15privateNetworkVersion\"a\n" +
+	"\x17private_network_version\x18\t \x01(\x04R\x15privateNetworkVersion\x126\n" +
+	"\x17private_network_unready\x18\n" +
+	" \x01(\tR\x15privateNetworkUnready\"a\n" +
 	"\tHeartbeat\x123\n" +
 	"\asent_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x06sentAt\x12\x1f\n" +
 	"\vlease_epoch\x18\x02 \x01(\x04R\n" +
@@ -2716,7 +2738,7 @@ const file_shipkeep_agent_v1_gateway_proto_rawDesc = "" +
 	"\fVolumeStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x02 \x01(\x04R\tsizeBytes\"\x90\x04\n" +
+	"size_bytes\x18\x02 \x01(\x04R\tsizeBytes\"\xc8\x04\n" +
 	"\vStateReport\x12B\n" +
 	"\n" +
 	"containers\x18\x01 \x03(\v2\".shipkeep.agent.v1.ContainerStatusR\n" +
@@ -2730,7 +2752,9 @@ const file_shipkeep_agent_v1_gateway_proto_rawDesc = "" +
 	"observedAt\x12H\n" +
 	"\fcertificates\x18\a \x03(\v2$.shipkeep.agent.v1.CertificateStatusR\fcertificates\x12M\n" +
 	"\x0fwireguard_peers\x18\b \x03(\v2$.shipkeep.agent.v1.WireGuardPeerSeenR\x0ewireguardPeers\x126\n" +
-	"\x17private_network_version\x18\t \x01(\x04R\x15privateNetworkVersion\"\x91\x01\n" +
+	"\x17private_network_version\x18\t \x01(\x04R\x15privateNetworkVersion\x126\n" +
+	"\x17private_network_unready\x18\n" +
+	" \x01(\tR\x15privateNetworkUnready\"\x91\x01\n" +
 	"\x11WireGuardPeerSeen\x12\x1d\n" +
 	"\n" +
 	"public_key\x18\x01 \x01(\tR\tpublicKey\x12\x1a\n" +

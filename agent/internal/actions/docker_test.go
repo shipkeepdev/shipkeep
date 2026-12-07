@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -264,22 +263,6 @@ func succeeded(update *agentv1.ActionUpdate) bool {
 	return update.GetState() == agentv1.OperationState_OPERATION_STATE_SUCCEEDED
 }
 
-// fakeNetwork is a node's private network (ADR 0034): ready unless notReady is set, and counting
-// the gateways it was told about.
-type fakeNetwork struct {
-	notReady error
-	created  int
-	// asked are the networks Ready was asked about, as name and subnet.
-	asked []string
-}
-
-func (f *fakeNetwork) Ready(network string, subnet netip.Prefix) error {
-	f.asked = append(f.asked, network+" "+subnet.String())
-	return f.notReady
-}
-
-func (f *fakeNetwork) NetworkCreated() { f.created++ }
-
 func TestEnsureNetworkCreatesOnceAndRefusesForeignNetworks(t *testing.T) {
 	engine := newFakeEngine()
 	update := run(t, engine, &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureNetwork{EnsureNetwork: &agentv1.EnsureNetwork{Name: "sk-app-prod"}}})
@@ -382,6 +365,16 @@ func TestEnsureNetworkWaitsForAReadyPrivateNetwork(t *testing.T) {
 	stopped := &fakeNetwork{notReady: errors.New("the set no longer names this subnet")}
 	if succeeded(runPrivate(t, engine, routed, stopped)) || stopped.created != 0 {
 		t.Fatal("an existing routed network confirmed while the private network cannot serve it")
+	}
+	// A subnet a network of the server overlaps never becomes a bridge, while a network that
+	// exists already holds its subnet and is confirmed.
+	taken := &fakeNetwork{taken: errors.New("a network of the server overlaps this subnet")}
+	other := &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureNetwork{EnsureNetwork: &agentv1.EnsureNetwork{Name: "sk-env-staging", Subnet: "10.216.8.32/27"}}}
+	if succeeded(runPrivate(t, engine, other, taken)) || engine.createdNetworks != 1 {
+		t.Fatal("a routed network created on a subnet a network of the server overlaps")
+	}
+	if !succeeded(runPrivate(t, engine, routed, taken)) || taken.created != 1 {
+		t.Fatal("an existing routed network refused for the subnet it holds")
 	}
 	// A plain network needs none.
 	plain := &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureNetwork{EnsureNetwork: &agentv1.EnsureNetwork{Name: "sk-plain"}}}

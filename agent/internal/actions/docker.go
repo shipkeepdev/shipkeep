@@ -254,12 +254,19 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork, private Private
 			if spec.Subnet.IsValid() {
 				// Found or about to be created: the node serves a routed network only while its
 				// private network can.
-				if err := private.Ready(name, spec.Subnet); err != nil {
+				if err := private.Ready(ctx, name, spec.Subnet); err != nil {
 					return journal.Outcome{}, fmt.Errorf("private network: %w", err)
 				}
 			}
 			id := existing.ID
 			if !found {
+				// A new bridge takes its subnet only when no network of the server overlaps it; an
+				// existing one holds it already.
+				if spec.Subnet.IsValid() {
+					if err := private.Free(ctx, spec.Subnet); err != nil {
+						return journal.Outcome{}, fmt.Errorf("private network: %w", err)
+					}
+				}
 				if id, err = engine.CreateNetwork(ctx, spec); err != nil {
 					return journal.Outcome{}, fmt.Errorf("create network: %w", err)
 				}
