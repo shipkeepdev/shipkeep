@@ -4,6 +4,7 @@
 package privnet
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -103,6 +104,9 @@ func Validate(message *agentv1.ConfigurePrivateNetwork, meshAddress netip.Addr) 
 	if !ok || !within(pool, block) {
 		return Config{}, invalid("block is not an aligned /%d of the pool", wireguard.BlockBits)
 	}
+	if !ofANode(pool, block) {
+		return Config{}, invalid("block is the pool's first or last, which no node derives")
+	}
 	// The mesh's address is IPv4 (ADR 0033); anything else is refused, never derived from.
 	if meshAddress.IsValid() && !meshAddress.Is4() {
 		return Config{}, invalid("the node's WireGuard address is not IPv4")
@@ -169,6 +173,9 @@ func validateEnvironment(wire *agentv1.PrivateEnvironment, pool, block netip.Pre
 		remote, ok := canonical(text, SubnetBits)
 		if !ok || !within(pool, remote) || remote.Overlaps(block) {
 			return Environment{}, invalid("remote subnet %d is not an aligned /%d of the pool outside the node's block", index, SubnetBits)
+		}
+		if !ofANode(pool, remote) {
+			return Environment{}, invalid("remote subnet %d is in the pool's first or last block, which no node derives", index)
 		}
 		if subnets[remote] {
 			return Environment{}, invalid("remote subnet %d is listed twice", index)
@@ -303,6 +310,15 @@ func host(text string, subnets []netip.Prefix) (netip.Addr, bool) {
 		}
 	}
 	return netip.Addr{}, false
+}
+
+// ofANode reports whether prefix, inside pool, lies in a block some node derives: host n of the
+// organization's /24 holds block n (wireguard.BlockOf), and hosts run from 1 to 254, so the pool's
+// first and last blocks are no node's.
+func ofANode(pool, prefix netip.Prefix) bool {
+	base, address := pool.Masked().Addr().As4(), prefix.Addr().As4()
+	index := (binary.BigEndian.Uint32(address[:]) - binary.BigEndian.Uint32(base[:])) >> (32 - wireguard.BlockBits)
+	return index != 0 && index != 1<<(wireguard.BlockBits-wireguard.PoolBits)-1
 }
 
 func within(outer, inner netip.Prefix) bool {
