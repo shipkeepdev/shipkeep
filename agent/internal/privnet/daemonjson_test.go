@@ -110,8 +110,14 @@ func TestWithAcceptMarkSaysWhatToFix(t *testing.T) {
 }
 
 func TestWithAcceptMarkNamesTheValueItRefusesWithinBounds(t *testing.T) {
-	_, err := WithAcceptMark([]byte(`{"bridge-accept-fwmark": "0x1\n` + strings.Repeat("b", 200) + `"}`))
-	if err == nil || strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), `0x1\\n`) || strings.Count(err.Error(), "b") > 70 {
+	// A string's text, its newline escaped once, and no more than 64 bytes of it.
+	_, err := WithAcceptMark([]byte(`{"bridge-accept-fwmark": "0x1\n\u001b[31m` + strings.Repeat("b", 200) + `"}`))
+	if err == nil || strings.ContainsAny(err.Error(), "\n\x1b") || !strings.Contains(err.Error(), `to "0x1\n\x1b[31mbbb`) || strings.Count(err.Error(), "b") > 70 {
+		t.Fatalf("%v", err)
+	}
+	// Another value's JSON.
+	_, err = WithAcceptMark([]byte(`{"bridge-accept-fwmark": 16777216}`))
+	if err == nil || !strings.Contains(err.Error(), `to "16777216";`) {
 		t.Fatalf("%v", err)
 	}
 }

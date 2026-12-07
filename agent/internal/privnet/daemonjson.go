@@ -106,12 +106,18 @@ func topLevel(config []byte) (int, json.RawMessage, error) {
 	return keys, mark, nil
 }
 
-// shown is value for an error message: quoted, and cut at 64 bytes.
+// shown is value for an error message: a string's text, or another value's JSON, quoted so that
+// no control character reaches the terminal, and cut at 64 bytes.
 func shown(value json.RawMessage) string {
-	if len(value) > 64 {
-		return strconv.Quote(string(value[:64])) + "..."
+	text := string(value)
+	var str string
+	if json.Unmarshal(value, &str) == nil {
+		text = str
 	}
-	return strconv.Quote(string(value))
+	if len(text) > 64 {
+		return strconv.Quote(text[:64]) + "..."
+	}
+	return strconv.Quote(text)
 }
 
 // acceptsMark reports whether daemon.json, config, sets the accept mark, as the agent reads it.

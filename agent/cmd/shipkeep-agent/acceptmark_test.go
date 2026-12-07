@@ -64,7 +64,7 @@ func TestDockerAcceptMarkRefusesWhatItWouldNotWriteInPlace(t *testing.T) {
 		"a link":                  {link, "is a link"},
 		"a directory":             {dir, "not a regular file"},
 		"a pipe, never waited on": {fifo, "not a regular file"},
-		"another mark":            {write("other.json", `{"bridge-accept-fwmark": "0x1"}`), `"\"0x1\""`},
+		"another mark":            {write("other.json", `{"bridge-accept-fwmark": "0x1"}`), `sets bridge-accept-fwmark to "0x1";`},
 		"not JSON":                {write("bad.json", `bridge-accept-fwmark=1`), "not one JSON object"},
 		"over 1 MiB":              {write("large.json", `{"a": "`+strings.Repeat("a", 1<<20)+`"}`), "larger than 1 MiB"},
 	} {
