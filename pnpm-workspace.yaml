@@ -61,6 +61,10 @@ overrides:
   # CVE-2026-121707: ReDoS in Schema.TemplateLiteral, fixed in effect 3.22.1 (via @prisma/config,
   # which ships in the control plane image for migrations).
   'effect@<3.22.1': 3.22.4
+  # cross-spawn before 7.1.2: CVE-2026-137197, CVE-2026-137198 and CVE-2026-137199, command and
+  # argument injection on Windows only (via eslint, execa, cross-env, foreground-child and
+  # webpack-cli, and in the control plane image's dependencies).
+  'cross-spawn@>=7.0.0 <7.1.2': 7.1.2
 
 patchedDependencies:
   # Type declarations only: preserve readonly arrays/tuples until upstream fixes #2615.
