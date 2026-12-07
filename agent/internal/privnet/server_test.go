@@ -1,16 +1,20 @@
 package privnet
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -89,6 +93,9 @@ func TestUpstreamsForwardUnderAnIDOfTheirOwn(t *testing.T) {
 	mu.Unlock()
 	if err != nil || len(asked) != 1 {
 		t.Fatalf("forward: %v, %d queries", err, len(asked))
+	}
+	if asked[0] == 0x1234 {
+		t.Fatal("the resolver was asked under the client's own id")
 	}
 	var parser dnsmessage.Parser
 	if header, err := parser.Start(answer); err != nil || header.ID != 0x1234 {
@@ -397,5 +404,175 @@ func TestUpstreamsStopWithinTheirBudget(t *testing.T) {
 	_, err := (Upstreams{Servers: servers, Timeout: 200 * time.Millisecond, Budget: 300 * time.Millisecond}).Forward(t.Context(), query(t, "example.com.", dnsmessage.TypeA), false)
 	if err == nil || time.Since(began) > 500*time.Millisecond {
 		t.Fatalf("forward ended after %v: %v", time.Since(began), err)
+	}
+}
+
+// A caller that gives up ends an exchange with a silent resolver at once, not at its deadline.
+func TestUpstreamsStopAsSoonAsTheirCallerGivesUp(t *testing.T) {
+	silent, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+	must(t, err)
+	t.Cleanup(func() { _ = silent.Close() })
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	began := time.Now()
+	upstreams := Upstreams{Servers: []netip.AddrPort{netip.MustParseAddrPort(silent.LocalAddr().String())}, Timeout: 5 * time.Second, Budget: 5 * time.Second}
+	if _, err := upstreams.Forward(ctx, query(t, "example.com.", dnsmessage.TypeA), false); err == nil || time.Since(began) > time.Second {
+		t.Fatalf("forward ended after %v: %v", time.Since(began), err)
+	}
+}
+
+// A TCP connection ends with the server, not tcpIdle later.
+func TestServerClosesItsTCPConnectionsWhenItStops(t *testing.T) {
+	port := freePort(t)
+	server := &Server{Answerer: loopback(), Port: port, Retry: 20 * time.Millisecond}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { server.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	if !eventually(func() bool { return len(server.Listening()) == 1 }) {
+		t.Fatal("not listening")
+	}
+	dialer := &net.Dialer{LocalAddr: net.TCPAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.2:0"))}
+	conn, err := dialer.DialContext(t.Context(), "tcp4", netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port).String())
+	must(t, err)
+	defer conn.Close() //nolint:errcheck // test socket
+	// Give the server time to take the connection before it stops.
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	<-done
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	began := time.Now()
+	if _, err := conn.Read(make([]byte, 1)); err == nil || time.Since(began) > time.Second {
+		t.Fatalf("the connection outlived the server by %v: %v", time.Since(began), err)
+	}
+}
+
+// busyListener fails its first Accept for want of descriptors, then accepts as usual.
+type busyListener struct {
+	net.Listener
+	failed atomic.Bool
+}
+
+func (l *busyListener) Accept() (net.Conn, error) {
+	if l.failed.CompareAndSwap(false, true) {
+		return nil, &net.OpError{Op: "accept", Net: "tcp", Err: os.NewSyscallError("accept4", syscall.EMFILE)}
+	}
+	return l.Listener.Accept()
+}
+
+// An accept that fails for want of descriptors is tried again: the gateway keeps both sockets.
+func TestServerAcceptsAgainWhenOutOfDescriptors(t *testing.T) {
+	port := freePort(t)
+	var listeners atomic.Int32
+	logs := &syncBuffer{}
+	server := &Server{Answerer: loopback(), Port: port, Retry: time.Hour, Logger: slog.New(slog.NewTextHandler(logs, nil))}
+	server.streams = func(stream net.Listener) net.Listener {
+		listeners.Add(1)
+		return &busyListener{Listener: stream}
+	}
+	start(t, server)
+	if !eventually(func() bool { return len(server.Listening()) == 1 }) {
+		t.Fatal("not listening")
+	}
+	address := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port).String()
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp4", address)
+	must(t, err)
+	defer conn.Close() //nolint:errcheck // test socket
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	message := query(t, "api.prod.shop.internal.", dnsmessage.TypeA)
+	_, err = conn.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(message))), message...)) //nolint:gosec // a test message, far below 64 KiB
+	must(t, err)
+	answer, err := readTCPMessage(conn)
+	must(t, err)
+	if got := parse(t, answer); len(got.answers) != 1 || listeners.Load() != 1 {
+		t.Fatalf("after a busy accept: %+v, %d listeners", got, listeners.Load())
+	}
+	if said := strings.Count(logs.String(), "for want of resources"); said != 1 {
+		t.Fatalf("the busy accept was logged %d times: %s", said, logs.String())
+	}
+}
+
+// lateListener serves for a while, then stops on an error that is no lack of resources.
+type lateListener struct {
+	net.Listener
+}
+
+func (lateListener) Accept() (net.Conn, error) {
+	time.Sleep(relistenAfter + 200*time.Millisecond)
+	return nil, errors.New("accept tcp: use of a broken listener")
+}
+
+// A listener that served a while is listened on again at once, not at the next check.
+func TestServerListensAgainAtOnceAfterAListenerThatServed(t *testing.T) {
+	port := freePort(t)
+	var listeners atomic.Int32
+	server := &Server{Answerer: loopback(), Port: port, Retry: time.Hour}
+	server.streams = func(stream net.Listener) net.Listener {
+		if listeners.Add(1) == 1 {
+			return lateListener{stream}
+		}
+		return stream
+	}
+	start(t, server)
+	if !eventually(func() bool { return listeners.Load() >= 2 && len(server.Listening()) == 1 }) {
+		t.Fatalf("listened %d times within 5 seconds, the next check being an hour away", listeners.Load())
+	}
+}
+
+// syncBuffer is a log destination the server's goroutines and the test share.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// flappingListener fails every other Accept for want of descriptors, as a node at its limit does.
+type flappingListener struct {
+	net.Listener
+	calls atomic.Int32
+}
+
+func (l *flappingListener) Accept() (net.Conn, error) {
+	if l.calls.Add(1)%2 == 1 {
+		return nil, &net.OpError{Op: "accept", Net: "tcp", Err: os.NewSyscallError("accept4", syscall.EMFILE)}
+	}
+	return l.Listener.Accept()
+}
+
+// Accepts that fail and succeed in turn log the lack of resources once, not once per failure.
+func TestServerLogsAFlappingDescriptorLimitOnce(t *testing.T) {
+	port := freePort(t)
+	logs := &syncBuffer{}
+	server := &Server{Answerer: loopback(), Port: port, Retry: time.Hour, Logger: slog.New(slog.NewTextHandler(logs, nil))}
+	server.streams = func(stream net.Listener) net.Listener { return &flappingListener{Listener: stream} }
+	start(t, server)
+	if !eventually(func() bool { return len(server.Listening()) == 1 }) {
+		t.Fatal("not listening")
+	}
+	address := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port).String()
+	for range 5 {
+		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp4", address)
+		must(t, err)
+		_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+		message := query(t, "api.prod.shop.internal.", dnsmessage.TypeA)
+		_, err = conn.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(message))), message...)) //nolint:gosec // a test message, far below 64 KiB
+		must(t, err)
+		_, err = readTCPMessage(conn)
+		must(t, err)
+		_ = conn.Close()
+	}
+	if said := strings.Count(logs.String(), "for want of resources"); said != 1 {
+		t.Fatalf("a flapping limit was logged %d times", said)
 	}
 }

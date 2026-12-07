@@ -118,7 +118,7 @@ func TestNetworkRestoresTheKeptSetAtStart(t *testing.T) {
 	if err != nil || !os.SameFile(before, after) || !after.ModTime().Equal(before.ModTime()) {
 		t.Fatalf("the kept set was written again at start: %v", err)
 	}
-	kept, _, err := Load(network.StateDir, netip.MustParseAddr("10.210.3.7"))
+	kept, _, err := Load(t.Context(), network.StateDir, netip.MustParseAddr("10.210.3.7"))
 	if err != nil || !proto.Equal(kept, validSet()) {
 		t.Fatalf("kept %v, %v", kept, err)
 	}

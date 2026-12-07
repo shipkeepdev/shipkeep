@@ -2,6 +2,7 @@ package wireguard
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -236,7 +237,7 @@ func TestPeersAreKeptWithoutUnknownFields(t *testing.T) {
 	unknown := []byte{0x98, 0x06, 0x07}
 	message.ProtoReflect().SetUnknown(unknown)
 	message.GetPeers()[1].ProtoReflect().SetUnknown(unknown)
-	if err := SavePeers(dir, message); err != nil {
+	if err := SavePeers(t.Context(), dir, message); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(message.ProtoReflect().GetUnknown(), unknown) || !bytes.Equal(message.GetPeers()[1].ProtoReflect().GetUnknown(), unknown) {
@@ -253,22 +254,41 @@ func TestPeersAreKeptWithoutUnknownFields(t *testing.T) {
 	if !bytes.Equal(data, want) {
 		t.Fatal("the kept set holds more than its known fields")
 	}
-	kept, _, err := LoadPeers(dir, ownKey)
+	kept, _, err := LoadPeers(t.Context(), dir, ownKey)
 	if err != nil || !proto.Equal(kept, validPeers()) {
 		t.Fatalf("the kept set does not read back: %v", err)
 	}
 }
 
+// An ended context writes nothing and reads nothing.
+func TestPeersWaitForNothingOnceTheirContextEnded(t *testing.T) {
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := SavePeers(ctx, dir, validPeers()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("saved with an ended context: %v", err)
+	}
+	if _, _, err := LoadPeers(t.Context(), dir, ownKey); !errors.Is(err, ErrNoPeers) {
+		t.Fatalf("something was written: %v", err)
+	}
+	if err := SavePeers(t.Context(), dir, validPeers()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadPeers(ctx, dir, ownKey); !errors.Is(err, context.Canceled) {
+		t.Fatalf("read with an ended context: %v", err)
+	}
+}
+
 func TestPeersAreKeptAndCheckedAgainWhenRead(t *testing.T) {
 	dir := t.TempDir()
-	if _, _, err := LoadPeers(dir, ownKey); !errors.Is(err, ErrNoPeers) {
+	if _, _, err := LoadPeers(t.Context(), dir, ownKey); !errors.Is(err, ErrNoPeers) {
 		t.Fatalf("no set yet: %v", err)
 	}
 	message := validPeers()
-	if err := SavePeers(dir, message); err != nil {
+	if err := SavePeers(t.Context(), dir, message); err != nil {
 		t.Fatal(err)
 	}
-	kept, config, err := LoadPeers(dir, ownKey)
+	kept, config, err := LoadPeers(t.Context(), dir, ownKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +296,7 @@ func TestPeersAreKeptAndCheckedAgainWhenRead(t *testing.T) {
 		t.Fatal("the kept set is not the applied one")
 	}
 	// Read with another node key that one of the peers holds: refused, as from the control plane.
-	if _, _, err := LoadPeers(dir, testKey(2)); !errors.Is(err, ErrInvalid) {
+	if _, _, err := LoadPeers(t.Context(), dir, testKey(2)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a set naming the node's own key was read back: %v", err)
 	}
 	// A set changed on disk to route everything to a peer is refused when read.
@@ -289,13 +309,13 @@ func TestPeersAreKeptAndCheckedAgainWhenRead(t *testing.T) {
 	if err := statefile.Write(dir, PeersFile, data); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := LoadPeers(dir, ownKey); !errors.Is(err, ErrInvalid) {
+	if _, _, err := LoadPeers(t.Context(), dir, ownKey); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a tampered set was read back: %v", err)
 	}
 	if err := statefile.Write(dir, PeersFile, []byte("\xff\xff\xff not protobuf")); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := LoadPeers(dir, ownKey); !errors.Is(err, ErrInvalid) {
+	if _, _, err := LoadPeers(t.Context(), dir, ownKey); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("garbage was read back: %v", err)
 	}
 }
@@ -512,10 +532,10 @@ func TestBlockOfNumbersBlocksByHost(t *testing.T) {
 
 func TestAContainerPoolIsKept(t *testing.T) {
 	dir := t.TempDir()
-	if err := SavePeers(dir, pooledPeers()); err != nil {
+	if err := SavePeers(t.Context(), dir, pooledPeers()); err != nil {
 		t.Fatal(err)
 	}
-	kept, config, err := LoadPeers(dir, ownKey)
+	kept, config, err := LoadPeers(t.Context(), dir, ownKey)
 	if err != nil || kept.GetContainerPool() != "10.216.0.0/13" || config.Peers[0].Block != netip.MustParsePrefix("10.216.8.0/21") {
 		t.Fatalf("kept %v, %+v, %v", kept, config, err)
 	}

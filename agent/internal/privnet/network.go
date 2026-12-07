@@ -189,7 +189,7 @@ func (n *Network) Apply(ctx context.Context, message *agentv1.ConfigurePrivateNe
 	if n.older(config) {
 		return nil
 	}
-	if err := Save(n.StateDir, message); err != nil {
+	if err := Save(ctx, n.StateDir, message); err != nil {
 		return fmt.Errorf("keep the private network set: %w", err)
 	}
 	return n.install(ctx, config)
@@ -198,7 +198,7 @@ func (n *Network) Apply(ctx context.Context, message *agentv1.ConfigurePrivateNe
 // Restore applies the set the node kept, at start, without writing it again: a full disk must not
 // keep a valid kept set from the firewall and the DNS. Without one it does nothing.
 func (n *Network) Restore(ctx context.Context) error {
-	_, config, err := Load(n.StateDir, n.meshAddress())
+	_, config, err := Load(ctx, n.StateDir, n.meshAddress())
 	if errors.Is(err, ErrNoSet) {
 		return nil
 	}

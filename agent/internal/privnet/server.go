@@ -2,6 +2,7 @@ package privnet
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -98,9 +100,12 @@ func (u Upstreams) Forward(ctx context.Context, query []byte, tcp bool) ([]byte,
 		if ctx.Err() != nil {
 			break
 		}
+		// A fresh id, never the client's: an answer to the client's own guess is no answer.
 		outgoing := append([]byte(nil), query...)
-		if _, err := rand.Read(outgoing[:2]); err != nil {
-			return nil, fmt.Errorf("draw a query id: %w", err)
+		for bytes.Equal(outgoing[:2], query[:2]) {
+			if _, err := rand.Read(outgoing[:2]); err != nil {
+				return nil, fmt.Errorf("draw a query id: %w", err)
+			}
 		}
 		answer, err := exchange(ctx, server, outgoing, tcp, timeout)
 		if err != nil || !answers(outgoing, answer) {
@@ -124,6 +129,9 @@ func exchange(ctx context.Context, server netip.AddrPort, query []byte, tcp bool
 		return nil, fmt.Errorf("reach a host resolver: %w", err)
 	}
 	defer conn.Close() //nolint:errcheck // one exchange
+	// A caller that gives up ends the exchange at once, not at its deadline.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	}
@@ -207,6 +215,21 @@ type Server struct {
 // listener is one gateway's pair of sockets.
 type listener struct {
 	stop context.CancelFunc
+	// since is when it started: one that served a while is listened on again at once when it
+	// stops, one that failed at once waits for the next check, so a failing gateway never spins.
+	since time.Time
+}
+
+// relistenAfter is how long a listener must have served to be listened on again at once.
+const relistenAfter = time.Second
+
+// busyWarningEvery bounds how often a gateway logs accepts that fail for want of resources.
+const busyWarningEvery = time.Minute
+
+// outOfResources reports whether an accept failed for want of descriptors or memory, which passes.
+func outOfResources(err error) bool {
+	return errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) ||
+		errors.Is(err, syscall.ENOBUFS) || errors.Is(err, syscall.ENOMEM) || errors.Is(err, syscall.ECONNABORTED)
 }
 
 // limiter bounds what runs at once, in all and per source.
@@ -352,7 +375,7 @@ func (s *Server) listen(ctx context.Context, gateway netip.Addr) (*listener, err
 		stream = s.streams(stream)
 	}
 	ctx, stop := context.WithCancel(ctx)
-	listening := &listener{stop: stop}
+	listening := &listener{stop: stop, since: time.Now()}
 	go func() {
 		<-ctx.Done()
 		_ = packets.Close()
@@ -364,14 +387,20 @@ func (s *Server) listen(ctx context.Context, gateway netip.Addr) (*listener, err
 			return
 		}
 		stop()
+		// Closed here, not later by the goroutine waiting on ctx: listening again needs the port.
+		_ = packets.Close()
+		_ = stream.Close()
 		s.mu.Lock()
 		if s.running[gateway] == listening {
 			delete(s.running, gateway)
 		}
 		s.mu.Unlock()
 		if s.Logger != nil {
-			s.Logger.Warn("internal DNS stopped listening on a gateway; it listens again at the next check",
+			s.Logger.Warn("internal DNS stopped listening on a gateway; it listens again",
 				"gateway", gateway.String(), "transport", transport, "error", err)
+		}
+		if time.Since(listening.since) >= relistenAfter {
+			s.Sync()
 		}
 	}
 	go func() { lost("udp", s.serveUDP(ctx, gateway, packets)) }()
@@ -414,13 +443,33 @@ func (s *Server) serveUDP(ctx context.Context, gateway netip.Addr, conn net.Pack
 }
 
 // serveTCP serves the containers of the gateway's subnet only, each with at most two connections.
+// An accept that fails for want of resources is tried again, the UDP socket serving meanwhile.
 func (s *Server) serveTCP(ctx context.Context, gateway netip.Addr, stream net.Listener) error {
 	connections := newLimiter(maxInFlight, maxTCPPerSource)
+	var delay time.Duration
+	var warned time.Time
 	for {
 		conn, err := stream.Accept()
 		if err != nil {
-			return fmt.Errorf("accept: %w", err)
+			if !outOfResources(err) {
+				return fmt.Errorf("accept: %w", err)
+			}
+			// Said at most once a minute, even when accepts keep failing and succeeding in turn:
+			// the agent may be leaking descriptors.
+			if time.Since(warned) >= busyWarningEvery && s.Logger != nil {
+				warned = time.Now()
+				s.Logger.Warn("internal DNS cannot accept TCP connections on a gateway for want of resources; it tries again",
+					"gateway", gateway.String(), "error", err)
+			}
+			delay = min(max(2*delay, 5*time.Millisecond), time.Second)
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("accept: %w", ctx.Err())
+			case <-time.After(delay):
+			}
+			continue
 		}
+		delay = 0
 		source, err := netip.ParseAddrPort(conn.RemoteAddr().String())
 		if err != nil || !s.Answerer.Serves(gateway, source.Addr()) || !connections.take(source.Addr().Unmap()) {
 			_ = conn.Close()
@@ -429,6 +478,9 @@ func (s *Server) serveTCP(ctx context.Context, gateway netip.Addr, stream net.Li
 		go func() {
 			defer connections.release(source.Addr().Unmap())
 			defer conn.Close() //nolint:errcheck // closed once the client stops asking
+			// The gateway leaving or the server stopping closes the connection at once.
+			stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+			defer stop()
 			for ctx.Err() == nil {
 				_ = conn.SetDeadline(time.Now().Add(tcpIdle))
 				query, err := readTCPMessage(conn)

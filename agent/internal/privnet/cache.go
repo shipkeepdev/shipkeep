@@ -1,6 +1,7 @@
 package privnet
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -26,7 +27,10 @@ var ErrNoSet = errors.New("no private network set applied yet")
 
 // Save keeps message, which must have passed Validate, as the set the node applied. What reaches
 // the disk has no unknown field (THREAT_MODEL).
-func Save(dir string, message *agentv1.ConfigurePrivateNetwork) error {
+func Save(ctx context.Context, dir string, message *agentv1.ConfigurePrivateNetwork) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("not written: %w", err)
+	}
 	kept := proto.CloneOf(message)
 	statefile.Strip(kept.ProtoReflect())
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(kept)
@@ -41,7 +45,10 @@ func Save(dir string, message *agentv1.ConfigurePrivateNetwork) error {
 
 // Load reads the set the node applied last and checks it again, as one from the control plane: a
 // file changed on disk gives no pair, name or upstream it would have refused.
-func Load(dir string, meshAddress netip.Addr) (*agentv1.ConfigurePrivateNetwork, Config, error) {
+func Load(ctx context.Context, dir string, meshAddress netip.Addr) (*agentv1.ConfigurePrivateNetwork, Config, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, Config{}, fmt.Errorf("not read: %w", err)
+	}
 	data, err := statefile.Read(dir, File, maxFileBytes)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, Config{}, ErrNoSet

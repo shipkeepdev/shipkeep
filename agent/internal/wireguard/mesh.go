@@ -94,7 +94,7 @@ func (m *Mesh) Apply(ctx context.Context, message *agentv1.ConfigurePeers, confi
 		m.log().Info("older peer set ignored", "version", config.Version, "held", m.config.Version)
 		return nil
 	}
-	if err := SavePeers(m.StateDir, message); err != nil {
+	if err := SavePeers(ctx, m.StateDir, message); err != nil {
 		return fmt.Errorf("keep the peer set: %w", err)
 	}
 	m.hold(message, config)
@@ -104,7 +104,7 @@ func (m *Mesh) Apply(ctx context.Context, message *agentv1.ConfigurePeers, confi
 // Restore makes the set the node kept its target, at start, and brings it up. Without one, it
 // does nothing. When it cannot bring it up yet, the target stays, and Run tries it again.
 func (m *Mesh) Restore(ctx context.Context) error {
-	message, config, err := LoadPeers(m.StateDir, m.Key.PublicKey())
+	message, config, err := LoadPeers(ctx, m.StateDir, m.Key.PublicKey())
 	if errors.Is(err, ErrNoPeers) {
 		return nil
 	}

@@ -111,6 +111,8 @@ func (a *Answerer) Answer(ctx context.Context, gateway, source netip.Addr, query
 type forwarding struct {
 	header   dnsmessage.Header
 	question dnsmessage.Question
+	// limit is the largest answer the client takes over UDP, as for an internal name.
+	limit int
 }
 
 // failed is the reply to a forwarded query that got no answer.
@@ -118,11 +120,17 @@ func (f *forwarding) failed() []byte {
 	return reply(f.header, &f.question, dnsmessage.RCodeServerFailure, false)
 }
 
-// forwarded asks the host's resolvers.
+// forwarded asks the host's resolvers. Over UDP, an answer larger than the client takes comes back
+// truncated, as an internal name's does, and the client asks again over TCP.
 func (a *Answerer) forwarded(ctx context.Context, forward *forwarding, query []byte, tcp bool) []byte {
 	answer, err := a.Forward(ctx, query, tcp)
 	if err != nil {
 		return forward.failed()
+	}
+	if !tcp && len(answer) > forward.limit {
+		truncated := forward.header
+		truncated.Truncated = true
+		return reply(truncated, &forward.question, dnsmessage.RCodeSuccess, false)
 	}
 	return answer
 }
@@ -161,7 +169,7 @@ func (a *Answerer) local(gateway, source netip.Addr, query []byte, tcp bool) ([]
 		if question.Class != dnsmessage.ClassINET || a.Forward == nil {
 			return reply(header, &question, dnsmessage.RCodeRefused, false), nil, true
 		}
-		return nil, &forwarding{header: header, question: question}, true
+		return nil, &forwarding{header: header, question: question, limit: udpLimit(&parser)}, true
 	}
 	label, found := strings.CutSuffix(name, "."+environment.zone+".")
 	addresses, known := environment.names[label]
@@ -172,10 +180,7 @@ func (a *Answerer) local(gateway, source netip.Addr, query []byte, tcp bool) ([]
 		// The name exists, with no record of that type.
 		return reply(header, &question, dnsmessage.RCodeSuccess, true), nil, true
 	}
-	limit := classicUDP
-	if size, ok := ednsSize(&parser); ok {
-		limit = max(classicUDP, min(int(size), maxUDP))
-	}
+	limit := udpLimit(&parser)
 	answer := records(header, question, addresses)
 	if !tcp && len(answer) > limit {
 		// Too large for this client over UDP: it asks again over TCP.
@@ -211,6 +216,15 @@ func (a *Answerer) allow(source netip.Addr) bool {
 	}
 	bucket.left--
 	return true
+}
+
+// udpLimit is the largest answer the client takes over UDP: what EDNS announces, between the classic
+// 512 bytes and the 1232 that avoid fragmentation. parser has read the question.
+func udpLimit(parser *dnsmessage.Parser) int {
+	if size, ok := ednsSize(parser); ok {
+		return max(classicUDP, min(int(size), maxUDP))
+	}
+	return classicUDP
 }
 
 // ednsSize reads the UDP size an EDNS client announces, from the query's additional section.

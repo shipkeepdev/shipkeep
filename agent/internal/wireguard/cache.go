@@ -1,6 +1,7 @@
 package wireguard
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -25,7 +26,10 @@ var ErrNoPeers = errors.New("no peer set applied yet")
 // SavePeers keeps message, which must have passed Validate, as the set the node applied. Like all
 // cached protobuf state (THREAT_MODEL), what reaches the disk is a copy without unknown fields or
 // fields marked secret: Validate ignores what it does not know, and the disk never keeps it.
-func SavePeers(dir string, message *agentv1.ConfigurePeers) error {
+func SavePeers(ctx context.Context, dir string, message *agentv1.ConfigurePeers) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("not written: %w", err)
+	}
 	kept := proto.CloneOf(message)
 	statefile.Strip(kept.ProtoReflect())
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(kept)
@@ -40,7 +44,10 @@ func SavePeers(dir string, message *agentv1.ConfigurePeers) error {
 
 // LoadPeers reads the set the node applied last and checks it again against the node's key, as
 // one from the control plane: a file changed on disk gives no peer it would have refused.
-func LoadPeers(dir, ownPublicKey string) (*agentv1.ConfigurePeers, Config, error) {
+func LoadPeers(ctx context.Context, dir, ownPublicKey string) (*agentv1.ConfigurePeers, Config, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, Config{}, fmt.Errorf("not read: %w", err)
+	}
 	data, err := statefile.Read(dir, PeersFile, maxPeersFileBytes)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, Config{}, ErrNoPeers
