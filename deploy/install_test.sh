@@ -266,8 +266,10 @@ done
 [[ ${unit%%ExecStart=*} == *ExecStartPre=* ]] || die 'the upgrade guard runs after the agent'
 [[ $unit != *OnFailure=* ]] || die 'the agent unit has an OnFailure rollback'
 [[ $unit == *$'\nAfter=network-online.target docker.service shipkeep-caddy.service systemd-tmpfiles-setup.service\nWants=network-online.target shipkeep-caddy.service\n'* ]] || die 'a server agent does not wait for its Caddy'
-# A server's agent holds CAP_NET_ADMIN and nothing else, for the private network (ADR 0033).
-[[ $unit == *$'\nAmbientCapabilities=CAP_NET_ADMIN\nCapabilityBoundingSet=CAP_NET_ADMIN\nNoNewPrivileges=true\n'* ]] || die 'a server agent lacks CAP_NET_ADMIN'
+# A server's agent holds CAP_NET_ADMIN (ADR 0033) and CAP_NET_BIND_SERVICE (ADR 0034), for the private
+# network, and nothing else.
+[[ $unit == *$'\nAmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE\nNoNewPrivileges=true\n'* ]] ||
+  die 'a server agent lacks a capability of the private network, or has another'
 [[ $(grep -c '^AmbientCapabilities=' <<<"$unit") == 1 && $(grep -c '^CapabilityBoundingSet=' <<<"$unit") == 1 ]] || die 'a server agent has other capability lines'
 # On a control plane machine there is no Caddy of the agent's own to wait for, and the same guard.
 alone=$(agent_unit control-plane-only) || die 'no control-plane-only agent unit'
@@ -318,28 +320,39 @@ guard_lines=$'Type=notify\nNotifyAccess=main\nStartLimitIntervalSec=0\nExecStart
 # The unit of before the private network is the one the installers wrote until ADR 0033, exactly.
 [[ $(agent_unit before-mesh | sha256sum) == 'a92316dd70f89a9c248343c244d4a17f687922d7ac126102ab73f1cab747a3bf  -' ]] ||
   die 'the unit of before the private network is not the one the installers wrote'
-# Today's unit is that one with CAP_NET_ADMIN, and nothing else changed.
-[[ $(diff <(agent_unit before-mesh) <(agent_unit) | grep '^[<>]' | sort) == "$(printf '%s\n' '< # No capabilities: Caddy owns the ports, and WireGuard adds what it needs with M4.1.' '< CapabilityBoundingSet=' '> # CAP_NET_ADMIN alone, for the private network (ADR 0033): the WireGuard interface of the' '> # agent and its firewall table. Caddy owns the ports.' '> AmbientCapabilities=CAP_NET_ADMIN' '> CapabilityBoundingSet=CAP_NET_ADMIN' | sort)" ]] ||
-  die 'the agent unit changed in more than its capability'
+# The unit of before the internal DNS is that one with CAP_NET_ADMIN, and nothing else changed;
+# it is the one the installers wrote from ADR 0033 to ADR 0034, exactly.
+[[ $(diff <(agent_unit before-mesh) <(agent_unit before-dns) | grep '^[<>]' | sort) == "$(printf '%s\n' '< # No capabilities: Caddy owns the ports, and WireGuard adds what it needs with M4.1.' '< CapabilityBoundingSet=' '> # CAP_NET_ADMIN alone, for the private network (ADR 0033): the WireGuard interface of the' '> # agent and its firewall table. Caddy owns the ports.' '> AmbientCapabilities=CAP_NET_ADMIN' '> CapabilityBoundingSet=CAP_NET_ADMIN' | sort)" ]] ||
+  die 'the unit of before the internal DNS changed in more than its capability'
+[[ $(agent_unit before-dns | sha256sum) == 'b5d083112f94fd125beb698cc4e9661d36a129c9e376c643a839463e1b3b37af  -' ]] ||
+  die 'the unit of before the internal DNS is not the one the installers wrote'
+# Today's unit adds CAP_NET_BIND_SERVICE to it, and nothing else.
+[[ $(diff <(agent_unit before-dns) <(agent_unit) | grep '^>' | grep -v '^> # ') == "$(printf '%s\n' '> AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE' '> CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE')" ]] ||
+  die 'the agent unit changed in more than its capabilities'
+[[ $(diff <(agent_unit before-dns | grep -v '^# ') <(agent_unit | grep -v '^# ') | grep -c '^<') == 2 ]] || die 'the agent unit lost a line'
 [[ $(legacy_agent_unit | sha256sum) == '77e93a552bd905e07030fc50a5ed95d0f838551cc3baac7da910b13bf1d36f23  -' ]] || die 'the legacy unit is not the one 0.1.0-alpha.1 to alpha.3 wrote'
 legacy_agent_unit >"$work/legacy.service"
 agent_unit >"$work/current.service"
 [[ $(agent_unit_layout "$work/legacy.service") == legacy ]] || die 'the legacy unit was not recognized'
 [[ $(agent_unit_layout "$work/current.service") == current ]] || die 'the current unit was not recognized'
-# The units of before the private network (ADR 0033) and of before the builds' filesystem (#548)
-# are rewritten like the current one.
+# The units of before the internal DNS (ADR 0034), the private network (ADR 0033) and the builds'
+# filesystem (#548) are rewritten like the current one.
+agent_unit before-dns >"$work/before-dns.service"
+[[ $(agent_unit_layout "$work/before-dns.service") == current ]] || die 'the unit of before the internal DNS was not recognized'
 agent_unit before-mesh >"$work/before-mesh.service"
 [[ $(agent_unit_layout "$work/before-mesh.service") == current ]] || die 'the unit of before the private network was not recognized'
 sed 's| -/var/lib/shipkeep-build/exports$||' "$work/before-mesh.service" >"$work/before-548.service"
 ! cmp -s "$work/before-mesh.service" "$work/before-548.service" || die 'the agent unit does not name the builds directory'
 [[ $(agent_unit_layout "$work/before-548.service") == current ]] || die 'the unit of before #548 was not recognized'
-# A unit edited to hold more than CAP_NET_ADMIN is not an installer's.
-sed 's/^AmbientCapabilities=CAP_NET_ADMIN$/AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_ADMIN/' "$work/current.service" >"$work/more.service"
+# A unit edited to hold more capabilities than an installer gave is not an installer's.
+sed 's/^AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE$/AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_SYS_ADMIN/' "$work/current.service" >"$work/more.service"
+sed 's/^AmbientCapabilities=CAP_NET_ADMIN$/AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_ADMIN/' "$work/before-dns.service" >"$work/more-before-dns.service"
+if cmp -s "$work/current.service" "$work/more.service" || cmp -s "$work/before-dns.service" "$work/more-before-dns.service"; then die 'the capability lines were not edited'; fi
 { legacy_agent_unit; printf 'Environment=EXTRA=1\n'; } >"$work/edited.service"
 sed 's/^RestartSec=5$/RestartSec=1/' "$work/current.service" >"$work/changed.service"
 sed 's/^# No capabilities.*/# edited/' "$work/legacy.service" >"$work/comment.service"
 ln -s "$work/legacy.service" "$work/link.service"
-for file in edited changed comment more link missing; do
+for file in edited changed comment more more-before-dns link missing; do
   refused agent_unit_layout "$work/$file.service" || die "recognized the $file unit"
 done
 config=$'control_plane:\n  address: \'cp.example.com:7443\'\n  ca_fingerprint: \'sha256:'"$pin"$'\'\n  join_token_file: /etc/shipkeep/join-token'
@@ -413,7 +426,84 @@ for options in '--migrate no' '--migrate $(id)' "--migrate yes --control-plane-o
   if grep -q "$token" "$work/output"; then die 'the token was shown'; fi
   grep -Eq -- '--migrate|server for applications' "$work/output" || die "refused $options for another reason: $(cat "$work/output")"
 done
+# The private network's mark (ADR 0034): the installer writes the mark the agent's table sets and
+# its check reads, through the agent's own subcommand, which agent/cmd/shipkeep-agent tests.
+mark=$(sed -n 's/^const AcceptMark = \(0x[0-9a-f]*\)$/\1/p' agent/internal/wireguard/private.go)
+# shellcheck disable=SC2154 # accept_mark is set by deploy/install.sh, sourced above.
+[[ -n $mark && $accept_mark == "$(printf '0x%x/0x%x' "$mark" "$mark")" ]] || die "the installer sets another mark than the agent's table: $accept_mark"
+grep -qxF "const acceptMark = \"$accept_mark\"" agent/internal/privnet/network.go || die 'the agent checks another mark'
+grep -qF 'args[0] == "docker-accept-mark"' agent/cmd/shipkeep-agent/main.go || die 'the agent has no docker-accept-mark'
+[[ $docker_config == /etc/docker/daemon.json ]] || die "the installer writes Docker's configuration elsewhere"
+# Docker's own rule for the mark, under iptables and under nftables, as Docker 29 writes it.
+iptables_rule="-A DOCKER-FORWARD -m mark --mark $accept_mark -j ACCEPT"
+nft_rule=$(printf '\t\tmeta mark & 0x%08x == 0x%08x counter packets 12 bytes 840 accept comment "ALLOW FW MARK"' "$mark" "$mark")
+printf -- '-N DOCKER-FORWARD\n-A DOCKER-FORWARD -j DOCKER-CT\n%s\n-A DOCKER-FORWARD -j DOCKER-INTERNAL\n' "$iptables_rule" | mark_accepted_in || die 'the iptables rule of the mark was not found'
+printf 'table ip docker-bridges {\n\tchain filter-forward-in__docker0 {\n%s\n\t}\n}\n' "$nft_rule" | mark_accepted_in || die 'the nftables rule of the mark was not found'
+printf '%s\n' "${nft_rule/counter packets 12 bytes 840 /}" | mark_accepted_in || die 'the nftables rule without its counter was not found'
+for rules in '' '-A DOCKER-FORWARD -m mark --mark 0x1/0x1 -j ACCEPT' "${iptables_rule/ACCEPT/DROP}" "${iptables_rule/DOCKER-FORWARD/DOCKER}" \
+  "# $iptables_rule" "$iptables_rule " "${nft_rule/accept/drop}" "${nft_rule//0x01000000/0x00000001}" "${nft_rule/ comment \"ALLOW FW MARK\"/}" "$nft_rule # x"; do
+  refused mark_accepted_in <<<"$rules" || die "accepted the rules $rules"
+done
+# It reads everything: under pipefail, the command writing the rules never fails on a closed pipe.
+{ printf '%s\n' "$iptables_rule"; seq 50000; } | mark_accepted_in || die 'the rules were not read to the end'
+# Docker's configuration takes the mark in one rename, with the mode and owner of the file it
+# replaces, and only once Docker validates it. A stub agent and dockerd stand in for the real ones.
+mkdir -p "$work/mark/run"
+cat >"$work/mark/run/agent" <<'AGENT'
+#!/usr/bin/env bash
+[[ $1 == docker-accept-mark && $# == 2 ]] || exit 2
+if [[ -e $2 ]] && grep -q refuse "$2"; then printf 'refused by the agent\n' >&2; exit 1; fi
+if [[ -e $2 ]]; then cat -- "$2"; fi
+if [[ ! -e $2 ]] || ! grep -q marked "$2"; then printf 'marked\n'; fi
+AGENT
+chmod 0700 "$work/mark/run/agent"
+# shellcheck disable=SC2329 # docker_config_with_mark, in deploy/install.sh, calls it.
+dockerd() { [[ $# == 3 && $1 == --validate && $2 == --config-file ]] && ! grep -q old-docker "$3"; }
+docker_config=$work/mark/etc/docker/daemon.json
+install_docker_config "$work/mark/run" >/dev/null || die 'no configuration was written'
+[[ $(<"$docker_config") == marked && $(stat -c %a "$work/mark/etc/docker") == 755 && $(stat -c %a "$docker_config") == 644 ]] || die 'a new configuration was written wrong'
+inode=$(stat -c %i "$docker_config")
+install_docker_config "$work/mark/run" >/dev/null || die 'a marked configuration was refused'
+[[ $(stat -c %i "$docker_config") == "$inode" ]] || die 'a marked configuration was written again'
+printf '{"debug":true}\n' >"$docker_config" && chmod 0604 "$docker_config"
+install_docker_config "$work/mark/run" | grep -qF "$docker_config now sets bridge-accept-fwmark to $accept_mark" || die 'the change was not said'
+[[ $(<"$docker_config") == $'{"debug":true}\nmarked' && $(stat -c '%a %u %g' "$docker_config") == "604 $(id -u) $(id -g)" ]] || die 'the configuration lost its text, mode or owner'
+[[ -z $(find "$work/mark/etc/docker" -name '.daemon.json.*') ]] || die 'the staged configuration was left'
+for case in 'mode 0640' link refuse old-docker; do
+  rm -f -- "$docker_config" "$work/mark/target.json"
+  printf '{"debug":true,"case":"%s"}\n' "$case" >"$work/mark/target.json"
+  case $case in
+    link) chmod 0644 "$work/mark/target.json" && ln -s "$work/mark/target.json" "$docker_config" ;;
+    'mode 0640') cp -- "$work/mark/target.json" "$docker_config" && chmod 0640 "$docker_config" ;;
+    *) cp -- "$work/mark/target.json" "$docker_config" && chmod 0644 "$docker_config" ;;
+  esac
+  before=$(stat -c '%i %Y %a' "$docker_config")
+  if (install_docker_config "$work/mark/run") >"$work/output" 2>&1; then die "wrote the configuration in the $case case"; fi
+  [[ $(stat -c '%i %Y %a' "$docker_config") == "$before" && $(<"$work/mark/target.json") == *"\"$case\""* ]] || die "the configuration changed in the $case case"
+  grep -Eq 'not readable by everyone|not a regular file|cannot add it|Docker Engine 29' "$work/output" || die "refused the $case case without saying why: $(cat "$work/output")"
+done
+unset -f dockerd
+docker_config=/etc/docker/daemon.json
+# Both paths check the mark before their first change, and write it just before Docker restarts,
+# which applies it unless Docker already accepts the mark; the restart is then checked.
+# shellcheck disable=SC2016 # the installer's lines, as written
+mapfile -t checks < <(grep -n '^ *docker_config_with_mark "$work"$' deploy/install.sh | cut -d: -f1)
+# shellcheck disable=SC2016 # as above
+mapfile -t writes < <(grep -n '^ *install_docker_config "$work"$' deploy/install.sh | cut -d: -f1)
+# shellcheck disable=SC2016 # as above
+mapfile -t restarts < <(grep -n '^ *install_egress "$work"$' deploy/install.sh | cut -d: -f1)
+((${#checks[@]} == 2 && ${#writes[@]} == 2 && ${#restarts[@]} == 2)) || die 'the mark is not checked and written on both paths'
+changes=$(grep -n '^  # Changes start here' deploy/install.sh | cut -d: -f1)
+# shellcheck disable=SC2016 # as above
+caddy=$(grep -n '^  install_caddy "$work"$' deploy/install.sh | cut -d: -f1)
+((checks[0] < changes && checks[1] < caddy)) || die 'the mark is checked after a change'
+for i in 0 1; do
+  ((restarts[i] == writes[i] + 1)) || die 'Docker restarts without the mark written just before'
+done
+# shellcheck disable=SC2016 # as above
+grep -qxF '  if docker_guarded "$slice" && docker_accepts_mark; then' deploy/install.sh || die 'Docker keeps running without the mark'
+grep -q '^  docker_accepts_mark || fail ' deploy/install.sh || die 'the restart is not checked for the mark'
 # shellcheck source=/dev/null
 . deploy/docker-repository-test.sh
 check_docker_repository deploy/install.sh "$work/apt"
-printf 'Installer input, redaction, signing-key, egress, single-machine, control-plane-only and migration checks passed.\n'
+printf 'Installer input, redaction, signing-key, egress, private network mark, single-machine, control-plane-only and migration checks passed.\n'
