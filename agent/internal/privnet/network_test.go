@@ -105,15 +105,47 @@ func TestNetworkRestoresTheKeptSetAtStart(t *testing.T) {
 		t.Fatal("a set was restored from an empty state directory")
 	}
 	must(t, apply(t, network, validSet))
+	before, err := os.Stat(filepath.Join(network.StateDir, File))
+	must(t, err)
 	again := &Network{StateDir: network.StateDir, Firewall: network.Firewall, Mesh: network.Mesh, Answerer: &Answerer{}, Server: &Server{}}
 	again.Server.Answerer = again.Answerer
 	must(t, again.Restore(t.Context()))
 	if again.Version() != 3 || len(given()) != 2 {
 		t.Fatalf("the kept set was not restored: version %d", again.Version())
 	}
+	// Restoring writes nothing: a full disk cannot keep the kept set from the firewall.
+	after, err := os.Stat(filepath.Join(network.StateDir, File))
+	if err != nil || !os.SameFile(before, after) || !after.ModTime().Equal(before.ModTime()) {
+		t.Fatalf("the kept set was written again at start: %v", err)
+	}
 	kept, _, err := Load(network.StateDir, netip.MustParseAddr("10.210.3.7"))
 	if err != nil || !proto.Equal(kept, validSet()) {
 		t.Fatalf("kept %v, %v", kept, err)
+	}
+}
+
+// The version the node reports is the one its firewall holds: a set whose firewall write fails
+// leaves the previous version, and the same set sent again moves it once the write succeeds.
+func TestNetworkReportsOnlyAVersionItsFirewallHolds(t *testing.T) {
+	network, _ := testNetwork(t, fixedMesh{netip.MustParsePrefix("10.210.3.7/24")})
+	network.Firewall.Set = func(context.Context, *wireguard.Private) error { return errors.New("no nf_tables") }
+	if err := apply(t, network, validSet); err == nil || network.Version() != 0 {
+		t.Fatalf("a set the firewall refused: %v, version %d", err, network.Version())
+	}
+	network.Firewall.Set = func(context.Context, *wireguard.Private) error { return nil }
+	must(t, apply(t, network, validSet))
+	if network.Version() != 3 {
+		t.Fatalf("the same set sent again: version %d", network.Version())
+	}
+	// An older set than the one held is still ignored, failed write or not.
+	older := validSet()
+	older.Version = 2
+	config, err := network.Validate(older)
+	must(t, err)
+	network.Firewall.Set = func(context.Context, *wireguard.Private) error { return errors.New("no nf_tables") }
+	must(t, network.Apply(t.Context(), older, config))
+	if network.Version() != 3 {
+		t.Fatalf("an older set moved the version to %d", network.Version())
 	}
 }
 

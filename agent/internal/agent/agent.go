@@ -154,8 +154,11 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 			a.logger.Warn("private network not restored yet: it comes up once it can, and the control plane sends the peer set again", "error", err)
 		}
 		reconciling.Go(func() { mesh.Run(reconcileCtx) })
-		// The private network rides on the mesh and shares its table (ADR 0034). Containers'
-		// other names go to the host's resolvers, as Docker sent them.
+	}
+	// The private network rides on the mesh and shares its table (ADR 0034), so a server without
+	// its WireGuard key has none, and says so. Containers' other names go to the host's resolvers,
+	// as Docker sent them.
+	if mesh != nil && !key.IsZero() {
 		answerer := &privnet.Answerer{}
 		if resolvers, err := privnet.ReadResolvers("/etc/resolv.conf"); err != nil {
 			a.logger.Warn("internal DNS forwards nothing: containers on routed networks resolve internal names only", "error", err)

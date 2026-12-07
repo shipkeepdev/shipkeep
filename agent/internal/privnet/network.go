@@ -42,7 +42,8 @@ type Network struct {
 	Overlaps func(ctx context.Context, prefix netip.Prefix) (bool, error)
 
 	mu sync.Mutex
-	// held is the newest set the node accepted, kept on disk; version is 0 until one.
+	// held is the newest set the node accepted, kept on disk; version is the newest the firewall
+	// holds, 0 until one.
 	held    *Config
 	version uint64
 }
@@ -185,28 +186,54 @@ func dockerAcceptsMark(path string) bool {
 func (n *Network) Apply(ctx context.Context, message *agentv1.ConfigurePrivateNetwork, config Config) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.held != nil && config.Version < n.version {
-		n.log().Info("older private network set ignored", "version", config.Version, "held", n.version)
+	if n.older(config) {
 		return nil
 	}
 	if err := Save(n.StateDir, message); err != nil {
 		return fmt.Errorf("keep the private network set: %w", err)
 	}
-	held := config
-	n.held, n.version = &held, config.Version
-	return n.refresh(ctx)
+	return n.install(ctx, config)
 }
 
-// Restore applies the set the node kept, at start. Without one it does nothing.
+// Restore applies the set the node kept, at start, without writing it again: a full disk must not
+// keep a valid kept set from the firewall and the DNS. Without one it does nothing.
 func (n *Network) Restore(ctx context.Context) error {
-	message, config, err := Load(n.StateDir, n.meshAddress())
+	_, config, err := Load(n.StateDir, n.meshAddress())
 	if errors.Is(err, ErrNoSet) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return n.Apply(ctx, message, config)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.older(config) {
+		return nil
+	}
+	return n.install(ctx, config)
+}
+
+// older reports whether config is older than the set the node holds, and then changes nothing.
+// The caller holds mu.
+func (n *Network) older(config Config) bool {
+	if n.held == nil || config.Version >= n.held.Version {
+		return false
+	}
+	n.log().Info("older private network set ignored", "version", config.Version, "held", n.held.Version)
+	return true
+}
+
+// install makes config the held set and gives it to the firewall and the DNS. The version the node
+// reports advances only once the firewall holds the set: a failed write leaves the previous one,
+// and the control plane sends the set again. The caller holds mu.
+func (n *Network) install(ctx context.Context, config Config) error {
+	held := config
+	n.held = &held
+	if err := n.refresh(ctx); err != nil {
+		return err
+	}
+	n.version = config.Version
+	return nil
 }
 
 // Run serves the DNS until ctx ends.
