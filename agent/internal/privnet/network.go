@@ -2,7 +2,6 @@ package privnet
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -169,15 +168,7 @@ func hasCapability(path string, bit uint) bool {
 // dockerAcceptsMark reports whether Docker's daemon.json sets the accept mark.
 func dockerAcceptsMark(path string) bool {
 	data, err := os.ReadFile(path) //nolint:gosec // Docker's configuration, readable by everyone
-	if err != nil || len(data) > 1<<20 {
-		return false
-	}
-	var config map[string]any
-	if json.Unmarshal(data, &config) != nil {
-		return false
-	}
-	mark, ok := config["bridge-accept-fwmark"].(string)
-	return ok && mark == acceptMark
+	return err == nil && acceptsMark(data)
 }
 
 // Apply makes config, the validated form of message, the node's set: kept on disk first, then

@@ -293,6 +293,79 @@ prepare_egress() {
   command -v nft >/dev/null || apt-get install -y --no-install-recommends nftables </dev/null
   [[ -f /etc/nftables.conf ]] || fail 'nftables has no /etc/nftables.conf; reinstall the nftables package.'
 }
+# The firewall mark Docker accepts on a server (ADR 0034): the agent's table sets it on the
+# connections between environments that it lets through, which Docker would drop otherwise.
+accept_mark=0x1000000/0x1000000
+# Docker's configuration file, where the mark is set; the agent reads it there too.
+docker_config=/etc/docker/daemon.json
+# Writes to $1/daemon.json Docker's configuration with bridge-accept-fwmark set to the mark, every
+# other byte kept, and checks that this Docker takes it. $1 holds the verified agent binary,
+# $1/agent, which merges the file. Nothing on the system changes.
+docker_config_with_mark() {
+  local mode dir=${docker_config%/*}
+  # The agent, which is not root, reads the file to check the mark before it creates a network: it
+  # must reach it through its directory, then read it.
+  if [[ -d $dir ]]; then
+    mode=$(stat -L -c %a "$dir")
+    ((8#$mode & 8#001)) || fail "$dir is not searchable by everyone (mode $mode), and the agent reads $docker_config in it to check the private network's mark: make it 0755, then run this command again."
+  fi
+  if [[ -e $docker_config || -L $docker_config ]]; then
+    [[ -f $docker_config && ! -L $docker_config ]] || fail "$docker_config is not a regular file; make it one, then run this command again."
+    mode=$(stat -c %a "$docker_config")
+    ((8#$mode & 8#004)) || fail "$docker_config is not readable by everyone (mode $mode), and the agent reads it to check the private network's mark: make it 0644, then run this command again."
+  fi
+  "$1/agent" docker-accept-mark "$docker_config" >"$1/daemon.json" || fail "The private network needs bridge-accept-fwmark set to $accept_mark in $docker_config, and the installer cannot add it (see above). Fix the file, then run this command again."
+  dockerd --validate --config-file "$1/daemon.json" >/dev/null || fail "Docker refuses $docker_config with bridge-accept-fwmark (see above): the private network needs Docker Engine 29 or later. Upgrade Docker, then run this command again."
+  # The mark lets packets through Docker's own forwarding rules, which Shipkeep relies on: a Docker
+  # that writes none would never show it accepted, after every change was made.
+  docker_firewall_rules | firewall_managed_in || fail "Docker writes no firewall rules here (\"iptables\": false in $docker_config, or --iptables=false in its unit?), and Shipkeep relies on them. Remove that setting, restart Docker, then run this command again."
+}
+# Puts Docker's configuration with the mark in place, in one rename and with the mode and owner of
+# the file it replaces. Docker applies it when it restarts, in install_egress. $1 as above.
+install_docker_config() {
+  local mode=644 owner group
+  owner=$(id -u) group=$(id -g)
+  docker_config_with_mark "$1"
+  if [[ -f $docker_config ]]; then
+    cmp -s "$1/daemon.json" "$docker_config" && return 0
+    read -r mode owner group < <(stat -c '%a %u %g' "$docker_config")
+  fi
+  [[ -d ${docker_config%/*} ]] || install -d -m 0755 "${docker_config%/*}"
+  install -m "$mode" -o "$owner" -g "$group" "$1/daemon.json" "${docker_config%/*}/.daemon.json.shipkeep"
+  mv -fT "${docker_config%/*}/.daemon.json.shipkeep" "$docker_config"
+  printf '%s now sets bridge-accept-fwmark to %s, for the private network (ADR 0034).\n' "$docker_config" "$accept_mark"
+}
+# Docker's forwarding rules: its DOCKER-FORWARD chain under iptables, its docker-bridges table under
+# nftables. Neither when Docker writes no firewall rules ("iptables": false).
+docker_firewall_rules() {
+  iptables -w -S DOCKER-FORWARD 2>/dev/null || true
+  nft list table ip docker-bridges 2>/dev/null || true
+}
+# True when the rules on standard input, from docker_firewall_rules, show that Docker writes its
+# firewall rules. It reads everything, so that the command writing never fails on a closed pipe.
+firewall_managed_in() {
+  local line found=1
+  while IFS= read -r line; do
+    if [[ $line == '-N DOCKER-FORWARD' || $line == 'table ip docker-bridges {' ]]; then found=0; fi
+  done
+  return "$found"
+}
+# True when the forwarding rules on standard input, from docker_firewall_rules, hold the rule that
+# bridge-accept-fwmark adds for the mark. It reads everything, as above.
+mark_accepted_in() {
+  local line found=1
+  while IFS= read -r line; do
+    if [[ $line == "-A DOCKER-FORWARD -m mark --mark $accept_mark -j ACCEPT" ||
+      $line =~ ^[[:space:]]*meta\ mark\ \&\ 0x01000000\ ==\ 0x01000000\ (counter\ packets\ [0-9]+\ bytes\ [0-9]+\ )?accept\ comment\ \"ALLOW\ FW\ MARK\"$ ]]; then
+      found=0
+    fi
+  done
+  return "$found"
+}
+# True when the running Docker daemon accepts the mark, with its iptables or its nftables rules.
+docker_accepts_mark() {
+  docker_firewall_rules | mark_accepted_in
+}
 # The share of the machine kept for the control plane and the system on a single machine (ADR 0021),
 # and the smallest machine that leaves room for an application beside it.
 reserved_cpu_millis=500
@@ -330,15 +403,17 @@ valid_local_control_plane() {
 # upgrade never replaces, counts a new binary's starts and puts the previous one back after three.
 agent_unit() {
   local caddy=' shipkeep-caddy.service'
-  local capabilities=$'# CAP_NET_ADMIN alone, for the private network (ADR 0033): the WireGuard interface of the\n# agent and its firewall table. Caddy owns the ports.\nAmbientCapabilities=CAP_NET_ADMIN\nCapabilityBoundingSet=CAP_NET_ADMIN'
+  local capabilities=$'# For the private network: CAP_NET_ADMIN for the WireGuard interface of the agent and its\n# firewall table (ADR 0033), CAP_NET_BIND_SERVICE for the internal DNS on port 53 of each\n# environment\'s gateway (ADR 0034). Caddy owns the ports 80 and 443.\nAmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE'
   # A control plane machine runs no Caddy of its own: the control plane's Caddy serves it. It joins
   # the private network later (ADR 0033), so it has no capability yet.
   if [[ ${1:-} == control-plane-only ]]; then
     caddy=''
     capabilities=$'# No capabilities: a control plane machine joins the private network later (ADR 0033).\nCapabilityBoundingSet='
   fi
-  # The unit of a server as the installers wrote it before the private network: --migrate knows it.
+  # The units of a server as the installers wrote them before the private network, and before its
+  # internal DNS: --migrate knows them.
   [[ ${1:-} != before-mesh ]] || capabilities=$'# No capabilities: Caddy owns the ports, and WireGuard adds what it needs with M4.1.\nCapabilityBoundingSet='
+  [[ ${1:-} != before-dns ]] || capabilities=$'# CAP_NET_ADMIN alone, for the private network (ADR 0033): the WireGuard interface of the\n# agent and its firewall table. Caddy owns the ports.\nAmbientCapabilities=CAP_NET_ADMIN\nCapabilityBoundingSet=CAP_NET_ADMIN'
   cat <<UNIT
 [Unit]
 Description=Shipkeep node agent
@@ -411,9 +486,9 @@ agent_unit_layout() {
   unit=$(<"$1")
   if [[ $unit == "$(legacy_agent_unit)" ]]; then
     printf 'legacy\n'
-  elif [[ $unit == "$(agent_unit)" || $unit == "$(agent_unit before-mesh)" || $unit == "$(agent_unit before-mesh | sed 's| -/var/lib/shipkeep-build/exports$||')" ]]; then
-    # The units of before the private network (ADR 0033) and of before the builds' filesystem
-    # (#548) are rewritten like the current one.
+  elif [[ $unit == "$(agent_unit)" || $unit == "$(agent_unit before-dns)" || $unit == "$(agent_unit before-mesh)" || $unit == "$(agent_unit before-mesh | sed 's| -/var/lib/shipkeep-build/exports$||')" ]]; then
+    # The units of before the internal DNS (ADR 0034), the private network (ADR 0033) and the
+    # builds' filesystem (#548) are rewritten like the current one.
     printf 'current\n'
   else
     return 1
@@ -523,8 +598,9 @@ install_guard() {
   install -m 0755 -o root -g root "$1/agent" /usr/local/libexec/shipkeep-egress
 }
 # Puts the Docker daemon behind the egress proxy and the loopback guard, restarts Docker and checks
-# what it applies (ADR 0023). $1 is a private work directory holding the verified agent binary
-# ($1/agent); the account shipkeep-egress exists already.
+# what it applies (ADR 0023), the private network's mark too (ADR 0034, install_docker_config
+# before). $1 is a private work directory holding the verified agent binary ($1/agent); the
+# account shipkeep-egress exists already.
 #
 # The guard matches the cgroup of shipkeep.slice, which holds the Docker daemon. The slice starts
 # at boot, before nftables, and its cgroup lives as long as it runs: unlike the cgroup of
@@ -618,16 +694,17 @@ UNIT
     ((attempt < 20)) || fail 'The egress proxy did not start; inspect journalctl -u shipkeep-egress.'
     sleep 0.5
   done
-  if docker_guarded "$slice"; then
+  if docker_guarded "$slice" && docker_accepts_mark; then
     # A migration run again: Docker keeps running, with the guard as just written.
     nft --file /etc/shipkeep-egress.nft
   else
-    printf 'Restarting Docker so that it pulls through the egress proxy; running containers restart with it.\n'
+    printf "Restarting Docker so that it pulls through the egress proxy and accepts the private network's mark; running containers restart with it.\n"
     systemctl restart docker
   fi
   [[ $(systemctl show --property ControlGroup --value docker.service) == "$slice/docker.service" ]] || fail 'Docker does not run in shipkeep.slice.'
   nft list table inet shipkeep_egress >/dev/null || fail 'The egress guard of the Docker daemon is not loaded.'
   curl --fail --silent --unix-socket /var/run/docker.sock http://localhost/v1.47/info | egress_proxies_applied || fail 'Docker does not report the egress proxy; check the proxy settings of its other drop-ins (systemctl cat docker).'
+  docker_accepts_mark || fail "Docker does not accept the private network's mark although /etc/docker/daemon.json sets it; check how Docker starts (systemctl cat docker) and its firewall (journalctl -u docker)."
 }
 # Installs Caddy, the edge proxy, from upstream's signed repository: it needs security updates, and
 # Ubuntu's universe build (2.6.2) neither guarantees them nor supports the socket mode the agent
@@ -925,6 +1002,8 @@ if [[ -n $migrate ]]; then
   printf '%s  %s\n' "$digest" "$work/agent" | sha256sum --check --status || fail 'Agent checksum mismatch.'
   chmod 0700 "$work/agent"
   "$work/agent" --validate --config /etc/shipkeep/agent.yaml >/dev/null || fail 'The new agent refuses /etc/shipkeep/agent.yaml (see above); nothing was changed.'
+  # Docker's daemon.json takes the private network's mark, and this Docker knows it (ADR 0034).
+  docker_config_with_mark "$work"
   # Changes start here. Each step leaves a server that runs: the old agent, or the new one under
   # the old or the guarded unit, Docker with or without the egress proxy. Running this again goes on.
   prepare_egress "$work"
@@ -955,8 +1034,9 @@ if [[ -n $migrate ]]; then
   systemctl daemon-reload
   systemctl start shipkeep-agent || fail 'The new agent did not start; inspect journalctl -u shipkeep-agent, then run this command again.'
   agent_stopped=''
-  # Restarts Docker unless it already pulls through the proxy; the agent restarts with it, and its
-  # first pass moves each recorded route to its container's new address.
+  # Restarts Docker unless it already pulls through the proxy and accepts the mark; the agent
+  # restarts with it, and its first pass moves each recorded route to its container's new address.
+  install_docker_config "$work"
   install_egress "$work"
   start_builder
   # Docker's restart restarts the agent too: it may still be starting.
@@ -1026,11 +1106,6 @@ if [[ -n $local_control_plane ]]; then
   # With the cgroupfs driver, CgroupParent is a plain path and no slice would hold the containers.
   [[ $(docker info --format '{{.CgroupDriver}}') == systemd ]] || fail "A single machine needs Docker's systemd cgroup driver."
 fi
-if [[ -z $control_plane_only ]]; then
-  # Every pull goes through the egress proxy, and a guard keeps the daemon off loopback (ADR 0023).
-  prepare_egress "$work"
-  install_caddy "$work"
-fi
 if [[ -n $agent_file ]]; then
   install -m 0600 -- "$agent_file" "$work/agent"
 else
@@ -1040,6 +1115,14 @@ printf '%s  %s\n' "$digest" "$work/agent" | sha256sum --check --status || fail '
 agent_config >"$work/agent.yaml"
 chmod 0700 "$work/agent"
 "$work/agent" --validate --config "$work/agent.yaml"
+if [[ -z $control_plane_only ]]; then
+  # Docker's daemon.json takes the private network's mark, and this Docker knows it (ADR 0034):
+  # checked before Caddy is installed, which a second run would refuse.
+  docker_config_with_mark "$work"
+  # Every pull goes through the egress proxy, and a guard keeps the daemon off loopback (ADR 0023).
+  prepare_egress "$work"
+  install_caddy "$work"
+fi
 printf 'Join token (input hidden; paste it, then Enter): ' >&2
 unset token
 IFS= read -r -s -n 44 token || true
@@ -1075,6 +1158,7 @@ else
   # The builder (ADR 0030) starts once the egress guard holds its rule.
   prepare_builder "$work"
   prepare_build_disk "$build_disk"
+  install_docker_config "$work"
   install_egress "$work"
   start_builder
 fi

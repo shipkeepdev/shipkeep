@@ -323,6 +323,12 @@ done
 for version in 27.5.1 20.10.24 26.1.4-ce '' '28' '28.0.0;id'; do
   refused engine_keeps_loopback "$version" || die "Docker Engine '$version' was accepted"
 done
+for version in 29.0.0 29.1.3 v29.0.0 30.0.0-rc.1; do
+  engine_accepts_mark "$version" || die "Docker Engine $version was refused the mark"
+done
+for version in 28.5.2 28.99.99 27.5.1 '' '29' '29.0.0;id'; do
+  refused engine_accepts_mark "$version" || die "Docker Engine '$version' was accepted for the mark"
+done
 
 # Organization ids are tenant ids: UUIDv7, ordered by time.
 for _ in 1 2 3 4 5 6 7 8; do
