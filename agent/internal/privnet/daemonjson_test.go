@@ -102,6 +102,8 @@ func TestWithAcceptMarkSaysWhatToFix(t *testing.T) {
 		"\xef\xbb\xbf{}": errByteOrder,
 		`{"bridge-accept-fwmark": "0x1000000/0x1000000", "bridge-accept-fwmark": "0x1000000/0x1000000"}`: errTwice,
 		`{"debug": true,}`: errNotOneObject,
+		// Under the limit, and over it once the key is added.
+		`{"a": "` + strings.Repeat("a", MaxDockerConfig-len(`{"a": ""}`)-10) + `"}`: errTooLarge,
 	} {
 		if _, err := WithAcceptMark([]byte(config)); !errors.Is(err, want) {
 			t.Errorf("%.40q: %v, want %v", config, err, want)
@@ -115,10 +117,14 @@ func TestWithAcceptMarkNamesTheValueItRefusesWithinBounds(t *testing.T) {
 	if err == nil || strings.ContainsAny(err.Error(), "\n\x1b") || !strings.Contains(err.Error(), `to "0x1\n\x1b[31mbbb`) || strings.Count(err.Error(), "b") > 70 {
 		t.Fatalf("%v", err)
 	}
-	// Another value's JSON.
-	_, err = WithAcceptMark([]byte(`{"bridge-accept-fwmark": 16777216}`))
-	if err == nil || !strings.Contains(err.Error(), `to "16777216";`) {
-		t.Fatalf("%v", err)
+	// Another value's JSON, null included.
+	for config, want := range map[string]string{
+		`{"bridge-accept-fwmark": 16777216}`: `to "16777216";`,
+		`{"bridge-accept-fwmark": null}`:     `to "null";`,
+	} {
+		if _, err := WithAcceptMark([]byte(config)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", config, err)
+		}
 	}
 }
 

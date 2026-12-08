@@ -65,6 +65,10 @@ func WithAcceptMark(config []byte) ([]byte, error) {
 	marked = append(marked, config[:last]...)
 	marked = append(marked, ",\n  \""+acceptMarkKey+"\": \""+acceptMark+"\""...)
 	marked = append(marked, config[last:]...)
+	// A file just under the limit can cross it with the key: the agent would not read it.
+	if len(marked) > MaxDockerConfig {
+		return nil, errTooLarge
+	}
 	if !acceptsMark(marked) {
 		return nil, errors.New("daemon.json with the mark does not read back")
 	}
@@ -110,9 +114,12 @@ func topLevel(config []byte) (int, json.RawMessage, error) {
 // no control character reaches the terminal, and cut at 64 bytes.
 func shown(value json.RawMessage) string {
 	text := string(value)
-	var str string
-	if json.Unmarshal(value, &str) == nil {
-		text = str
+	// Into any, a null stays nil, never an empty string.
+	var decoded any
+	if json.Unmarshal(value, &decoded) == nil {
+		if str, ok := decoded.(string); ok {
+			text = str
+		}
 	}
 	if len(text) > 64 {
 		return strconv.Quote(text[:64]) + "..."
