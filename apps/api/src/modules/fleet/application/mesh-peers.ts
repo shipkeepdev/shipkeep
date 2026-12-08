@@ -29,6 +29,7 @@ import { AgentActions } from './agent-actions';
 import {
   AGENT_ACTION_STORE,
   type AgentActionStore,
+  CONTAINER_POOL,
   FLEET_TRANSACTION,
   type FleetTransaction,
   MESH_STORE,
@@ -67,6 +68,7 @@ export class MeshPeers implements OnModuleInit {
     private readonly actions: AgentActions,
     private readonly events: DomainEventBus,
     private readonly reports: StateReports,
+    @Inject(CONTAINER_POOL) private readonly containerPool: string,
   ) {}
 
   onModuleInit(): void {
@@ -263,7 +265,7 @@ export class MeshPeers implements OnModuleInit {
     idempotencyKey: string,
     now: Date,
   ): Promise<void> {
-    const set = peerSetFor(member, members, version);
+    const set = peerSetFor(member, members, version, this.containerPool);
     await this.actions.enqueue(
       {
         organizationId,
@@ -275,6 +277,7 @@ export class MeshPeers implements OnModuleInit {
             version: set.version,
             localAddress: set.localAddress,
             listenPort: set.listenPort,
+            containerPool: set.containerPool,
             peers: set.peers.map((peer) => ({
               nodeId: peer.nodeId,
               publicKey: peer.publicKey,

@@ -68,6 +68,11 @@ export interface JoinTokenStore {
 export const WIREGUARD_STORE = Symbol('WIREGUARD_STORE');
 /** The installation's WireGuard pool, read from `SHIPKEEP_WIREGUARD_POOL` (ADR 0033). */
 export const WIREGUARD_POOL = Symbol('WIREGUARD_POOL');
+/**
+ * The installation's container pool in canonical text, read from `SHIPKEEP_CONTAINER_POOL`
+ * (ADR 0034): a `string`.
+ */
+export const CONTAINER_POOL = Symbol('CONTAINER_POOL');
 
 /** The WireGuard ranges of the organizations and the addresses of their nodes (ADR 0033). */
 export interface WireGuardStore {

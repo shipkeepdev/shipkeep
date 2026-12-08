@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  containerBlockOf,
+  DEFAULT_CONTAINER_POOL,
   DEFAULT_WIREGUARD_POOL,
   isWireGuardPublicKey,
   nextWireGuardAddress,
   nextWireGuardRange,
+  parseContainerPool,
   parseWireGuardPool,
   wireGuardAddressInRange,
 } from './wireguard';
@@ -100,5 +103,47 @@ describe('the WireGuard address plan (ADR 0033)', () => {
     ])
       expect(isWireGuardPublicKey(invalid), JSON.stringify(invalid.slice(0, 50))).toBe(false);
     expect(isWireGuardPublicKey(42)).toBe(false);
+  });
+});
+
+describe('the container pool (ADR 0034)', () => {
+  const mesh = parseWireGuardPool(DEFAULT_WIREGUARD_POOL);
+  if (!mesh) throw new Error('no WireGuard pool');
+
+  it('takes a private, aligned IPv4 /13 apart from the WireGuard pool, as the agent does', () => {
+    expect(parseContainerPool(DEFAULT_CONTAINER_POOL, mesh)).toBe('10.216.0.0/13');
+    for (const valid of ['10.0.0.0/13', '172.16.0.0/13', '172.24.0.0/13', '100.64.0.0/13'])
+      expect(parseContainerPool(valid, mesh), valid).toBe(valid);
+    for (const invalid of [
+      '10.216.0.0/12', // the agent takes a /13 only
+      '10.216.0.0/14',
+      '10.217.0.0/13', // not aligned
+      '10.208.0.0/13', // holds the WireGuard pool, 10.210.0.0/16
+      '8.8.0.0/13', // public
+      '172.32.0.0/13',
+      '192.168.0.0/13', // larger than 192.168.0.0/16
+      '010.216.0.0/13',
+      ' 10.216.0.0/13',
+      '10.216.0.0',
+      '',
+    ])
+      expect(parseContainerPool(invalid, mesh), invalid).toBeUndefined();
+    // A WireGuard pool that holds the container pool is refused too.
+    const wide = parseWireGuardPool('10.0.0.0/8');
+    if (!wide) throw new Error('no wide pool');
+    expect(parseContainerPool(DEFAULT_CONTAINER_POOL, wide)).toBeUndefined();
+    expect(parseContainerPool('172.16.0.0/13', wide)).toBe('172.16.0.0/13');
+  });
+
+  it("numbers a server's block by its host, as the agent derives it", () => {
+    for (const [address, block] of [
+      ['10.210.0.1', '10.216.8.0/21'],
+      ['10.210.0.2', '10.216.16.0/21'],
+      ['10.210.3.7', '10.216.56.0/21'],
+      ['10.210.0.254', '10.223.240.0/21'],
+    ] as const)
+      expect(containerBlockOf(DEFAULT_CONTAINER_POOL, address), address).toBe(block);
+    expect(() => containerBlockOf('10.216.0.0/16', '10.210.0.1')).toThrow();
+    expect(() => containerBlockOf(DEFAULT_CONTAINER_POOL, 'not an address')).toThrow();
   });
 });

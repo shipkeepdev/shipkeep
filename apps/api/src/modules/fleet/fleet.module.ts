@@ -40,6 +40,7 @@ import {
   AGENT_ACTION_STORE,
   AGENT_RELEASES,
   AGENT_UPGRADE_STORE,
+  CONTAINER_POOL,
   JOIN_TOKEN_STORE,
   NODE_STORE,
   WIREGUARD_POOL,
@@ -61,7 +62,7 @@ import { WireGuardAddresses } from './application/wireguard-addresses';
 import { WireGuardMembership } from './application/wireguard-membership';
 import { MeshPeers } from './application/mesh-peers';
 import { MeshPeersQueue } from './infrastructure/mesh-peers-queue';
-import { parseWireGuardPool } from './domain/wireguard';
+import { parseContainerPool, parseWireGuardPool } from './domain/wireguard';
 import type { ParsedConfig } from '../../platform/config/config.schema';
 import { AgentUpgradeQueue } from './infrastructure/agent-upgrade-queue';
 import { AgentUpgradeWorker } from './infrastructure/agent-upgrade-worker';
@@ -122,6 +123,25 @@ import { StateReports } from './application/state-reports';
         if (!pool)
           throw new Error(
             'SHIPKEEP_WIREGUARD_POOL must be a private, aligned IPv4 CIDR of /8 to /24, such as 10.210.0.0/16.',
+          );
+        return pool;
+      },
+    },
+    {
+      provide: CONTAINER_POOL,
+      inject: [ConfigService],
+      // Refused at startup, as the WireGuard pool: the agent takes an aligned, private IPv4 /13
+      // apart from the organization's range, and no other (ADR 0034).
+      useFactory: (config: ConfigService<ParsedConfig, true>) => {
+        const wireGuard = parseWireGuardPool(
+          config.get('SHIPKEEP_WIREGUARD_POOL', { infer: true }),
+        );
+        const pool =
+          wireGuard &&
+          parseContainerPool(config.get('SHIPKEEP_CONTAINER_POOL', { infer: true }), wireGuard);
+        if (!pool)
+          throw new Error(
+            'SHIPKEEP_CONTAINER_POOL must be a private, aligned IPv4 /13 apart from SHIPKEEP_WIREGUARD_POOL, such as 10.216.0.0/13.',
           );
         return pool;
       },
