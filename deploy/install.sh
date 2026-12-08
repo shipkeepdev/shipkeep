@@ -302,15 +302,23 @@ docker_config=/etc/docker/daemon.json
 # other byte kept, and checks that this Docker takes it. $1 holds the verified agent binary,
 # $1/agent, which merges the file. Nothing on the system changes.
 docker_config_with_mark() {
-  local mode
+  local mode dir=${docker_config%/*}
+  # The agent, which is not root, reads the file to check the mark before it creates a network: it
+  # must reach it through its directory, then read it.
+  if [[ -d $dir ]]; then
+    mode=$(stat -L -c %a "$dir")
+    ((8#$mode & 8#001)) || fail "$dir is not searchable by everyone (mode $mode), and the agent reads $docker_config in it to check the private network's mark: make it 0755, then run this command again."
+  fi
   if [[ -e $docker_config || -L $docker_config ]]; then
     [[ -f $docker_config && ! -L $docker_config ]] || fail "$docker_config is not a regular file; make it one, then run this command again."
-    # The agent, which is not root, reads it to check the mark before it creates a network.
     mode=$(stat -c %a "$docker_config")
     ((8#$mode & 8#004)) || fail "$docker_config is not readable by everyone (mode $mode), and the agent reads it to check the private network's mark: make it 0644, then run this command again."
   fi
   "$1/agent" docker-accept-mark "$docker_config" >"$1/daemon.json" || fail "The private network needs bridge-accept-fwmark set to $accept_mark in $docker_config, and the installer cannot add it (see above). Fix the file, then run this command again."
   dockerd --validate --config-file "$1/daemon.json" >/dev/null || fail "Docker refuses $docker_config with bridge-accept-fwmark (see above): the private network needs Docker Engine 29 or later. Upgrade Docker, then run this command again."
+  # The mark lets packets through Docker's own forwarding rules, which Shipkeep relies on: a Docker
+  # that writes none would never show it accepted, after every change was made.
+  docker_firewall_rules | firewall_managed_in || fail "Docker writes no firewall rules here (\"iptables\": false in $docker_config, or --iptables=false in its unit?), and Shipkeep relies on them. Remove that setting, restart Docker, then run this command again."
 }
 # Puts Docker's configuration with the mark in place, in one rename and with the mode and owner of
 # the file it replaces. Docker applies it when it restarts, in install_egress. $1 as above.
@@ -327,9 +335,23 @@ install_docker_config() {
   mv -fT "${docker_config%/*}/.daemon.json.shipkeep" "$docker_config"
   printf '%s now sets bridge-accept-fwmark to %s, for the private network (ADR 0034).\n' "$docker_config" "$accept_mark"
 }
-# True when the forwarding rules on standard input, from iptables -S DOCKER-FORWARD or nft list
-# table ip docker-bridges, hold the rule that bridge-accept-fwmark adds for the mark. It reads
-# everything, so that the command writing never fails on a closed pipe.
+# Docker's forwarding rules: its DOCKER-FORWARD chain under iptables, its docker-bridges table under
+# nftables. Neither when Docker writes no firewall rules ("iptables": false).
+docker_firewall_rules() {
+  iptables -w -S DOCKER-FORWARD 2>/dev/null || true
+  nft list table ip docker-bridges 2>/dev/null || true
+}
+# True when the rules on standard input, from docker_firewall_rules, show that Docker writes its
+# firewall rules. It reads everything, so that the command writing never fails on a closed pipe.
+firewall_managed_in() {
+  local line found=1
+  while IFS= read -r line; do
+    if [[ $line == '-N DOCKER-FORWARD' || $line == 'table ip docker-bridges {' ]]; then found=0; fi
+  done
+  return "$found"
+}
+# True when the forwarding rules on standard input, from docker_firewall_rules, hold the rule that
+# bridge-accept-fwmark adds for the mark. It reads everything, as above.
 mark_accepted_in() {
   local line found=1
   while IFS= read -r line; do
@@ -342,7 +364,7 @@ mark_accepted_in() {
 }
 # True when the running Docker daemon accepts the mark, with its iptables or its nftables rules.
 docker_accepts_mark() {
-  { iptables -w -S DOCKER-FORWARD 2>/dev/null || true; nft list table ip docker-bridges 2>/dev/null || true; } | mark_accepted_in
+  docker_firewall_rules | mark_accepted_in
 }
 # The share of the machine kept for the control plane and the system on a single machine (ADR 0021),
 # and the smallest machine that leaves room for an application beside it.

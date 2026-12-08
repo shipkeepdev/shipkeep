@@ -446,6 +446,14 @@ for rules in '' '-A DOCKER-FORWARD -m mark --mark 0x1/0x1 -j ACCEPT' "${iptables
 done
 # It reads everything: under pipefail, the command writing the rules never fails on a closed pipe.
 { printf '%s\n' "$iptables_rule"; seq 50000; } | mark_accepted_in || die 'the rules were not read to the end'
+# A Docker that writes its firewall rules shows its DOCKER-FORWARD chain or its docker-bridges table,
+# as Docker 29 prints them; with "iptables": false it shows neither.
+printf -- '-N DOCKER-FORWARD\n-A DOCKER-FORWARD -j DOCKER-CT\n' | firewall_managed_in || die 'the iptables chain was not found'
+printf 'table ip docker-bridges {\n\tmap filter-forward-in-jumps {\n' | firewall_managed_in || die 'the nftables table was not found'
+for rules in '' '-N DOCKER' '# -N DOCKER-FORWARD' '-N DOCKER-FORWARD-X' 'table ip filter {' 'table ip6 docker-bridges {' 'iptables: No chain/target/match by that name.'; do
+  refused firewall_managed_in <<<"$rules" || die "took $rules for Docker's firewall"
+done
+{ printf -- '-N DOCKER-FORWARD\n'; seq 50000; } | firewall_managed_in || die 'the firewall rules were not read to the end'
 # Docker's configuration takes the mark in one rename, with the mode and owner of the file it
 # replaces, and only once Docker validates it. A stub agent and dockerd stand in for the real ones.
 mkdir -p "$work/mark/run"
@@ -459,6 +467,9 @@ AGENT
 chmod 0700 "$work/mark/run/agent"
 # shellcheck disable=SC2329 # docker_config_with_mark, in deploy/install.sh, calls it.
 dockerd() { [[ $# == 3 && $1 == --validate && $2 == --config-file ]] && ! grep -q old-docker "$3"; }
+firewall_rules='-N DOCKER-FORWARD'
+# shellcheck disable=SC2329 # as above.
+docker_firewall_rules() { printf '%s\n' "$firewall_rules"; }
 docker_config=$work/mark/etc/docker/daemon.json
 install_docker_config "$work/mark/run" >/dev/null || die 'no configuration was written'
 [[ $(<"$docker_config") == marked && $(stat -c %a "$work/mark/etc/docker") == 755 && $(stat -c %a "$docker_config") == 644 ]] || die 'a new configuration was written wrong'
@@ -469,7 +480,7 @@ printf '{"debug":true}\n' >"$docker_config" && chmod 0604 "$docker_config"
 install_docker_config "$work/mark/run" | grep -qF "$docker_config now sets bridge-accept-fwmark to $accept_mark" || die 'the change was not said'
 [[ $(<"$docker_config") == $'{"debug":true}\nmarked' && $(stat -c '%a %u %g' "$docker_config") == "604 $(id -u) $(id -g)" ]] || die 'the configuration lost its text, mode or owner'
 [[ -z $(find "$work/mark/etc/docker" -name '.daemon.json.*') ]] || die 'the staged configuration was left'
-for case in 'mode 0640' link refuse old-docker; do
+for case in 'mode 0640' 'dir 0750' 'no firewall' link refuse old-docker; do
   rm -f -- "$docker_config" "$work/mark/target.json"
   printf '{"debug":true,"case":"%s"}\n' "$case" >"$work/mark/target.json"
   case $case in
@@ -477,12 +488,16 @@ for case in 'mode 0640' link refuse old-docker; do
     'mode 0640') cp -- "$work/mark/target.json" "$docker_config" && chmod 0640 "$docker_config" ;;
     *) cp -- "$work/mark/target.json" "$docker_config" && chmod 0644 "$docker_config" ;;
   esac
+  if [[ $case == 'dir 0750' ]]; then chmod 0750 "$work/mark/etc/docker"; fi
+  if [[ $case == 'no firewall' ]]; then firewall_rules=''; fi
   before=$(stat -c '%i %Y %a' "$docker_config")
   if (install_docker_config "$work/mark/run") >"$work/output" 2>&1; then die "wrote the configuration in the $case case"; fi
   [[ $(stat -c '%i %Y %a' "$docker_config") == "$before" && $(<"$work/mark/target.json") == *"\"$case\""* ]] || die "the configuration changed in the $case case"
-  grep -Eq 'not readable by everyone|not a regular file|cannot add it|Docker Engine 29' "$work/output" || die "refused the $case case without saying why: $(cat "$work/output")"
+  grep -Eq 'not readable by everyone|not searchable by everyone|writes no firewall rules|not a regular file|cannot add it|Docker Engine 29' "$work/output" || die "refused the $case case without saying why: $(cat "$work/output")"
+  chmod 0755 "$work/mark/etc/docker"
+  firewall_rules='-N DOCKER-FORWARD'
 done
-unset -f dockerd
+unset -f dockerd docker_firewall_rules
 docker_config=/etc/docker/daemon.json
 # Both paths check the mark before their first change, and write it just before Docker restarts,
 # which applies it unless Docker already accepts the mark; the restart is then checked.
