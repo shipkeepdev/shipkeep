@@ -118,6 +118,27 @@ export class MemoryNodeStore implements NodeStore {
     this.nodes[index] = { ...node, status: 'removed' };
     return Promise.resolve(true);
   }
+  setPrivateNetworkReport(
+    organizationId: string,
+    id: string,
+    version: bigint,
+    unready: string,
+  ): Promise<{ readonly version: bigint; readonly unready: string | null } | undefined> {
+    const index = this.nodes.findIndex(
+      (node) =>
+        node.organizationId === organizationId && node.id === id && node.status !== 'removed',
+    );
+    const node = index < 0 ? undefined : this.nodes[index];
+    if (!node) return Promise.resolve(undefined);
+    const before = {
+      version: node.privateNetworkVersion ?? 0n,
+      unready: node.privateNetworkUnready ?? null,
+    };
+    if (before.version === version && before.unready === unready) return Promise.resolve(undefined);
+    this.nodes[index] = { ...node, privateNetworkVersion: version, privateNetworkUnready: unready };
+    return Promise.resolve(before);
+  }
+
   setPeerListVersion(
     organizationId: string,
     id: string,

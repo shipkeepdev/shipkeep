@@ -108,6 +108,29 @@ export function wireguardPeersSent(input: {
   });
 }
 
+/**
+ * What a node says of its private network changed, from its Hello or a state report (ADR 0034):
+ * the version of the set it applied, or why it cannot serve a routed network yet (empty when it
+ * can, null before it said). The reason is a fixed text of the agent's, or a placeholder.
+ */
+export function nodePrivateNetworkReported(input: {
+  organizationId: string;
+  nodeId: string;
+  from: { readonly version: bigint; readonly unready: string | null };
+  to: { readonly version: bigint; readonly unready: string };
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.private_network_reported',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.nodeId },
+    target: { type: 'node', id: input.nodeId },
+    payload: {
+      from: { version: input.from.version.toString(), unready: input.from.unready },
+      to: { version: input.to.version.toString(), unready: input.to.unready },
+    },
+  });
+}
+
 /** The peer set version a node holds changed, from its Hello or a state report (ADR 0033). */
 export function nodePeerListVersionChanged(input: {
   organizationId: string;

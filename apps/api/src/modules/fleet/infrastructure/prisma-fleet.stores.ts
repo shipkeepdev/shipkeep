@@ -144,6 +144,35 @@ export class PrismaNodeStore implements NodeStore {
     return written.count === 1 ? { from: node.peerListVersion } : undefined;
   }
 
+  async setPrivateNetworkReport(
+    organizationId: string,
+    id: string,
+    version: bigint,
+    unready: string,
+  ): Promise<{ readonly version: bigint; readonly unready: string | null } | undefined> {
+    // Unchanged most of the time: a state report every 30 seconds writes nothing then.
+    const node = await this.database.client.node.findFirst({
+      where: { organizationId, id, status: { not: 'removed' } },
+      select: { privateNetworkVersion: true, privateNetworkUnready: true },
+    });
+    if (!node || (node.privateNetworkVersion === version && node.privateNetworkUnready === unready))
+      return undefined;
+    // Compare-and-set: of two reports at once, one changes the node and says what it replaced.
+    const written = await this.database.client.node.updateMany({
+      where: {
+        organizationId,
+        id,
+        status: { not: 'removed' },
+        privateNetworkVersion: node.privateNetworkVersion,
+        privateNetworkUnready: node.privateNetworkUnready,
+      },
+      data: { privateNetworkVersion: version, privateNetworkUnready: unready },
+    });
+    return written.count === 1
+      ? { version: node.privateNetworkVersion, unready: node.privateNetworkUnready }
+      : undefined;
+  }
+
   async markDropped(organizationId: string, version: bigint): Promise<void> {
     await this.database.client.node.updateMany({
       where: {
@@ -252,6 +281,8 @@ function nodeRecord(row: Node): NodeRecord {
     peerListVersion: row.peerListVersion,
     droppedVersion: row.droppedVersion,
     seenEndpoint: row.seenEndpoint,
+    privateNetworkVersion: row.privateNetworkVersion,
+    privateNetworkUnready: row.privateNetworkUnready,
   };
 }
 

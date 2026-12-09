@@ -28,6 +28,10 @@ export interface NodeRecord {
   readonly droppedVersion?: bigint | null;
   /** Where a server with a public address last heard it from (ADR 0033), `ip:port`. */
   readonly seenEndpoint?: string | null;
+  /** The version of the private network set it says it applied (ADR 0034); 0 for none. */
+  readonly privateNetworkVersion?: bigint;
+  /** Why it says it cannot serve a routed network yet, empty when it can; null before it said. */
+  readonly privateNetworkUnready?: string | null;
 }
 
 export interface NodeCertificateRecord {
