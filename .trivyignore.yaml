@@ -4,7 +4,7 @@
 # without a reason. Read only by the scans of third-party images pinned in
 # deploy/control-plane/compose.yml; Shipkeep's own scans read .trivyignore-shipkeep.yaml.
 vulnerabilities:
-  # libcrypto3 and libssl3 3.5.9-r0 in the Alpine base of caddy:2.11.9-alpine and registry:3.1.2,
+  # libcrypto3 and libssl3 3.5.9-r0 in the Alpine base of caddy:2.11.9-alpine and registry:3.1.3,
   # and libssl3t64 3.5.9-1~deb13u1 in postgres:17 (Debian 13). Fixed in Alpine (3.5.9-r2) and Debian
   # (3.5.10-1~deb13u1), not yet in those images: on 2026-12-08 caddy's and registry's digests were
   # unchanged, registry:3.1.3 and the newest postgres:17 still carry it. caddy and registry are static
@@ -182,25 +182,11 @@ vulnerabilities:
       - 'usr/local/bin/gosu'
     statement: Go standard library in gosu (postgres image), which only switches user at start.
     expired_at: 2026-12-18
-  # The registry binary of registry:3.1.2 (CNCF Distribution v3.1.2, built with Go 1.26.8). No
-  # Distribution release fixes these yet; main has the go-jose fix since 2026-11-11 (#543). Each
-  # entry is scoped to the binary and says whether the registry reaches the flawed code.
-  - id: CVE-2026-116587
-    paths:
-      - 'bin/registry'
-    statement: >-
-      go-jose 4.1.4 parses a token's JWK before the token is checked, and a crafted RSA key can
-      cost much CPU. Reachable before authentication: Caddy refuses, before the registry, any
-      Authorization that is not one compact bearer JWS with a header of 512 characters at most,
-      on both the Compose Caddyfile and the agent's route (#543).
-    expired_at: 2026-12-18
-  - id: CVE-2026-63209
-    paths:
-      - 'bin/registry'
-    statement: >-
-      klauspost/compress s2 dictionaries. The registry stores and serves layers as uploaded and
-      builds no s2 dictionary from a request.
-    expired_at: 2026-12-18
+  # The registry binary of registry:3.1.3 (CNCF Distribution v3.1.3, built with Go 1.26.11; scanned
+  # on 2026-12-09, both architectures). go-jose 4.1.9 fixes #543; the Go standard library and
+  # klauspost/compress findings of 3.1.2 are gone. golang.org/x/net v0.59.0 is left, and no
+  # Distribution release has 0.60.0 yet. Each entry is scoped to the binary and says whether the
+  # registry reaches the flawed code.
   - id: CVE-2026-78661
     paths:
       - 'bin/registry'
@@ -212,23 +198,4 @@ vulnerabilities:
     statement: >-
       HTTP/2 SETTINGS frames (x/net and the standard library). The registry receives only Caddy's
       HTTP/1.1 requests on the private network, and makes no HTTP/2 request.
-    expired_at: 2026-12-18
-  - id: CVE-2026-111943
-    paths:
-      - 'bin/registry'
-    statement: >-
-      crypto/x509 denylist of distrusted intermediates. The registry verifies no certificate
-      chain: it trusts only the JWKS the control plane writes.
-    expired_at: 2026-12-18
-  - id: CVE-2026-78667
-    paths:
-      - 'bin/registry'
-    statement: >-
-      net/http Range header with many small ranges, when the registry serves a blob. Reached only
-      after the registry checked the request's token: a server holding a pull grant.
-    expired_at: 2026-12-18
-  - id: CVE-2026-97031
-    paths:
-      - 'bin/registry'
-    statement: crypto/tls ECH in the registry binary, which terminates no TLS (Caddy does).
     expired_at: 2026-12-18
