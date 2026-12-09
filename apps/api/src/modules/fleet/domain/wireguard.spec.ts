@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   containerBlockOf,
+  containerPoolSetting,
   DEFAULT_CONTAINER_POOL,
   DEFAULT_WIREGUARD_POOL,
   isWireGuardPublicKey,
@@ -133,6 +134,35 @@ describe('the container pool (ADR 0034)', () => {
     if (!wide) throw new Error('no wide pool');
     expect(parseContainerPool(DEFAULT_CONTAINER_POOL, wide)).toBeUndefined();
     expect(parseContainerPool('172.16.0.0/13', wide)).toBe('172.16.0.0/13');
+  });
+
+  it('takes the default when unset, and keeps the private network off when it does not fit', () => {
+    expect(containerPoolSetting(undefined, mesh)).toEqual({ kind: 'pool', pool: '10.216.0.0/13' });
+    expect(containerPoolSetting('172.16.0.0/13', mesh)).toEqual({
+      kind: 'pool',
+      pool: '172.16.0.0/13',
+    });
+    // An installation of before ADR 0034 whose WireGuard pool holds the default: the control
+    // plane still starts, without a pool, and suggests one that fits.
+    for (const text of ['10.0.0.0/8', '10.208.0.0/12', '10.216.0.0/16']) {
+      const wireGuard = parseWireGuardPool(text);
+      if (!wireGuard) throw new Error(text);
+      expect(containerPoolSetting(undefined, wireGuard), text).toEqual({
+        kind: 'off',
+        suggestion: '172.16.0.0/13',
+      });
+    }
+    // A value set that the agent would refuse stops the control plane, with a pool that fits.
+    const shared = parseWireGuardPool('172.16.0.0/12');
+    if (!shared) throw new Error('no pool');
+    expect(containerPoolSetting('172.16.0.0/13', shared)).toEqual({
+      kind: 'invalid',
+      suggestion: '10.216.0.0/13',
+    });
+    expect(containerPoolSetting('10.216.0.0/16', mesh)).toEqual({
+      kind: 'invalid',
+      suggestion: '10.216.0.0/13',
+    });
   });
 
   it("numbers a server's block by its host, as the agent derives it", () => {

@@ -98,6 +98,32 @@ export function parseContainerPool(text: string, wireGuard: WireGuardPool): stri
   return `${dotted(parsed.base)}/${String(parsed.prefix)}`;
 }
 
+/** The pools offered when the default does not fit: one in each private block. */
+const CONTAINER_POOL_CANDIDATES = [DEFAULT_CONTAINER_POOL, '172.16.0.0/13', '100.64.0.0/13'];
+
+/**
+ * The installation's container pool, from `SHIPKEEP_CONTAINER_POOL` (`text`, undefined when unset)
+ * and the WireGuard pool:
+ * - `pool`, in canonical text;
+ * - `invalid`, for a value set that the agent would refuse: the control plane refuses to start;
+ * - `off`, when it is unset and the default overlaps the WireGuard pool, which an installation
+ *   may have chosen before ADR 0034: the private network stays off, the mesh works as before.
+ * The last two carry a pool that would fit, to suggest.
+ */
+export function containerPoolSetting(
+  text: string | undefined,
+  wireGuard: WireGuardPool,
+):
+  | { readonly kind: 'pool'; readonly pool: string }
+  | { readonly kind: 'invalid' | 'off'; readonly suggestion: string } {
+  const pool = parseContainerPool(text ?? DEFAULT_CONTAINER_POOL, wireGuard);
+  if (pool) return { kind: 'pool', pool };
+  const suggestion =
+    CONTAINER_POOL_CANDIDATES.find((candidate) => parseContainerPool(candidate, wireGuard)) ??
+    '172.16.0.0/13';
+  return { kind: text === undefined ? 'off' : 'invalid', suggestion };
+}
+
 /**
  * A server's container block (ADR 0034): block `n` of the pool for host `n` of its organization's
  * /24, as the agent derives it from the server's WireGuard address. Throws on anything else: the

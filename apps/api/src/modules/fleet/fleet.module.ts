@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { API_VERSION } from '../../platform/health/health.controller';
@@ -62,7 +62,11 @@ import { WireGuardAddresses } from './application/wireguard-addresses';
 import { WireGuardMembership } from './application/wireguard-membership';
 import { MeshPeers } from './application/mesh-peers';
 import { MeshPeersQueue } from './infrastructure/mesh-peers-queue';
-import { parseContainerPool, parseWireGuardPool } from './domain/wireguard';
+import {
+  containerPoolSetting,
+  DEFAULT_CONTAINER_POOL,
+  parseWireGuardPool,
+} from './domain/wireguard';
 import type { ParsedConfig } from '../../platform/config/config.schema';
 import { AgentUpgradeQueue } from './infrastructure/agent-upgrade-queue';
 import { AgentUpgradeWorker } from './infrastructure/agent-upgrade-worker';
@@ -130,20 +134,27 @@ import { StateReports } from './application/state-reports';
     {
       provide: CONTAINER_POOL,
       inject: [ConfigService],
-      // Refused at startup, as the WireGuard pool: the agent takes an aligned, private IPv4 /13
-      // apart from the organization's range, and no other (ADR 0034).
+      // A value set that the agent would refuse is refused at startup, as the WireGuard pool. Unset,
+      // with a default that overlaps the WireGuard pool, the private network stays off (empty).
       useFactory: (config: ConfigService<ParsedConfig, true>) => {
         const wireGuard = parseWireGuardPool(
           config.get('SHIPKEEP_WIREGUARD_POOL', { infer: true }),
         );
-        const pool =
-          wireGuard &&
-          parseContainerPool(config.get('SHIPKEEP_CONTAINER_POOL', { infer: true }), wireGuard);
-        if (!pool)
+        // The WIREGUARD_POOL provider refuses that pool at startup with its own message.
+        if (!wireGuard) throw new Error('SHIPKEEP_WIREGUARD_POOL is invalid.');
+        const setting = containerPoolSetting(
+          config.get('SHIPKEEP_CONTAINER_POOL', { infer: true }),
+          wireGuard,
+        );
+        if (setting.kind === 'pool') return setting.pool;
+        if (setting.kind === 'invalid')
           throw new Error(
-            'SHIPKEEP_CONTAINER_POOL must be a private, aligned IPv4 /13 apart from SHIPKEEP_WIREGUARD_POOL, such as 10.216.0.0/13.',
+            `SHIPKEEP_CONTAINER_POOL must be a private, aligned IPv4 /13 apart from SHIPKEEP_WIREGUARD_POOL (${wireGuard.cidr}), such as ${setting.suggestion}.`,
           );
-        return pool;
+        new Logger('Fleet').error(
+          `SHIPKEEP_CONTAINER_POOL is unset, and its default, ${DEFAULT_CONTAINER_POOL}, overlaps SHIPKEEP_WIREGUARD_POOL (${wireGuard.cidr}): the private network between servers stays off. Set SHIPKEEP_CONTAINER_POOL to a private, aligned IPv4 /13 apart from it, such as ${setting.suggestion}, before enrolling servers that use it.`,
+        );
+        return '';
       },
     },
     WireGuardAddresses,

@@ -77,12 +77,16 @@ export const configSchema = z
       .default('10.210.0.0/16'),
     /**
      * The private IPv4 pool of container addresses, a /21 of it per server (ADR 0034). Set at
-     * installation: it cannot change once servers are enrolled. The fleet module checks the rest.
+     * installation: it cannot change once servers are enrolled. Unset, the fleet module takes
+     * 10.216.0.0/13 when it fits beside the WireGuard pool, and checks the rest.
      */
-    SHIPKEEP_CONTAINER_POOL: z
-      .string()
-      .regex(/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/, 'must be an IPv4 CIDR such as 10.216.0.0/13')
-      .default('10.216.0.0/13'),
+    SHIPKEEP_CONTAINER_POOL: z.preprocess(
+      emptyAsUnset,
+      z
+        .string()
+        .regex(/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/, 'must be an IPv4 CIDR such as 10.216.0.0/13')
+        .optional(),
+    ),
     /**
      * Where logs are written and read (ADR 0029). Unset, Welcome tells agents not to ship any.
      */

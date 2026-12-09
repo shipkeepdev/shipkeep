@@ -112,6 +112,17 @@ describe('the peer sets of a mesh (ADR 0033)', () => {
     ]);
   });
 
+  it('tells no agent a pool when the private network is off', () => {
+    const members = meshMembers([node(a, { facts: { agent_version: '0.1.0' } }), node(b)]);
+    const first = members.at(0);
+    if (!first) throw new Error('no member');
+    const set = peerSetFor(first, members, 7n, '');
+    expect([set.containerPool, set.peers.map((peer) => peer.allowedIps)]).toEqual([
+      '',
+      [['10.210.0.2/32']],
+    ]);
+  });
+
   it('takes the container pool to agents released after 0.1.0-beta.2 only', () => {
     for (const version of [
       '0.1.0-beta.3',

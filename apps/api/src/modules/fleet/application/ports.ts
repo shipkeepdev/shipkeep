@@ -70,7 +70,7 @@ export const WIREGUARD_STORE = Symbol('WIREGUARD_STORE');
 export const WIREGUARD_POOL = Symbol('WIREGUARD_POOL');
 /**
  * The installation's container pool in canonical text, read from `SHIPKEEP_CONTAINER_POOL`
- * (ADR 0034): a `string`.
+ * (ADR 0034): a `string`, empty when the private network is off.
  */
 export const CONTAINER_POOL = Symbol('CONTAINER_POOL');
 
