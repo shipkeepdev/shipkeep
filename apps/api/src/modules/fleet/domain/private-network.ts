@@ -4,8 +4,8 @@
 import { compareVersions, parseReleaseVersion } from './agent-upgrade';
 
 /**
- * Every reason an agent gives for not serving a routed network, as its own fixed texts. A test
- * reads them from the agent's sources, so that a reason the agent gains is added here too.
+ * Every reason an agent gives for not serving a routed network, as its own fixed texts. The
+ * agent's Go tests read this list (privnet and gateway), so that a reason it gains is added here.
  */
 export const AGENT_UNREADY_REASONS: ReadonlySet<string> = new Set([
   'this node has no private network',
