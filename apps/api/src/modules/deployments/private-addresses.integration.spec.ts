@@ -334,6 +334,35 @@ describe('private addresses with PostgreSQL', () => {
     await expect(
       sql('DELETE FROM environment_subnets WHERE node_id = $1', [nodeId]),
     ).rejects.toThrow(/container_addresses_subnet_fkey/);
+    // A project without its environment, and a server the organization does not have.
+    await expect(
+      sql(
+        'INSERT INTO environment_subnets (organization_id, node_id, subnet_index, project_id) VALUES ($1, $2, 5, $3)',
+        [fixture.organizationId, otherNode, fixture.projectId],
+      ),
+    ).rejects.toThrow(/environment_subnets_environment_check/);
+    await expect(
+      sql(
+        'INSERT INTO environment_subnets (organization_id, node_id, subnet_index) VALUES ($1, $2, 5)',
+        [fixture.organizationId, '0190f5a8-7b1c-7e2d-8f3a-00000000dead'],
+      ),
+    ).rejects.toThrow(/environment_subnets_node_fkey/);
+    // One unreleased address per allocation; a released one no longer counts.
+    const [twice] = await placed(otherNode, 'twice-api', 1);
+    const address = (host: number) =>
+      sql(
+        'INSERT INTO container_addresses (organization_id, node_id, subnet_index, host, allocation_id) VALUES ($1, $2, 0, $3, $4)',
+        [fixture.organizationId, otherNode, host, twice],
+      );
+    await address(3);
+    await expect(address(4)).rejects.toThrow(/container_addresses_allocation_id_key/);
+    await expect(
+      sql('UPDATE container_addresses SET released_version = 0 WHERE allocation_id = $1', [twice]),
+    ).rejects.toThrow(/container_addresses_released_version_check/);
+    await sql('UPDATE container_addresses SET released_version = 5 WHERE allocation_id = $1', [
+      twice,
+    ]);
+    await address(4);
   });
 
   it('shows an organization its own rows only', async () => {
