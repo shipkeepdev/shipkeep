@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  containerAddressOf,
   containerBlockOf,
   containerPoolSetting,
   DEFAULT_CONTAINER_POOL,
   DEFAULT_WIREGUARD_POOL,
+  environmentSubnetOf,
   isWireGuardPublicKey,
   nextWireGuardAddress,
   nextWireGuardRange,
@@ -196,5 +198,26 @@ describe('the container pool (ADR 0034)', () => {
       expect(containerBlockOf(DEFAULT_CONTAINER_POOL, address), address).toBe(block);
     expect(() => containerBlockOf('10.216.0.0/16', '10.210.0.1')).toThrow();
     expect(() => containerBlockOf(DEFAULT_CONTAINER_POOL, 'not an address')).toThrow();
+  });
+});
+
+describe("an environment's subnet and its containers' addresses (ADR 0034)", () => {
+  it('numbers the 64 /27s of a block from 0, and the hosts of a /27 from .2 to .30', () => {
+    expect(environmentSubnetOf('10.216.8.0/21', 0)).toBe('10.216.8.0/27');
+    expect(environmentSubnetOf('10.216.8.0/21', 1)).toBe('10.216.8.32/27');
+    expect(environmentSubnetOf('10.216.56.0/21', 63)).toBe('10.216.63.224/27');
+    expect(containerAddressOf('10.216.8.0/27', 2)).toBe('10.216.8.2');
+    expect(containerAddressOf('10.216.63.224/27', 30)).toBe('10.216.63.254');
+  });
+
+  it('refuses an index, a host, a block or a subnet outside the plan', () => {
+    for (const index of [-1, 64, 1.5, Number.NaN])
+      expect(() => environmentSubnetOf('10.216.8.0/21', index), String(index)).toThrow();
+    for (const block of ['10.216.8.0/20', '10.216.8.0/27', 'nonsense'])
+      expect(() => environmentSubnetOf(block, 0), block).toThrow();
+    for (const host of [0, 1, 31, 2.5])
+      expect(() => containerAddressOf('10.216.8.0/27', host), String(host)).toThrow();
+    for (const subnet of ['10.216.8.0/26', '10.216.8.32/21', 'nonsense'])
+      expect(() => containerAddressOf(subnet, 2), subnet).toThrow();
   });
 });

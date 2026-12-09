@@ -156,6 +156,45 @@ export function containerBlockOf(pool: string, address: string): string {
   return `${dotted(base)}/${String(CONTAINER_BLOCK_PREFIX)}`;
 }
 
+/** A server's environments: the 64 /27s of its /21 block, numbered from 0 (ADR 0034). */
+export const ENVIRONMENT_SUBNETS = 64;
+const ENVIRONMENT_SUBNET_PREFIX = 27;
+/** A container's host in its environment's /27: `.2` to `.30`; `.1` is the agent's gateway. */
+export const FIRST_CONTAINER_HOST = 2;
+export const LAST_CONTAINER_HOST = 30;
+
+/**
+ * The /27 numbered `index` (0 to 63) of a server's /21 `block`. Throws on anything else: blocks
+ * come from `containerBlockOf`, indexes from the store's checks.
+ */
+export function environmentSubnetOf(block: string, index: number): string {
+  const parsed = cidr(block);
+  if (
+    !parsed ||
+    parsed.prefix !== CONTAINER_BLOCK_PREFIX ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= ENVIRONMENT_SUBNETS
+  )
+    throw new Error('not a container block and an environment subnet index');
+  const base = parsed.base + index * 2 ** (32 - ENVIRONMENT_SUBNET_PREFIX);
+  return `${dotted(base)}/${String(ENVIRONMENT_SUBNET_PREFIX)}`;
+}
+
+/** The address of host `host` (2 to 30) of an environment's /27 `subnet`. Throws on anything else. */
+export function containerAddressOf(subnet: string, host: number): string {
+  const parsed = cidr(subnet);
+  if (
+    !parsed ||
+    parsed.prefix !== ENVIRONMENT_SUBNET_PREFIX ||
+    !Number.isInteger(host) ||
+    host < FIRST_CONTAINER_HOST ||
+    host > LAST_CONTAINER_HOST
+  )
+    throw new Error('not an environment subnet and a container host');
+  return dotted(parsed.base + host);
+}
+
 /**
  * The lowest /24 of the pool that no organization has, or undefined when every one is taken.
  * `taken` holds the ranges already given, in canonical text; one outside the pool blocks nothing.
