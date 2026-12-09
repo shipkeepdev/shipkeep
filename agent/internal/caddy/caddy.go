@@ -320,11 +320,11 @@ func (c *Client) EnsureServer(ctx context.Context) error {
 // SecureRoutes secures the routes older agents wrote, as EnsureServer does, but creates nothing:
 // without the Shipkeep server there is no route to secure.
 func (c *Client) SecureRoutes(ctx context.Context) error {
-	present, err := c.exists(ctx, "/config/apps/http/servers/"+Server)
-	if err != nil || !present {
-		return err
+	err := c.secureRoutes(ctx)
+	if errors.Is(err, errNoServer) || errors.Is(err, errUnreachablePath) {
+		return nil
 	}
-	return c.secureRoutes(ctx)
+	return err
 }
 
 // secureRoutes adds the HTTPS protocol matcher to the Shipkeep routes that lack it: agents up to
@@ -335,36 +335,58 @@ func (c *Client) SecureRoutes(ctx context.Context) error {
 func (c *Client) secureRoutes(ctx context.Context) error {
 	c.routes.Lock()
 	defer c.routes.Unlock()
-	var routes []Route
-	if _, err := c.get(ctx, "/config/apps/http/servers/"+Server+"/routes", &routes); err != nil {
-		return fmt.Errorf("read caddy routes: %w", err)
-	}
-	var plain automaticHTTPS
-	if _, err := c.get(ctx, "/config/apps/http/servers/"+Server+"/automatic_https", &plain); err != nil {
-		return fmt.Errorf("read caddy automatic https: %w", err)
-	}
-	for _, route := range routes {
-		if !strings.HasPrefix(route.ID, idPrefix) || len(route.Match) == 0 {
-			continue
-		}
-		secured, changed := slices.Clone(route.Match), false
-		for index, match := range secured {
-			if !match.bounded() {
-				secured[index].HeaderRegexp, changed = HostMatch(nil, "").HeaderRegexp, true
+	// One write of the whole server for every route secured, under its budget (#438): the fields
+	// of a route other than its match stay as they are.
+	err := c.writeServer(ctx, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
+		changed := false
+		for index, raw := range routes {
+			var route Route
+			if err := json.Unmarshal(raw, &route); err != nil {
+				return nil, nil, false, fmt.Errorf("decode caddy route: %w", err)
 			}
-			if match.Protocol != "" || len(match.Host) == 0 ||
-				!slices.ContainsFunc(match.Host, func(host string) bool { return !slices.Contains(plain.Skip, host) }) {
+			if !strings.HasPrefix(route.ID, idPrefix) || len(route.Match) == 0 {
 				continue
 			}
-			secured[index].Protocol, changed = HTTPS, true
-		}
-		if changed {
-			if err := c.do(ctx, http.MethodPatch, "/id/"+route.ID+"/match", secured); err != nil {
-				return fmt.Errorf("secure caddy route: %w", err)
+			secured, ok := securedMatch(route.Match, skip)
+			if !ok {
+				continue
 			}
+			object := map[string]json.RawMessage{}
+			if err := json.Unmarshal(raw, &object); err != nil {
+				return nil, nil, false, fmt.Errorf("decode caddy route: %w", err)
+			}
+			if err := setField(object, "match", secured, true); err != nil {
+				return nil, nil, false, err
+			}
+			written, err := json.Marshal(object)
+			if err != nil {
+				return nil, nil, false, fmt.Errorf("encode caddy route: %w", err)
+			}
+			routes[index], changed = written, true
 		}
+		return routes, skip, changed, nil
+	})
+	if err != nil {
+		return fmt.Errorf("secure caddy routes: %w", err)
 	}
 	return nil
+}
+
+// securedMatch is match with the Host bound on every entry and, under automatic HTTPS, the HTTPS
+// protocol on each entry that names a host with TLS; and whether that changed anything.
+func securedMatch(match []Match, skip []string) ([]Match, bool) {
+	secured, changed := slices.Clone(match), false
+	for index, entry := range secured {
+		if !entry.bounded() {
+			secured[index].HeaderRegexp, changed = HostMatch(nil, "").HeaderRegexp, true
+		}
+		if entry.Protocol != "" || len(entry.Host) == 0 ||
+			!slices.ContainsFunc(entry.Host, func(host string) bool { return !slices.Contains(skip, host) }) {
+			continue
+		}
+		secured[index].Protocol, changed = HTTPS, true
+	}
+	return secured, changed
 }
 
 // UpsertRoute replaces the route with route.ID, or appends it. Caddy applies each change
@@ -453,18 +475,37 @@ func (c *Client) TLSHosts(ctx context.Context) ([]string, error) {
 // read-then-write on routes takes, so that it never overwrites a route written in between. change
 // gets the stored route and says whether to write the one it returns. An absent route is left
 // alone.
+//
+// The write is one of the whole server, under its budget (#438): an update that would grow it
+// past maxServer is refused, as ApplyRoute's is. change may be called again when the server
+// changed between the read and the write.
 func (c *Client) UpdateRoute(ctx context.Context, id string, change func(Route) (Route, bool)) error {
 	c.routes.Lock()
 	defer c.routes.Unlock()
-	route, present, err := c.Route(ctx, id)
-	if err != nil || !present {
-		return err
-	}
-	updated, write := change(route)
-	if !write {
+	err := c.writeServer(ctx, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
+		at := routeIndex(routes, id)
+		if at < 0 {
+			return routes, skip, false, nil
+		}
+		var route Route
+		if err := json.Unmarshal(routes[at], &route); err != nil {
+			return nil, nil, false, fmt.Errorf("decode caddy route: %w", err)
+		}
+		updated, write := change(route)
+		if !write {
+			return routes, skip, false, nil
+		}
+		raw, err := json.Marshal(updated)
+		if err != nil {
+			return nil, nil, false, fmt.Errorf("encode caddy route: %w", err)
+		}
+		routes[at] = raw
+		return routes, skip, true, nil
+	})
+	if errors.Is(err, errNoServer) {
 		return nil
 	}
-	return c.upsertRoute(ctx, updated)
+	return err
 }
 
 // Route returns the stored route with id, if any.
@@ -488,6 +529,11 @@ func (c *Client) RemoveRoute(ctx context.Context, id string, plainRemove []strin
 		}
 		return routes, kept, at >= 0 || !slices.Equal(kept, plainHosts(skip, nil, nil)), nil
 	})
+	// Without the Shipkeep server there is neither the route nor hosts to take out. A parent level
+	// that is missing (Caddy's 400) stays an error: only EnsureServer reads it as absent.
+	if errors.Is(err, errNoServer) {
+		return nil
+	}
 	if !errors.Is(err, errTooLarge) {
 		return err
 	}
@@ -550,7 +596,7 @@ func (c *Client) writeServer(ctx context.Context, change func(routes []json.RawM
 			return err
 		}
 		if !present {
-			return errors.New("caddy has no shipkeep server")
+			return errNoServer
 		}
 		// Without the read's ETag the write could not be conditional, and would overwrite whatever
 		// changed in between: no write rather than that.
@@ -654,6 +700,9 @@ func setField(object map[string]json.RawMessage, name string, value any, keep bo
 	object[name] = raw
 	return nil
 }
+
+// errNoServer is a write to the Shipkeep server while Caddy has none.
+var errNoServer = errors.New("caddy has no shipkeep server")
 
 // errNoETag is a read of the Shipkeep server that Caddy answered without an ETag.
 var errNoETag = errors.New("caddy answered the shipkeep server without an ETag")

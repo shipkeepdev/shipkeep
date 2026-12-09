@@ -420,6 +420,19 @@ func TestEnsureServerSecuresRoutesOlderAgentsWrote(t *testing.T) {
 	if string(fake.routes["control-plane"]) != before["control-plane"] {
 		t.Fatalf("a route that is not Shipkeep's changed: %s", fake.routes["control-plane"])
 	}
+	// Every route secured in one write of the server: one load (#438).
+	writes := 0
+	for _, request := range fake.requests {
+		if strings.HasPrefix(request, "PATCH") || strings.HasPrefix(request, "PUT") {
+			writes++
+			if request != "PATCH "+serverPath {
+				t.Fatalf("securing wrote %s", request)
+			}
+		}
+	}
+	if writes != 1 {
+		t.Fatalf("securing took %d writes: %v", writes, fake.requests)
+	}
 	// A second pass changes nothing.
 	fake.requests = nil
 	if err := client.EnsureServer(ctx); err != nil {
@@ -512,8 +525,8 @@ func within(t *testing.T, results <-chan error, what string) error {
 }
 
 func TestSecuringOldRoutesWaitsForNoUpsert(t *testing.T) {
-	// The securing reads a route and patches its match: an upsert of the same route in between
-	// would be overwritten with the old hosts.
+	// The securing reads the server and writes its routes back: an upsert of the same route in
+	// between would be overwritten with the old hosts.
 	client, fake := admin(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -521,13 +534,13 @@ func TestSecuringOldRoutesWaitsForNoUpsert(t *testing.T) {
 	fake.apps, fake.server = true, true
 	fake.routes[RouteID("old")] = json.RawMessage(`{"@id":"sk-route-old","match":[{"host":["old.example.com"]}],"handle":[],"terminal":true}`)
 	fake.mu.Unlock()
-	reached, release := hold(t, fake, "GET /config/apps/http/servers/"+Server+"/routes")
+	reached, release := hold(t, fake, "GET "+serverPath)
 	secured := make(chan error, 1)
 	go func() { secured <- client.SecureRoutes(ctx) }()
 	select {
 	case <-reached:
 	case err := <-secured:
-		t.Fatalf("the securing ended before listing the routes: %v", err)
+		t.Fatalf("the securing ended before reading the server: %v", err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("the securing never listed the routes")
 	}
@@ -790,6 +803,8 @@ func TestARouteWriteNeverGrowsTheServerPastItsBudget(t *testing.T) {
 		t.Fatal("the route past the budget was written")
 	}
 	// A removal shrinks the server: it goes, over the budget too.
+	padding, _ = json.Marshal(strings.Repeat("x", maxServer+1000))
+	fake.fields["padding"] = padding
 	if err := client.RemoveRoute(ctx, RouteID("old"), nil); err != nil {
 		t.Fatalf("a removal over the budget: %v", err)
 	}
@@ -896,5 +911,38 @@ func TestServerWriteRefusedWithoutAnETag(t *testing.T) {
 		if request == "PATCH "+serverPath {
 			t.Fatal("the server was written without If-Match")
 		}
+	}
+}
+
+// #566 review: an update is a write of the whole server too, under the same budget, and a server
+// that is gone holds no route to update or remove.
+func TestUpdatesKeepTheBudgetAndAGoneServerHoldsNoRoute(t *testing.T) {
+	ctx := context.Background()
+	client, fake := admin(t)
+	fake.apps, fake.server = true, true
+	fake.routes[RouteID("app")] = json.RawMessage(`{"@id":"sk-route-app","match":[{"host":["app.example.com"],"protocol":"https"}],"handle":[],"terminal":true}`)
+	padding, _ := json.Marshal(strings.Repeat("x", maxServer-200))
+	fake.fields = map[string]json.RawMessage{"listen": json.RawMessage(`[":443"]`), "padding": padding}
+	before := len(fake.requests)
+	err := client.UpdateRoute(ctx, RouteID("app"), func(route Route) (Route, bool) {
+		route.Match[0].Host = []string{strings.Repeat("a", 60) + ".example.com", strings.Repeat("b", 60) + ".example.com", strings.Repeat("c", 60) + ".example.com"}
+		return route, true
+	})
+	if !errors.Is(err, errServerTooLarge) {
+		t.Fatalf("an update past the budget: %v", err)
+	}
+	for _, request := range fake.requests[before:] {
+		if !strings.HasPrefix(request, "GET ") {
+			t.Fatalf("a refused update wrote %s", request)
+		}
+	}
+	// The Shipkeep server is gone: nothing to update or remove, and nothing fails.
+	fake.server = false
+	called := false
+	if err := client.UpdateRoute(ctx, RouteID("app"), func(route Route) (Route, bool) { called = true; return route, true }); err != nil || called {
+		t.Fatalf("update without the server: %v, called %v", err, called)
+	}
+	if err := client.RemoveRoute(ctx, RouteID("app"), []string{"app.example.com"}); err != nil {
+		t.Fatalf("removal without the server: %v", err)
 	}
 }
