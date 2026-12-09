@@ -937,22 +937,56 @@ func TestServerWriteRefusedWithoutAnETag(t *testing.T) {
 	}
 }
 
-// #566 review: an update is a write of the whole server too, under the same budget, and a server
-// that is gone holds no route to update or remove.
-func TestUpdatesKeepTheBudgetAndAGoneServerHoldsNoRoute(t *testing.T) {
+// #566 review: updates of the routes already there use the room past maxServer, so that a
+// replica's new address is never refused; only a server past maxBody, unreadable, is. An update
+// reads its route alone, and one that does not grow it is written in place. A server that is gone
+// holds no route to update or remove.
+func TestUpdatesUseTheRoomPastTheBudget(t *testing.T) {
 	ctx := context.Background()
 	client, fake := admin(t)
 	fake.apps, fake.server = true, true
-	fake.routes[RouteID("app")] = json.RawMessage(`{"@id":"sk-route-app","match":[{"host":["app.example.com"],"protocol":"https"}],"handle":[],"terminal":true}`)
-	padding, _ := json.Marshal(strings.Repeat("x", maxServer-200))
+	fake.routes[RouteID("app")] = json.RawMessage(`{"@id":"sk-route-app","match":[` + mustJSON(t, HostMatch([]string{"app.example.com"}, HTTPS)) + `],"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"10.0.0.9:8080"}]}],"terminal":true}`)
+	padding, _ := json.Marshal(strings.Repeat("x", maxServer+1000))
 	fake.fields = map[string]json.RawMessage{"listen": json.RawMessage(`[":443"]`), "padding": padding}
+	dial := func(address string) func(Route) (Route, bool) {
+		return func(route Route) (Route, bool) {
+			route.Handle = []Handler{{Handler: "reverse_proxy", Upstreams: []Upstream{{Dial: address}}}}
+			return route, true
+		}
+	}
+	// A new address one byte longer, on a server over the budget: written.
+	if err := client.UpdateRoute(ctx, RouteID("app"), dial("10.0.0.10:8080")); err != nil {
+		t.Fatalf("a refresh over the budget: %v", err)
+	}
+	if !strings.Contains(string(fake.routes[RouteID("app")]), "10.0.0.10:8080") {
+		t.Fatalf("not updated: %s", fake.routes[RouteID("app")])
+	}
+	// Back to a shorter one: in place, by its id, without reading the whole server.
 	before := len(fake.requests)
+	if err := client.UpdateRoute(ctx, RouteID("app"), dial("10.0.0.9:8080")); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.requests[before:]; !slices.Equal(got, []string{"GET /id/" + RouteID("app"), "PATCH /id/" + RouteID("app")}) {
+		t.Fatalf("requests %v", got)
+	}
+	// Nothing to change: one read of the route.
+	before = len(fake.requests)
+	if err := client.UpdateRoute(ctx, RouteID("app"), func(route Route) (Route, bool) { return route, false }); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.requests[before:]; !slices.Equal(got, []string{"GET /id/" + RouteID("app")}) {
+		t.Fatalf("requests %v", got)
+	}
+	// A server that a grown route would leave past maxBody, unreadable: refused, nothing written.
+	padding, _ = json.Marshal(strings.Repeat("x", maxBody-300))
+	fake.fields["padding"] = padding
+	before = len(fake.requests)
 	err := client.UpdateRoute(ctx, RouteID("app"), func(route Route) (Route, bool) {
-		route.Match[0].Host = []string{strings.Repeat("a", 60) + ".example.com", strings.Repeat("b", 60) + ".example.com", strings.Repeat("c", 60) + ".example.com"}
+		route.Match = []Match{HostMatch([]string{strings.Repeat("a", 60) + ".example.com", strings.Repeat("b", 60) + ".example.com", strings.Repeat("c", 60) + ".example.com"}, HTTPS)}
 		return route, true
 	})
 	if !errors.Is(err, errServerTooLarge) {
-		t.Fatalf("an update past the budget: %v", err)
+		t.Fatalf("an update past maxBody: %v", err)
 	}
 	for _, request := range fake.requests[before:] {
 		if !strings.HasPrefix(request, "GET ") {
@@ -960,7 +994,7 @@ func TestUpdatesKeepTheBudgetAndAGoneServerHoldsNoRoute(t *testing.T) {
 		}
 	}
 	// The Shipkeep server is gone: nothing to update or remove, and nothing fails.
-	fake.server = false
+	fake.server, fake.routes = false, map[string]json.RawMessage{}
 	called := false
 	if err := client.UpdateRoute(ctx, RouteID("app"), func(route Route) (Route, bool) { called = true; return route, true }); err != nil || called {
 		t.Fatalf("update without the server: %v, called %v", err, called)
@@ -1013,7 +1047,7 @@ func TestUpdateRouteTurnsPerHostMetricsOffFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	off := slices.Index(fake.requests, "POST /config/apps/http/metrics/per_host")
-	written := slices.Index(fake.requests, "PATCH "+serverPath)
+	written := slices.Index(fake.requests, "PATCH /id/"+RouteID("app"))
 	if fake.metrics != `{"per_host":false}` || off < 0 || written < off {
 		t.Fatalf("metrics %s, requests %v", fake.metrics, fake.requests)
 	}
@@ -1021,8 +1055,8 @@ func TestUpdateRouteTurnsPerHostMetricsOffFirst(t *testing.T) {
 	if err := json.Unmarshal(fake.routes[RouteID("app")], &stored); err != nil || stored.Match[0].Host[0] != "*.example.com" {
 		t.Fatalf("not updated: %s (%v)", fake.routes[RouteID("app")], err)
 	}
-	if calls != 2 {
-		t.Fatalf("change called %d times, want 2 (before and after metrics went off)", calls)
+	if calls != 1 {
+		t.Fatalf("change called %d times, want 1", calls)
 	}
 }
 

@@ -476,55 +476,68 @@ func (c *Client) TLSHosts(ctx context.Context) ([]string, error) {
 // gets the stored route and says whether to write the one it returns. An absent route is left
 // alone.
 //
-// The write is one of the whole server, under its budget (#438): an update that would grow it
-// past maxServer is refused, as ApplyRoute's is. An updated route that lets clients choose the
-// host label turns per-host metrics off first, as in ApplyRoute. change may be called again: when
-// the server changed between the read and the write, and once metrics are off.
+// It reads that route alone, since the route refresher calls it for every route on every pass and
+// most calls change nothing. An update that does not grow the route is written in place, by its
+// id: one load, and the server cannot grow. One that grows it is a write of the whole server,
+// refused only past maxBody: the room between maxServer and maxBody is kept for updates of the
+// routes already there, such as a replica's new address, which must never be refused (#566). An
+// updated route that lets clients choose the host label turns per-host metrics off first, as in
+// ApplyRoute. change may be called again for a write of the whole server.
 func (c *Client) UpdateRoute(ctx context.Context, id string, change func(Route) (Route, bool)) error {
 	c.routes.Lock()
 	defer c.routes.Unlock()
-	metricsOff := false
-	for {
-		// A route that lets clients choose the host label waits until per-host metrics are off,
-		// as in ApplyRoute; the server is then read again.
-		unsafe := false
-		err := c.writeServer(ctx, maxServer, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
-			at := routeIndex(routes, id)
-			if at < 0 {
-				return routes, skip, false, nil
-			}
-			var route Route
-			if err := json.Unmarshal(routes[at], &route); err != nil {
-				return nil, nil, false, fmt.Errorf("decode caddy route: %w", err)
-			}
-			updated, write := change(route)
-			if !write {
-				return routes, skip, false, nil
-			}
-			if !metricsOff && !metricsSafe([]Route{updated}) {
-				unsafe = true
-				return routes, skip, false, nil
-			}
-			raw, err := json.Marshal(updated)
-			if err != nil {
-				return nil, nil, false, fmt.Errorf("encode caddy route: %w", err)
-			}
-			routes[at] = raw
-			return routes, skip, true, nil
-		})
-		// Without the server, or a level above it, there is no route to update: left alone, as an
-		// absent route is.
-		if errors.Is(err, errNoServer) || errors.Is(err, errUnreachablePath) {
-			return nil
-		}
-		if err != nil || !unsafe {
-			return err
-		}
+	route, present, err := c.Route(ctx, id)
+	if errors.Is(err, errUnreachablePath) {
+		return nil
+	}
+	if err != nil || !present {
+		return err
+	}
+	updated, write := change(route)
+	if !write {
+		return nil
+	}
+	if !metricsSafe([]Route{updated}) {
+		// Per-host metrics stop before the route exists: see EnableRequestMetrics.
 		if err := c.setPerHost(ctx, false); err != nil {
 			return err
 		}
-		metricsOff = true
 	}
+	before, err := json.Marshal(route)
+	if err != nil {
+		return fmt.Errorf("encode caddy route: %w", err)
+	}
+	after, err := json.Marshal(updated)
+	if err != nil {
+		return fmt.Errorf("encode caddy route: %w", err)
+	}
+	if len(after) <= len(before) {
+		return c.do(ctx, http.MethodPatch, "/id/"+id, updated)
+	}
+	err = c.writeServer(ctx, maxBody, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
+		at := routeIndex(routes, id)
+		if at < 0 {
+			return routes, skip, false, nil
+		}
+		var stored Route
+		if err := json.Unmarshal(routes[at], &stored); err != nil {
+			return nil, nil, false, fmt.Errorf("decode caddy route: %w", err)
+		}
+		updated, write := change(stored)
+		if !write {
+			return routes, skip, false, nil
+		}
+		raw, err := json.Marshal(updated)
+		if err != nil {
+			return nil, nil, false, fmt.Errorf("encode caddy route: %w", err)
+		}
+		routes[at] = raw
+		return routes, skip, true, nil
+	})
+	if errors.Is(err, errNoServer) || errors.Is(err, errUnreachablePath) {
+		return nil
+	}
+	return err
 }
 
 // Route returns the stored route with id, if any.
