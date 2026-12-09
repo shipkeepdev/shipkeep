@@ -9,7 +9,7 @@ import (
 )
 
 // SetFirewall needs Linux's nftables: a server runs Linux, a developer's machine may not.
-func SetFirewall(context.Context) error {
+func SetFirewall(context.Context, *Private) error {
 	return fmt.Errorf("set the mesh firewall: %w", errors.ErrUnsupported)
 }
 

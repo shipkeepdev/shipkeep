@@ -38,10 +38,10 @@ func TestPeerCacheIsWritten0600UnderAStrictUmask(t *testing.T) {
 	dir := t.TempDir()
 	previous := syscall.Umask(0o277)
 	t.Cleanup(func() { syscall.Umask(previous) })
-	if err := SavePeers(dir, validPeers()); err != nil {
+	if err := SavePeers(t.Context(), dir, validPeers()); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := LoadPeers(dir, ownKey); err != nil {
+	if _, _, err := LoadPeers(t.Context(), dir, ownKey); err != nil {
 		t.Fatalf("the kept set did not load again: %v", err)
 	}
 }

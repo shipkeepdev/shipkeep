@@ -803,8 +803,8 @@ export type EnsureNetwork = Message<"shipkeep.agent.v1.EnsureNetwork"> & {
 
   /**
    * A routed network (ADR 0034): its subnet, a private IPv4 `/27` in canonical text, for example
-   * `10.216.8.0/27`. Its gateway is always the subnet's first address. Empty for a network whose
-   * subnet Docker chooses.
+   * `10.216.8.0/27`. Its gateway is always the subnet's first host address (`10.216.8.1`). Empty
+   * for a network whose subnet Docker chooses.
    *
    * @generated from field: string subnet = 3;
    */

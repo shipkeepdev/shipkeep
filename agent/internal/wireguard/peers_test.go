@@ -2,6 +2,7 @@ package wireguard
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	"github.com/shipkeepdev/shipkeep/agent/internal/statefile"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 )
 
@@ -235,13 +237,13 @@ func TestPeersAreKeptWithoutUnknownFields(t *testing.T) {
 	unknown := []byte{0x98, 0x06, 0x07}
 	message.ProtoReflect().SetUnknown(unknown)
 	message.GetPeers()[1].ProtoReflect().SetUnknown(unknown)
-	if err := SavePeers(dir, message); err != nil {
+	if err := SavePeers(t.Context(), dir, message); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(message.ProtoReflect().GetUnknown(), unknown) || !bytes.Equal(message.GetPeers()[1].ProtoReflect().GetUnknown(), unknown) {
 		t.Fatal("the caller's message lost its unknown fields")
 	}
-	data, err := readPrivateFile(dir, PeersFile, maxPeersFileBytes)
+	data, err := statefile.Read(dir, PeersFile, maxPeersFileBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,22 +254,41 @@ func TestPeersAreKeptWithoutUnknownFields(t *testing.T) {
 	if !bytes.Equal(data, want) {
 		t.Fatal("the kept set holds more than its known fields")
 	}
-	kept, _, err := LoadPeers(dir, ownKey)
+	kept, _, err := LoadPeers(t.Context(), dir, ownKey)
 	if err != nil || !proto.Equal(kept, validPeers()) {
 		t.Fatalf("the kept set does not read back: %v", err)
 	}
 }
 
+// An ended context writes nothing and reads nothing.
+func TestPeersWaitForNothingOnceTheirContextEnded(t *testing.T) {
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := SavePeers(ctx, dir, validPeers()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("saved with an ended context: %v", err)
+	}
+	if _, _, err := LoadPeers(t.Context(), dir, ownKey); !errors.Is(err, ErrNoPeers) {
+		t.Fatalf("something was written: %v", err)
+	}
+	if err := SavePeers(t.Context(), dir, validPeers()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadPeers(ctx, dir, ownKey); !errors.Is(err, context.Canceled) {
+		t.Fatalf("read with an ended context: %v", err)
+	}
+}
+
 func TestPeersAreKeptAndCheckedAgainWhenRead(t *testing.T) {
 	dir := t.TempDir()
-	if _, _, err := LoadPeers(dir, ownKey); !errors.Is(err, ErrNoPeers) {
+	if _, _, err := LoadPeers(t.Context(), dir, ownKey); !errors.Is(err, ErrNoPeers) {
 		t.Fatalf("no set yet: %v", err)
 	}
 	message := validPeers()
-	if err := SavePeers(dir, message); err != nil {
+	if err := SavePeers(t.Context(), dir, message); err != nil {
 		t.Fatal(err)
 	}
-	kept, config, err := LoadPeers(dir, ownKey)
+	kept, config, err := LoadPeers(t.Context(), dir, ownKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +296,7 @@ func TestPeersAreKeptAndCheckedAgainWhenRead(t *testing.T) {
 		t.Fatal("the kept set is not the applied one")
 	}
 	// Read with another node key that one of the peers holds: refused, as from the control plane.
-	if _, _, err := LoadPeers(dir, testKey(2)); !errors.Is(err, ErrInvalid) {
+	if _, _, err := LoadPeers(t.Context(), dir, testKey(2)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a set naming the node's own key was read back: %v", err)
 	}
 	// A set changed on disk to route everything to a peer is refused when read.
@@ -285,16 +306,16 @@ func TestPeersAreKeptAndCheckedAgainWhenRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writePrivateFile(dir, PeersFile, data); err != nil {
+	if err := statefile.Write(dir, PeersFile, data); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := LoadPeers(dir, ownKey); !errors.Is(err, ErrInvalid) {
+	if _, _, err := LoadPeers(t.Context(), dir, ownKey); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a tampered set was read back: %v", err)
 	}
-	if err := writePrivateFile(dir, PeersFile, []byte("\xff\xff\xff not protobuf")); err != nil {
+	if err := statefile.Write(dir, PeersFile, []byte("\xff\xff\xff not protobuf")); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := LoadPeers(dir, ownKey); !errors.Is(err, ErrInvalid) {
+	if _, _, err := LoadPeers(t.Context(), dir, ownKey); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("garbage was read back: %v", err)
 	}
 }
@@ -407,5 +428,115 @@ func TestFuzzOracleRefusesEveryForbiddenEndpoint(t *testing.T) {
 		if !oracleRoutable(netip.MustParseAddrPort(text)) {
 			t.Errorf("the oracle refuses %s", text)
 		}
+	}
+}
+
+// pooledPeers is validPeers with the container pool of ADR 0034: each peer's second allowed IP is
+// the /21 of the pool its host number names.
+func pooledPeers() *agentv1.ConfigurePeers {
+	message := validPeers()
+	message.ContainerPool = "10.216.0.0/13"
+	blocks := map[string]string{"10.210.3.1/32": "10.216.8.0/21", "10.210.3.9/32": "10.216.72.0/21", "10.210.3.254/32": "10.223.240.0/21"}
+	for _, peer := range message.Peers {
+		peer.AllowedIps = append(peer.AllowedIps, blocks[peer.AllowedIps[0]])
+	}
+	return message
+}
+
+func TestValidateAcceptsAContainerPool(t *testing.T) {
+	config, err := Validate(pooledPeers(), ownKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.ContainerPool != netip.MustParsePrefix("10.216.0.0/13") || config.Block() != netip.MustParsePrefix("10.216.56.0/21") {
+		t.Fatalf("pool %v, own block %v", config.ContainerPool, config.Block())
+	}
+	for index, want := range []string{"10.216.8.0/21", "10.216.72.0/21", "10.223.240.0/21"} {
+		if got := config.Peers[index].Block; got != netip.MustParsePrefix(want) {
+			t.Fatalf("peer %d block %v, want %s", index, got, want)
+		}
+	}
+	// Without a pool, no block anywhere.
+	plain, err := Validate(validPeers(), ownKey)
+	if err != nil || plain.ContainerPool.IsValid() || plain.Block().IsValid() || plain.Peers[0].Block.IsValid() {
+		t.Fatalf("plain set %+v, %v", plain, err)
+	}
+}
+
+func TestValidateRefusesAContainerPoolADR0034DoesNotAllow(t *testing.T) {
+	pool := func(value string) func(*agentv1.ConfigurePeers) {
+		return func(m *agentv1.ConfigurePeers) { m.ContainerPool = value }
+	}
+	allowed := func(values ...string) func(*agentv1.ConfigurePeers) {
+		return func(m *agentv1.ConfigurePeers) { m.Peers[0].AllowedIps = values }
+	}
+	// inPool moves the set to another pool, each peer's block with it, so that only the pool itself
+	// can be refused.
+	inPool := func(value string) func(*agentv1.ConfigurePeers) {
+		return func(m *agentv1.ConfigurePeers) {
+			m.ContainerPool = value
+			for _, peer := range m.Peers {
+				host := netip.MustParsePrefix(peer.AllowedIps[0]).Addr()
+				peer.AllowedIps[1] = BlockOf(netip.MustParsePrefix(value), host).String()
+			}
+		}
+	}
+	cases := map[string]func(*agentv1.ConfigurePeers){
+		"a /12":                 pool("10.208.0.0/12"),
+		"a /14":                 pool("10.216.0.0/14"),
+		"not aligned":           pool("10.217.0.0/13"),
+		"public":                inPool("8.0.0.0/13"),
+		"over the mesh range":   inPool("10.208.0.0/13"),
+		"leading zeros":         pool("010.216.0.0/13"),
+		"trailing space":        pool("10.216.0.0/13 "),
+		"IPv6":                  pool("fd00::/13"),
+		"IPv4-mapped":           pool("::ffff:10.216.0.0/109"),
+		"injection":             pool("10.216.0.0/13;flush ruleset"),
+		"oversized":             pool(strings.Repeat("1", 4096)),
+		"no block":              allowed("10.210.3.1/32"),
+		"another peer's block":  allowed("10.210.3.1/32", "10.216.16.0/21"),
+		"the node's own block":  allowed("10.210.3.1/32", "10.216.56.0/21"),
+		"block first":           allowed("10.216.8.0/21", "10.210.3.1/32"),
+		"three allowed IPs":     allowed("10.210.3.1/32", "10.216.8.0/21", "10.216.8.0/21"),
+		"a /20 block":           allowed("10.210.3.1/32", "10.216.0.0/20"),
+		"block not canonical":   allowed("10.210.3.1/32", "10.216.008.0/21"),
+		"block outside pool":    allowed("10.210.3.1/32", "10.224.8.0/21"),
+		"the whole pool":        allowed("10.210.3.1/32", "10.216.0.0/13"),
+		"block without a pool":  func(m *agentv1.ConfigurePeers) { m.ContainerPool = "" },
+		"default route instead": allowed("10.210.3.1/32", "0.0.0.0/0"),
+	}
+	moved := pooledPeers()
+	inPool("172.16.0.0/13")(moved)
+	if _, err := Validate(moved, ownKey); err != nil {
+		t.Fatalf("a set moved to another private pool was refused: %v", err)
+	}
+	for name, mutate := range cases {
+		message := pooledPeers()
+		mutate(message)
+		if _, err := Validate(message, ownKey); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: accepted (%v)", name, err)
+		} else if strings.Contains(err.Error(), "10.216") || strings.Contains(err.Error(), "flush") {
+			t.Errorf("%s: the refusal names a value: %v", name, err)
+		}
+	}
+}
+
+func TestBlockOfNumbersBlocksByHost(t *testing.T) {
+	pool := netip.MustParsePrefix("10.216.0.0/13")
+	for host, want := range map[string]string{"10.210.0.1": "10.216.8.0/21", "10.210.0.2": "10.216.16.0/21", "10.210.0.254": "10.223.240.0/21"} {
+		if got := BlockOf(pool, netip.MustParseAddr(host)); got != netip.MustParsePrefix(want) || !pool.Contains(got.Addr()) {
+			t.Errorf("BlockOf(%s) = %v, want %s", host, got, want)
+		}
+	}
+}
+
+func TestAContainerPoolIsKept(t *testing.T) {
+	dir := t.TempDir()
+	if err := SavePeers(t.Context(), dir, pooledPeers()); err != nil {
+		t.Fatal(err)
+	}
+	kept, config, err := LoadPeers(t.Context(), dir, ownKey)
+	if err != nil || kept.GetContainerPool() != "10.216.0.0/13" || config.Peers[0].Block != netip.MustParsePrefix("10.216.8.0/21") {
+		t.Fatalf("kept %v, %+v, %v", kept, config, err)
 	}
 }

@@ -25,29 +25,39 @@ type fakeLink struct {
 	calls    []string
 	present  bool
 	conflict bool
-	failUp   error
-	failDown error
-	address  netip.Prefix
-	peers    []Peer
-	port     int
-	seen     []Seen
+	// conflictOn, when set, is the one network that conflicts.
+	conflictOn netip.Prefix
+	failUp     error
+	failDown   error
+	address    netip.Prefix
+	peers      []Peer
+	port       int
+	seen       []Seen
 }
 
 func (l *fakeLink) record(call string) {
 	l.calls = append(l.calls, call)
 }
 
-func (l *fakeLink) Conflicts(_ context.Context, network netip.Prefix) (bool, error) {
+func (l *fakeLink) Conflicts(_ context.Context, network, mine netip.Prefix) (bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if mine.IsValid() {
+		l.record("conflicts " + network.String() + " except " + mine.String())
+		return l.conflict || network == l.conflictOn, nil
+	}
 	l.record("conflicts " + network.String())
 	return l.conflict, nil
 }
 
-func (l *fakeLink) Up(_ context.Context, address netip.Prefix) error {
+func (l *fakeLink) Up(_ context.Context, address, pool netip.Prefix) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.record("up " + address.String())
+	if pool.IsValid() {
+		l.record("up " + address.String() + " pool " + pool.String())
+	} else {
+		l.record("up " + address.String())
+	}
 	if l.failUp != nil {
 		return l.failUp
 	}
@@ -112,7 +122,7 @@ func testMesh(t *testing.T) (*Mesh, *fakeLink, func(bool)) {
 	}
 	var mu sync.Mutex
 	firewallOK := true
-	set := func(context.Context) error {
+	set := func(context.Context, *Private) error {
 		mu.Lock()
 		defer mu.Unlock()
 		if firewallOK {
@@ -145,7 +155,7 @@ func TestMeshAppliesASetFirewallFirstAndKeepsIt(t *testing.T) {
 	if mesh.Version() != 5 || link.port != ListenPort || len(link.peers) != 3 {
 		t.Fatalf("version %d, port %d, %d peers", mesh.Version(), link.port, len(link.peers))
 	}
-	kept, _, err := LoadPeers(mesh.StateDir, mesh.PublicKey())
+	kept, _, err := LoadPeers(t.Context(), mesh.StateDir, mesh.PublicKey())
 	if err != nil || !proto.Equal(kept, validPeers()) {
 		t.Fatalf("the applied set was not kept: %v", err)
 	}
@@ -198,7 +208,7 @@ func TestMeshStaysDownWithoutItsFirewallOrWithAConflictingRange(t *testing.T) {
 		t.Fatalf("calls %v", calls)
 	}
 	// The set stays the target, kept on disk: the next check brings it up once the kernel can.
-	if _, _, err := LoadPeers(mesh.StateDir, mesh.PublicKey()); err != nil {
+	if _, _, err := LoadPeers(t.Context(), mesh.StateDir, mesh.PublicKey()); err != nil {
 		t.Fatalf("the target was not kept: %v", err)
 	}
 	link.set(func(l *fakeLink) { l.failUp = nil })
@@ -232,7 +242,7 @@ func TestMeshKeepsItsSetWhenANewOneCannotBeKept(t *testing.T) {
 		t.Fatalf("calls %v, version %d, %d peers", calls, mesh.Version(), len(link.peers))
 	}
 	mesh.StateDir = dir
-	if kept, _, err := LoadPeers(dir, mesh.PublicKey()); err != nil || kept.GetVersion() != 5 {
+	if kept, _, err := LoadPeers(t.Context(), dir, mesh.PublicKey()); err != nil || kept.GetVersion() != 5 {
 		t.Fatalf("the disk no longer holds the running set: %v", err)
 	}
 }
@@ -240,7 +250,7 @@ func TestMeshKeepsItsSetWhenANewOneCannotBeKept(t *testing.T) {
 // At start, a kept set the firewall does not let up yet stays the target, and comes up later.
 func TestMeshBringsUpTheKeptSetOnceItCan(t *testing.T) {
 	mesh, link, firewall := testMesh(t)
-	if err := SavePeers(mesh.StateDir, validPeers()); err != nil {
+	if err := SavePeers(t.Context(), mesh.StateDir, validPeers()); err != nil {
 		t.Fatal(err)
 	}
 	firewall(false)
@@ -303,7 +313,7 @@ func TestMeshRestoresTheKeptSetAtStart(t *testing.T) {
 	}
 	// The agent starts again, the control plane out of reach.
 	link := &fakeLink{}
-	again := &Mesh{StateDir: mesh.StateDir, Key: mesh.Key, Firewall: &Firewall{Set: func(context.Context) error { return nil }, Watch: unwatched}, Link: link}
+	again := &Mesh{StateDir: mesh.StateDir, Key: mesh.Key, Firewall: &Firewall{Set: func(context.Context, *Private) error { return nil }, Watch: unwatched}, Link: link}
 	if err := again.Restore(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -324,9 +334,27 @@ func TestMeshRunTakesItDownWithoutFirewallAndBringsItBack(t *testing.T) {
 	}
 	link.take()
 	mesh.check(t.Context())
-	if calls := link.take(); !slices.Equal(calls, []string{"conflicts 10.210.3.0/24"}) {
+	// A healthy mesh is only checked: its address and routes put back, which changes nothing
+	// when they are there, and no peer touched.
+	if calls := link.take(); !slices.Equal(calls, []string{"conflicts 10.210.3.0/24", "up 10.210.3.7/24"}) {
 		t.Fatalf("a healthy mesh was touched: %v", calls)
 	}
+	// Its address or routes cannot be put back: shipkeep0 goes, and comes back at a later check.
+	link.mu.Lock()
+	link.failUp = errors.New("netlink: no buffer space")
+	link.mu.Unlock()
+	mesh.check(t.Context())
+	if calls := link.take(); !slices.Equal(calls, []string{"conflicts 10.210.3.0/24", "up 10.210.3.7/24", "down"}) || link.present {
+		t.Fatalf("routes that could not be put back: %v", calls)
+	}
+	link.mu.Lock()
+	link.failUp = nil
+	link.mu.Unlock()
+	mesh.check(t.Context())
+	if !link.present || mesh.Version() != 5 {
+		t.Fatalf("not brought back: present %v, version %d", link.present, mesh.Version())
+	}
+	link.take()
 	// The firewall cannot be written any more: shipkeep0 goes.
 	firewall(false)
 	mesh.check(t.Context())
@@ -373,7 +401,7 @@ func TestMeshReplacesItsSetWithAnotherAtTheSameVersion(t *testing.T) {
 	if mesh.Version() != 5 || len(link.peers) != 2 {
 		t.Fatalf("version %d, %d peers", mesh.Version(), len(link.peers))
 	}
-	kept, _, err := LoadPeers(mesh.StateDir, mesh.PublicKey())
+	kept, _, err := LoadPeers(t.Context(), mesh.StateDir, mesh.PublicKey())
 	if err != nil || !proto.Equal(kept, reissued) {
 		t.Fatalf("the reissued set was not kept: %v", err)
 	}
@@ -384,7 +412,7 @@ func TestMeshRunChecksAsSoonAsTheFirewallChanges(t *testing.T) {
 	mesh, _, _ := testMesh(t)
 	var sets counter
 	changes := make(chan struct{}, 1)
-	mesh.Firewall.Set = func(context.Context) error { sets.add(); return nil }
+	mesh.Firewall.Set = func(context.Context, *Private) error { sets.add(); return nil }
 	mesh.Firewall.Watch = func(context.Context) (<-chan struct{}, error) { return changes, nil }
 	mesh.Interval = time.Hour
 	ctx, cancel := context.WithCancel(t.Context())
@@ -401,7 +429,7 @@ func TestMeshRunChecksUntilItsContextEnds(t *testing.T) {
 	mesh, _, _ := testMesh(t)
 	var mu sync.Mutex
 	sets := 0
-	mesh.Firewall.Set = func(context.Context) error { mu.Lock(); sets++; mu.Unlock(); return nil }
+	mesh.Firewall.Set = func(context.Context, *Private) error { mu.Lock(); sets++; mu.Unlock(); return nil }
 	mesh.Interval = time.Millisecond
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -425,7 +453,7 @@ func TestMeshRunChecksUntilItsContextEnds(t *testing.T) {
 
 func TestMeshWithoutAKeyStaysOut(t *testing.T) {
 	link := &fakeLink{}
-	mesh := &Mesh{StateDir: t.TempDir(), Firewall: &Firewall{Set: func(context.Context) error { return nil }, Watch: unwatched}, Link: link}
+	mesh := &Mesh{StateDir: t.TempDir(), Firewall: &Firewall{Set: func(context.Context, *Private) error { return nil }, Watch: unwatched}, Link: link}
 	config, err := Validate(validPeers(), ownKey)
 	if err != nil {
 		t.Fatal(err)
@@ -497,5 +525,28 @@ func TestSeenReportFitsItsBudget(t *testing.T) {
 	}
 	if none := SeenReport(seen, 0); len(none) != 0 {
 		t.Fatalf("no room: %v", none)
+	}
+}
+
+// ADR 0034: with a container pool, the pool is checked for overlaps outside the node's own block,
+// shipkeep0 routes it, and each peer gets its block.
+func TestMeshRoutesTheContainerPool(t *testing.T) {
+	mesh, link, _ := testMesh(t)
+	if err := apply(t, mesh, pooledPeers()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"conflicts 10.210.3.0/24", "conflicts 10.216.0.0/13 except 10.216.56.0/21", "up 10.210.3.7/24 pool 10.216.0.0/13", "configure"}
+	if calls := link.take(); !slices.Equal(calls, want) {
+		t.Fatalf("calls %v", calls)
+	}
+	if len(link.peers) != 3 || link.peers[1].Block != netip.MustParsePrefix("10.216.72.0/21") {
+		t.Fatalf("peers %+v", link.peers)
+	}
+	// A pool that comes to overlap a network of the server, while the range does not, takes the
+	// mesh down.
+	link.set(func(l *fakeLink) { l.conflictOn = netip.MustParsePrefix("10.216.0.0/13") })
+	mesh.check(context.Background())
+	if calls := link.take(); !slices.Equal(calls, []string{"conflicts 10.210.3.0/24", "conflicts 10.216.0.0/13 except 10.216.56.0/21", "down"}) {
+		t.Fatalf("an overlapping pool kept the mesh up: %v", calls)
 	}
 }

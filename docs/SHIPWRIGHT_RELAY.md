@@ -1,10 +1,75 @@
 # Optional Shipwright Actions relay
 
-The three `shipwright-*.yml` workflows are disabled unless repository variable
-`SHIPWRIGHT_RELAYS_ENABLED` is exactly `true`. This change installs no credential,
+The relay workflows `shipwright-comment-relay.yml` and `shipwright-pull-relay.yml`
+are disabled unless repository variable `SHIPWRIGHT_RELAYS_ENABLED` is exactly `true`. This change installs no credential,
 does not enable a provider and does not authorize a live review. The integration
 belongs to the separate private Shipwright review engine; it does not change the
 Shipkeep control plane, node agent, deployment contract or user data model.
+
+## Review request
+
+`shipwright-review.yml` is the direct path to the reviewer. It is disabled unless
+repository variable `SHIPWRIGHT_REVIEW_ENABLED` is exactly `true`, and it is
+independent of the two relay workflows below: either path can be on while the
+other is off. The signal workflow `shipwright-collector.yml` serves both and runs
+when either variable is `true`.
+
+GitHub does not run `pull_request_target` on a public repository unless an
+Actions policy allows it, and this repository keeps the default. A pull request
+event therefore reaches the reviewer in two steps: the signal workflow runs on the
+event with no secret and no permission, and `shipwright-review.yml` runs from the
+default branch when that signal completes. It also runs when a comment on a pull
+request holds a command: `/shipwright` or `@shipwrightbot`, one space, then
+`review` or `help`, in any letter case. Who starts a review depends on what asks:
+
+- After a signal, the job looks up the commit the signal names through the API.
+  It asks for a review only when exactly one open pull request has that commit as
+  its head, is not a draft, comes from a branch of this repository and was opened
+  by an owner, a member or a collaborator. A draft, a fork or a bot author is
+  never reviewed on an event, and no token is minted for them.
+- A command starts it on any pull request, a draft or a fork included, when the
+  comment is written by an owner, a member or a collaborator. Asking for the
+  review of someone else's pull request is their decision to make. A comment
+  its author edits into a command counts, so a typo can be corrected in place,
+  in the trigger word or after it. The same test says what a command is before
+  and after the edit: a comment asks once, when it is created as a command or
+  when it becomes one. An edit by anyone else, an App included, asks for
+  nothing, and so does an edit of a comment that already held a command: to ask
+  again, write a new comment.
+
+The workflow has two jobs. The first, `request`, holds no secret: it reads the
+API and decides whether there is a review to ask for. The second, `ask`, runs only
+when there is one; it holds the App key and reads nothing.
+
+The first review of a pull request is asked for at once. Once the reviewer has
+written on a pull request, a push asks for the next review only after the pull
+request has been quiet for ten minutes: `ask` waits, and the next push cancels it
+before any token is minted. A burst of pushes therefore ends in one review, of
+the last commit, instead of one paid review per push. Only a run with a review to
+ask for can cancel another: a signal that arrives late, about a commit that is no
+longer the head, asks for nothing and cancels nothing. Repository variable
+`SHIPWRIGHT_REVIEW_QUIET_SECONDS` sets the wait in seconds, from 0 (ask at once)
+to 1800; unset, or anything else, it is 600. A command is never delayed. To know
+whether the reviewer has written on the pull request, `request` lists its
+comments and looks at who wrote each one, never at its text. It reads the first
+hundred; if that page is full or cannot be read, the review is asked for after
+the wait.
+
+Neither job checks out anything or runs code from the pull request. When there is
+something to ask for, `ask` mints a token of the relay App, valid for Actions on
+the private repository only, and dispatches the fixed workflow `direct-review.yml`
+there with three inputs: the pull request number, a fixed reason (`push` or
+`comment`) and, for a command, the id of the comment. No title, branch name or
+description reaches a script, the text of a comment is never read, and none of it
+leaves the workflow. The reviewer reads
+the pull request and the comment again through the API and decides by itself
+whether to review, so a forged dispatch can at most ask for a review that a
+maintainer could ask for. It uses the same variables and secret as the relays:
+`SHIPWRIGHT_RELAY_CLIENT_ID` and `SHIPWRIGHT_RELAY_PRIVATE_KEY`.
+
+Commands, in a comment on the pull request: `/shipwright review` reviews what
+changed since the last review, `/shipwright review full` reviews the whole
+change again, `/shipwright help` lists the commands.
 
 ## Events and trust boundary
 

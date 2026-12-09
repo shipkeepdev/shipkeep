@@ -41,7 +41,7 @@ The maintainer also chose the default reach: **an environment reaches only itsel
 
 **Docker networks.**
 
-- `EnsureNetwork` gains the network's subnet; its gateway is always the subnet's first address. The agent creates it in Docker's `routed` gateway mode: no NAT and no masquerade, and Docker still drops traffic to ports that are not published.
+- `EnsureNetwork` gains the network's subnet; its gateway is always the subnet's first host address (`10.216.8.1` for `10.216.8.0/27`). The agent creates it in Docker's `routed` gateway mode: no NAT and no masquerade, and Docker still drops traffic to ports that are not published.
 - `CreateContainer` gains the container's address and its name servers (below). The agent checks that the address belongs to the network's subnet, and is neither its gateway nor its broadcast address.
 - An existing environment keeps its current network until its next deployment on that server. That deployment creates the routed network under a new name and moves the environment's containers to it. Until then the environment is not reachable from other servers.
 

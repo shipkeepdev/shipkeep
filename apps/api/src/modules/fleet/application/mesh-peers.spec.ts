@@ -84,6 +84,7 @@ function setup() {
     actions,
     bus,
     reports,
+    '10.216.0.0/13',
   );
   return { nodes, meshes, sent, waiting, published, peers, reports };
 }
@@ -105,6 +106,8 @@ describe('MeshPeers (ADR 0033)', () => {
     expect(first.version).toBe(T);
     expect(first.localAddress).toBe('10.210.0.1/24');
     expect(first.listenPort).toBe(51820);
+    // No agent here reported a release that takes the container pool (ADR 0034).
+    expect(first.containerPool).toBe('');
     expect(
       first.peers.map((p) => [p.nodeId, p.endpoint, p.allowedIps, p.persistentKeepalive?.seconds]),
     ).toEqual([[id(2), '', ['10.210.0.2/32'], 25n]]);
@@ -113,6 +116,39 @@ describe('MeshPeers (ADR 0033)', () => {
     expect(published.map((e) => [e.type, e.payload])).toEqual([
       ['fleet.wireguard_peers.sent', { version: String(T), servers: 2 }],
     ]);
+  });
+
+  // ADR 0034: the pool and each peer's block go to an agent that takes them, and to it alone.
+  it("sends the container pool to an agent released after 0.1.0-beta.2, and its peers' blocks", async () => {
+    const { nodes, sent, peers, meshes } = setup();
+    const reports = (n: number, version: string) => {
+      const node = nodes.nodes.find((candidate) => candidate.id === id(n));
+      if (!node) throw new Error('no node');
+      nodes.nodes[nodes.nodes.indexOf(node)] = { ...node, facts: { agent_version: version } };
+    };
+    reports(2, '0.1.0-beta.3');
+    await peers.sync(org, 0n, now);
+    const [older, newer] = [peerSet(sent[0]), peerSet(sent[1])];
+    expect([older.containerPool, older.peers.map((p) => p.allowedIps)]).toEqual([
+      '',
+      [['10.210.0.2/32']],
+    ]);
+    expect([newer.containerPool, newer.peers.map((p) => p.allowedIps)]).toEqual([
+      '10.216.0.0/13',
+      [['10.210.0.1/32', '10.216.8.0/21']],
+    ]);
+    // Server 1's agent is upgraded: the Hello that records its version gets it the pool.
+    sent.length = 0;
+    meshes.versions.set(org, 4n);
+    reports(1, '0.1.0');
+    await peers.hello({ organizationId: org, nodeId: id(1), serial: '0a' }, 4n, now);
+    const upgraded = peerSet(sent[0]);
+    expect([sent[0]?.nodeId, upgraded.version, upgraded.containerPool]).toEqual([
+      id(1),
+      4n,
+      '10.216.0.0/13',
+    ]);
+    expect(upgraded.peers.map((p) => p.allowedIps)).toEqual([['10.210.0.2/32', '10.216.16.0/21']]);
   });
 
   it('takes versions from the clock, so a restored control plane never issues one again', async () => {

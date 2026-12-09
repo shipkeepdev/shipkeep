@@ -29,6 +29,7 @@ import {
   type NodeStore,
 } from './application/ports';
 import { WireGuardMembership } from './application/wireguard-membership';
+import { containerBlockOf } from './domain/wireguard';
 import {
   generateEd25519KeyPair,
   importPrivateKey,
@@ -61,8 +62,9 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
   let db: FleetDatabase;
   let adminUrl = '';
   const previousUrl = process.env['DATABASE_URL'];
-  // The assertions name addresses of the default pool, whatever the environment sets.
+  // The assertions name addresses of the default pools, whatever the environment sets.
   const previousPool = process.env['SHIPKEEP_WIREGUARD_POOL'];
+  const previousContainerPool = process.env['SHIPKEEP_CONTAINER_POOL'];
 
   beforeAll(async () => {
     if (!previousUrl) container = await new PostgreSqlContainer(POSTGRES_TEST_IMAGE).start();
@@ -78,6 +80,7 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     process.env['SHIPKEEP_KEK_FILE'] = kekPath;
     process.env['LOG_LEVEL'] = 'error';
     process.env['SHIPKEEP_WIREGUARD_POOL'] = '10.210.0.0/16';
+    process.env['SHIPKEEP_CONTAINER_POOL'] = '10.216.0.0/13';
     const bootstrap = await import('../../bootstrap.js');
     const created = await bootstrap.createApp();
     await created.init();
@@ -92,6 +95,9 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     else process.env['DATABASE_URL'] = previousUrl;
     if (previousPool === undefined) Reflect.deleteProperty(process.env, 'SHIPKEEP_WIREGUARD_POOL');
     else process.env['SHIPKEEP_WIREGUARD_POOL'] = previousPool;
+    if (previousContainerPool === undefined)
+      Reflect.deleteProperty(process.env, 'SHIPKEEP_CONTAINER_POOL');
+    else process.env['SHIPKEEP_CONTAINER_POOL'] = previousContainerPool;
   });
 
   const enroll = async (organizationId: string, hostname: string) => {
@@ -228,8 +234,10 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     const first = await setOf(one.nodeId, `wg:${String(v)}:${one.nodeId}`);
     expect(first.version).toBe(v);
     expect(first.localAddress).toBe(`${one.wireguardIp}/24`);
+    // Its agent reported 0.1.0, which takes the container pool (ADR 0034): each peer's block too.
+    expect(first.containerPool).toBe('10.216.0.0/13');
     expect(first.peers.map((peer) => [peer.nodeId, peer.allowedIps])).toEqual([
-      [two.nodeId, [`${two.wireguardIp}/32`]],
+      [two.nodeId, [`${two.wireguardIp}/32`, containerBlockOf('10.216.0.0/13', two.wireguardIp)]],
     ]);
     // A server that holds a higher version, after a restore, queues a run in its Hello's
     // transaction, and the run continues above it.

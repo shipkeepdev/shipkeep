@@ -24,6 +24,8 @@ type recordingEngine struct {
 	Engine
 	mu     sync.Mutex
 	errors []string
+	// creations names every container the agent asked Docker to create.
+	creations []string
 }
 
 func (e *recordingEngine) record(call string, err error) error {
@@ -46,9 +48,9 @@ func (e *recordingEngine) NetworkByName(ctx context.Context, name string) (docke
 	return network, e.record("network "+name, err)
 }
 
-func (e *recordingEngine) CreateNetwork(ctx context.Context, name string, internal bool, labels map[string]string) (string, error) {
-	id, err := e.Engine.CreateNetwork(ctx, name, internal, labels)
-	return id, e.record("create network "+name, err)
+func (e *recordingEngine) CreateNetwork(ctx context.Context, spec docker.NetworkSpec) (string, error) {
+	id, err := e.Engine.CreateNetwork(ctx, spec)
+	return id, e.record("create network "+spec.Name, err)
 }
 
 func (e *recordingEngine) Volume(ctx context.Context, name string) (docker.Volume, error) {
@@ -83,7 +85,17 @@ func (e *recordingEngine) Container(ctx context.Context, ref string) (docker.Con
 	return container, e.record("container "+ref, err)
 }
 
+// created reports whether the agent asked Docker to create a container of that name.
+func (e *recordingEngine) created(name string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Contains(e.creations, name)
+}
+
 func (e *recordingEngine) CreateContainer(ctx context.Context, name string, config docker.ContainerConfig) (string, error) {
+	e.mu.Lock()
+	e.creations = append(e.creations, name)
+	e.mu.Unlock()
 	id, err := e.Engine.CreateContainer(ctx, name, config)
 	return id, e.record("create container "+name, err)
 }

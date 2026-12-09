@@ -1,7 +1,9 @@
 // The peer sets of an organization's WireGuard mesh (ADR 0033): which servers are in it, and what
 // each one is told about the others.
 
+import { compareVersions, parseReleaseVersion } from './agent-upgrade';
 import type { NodeRecord } from './node';
+import { containerBlockOf } from './wireguard';
 
 /** The mesh's UDP port, the one the installer checks and the agent listens on. */
 export const MESH_PORT = 51820;
@@ -33,6 +35,8 @@ export interface MeshMember {
   readonly publicAddresses: readonly string[];
   /** Where a server with a public address last heard it from: its NAT's mapping. */
   readonly seenEndpoint?: string | null;
+  /** The version its agent last reported, as recorded in its facts. */
+  readonly agentVersion?: unknown;
 }
 
 export interface PeerSetPeer {
@@ -50,7 +54,29 @@ export interface PeerSet {
   /** The server's own address with its organization's prefix. */
   readonly localAddress: string;
   readonly listenPort: number;
+  /** The container pool (ADR 0034), or empty for an agent that predates it. */
+  readonly containerPool: string;
   readonly peers: readonly PeerSetPeer[];
+}
+
+/**
+ * The last release whose agent refuses a peer set with a container pool: it takes exactly one
+ * allowed IP per peer. The agent routes the pool from the next release on (ADR 0034, #637).
+ */
+const LAST_AGENT_WITHOUT_CONTAINER_POOL = parseReleaseVersion('0.1.0-beta.2');
+
+/**
+ * True when an agent of that version takes a peer set with a container pool: a release after
+ * 0.1.0-beta.2. A development build, or no version, is told nothing of the pool: an agent that
+ * refused its set would keep the previous one, and a server removed since with it.
+ */
+export function agentTakesContainerPool(agentVersion: unknown): boolean {
+  const version = parseReleaseVersion(agentVersion);
+  return (
+    version !== null &&
+    LAST_AGENT_WITHOUT_CONTAINER_POOL !== null &&
+    compareVersions(version, LAST_AGENT_WITHOUT_CONTAINER_POOL) > 0
+  );
 }
 
 /**
@@ -72,6 +98,7 @@ export function meshMembers(nodes: readonly NodeRecord[]): MeshMember[] {
               publicKey: node.wireguardPublicKey,
               publicAddresses: node.publicAddresses,
               seenEndpoint: node.seenEndpoint ?? null,
+              agentVersion: node.facts['agent_version'],
             },
           ]
         : [],
@@ -90,23 +117,31 @@ export function meshEndpoint(member: MeshMember): string {
     : `${address}:${String(MESH_PORT)}`;
 }
 
-/** What `member` is told at `version`: every other member, each with its address alone. */
+/**
+ * What `member` is told at `version`: every other member, each with its address alone; with the
+ * installation's container pool, when its agent takes one, each with its container block too.
+ */
 export function peerSetFor(
   member: MeshMember,
   members: readonly MeshMember[],
   version: bigint,
+  containerPool: string,
 ): PeerSet {
+  const pool = agentTakesContainerPool(member.agentVersion) ? containerPool : '';
   return {
     version,
     localAddress: `${member.address}/24`,
     listenPort: MESH_PORT,
+    containerPool: pool,
     peers: members
       .filter((peer) => peer.id !== member.id)
       .map((peer) => ({
         nodeId: peer.id,
         publicKey: peer.publicKey,
         endpoint: meshEndpoint(peer),
-        allowedIps: [`${peer.address}/32`],
+        allowedIps: pool
+          ? [`${peer.address}/32`, containerBlockOf(pool, peer.address)]
+          : [`${peer.address}/32`],
         keepaliveSeconds: PEER_KEEPALIVE_SECONDS,
       })),
   };

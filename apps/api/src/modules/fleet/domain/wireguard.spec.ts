@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  containerBlockOf,
+  containerPoolSetting,
+  DEFAULT_CONTAINER_POOL,
   DEFAULT_WIREGUARD_POOL,
   isWireGuardPublicKey,
   nextWireGuardAddress,
   nextWireGuardRange,
+  parseContainerPool,
   parseWireGuardPool,
   wireGuardAddressInRange,
 } from './wireguard';
@@ -100,5 +104,97 @@ describe('the WireGuard address plan (ADR 0033)', () => {
     ])
       expect(isWireGuardPublicKey(invalid), JSON.stringify(invalid.slice(0, 50))).toBe(false);
     expect(isWireGuardPublicKey(42)).toBe(false);
+  });
+});
+
+describe('the container pool (ADR 0034)', () => {
+  const mesh = parseWireGuardPool(DEFAULT_WIREGUARD_POOL);
+  if (!mesh) throw new Error('no WireGuard pool');
+
+  it('takes a private, aligned IPv4 /13 apart from the WireGuard pool, as the agent does', () => {
+    expect(parseContainerPool(DEFAULT_CONTAINER_POOL, mesh)).toBe('10.216.0.0/13');
+    for (const valid of ['10.0.0.0/13', '172.16.0.0/13', '172.24.0.0/13', '100.64.0.0/13'])
+      expect(parseContainerPool(valid, mesh), valid).toBe(valid);
+    for (const invalid of [
+      '10.216.0.0/12', // the agent takes a /13 only
+      '10.216.0.0/14',
+      '10.217.0.0/13', // not aligned
+      '10.208.0.0/13', // holds the WireGuard pool, 10.210.0.0/16
+      '8.8.0.0/13', // public
+      '172.32.0.0/13',
+      '192.168.0.0/13', // larger than 192.168.0.0/16
+      '010.216.0.0/13',
+      ' 10.216.0.0/13',
+      '10.216.0.0',
+      '',
+    ])
+      expect(parseContainerPool(invalid, mesh), invalid).toBeUndefined();
+    // A WireGuard pool that holds the container pool is refused too.
+    const wide = parseWireGuardPool('10.0.0.0/8');
+    if (!wide) throw new Error('no wide pool');
+    expect(parseContainerPool(DEFAULT_CONTAINER_POOL, wide)).toBeUndefined();
+    expect(parseContainerPool('172.16.0.0/13', wide)).toBe('172.16.0.0/13');
+  });
+
+  it('takes the default when unset or empty, and keeps the private network off when it does not fit', () => {
+    for (const unset of [undefined, ''])
+      expect(containerPoolSetting(unset, mesh)).toEqual({ kind: 'pool', pool: '10.216.0.0/13' });
+    expect(containerPoolSetting('172.16.0.0/13', mesh)).toEqual({
+      kind: 'pool',
+      pool: '172.16.0.0/13',
+    });
+    expect(containerPoolSetting('off', mesh)).toEqual({ kind: 'off', chosen: true });
+    // An installation of before ADR 0034 whose WireGuard pool holds the default: the control
+    // plane still starts, without a pool, and suggests one that fits.
+    for (const [text, suggestion] of [
+      ['10.0.0.0/8', '100.64.0.0/13'],
+      ['10.208.0.0/12', '10.224.0.0/13'],
+      ['10.216.0.0/16', '10.224.0.0/13'],
+    ] as const) {
+      const wireGuard = parseWireGuardPool(text);
+      if (!wireGuard) throw new Error(text);
+      expect(containerPoolSetting(undefined, wireGuard), text).toEqual({ kind: 'off', suggestion });
+    }
+    // A value set that the agent would refuse stops the control plane, with a pool that fits.
+    const shared = parseWireGuardPool('172.16.0.0/12');
+    if (!shared) throw new Error('no pool');
+    expect(containerPoolSetting('172.16.0.0/13', shared)).toEqual({
+      kind: 'invalid',
+      suggestion: '10.216.0.0/13',
+    });
+    expect(containerPoolSetting('10.216.0.0/16', mesh)).toEqual({
+      kind: 'invalid',
+      suggestion: '10.216.0.0/13',
+    });
+  });
+
+  // Docker puts its default bridge (172.17.0.0/16) and networks (172.18 to 172.31) in 172.16.0.0/12.
+  it('never suggests a pool where Docker puts its own networks, and always one that fits', () => {
+    for (const text of [
+      '10.0.0.0/8',
+      '10.216.0.0/16',
+      '10.128.0.0/9',
+      '100.64.0.0/10',
+      '192.168.0.0/16',
+    ]) {
+      const wireGuard = parseWireGuardPool(text);
+      if (!wireGuard) throw new Error(text);
+      const setting = containerPoolSetting('8.8.0.0/13', wireGuard);
+      if (setting.kind !== 'invalid') throw new Error(`${text}: not refused`);
+      expect(parseContainerPool(setting.suggestion, wireGuard), text).toBe(setting.suggestion);
+      expect(setting.suggestion.startsWith('172.'), text).toBe(false);
+    }
+  });
+
+  it("numbers a server's block by its host, as the agent derives it", () => {
+    for (const [address, block] of [
+      ['10.210.0.1', '10.216.8.0/21'],
+      ['10.210.0.2', '10.216.16.0/21'],
+      ['10.210.3.7', '10.216.56.0/21'],
+      ['10.210.0.254', '10.223.240.0/21'],
+    ] as const)
+      expect(containerBlockOf(DEFAULT_CONTAINER_POOL, address), address).toBe(block);
+    expect(() => containerBlockOf('10.216.0.0/16', '10.210.0.1')).toThrow();
+    expect(() => containerBlockOf(DEFAULT_CONTAINER_POOL, 'not an address')).toThrow();
   });
 });

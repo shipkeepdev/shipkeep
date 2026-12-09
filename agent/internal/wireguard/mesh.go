@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -60,6 +61,17 @@ type Mesh struct {
 // PublicKey is the node's public key, which a peer set must never give to a peer.
 func (m *Mesh) PublicKey() string { return m.Key.PublicKey() }
 
+// Address is the node's address with its organization's /24, from the set it holds; the zero
+// prefix while it holds none. The private network checks its block against it (ADR 0034).
+func (m *Mesh) Address() netip.Prefix {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.target == nil {
+		return netip.Prefix{}
+	}
+	return m.config.Address
+}
+
 // Version is the version of the set shipkeep0 runs, 0 when none: what Hello and the state reports
 // tell the control plane, which frees a removed node's address on it (#604).
 func (m *Mesh) Version() uint64 {
@@ -82,7 +94,7 @@ func (m *Mesh) Apply(ctx context.Context, message *agentv1.ConfigurePeers, confi
 		m.log().Info("older peer set ignored", "version", config.Version, "held", m.config.Version)
 		return nil
 	}
-	if err := SavePeers(m.StateDir, message); err != nil {
+	if err := SavePeers(ctx, m.StateDir, message); err != nil {
 		return fmt.Errorf("keep the peer set: %w", err)
 	}
 	m.hold(message, config)
@@ -92,7 +104,7 @@ func (m *Mesh) Apply(ctx context.Context, message *agentv1.ConfigurePeers, confi
 // Restore makes the set the node kept its target, at start, and brings it up. Without one, it
 // does nothing. When it cannot bring it up yet, the target stays, and Run tries it again.
 func (m *Mesh) Restore(ctx context.Context) error {
-	message, config, err := LoadPeers(m.StateDir, m.Key.PublicKey())
+	message, config, err := LoadPeers(ctx, m.StateDir, m.Key.PublicKey())
 	if errors.Is(err, ErrNoPeers) {
 		return nil
 	}
@@ -107,8 +119,9 @@ func (m *Mesh) Restore(ctx context.Context) error {
 
 // Run checks the mesh until ctx ends: at once, as soon as the kernel reports a change to the
 // firewall table, and every 30 seconds. It writes the table again and takes shipkeep0 down when it
-// cannot, brings the target back when shipkeep0 is gone or was never up, takes it down when the
-// range came to overlap a network of the server, and tries again a removal that failed.
+// cannot, brings the target back when shipkeep0 is gone or was never up, puts back its address,
+// forwarding and pool route when they went, takes it down when the range came to overlap a network
+// of the server, and tries again a removal that failed.
 func (m *Mesh) Run(ctx context.Context) {
 	m.Firewall.keep(ctx, m.Interval, m.check)
 }
@@ -133,13 +146,24 @@ func (m *Mesh) check(ctx context.Context) {
 	if m.up {
 		present, err := m.Link.Present(ctx)
 		if err == nil && present {
-			// A network the server gained since may overlap the range.
-			conflict, err := m.Link.Conflicts(ctx, m.config.Address.Masked())
-			if err != nil || !conflict {
+			// A network the server gained since may overlap the range or the container pool.
+			conflict, err := m.conflicts(ctx, m.config)
+			if err != nil {
 				return
 			}
-			m.log().Warn("private network taken down: its range overlaps a network of this server", "range", m.config.Address.Masked().String())
-			m.down(ctx)
+			if conflict {
+				m.log().Warn("private network taken down: its range overlaps a network of this server", "range", m.config.Address.Masked().String())
+				m.down(ctx)
+				return
+			}
+			// shipkeep0 may stay while its address, its forwarding or the pool route went: a link
+			// set down and up loses the route, and the pool's traffic would then follow the
+			// server's other routes, outside the tunnel. Up puts them back, and changes nothing
+			// when they are there.
+			if err := m.Link.Up(ctx, m.config.Address, m.config.ContainerPool); err != nil {
+				m.log().Warn("private network taken down: its address or its routes could not be put back", "error", err)
+				m.down(ctx)
+			}
 			return
 		}
 		m.up, m.live = false, 0
@@ -162,12 +186,12 @@ func (m *Mesh) bring(ctx context.Context) error {
 		return ErrFirewall
 	}
 	config := m.config
-	conflict, err := m.Link.Conflicts(ctx, config.Address.Masked())
+	conflict, err := m.conflicts(ctx, config)
 	if err == nil && conflict {
 		err = ErrConflict
 	}
 	if err == nil {
-		err = m.Link.Up(ctx, config.Address)
+		err = m.Link.Up(ctx, config.Address, config.ContainerPool)
 	}
 	if err == nil {
 		err = m.Link.Configure(ctx, m.Key, config.ListenPort, config.Peers)
@@ -185,6 +209,16 @@ func (m *Mesh) bring(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// conflicts reports whether a network of the server overlaps the organization's range or, with a
+// container pool, the pool outside the server's own block (ADR 0034).
+func (m *Mesh) conflicts(ctx context.Context, config Config) (bool, error) {
+	conflict, err := m.Link.Conflicts(ctx, config.Address.Masked(), netip.Prefix{})
+	if err != nil || conflict || !config.ContainerPool.IsValid() {
+		return conflict, err
+	}
+	return m.Link.Conflicts(ctx, config.ContainerPool, config.Block())
 }
 
 func (m *Mesh) now() time.Time {

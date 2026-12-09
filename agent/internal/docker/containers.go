@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 )
@@ -41,6 +42,40 @@ type ContainerConfig struct {
 	ExposedPorts map[string]struct{} `json:"ExposedPorts,omitempty"`
 	StopTimeout  *int                `json:"StopTimeout,omitempty"`
 	HostConfig   HostConfig          `json:"HostConfig"`
+	// NetworkingConfig gives the container its address on a routed network (ADR 0034).
+	NetworkingConfig *NetworkingConfig `json:"NetworkingConfig,omitempty"`
+}
+
+// NetworkingConfig sets the container's endpoint on its network at creation.
+type NetworkingConfig struct {
+	EndpointsConfig map[string]EndpointSettings `json:"EndpointsConfig"`
+}
+
+// EndpointSettings is the part of an endpoint the agent sets: its fixed address.
+type EndpointSettings struct {
+	IPAMConfig *EndpointIPAMConfig `json:"IPAMConfig,omitempty"`
+}
+
+// EndpointIPAMConfig is the fixed address of an endpoint.
+type EndpointIPAMConfig struct {
+	IPv4Address string `json:"IPv4Address,omitempty"`
+}
+
+// Address returns the fixed address the config gives the container on network, or the zero
+// address when it gives none.
+func (n *NetworkingConfig) Address(network string) netip.Addr {
+	if n == nil {
+		return netip.Addr{}
+	}
+	endpoint, ok := n.EndpointsConfig[network]
+	if !ok || endpoint.IPAMConfig == nil {
+		return netip.Addr{}
+	}
+	address, err := netip.ParseAddr(endpoint.IPAMConfig.IPv4Address)
+	if err != nil {
+		return netip.Addr{}
+	}
+	return address
 }
 
 // HostConfig carries only the confinement and resource settings the agent decides.
@@ -48,6 +83,8 @@ type HostConfig struct {
 	NetworkMode    string            `json:"NetworkMode"`
 	Mounts         []Mount           `json:"Mounts,omitempty"`
 	DNS            []string          `json:"Dns,omitempty"`
+	DNSSearch      []string          `json:"DnsSearch,omitempty"`
+	DNSOptions     []string          `json:"DnsOptions,omitempty"`
 	CapAdd         []string          `json:"CapAdd,omitempty"`
 	SecurityOpt    []string          `json:"SecurityOpt"`
 	ReadonlyRootfs bool              `json:"ReadonlyRootfs"`

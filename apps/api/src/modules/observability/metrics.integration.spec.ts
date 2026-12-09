@@ -133,7 +133,9 @@ describe('metrics with PostgreSQL and VictoriaMetrics', () => {
         }),
         new Date(now - offset),
       );
-    await fetch(new URL('/internal/force_flush', store.url));
+    // VictoriaMetrics refuses GET on its state-changing endpoints since v1.158.0.
+    const flushed = await fetch(new URL('/internal/force_flush', store.url), { method: 'POST' });
+    expect(flushed.status).toBe(200);
 
     const answer = (
       await fixture

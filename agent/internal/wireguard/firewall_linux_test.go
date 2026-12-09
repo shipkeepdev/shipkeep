@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/netip"
 	"testing"
 
 	"github.com/google/nftables"
@@ -17,7 +18,7 @@ import (
 // nothing forwarded either way.
 func TestFirewallRulesOpenOnlyRepliesAndPingOnTheMeshInterface(t *testing.T) {
 	table := &nftables.Table{Family: nftables.TableFamilyINet, Name: FirewallTable}
-	chains := firewallChains(table)
+	chains := firewallChains(table, nil, nil)
 	want := map[string][]expr.VerdictKind{
 		"input":   {expr.VerdictAccept, expr.VerdictAccept, expr.VerdictDrop},
 		"forward": {expr.VerdictDrop, expr.VerdictDrop},
@@ -64,7 +65,7 @@ func TestFirewallRulesOpenOnlyRepliesAndPingOnTheMeshInterface(t *testing.T) {
 }
 
 // A transaction wakes the keeper when it touches the mesh's table, or may have; changes to other
-// tables, Docker's for example, do not.
+// tables, Docker's for example, do not. A set element names no table, so it counts.
 func TestTouchesFirewallOnlyForTheMeshTable(t *testing.T) {
 	mesh := &nftables.Table{Family: nftables.TableFamilyINet, Name: FirewallTable}
 	other := &nftables.Table{Family: nftables.TableFamilyIPv4, Name: "filter"}
@@ -86,7 +87,8 @@ func TestTouchesFirewallOnlyForTheMeshTable(t *testing.T) {
 		{"notifications lost", &nftables.MonitorEvents{GeneratedBy: &nftables.MonitorEvent{Type: nftables.MonitorEventTypeOOB, Error: errors.New("no buffer space")}}, true},
 		{"after Docker's rules", batch(&nftables.MonitorEvent{Type: nftables.MonitorEventTypeNewRule, Data: &nftables.Rule{Table: other}}), false},
 		{"another family's table of that name", batch(&nftables.MonitorEvent{Type: nftables.MonitorEventTypeDelTable, Data: sameNameOtherFamily}), false},
-		{"set elements", batch(&nftables.MonitorEvent{Type: nftables.MonitorEventTypeNewSetElem, Data: []nftables.SetElement{}}), false},
+		{"set element added", batch(&nftables.MonitorEvent{Type: nftables.MonitorEventTypeNewSetElem, Data: []nftables.SetElement{}}), true},
+		{"set element deleted", batch(&nftables.MonitorEvent{Type: nftables.MonitorEventTypeDelSetElem, Data: []nftables.SetElement{}}), true},
 		{"empty transaction", batch(), false},
 	}
 	for _, c := range cases {
@@ -99,8 +101,8 @@ func TestTouchesFirewallOnlyForTheMeshTable(t *testing.T) {
 // The comparison sees a rule's every byte: a drop turned into an accept, or another interface.
 func TestSameExprsComparesTheNetlinkForm(t *testing.T) {
 	table := &nftables.Table{Family: nftables.TableFamilyINet, Name: FirewallTable}
-	drop := firewallChains(table)[0].rules[2]
-	if !sameExprs(drop, firewallChains(table)[0].rules[2]) {
+	drop := firewallChains(table, nil, nil)[0].rules[2]
+	if !sameExprs(drop, firewallChains(table, nil, nil)[0].rules[2]) {
 		t.Fatal("a rule differs from itself")
 	}
 	accept := join(onInterface(expr.MetaKeyIIFNAME), verdict(expr.VerdictAccept))
@@ -113,11 +115,66 @@ func TestSameExprsComparesTheNetlinkForm(t *testing.T) {
 	}
 }
 
+// A private part the table cannot take is refused before anything reaches the kernel: no panic, and
+// an error that says why.
+func TestSetFirewallRefusesAPrivatePartThatIsNotIPv4(t *testing.T) {
+	good := func() *Private {
+		return &Private{
+			Pool: netip.MustParsePrefix("10.216.0.0/13"), Block: netip.MustParsePrefix("10.216.56.0/21"),
+			Pairs:     [][2]netip.Prefix{{netip.MustParsePrefix("10.216.8.0/27"), netip.MustParsePrefix("10.216.56.0/27")}},
+			Upstreams: []AllowedUpstream{{Source: netip.MustParseAddr("10.210.7.2"), Target: netip.MustParseAddrPort("10.216.56.2:8081")}},
+		}
+	}
+	if err := good().check(); err != nil {
+		t.Fatalf("a valid part refused: %v", err)
+	}
+	if err := (&Private{}).check(); err != nil {
+		t.Fatalf("an empty part refused: %v", err)
+	}
+	ipv6 := netip.MustParsePrefix("fd00::/64")
+	cases := map[string]func(*Private){
+		"an IPv6 pool":               func(p *Private) { p.Pool = ipv6 },
+		"an IPv6 block":              func(p *Private) { p.Block = netip.MustParsePrefix("fd00::/120") },
+		"an invalid block":           func(p *Private) { p.Block = netip.PrefixFrom(netip.MustParseAddr("10.216.56.0"), 33) },
+		"a zero pair source":         func(p *Private) { p.Pairs[0][0] = netip.Prefix{} },
+		"an IPv6 pair destination":   func(p *Private) { p.Pairs[0][1] = ipv6 },
+		"a mapped pair source":       func(p *Private) { p.Pairs[0][0] = netip.PrefixFrom(netip.MustParseAddr("::ffff:10.216.8.0"), 123) },
+		"a zero upstream source":     func(p *Private) { p.Upstreams[0].Source = netip.Addr{} },
+		"an IPv6 upstream source":    func(p *Private) { p.Upstreams[0].Source = netip.MustParseAddr("fd00::2") },
+		"a mapped upstream source":   func(p *Private) { p.Upstreams[0].Source = netip.MustParseAddr("::ffff:10.210.7.2") },
+		"an IPv6 upstream target":    func(p *Private) { p.Upstreams[0].Target = netip.MustParseAddrPort("[fd00::2]:8081") },
+		"a zero upstream target":     func(p *Private) { p.Upstreams[0].Target = netip.AddrPort{} },
+		"an upstream without a port": func(p *Private) { p.Upstreams[0].Target = netip.MustParseAddrPort("10.216.56.2:0") },
+	}
+	for name, spoil := range cases {
+		private := good()
+		spoil(private)
+		if err := SetFirewall(t.Context(), private); !errors.Is(err, errNotIPv4) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// An element listed twice is written once, as the kernel keeps it: otherwise the table would never
+// read as intact, and be written again at every check.
+func TestFirewallSetsWriteAnElementOnce(t *testing.T) {
+	pair := [2]netip.Prefix{netip.MustParsePrefix("10.216.8.0/27"), netip.MustParsePrefix("10.216.56.0/27")}
+	upstream := AllowedUpstream{Source: netip.MustParseAddr("10.210.7.2"), Target: netip.MustParseAddrPort("10.216.56.2:8081")}
+	other := AllowedUpstream{Source: netip.MustParseAddr("10.210.7.3"), Target: upstream.Target}
+	sets := firewallSets(&nftables.Table{Family: nftables.TableFamilyINet, Name: FirewallTable}, &Private{
+		Pairs:     [][2]netip.Prefix{pair, pair, {pair[1], pair[0]}},
+		Upstreams: []AllowedUpstream{upstream, other, upstream},
+	})
+	if len(sets[0].elements) != 2 || len(sets[1].elements) != 2 {
+		t.Fatalf("%d pairs and %d upstreams written", len(sets[0].elements), len(sets[1].elements))
+	}
+}
+
 // An ended context sends nothing to the kernel, and says why.
 func TestSetFirewallDoesNothingOnceItsContextEnded(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := SetFirewall(ctx); !errors.Is(err, context.Canceled) {
+	if err := SetFirewall(ctx, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("SetFirewall with an ended context: %v", err)
 	}
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { NodeRecord } from './node';
 import { canonicalIpAddress } from './node-address';
 import {
+  agentTakesContainerPool,
   meshEndpoint,
   meshMembers,
   peerSetFor,
@@ -60,10 +61,12 @@ describe('the peer sets of a mesh (ADR 0033)', () => {
     ]);
     const first = members.at(0);
     if (!first) throw new Error('no member');
-    expect(peerSetFor(first, members, 7n)).toEqual({
+    expect(peerSetFor(first, members, 7n, '10.216.0.0/13')).toEqual({
       version: 7n,
       localAddress: '10.210.0.1/24',
       listenPort: 51820,
+      // Its agent reported no release that takes the container pool (ADR 0034).
+      containerPool: '',
       peers: [
         {
           nodeId: b,
@@ -81,6 +84,73 @@ describe('the peer sets of a mesh (ADR 0033)', () => {
         },
       ],
     });
+  });
+
+  // ADR 0034: an agent that routes the container pool is told it, with each peer's block, the one
+  // the agent derives from the peer's address (agent/internal/wireguard TestBlockOfNumbersBlocksByHost).
+  it("tells an agent that takes the container pool each peer's block too", () => {
+    const members = meshMembers([
+      node(a, { facts: { agent_version: '0.1.0-beta.3' } }),
+      node(b),
+      node(c, { wireguardIp: '10.210.0.254' }),
+    ]);
+    const first = members.at(0);
+    const second = members.at(1);
+    if (!first || !second) throw new Error('no member');
+    const set = peerSetFor(first, members, 7n, '10.216.0.0/13');
+    expect(set.containerPool).toBe('10.216.0.0/13');
+    expect(set.peers.map((peer) => peer.allowedIps)).toEqual([
+      ['10.210.0.2/32', '10.216.16.0/21'],
+      ['10.210.0.254/32', '10.223.240.0/21'],
+    ]);
+    // The other agent predates it: the same members, one allowed IP each.
+    const older = peerSetFor(second, members, 7n, '10.216.0.0/13');
+    expect(older.containerPool).toBe('');
+    expect(older.peers.map((peer) => peer.allowedIps)).toEqual([
+      ['10.210.0.1/32'],
+      ['10.210.0.254/32'],
+    ]);
+  });
+
+  it('tells no agent a pool when the private network is off', () => {
+    const members = meshMembers([node(a, { facts: { agent_version: '0.1.0' } }), node(b)]);
+    const first = members.at(0);
+    if (!first) throw new Error('no member');
+    const set = peerSetFor(first, members, 7n, '');
+    expect([set.containerPool, set.peers.map((peer) => peer.allowedIps)]).toEqual([
+      '',
+      [['10.210.0.2/32']],
+    ]);
+  });
+
+  it('takes the container pool to agents released after 0.1.0-beta.2 only', () => {
+    for (const version of [
+      '0.1.0-beta.3',
+      '0.1.0-beta.10',
+      '0.1.0-rc.1',
+      '0.1.0',
+      '0.2.0',
+      '1.0.0',
+    ])
+      expect(agentTakesContainerPool(version), version).toBe(true);
+    for (const version of [
+      '0.1.0-beta.2',
+      '0.1.0-beta.1',
+      '0.1.0-alpha.8',
+      'dev',
+      'v0.1.0-beta.3',
+      '',
+      undefined,
+      null,
+      3,
+      { major: 1 },
+    ])
+      expect(agentTakesContainerPool(version), `version ${JSON.stringify(version)}`).toBe(false);
+  });
+
+  it("reads each member's agent version from its facts", () => {
+    const member = meshMembers([node(a, { facts: { agent_version: '0.1.0-beta.3' } })]).at(0);
+    expect(member?.agentVersion).toBe('0.1.0-beta.3');
   });
 
   // The agent refuses an endpoint that is not Go's canonical `netip.AddrPort` text: the public

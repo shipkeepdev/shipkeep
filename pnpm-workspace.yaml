@@ -48,7 +48,7 @@ overrides:
   # minimatch 7 to 11.0.0, GHSA-g3hv-75wg-m249, ReDoS-style amplification; 11.0.0 to 11.0.6,
   # CVE-2026-140008, quadratic compile time; 7.4.0 to 11.0.7, CVE-2026-140006, escape() that
   # matches other input (via nx, eslint and others).
-  'minimatch@>=7.0.0 <11.0.8': 11.0.9
+  'minimatch@>=7.0.0 <11.0.8': 11.0.10
   # glob 9 to 14.0.1, GHSA-3g3m-2fjr-6pw4, AbortSignal bypass, and 13.0.5 to 14.0.5,
   # CVE-2026-137196, ignore patterns without the brace expansion limit (via nx and jest tooling).
   'glob@>=9.0.0 <14.0.6': 14.0.6
@@ -61,6 +61,10 @@ overrides:
   # CVE-2026-121707: ReDoS in Schema.TemplateLiteral, fixed in effect 3.22.1 (via @prisma/config,
   # which ships in the control plane image for migrations).
   'effect@<3.22.1': 3.22.4
+  # cross-spawn before 7.1.2: CVE-2026-137197, CVE-2026-137198 and CVE-2026-137199, command and
+  # argument injection on Windows only (via eslint, execa, cross-env, foreground-child and
+  # webpack-cli, and in the control plane image's dependencies).
+  'cross-spawn@>=7.0.0 <7.1.2': 7.1.2
 
 patchedDependencies:
   # Type declarations only: preserve readonly arrays/tuples until upstream fixes #2615.
