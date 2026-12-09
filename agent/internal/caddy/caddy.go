@@ -23,10 +23,21 @@ const (
 	Server   = "shipkeep"
 	maxBody  = 4 << 20
 	idPrefix = "sk-route-"
+	// maxServer bounds the Shipkeep server's configuration that a route write leaves. A write reads
+	// the whole server first, at most maxBody bytes: a server kept below this stays readable, and
+	// its routes can always be changed and removed.
+	maxServer = 3 << 20
 )
 
 // ErrNotFound reports an unknown route id.
 var ErrNotFound = errors.New("caddy object not found")
+
+var (
+	// errServerTooLarge refuses a route write that would grow the server past maxServer.
+	errServerTooLarge = errors.New("the Shipkeep server's Caddy configuration would pass 3 MiB: remove routes before adding more")
+	// errTooLarge is an answer of Caddy longer than maxBody.
+	errTooLarge = errors.New("caddy response too large")
+)
 
 // Client talks to the local Caddy admin socket.
 type Client struct {
@@ -469,7 +480,7 @@ func (c *Client) Route(ctx context.Context, id string) (Route, bool, error) {
 func (c *Client) RemoveRoute(ctx context.Context, id string, plainRemove []string) error {
 	c.routes.Lock()
 	defer c.routes.Unlock()
-	return c.writeServer(ctx, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
+	err := c.writeServer(ctx, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
 		kept := plainHosts(skip, nil, plainRemove)
 		at := routeIndex(routes, id)
 		if at >= 0 {
@@ -477,6 +488,44 @@ func (c *Client) RemoveRoute(ctx context.Context, id string, plainRemove []strin
 		}
 		return routes, kept, at >= 0 || !slices.Equal(kept, plainHosts(skip, nil, nil)), nil
 	})
+	if !errors.Is(err, errTooLarge) {
+		return err
+	}
+	// The server is past what a write reads: no route write of this agent leaves it so, but one of
+	// an older agent could. The route goes alone, then its hosts, in two loads, so that routes can
+	// always be removed.
+	return c.removeAlone(ctx, id, plainRemove)
+}
+
+// removeAlone deletes a route by its id, then takes plainRemove out of the hosts without TLS, each
+// write reading only what it changes. The caller holds the routes lock.
+func (c *Client) removeAlone(ctx context.Context, id string, plainRemove []string) error {
+	if err := c.do(ctx, http.MethodDelete, "/id/"+id, nil); err != nil && !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("remove route: %w", err)
+	}
+	if len(plainRemove) == 0 {
+		return nil
+	}
+	path := "/config/apps/http/servers/" + Server + "/automatic_https"
+	automatic := map[string]json.RawMessage{}
+	if _, err := c.get(ctx, path, &automatic); err != nil {
+		return fmt.Errorf("read caddy hosts without TLS: %w", err)
+	}
+	var skip []string
+	if err := decodeField(automatic, "skip", &skip); err != nil {
+		return err
+	}
+	kept := plainHosts(skip, nil, plainRemove)
+	if slices.Equal(kept, plainHosts(skip, nil, nil)) {
+		return nil
+	}
+	if err := setField(automatic, "skip", kept, len(kept) > 0); err != nil {
+		return err
+	}
+	if err := c.do(ctx, http.MethodPatch, path, automatic); err != nil {
+		return fmt.Errorf("remove hosts without TLS: %w", err)
+	}
+	return nil
 }
 
 // errChanged is Caddy's 412 to a write whose If-Match no longer holds: the configuration changed
@@ -503,6 +552,10 @@ func (c *Client) writeServer(ctx context.Context, change func(routes []json.RawM
 		if !present {
 			return errors.New("caddy has no shipkeep server")
 		}
+		before, err := json.Marshal(stored)
+		if err != nil {
+			return fmt.Errorf("encode caddy server: %w", err)
+		}
 		var routes []json.RawMessage
 		if err := decodeField(stored, "routes", &routes); err != nil {
 			return err
@@ -528,7 +581,16 @@ func (c *Client) writeServer(ctx context.Context, change func(routes []json.RawM
 		if err := setField(stored, "automatic_https", automatic, len(automatic) > 0); err != nil {
 			return err
 		}
-		_, err = c.send(ctx, http.MethodPatch, path, stored, etag, nil)
+		after, err := json.Marshal(stored)
+		if err != nil {
+			return fmt.Errorf("encode caddy server: %w", err)
+		}
+		// A write that grows the server past maxServer would leave it unreadable to the next one; a
+		// write that shrinks it, a removal, always goes.
+		if len(after) > maxServer && len(after) > len(before) {
+			return errServerTooLarge
+		}
+		_, err = c.send(ctx, http.MethodPatch, path, json.RawMessage(after), etag, nil)
 		if !errors.Is(err, errChanged) || attempt == serverWrites {
 			return err
 		}
@@ -755,7 +817,7 @@ func (c *Client) send(ctx context.Context, method, path string, body any, ifMatc
 		return "", fmt.Errorf("read caddy response: %w", err)
 	}
 	if len(data) > maxBody {
-		return "", errors.New("caddy response too large")
+		return "", errTooLarge
 	}
 	etag := response.Header.Get("Etag")
 	switch {

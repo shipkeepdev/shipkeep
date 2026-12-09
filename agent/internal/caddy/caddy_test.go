@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -755,5 +756,105 @@ func TestRoutesListsTheShipkeepServerRoutesInOrder(t *testing.T) {
 	}
 	if _, ok := RouteName("shipkeep-control-plane"); ok {
 		t.Fatal("an id without the route prefix was read as a Shipkeep route")
+	}
+}
+
+// #566 review: a route write never leaves the server past maxServer, so the next write can read it;
+// a write that shrinks it, a removal, always goes.
+func TestARouteWriteNeverGrowsTheServerPastItsBudget(t *testing.T) {
+	ctx := context.Background()
+	client, fake := admin(t)
+	fake.apps, fake.server = true, true
+	fake.routes[RouteID("old")] = json.RawMessage(`{"@id":"sk-route-old","match":[{"host":["old.example.com"]}],"handle":[],"terminal":true}`)
+	// The server's other fields, all but 200 bytes of the budget.
+	padding, _ := json.Marshal(strings.Repeat("x", maxServer-200))
+	fake.fields = map[string]json.RawMessage{"listen": json.RawMessage(`[":443"]`), "padding": padding}
+	big := Route{ID: RouteID("big"), Match: []Match{{Host: []string{strings.Repeat("a", 60) + ".example.com", strings.Repeat("b", 60) + ".example.com", strings.Repeat("c", 60) + ".example.com"}}}, Handle: []Handler{}, Terminal: true}
+	before := len(fake.requests)
+	if err := client.ApplyRoute(ctx, big, nil, nil); !errors.Is(err, errServerTooLarge) {
+		t.Fatalf("a write past the budget: %v", err)
+	}
+	for _, request := range fake.requests[before:] {
+		if !strings.HasPrefix(request, "GET ") {
+			t.Fatalf("a refused write wrote %s", request)
+		}
+	}
+	if _, ok := fake.routes[RouteID("big")]; ok {
+		t.Fatal("the route past the budget was written")
+	}
+	// A removal shrinks the server: it goes, over the budget too.
+	if err := client.RemoveRoute(ctx, RouteID("old"), nil); err != nil {
+		t.Fatalf("a removal over the budget: %v", err)
+	}
+	if _, ok := fake.routes[RouteID("old")]; ok {
+		t.Fatal("not removed")
+	}
+}
+
+// #566 review: a server past what a write reads, left by an older agent, still has its routes
+// removed: the route alone, then its hosts without TLS.
+func TestARouteIsRemovedFromAServerTooLargeToRead(t *testing.T) {
+	ctx := context.Background()
+	client, fake := admin(t)
+	fake.apps, fake.server, fake.skip = true, true, []string{"app.example.com", "other.example.com"}
+	fake.routes[RouteID("app")] = json.RawMessage(`{"@id":"sk-route-app","match":[{"host":["app.example.com"]}],"handle":[],"terminal":true}`)
+	padding, _ := json.Marshal(strings.Repeat("x", maxBody))
+	fake.fields = map[string]json.RawMessage{"listen": json.RawMessage(`[":443"]`), "padding": padding}
+	// Adding to it is refused: it cannot be read.
+	if err := client.ApplyRoute(ctx, Route{ID: RouteID("new"), Match: []Match{{Host: []string{"new.example.com"}}}, Handle: []Handler{}, Terminal: true}, nil, nil); !errors.Is(err, errTooLarge) {
+		t.Fatalf("a write to an unreadable server: %v", err)
+	}
+	before := len(fake.requests)
+	if err := client.RemoveRoute(ctx, RouteID("app"), []string{"app.example.com"}); err != nil {
+		t.Fatalf("a removal from an unreadable server: %v", err)
+	}
+	if _, ok := fake.routes[RouteID("app")]; ok || !slices.Equal(fake.skip, []string{"other.example.com"}) {
+		t.Fatalf("routes %v, skip %v", fake.ordered(), fake.skip)
+	}
+	if !slices.Contains(fake.requests[before:], "DELETE /id/"+RouteID("app")) || !slices.Contains(fake.requests[before:], "PATCH /config/apps/http/servers/"+Server+"/automatic_https") {
+		t.Fatalf("requests %v", fake.requests[before:])
+	}
+	// A route already gone, with nothing to take out: nothing is written, nothing fails.
+	before = len(fake.requests)
+	if err := client.RemoveRoute(ctx, RouteID("app"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.requests[before:]; slices.ContainsFunc(got, func(r string) bool { return strings.HasPrefix(r, "PATCH ") }) {
+		t.Fatalf("wrote %v", got)
+	}
+}
+
+// #438's one load per route change has one exception (SPEC 3.2): the first route with a wildcard
+// host while per-host metrics are on turns them off first, a write of its own. Later wildcard routes
+// are one write again.
+func TestAWildcardRouteCostsOneMoreLoadOnlyWhilePerHostMetricsAreOn(t *testing.T) {
+	ctx := context.Background()
+	client, fake := admin(t)
+	fake.apps, fake.server, fake.metrics = true, true, `{"per_host":true}`
+	writes := func(from int) []string {
+		var out []string
+		for _, request := range fake.requests[from:] {
+			if !strings.HasPrefix(request, "GET ") {
+				out = append(out, request)
+			}
+		}
+		return out
+	}
+	wild := func(name string) Route {
+		return Route{ID: RouteID(name), Match: []Match{HostMatch([]string{"*." + name + ".example.com"}, HTTPS)}, Handle: []Handler{}, Terminal: true}
+	}
+	before := len(fake.requests)
+	if err := client.ApplyRoute(ctx, wild("one"), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := writes(before); !slices.Equal(got, []string{"POST /config/apps/http/metrics/per_host", "PATCH " + serverPath}) {
+		t.Fatalf("the first wildcard route wrote %v", got)
+	}
+	before = len(fake.requests)
+	if err := client.ApplyRoute(ctx, wild("two"), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := writes(before); !slices.Equal(got, []string{"PATCH " + serverPath}) || fake.metrics != `{"per_host":false}` {
+		t.Fatalf("the next wildcard route wrote %v, metrics %s", got, fake.metrics)
 	}
 }
