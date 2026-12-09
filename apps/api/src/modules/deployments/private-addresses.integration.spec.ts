@@ -75,6 +75,14 @@ describe('private addresses with PostgreSQL', () => {
       ready: false,
     });
     const addresses = fixture.app.get(PrivateAddresses);
+    // This test's own events: whatever other tests of the database emitted is counted out.
+    const assigned = async () =>
+      (
+        await auditLog().findMany({
+          where: { action: { in: ['environment_subnet.assigned', 'container_address.assigned'] } },
+        })
+      ).map((event) => event.id);
+    const earlier = new Set(await assigned());
     const subnetFor = () =>
       run(fixture.organizationId, () =>
         addresses.subnetFor({
@@ -116,9 +124,11 @@ describe('private addresses with PostgreSQL', () => {
         }),
       ),
     ).toBe(given[0]);
-    const events = await auditLog().findMany({
-      where: { action: { in: ['environment_subnet.assigned', 'container_address.assigned'] } },
-    });
+    const events = (
+      await auditLog().findMany({
+        where: { action: { in: ['environment_subnet.assigned', 'container_address.assigned'] } },
+      })
+    ).filter((event) => !earlier.has(event.id));
     expect(events.map((event) => event.action).sort()).toEqual([
       'container_address.assigned',
       'container_address.assigned',
