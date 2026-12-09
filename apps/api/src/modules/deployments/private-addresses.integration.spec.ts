@@ -154,10 +154,20 @@ describe('private addresses with PostgreSQL', () => {
       ).body as { id: string }
     ).id;
     const addresses = fixture.app.get(PrivateAddresses);
-    const placement = (environmentId: string, nodes: string[]) =>
+    // Each placement, once it holds its first server, waits for the other to hold its own: with a
+    // lock per server they then cross, and PostgreSQL aborts one. The wait is bounded, since with
+    // one lock per organization the other placement waits for this one instead.
+    const holding = [0, 1].map(() => {
+      let reached = () => undefined as void;
+      const promise = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      return { promise, reached };
+    });
+    const placement = (self: number, environmentId: string, nodes: string[]) =>
       run(fixture.organizationId, async () => {
         const given: string[] = [];
-        for (const nodeId of nodes) {
+        for (const [step, nodeId] of nodes.entries()) {
           given.push(
             (
               await addresses.subnetFor({
@@ -169,15 +179,20 @@ describe('private addresses with PostgreSQL', () => {
               })
             ).subnet,
           );
-          // Long enough for the other placement to reach its first server meanwhile.
-          await new Promise((resolve) => setTimeout(resolve, 50));
+          if (step === 0) {
+            holding[self]?.reached();
+            await Promise.race([
+              holding[1 - self]?.promise,
+              new Promise((resolve) => setTimeout(resolve, 3_000)),
+            ]);
+          }
         }
         return given;
       });
     // Locks per server taken in these orders deadlocked (PostgreSQL aborts one of them).
     const [first, second] = await Promise.all([
-      placement(fixture.environmentId, [one, two]),
-      placement(other, [two, one]),
+      placement(0, fixture.environmentId, [one, two]),
+      placement(1, other, [two, one]),
     ]);
     expect(first).toHaveLength(2);
     expect(second).toHaveLength(2);
@@ -376,6 +391,31 @@ describe('private addresses with PostgreSQL', () => {
   });
 
   it('shows an organization its own rows only', async () => {
+    // Rows of its own, whatever the other tests left.
+    const nodeId = await enrollTestNode(fixture, {
+      facts: { hostname: 'edge-isolated.example.com' },
+      ready: false,
+    });
+    const addresses = fixture.app.get(PrivateAddresses);
+    const subnet = await run(fixture.organizationId, () =>
+      addresses.subnetFor({
+        organizationId: fixture.organizationId,
+        projectId: fixture.projectId,
+        environmentId: fixture.environmentId,
+        nodeId,
+        block: BLOCK,
+      }),
+    );
+    const [allocationId] = await placed(nodeId, 'isolated-api', 1);
+    if (!allocationId) throw new Error('no allocation');
+    await run(fixture.organizationId, () =>
+      addresses.addressFor({
+        organizationId: fixture.organizationId,
+        allocationId,
+        nodeId,
+        subnet,
+      }),
+    );
     const seen = await run(fixture.foreignId, () =>
       Promise.all([
         fixture.app.get(PrismaUnitOfWork).client.environmentSubnet.count(),
@@ -383,11 +423,13 @@ describe('private addresses with PostgreSQL', () => {
       ]),
     );
     expect(seen).toEqual([0, 0]);
-    // While the organization's own does see them.
-    expect(
-      await run(fixture.organizationId, () =>
-        fixture.app.get(PrismaUnitOfWork).client.environmentSubnet.count(),
-      ),
-    ).toBeGreaterThan(0);
+    // While the organization itself sees both.
+    const own = await run(fixture.organizationId, () =>
+      Promise.all([
+        fixture.app.get(PrismaUnitOfWork).client.environmentSubnet.count({ where: { nodeId } }),
+        fixture.app.get(PrismaUnitOfWork).client.containerAddress.count({ where: { nodeId } }),
+      ]),
+    );
+    expect(own).toEqual([1, 1]);
   });
 });
