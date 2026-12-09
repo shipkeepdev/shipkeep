@@ -372,10 +372,15 @@ func TestClientHidesCaddyErrors(t *testing.T) {
 func TestClientKeepsABadRequestAnErrorOutsideBootstrap(t *testing.T) {
 	client, _ := admin(t)
 	ctx := context.Background()
-	// The server does not exist yet: reading below it is Caddy's 400, which must not pass for
-	// "nothing to change" anywhere but in EnsureServer.
-	if err := client.RemoveRoute(ctx, RouteID("a"), []string{"a.example.com"}); !errors.Is(err, errUnreachablePath) {
+	// The server does not exist yet: reading below it is Caddy's 400. A write that needs the server
+	// fails on it; it never passes for a write that succeeded.
+	route := Route{ID: RouteID("a"), Match: []Match{HostMatch([]string{"a.example.com"}, HTTPS)}, Handle: []Handler{}, Terminal: true}
+	if err := client.ApplyRoute(ctx, route, nil, nil); !errors.Is(err, errUnreachablePath) {
 		t.Fatalf("a 400 from Caddy was not kept as one: %v", err)
+	}
+	// A removal has nothing to remove there: no route, no hosts without TLS.
+	if err := client.RemoveRoute(ctx, RouteID("a"), []string{"a.example.com"}); err != nil {
+		t.Fatalf("removal without the http app: %v", err)
 	}
 	if err := client.EnsureServer(ctx); err != nil {
 		t.Fatal(err)

@@ -548,9 +548,9 @@ func (c *Client) RemoveRoute(ctx context.Context, id string, plainRemove []strin
 		}
 		return routes, kept, at >= 0 || !slices.Equal(kept, plainHosts(skip, nil, nil)), nil
 	})
-	// Without the Shipkeep server there is neither the route nor hosts to take out. A parent level
-	// that is missing (Caddy's 400) stays an error: only EnsureServer reads it as absent.
-	if errors.Is(err, errNoServer) {
+	// Without the Shipkeep server, or a level above it, there is neither the route nor hosts to
+	// take out. A write that needs the server, ApplyRoute, still fails on Caddy's 400.
+	if errors.Is(err, errNoServer) || errors.Is(err, errUnreachablePath) {
 		return nil
 	}
 	if !errors.Is(err, errTooLarge) {
