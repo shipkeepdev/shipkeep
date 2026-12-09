@@ -186,7 +186,7 @@ describe('private addresses with PostgreSQL', () => {
             holding[self]?.reached();
             await Promise.race([
               holding[1 - self]?.promise,
-              new Promise((resolve) => setTimeout(resolve, 3_000)),
+              new Promise((resolve) => setTimeout(resolve, 1_000)),
             ]);
           }
         }
