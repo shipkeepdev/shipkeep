@@ -29,6 +29,7 @@ import {
   type NodeStore,
 } from './application/ports';
 import { WireGuardMembership } from './application/wireguard-membership';
+import { containerBlockOf } from './domain/wireguard';
 import {
   generateEd25519KeyPair,
   importPrivateKey,
@@ -228,8 +229,10 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     const first = await setOf(one.nodeId, `wg:${String(v)}:${one.nodeId}`);
     expect(first.version).toBe(v);
     expect(first.localAddress).toBe(`${one.wireguardIp}/24`);
+    // Its agent reported 0.1.0, which takes the container pool (ADR 0034): each peer's block too.
+    expect(first.containerPool).toBe('10.216.0.0/13');
     expect(first.peers.map((peer) => [peer.nodeId, peer.allowedIps])).toEqual([
-      [two.nodeId, [`${two.wireguardIp}/32`]],
+      [two.nodeId, [`${two.wireguardIp}/32`, containerBlockOf('10.216.0.0/13', two.wireguardIp)]],
     ]);
     // A server that holds a higher version, after a restore, queues a run in its Hello's
     // transaction, and the run continues above it.
