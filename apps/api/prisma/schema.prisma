@@ -804,6 +804,9 @@ model EnvironmentSubnet {
   projectId       String?            @map("project_id") @db.Uuid
   environmentId   String?            @map("environment_id") @db.Uuid
   releasedVersion BigInt?            @map("released_version")
+  /// The version of the first private network set that named it: a deployment creates its network
+  /// on a server only once the server holds that version or a later one.
+  namedVersion    BigInt?            @map("named_version")
   createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   node            Node               @relation(fields: [organizationId, nodeId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict, map: "environment_subnets_node_fkey")
   addresses       ContainerAddress[]

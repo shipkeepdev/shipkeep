@@ -31,7 +31,14 @@ import {
 import { RegistryGrants } from '../../registries/application/registry-grants';
 import { DOCKER_HUB_SERVER, type RegistryLogin } from '../../registries/domain/registry-credential';
 import { SECRET_STORE, type SecretStore } from '../../secrets/application/ports';
+import { CONTAINER_POOL } from '../../fleet/application/ports';
+import {
+  containerAddressOf,
+  containerBlockOf,
+  environmentSubnetOf,
+} from '../../fleet/domain/wireguard';
 import { containerName } from '../domain/container-plan';
+import { routedBlock } from '../domain/private-network-set';
 import {
   acceptsDockerHubCredentials,
   credentialServer,
@@ -45,7 +52,7 @@ import {
   plan,
   recovery,
 } from '../domain/pipeline';
-import { placementRequest, schedulableNodes } from '../domain/placement';
+import { type NodeView, placementRequest, schedulableNodes } from '../domain/placement';
 import type { DeploymentRecord, Release } from '../domain/release';
 import {
   agentAction,
@@ -68,7 +75,9 @@ import {
   PIPELINE_STORE,
   type PipelineApplication,
   type PipelineStore,
+  type RoutedAddress,
 } from './ports';
+import { PrivateAddresses } from './private-addresses';
 
 /** Agent actions get an hour: release tasks and health probes are bounded well below it. */
 /** The states of a build action that has ended: its token is no longer needed. */
@@ -123,6 +132,8 @@ export class DeploymentPipeline {
     private readonly grants: RegistryGrants,
     @Inject(REGISTRY_SERVICE) private readonly registryHost: string,
     @Inject(BUILD_TOKENS) private readonly buildTokens: BuildTokens,
+    private readonly addresses: PrivateAddresses,
+    @Inject(CONTAINER_POOL) private readonly pool: string,
   ) {}
 
   /**
@@ -301,13 +312,31 @@ export class DeploymentPipeline {
   private async load(deploymentId: string): Promise<Loaded | undefined> {
     const deployment = await this.deployments.byId(deploymentId);
     if (!deployment) return undefined;
-    const [application, release, allocations, steps] = await Promise.all([
+    const [application, release, placed, steps] = await Promise.all([
       this.pipeline.application(deployment.applicationId),
       this.pipeline.release(deployment.releaseId),
       this.pipeline.allocations(deployment.applicationId),
       this.pipeline.steps(deployment.id),
     ]);
     if (!application || !release) return undefined;
+    let allocations = placed;
+    // A replica with a private address runs on its environment's routed network (ADR 0034).
+    const routes = this.pool
+      ? await this.pipeline.routedAddresses(allocations.map((allocation) => allocation.id))
+      : new Map<string, RoutedAddress>();
+    const zone = routes.size ? await this.pipeline.zone(application.environmentId) : undefined;
+    allocations = allocations.map((allocation) => {
+      const route = routes.get(allocation.id);
+      if (!route) return allocation;
+      const subnet = environmentSubnetOf(
+        containerBlockOf(this.pool, route.wireguardIp),
+        route.index,
+      );
+      return {
+        ...allocation,
+        routed: { subnet, address: containerAddressOf(subnet, route.host), named: route.named },
+      };
+    });
     // A stop places nothing: every placed replica is one it removes, whatever its release. A
     // maintenance change places nothing either, and only changes the routes of every placed
     // replica: none of them is stopped when it succeeds (ADR 0025).
@@ -328,6 +357,7 @@ export class DeploymentPipeline {
           id: application.id,
           name: application.name,
           environmentId: application.environmentId,
+          ...(zone ? { zone } : {}),
         },
         release: {
           id: release.id,
@@ -406,15 +436,67 @@ export class DeploymentPipeline {
           allocations,
           now,
         )
-      )
+      ) {
+        // In the same transaction: a private network set run releases a /27 that no placed
+        // replica holds, and an address whose replica is not placed (ADR 0034).
+        const failure = await this.giveAddresses(application, context.release.id, nodes);
+        if (failure) return this.failInTransaction(loaded, failure, now);
         await this.events.publish([
           this.event('deployment.placed', application, 'deployment', context.deployment.id, now, {
             replicas: allocations.length,
             nodes: allocations.map((allocation) => allocation.nodeId).join(','),
           }),
         ]);
+      }
       return 'continue';
     });
+  }
+
+  /**
+   * Gives each replica of the release placed on a server that serves routed networks its
+   * environment's /27 there and an address in it (ADR 0034); the others keep their plain network.
+   * Returns why it could not, a /27 or the addresses of a server being full.
+   */
+  private async giveAddresses(
+    application: PipelineApplication,
+    releaseId: string,
+    nodes: readonly NodeView[],
+  ): Promise<string | undefined> {
+    const blocks = new Map(
+      nodes.flatMap((node) => {
+        const block = routedBlock(node, this.pool);
+        return block ? [[node.id, block] as const] : [];
+      }),
+    );
+    if (blocks.size === 0) return undefined;
+    // A slug the agent would not take leaves the environment on its plain networks.
+    if (!(await this.pipeline.zone(application.environmentId))) return undefined;
+    const replicas = (await this.pipeline.allocations(application.id)).filter(
+      (allocation) => allocation.releaseId === releaseId,
+    );
+    try {
+      for (const replica of replicas) {
+        const block = blocks.get(replica.nodeId);
+        if (!block) continue;
+        const subnet = await this.addresses.subnetFor({
+          organizationId: application.organizationId,
+          projectId: application.projectId,
+          environmentId: application.environmentId,
+          nodeId: replica.nodeId,
+          block,
+        });
+        await this.addresses.addressFor({
+          organizationId: application.organizationId,
+          allocationId: replica.id,
+          nodeId: replica.nodeId,
+          subnet,
+        });
+      }
+    } catch (error: unknown) {
+      if (!isDomainError(error)) throw error;
+      return error.message;
+    }
+    return undefined;
   }
 
   /** Enqueues steps; returns a failure reason when one cannot be built (for example a secret). */

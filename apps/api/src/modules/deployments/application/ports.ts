@@ -123,6 +123,14 @@ export interface PipelineStore {
   steps(deploymentId: string): Promise<Map<string, StepOutcome>>;
   nodes(organizationId: string): Promise<NodeView[]>;
   /**
+   * The unreleased private address of each of these replicas that has one (ADR 0034), by
+   * allocation id, with its server's WireGuard address and whether the server holds a private
+   * network set that names its /27.
+   */
+  routedAddresses(allocationIds: readonly string[]): Promise<Map<string, RoutedAddress>>;
+  /** The zone of an environment's names; undefined when a slug is not one the agent takes. */
+  zone(environmentId: string): Promise<string | undefined>;
+  /**
    * Serializes the placements of one organization until the transaction ends. Taken before the
    * nodes and their load are read, so that two deployments placed at the same moment cannot
    * both count the same room as free (SPEC 6).
@@ -137,6 +145,14 @@ export interface PipelineStore {
 }
 
 /** The application fields the pipeline needs. */
+/** A replica's private address, as the store holds it (ADR 0034). */
+export interface RoutedAddress {
+  readonly wireguardIp: string;
+  readonly index: number;
+  readonly host: number;
+  readonly named: boolean;
+}
+
 export interface PipelineApplication {
   readonly id: string;
   readonly organizationId: string;
@@ -371,4 +387,6 @@ export interface PrivateNetworkStore {
   ): Promise<{ subnets: SubnetKey[]; addresses: AddressKey[] }>;
   /** Whether this control plane queued the node a set at that version. */
   sent(organizationId: string, nodeId: string, version: bigint): Promise<boolean>;
+  /** Records `version` on the /27s it is the first set to name; others keep theirs. */
+  named(organizationId: string, version: bigint, subnets: readonly SubnetKey[]): Promise<void>;
 }

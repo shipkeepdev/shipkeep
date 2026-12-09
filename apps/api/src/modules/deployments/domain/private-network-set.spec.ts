@@ -61,6 +61,7 @@ describe('the private network set of a server (ADR 0034)', () => {
       environments: [
         {
           network: 'sk-env-0190f5a87b1c7e2d8f3a0123456789a1-routed',
+          index: 0,
           subnet: '10.216.8.0/27',
           zone: 'prod.shop.internal',
           remoteSubnets: [],
@@ -68,6 +69,7 @@ describe('the private network set of a server (ADR 0034)', () => {
         },
         {
           network: 'sk-env-0190f5a87b1c7e2d8f3a0123456789a2-routed',
+          index: 3,
           subnet: '10.216.8.96/27',
           zone: 'staging.shop.internal',
           remoteSubnets: [],

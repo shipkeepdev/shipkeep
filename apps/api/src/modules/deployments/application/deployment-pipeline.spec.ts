@@ -12,6 +12,7 @@ import { nodeLoads, type NodeView } from '../domain/placement';
 import type { DeploymentRecord, Release } from '../domain/release';
 
 import { DeploymentPipeline } from './deployment-pipeline';
+import type { PrivateAddresses } from './private-addresses';
 import type {
   ActionQueue,
   DeploymentStore,
@@ -65,8 +66,24 @@ function world(
     neighbours?: Pick<StoredAllocation, 'nodeId' | 'cpuMillis' | 'memoryBytes'>[];
     /** Hostnames the store frees each time the pipeline offers the application's domains. */
     freed?: string[];
+    /** The installation's container pool (ADR 0034); off by default. */
+    pool?: string;
+    /** The environment's zone; one the agent would refuse is undefined. */
+    zone?: string;
   } = {},
 ) {
+  /** Addresses given by allocation id (ADR 0034), and whether their server's set names them. */
+  const given = new Map<string, { nodeId: string; index: number; host: number }>();
+  let named = false;
+  const addresses = {
+    subnetFor: (input: { nodeId: string; block: string }) =>
+      Promise.resolve({ index: 0, subnet: `${input.block.split('/')[0] ?? ''}/27` }),
+    addressFor: (input: { allocationId: string; nodeId: string }) => {
+      const host = 2 + given.size;
+      given.set(input.allocationId, { nodeId: input.nodeId, index: 0, host });
+      return Promise.resolve(`host ${String(host)}`);
+    },
+  } as unknown as PrivateAddresses;
   /** What commits while the run waits for the deployment's row lock. */
   let beforeRowLock: (() => void) | undefined;
   let deployment: DeploymentRecord = {
@@ -113,7 +130,7 @@ function world(
   /** Store calls that matter for the order of a placement. */
   const calls: string[] = [];
   const events: DomainEvent[] = [];
-  const nodes = options.nodes ?? [
+  const nodes: NodeView[] = options.nodes ?? [
     {
       id: NODE,
       name: 'edge-1',
@@ -185,6 +202,19 @@ function world(
       calls.push('nodes');
       return Promise.resolve(nodes);
     },
+    routedAddresses: (ids) =>
+      Promise.resolve(
+        new Map(
+          ids.flatMap((id) => {
+            const address = given.get(id);
+            const node = nodes.find((candidate) => candidate.id === address?.nodeId);
+            return address && node?.wireguardIp
+              ? [[id, { wireguardIp: node.wireguardIp, ...address, named }] as const]
+              : [];
+          }),
+        ),
+      ),
+    zone: () => Promise.resolve('zone' in options ? options.zone : 'prod.shop.internal'),
     // Like the store: every placed replica of the organization, from one read.
     load: (_org, replacing) => {
       calls.push('load');
@@ -270,6 +300,8 @@ function world(
     'cp.example.com',
     // Nothing is built here: no build token to take.
     { buildToken: () => Promise.resolve(undefined), clearBuildToken: () => Promise.resolve(false) },
+    addresses,
+    options.pool ?? '',
   );
 
   /** Agents finish every queued action successfully. */
@@ -304,6 +336,11 @@ function world(
     whileWaitingForTheRowLock(work: () => void) {
       beforeRowLock = work;
     },
+    given,
+    /** The servers now hold a private network set that names their /27s. */
+    name() {
+      named = true;
+    },
     cancel() {
       deployment = {
         ...deployment,
@@ -316,6 +353,130 @@ function world(
 }
 
 describe('DeploymentPipeline', () => {
+  describe('on a server that serves routed networks (ADR 0034)', () => {
+    const POOL = '10.216.0.0/13';
+    const routedNode = (unready: string | null): NodeView => ({
+      id: NODE,
+      name: 'edge-1',
+      status: 'ready',
+      lastHeartbeatAt: NOW,
+      labels: {},
+      facts: { ...READY_FACTS, agent_version: '0.1.0' },
+      wireguardIp: '10.210.3.1',
+      privateNetworkUnready: unready,
+    });
+    const network = 'sk-env-0190f5a87b1c7e2d8f3a0000000000aa';
+    const withTask = { ...config, release: { command: ['migrate'] } };
+    const spec = (action: QueuedAction['action']) =>
+      action.case === 'createContainer' || action.case === 'runReleaseTask'
+        ? action.value.spec
+        : undefined;
+
+    it('gives each replica an address in its /27, and creates the network once its set names it', async () => {
+      const w = world({
+        pool: POOL,
+        nodes: [routedNode('')],
+        config: withTask,
+        plan: { build: false, release: true },
+      });
+      for (let round = 0; round < 5; round++) {
+        await w.subject.run(ORG, w.deployment.id, () => NOW);
+        w.agentsFinish();
+      }
+      // Placed with its address, it waits: the server holds no set that names its network yet.
+      expect([...w.given.values()]).toEqual([{ nodeId: NODE, index: 0, host: 2 }]);
+      expect(w.queued.size).toBe(0);
+      expect(w.deployment.state).toBe('releasing');
+      w.name();
+      for (
+        let round = 0;
+        round < 10 && (await w.subject.run(ORG, w.deployment.id, () => NOW)) === 'wait';
+        round++
+      )
+        w.agentsFinish();
+      expect(w.deployment.state).toBe('succeeded');
+      const ensure = [...w.queued.values()].find((a) => a.kind === 'ensureNetwork')?.action;
+      expect(ensure?.case === 'ensureNetwork' && ensure.value).toMatchObject({
+        name: `${network}-routed`,
+        subnet: '10.216.8.0/27',
+      });
+      // The task takes the replica's address first, then the replica: never both at once.
+      const containers = [...w.queued.values()].flatMap((a) => spec(a.action) ?? []);
+      expect(containers.map((c) => [c.network, c.ipv4Address, c.dnsSearch])).toEqual([
+        [`${network}-routed`, '10.216.8.2', 'prod.shop.internal'],
+        [`${network}-routed`, '10.216.8.2', 'prod.shop.internal'],
+      ]);
+    });
+
+    it('creates no replica on its routed network before its set names it, without a release task too', async () => {
+      const w = world({ pool: POOL, nodes: [routedNode('')] });
+      for (let round = 0; round < 5; round++) {
+        await w.subject.run(ORG, w.deployment.id, () => NOW);
+        w.agentsFinish();
+      }
+      expect(w.deployment.state).toBe('starting');
+      expect(w.queued.size).toBe(0);
+      w.name();
+      await w.subject.run(ORG, w.deployment.id, () => NOW);
+      // The network comes first, as for any replica.
+      expect([...w.queued.values()].map((a) => a.kind)).toEqual(['ensureNetwork']);
+    });
+
+    it('gives addresses only on the servers that serve routed networks, beside plain ones', async () => {
+      const plain: NodeView = {
+        ...routedNode("the private network's firewall is not set"),
+        id: '0190f5a8-7b1c-7e2d-8f3a-00000000000b',
+        name: 'edge-2',
+        wireguardIp: '10.210.3.2',
+      };
+      const w = world({
+        pool: POOL,
+        nodes: [routedNode(''), plain],
+        config: { ...config, scale: { replicas: 2 } },
+      });
+      w.name();
+      for (
+        let round = 0;
+        round < 10 && (await w.subject.run(ORG, w.deployment.id, () => NOW)) === 'wait';
+        round++
+      )
+        w.agentsFinish();
+      expect(w.deployment.state).toBe('succeeded');
+      expect([...w.given.values()].map((address) => address.nodeId)).toEqual([NODE]);
+      const containers = [...w.queued.values()].flatMap((a) =>
+        a.action.case === 'createContainer' ? [[a.nodeId, a.action.value.spec?.ipv4Address]] : [],
+      );
+      expect(containers.sort()).toEqual(
+        [
+          [NODE, '10.216.8.2'],
+          [plain.id, ''],
+        ].sort(),
+      );
+    });
+
+    it('keeps the plain network on a server that cannot serve routed networks yet, with the pool off, or for a zone the agent would refuse', async () => {
+      for (const w of [
+        world({ pool: POOL, nodes: [routedNode('the agent lacks CAP_NET_BIND_SERVICE')] }),
+        world({ pool: POOL, nodes: [routedNode(null)] }),
+        world({ nodes: [routedNode('')] }),
+        world({ pool: POOL, nodes: [routedNode('')], zone: undefined }),
+      ]) {
+        for (
+          let round = 0;
+          round < 10 && (await w.subject.run(ORG, w.deployment.id, () => NOW)) === 'wait';
+          round++
+        )
+          w.agentsFinish();
+        expect(w.deployment.state).toBe('succeeded');
+        expect(w.given.size).toBe(0);
+        const containers = [...w.queued.values()].flatMap((a) => spec(a.action) ?? []);
+        expect(containers.map((c) => [c.network, c.ipv4Address, c.dnsSearch])).toEqual([
+          [network, '', ''],
+        ]);
+      }
+    });
+  });
+
   it('drives a deployment to success through agent actions, auditing each transition', async () => {
     const w = world();
     for (

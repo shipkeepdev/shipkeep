@@ -142,6 +142,18 @@ export class PrivateNetworkSets {
           `pn:${version.toString()}:${set.nodeId}`,
           now,
         );
+      // The /27s these sets name for the first time: a deployment waits for their servers to hold
+      // this version before it creates their networks.
+      await this.store.named(
+        organizationId,
+        version,
+        sets.flatMap(({ nodeId, set }) =>
+          set.environments.map((environment) => ({
+            nodeId,
+            index: environment.index,
+          })),
+        ),
+      );
       await this.events.publish([
         privateNetworkSetsSent({ organizationId, version, servers: sets.length }),
       ]);

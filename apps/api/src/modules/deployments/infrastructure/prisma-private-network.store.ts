@@ -243,6 +243,21 @@ export class PrismaPrivateNetworkStore implements PrivateNetworkStore {
     });
     return row !== null;
   }
+
+  async named(
+    organizationId: string,
+    version: bigint,
+    subnets: readonly SubnetKey[],
+  ): Promise<void> {
+    if (subnets.length === 0) return;
+    await this.database.client.$executeRaw`
+      UPDATE environment_subnets SET named_version = ${version}::bigint
+      WHERE organization_id = ${organizationId}::uuid AND named_version IS NULL
+        AND released_version IS NULL
+        AND (node_id, subnet_index) IN (
+          SELECT * FROM unnest(${subnets.map((row) => row.nodeId)}::uuid[], ${subnets.map((row) => row.index)}::smallint[])
+        )`;
+  }
 }
 
 function record(value: unknown): Record<string, unknown> {

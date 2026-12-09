@@ -110,6 +110,11 @@ class MemoryStore implements PrivateNetworkStore {
   sent(_o: string, nodeId: string, version: bigint): Promise<boolean> {
     return Promise.resolve(this.sentTo.has(`${nodeId} ${version.toString()}`));
   }
+  readonly namedAt: [bigint, SubnetKey[]][] = [];
+  named(_o: string, version: bigint, subnets: readonly SubnetKey[]): Promise<void> {
+    this.namedAt.push([version, [...subnets]]);
+    return Promise.resolve();
+  }
 }
 
 interface Queued {
@@ -204,6 +209,8 @@ describe('a private network set run (ADR 0034)', () => {
     expect(published.map((event) => [event.type, event.payload])).toEqual([
       ['private_network.sets_sent', { version: CLOCK.toString(), servers: 2 }],
     ]);
+    // The /27s these sets name: a deployment waits for their server to hold this version.
+    expect(store.namedAt).toEqual([[CLOCK, [{ nodeId: node(1), index: 0 }]]]);
   });
 
   it('sends nothing when the sets are those last sent, and a new version once they change', async () => {

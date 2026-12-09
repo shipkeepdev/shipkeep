@@ -54,6 +54,21 @@ export function setMembers(nodes: readonly SetNode[]): SetMember[] {
     );
 }
 
+/**
+ * The container block of a server that serves routed networks (ADR 0034): it reported nothing in
+ * the way, which an agent of 0.1.0-beta.2 or before, or a server without a private network such
+ * as a control-plane-only machine, never does; undefined for any other, or while the pool is off.
+ * Its replicas get an address there; the others keep their plain network.
+ */
+export function routedBlock(
+  node: { readonly wireguardIp?: string | null; readonly privateNetworkUnready?: string | null },
+  pool: string,
+): string | undefined {
+  return pool && node.wireguardIp && node.privateNetworkUnready === ''
+    ? containerBlockOf(pool, node.wireguardIp)
+    : undefined;
+}
+
 /** An environment's unreleased /27 on a server, while the environment exists. */
 export interface HeldSubnet {
   readonly nodeId: string;
@@ -136,6 +151,8 @@ export interface InternalNameSet {
 
 export interface EnvironmentSet {
   readonly network: string;
+  /** Its /27's index in the server's block, as the control plane records it. */
+  readonly index: number;
   readonly subnet: string;
   readonly zone: string;
   readonly remoteSubnets: readonly string[];
@@ -213,6 +230,7 @@ export function privateNetworkSetFor(
       }));
     environments.push({
       network: routedEnvironmentNetwork(held.environmentId),
+      index: held.index,
       subnet: environmentSubnetOf(block, held.index),
       zone,
       remoteSubnets,

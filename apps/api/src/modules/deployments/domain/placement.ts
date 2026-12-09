@@ -13,6 +13,10 @@ export interface NodeView {
   readonly lastHeartbeatAt: Date | null;
   readonly labels: Readonly<Record<string, string>>;
   readonly facts: Readonly<Record<string, string | number>>;
+  /** Its WireGuard address (ADR 0033), which derives its container block (ADR 0034). */
+  readonly wireguardIp?: string | null;
+  /** Why it cannot serve routed networks yet; empty when it can, null before it said. */
+  readonly privateNetworkUnready?: string | null;
 }
 
 /** Placed, unstopped replicas on a node, summed for scheduling. */

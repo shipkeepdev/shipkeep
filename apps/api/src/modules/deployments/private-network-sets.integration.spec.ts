@@ -332,6 +332,42 @@ describe('private network sets with PostgreSQL', () => {
     ).toEqual([{ metadata: { subnet: `${block.split('/')[0] ?? ''}/27` } }]);
   });
 
+  // A deployment creates a routed network only once its server holds a set that names its /27.
+  it("tells the pipeline each replica's address, and when its server's set names its /27", async () => {
+    const four = await server('private-four');
+    const [allocation] = await replicas(four.id, four.address, 'net-named', 1);
+    if (!allocation) throw new Error('no replica');
+    const pipeline = fixture.app.get<PipelineStore>(PIPELINE_STORE);
+    const routed = () => run(() => pipeline.routedAddresses([allocation]));
+    const expected = { wireguardIp: four.address, index: 0, host: 2 };
+    expect(await routed()).toEqual(new Map([[allocation, { ...expected, named: false }]]));
+    const at = new Date(Date.now() + 60_000);
+    const version = await fixture.app.get(PrivateNetworkSets).sync(fixture.organizationId, at);
+    expect(
+      await sql('SELECT named_version::text AS named FROM environment_subnets WHERE node_id = $1', [
+        four.id,
+      ]),
+    ).toEqual([{ named: String(version) }]);
+    // Named by a set, but not one the server holds yet.
+    expect((await routed()).get(allocation)?.named).toBe(false);
+    await sql('UPDATE nodes SET private_network_version = $2 WHERE id = $1', [four.id, version]);
+    expect(await routed()).toEqual(new Map([[allocation, { ...expected, named: true }]]));
+    const names = (
+      await sql(
+        'SELECT e.name AS env, p.slug AS project FROM environments e JOIN projects p ON p.id = e.project_id WHERE e.id = $1',
+        [fixture.environmentId],
+      )
+    ).at(0);
+    expect(await run(() => pipeline.zone(fixture.environmentId))).toBe(
+      `${String(names?.['env'])}.${String(names?.['project'])}.internal`,
+    );
+    await sql("UPDATE nodes SET private_network_unready = '' WHERE id = $1", [four.id]);
+    const node = (await run(() => pipeline.nodes(fixture.organizationId))).find(
+      (candidate) => candidate.id === four.id,
+    );
+    expect(node).toMatchObject({ wireguardIp: four.address, privateNetworkUnready: '' });
+  });
+
   // A run reads only once a placement or change that holds the organization's lock has committed.
   it('makes a run wait for a change that holds the lock', async () => {
     const unit = fixture.app.get(PrismaUnitOfWork);

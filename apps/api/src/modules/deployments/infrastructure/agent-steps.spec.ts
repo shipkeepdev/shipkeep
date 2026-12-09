@@ -296,7 +296,17 @@ describe('agent compatibility vectors', () => {
     // agent's own validation, so planner and agent cannot drift apart silently.
     // Then entering and leaving maintenance (ADR 0025): the page without upstream, then the
     // replicas again.
-    const planned = [...plannedActions(), ...maintenanceActions()];
+    // And the same run on a routed network (ADR 0034): its subnet, the containers' address.
+    const routed = plannedActions({ routed: true });
+    const planned = [...plannedActions(), ...routed, ...maintenanceActions()];
+    const network = routed.find((action) => action.case === 'ensureNetwork');
+    expect(network?.value).toMatchObject({ subnet: '10.216.8.0/27' });
+    for (const action of routed)
+      if (action.case === 'createContainer' || action.case === 'runReleaseTask')
+        expect(action.value.spec).toMatchObject({
+          ipv4Address: '10.216.8.2',
+          dnsSearch: 'prod.shop.internal',
+        });
     const routes = maintenanceActions().map((action) =>
       action.case === 'upsertRoute' ? action.value.route : undefined,
     );
@@ -311,7 +321,7 @@ describe('agent compatibility vectors', () => {
         ? [action.value.spec?.resources]
         : [],
     );
-    expect(specs).toHaveLength(2);
+    expect(specs).toHaveLength(4);
     for (const resources of specs)
       expect(resources).toMatchObject({
         cpuMillis: 1000,
