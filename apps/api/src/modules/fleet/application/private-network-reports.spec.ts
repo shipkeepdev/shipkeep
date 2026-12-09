@@ -136,11 +136,15 @@ describe('PrivateNetworkReports (ADR 0034)', () => {
   it('leaves the stream alone when a state report cannot be recorded', async () => {
     const { service, reports, transaction } = setup();
     service.onModuleInit();
-    vi.spyOn(transaction, 'runTenant').mockRejectedValue(new Error('database unavailable'));
+    const failing = vi
+      .spyOn(transaction, 'runTenant')
+      .mockRejectedValue(new Error('database unavailable'));
     const report = create(StateReportSchema, {
       privateNetworkVersion: version,
       privateNetworkUnready: '',
     });
     await expect(reports.deliver(identity, report)).resolves.toBeUndefined();
+    // The recording was reached, and failed.
+    expect(failing).toHaveBeenCalledOnce();
   });
 });
