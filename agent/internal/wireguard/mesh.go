@@ -212,7 +212,7 @@ func (m *Mesh) bring(ctx context.Context) error {
 	if err == nil && poolOverlaps != m.poolOverlaps {
 		if poolOverlaps {
 			m.log().Warn("container pool left out of the private network: it overlaps a network of this server", "pool", m.config.ContainerPool.String())
-		} else {
+		} else if m.config.ContainerPool.IsValid() {
 			m.log().Info("container pool back in the private network", "pool", m.config.ContainerPool.String())
 		}
 		m.poolOverlaps = poolOverlaps
@@ -286,7 +286,9 @@ func (m *Mesh) down(ctx context.Context) {
 		m.log().Error("private network interface not removed; tried again at the next check", "error", err)
 		return
 	}
-	m.downPending, m.live = false, 0
+	// No set runs: whether its pool overlapped says nothing any more, and the next bring finds out
+	// again. A range conflict that took the mesh down is not reported as the pool's.
+	m.downPending, m.live, m.poolOverlaps = false, 0, false
 }
 
 // seenWithin is how recent a handshake must be for its endpoint to be reported: WireGuard

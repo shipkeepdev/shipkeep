@@ -600,3 +600,27 @@ func TestMeshLeavesOutAPoolThatOverlapsWhenTheSetArrives(t *testing.T) {
 		t.Fatal("a set without a pool still overlaps")
 	}
 }
+
+// #654: once shipkeep0 is down for its range, the pool is no longer said to overlap: the private
+// network reports the range, and a set without a pool, refused for the range too, clears nothing.
+func TestMeshForgetsThePoolOverlapOnceDown(t *testing.T) {
+	mesh, link, _ := testMesh(t)
+	link.set(func(l *fakeLink) { l.conflictOn = netip.MustParsePrefix("10.216.0.0/13") })
+	if err := apply(t, mesh, pooledPeers()); err != nil {
+		t.Fatal(err)
+	}
+	if !mesh.PoolOverlaps() {
+		t.Fatal("the pool was not left out")
+	}
+	link.set(func(l *fakeLink) { l.conflict = true })
+	mesh.check(context.Background())
+	if link.present || mesh.Version() != 0 {
+		t.Fatalf("an overlapping range kept the mesh up: version %d", mesh.Version())
+	}
+	if mesh.PoolOverlaps() {
+		t.Fatal("the pool still overlaps while no set runs")
+	}
+	if err := apply(t, mesh, validPeers()); err == nil || mesh.PoolOverlaps() {
+		t.Fatalf("err %v, overlaps %v", err, mesh.PoolOverlaps())
+	}
+}
