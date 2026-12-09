@@ -552,6 +552,11 @@ func (c *Client) writeServer(ctx context.Context, change func(routes []json.RawM
 		if !present {
 			return errors.New("caddy has no shipkeep server")
 		}
+		// Without the read's ETag the write could not be conditional, and would overwrite whatever
+		// changed in between: no write rather than that.
+		if etag == "" {
+			return errNoETag
+		}
 		before, err := json.Marshal(stored)
 		if err != nil {
 			return fmt.Errorf("encode caddy server: %w", err)
@@ -572,7 +577,12 @@ func (c *Client) writeServer(ctx context.Context, change func(routes []json.RawM
 		if err != nil || !changed {
 			return err
 		}
-		if err := setField(stored, "routes", routes, len(routes) > 0); err != nil {
+		// Always a list, empty too, as EnsureServer creates it: Caddy appends a POST to the routes
+		// path only to an existing list (UpsertRoute).
+		if routes == nil {
+			routes = []json.RawMessage{}
+		}
+		if err := setField(stored, "routes", routes, true); err != nil {
 			return err
 		}
 		if err := setField(automatic, "skip", skip, len(skip) > 0); err != nil {
@@ -644,6 +654,9 @@ func setField(object map[string]json.RawMessage, name string, value any, keep bo
 	object[name] = raw
 	return nil
 }
+
+// errNoETag is a read of the Shipkeep server that Caddy answered without an ETag.
+var errNoETag = errors.New("caddy answered the shipkeep server without an ETag")
 
 // errUnreachablePath is Caddy's 400 to a read: a parent of the path does not exist.
 var errUnreachablePath = errors.New("caddy GET: status 400")

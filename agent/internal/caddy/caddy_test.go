@@ -41,6 +41,10 @@ type fakeAdmin struct {
 	fields map[string]json.RawMessage
 	// stale makes Caddy refuse that many server writes with 412, as after a change in between.
 	stale int
+	// noETag makes Caddy answer the server without an ETag, as one that predates them.
+	noETag bool
+	// written is the body of the last server write.
+	written []byte
 }
 
 const serverPath = "/config/apps/http/servers/" + Server
@@ -126,7 +130,9 @@ func (f *fakeAdmin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case (routeWrite || (r.Method == http.MethodPatch && r.URL.Path == serverPath)) && f.failRoutes:
 		http.Error(w, "private config detail", http.StatusBadRequest)
 	case r.Method == http.MethodGet && r.URL.Path == serverPath && f.server:
-		w.Header().Set("Etag", f.etag())
+		if !f.noETag {
+			w.Header().Set("Etag", f.etag())
+		}
 		_, _ = w.Write(f.serverJSON())
 	case r.Method == http.MethodPatch && r.URL.Path == serverPath && f.server:
 		if f.stale > 0 || r.Header.Get("If-Match") != f.etag() {
@@ -134,6 +140,7 @@ func (f *fakeAdmin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"If-Match header did not match current config hash"}`, http.StatusPreconditionFailed)
 			return
 		}
+		f.written = body
 		f.writeServer(body)
 	case (r.Method == http.MethodPut || r.Method == http.MethodPatch) && r.URL.Path == "/config/apps/http/servers/"+Server+"/automatic_https":
 		var value automaticHTTPS
@@ -360,8 +367,8 @@ func TestClientKeepsABadRequestAnErrorOutsideBootstrap(t *testing.T) {
 	ctx := context.Background()
 	// The server does not exist yet: reading below it is Caddy's 400, which must not pass for
 	// "nothing to change" anywhere but in EnsureServer.
-	if err := client.RemoveRoute(ctx, RouteID("a"), []string{"a.example.com"}); err == nil {
-		t.Fatal("a 400 from Caddy was read as an absent value")
+	if err := client.RemoveRoute(ctx, RouteID("a"), []string{"a.example.com"}); !errors.Is(err, errUnreachablePath) {
+		t.Fatalf("a 400 from Caddy was not kept as one: %v", err)
 	}
 	if err := client.EnsureServer(ctx); err != nil {
 		t.Fatal(err)
@@ -856,5 +863,38 @@ func TestAWildcardRouteCostsOneMoreLoadOnlyWhilePerHostMetricsAreOn(t *testing.T
 	}
 	if got := writes(before); !slices.Equal(got, []string{"PATCH " + serverPath}) || fake.metrics != `{"per_host":false}` {
 		t.Fatalf("the next wildcard route wrote %v, metrics %s", got, fake.metrics)
+	}
+}
+
+func TestServerWriteKeepsAnEmptyRouteList(t *testing.T) {
+	client, fake := admin(t)
+	ctx := context.Background()
+	fake.apps, fake.server = true, true
+	fake.routes[RouteID("last")] = json.RawMessage(`{"@id":"sk-route-last","match":[{"host":["a.example.com"],"protocol":"https"}],"handle":[],"terminal":true}`)
+	if err := client.RemoveRoute(ctx, RouteID("last"), nil); err != nil {
+		t.Fatal(err)
+	}
+	var written map[string]json.RawMessage
+	if err := json.Unmarshal(fake.written, &written); err != nil {
+		t.Fatal(err)
+	}
+	// Caddy appends a POST to the routes path (UpsertRoute) only to an existing list.
+	if string(written["routes"]) != "[]" {
+		t.Fatalf("routes written as %s, want an empty list", written["routes"])
+	}
+}
+
+func TestServerWriteRefusedWithoutAnETag(t *testing.T) {
+	client, fake := admin(t)
+	ctx := context.Background()
+	fake.apps, fake.server, fake.noETag = true, true, true
+	err := client.ApplyRoute(ctx, Route{ID: RouteID("app"), Match: []Match{{Host: []string{"app.example.com"}, Protocol: HTTPS}}}, nil, nil)
+	if !errors.Is(err, errNoETag) {
+		t.Fatalf("err %v, want errNoETag", err)
+	}
+	for _, request := range fake.requests {
+		if request == "PATCH "+serverPath {
+			t.Fatal("the server was written without If-Match")
+		}
 	}
 }
