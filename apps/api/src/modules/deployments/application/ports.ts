@@ -271,3 +271,48 @@ export const DEPLOYMENT_TRANSACTION = Symbol('DeploymentTransaction');
 export interface DeploymentTransaction {
   runTenant<T>(organizationId: string, work: () => Promise<T>): Promise<T>;
 }
+
+export const PRIVATE_ADDRESS_STORE = Symbol('PrivateAddressStore');
+
+/**
+ * The /27s of environments on servers and the addresses of containers in them (ADR 0034). Run
+ * under `runTenant(organizationId)`. A row, released or not, keeps its /27 or its address until it
+ * is deleted, once every server dropped it.
+ */
+export interface PrivateAddressStore {
+  /**
+   * Until the transaction ends, no other one gives a /27 or an address in this organization. One
+   * lock for all its servers: a placement over several servers takes it once, in no order that
+   * another placement could take the other way round.
+   */
+  lock(organizationId: string): Promise<void>;
+  /** The index of the /27 an environment holds on a node, unreleased; undefined when none. */
+  heldSubnet(
+    organizationId: string,
+    environmentId: string,
+    nodeId: string,
+  ): Promise<number | undefined>;
+  /** Every index the node's rows hold, released ones included. */
+  subnetIndexes(organizationId: string, nodeId: string): Promise<number[]>;
+  insertSubnet(subnet: {
+    organizationId: string;
+    nodeId: string;
+    subnetIndex: number;
+    projectId: string;
+    environmentId: string;
+  }): Promise<void>;
+  /** The /27 and host an allocation holds, unreleased; undefined when none. */
+  addressOf(
+    organizationId: string,
+    allocationId: string,
+  ): Promise<{ readonly subnetIndex: number; readonly host: number } | undefined>;
+  /** Every host the rows of a node's /27 hold, released ones included. */
+  hosts(organizationId: string, nodeId: string, subnetIndex: number): Promise<number[]>;
+  insertAddress(address: {
+    organizationId: string;
+    nodeId: string;
+    subnetIndex: number;
+    host: number;
+    allocationId: string;
+  }): Promise<void>;
+}

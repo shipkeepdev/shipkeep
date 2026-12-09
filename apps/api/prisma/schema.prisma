@@ -347,6 +347,7 @@ model Node {
   allocations           Allocation[]
   unmatchedContainers   UnmatchedContainer[]
   organization          Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  environmentSubnets    EnvironmentSubnet[]
 
   @@unique([organizationId, name])
   @@unique([organizationId, id])
@@ -704,6 +705,7 @@ model Allocation {
   observation    AllocationObservation?
 
   @@unique([organizationId, id])
+  @@unique([organizationId, id, nodeId])
   @@unique([releaseId, replica])
   @@unique([nodeId, container])
   @@index([applicationId, state])
@@ -775,4 +777,43 @@ model DomainCertificate {
   @@id([domainId, nodeId])
   @@index([organizationId, nodeId])
   @@map("domain_certificates")
+}
+
+/// An environment's /27 on a server (ADR 0034), numbered 0 to 63 in the server's container block.
+/// It stays, with the version of the first private network set sent without it, until every
+/// server of the organization holds that version. Row security. The foreign key to its
+/// environment sets project_id and environment_id to null when the environment is deleted, and
+/// an environment holds one unreleased /27 per server: both are in the migration only.
+model EnvironmentSubnet {
+  organizationId  String             @map("organization_id") @db.Uuid
+  nodeId          String             @map("node_id") @db.Uuid
+  subnetIndex     Int                @map("subnet_index") @db.SmallInt
+  projectId       String?            @map("project_id") @db.Uuid
+  environmentId   String?            @map("environment_id") @db.Uuid
+  releasedVersion BigInt?            @map("released_version")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  node            Node               @relation(fields: [organizationId, nodeId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict, map: "environment_subnets_node_fkey")
+  addresses       ContainerAddress[]
+
+  @@id([nodeId, subnetIndex], map: "environment_subnets_pkey")
+  @@unique([organizationId, nodeId, subnetIndex])
+  @@index([environmentId])
+  @@map("environment_subnets")
+}
+
+/// A container's address in its environment's /27 (ADR 0034): host .2 to .30, kept like the /27.
+/// Row security. The foreign key to its allocation, on the same node, sets allocation_id to null
+/// when the allocation is deleted, and an allocation holds one address: in the migration only.
+model ContainerAddress {
+  organizationId  String            @map("organization_id") @db.Uuid
+  nodeId          String            @map("node_id") @db.Uuid
+  subnetIndex     Int               @map("subnet_index") @db.SmallInt
+  host            Int               @db.SmallInt
+  allocationId    String?           @map("allocation_id") @db.Uuid
+  releasedVersion BigInt?           @map("released_version")
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  subnet          EnvironmentSubnet @relation(fields: [organizationId, nodeId, subnetIndex], references: [organizationId, nodeId, subnetIndex], onDelete: Restrict, onUpdate: Restrict, map: "container_addresses_subnet_fkey")
+
+  @@id([nodeId, subnetIndex, host], map: "container_addresses_pkey")
+  @@map("container_addresses")
 }

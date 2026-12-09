@@ -36,6 +36,8 @@ export const TENANT_TABLES = [
   'github_deliveries',
   'github_installations',
   'wireguard_meshes',
+  'environment_subnets',
+  'container_addresses',
 ] as const;
 
 /** Check both login and effective roles, including memberships that permit a later SET ROLE.

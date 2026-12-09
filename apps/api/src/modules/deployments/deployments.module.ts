@@ -29,6 +29,7 @@ import {
   IMAGE_RESOLVER,
   OBSERVATION_STORE,
   PIPELINE_STORE,
+  PRIVATE_ADDRESS_STORE,
 } from './application/ports';
 import { DeploymentQueue } from './infrastructure/deployment-queue';
 import { DeploymentWorker } from './infrastructure/deployment-worker';
@@ -40,6 +41,8 @@ import { PrismaDeploymentStore } from './infrastructure/prisma-deployment.store'
 import { PrismaDeploymentSteps } from './infrastructure/prisma-deployment-steps.store';
 import { PrismaObservationStore } from './infrastructure/prisma-observation.store';
 import { PrismaPipelineStore } from './infrastructure/prisma-pipeline.store';
+import { PrismaPrivateAddressStore } from './infrastructure/prisma-private-address.store';
+import { PrivateAddresses } from './application/private-addresses';
 import { RegistryResolver } from './infrastructure/registry/registry-resolver';
 import { DeploymentController } from './interface/deployment.controller';
 import { ExecSessionController } from './interface/exec-session.controller';
@@ -71,6 +74,8 @@ import { NodeReplicasController } from './interface/node-replicas.controller';
     { provide: DEPLOYMENT_TRANSACTION, useExisting: PrismaUnitOfWork },
     { provide: IMAGE_RESOLVER, useFactory: () => new RegistryResolver() },
     { provide: PIPELINE_STORE, useClass: PrismaPipelineStore },
+    { provide: PRIVATE_ADDRESS_STORE, useClass: PrismaPrivateAddressStore },
+    PrivateAddresses,
     { provide: ACTION_QUEUE, useExisting: AgentActions },
     { provide: ACTION_HISTORY, useExisting: AgentActions },
     { provide: BUILD_TOKENS, useExisting: AgentActions },
