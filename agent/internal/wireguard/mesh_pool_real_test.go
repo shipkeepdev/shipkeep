@@ -4,7 +4,6 @@ package wireguard
 
 import (
 	"context"
-	"errors"
 	"net"
 	"net/netip"
 	"os"
@@ -161,12 +160,29 @@ func TestRealMeshRoutesTheContainerPool(t *testing.T) {
 		t.Fatalf("allowed IPs without a pool %v", got)
 	}
 
-	// A network of the server inside another server's block conflicts with the pool.
+	// A network of the server inside another server's block overlaps the pool (#654): shipkeep0
+	// stays up and runs the set as if it had no pool, and the mesh says so.
 	dummy(t, "sk-foreign", "10.216.16.1/27")
-	if err := set(3, "10.216.0.0/13"); !errors.Is(err, ErrConflict) {
-		t.Fatalf("a network in another block did not conflict: %v", err)
+	must(t, set(3, "10.216.0.0/13"))
+	if present, err := (NetlinkLink{}).Present(t.Context()); err != nil || !present {
+		t.Fatalf("%s went down over a pool that overlaps: %v %v", Interface, present, err)
 	}
-	if present, err := (NetlinkLink{}).Present(t.Context()); err != nil || present {
-		t.Fatalf("%s stayed up after a conflict: %v %v", Interface, present, err)
+	if routes, got, ips := poolRoutes(t), forwarding(t), allowedIPs(t); len(routes) != 0 || got != "0" || !slices.Equal(ips, []string{"10.210.7.2/32"}) {
+		t.Fatalf("with a pool that overlaps: routes %v, forwarding %s, allowed IPs %v", routes, got, ips)
+	}
+	if !mesh.PoolOverlaps() || mesh.Version() != 3 {
+		t.Fatalf("overlaps %v, version %d", mesh.PoolOverlaps(), mesh.Version())
+	}
+	// The network goes: the next check takes the pool back.
+	conn, err = rtnetlink.Dial(nil)
+	must(t, err)
+	must(t, conn.Link.Delete(linkIndex(t, conn, "sk-foreign")))
+	_ = conn.Close()
+	mesh.check(t.Context())
+	if routes, got, ips := poolRoutes(t), forwarding(t), allowedIPs(t); !slices.Equal(routes, []netip.Prefix{netip.MustParsePrefix("10.216.0.0/13")}) || got != "1" || !slices.Equal(ips, []string{"10.210.7.2/32", "10.216.16.0/21"}) {
+		t.Fatalf("after the overlap went: routes %v, forwarding %s, allowed IPs %v", routes, got, ips)
+	}
+	if mesh.PoolOverlaps() {
+		t.Fatal("the pool still overlaps after the network went")
 	}
 }
