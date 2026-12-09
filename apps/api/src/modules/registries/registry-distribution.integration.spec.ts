@@ -73,6 +73,27 @@ describe('the installation registry with Distribution', () => {
       headers: { authorization: `Bearer ${token}` },
     });
 
+  // #543: Distribution parses a token's header before it checks the token, and go-jose before
+  // 4.1.6 validated an RSA key found there in time cubic in its size (GHSA-mgcc-cww5-fp2q). The
+  // advisory's key, straight to the registry without Caddy's filter: Distribution 3.1.2 took 2.8 s
+  // for this one request on 2026-12-09, 3.1.3 about a millisecond.
+  it('refuses at once a token whose header carries an oversized RSA key (#543)', async () => {
+    const b64 = (value: string | Uint8Array) => Buffer.from(value).toString('base64url');
+    // A 16 384-bit p, as in the advisory: the cost is in validating it, whatever the other values.
+    const p = new Uint8Array(2048);
+    p[0] = 0x80;
+    p[2047] = 0x01;
+    const n = new Uint8Array(257);
+    n[0] = 0x01;
+    const jwk = { kty: 'RSA', n: b64(n), e: 'AQAB', d: 'Aw', p: b64(p), q: 'Aw' };
+    const token = `${b64(JSON.stringify({ alg: 'RS256', jwk }))}.${b64('{}')}.${b64('not-a-real-signature')}`;
+    const started = performance.now();
+    const answer = await upload(`${fixture.organizationId}/${applicationId}`, token);
+    const elapsed = performance.now() - started;
+    expect(answer.status).toBe(401);
+    expect(elapsed).toBeLessThan(1_000);
+  });
+
   it("pushes with a build's grant, to its application's repository only", async () => {
     const repository = `${fixture.organizationId}/${applicationId}`;
     const push = await tokenFor(true, `repository:${repository}:pull,push`);
