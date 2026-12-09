@@ -7,7 +7,7 @@ import type { AppConfig } from '../platform/config/app-config';
 
 /** CNCF Distribution, the image deploy/dev/compose.yml pins (ADR 0030). */
 export const DISTRIBUTION_TEST_IMAGE =
-  'registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c';
+  'registry:3.1.3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469';
 
 /**
  * A Distribution registry for one spec file, with token authentication: it trusts the keys of

@@ -27,9 +27,18 @@ export class PrivateNetworkReports implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.reports.register((identity, report) =>
-      this.record(identity, report.privateNetworkVersion, report.privateNetworkUnready),
-    );
+    // A report it cannot record leaves the node connected: the next one, 30 seconds later, says it
+    // again. The failure is logged here, outside record's transaction, which has rolled back.
+    this.reports.register(async (identity, report) => {
+      try {
+        await this.record(identity, report.privateNetworkVersion, report.privateNetworkUnready);
+      } catch (error) {
+        this.logger.warn(
+          { organizationId: identity.organizationId, nodeId: identity.nodeId },
+          `private network report not recorded: ${error instanceof Error ? error.message : 'unknown error'}`,
+        );
+      }
+    });
   }
 
   /**

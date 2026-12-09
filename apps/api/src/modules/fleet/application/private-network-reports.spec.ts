@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import type { DomainEvent } from '@shipkeep/domain';
 import { StateReportSchema } from '@shipkeep/proto-ts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import type { NodeRecord } from '../domain/node';
@@ -131,5 +131,16 @@ describe('PrivateNetworkReports (ADR 0034)', () => {
       3n,
       "the private network's firewall is not set",
     ]);
+  });
+
+  it('leaves the stream alone when a state report cannot be recorded', async () => {
+    const { service, reports, transaction } = setup();
+    service.onModuleInit();
+    vi.spyOn(transaction, 'runTenant').mockRejectedValue(new Error('database unavailable'));
+    const report = create(StateReportSchema, {
+      privateNetworkVersion: version,
+      privateNetworkUnready: '',
+    });
+    await expect(reports.deliver(identity, report)).resolves.toBeUndefined();
   });
 });

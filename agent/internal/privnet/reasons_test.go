@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -35,10 +36,21 @@ func TestTheControlPlaneKnowsEveryUnreadyReason(t *testing.T) {
 			continue
 		}
 		ast.Inspect(fn.Body, func(node ast.Node) bool {
-			if ret, ok := node.(*ast.ReturnStmt); ok && len(ret.Results) == 1 {
-				if ident, ok := ret.Results[0].(*ast.Ident); ok && ident.Name != "nil" {
-					returned = append(returned, ident.Name)
-				}
+			ret, ok := node.(*ast.ReturnStmt)
+			if !ok {
+				return true
+			}
+			// Every reason is one of the package's fixed errors, returned as it is: a wrapped or
+			// built error would reach the control plane as a text it does not know.
+			if len(ret.Results) != 1 {
+				t.Fatal("capable has a return without exactly one result")
+			}
+			ident, ok := ret.Results[0].(*ast.Ident)
+			if !ok {
+				t.Fatalf("capable returns %s: return one of the fixed errors as it is", types.ExprString(ret.Results[0]))
+			}
+			if ident.Name != "nil" {
+				returned = append(returned, ident.Name)
 			}
 			return true
 		})
