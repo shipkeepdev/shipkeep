@@ -542,11 +542,61 @@ func TestMeshRoutesTheContainerPool(t *testing.T) {
 	if len(link.peers) != 3 || link.peers[1].Block != netip.MustParsePrefix("10.216.72.0/21") {
 		t.Fatalf("peers %+v", link.peers)
 	}
-	// A pool that comes to overlap a network of the server, while the range does not, takes the
-	// mesh down.
+	// A pool that comes to overlap a network of the server, while the range does not, is left out
+	// (#654): the mesh runs the same set as if it had no pool, one allowed IP per peer, and the
+	// private network is unready.
 	link.set(func(l *fakeLink) { l.conflictOn = netip.MustParsePrefix("10.216.0.0/13") })
 	mesh.check(context.Background())
-	if calls := link.take(); !slices.Equal(calls, []string{"conflicts 10.210.3.0/24", "conflicts 10.216.0.0/13 except 10.216.56.0/21", "down"}) {
-		t.Fatalf("an overlapping pool kept the mesh up: %v", calls)
+	pool := []string{"conflicts 10.210.3.0/24", "conflicts 10.216.0.0/13 except 10.216.56.0/21"}
+	if calls := link.take(); !slices.Equal(calls, append(slices.Clone(pool), append(slices.Clone(pool), "up 10.210.3.7/24", "configure")...)) {
+		t.Fatalf("an overlapping pool was not left out: %v", calls)
+	}
+	if !mesh.PoolOverlaps() || mesh.Version() != 5 || !link.present || len(link.peers) != 3 {
+		t.Fatalf("overlaps %v, version %d, present %v, %d peers", mesh.PoolOverlaps(), mesh.Version(), link.present, len(link.peers))
+	}
+	for _, peer := range link.peers {
+		if peer.Block.IsValid() {
+			t.Fatalf("a peer kept its block: %+v", peer)
+		}
+	}
+	// The next checks keep it out, and put back the address and routes without it.
+	mesh.check(context.Background())
+	if calls := link.take(); !slices.Equal(calls, append(slices.Clone(pool), "up 10.210.3.7/24")) {
+		t.Fatalf("calls while the pool overlaps: %v", calls)
+	}
+	// The overlap goes: the pool and the blocks come back.
+	link.set(func(l *fakeLink) { l.conflictOn = netip.Prefix{} })
+	mesh.check(context.Background())
+	if calls := link.take(); !slices.Equal(calls, append(slices.Clone(pool), append(slices.Clone(pool), "up 10.210.3.7/24 pool 10.216.0.0/13", "configure")...)) {
+		t.Fatalf("the pool did not come back: %v", calls)
+	}
+	if mesh.PoolOverlaps() || link.peers[1].Block != netip.MustParsePrefix("10.216.72.0/21") {
+		t.Fatalf("overlaps %v, peers %+v", mesh.PoolOverlaps(), link.peers)
+	}
+	// The range overlapping a network still takes the mesh down (ADR 0033).
+	link.set(func(l *fakeLink) { l.conflict = true })
+	mesh.check(context.Background())
+	if calls := link.take(); !slices.Equal(calls, []string{"conflicts 10.210.3.0/24", "down"}) || link.present {
+		t.Fatalf("an overlapping range kept the mesh up: %v", calls)
+	}
+}
+
+// #654: a set with a pool that already overlaps a network of the server is applied without it.
+func TestMeshLeavesOutAPoolThatOverlapsWhenTheSetArrives(t *testing.T) {
+	mesh, link, _ := testMesh(t)
+	link.set(func(l *fakeLink) { l.conflictOn = netip.MustParsePrefix("10.216.0.0/13") })
+	if err := apply(t, mesh, pooledPeers()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"conflicts 10.210.3.0/24", "conflicts 10.216.0.0/13 except 10.216.56.0/21", "up 10.210.3.7/24", "configure"}
+	if calls := link.take(); !slices.Equal(calls, want) || !mesh.PoolOverlaps() || mesh.Version() != 5 {
+		t.Fatalf("calls %v, overlaps %v, version %d", calls, mesh.PoolOverlaps(), mesh.Version())
+	}
+	// A set without a pool clears it.
+	if err := apply(t, mesh, validPeers()); err != nil {
+		t.Fatal(err)
+	}
+	if mesh.PoolOverlaps() {
+		t.Fatal("a set without a pool still overlaps")
 	}
 }
