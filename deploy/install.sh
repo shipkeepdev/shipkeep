@@ -1006,6 +1006,9 @@ if [[ -n $migrate ]]; then
   docker_config_with_mark "$work"
   # Changes start here. Each step leaves a server that runs: the old agent, or the new one under
   # the old or the guarded unit, Docker with or without the egress proxy. Running this again goes on.
+  # The package lists first: a server installed long ago may hold none for the packages below, or
+  # lists whose files its mirror no longer has (nftables, the builder's).
+  apt-get update -qq </dev/null
   prepare_egress "$work"
   # The builder (ADR 0030), stopped until the guard holds its rule; the agent restarts below in
   # its group, for the socket.

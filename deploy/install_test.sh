@@ -518,6 +518,17 @@ done
 # shellcheck disable=SC2016 # as above
 grep -qxF '  if docker_guarded "$slice" && docker_accepts_mark; then' deploy/install.sh || die 'Docker keeps running without the mark'
 grep -q '^  docker_accepts_mark || fail ' deploy/install.sh || die 'the restart is not checked for the mark'
+# --migrate refreshes the package lists before the first package it installs, as a fresh install
+# does: a server installed long ago may hold stale lists, or none.
+# shellcheck disable=SC2016 # the installer's lines, as written
+migrate_update=$(grep -n '^  apt-get update -qq </dev/null$' deploy/install.sh | cut -d: -f1 | while read -r line; do
+  ((line > $(grep -n '^  # Changes start here' deploy/install.sh | cut -d: -f1))) && echo "$line" && break
+done)
+# shellcheck disable=SC2016 # as above
+migrate_first_install=$(grep -n '^  prepare_egress "$work"$' deploy/install.sh | head -1 | cut -d: -f1)
+if [[ -z $migrate_update || -z $migrate_first_install ]] || ((migrate_update > migrate_first_install)); then
+  die '--migrate installs packages before it refreshes the package lists'
+fi
 # shellcheck source=/dev/null
 . deploy/docker-repository-test.sh
 check_docker_repository deploy/install.sh "$work/apt"
