@@ -4,7 +4,7 @@ import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { nodePrivateNetworkReported } from '../domain/events';
 import type { NodeIdentity } from '../domain/node-identity';
 import { plausibleVersion } from '../domain/peer-set';
-import { recordedUnready } from '../domain/private-network';
+import { agentReportsPrivateNetwork, recordedUnready } from '../domain/private-network';
 
 import { FLEET_TRANSACTION, type FleetTransaction, NODE_STORE, type NodeStore } from './ports';
 import { StateReports } from './state-reports';
@@ -50,7 +50,13 @@ export class PrivateNetworkReports implements OnModuleInit {
           { organizationId, nodeId },
           'private network set version too far ahead, ignored',
         );
-      const reason = recordedUnready(unready);
+      // An agent that predates the reports leaves the fields unset: it has said nothing, and is
+      // never taken as able to serve a routed network.
+      const node = await this.nodes.findById(organizationId, nodeId);
+      if (!node) return;
+      const reason = agentReportsPrivateNetwork(node.facts['agent_version'])
+        ? recordedUnready(unready)
+        : null;
       const before = await this.nodes.setPrivateNetworkReport(
         organizationId,
         nodeId,

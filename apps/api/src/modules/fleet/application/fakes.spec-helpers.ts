@@ -122,7 +122,7 @@ export class MemoryNodeStore implements NodeStore {
     organizationId: string,
     id: string,
     version: bigint,
-    unready: string,
+    unready: string | null,
   ): Promise<{ readonly version: bigint; readonly unready: string | null } | undefined> {
     const index = this.nodes.findIndex(
       (node) =>

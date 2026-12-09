@@ -136,14 +136,15 @@ export interface NodeStore {
   ): Promise<boolean>;
   /**
    * Run under `runTenant(organizationId)`: what a node says of its private network (ADR 0034),
-   * the version of the set it applied and why it cannot serve a routed network yet. Returns what
-   * it replaced, or undefined when nothing changed (the same report, or no such node).
+   * the version of the set it applied and why it cannot serve a routed network yet, null when it
+   * has not said. Returns what it replaced, or undefined when nothing changed (the same report, or
+   * no such node).
    */
   setPrivateNetworkReport(
     organizationId: string,
     id: string,
     version: bigint,
-    unready: string,
+    unready: string | null,
   ): Promise<{ readonly version: bigint; readonly unready: string | null } | undefined>;
   /**
    * Run under `runTenant(organizationId)`: the peer set version a node says it applied. Returns

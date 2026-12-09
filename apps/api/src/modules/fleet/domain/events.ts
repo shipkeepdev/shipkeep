@@ -117,7 +117,7 @@ export function nodePrivateNetworkReported(input: {
   organizationId: string;
   nodeId: string;
   from: { readonly version: bigint; readonly unready: string | null };
-  to: { readonly version: bigint; readonly unready: string };
+  to: { readonly version: bigint; readonly unready: string | null };
 }): DomainEvent {
   return createEvent({
     type: 'fleet.node.private_network_reported',

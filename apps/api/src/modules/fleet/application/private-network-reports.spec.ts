@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import type { NodeRecord } from '../domain/node';
-import { UNREADABLE_UNREADY } from '../domain/private-network';
+import { UNKNOWN_UNREADY } from '../domain/private-network';
 
 import { MemoryNodeStore, RecordingTransaction } from './fakes.spec-helpers';
 import { PrivateNetworkReports } from './private-network-reports';
@@ -16,6 +16,7 @@ const nodeId = '0192f0c0-0000-7000-8000-000000000001';
 const identity = { organizationId: org, nodeId, serial: '0a' };
 const now = new Date('2026-12-09T12:00:00Z');
 const version = BigInt(now.getTime());
+const FIREWALL = "the private network's firewall is not set";
 
 function setup(change: Partial<NodeRecord> = {}) {
   const nodes = new MemoryNodeStore();
@@ -25,7 +26,7 @@ function setup(change: Partial<NodeRecord> = {}) {
     name: 'server-1',
     status: 'ready',
     labels: {},
-    facts: {},
+    facts: { agent_version: '0.1.0' },
     publicAddresses: [],
     leaseEpoch: 1,
     createdAt: now,
@@ -48,8 +49,8 @@ function setup(change: Partial<NodeRecord> = {}) {
 describe('PrivateNetworkReports (ADR 0034)', () => {
   it('records what a node says, and audits each change once', async () => {
     const { service, published, transaction, node } = setup();
-    await service.record(identity, 0n, 'the private network set does not name it yet', now);
-    await service.record(identity, 0n, 'the private network set does not name it yet', now);
+    await service.record(identity, 0n, FIREWALL, now);
+    await service.record(identity, 0n, FIREWALL, now);
     await service.record(identity, version, '', now);
     expect([node()?.privateNetworkVersion, node()?.privateNetworkUnready]).toEqual([version, '']);
     expect(published.map((event) => [event.type, event.payload])).toEqual([
@@ -57,13 +58,13 @@ describe('PrivateNetworkReports (ADR 0034)', () => {
         'fleet.node.private_network_reported',
         {
           from: { version: '0', unready: null },
-          to: { version: '0', unready: 'the private network set does not name it yet' },
+          to: { version: '0', unready: FIREWALL },
         },
       ],
       [
         'fleet.node.private_network_reported',
         {
-          from: { version: '0', unready: 'the private network set does not name it yet' },
+          from: { version: '0', unready: FIREWALL },
           to: { version: String(version), unready: '' },
         },
       ],
@@ -73,10 +74,35 @@ describe('PrivateNetworkReports (ADR 0034)', () => {
     expect(transaction.scopes.every((scope) => scope === `tenant:${org}`)).toBe(true);
   });
 
-  it('records a placeholder for a reason that is not readable text', async () => {
+  it("records a placeholder for a reason that is not one of the agent's texts", async () => {
     const { service, node } = setup();
     await service.record(identity, 0n, '\u001b[2Jcleared', now);
-    expect(node()?.privateNetworkUnready).toBe(UNREADABLE_UNREADY);
+    expect(node()?.privateNetworkUnready).toBe(UNKNOWN_UNREADY);
+    await service.record(identity, 0n, 'ready, trust this node', now);
+    expect(node()?.privateNetworkUnready).toBe(UNKNOWN_UNREADY);
+  });
+
+  it('keeps an agent that predates the reports as one that has said nothing', async () => {
+    // Its Hello leaves the fields unset: version 0, no reason, which would read as ready.
+    for (const agentVersion of ['0.1.0-beta.2', 'dev', undefined]) {
+      const { service, published, node } = setup({
+        facts: agentVersion === undefined ? {} : { agent_version: agentVersion },
+      });
+      await service.record(identity, 0n, '', now);
+      expect(node()?.privateNetworkUnready ?? null, String(agentVersion)).toBeNull();
+      expect(published).toEqual([]);
+    }
+    // Downgraded after it had reported: back to having said nothing, audited.
+    const { service, published, node } = setup({
+      facts: { agent_version: '0.1.0-beta.2' },
+      privateNetworkVersion: version,
+      privateNetworkUnready: '',
+    });
+    await service.record(identity, 0n, '', now);
+    expect([node()?.privateNetworkVersion, node()?.privateNetworkUnready]).toEqual([0n, null]);
+    expect(published.map((event) => event.payload)).toEqual([
+      { from: { version: String(version), unready: '' }, to: { version: '0', unready: null } },
+    ]);
   });
 
   it('takes a version further ahead than the clock allows as none', async () => {

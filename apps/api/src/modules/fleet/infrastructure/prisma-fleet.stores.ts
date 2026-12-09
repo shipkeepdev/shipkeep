@@ -148,7 +148,7 @@ export class PrismaNodeStore implements NodeStore {
     organizationId: string,
     id: string,
     version: bigint,
-    unready: string,
+    unready: string | null,
   ): Promise<{ readonly version: bigint; readonly unready: string | null } | undefined> {
     // Unchanged most of the time: a state report every 30 seconds writes nothing then.
     const node = await this.database.client.node.findFirst({

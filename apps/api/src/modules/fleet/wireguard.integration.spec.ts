@@ -412,7 +412,7 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     const node = await enroll(second, 'private-network');
     const identity = { organizationId: second, nodeId: node.nodeId, serial: '0a' };
     const reports = app.get(PrivateNetworkReports);
-    const reason = 'the private network set does not name this network yet';
+    const reason = "the private network's firewall is not set";
     await reports.record(identity, 0n, reason);
     await reports.record(identity, 0n, reason);
     const version = BigInt(Date.now());
