@@ -133,26 +133,27 @@ import { StateReports } from './application/state-reports';
     },
     {
       provide: CONTAINER_POOL,
-      inject: [ConfigService],
-      // A value set that the agent would refuse is refused at startup, as the WireGuard pool. Unset,
-      // with a default that overlaps the WireGuard pool, the private network stays off (empty).
-      useFactory: (config: ConfigService<ParsedConfig, true>) => {
-        const wireGuard = parseWireGuardPool(
-          config.get('SHIPKEEP_WIREGUARD_POOL', { infer: true }),
-        );
+      inject: [AppConfig],
+      // A value set that the agent would refuse is refused at startup, as the WireGuard pool. `off`,
+      // or unset with a default that overlaps the WireGuard pool: the private network stays off.
+      // Through AppConfig, which reads an empty variable as unset.
+      useFactory: (config: AppConfig) => {
+        const wireGuard = parseWireGuardPool(config.get('SHIPKEEP_WIREGUARD_POOL'));
         // The WIREGUARD_POOL provider refuses that pool at startup with its own message.
         if (!wireGuard) throw new Error('SHIPKEEP_WIREGUARD_POOL is invalid.');
-        const setting = containerPoolSetting(
-          config.get('SHIPKEEP_CONTAINER_POOL', { infer: true }),
-          wireGuard,
-        );
+        const setting = containerPoolSetting(config.get('SHIPKEEP_CONTAINER_POOL'), wireGuard);
+        const logger = new Logger('Fleet');
         if (setting.kind === 'pool') return setting.pool;
+        if (setting.chosen) {
+          logger.log('SHIPKEEP_CONTAINER_POOL is off: the private network between servers is off.');
+          return '';
+        }
         if (setting.kind === 'invalid')
           throw new Error(
-            `SHIPKEEP_CONTAINER_POOL must be a private, aligned IPv4 /13 apart from SHIPKEEP_WIREGUARD_POOL (${wireGuard.cidr}), such as ${setting.suggestion}.`,
+            `SHIPKEEP_CONTAINER_POOL must be a private, aligned IPv4 /13 apart from SHIPKEEP_WIREGUARD_POOL (${wireGuard.cidr}), such as ${setting.suggestion}, or off.`,
           );
-        new Logger('Fleet').error(
-          `SHIPKEEP_CONTAINER_POOL is unset, and its default, ${DEFAULT_CONTAINER_POOL}, overlaps SHIPKEEP_WIREGUARD_POOL (${wireGuard.cidr}): the private network between servers stays off. Set SHIPKEEP_CONTAINER_POOL to a private, aligned IPv4 /13 apart from it, such as ${setting.suggestion}, before enrolling servers that use it.`,
+        logger.error(
+          `SHIPKEEP_CONTAINER_POOL is unset, and its default, ${DEFAULT_CONTAINER_POOL}, overlaps SHIPKEEP_WIREGUARD_POOL (${wireGuard.cidr}): the private network between servers stays off. Set SHIPKEEP_CONTAINER_POOL to a private, aligned IPv4 /13 apart from it, such as ${setting.suggestion}, before enrolling servers that use it, or to off.`,
         );
         return '';
       },

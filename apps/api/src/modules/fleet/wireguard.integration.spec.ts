@@ -62,8 +62,9 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
   let db: FleetDatabase;
   let adminUrl = '';
   const previousUrl = process.env['DATABASE_URL'];
-  // The assertions name addresses of the default pool, whatever the environment sets.
+  // The assertions name addresses of the default pools, whatever the environment sets.
   const previousPool = process.env['SHIPKEEP_WIREGUARD_POOL'];
+  const previousContainerPool = process.env['SHIPKEEP_CONTAINER_POOL'];
 
   beforeAll(async () => {
     if (!previousUrl) container = await new PostgreSqlContainer(POSTGRES_TEST_IMAGE).start();
@@ -79,6 +80,7 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     process.env['SHIPKEEP_KEK_FILE'] = kekPath;
     process.env['LOG_LEVEL'] = 'error';
     process.env['SHIPKEEP_WIREGUARD_POOL'] = '10.210.0.0/16';
+    process.env['SHIPKEEP_CONTAINER_POOL'] = '10.216.0.0/13';
     const bootstrap = await import('../../bootstrap.js');
     const created = await bootstrap.createApp();
     await created.init();
@@ -93,6 +95,9 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     else process.env['DATABASE_URL'] = previousUrl;
     if (previousPool === undefined) Reflect.deleteProperty(process.env, 'SHIPKEEP_WIREGUARD_POOL');
     else process.env['SHIPKEEP_WIREGUARD_POOL'] = previousPool;
+    if (previousContainerPool === undefined)
+      Reflect.deleteProperty(process.env, 'SHIPKEEP_CONTAINER_POOL');
+    else process.env['SHIPKEEP_CONTAINER_POOL'] = previousContainerPool;
   });
 
   const enroll = async (organizationId: string, hostname: string) => {

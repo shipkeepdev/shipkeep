@@ -98,30 +98,48 @@ export function parseContainerPool(text: string, wireGuard: WireGuardPool): stri
   return `${dotted(parsed.base)}/${String(parsed.prefix)}`;
 }
 
-/** The pools offered when the default does not fit: one in each private block. */
-const CONTAINER_POOL_CANDIDATES = [DEFAULT_CONTAINER_POOL, '172.16.0.0/13', '100.64.0.0/13'];
+/** The value of `SHIPKEEP_CONTAINER_POOL` that turns the private network off. */
+export const CONTAINER_POOL_OFF = 'off';
 
 /**
- * The installation's container pool, from `SHIPKEEP_CONTAINER_POOL` (`text`, undefined when unset)
- * and the WireGuard pool:
+ * The pools offered when the default does not fit: the other /13s of 10.0.0.0/8, then one of the
+ * shared range. Never 172.16.0.0/12, where Docker puts its default bridge and networks.
+ */
+const CONTAINER_POOL_CANDIDATES = [
+  ...[216, 224, 232, 240, 248, 208, 200, 192, 184, 176, 168, 160, 152, 144, 136, 128].map(
+    (octet) => `10.${String(octet)}.0.0/13`,
+  ),
+  ...[120, 112, 104, 96, 88, 80, 72, 64, 56, 48, 40, 32, 24, 16, 8, 0].map(
+    (octet) => `10.${String(octet)}.0.0/13`,
+  ),
+  '100.64.0.0/13',
+];
+
+/**
+ * The installation's container pool, from `SHIPKEEP_CONTAINER_POOL` (`text`; undefined or empty
+ * when unset) and the WireGuard pool:
  * - `pool`, in canonical text;
  * - `invalid`, for a value set that the agent would refuse: the control plane refuses to start;
- * - `off`, when it is unset and the default overlaps the WireGuard pool, which an installation
- *   may have chosen before ADR 0034: the private network stays off, the mesh works as before.
- * The last two carry a pool that would fit, to suggest.
+ * - `off`, chosen with `off`, or when it is unset and the default overlaps the WireGuard pool,
+ *   which an installation may have chosen before ADR 0034: the private network stays off, and the
+ *   mesh works as before.
+ * `invalid` and an `off` not chosen carry a pool that would fit, to suggest.
  */
 export function containerPoolSetting(
   text: string | undefined,
   wireGuard: WireGuardPool,
 ):
   | { readonly kind: 'pool'; readonly pool: string }
-  | { readonly kind: 'invalid' | 'off'; readonly suggestion: string } {
-  const pool = parseContainerPool(text ?? DEFAULT_CONTAINER_POOL, wireGuard);
+  | { readonly kind: 'off'; readonly chosen: true }
+  | { readonly kind: 'invalid' | 'off'; readonly chosen?: false; readonly suggestion: string } {
+  const unset = text === undefined || text === '';
+  if (text === CONTAINER_POOL_OFF) return { kind: 'off', chosen: true };
+  const pool = parseContainerPool(unset ? DEFAULT_CONTAINER_POOL : text, wireGuard);
   if (pool) return { kind: 'pool', pool };
   const suggestion =
     CONTAINER_POOL_CANDIDATES.find((candidate) => parseContainerPool(candidate, wireGuard)) ??
-    '172.16.0.0/13';
-  return { kind: text === undefined ? 'off' : 'invalid', suggestion };
+    '100.64.0.0/13';
+  return { kind: unset ? 'off' : 'invalid', suggestion };
 }
 
 /**

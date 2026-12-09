@@ -136,21 +136,24 @@ describe('the container pool (ADR 0034)', () => {
     expect(parseContainerPool('172.16.0.0/13', wide)).toBe('172.16.0.0/13');
   });
 
-  it('takes the default when unset, and keeps the private network off when it does not fit', () => {
-    expect(containerPoolSetting(undefined, mesh)).toEqual({ kind: 'pool', pool: '10.216.0.0/13' });
+  it('takes the default when unset or empty, and keeps the private network off when it does not fit', () => {
+    for (const unset of [undefined, ''])
+      expect(containerPoolSetting(unset, mesh)).toEqual({ kind: 'pool', pool: '10.216.0.0/13' });
     expect(containerPoolSetting('172.16.0.0/13', mesh)).toEqual({
       kind: 'pool',
       pool: '172.16.0.0/13',
     });
+    expect(containerPoolSetting('off', mesh)).toEqual({ kind: 'off', chosen: true });
     // An installation of before ADR 0034 whose WireGuard pool holds the default: the control
     // plane still starts, without a pool, and suggests one that fits.
-    for (const text of ['10.0.0.0/8', '10.208.0.0/12', '10.216.0.0/16']) {
+    for (const [text, suggestion] of [
+      ['10.0.0.0/8', '100.64.0.0/13'],
+      ['10.208.0.0/12', '10.224.0.0/13'],
+      ['10.216.0.0/16', '10.224.0.0/13'],
+    ] as const) {
       const wireGuard = parseWireGuardPool(text);
       if (!wireGuard) throw new Error(text);
-      expect(containerPoolSetting(undefined, wireGuard), text).toEqual({
-        kind: 'off',
-        suggestion: '172.16.0.0/13',
-      });
+      expect(containerPoolSetting(undefined, wireGuard), text).toEqual({ kind: 'off', suggestion });
     }
     // A value set that the agent would refuse stops the control plane, with a pool that fits.
     const shared = parseWireGuardPool('172.16.0.0/12');
@@ -163,6 +166,24 @@ describe('the container pool (ADR 0034)', () => {
       kind: 'invalid',
       suggestion: '10.216.0.0/13',
     });
+  });
+
+  // Docker puts its default bridge (172.17.0.0/16) and networks (172.18 to 172.31) in 172.16.0.0/12.
+  it('never suggests a pool where Docker puts its own networks, and always one that fits', () => {
+    for (const text of [
+      '10.0.0.0/8',
+      '10.216.0.0/16',
+      '10.128.0.0/9',
+      '100.64.0.0/10',
+      '192.168.0.0/16',
+    ]) {
+      const wireGuard = parseWireGuardPool(text);
+      if (!wireGuard) throw new Error(text);
+      const setting = containerPoolSetting('8.8.0.0/13', wireGuard);
+      if (setting.kind !== 'invalid') throw new Error(`${text}: not refused`);
+      expect(parseContainerPool(setting.suggestion, wireGuard), text).toBe(setting.suggestion);
+      expect(setting.suggestion.startsWith('172.'), text).toBe(false);
+    }
   });
 
   it("numbers a server's block by its host, as the agent derives it", () => {
