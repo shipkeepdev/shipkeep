@@ -397,7 +397,7 @@ The agent only adopts or changes resources that carry its `sk.managed=true` labe
       - the environment's names, case-insensitive, with a 5 s TTL;
       - `NXDOMAIN` for any other name under `.internal`;
       - `REFUSED` for `ANY`, zone transfers and a source outside the subnet, `NOTIMP` for updates;
-      - everything else forwarded to the first three name servers of the host's `/etc/resolv.conf`, under an id of its own, and taken back only for that id and question, within 4 s in all.
+      - everything else forwarded to the first three name servers of the host's `/etc/resolv.conf`, under an id of its own, and taken back only for that id and question, within 4 s in all. The file is read again when it changes, looked at most once every 5 s: one rewritten after the agent started, or missing at first, needs no restart. A file briefly missing or empty, as during a rewrite, keeps the name servers last read; until a first read succeeds, such a query gets `SERVFAIL`.
 
       Internal names are answered at once; forwarded queries wait in a pool of their own (64 per gateway, 8 per container, `SERVFAIL` at once beyond), so a slow host resolver never delays an internal name. Over TCP a source outside the subnet is closed at once, and a container holds at most two connections. Each source has 200 queries a second, with a burst of 400. An answer larger than the client's UDP size (512 bytes, or what EDNS announces, at most 1232) comes back truncated. Port 53 needs `CAP_NET_BIND_SERVICE`, which the server installer grants with the rest of ADR 0034; until then the agent logs once that the DNS cannot listen.
 
