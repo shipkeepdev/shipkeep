@@ -85,7 +85,7 @@ describe('private addresses with PostgreSQL', () => {
           block: BLOCK,
         }),
       );
-    // Five placements of the same environment at once: one /27, under the node's lock.
+    // Five placements of the same environment at once: one /27, under the organization's lock.
     const subnets = await Promise.all(Array.from({ length: 5 }, subnetFor));
     expect(new Set(subnets.map((subnet) => subnet.subnet))).toEqual(new Set(['10.216.8.0/27']));
     const [subnet] = subnets as [EnvironmentSubnet, ...EnvironmentSubnet[]];
@@ -124,6 +124,96 @@ describe('private addresses with PostgreSQL', () => {
       'container_address.assigned',
       'container_address.assigned',
       'environment_subnet.assigned',
+    ]);
+  });
+
+  it('serves two placements over the same two servers, taken in opposite orders, at once', async () => {
+    const one = await enrollTestNode(fixture, {
+      facts: { hostname: 'edge-cross-one.example.com' },
+      ready: false,
+    });
+    const two = await enrollTestNode(fixture, {
+      facts: { hostname: 'edge-cross-two.example.com' },
+      ready: false,
+    });
+    const other = (
+      (
+        await fixture
+          .post(`${fixture.project}/environments`, 'owner', { name: 'crossing' })
+          .expect(201)
+      ).body as { id: string }
+    ).id;
+    const addresses = fixture.app.get(PrivateAddresses);
+    const placement = (environmentId: string, nodes: string[]) =>
+      run(fixture.organizationId, async () => {
+        const given: string[] = [];
+        for (const nodeId of nodes) {
+          given.push(
+            (
+              await addresses.subnetFor({
+                organizationId: fixture.organizationId,
+                projectId: fixture.projectId,
+                environmentId,
+                nodeId,
+                block: BLOCK,
+              })
+            ).subnet,
+          );
+          // Long enough for the other placement to reach its first server meanwhile.
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        return given;
+      });
+    // Locks per server taken in these orders deadlocked (PostgreSQL aborts one of them).
+    const [first, second] = await Promise.all([
+      placement(fixture.environmentId, [one, two]),
+      placement(other, [two, one]),
+    ]);
+    expect(first).toHaveLength(2);
+    expect(second).toHaveLength(2);
+  });
+
+  it('gives an allocation whose address was released a new one, and the released one to no one', async () => {
+    const nodeId = await enrollTestNode(fixture, {
+      facts: { hostname: 'edge-released.example.com' },
+      ready: false,
+    });
+    const addresses = fixture.app.get(PrivateAddresses);
+    const subnet = await run(fixture.organizationId, () =>
+      addresses.subnetFor({
+        organizationId: fixture.organizationId,
+        projectId: fixture.projectId,
+        environmentId: fixture.environmentId,
+        nodeId,
+        block: BLOCK,
+      }),
+    );
+    const [allocationId] = await placed(nodeId, 'released-api', 1);
+    if (!allocationId) throw new Error('no allocation');
+    const addressFor = () =>
+      run(fixture.organizationId, () =>
+        addresses.addressFor({
+          organizationId: fixture.organizationId,
+          allocationId,
+          nodeId,
+          subnet,
+        }),
+      );
+    expect(await addressFor()).toBe('10.216.8.2');
+    // The container stopped: its address is released, and the servers drop it.
+    await sql('UPDATE container_addresses SET released_version = 7 WHERE allocation_id = $1', [
+      allocationId,
+    ]);
+    expect(await addressFor()).toBe('10.216.8.3');
+    expect(await addressFor()).toBe('10.216.8.3');
+    expect(
+      await sql(
+        'SELECT host, released_version::text AS released FROM container_addresses WHERE allocation_id = $1 ORDER BY host',
+        [allocationId],
+      ),
+    ).toEqual([
+      { host: 2, released: '7' },
+      { host: 3, released: null },
     ]);
   });
 

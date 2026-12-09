@@ -3,16 +3,16 @@ import { Injectable } from '@nestjs/common';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { PrivateAddressStore } from '../application/ports';
 
-/** Arbitrary key of the transaction lock that serializes a node's private addresses (ADR 0034). */
+/** Arbitrary key of the transaction lock that serializes an organization's private addresses. */
 const PRIVATE_ADDRESSES_LOCK = 7_315_333;
 
 @Injectable()
 export class PrismaPrivateAddressStore implements PrivateAddressStore {
   constructor(private readonly database: PrismaUnitOfWork) {}
 
-  async lockNode(_organizationId: string, nodeId: string): Promise<void> {
+  async lock(organizationId: string): Promise<void> {
     await this.database.client
-      .$executeRaw`SELECT pg_advisory_xact_lock(${PRIVATE_ADDRESSES_LOCK}::int, hashtext(${nodeId}))`;
+      .$executeRaw`SELECT pg_advisory_xact_lock(${PRIVATE_ADDRESSES_LOCK}::int, hashtext(${organizationId}))`;
   }
 
   async heldSubnet(
@@ -50,7 +50,8 @@ export class PrismaPrivateAddressStore implements PrivateAddressStore {
     allocationId: string,
   ): Promise<{ readonly subnetIndex: number; readonly host: number } | undefined> {
     const row = await this.database.client.containerAddress.findFirst({
-      where: { organizationId, allocationId },
+      // A released address is being dropped by the servers: the allocation holds it no longer.
+      where: { organizationId, allocationId, releasedVersion: null },
       select: { subnetIndex: true, host: true },
     });
     return row ?? undefined;

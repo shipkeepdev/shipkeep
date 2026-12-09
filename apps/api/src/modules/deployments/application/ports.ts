@@ -280,8 +280,12 @@ export const PRIVATE_ADDRESS_STORE = Symbol('PrivateAddressStore');
  * is deleted, once every server dropped it.
  */
 export interface PrivateAddressStore {
-  /** Until the transaction ends, no other one gives a /27 or an address on this node. */
-  lockNode(organizationId: string, nodeId: string): Promise<void>;
+  /**
+   * Until the transaction ends, no other one gives a /27 or an address in this organization. One
+   * lock for all its servers: a placement over several servers takes it once, in no order that
+   * another placement could take the other way round.
+   */
+  lock(organizationId: string): Promise<void>;
   /** The index of the /27 an environment holds on a node, unreleased; undefined when none. */
   heldSubnet(
     organizationId: string,
@@ -297,7 +301,7 @@ export interface PrivateAddressStore {
     projectId: string;
     environmentId: string;
   }): Promise<void>;
-  /** The /27 and host an allocation holds; undefined when none. */
+  /** The /27 and host an allocation holds, unreleased; undefined when none. */
   addressOf(
     organizationId: string,
     allocationId: string,

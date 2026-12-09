@@ -27,10 +27,11 @@ class MemoryStore implements PrivateAddressStore {
     index: number;
     host: number;
     allocationId: string | null;
+    released?: boolean;
   }[] = [];
 
-  lockNode(_organizationId: string, nodeId: string): Promise<void> {
-    this.calls.push(`lock ${nodeId}`);
+  lock(organizationId: string): Promise<void> {
+    this.calls.push(`lock ${organizationId}`);
     return Promise.resolve();
   }
   heldSubnet(_o: string, environmentId: string, nodeId: string): Promise<number | undefined> {
@@ -64,7 +65,9 @@ class MemoryStore implements PrivateAddressStore {
     allocationId: string,
   ): Promise<{ subnetIndex: number; host: number } | undefined> {
     this.calls.push('read');
-    const row = this.addresses.find((candidate) => candidate.allocationId === allocationId);
+    const row = this.addresses.find(
+      (candidate) => candidate.allocationId === allocationId && !candidate.released,
+    );
     return Promise.resolve(row ? { subnetIndex: row.index, host: row.host } : undefined);
   }
   hosts(_o: string, nodeId: string, subnetIndex: number): Promise<number[]> {
@@ -128,8 +131,8 @@ describe('PrivateAddresses (ADR 0034)', () => {
         { projectId: project, nodeId: node, subnet: '10.216.8.32/27' },
       ],
     ]);
-    // The node's lock comes before anything is read.
-    expect(store.calls[0]).toBe(`lock ${node}`);
+    // The organization's lock comes before anything is read.
+    expect(store.calls[0]).toBe(`lock ${org}`);
   });
 
   it('never gives again a /27 that a released row still holds', async () => {
@@ -168,6 +171,27 @@ describe('PrivateAddresses (ADR 0034)', () => {
       [allocation(1), { nodeId: node, address: '10.216.8.2' }],
       [allocation(2), { nodeId: node, address: '10.216.8.3' }],
     ]);
+  });
+
+  it('gives an allocation whose address was released a new one, never the one being dropped', async () => {
+    const { store, addresses } = setup();
+    const given = await subnet(addresses, 1);
+    // The servers are dropping .2: until its row goes, it is no one's, and no one else's either.
+    store.addresses.push({
+      nodeId: node,
+      index: 0,
+      host: 2,
+      allocationId: allocation(1),
+      released: true,
+    });
+    expect(
+      await addresses.addressFor({
+        organizationId: org,
+        allocationId: allocation(1),
+        nodeId: node,
+        subnet: given,
+      }),
+    ).toBe('10.216.8.3');
   });
 
   it('refuses a 30th container of one environment on a server, and an address outside its /27', async () => {

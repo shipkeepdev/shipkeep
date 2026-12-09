@@ -25,8 +25,9 @@ export interface EnvironmentSubnet {
 
 /**
  * Gives environments their /27 on a server and containers their address in it (ADR 0034). Run
- * under `runTenant(organizationId)`, in the transaction that places the containers: the node's
- * lock holds until it ends, so two placements never get the same /27 or address. Nothing given is
+ * under `runTenant(organizationId)`, in the transaction that places the containers: the
+ * organization's lock holds until it ends, so two placements never get the same /27 or address,
+ * and one over several servers never waits on another for a server. Nothing given is
  * given again before its row is deleted, once every server dropped it.
  */
 @Injectable()
@@ -48,7 +49,7 @@ export class PrivateAddresses {
     block: string;
   }): Promise<EnvironmentSubnet> {
     const { organizationId, projectId, environmentId, nodeId, block } = input;
-    await this.store.lockNode(organizationId, nodeId);
+    await this.store.lock(organizationId);
     const held = await this.store.heldSubnet(organizationId, environmentId, nodeId);
     if (held !== undefined) return { index: held, subnet: environmentSubnetOf(block, held) };
     const index = lowestFree(
@@ -86,7 +87,7 @@ export class PrivateAddresses {
     subnet: EnvironmentSubnet;
   }): Promise<string> {
     const { organizationId, allocationId, nodeId, subnet } = input;
-    await this.store.lockNode(organizationId, nodeId);
+    await this.store.lock(organizationId);
     const held = await this.store.addressOf(organizationId, allocationId);
     if (held) {
       // An allocation belongs to one environment and one node: its address is in that /27.

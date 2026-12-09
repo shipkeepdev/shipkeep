@@ -53,7 +53,7 @@ CREATE TABLE container_addresses (
     REFERENCES allocations(organization_id, id, node_id) ON DELETE SET NULL (allocation_id) ON UPDATE RESTRICT
 );
 CREATE UNIQUE INDEX container_addresses_allocation_id_key ON container_addresses(allocation_id)
-  WHERE allocation_id IS NOT NULL;
+  WHERE allocation_id IS NOT NULL AND released_version IS NULL;
 
 ALTER TABLE environment_subnets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE environment_subnets FORCE ROW LEVEL SECURITY;
