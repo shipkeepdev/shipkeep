@@ -946,3 +946,84 @@ func TestUpdatesKeepTheBudgetAndAGoneServerHoldsNoRoute(t *testing.T) {
 		t.Fatalf("removal without the server: %v", err)
 	}
 }
+
+// #566 review: securing the routes an older agent wrote is a repair, not a route write: it goes on
+// a server that agent left past the budget, as long as the result can still be read.
+func TestRepairsGoOnAServerOverTheBudget(t *testing.T) {
+	ctx := context.Background()
+	client, fake := admin(t)
+	fake.apps, fake.server = true, true
+	fake.routes[RouteID("old")] = json.RawMessage(`{"@id":"sk-route-old","match":[{"host":["old.example.com"]}],"handle":[],"terminal":true}`)
+	padding, _ := json.Marshal(strings.Repeat("x", maxServer+1000))
+	fake.fields = map[string]json.RawMessage{"listen": json.RawMessage(`[":443"]`), "padding": padding}
+	if err := client.EnsureServer(ctx); err != nil {
+		t.Fatalf("securing on a server over the budget: %v", err)
+	}
+	var old Route
+	if err := json.Unmarshal(fake.routes[RouteID("old")], &old); err != nil {
+		t.Fatal(err)
+	}
+	if len(old.Match) != 1 || !old.Match[0].bounded() || old.Match[0].Protocol != HTTPS {
+		t.Fatalf("not secured: %s", fake.routes[RouteID("old")])
+	}
+	// A route write is still refused there.
+	if err := client.ApplyRoute(ctx, Route{ID: RouteID("new"), Match: []Match{HostMatch([]string{"new.example.com"}, HTTPS)}, Handle: []Handler{}, Terminal: true}, nil, nil); !errors.Is(err, errServerTooLarge) {
+		t.Fatalf("a route write over the budget: %v", err)
+	}
+}
+
+// #566 review: an update that makes a route unsafe for per-host metrics turns them off first, as
+// ApplyRoute does.
+func TestUpdateRouteTurnsPerHostMetricsOffFirst(t *testing.T) {
+	ctx := context.Background()
+	client, fake := admin(t)
+	fake.apps, fake.server = true, true
+	fake.metrics = `{"per_host":true}`
+	fake.routes[RouteID("app")] = json.RawMessage(`{"@id":"sk-route-app","match":[` + mustJSON(t, HostMatch([]string{"app.example.com"}, HTTPS)) + `],"handle":[],"terminal":true}`)
+	calls := 0
+	err := client.UpdateRoute(ctx, RouteID("app"), func(route Route) (Route, bool) {
+		calls++
+		route.Match = []Match{HostMatch([]string{"*.example.com"}, HTTPS)}
+		return route, true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	off := slices.Index(fake.requests, "POST /config/apps/http/metrics/per_host")
+	written := slices.Index(fake.requests, "PATCH "+serverPath)
+	if fake.metrics != `{"per_host":false}` || off < 0 || written < off {
+		t.Fatalf("metrics %s, requests %v", fake.metrics, fake.requests)
+	}
+	var stored Route
+	if err := json.Unmarshal(fake.routes[RouteID("app")], &stored); err != nil || stored.Match[0].Host[0] != "*.example.com" {
+		t.Fatalf("not updated: %s (%v)", fake.routes[RouteID("app")], err)
+	}
+	if calls != 2 {
+		t.Fatalf("change called %d times, want 2 (before and after metrics went off)", calls)
+	}
+}
+
+// #566 review: a change with nothing to write needs no ETag.
+func TestNothingToWriteNeedsNoETag(t *testing.T) {
+	ctx := context.Background()
+	client, fake := admin(t)
+	fake.apps, fake.server, fake.noETag = true, true, true
+	if err := client.RemoveRoute(ctx, RouteID("gone"), nil); err != nil {
+		t.Fatalf("removing a route already gone: %v", err)
+	}
+	if err := client.UpdateRoute(ctx, RouteID("gone"), func(route Route) (Route, bool) { return route, true }); err != nil {
+		t.Fatalf("updating an absent route: %v", err)
+	}
+	if err := client.SecureRoutes(ctx); err != nil {
+		t.Fatalf("securing nothing: %v", err)
+	}
+}
+
+func mustJSON(t *testing.T, value any) string {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}

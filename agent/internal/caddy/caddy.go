@@ -228,7 +228,7 @@ func (c *Client) EnsureControlPlaneRoutes(ctx context.Context, wanted []Route) (
 	// returned them, so that fields this client does not model survive the rewrite.
 	changed := false
 	hosts := wanted[0].Match[0].Host
-	err := c.writeServer(ctx, func(raw []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
+	err := c.writeServer(ctx, maxBody, func(raw []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
 		routes := make([]Route, len(raw))
 		for i := range raw {
 			if err := json.Unmarshal(raw[i], &routes[i]); err != nil {
@@ -337,7 +337,7 @@ func (c *Client) secureRoutes(ctx context.Context) error {
 	defer c.routes.Unlock()
 	// One write of the whole server for every route secured, under its budget (#438): the fields
 	// of a route other than its match stay as they are.
-	err := c.writeServer(ctx, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
+	err := c.writeServer(ctx, maxBody, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
 		changed := false
 		for index, raw := range routes {
 			var route Route
@@ -415,7 +415,7 @@ func (c *Client) ApplyRoute(ctx context.Context, route Route, plainAdd, plainRem
 	if err != nil {
 		return fmt.Errorf("encode caddy route: %w", err)
 	}
-	err = c.writeServer(ctx, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
+	err = c.writeServer(ctx, maxServer, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
 		if at := routeIndex(routes, route.ID); at >= 0 {
 			routes[at] = written
 		} else {
@@ -477,35 +477,52 @@ func (c *Client) TLSHosts(ctx context.Context) ([]string, error) {
 // alone.
 //
 // The write is one of the whole server, under its budget (#438): an update that would grow it
-// past maxServer is refused, as ApplyRoute's is. change may be called again when the server
-// changed between the read and the write.
+// past maxServer is refused, as ApplyRoute's is. An updated route that lets clients choose the
+// host label turns per-host metrics off first, as in ApplyRoute. change may be called again: when
+// the server changed between the read and the write, and once metrics are off.
 func (c *Client) UpdateRoute(ctx context.Context, id string, change func(Route) (Route, bool)) error {
 	c.routes.Lock()
 	defer c.routes.Unlock()
-	err := c.writeServer(ctx, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
-		at := routeIndex(routes, id)
-		if at < 0 {
-			return routes, skip, false, nil
+	metricsOff := false
+	for {
+		// A route that lets clients choose the host label waits until per-host metrics are off,
+		// as in ApplyRoute; the server is then read again.
+		unsafe := false
+		err := c.writeServer(ctx, maxServer, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
+			at := routeIndex(routes, id)
+			if at < 0 {
+				return routes, skip, false, nil
+			}
+			var route Route
+			if err := json.Unmarshal(routes[at], &route); err != nil {
+				return nil, nil, false, fmt.Errorf("decode caddy route: %w", err)
+			}
+			updated, write := change(route)
+			if !write {
+				return routes, skip, false, nil
+			}
+			if !metricsOff && !metricsSafe([]Route{updated}) {
+				unsafe = true
+				return routes, skip, false, nil
+			}
+			raw, err := json.Marshal(updated)
+			if err != nil {
+				return nil, nil, false, fmt.Errorf("encode caddy route: %w", err)
+			}
+			routes[at] = raw
+			return routes, skip, true, nil
+		})
+		if errors.Is(err, errNoServer) {
+			return nil
 		}
-		var route Route
-		if err := json.Unmarshal(routes[at], &route); err != nil {
-			return nil, nil, false, fmt.Errorf("decode caddy route: %w", err)
+		if err != nil || !unsafe {
+			return err
 		}
-		updated, write := change(route)
-		if !write {
-			return routes, skip, false, nil
+		if err := c.setPerHost(ctx, false); err != nil {
+			return err
 		}
-		raw, err := json.Marshal(updated)
-		if err != nil {
-			return nil, nil, false, fmt.Errorf("encode caddy route: %w", err)
-		}
-		routes[at] = raw
-		return routes, skip, true, nil
-	})
-	if errors.Is(err, errNoServer) {
-		return nil
+		metricsOff = true
 	}
-	return err
 }
 
 // Route returns the stored route with id, if any.
@@ -521,7 +538,7 @@ func (c *Client) Route(ctx context.Context, id string) (Route, bool, error) {
 func (c *Client) RemoveRoute(ctx context.Context, id string, plainRemove []string) error {
 	c.routes.Lock()
 	defer c.routes.Unlock()
-	err := c.writeServer(ctx, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
+	err := c.writeServer(ctx, maxServer, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
 		kept := plainHosts(skip, nil, plainRemove)
 		at := routeIndex(routes, id)
 		if at >= 0 {
@@ -587,7 +604,7 @@ const serverWrites = 3
 // that instant gets a reset (#437). The server's other fields are kept as they are. The write
 // carries the read's ETag (If-Match), and is made again from a new read when the configuration
 // changed in between. change reports whether there is anything to write.
-func (c *Client) writeServer(ctx context.Context, change func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error)) error {
+func (c *Client) writeServer(ctx context.Context, limit int, change func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error)) error {
 	path := "/config/apps/http/servers/" + Server
 	for attempt := 1; ; attempt++ {
 		var stored map[string]json.RawMessage
@@ -597,11 +614,6 @@ func (c *Client) writeServer(ctx context.Context, change func(routes []json.RawM
 		}
 		if !present {
 			return errNoServer
-		}
-		// Without the read's ETag the write could not be conditional, and would overwrite whatever
-		// changed in between: no write rather than that.
-		if etag == "" {
-			return errNoETag
 		}
 		before, err := json.Marshal(stored)
 		if err != nil {
@@ -623,6 +635,11 @@ func (c *Client) writeServer(ctx context.Context, change func(routes []json.RawM
 		if err != nil || !changed {
 			return err
 		}
+		// Without the read's ETag the write could not be conditional, and would overwrite whatever
+		// changed in between: no write rather than that. A change with nothing to write needs none.
+		if etag == "" {
+			return errNoETag
+		}
 		// Always a list, empty too, as EnsureServer creates it: Caddy appends a POST to the routes
 		// path only to an existing list (UpsertRoute).
 		if routes == nil {
@@ -641,9 +658,10 @@ func (c *Client) writeServer(ctx context.Context, change func(routes []json.RawM
 		if err != nil {
 			return fmt.Errorf("encode caddy server: %w", err)
 		}
-		// A write that grows the server past maxServer would leave it unreadable to the next one; a
-		// write that shrinks it, a removal, always goes.
-		if len(after) > maxServer && len(after) > len(before) {
+		// A write that grows the server past limit is refused: maxServer for a route write, so that
+		// the next one can always read it, maxBody for a repair, which must not be refused on a
+		// server an older agent left large. A write that shrinks it, a removal, always goes.
+		if len(after) > limit && len(after) > len(before) {
 			return errServerTooLarge
 		}
 		_, err = c.send(ctx, http.MethodPatch, path, json.RawMessage(after), etag, nil)
