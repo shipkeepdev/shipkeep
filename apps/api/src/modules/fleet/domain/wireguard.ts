@@ -1,5 +1,6 @@
 // The WireGuard address plan (ADR 0033): a private IPv4 pool for the installation, a /24 of it per
-// organization, given when its first server enrolls, and a host of that /24 per server.
+// organization, given when its first server enrolls, and a host of that /24 per server. The
+// container pool (ADR 0034) gives each server a /21, derived from that host.
 
 /** The pool the maintainer chose: 256 organizations of up to 254 servers each. */
 export const DEFAULT_WIREGUARD_POOL = '10.210.0.0/16';
@@ -71,6 +72,88 @@ export function parseWireGuardPool(text: string): WireGuardPool | undefined {
     cidr: `${dotted(parsed.base)}/${String(parsed.prefix)}`,
     ranges: 2 ** (RANGE_PREFIX - parsed.prefix),
   };
+}
+
+/** The container pool the maintainer chose (ADR 0034): 256 blocks of a /21, apart from the mesh's. */
+export const DEFAULT_CONTAINER_POOL = '10.216.0.0/13';
+/** The sizes of the container pool and of a server's block, as the agent checks them (ADR 0034). */
+const CONTAINER_POOL_PREFIX = 13;
+const CONTAINER_BLOCK_PREFIX = 21;
+
+/**
+ * The pool of `SHIPKEEP_CONTAINER_POOL` in canonical text: a private, aligned IPv4 /13 that does
+ * not overlap the WireGuard pool, or undefined. The agent refuses any other (ADR 0034).
+ */
+export function parseContainerPool(text: string, wireGuard: WireGuardPool): string | undefined {
+  const parsed = cidr(text);
+  const mesh = cidr(wireGuard.cidr);
+  if (!parsed || !mesh || parsed.prefix !== CONTAINER_POOL_PREFIX) return undefined;
+  if (!PRIVATE_BLOCKS.some((block) => within(parsed.base, parsed.prefix, block))) return undefined;
+  // Aligned blocks overlap when one holds the other.
+  if (
+    within(parsed.base, parsed.prefix, [mesh.base, mesh.prefix]) ||
+    within(mesh.base, mesh.prefix, [parsed.base, parsed.prefix])
+  )
+    return undefined;
+  return `${dotted(parsed.base)}/${String(parsed.prefix)}`;
+}
+
+/** The value of `SHIPKEEP_CONTAINER_POOL` that turns the private network off. */
+export const CONTAINER_POOL_OFF = 'off';
+
+/**
+ * The pools offered when the default does not fit: the other /13s of 10.0.0.0/8, then one of the
+ * shared range. Never 172.16.0.0/12, where Docker puts its default bridge and networks.
+ */
+const CONTAINER_POOL_CANDIDATES = [
+  ...[216, 224, 232, 240, 248, 208, 200, 192, 184, 176, 168, 160, 152, 144, 136, 128].map(
+    (octet) => `10.${String(octet)}.0.0/13`,
+  ),
+  ...[120, 112, 104, 96, 88, 80, 72, 64, 56, 48, 40, 32, 24, 16, 8, 0].map(
+    (octet) => `10.${String(octet)}.0.0/13`,
+  ),
+  '100.64.0.0/13',
+];
+
+/**
+ * The installation's container pool, from `SHIPKEEP_CONTAINER_POOL` (`text`; undefined or empty
+ * when unset) and the WireGuard pool:
+ * - `pool`, in canonical text;
+ * - `invalid`, for a value set that the agent would refuse: the control plane refuses to start;
+ * - `off`, chosen with `off`, or when it is unset and the default overlaps the WireGuard pool,
+ *   which an installation may have chosen before ADR 0034: the private network stays off, and the
+ *   mesh works as before.
+ * `invalid` and an `off` not chosen carry a pool that would fit, to suggest.
+ */
+export function containerPoolSetting(
+  text: string | undefined,
+  wireGuard: WireGuardPool,
+):
+  | { readonly kind: 'pool'; readonly pool: string }
+  | { readonly kind: 'off'; readonly chosen: true }
+  | { readonly kind: 'invalid' | 'off'; readonly chosen?: false; readonly suggestion: string } {
+  const unset = text === undefined || text === '';
+  if (text === CONTAINER_POOL_OFF) return { kind: 'off', chosen: true };
+  const pool = parseContainerPool(unset ? DEFAULT_CONTAINER_POOL : text, wireGuard);
+  if (pool) return { kind: 'pool', pool };
+  const suggestion =
+    CONTAINER_POOL_CANDIDATES.find((candidate) => parseContainerPool(candidate, wireGuard)) ??
+    '100.64.0.0/13';
+  return { kind: unset ? 'off' : 'invalid', suggestion };
+}
+
+/**
+ * A server's container block (ADR 0034): block `n` of the pool for host `n` of its organization's
+ * /24, as the agent derives it from the server's WireGuard address. Throws on anything else: the
+ * pool is checked at startup and the addresses come from the store.
+ */
+export function containerBlockOf(pool: string, address: string): string {
+  const parsed = cidr(pool);
+  const host = ipv4(address);
+  if (!parsed || parsed.prefix !== CONTAINER_POOL_PREFIX || host === undefined)
+    throw new Error('not a container pool and a WireGuard address');
+  const base = parsed.base + (host % 256) * 2 ** (32 - CONTAINER_BLOCK_PREFIX);
+  return `${dotted(base)}/${String(CONTAINER_BLOCK_PREFIX)}`;
 }
 
 /**
