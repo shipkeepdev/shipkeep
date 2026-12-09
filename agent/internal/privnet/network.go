@@ -16,9 +16,11 @@ import (
 )
 
 // Mesh is the part of the WireGuard mesh the private network reads: the node's address with its
-// organization's /24, the zero prefix while it has none.
+// organization's /24, the zero prefix while it has none, and whether it runs without the
+// container pool because the pool overlaps a network of the server (#654).
 type Mesh interface {
 	Address() netip.Prefix
+	PoolOverlaps() bool
 }
 
 // Network applies the node's private network set (ADR 0034): it keeps it on disk, gives the mesh
@@ -71,6 +73,7 @@ var (
 	errNoBindService  = errors.New("the agent lacks CAP_NET_BIND_SERVICE for the internal DNS; run the server installer with --migrate yes")
 	errNoAcceptMark   = errors.New("docker's daemon.json does not set bridge-accept-fwmark to " + acceptMark + "; run the server installer with --migrate yes")
 	errFirewallNotSet = errors.New("the private network's firewall is not set")
+	errPoolOverlaps   = errors.New("the container pool overlaps a network of this server; the control plane must use another pool, or none")
 	errSubnetTaken    = errors.New("a network of the server overlaps this routed network's subnet")
 )
 
@@ -127,6 +130,9 @@ func (n *Network) Unready() string {
 func (n *Network) capable() error {
 	if ready, _ := n.Firewall.Ready(); !ready {
 		return errFirewallNotSet
+	}
+	if n.Mesh != nil && n.Mesh.PoolOverlaps() {
+		return errPoolOverlaps
 	}
 	status := n.StatusPath
 	if status == "" {

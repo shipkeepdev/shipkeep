@@ -51,6 +51,9 @@ type Mesh struct {
 	live        uint64
 	up          bool
 	downPending bool
+	// poolOverlaps says the container pool overlaps a network of the server outside its own block
+	// (#654): shipkeep0 then runs the set without the pool, and the private network reports it.
+	poolOverlaps bool
 	// configured is when shipkeep0 was last given each peer's endpoint by a set: until a later
 	// handshake, the endpoint it reports for that peer is the set's, not where it heard from.
 	configured map[[32]byte]time.Time
@@ -70,6 +73,14 @@ func (m *Mesh) Address() netip.Prefix {
 		return netip.Prefix{}
 	}
 	return m.config.Address
+}
+
+// PoolOverlaps reports whether the container pool overlaps a network of the server, so that
+// shipkeep0 runs without it (#654). The private network is then unready on this node.
+func (m *Mesh) PoolOverlaps() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.poolOverlaps
 }
 
 // Version is the version of the set shipkeep0 runs, 0 when none: what Hello and the state reports
@@ -147,7 +158,7 @@ func (m *Mesh) check(ctx context.Context) {
 		present, err := m.Link.Present(ctx)
 		if err == nil && present {
 			// A network the server gained since may overlap the range or the container pool.
-			conflict, err := m.conflicts(ctx, m.config)
+			conflict, poolOverlaps, err := m.conflicts(ctx, m.config)
 			if err != nil {
 				return
 			}
@@ -156,11 +167,20 @@ func (m *Mesh) check(ctx context.Context) {
 				m.down(ctx)
 				return
 			}
+			// The pool came to overlap a network of the server, or no longer does: the set runs
+			// again, without the pool or with it (#654).
+			if poolOverlaps != m.poolOverlaps {
+				if err := m.bring(ctx); err != nil {
+					m.log().Warn("private network not brought back", "error", err)
+				}
+				return
+			}
 			// shipkeep0 may stay while its address, its forwarding or the pool route went: a link
 			// set down and up loses the route, and the pool's traffic would then follow the
 			// server's other routes, outside the tunnel. Up puts them back, and changes nothing
 			// when they are there.
-			if err := m.Link.Up(ctx, m.config.Address, m.config.ContainerPool); err != nil {
+			running := m.running()
+			if err := m.Link.Up(ctx, running.Address, running.ContainerPool); err != nil {
 				m.log().Warn("private network taken down: its address or its routes could not be put back", "error", err)
 				m.down(ctx)
 			}
@@ -185,11 +205,19 @@ func (m *Mesh) bring(ctx context.Context) error {
 		m.down(ctx)
 		return ErrFirewall
 	}
-	config := m.config
-	conflict, err := m.conflicts(ctx, config)
+	conflict, poolOverlaps, err := m.conflicts(ctx, m.config)
 	if err == nil && conflict {
 		err = ErrConflict
 	}
+	if err == nil && poolOverlaps != m.poolOverlaps {
+		if poolOverlaps {
+			m.log().Warn("container pool left out of the private network: it overlaps a network of this server", "pool", m.config.ContainerPool.String())
+		} else if m.config.ContainerPool.IsValid() {
+			m.log().Info("container pool back in the private network", "pool", m.config.ContainerPool.String())
+		}
+		m.poolOverlaps = poolOverlaps
+	}
+	config := m.running()
 	if err == nil {
 		err = m.Link.Up(ctx, config.Address, config.ContainerPool)
 	}
@@ -211,14 +239,33 @@ func (m *Mesh) bring(ctx context.Context) error {
 	return nil
 }
 
-// conflicts reports whether a network of the server overlaps the organization's range or, with a
-// container pool, the pool outside the server's own block (ADR 0034).
-func (m *Mesh) conflicts(ctx context.Context, config Config) (bool, error) {
+// conflicts reports whether a network of the server overlaps the organization's range, which
+// keeps shipkeep0 down (ADR 0033), and whether, with a container pool, one overlaps the pool
+// outside the server's own block, which leaves the pool out (ADR 0034, #654).
+func (m *Mesh) conflicts(ctx context.Context, config Config) (bool, bool, error) {
 	conflict, err := m.Link.Conflicts(ctx, config.Address.Masked(), netip.Prefix{})
 	if err != nil || conflict || !config.ContainerPool.IsValid() {
-		return conflict, err
+		return conflict, false, err
 	}
-	return m.Link.Conflicts(ctx, config.ContainerPool, config.Block())
+	poolOverlaps, err := m.Link.Conflicts(ctx, config.ContainerPool, config.Block())
+	return false, poolOverlaps, err
+}
+
+// running is the set shipkeep0 runs: the target, without the container pool while the pool
+// overlaps a network of the server, as if the set had none: one allowed IP per peer, no route for
+// the pool and no forwarding (#654). The caller holds mu.
+func (m *Mesh) running() Config {
+	if !m.poolOverlaps {
+		return m.config
+	}
+	config := m.config
+	config.ContainerPool = netip.Prefix{}
+	config.Peers = make([]Peer, len(m.config.Peers))
+	for i, peer := range m.config.Peers {
+		peer.Block = netip.Prefix{}
+		config.Peers[i] = peer
+	}
+	return config
 }
 
 func (m *Mesh) now() time.Time {
@@ -239,7 +286,9 @@ func (m *Mesh) down(ctx context.Context) {
 		m.log().Error("private network interface not removed; tried again at the next check", "error", err)
 		return
 	}
-	m.downPending, m.live = false, 0
+	// No set runs: whether its pool overlapped says nothing any more, and the next bring finds out
+	// again. A range conflict that took the mesh down is not reported as the pool's.
+	m.downPending, m.live, m.poolOverlaps = false, 0, false
 }
 
 // seenWithin is how recent a handshake must be for its endpoint to be reported: WireGuard

@@ -17,9 +17,14 @@ import (
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 )
 
-type fixedMesh struct{ address netip.Prefix }
+type fixedMesh struct {
+	address  netip.Prefix
+	overlaps bool
+}
 
 func (m fixedMesh) Address() netip.Prefix { return m.address }
+
+func (m fixedMesh) PoolOverlaps() bool { return m.overlaps }
 
 // testNetwork is a network whose firewall records the private parts it is given.
 func testNetwork(t *testing.T, mesh Mesh) (*Network, func() []*wireguard.Private) {
@@ -55,7 +60,7 @@ func apply(t *testing.T, network *Network, message func() *agentv1.ConfigurePriv
 }
 
 func TestNetworkGivesTheFirewallEachEnvironmentsPairsAndTheDNSItsNames(t *testing.T) {
-	network, given := testNetwork(t, fixedMesh{netip.MustParsePrefix("10.210.3.7/24")})
+	network, given := testNetwork(t, fixedMesh{address: netip.MustParsePrefix("10.210.3.7/24")})
 	must(t, apply(t, network, validSet))
 	if network.Version() != 3 {
 		t.Fatalf("version %d", network.Version())
@@ -99,7 +104,7 @@ func TestNetworkGivesTheFirewallEachEnvironmentsPairsAndTheDNSItsNames(t *testin
 }
 
 func TestNetworkRestoresTheKeptSetAtStart(t *testing.T) {
-	network, given := testNetwork(t, fixedMesh{netip.MustParsePrefix("10.210.3.7/24")})
+	network, given := testNetwork(t, fixedMesh{address: netip.MustParsePrefix("10.210.3.7/24")})
 	must(t, network.Restore(t.Context()))
 	if len(given()) != 0 || network.Version() != 0 {
 		t.Fatal("a set was restored from an empty state directory")
@@ -127,7 +132,7 @@ func TestNetworkRestoresTheKeptSetAtStart(t *testing.T) {
 // The version the node reports is the one its firewall holds: a set whose firewall write fails
 // leaves the previous version, and the same set sent again moves it once the write succeeds.
 func TestNetworkReportsOnlyAVersionItsFirewallHolds(t *testing.T) {
-	network, _ := testNetwork(t, fixedMesh{netip.MustParsePrefix("10.210.3.7/24")})
+	network, _ := testNetwork(t, fixedMesh{address: netip.MustParsePrefix("10.210.3.7/24")})
 	network.Firewall.Set = func(context.Context, *wireguard.Private) error { return errors.New("no nf_tables") }
 	if err := apply(t, network, validSet); err == nil || network.Version() != 0 {
 		t.Fatalf("a set the firewall refused: %v, version %d", err, network.Version())
@@ -165,14 +170,33 @@ func TestNetworkWithoutAMeshAddressTakesNoUpstream(t *testing.T) {
 		t.Fatalf("parts %+v", parts)
 	}
 	// With the address, another node's block is refused.
-	other, _ := testNetwork(t, fixedMesh{netip.MustParsePrefix("10.210.3.8/24")})
+	other, _ := testNetwork(t, fixedMesh{address: netip.MustParsePrefix("10.210.3.8/24")})
 	if _, err := other.Validate(validSet()); err == nil {
 		t.Fatal("a set for another node's block was taken")
 	}
 }
 
+// #654: while the mesh leaves out a container pool that overlaps a network of the server, the
+// node serves no routed network, and says why.
+func TestNetworkIsUnreadyWhileThePoolOverlapsANetworkOfTheServer(t *testing.T) {
+	network, _ := testNetwork(t, fixedMesh{address: netip.MustParsePrefix("10.210.3.7/24"), overlaps: true})
+	dir := t.TempDir()
+	status := filepath.Join(dir, "status")
+	must(t, os.WriteFile(status, []byte("CapEff:\t0000000000001400\n"), 0o600))
+	daemon := filepath.Join(dir, "daemon.json")
+	must(t, os.WriteFile(daemon, []byte(`{"bridge-accept-fwmark": "0x1000000/0x1000000"}`), 0o600))
+	network.StatusPath, network.DockerConfig = status, daemon
+	must(t, apply(t, network, validSet))
+	if got := network.Unready(); got != errPoolOverlaps.Error() || len(got) > 200 {
+		t.Fatalf("unready %q", got)
+	}
+	if err := network.Ready(t.Context(), "sk-env-prod", netip.MustParsePrefix("10.216.56.0/27")); !errors.Is(err, errPoolOverlaps) {
+		t.Fatalf("ready: %v", err)
+	}
+}
+
 func TestNetworkIsReadyForARoutedNetworkOnlyWithEverythingItNeeds(t *testing.T) {
-	network, _ := testNetwork(t, fixedMesh{netip.MustParsePrefix("10.210.3.7/24")})
+	network, _ := testNetwork(t, fixedMesh{address: netip.MustParsePrefix("10.210.3.7/24")})
 	dir := t.TempDir()
 	write := func(name, text string) string {
 		path := filepath.Join(dir, name)
