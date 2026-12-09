@@ -158,11 +158,14 @@ describe('private addresses with PostgreSQL', () => {
     // lock per server they then cross, and PostgreSQL aborts one. The wait is bounded, since with
     // one lock per organization the other placement waits for this one instead.
     const holding = [0, 1].map(() => {
-      let reached = () => undefined as void;
-      const promise = new Promise<void>((resolve) => {
-        reached = resolve;
+      const gate: { reached: () => void; promise: Promise<void> } = {
+        reached: () => undefined,
+        promise: Promise.resolve(),
+      };
+      gate.promise = new Promise<void>((resolve) => {
+        gate.reached = resolve;
       });
-      return { promise, reached };
+      return gate;
     });
     const placement = (self: number, environmentId: string, nodes: string[]) =>
       run(fixture.organizationId, async () => {
