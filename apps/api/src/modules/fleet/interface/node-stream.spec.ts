@@ -17,6 +17,7 @@ import { LogBatches } from '../application/log-batches';
 import { MetricsReports } from '../application/metrics-reports';
 import type { StateReports } from '../application/state-reports';
 import type { MeshPeers } from '../application/mesh-peers';
+import type { PrivateNetworkReports } from '../application/private-network-reports';
 import type { WireGuardMembership } from '../application/wireguard-membership';
 import { NodeStream } from './node-stream';
 
@@ -59,6 +60,15 @@ const meshPeers = {
   },
 } as unknown as MeshPeers;
 
+const privateReports: [bigint, string][] = [];
+let failPrivate = false;
+const privateNetworks = {
+  record: (_node: unknown, version: bigint, unready: string) => {
+    privateReports.push([version, unready]);
+    return failPrivate ? Promise.reject(new Error('database down')) : Promise.resolve();
+  },
+} as unknown as PrivateNetworkReports;
+
 const identity = { nodeId: 'node', organizationId: 'org', serial: 'serial' };
 
 describe('stream timeouts and failure boundaries', () => {
@@ -93,6 +103,7 @@ describe('stream timeouts and failure boundaries', () => {
       new LogBatches(),
       membership,
       meshPeers,
+      privateNetworks,
     ).connect(input, context, identity);
     const rejected = expect(stream.next()).rejects.toMatchObject({ code: 4 });
     await vi.advanceTimersByTimeAsync(15_000);
@@ -119,6 +130,7 @@ describe('stream timeouts and failure boundaries', () => {
         new LogBatches(),
         membership,
         meshPeers,
+        privateNetworks,
       )
         .connect(input, context, identity)
         .next(),
@@ -162,6 +174,8 @@ describe('stream timeouts and failure boundaries', () => {
             agentVersion: 'test',
             wireguardPublicKey: 'key',
             peerListVersion: 3n,
+            privateNetworkVersion: 7n,
+            privateNetworkUnready: 'the agent lacks CAP_NET_BIND_SERVICE',
           },
         },
       }),
@@ -192,6 +206,7 @@ describe('stream timeouts and failure boundaries', () => {
       new LogBatches(),
       membership,
       meshPeers,
+      privateNetworks,
     ).connect(input, context, identity))
       responses.push(response.msg.case);
     expect(responses).toEqual(['welcome', 'actionRequest']);
@@ -202,6 +217,17 @@ describe('stream timeouts and failure boundaries', () => {
     expect(hellos).toContainEqual(['node', 'test']);
     expect(keys).toContain('key');
     expect(held).toContain(3n);
+    // And what it says of its private network (ADR 0034).
+    expect(privateReports).toContainEqual([7n, 'the agent lacks CAP_NET_BIND_SERVICE']);
+  });
+
+  it('keeps a node connected when its private network report cannot be recorded', async () => {
+    failPrivate = true;
+    try {
+      expect(await run(new MetricsReports(), [])).toHaveLength(1);
+    } finally {
+      failPrivate = false;
+    }
   });
 
   it('keeps a node connected when its WireGuard key cannot be recorded', async () => {
@@ -252,6 +278,7 @@ describe('stream timeouts and failure boundaries', () => {
       new LogBatches(),
       membership,
       meshPeers,
+      privateNetworks,
     ).connect(input, new AbortController(), identity))
       if (response.msg.case === 'welcome') welcome.push(String(response.msg.value.metrics));
     return welcome;

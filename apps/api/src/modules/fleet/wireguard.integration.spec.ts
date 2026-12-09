@@ -20,6 +20,7 @@ import { resetDatabase } from '../../testing/reset-database';
 import { EnrollNode } from './application/enroll-node';
 import { IssueJoinToken } from './application/issue-join-token';
 import { MeshPeers } from './application/mesh-peers';
+import { PrivateNetworkReports } from './application/private-network-reports';
 import {
   AGENT_ACTION_STORE,
   type AgentActionStore,
@@ -403,6 +404,48 @@ describe('WireGuard ranges and addresses against PostgreSQL', () => {
     const request = fromBinary(ActionRequestSchema, action.payload);
     if (request.action.case !== 'configurePeers') throw new Error('not a peer set');
     expect(request.action.value.peers.map((peer) => peer.endpoint)).toEqual(['11.34.2.20:40123']);
+  });
+
+  // ADR 0034: what each server says of its private network, from its Hello and its state reports.
+  it('records what a server says of its private network, audits each change once, and holds text only', async () => {
+    if (!app) throw new Error('application did not start');
+    const node = await enroll(second, 'private-network');
+    const identity = { organizationId: second, nodeId: node.nodeId, serial: '0a' };
+    const reports = app.get(PrivateNetworkReports);
+    const reason = "the private network's firewall is not set";
+    await reports.record(identity, 0n, reason);
+    await reports.record(identity, 0n, reason);
+    const version = BigInt(Date.now());
+    await reports.record(identity, version, '');
+    expect(
+      await rows(
+        'SELECT private_network_version::text AS version, private_network_unready AS unready FROM nodes WHERE id = $1',
+        [node.nodeId],
+      ),
+    ).toEqual([{ version: String(version), unready: '' }]);
+    expect(
+      await rows(
+        "SELECT metadata FROM audit_events WHERE target_id = $1 AND action = 'fleet.node.private_network_reported' ORDER BY created_at",
+        [node.nodeId],
+      ),
+    ).toEqual([
+      {
+        metadata: { from: { version: '0', unready: null }, to: { version: '0', unready: reason } },
+      },
+      {
+        metadata: {
+          from: { version: '0', unready: reason },
+          to: { version: String(version), unready: '' },
+        },
+      },
+    ]);
+    // The database holds printable text only, and no negative version, whatever writes there.
+    await expect(
+      rows("UPDATE nodes SET private_network_unready = E'one\\ntwo' WHERE id = $1", [node.nodeId]),
+    ).rejects.toThrow(/nodes_private_network_unready_check/);
+    await expect(
+      rows('UPDATE nodes SET private_network_version = -1 WHERE id = $1', [node.nodeId]),
+    ).rejects.toThrow(/nodes_private_network_version_check/);
   });
 
   it('refuses a range given twice, one that is not a /24, and a node address that is not a host', async () => {
