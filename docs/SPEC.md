@@ -421,6 +421,22 @@ The agent only adopts or changes resources that carry its `sk.managed=true` labe
       - The database holds the plan whatever writes there: indexes 0 to 63, hosts 2 to 30, one unreleased `/27` per environment and server, one unreleased address per allocation, an address only for an allocation of its own server, and no `/27` deleted while an address holds it.
       - Deployments do not use them yet.
 
+      The control plane sends each server its private network set, `ConfigurePrivateNetwork`, while the container pool is on. The servers that take one are those of the mesh whose agent is newer than 0.1.0-beta.2 and that are not control-plane-only machines.
+      - For each environment with an unreleased `/27` on the server, the set gives:
+        - its routed network, `sk-env-<environment id without hyphens>-routed`, and that `/27`;
+        - its zone, `<env>.<project>.internal`; an environment or project slug the agent would refuse leaves the environment out;
+        - the same environment's `/27`s on the other servers that take a set;
+        - its names: for each application, the addresses of its replicas that are placed and last seen running, on every one of those servers. Addresses are sorted, at most 64 per name and 256 names per environment, the lowest kept.
+        - No upstreams until routes cross servers (M4.4).
+      - A run per organization (queue `private-network-sets`, at most one queued and one active) builds every server's set under the organization's private address lock. It is queued, in the change's own transaction and after taking that lock, by:
+        - a `/27` or an address given;
+        - a replica observed, an application deleted, a deployment that advanced, failed, was cancelled or rolled back;
+        - a server removed, given its WireGuard address or key, or whose agent version changed;
+        - a server that holds a version above the organization's.
+      - The run sends every server its set at a new version, which follows the clock as the peer sets' does (ADR 0033) and goes above any plausible version a server of the set holds. It sends nothing and spends no version when no server takes a set, or when the sets are those last sent: their SHA-256, version left out, is kept in `private_networks` with the version. Each run that sends is audited as `private_network.sets_sent`, with the version and the number of servers.
+      - A set waits one hour for its server. At its Hello, a server gets the current set unless one is still on its way to it, at the version it holds too, as for peer sets. A server that holds a version above the organization's is audited as `private_network.version_ahead`, which queues a run above it.
+      - The `/27`s and addresses of environments and containers that left are not released yet: they stay named until the next step marks them and frees them once every server holds the first set sent without them.
+
     - An agent that predates these fields ignores them, or refuses a peer set with a container block, so the control plane will send them only to agents whose version implements ADR 0034.
   - **Checks.** Every 30 s, and when nftables reports a change, the agent writes the firewall table again and takes `shipkeep0` down when the write fails. It brings the target back when `shipkeep0` has gone or never came up, takes it down when the range has come to overlap a network of the server, and tries again a removal that failed, also while the firewall write fails. Every call to the kernel stops with the agent.
 
@@ -1022,6 +1038,7 @@ In production, the API serves `dist/apps/web/browser` (override with `WEB_DIST_D
 - Corrosion adoption for peer-to-peer routing replication (target v0.5).
 - Wildcard certificates: which DNS providers to support first for DNS-01 (proposal: Cloudflare, Route 53, Hetzner DNS, OVH).
 - The agent of a separate control plane machine (ADR 0028) needs Ubuntu 24.04 with systemd and Docker API 1.47, like every server, while the control plane alone runs on any Linux with Docker. The installer keeps both: elsewhere, or with an older Docker, it installs no agent and creates no organization, even with `--organization`, and that control plane is upgraded by hand. Requiring Ubuntu 24.04 for every control plane machine would give every installation the upgrade from the web interface.
+- Private network names (ADR 0034) point at the replicas last seen running. The ADR says running and healthy, but the control plane checks a replica's health only while a deployment starts it; names will follow health once it is checked continuously (M4.5).
 - Node public addresses (PLAN M3.6b1) are declared by an administrator only. The gateway sees the source address of each agent connection, but behind NAT, a proxy or a private link that is not the address visitors reach, so it is not used. A later step could show the observed address as a suggestion that an administrator confirms, never as a stored value.
 
 ## Appendix A: proto skeleton

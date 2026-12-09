@@ -4,6 +4,7 @@ import type { RegistryLogin } from '../../registries/domain/registry-credential'
 
 import type { Application } from '../../apps/domain/application';
 import type { AgentActionView } from '../../fleet/domain/agent-action';
+import type { HeldAddress, HeldSubnet, SetNode } from '../domain/private-network-set';
 import type { RetainedRelease } from '../domain/retention';
 import type { StepEvent } from '../domain/timeline';
 import type {
@@ -315,4 +316,33 @@ export interface PrivateAddressStore {
     host: number;
     allocationId: string;
   }): Promise<void>;
+}
+
+export const PRIVATE_NETWORK_STORE = Symbol('PrivateNetworkStore');
+
+/**
+ * What the private network sets read and record (ADR 0034). Every method runs under
+ * `runTenant(organizationId)`.
+ */
+export interface PrivateNetworkStore {
+  /**
+   * The lock of the organization's private addresses (PrivateAddressStore.lock): until the
+   * transaction ends, no placement gives a /27 or an address, and no other run sends sets.
+   */
+  lock(organizationId: string): Promise<void>;
+  /** The organization's version and the digest of the sets sent at it; 0 and null before any. */
+  current(organizationId: string): Promise<{ version: bigint; digest: string | null }>;
+  /**
+   * Records a new version, above the current one, above `above` and at least `floor`, with the
+   * digest of the sets sent at it. One statement, so two runs never get the same one.
+   */
+  next(organizationId: string, above: bigint, floor: bigint, digest: string): Promise<bigint>;
+  /** Every node of the organization that is not removed. */
+  nodes(organizationId: string): Promise<SetNode[]>;
+  /** The unreleased /27s of environments that still exist, with their names. */
+  subnets(organizationId: string): Promise<HeldSubnet[]>;
+  /** The unreleased container addresses, with their application and whether they serve. */
+  addresses(organizationId: string): Promise<HeldAddress[]>;
+  /** Whether a private network set for the node is still on its way to it. */
+  waiting(organizationId: string, nodeId: string, now: Date): Promise<boolean>;
 }

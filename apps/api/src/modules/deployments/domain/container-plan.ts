@@ -84,6 +84,14 @@ export function environmentNetwork(environmentId: string): string {
   return `sk-env-${environmentId.replace(/-/g, '')}`;
 }
 
+/**
+ * The routed network of an environment on a node (ADR 0034), on its /27: a name of its own, so
+ * that a deployment moves the environment's containers to it from the network above.
+ */
+export function routedEnvironmentNetwork(environmentId: string): string {
+  return `${environmentNetwork(environmentId)}-routed`;
+}
+
 /** Container of replica `index` of release `number`, unique per node across environments. */
 export function containerName(
   application: { readonly id: string; readonly name: string },

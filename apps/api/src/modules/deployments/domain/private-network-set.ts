@@ -1,0 +1,211 @@
+// The private network set of each server (ADR 0034): for every environment it holds, its routed
+// network, the same environment's subnets on the other servers, and its names.
+
+import { createEvent, type DomainEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
+
+import { agentReportsPrivateNetwork } from '../../fleet/domain/private-network';
+import {
+  containerAddressOf,
+  containerBlockOf,
+  environmentSubnetOf,
+} from '../../fleet/domain/wireguard';
+
+import { routedEnvironmentNetwork } from './container-plan';
+
+/** What the agent takes of one environment: more is refused whole (privnet.Validate). */
+export const MAX_NAMES = 256;
+export const MAX_NAME_ADDRESSES = 64;
+
+/** A label or an environment or project slug, as the agent reads them in a zone. */
+const LABEL = /^[a-z][a-z0-9-]{0,39}$/;
+
+/** A server that takes private network sets: its WireGuard address derives its container block. */
+export interface SetMember {
+  readonly id: string;
+  readonly address: string;
+}
+
+/** A node of the organization, as the sets see it. */
+export interface SetNode {
+  readonly id: string;
+  readonly role: unknown;
+  readonly wireguardIp: string | null;
+  readonly wireguardPublicKey: string | null;
+  readonly agentVersion: unknown;
+  /** The version of the set it says it holds. */
+  readonly held: bigint;
+}
+
+/**
+ * The servers that take private network sets: those of the mesh (ADR 0033), whose agent
+ * implements ADR 0034. An older agent refuses the action, and a control-plane-only machine holds
+ * no environment. Sorted by id.
+ */
+export function setMembers(nodes: readonly SetNode[]): SetMember[] {
+  return [...nodes]
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .flatMap((node) =>
+      node.role !== 'control-plane-only' &&
+      node.wireguardIp &&
+      node.wireguardPublicKey &&
+      agentReportsPrivateNetwork(node.agentVersion)
+        ? [{ id: node.id, address: node.wireguardIp }]
+        : [],
+    );
+}
+
+/** An environment's unreleased /27 on a server, while the environment exists. */
+export interface HeldSubnet {
+  readonly nodeId: string;
+  readonly index: number;
+  readonly environmentId: string;
+  readonly environmentName: string;
+  readonly projectSlug: string;
+}
+
+/** An unreleased container address, with its application's name and whether it serves. */
+export interface HeldAddress {
+  readonly nodeId: string;
+  readonly index: number;
+  readonly host: number;
+  readonly application: string | null;
+  /** Placed, and last seen running by its server. */
+  readonly serving: boolean;
+}
+
+export interface InternalNameSet {
+  readonly label: string;
+  readonly addresses: readonly string[];
+}
+
+export interface EnvironmentSet {
+  readonly network: string;
+  readonly subnet: string;
+  readonly zone: string;
+  readonly remoteSubnets: readonly string[];
+  readonly names: readonly InternalNameSet[];
+}
+
+export interface PrivateNetworkSet {
+  readonly version: bigint;
+  readonly containerPool: string;
+  readonly block: string;
+  readonly environments: readonly EnvironmentSet[];
+}
+
+/** The zone of an environment's names, or undefined when a slug is not one the agent takes. */
+export function zoneOf(environmentName: string, projectSlug: string): string | undefined {
+  return LABEL.test(environmentName) && LABEL.test(projectSlug)
+    ? `${environmentName}.${projectSlug}.internal`
+    : undefined;
+}
+
+/**
+ * The set `member` gets at `version`. Only the subnets and addresses of servers in `members` count:
+ * a server outside them has no block that the others route. Everything is sorted, so that one
+ * state always gives the same set. Names go past the agent's limits only with more than 256
+ * applications in an environment, or more than 64 running replicas of one: the lowest are kept.
+ */
+export function privateNetworkSetFor(
+  member: SetMember,
+  input: {
+    readonly version: bigint;
+    readonly pool: string;
+    readonly members: readonly SetMember[];
+    readonly subnets: readonly HeldSubnet[];
+    readonly addresses: readonly HeldAddress[];
+  },
+): PrivateNetworkSet {
+  const { version, pool, members, subnets, addresses } = input;
+  const blocks = new Map(members.map((node) => [node.id, containerBlockOf(pool, node.address)]));
+  const subnetText = (subnet: { nodeId: string; index: number }): string | undefined => {
+    const block = blocks.get(subnet.nodeId);
+    return block === undefined ? undefined : environmentSubnetOf(block, subnet.index);
+  };
+  const block = containerBlockOf(pool, member.address);
+  const environments: EnvironmentSet[] = [];
+  const local = subnets
+    .filter((subnet) => subnet.nodeId === member.id)
+    .sort((a, b) => a.index - b.index);
+  for (const held of local) {
+    const zone = zoneOf(held.environmentName, held.projectSlug);
+    if (zone === undefined) continue;
+    const own = subnets.filter((subnet) => subnet.environmentId === held.environmentId);
+    const remoteSubnets = own
+      .filter((subnet) => subnet.nodeId !== member.id)
+      .flatMap((subnet) => subnetText(subnet) ?? [])
+      .sort(byAddress);
+    // Which /27 of which server is this environment's: an address elsewhere is no name of it.
+    const mine = new Set(own.map((subnet) => `${subnet.nodeId}/${String(subnet.index)}`));
+    const byLabel = new Map<string, string[]>();
+    for (const address of addresses) {
+      if (!address.serving || address.application === null || !LABEL.test(address.application))
+        continue;
+      if (!mine.has(`${address.nodeId}/${String(address.index)}`)) continue;
+      const subnet = subnetText(address);
+      if (subnet === undefined) continue;
+      const list = byLabel.get(address.application) ?? [];
+      list.push(containerAddressOf(subnet, address.host));
+      byLabel.set(address.application, list);
+    }
+    const names = [...byLabel]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .slice(0, MAX_NAMES)
+      .map(([label, list]) => ({
+        label,
+        addresses: list.sort(byAddress).slice(0, MAX_NAME_ADDRESSES),
+      }));
+    environments.push({
+      network: routedEnvironmentNetwork(held.environmentId),
+      subnet: environmentSubnetOf(block, held.index),
+      zone,
+      remoteSubnets,
+      names,
+    });
+  }
+  return { version, containerPool: pool, block, environments };
+}
+
+/** Orders IPv4 addresses and prefixes by their address, as numbers. */
+function byAddress(a: string, b: string): number {
+  return numeric(a) - numeric(b);
+}
+
+function numeric(text: string): number {
+  const [address = ''] = text.split('/');
+  return address.split('.').reduce((value, part) => value * 256 + Number(part), 0);
+}
+
+/** The organization's servers were sent their private network set at a new version. */
+export function privateNetworkSetsSent(input: {
+  organizationId: string;
+  version: bigint;
+  servers: number;
+}): DomainEvent {
+  return createEvent({
+    type: 'private_network.sets_sent',
+    organizationId: input.organizationId,
+    actor: SYSTEM_ACTOR,
+    target: { type: 'organization', id: input.organizationId },
+    payload: { version: input.version.toString(), servers: input.servers },
+  });
+}
+
+/**
+ * A server holds a version above the organization's: after a restore of the control plane, which
+ * then sends every server a set above it.
+ */
+export function privateNetworkVersionAhead(input: {
+  organizationId: string;
+  nodeId: string;
+  version: bigint;
+  current: bigint;
+}): DomainEvent {
+  return createEvent({
+    type: 'private_network.version_ahead',
+    organizationId: input.organizationId,
+    actor: SYSTEM_ACTOR,
+    target: { type: 'node', id: input.nodeId },
+    payload: { version: input.version.toString(), current: input.current.toString() },
+  });
+}
