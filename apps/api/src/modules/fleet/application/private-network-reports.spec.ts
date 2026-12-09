@@ -71,7 +71,7 @@ describe('PrivateNetworkReports (ADR 0034)', () => {
     ]);
     expect(published.every((event) => event.actor.kind === 'node')).toBe(true);
     // In the organization's own transaction, as every tenant write.
-    expect(transaction.scopes.every((scope) => scope === `tenant:${org}`)).toBe(true);
+    expect(transaction.scopes).toEqual([`tenant:${org}`, `tenant:${org}`, `tenant:${org}`]);
   });
 
   it("records a placeholder for a reason that is not one of the agent's texts", async () => {

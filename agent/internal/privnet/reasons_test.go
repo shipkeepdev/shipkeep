@@ -73,7 +73,23 @@ func TestTheControlPlaneKnowsEveryUnreadyReason(t *testing.T) {
 	}
 }
 
-// mentions reports whether TypeScript source holds text as a string literal, in either quotes.
+// mentions reports whether the AGENT_UNREADY_REASONS list of TypeScript source holds text as a
+// string literal, in either quotes. Only the list counts, not a comment or another constant.
 func mentions(source, text string) bool {
-	return strings.Contains(source, "'"+text+"'") || strings.Contains(source, strconv.Quote(text))
+	list := reasonList(source)
+	return strings.Contains(list, "'"+text+"'") || strings.Contains(list, strconv.Quote(text))
+}
+
+// reasonList is the source of the AGENT_UNREADY_REASONS list, from its name to the end of the
+// array; empty when the file has none.
+func reasonList(source string) string {
+	start := strings.Index(source, "export const AGENT_UNREADY_REASONS")
+	if start < 0 {
+		return ""
+	}
+	end := strings.Index(source[start:], "]);")
+	if end < 0 {
+		return ""
+	}
+	return source[start : start+end]
 }
