@@ -15,6 +15,7 @@ import { LogBatches } from '../application/log-batches';
 import { MetricsReports } from '../application/metrics-reports';
 import { StateReports } from '../application/state-reports';
 import { MeshPeers } from '../application/mesh-peers';
+import { PrivateNetworkReports } from '../application/private-network-reports';
 import { WireGuardMembership } from '../application/wireguard-membership';
 import { NodeAuthenticationError, type NodeIdentity } from '../domain/node-identity';
 
@@ -43,6 +44,7 @@ export class NodeStream {
     private readonly logs: LogBatches,
     private readonly membership: WireGuardMembership,
     private readonly meshPeers: MeshPeers,
+    private readonly privateNetworks: PrivateNetworkReports,
   ) {}
 
   async *connect(
@@ -100,6 +102,19 @@ export class NodeStream {
           } catch (error) {
             this.logger.warn(
               `WireGuard key of node ${identity.nodeId} not recorded: ${error instanceof Error ? error.message : 'unknown error'}`,
+            );
+          }
+          // What it says of its private network (ADR 0034). Not recorded, the node still connects:
+          // its state reports say it again every 30 seconds.
+          try {
+            await this.privateNetworks.record(
+              identity,
+              message.value.privateNetworkVersion,
+              message.value.privateNetworkUnready,
+            );
+          } catch (error) {
+            this.logger.warn(
+              `Private network report of node ${identity.nodeId} not recorded: ${error instanceof Error ? error.message : 'unknown error'}`,
             );
           }
           recordedAt = Date.now();
