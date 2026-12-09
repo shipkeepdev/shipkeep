@@ -512,7 +512,9 @@ func (c *Client) UpdateRoute(ctx context.Context, id string, change func(Route) 
 			routes[at] = raw
 			return routes, skip, true, nil
 		})
-		if errors.Is(err, errNoServer) {
+		// Without the server, or a level above it, there is no route to update: left alone, as an
+		// absent route is.
+		if errors.Is(err, errNoServer) || errors.Is(err, errUnreachablePath) {
 			return nil
 		}
 		if err != nil || !unsafe {

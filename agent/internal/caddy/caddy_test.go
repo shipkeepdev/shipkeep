@@ -43,6 +43,8 @@ type fakeAdmin struct {
 	stale int
 	// noETag makes Caddy answer the server without an ETag, as one that predates them.
 	noETag bool
+	// between is a route another writer adds when a server write is refused with 412.
+	between json.RawMessage
 	// written is the body of the last server write.
 	written []byte
 }
@@ -137,6 +139,11 @@ func (f *fakeAdmin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPatch && r.URL.Path == serverPath && f.server:
 		if f.stale > 0 || r.Header.Get("If-Match") != f.etag() {
 			f.stale = max(f.stale-1, 0)
+			if f.between != nil {
+				var route Route
+				_ = json.Unmarshal(f.between, &route)
+				f.routes[route.ID], f.between = f.between, nil
+			}
 			http.Error(w, `{"error":"If-Match header did not match current config hash"}`, http.StatusPreconditionFailed)
 			return
 		}
@@ -584,7 +591,13 @@ func TestApplyRouteIsOneUnitForTheSecuring(t *testing.T) {
 	plain := Route{ID: RouteID("app"), Match: []Match{{Host: []string{"app.example.com"}}}, Handle: []Handler{}, Terminal: true}
 	applied := make(chan error, 1)
 	go func() { applied <- client.ApplyRoute(ctx, plain, []string{"app.example.com"}, nil) }()
-	<-reached
+	select {
+	case <-reached:
+	case err := <-applied:
+		t.Fatalf("the route change ended before its write: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the route change never wrote")
+	}
 	// Exactly during the write: a securing started now must wait for the whole change.
 	secured := make(chan error, 1)
 	go func() { secured <- client.SecureRoutes(ctx) }()
@@ -665,11 +678,16 @@ func TestAServerWriteIsMadeAgainAfterAChangeInBetween(t *testing.T) {
 	route := Route{ID: RouteID("app"), Match: []Match{{Host: []string{"app.example.com"}}}, Handle: []Handler{}, Terminal: true}
 	client, fake := admin(t)
 	fake.apps, fake.server, fake.stale = true, true, 1
+	// The change in between: another writer adds a route, which the write made again must keep.
+	fake.between = json.RawMessage(`{"@id":"sk-route-other","match":[{"host":["other.example.com"],"protocol":"https"}],"handle":[],"terminal":true}`)
 	if err := client.ApplyRoute(ctx, route, []string{"app.example.com"}, nil); err != nil {
 		t.Fatalf("after one change in between: %v", err)
 	}
 	if !slices.Equal(fake.skip, []string{"app.example.com"}) || fake.routes[RouteID("app")] == nil {
 		t.Fatalf("not written: skip %v, routes %v", fake.skip, fake.routes)
+	}
+	if fake.routes[RouteID("other")] == nil {
+		t.Fatalf("the route written in between was lost: %v", fake.ordered())
 	}
 	client, fake = admin(t)
 	fake.apps, fake.server, fake.stale = true, true, serverWrites
@@ -1026,4 +1044,13 @@ func mustJSON(t *testing.T, value any) string {
 		t.Fatal(err)
 	}
 	return string(raw)
+}
+
+// #566 review: a level above the server missing (Caddy's 400) holds no route to update either.
+func TestUpdateRouteLeavesAnAbsentRouteAloneWithoutTheHTTPApp(t *testing.T) {
+	client, _ := admin(t)
+	called := false
+	if err := client.UpdateRoute(context.Background(), RouteID("app"), func(route Route) (Route, bool) { called = true; return route, true }); err != nil || called {
+		t.Fatalf("update without the http app: %v, called %v", err, called)
+	}
 }
