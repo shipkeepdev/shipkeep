@@ -80,8 +80,9 @@ func mentions(source, text string) bool {
 	return strings.Contains(list, "'"+text+"'") || strings.Contains(list, strconv.Quote(text))
 }
 
-// reasonList is the source of the AGENT_UNREADY_REASONS list, from its name to the end of the
-// array; empty when the file has none.
+// reasonList is the entries of the AGENT_UNREADY_REASONS list, one per line: the lines of the
+// array that start with a quote, so that an entry commented out does not count. Empty when the
+// file has no such list.
 func reasonList(source string) string {
 	start := strings.Index(source, "export const AGENT_UNREADY_REASONS")
 	if start < 0 {
@@ -91,5 +92,12 @@ func reasonList(source string) string {
 	if end < 0 {
 		return ""
 	}
-	return source[start : start+end]
+	var entries []string
+	for _, line := range strings.Split(source[start:start+end], "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "'") || strings.HasPrefix(line, `"`) {
+			entries = append(entries, line)
+		}
+	}
+	return strings.Join(entries, "\n")
 }

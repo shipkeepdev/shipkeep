@@ -25,8 +25,15 @@ func TestTheControlPlaneKnowsNoPrivateNetwork(t *testing.T) {
 	if end < 0 {
 		t.Fatalf("no AGENT_UNREADY_REASONS list in %s", path)
 	}
-	list = list[start : start+end]
-	if !strings.Contains(list, "'"+NoPrivateNetwork+"'") && !strings.Contains(list, `"`+NoPrivateNetwork+`"`) {
+	// The entries are the lines that start with a quote: an entry commented out does not count.
+	found := false
+	for _, line := range strings.Split(list[start:start+end], "\n") {
+		line = strings.TrimSpace(line)
+		if line == "'"+NoPrivateNetwork+"'," || line == `"`+NoPrivateNetwork+`",` {
+			found = true
+		}
+	}
+	if !found {
 		t.Fatalf("AGENT_UNREADY_REASONS in %s lacks %q", path, NoPrivateNetwork)
 	}
 }
