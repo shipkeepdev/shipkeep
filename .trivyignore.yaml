@@ -4,32 +4,34 @@
 # without a reason. Read only by the scans of third-party images pinned in
 # deploy/control-plane/compose.yml; Shipkeep's own scans read .trivyignore-shipkeep.yaml.
 vulnerabilities:
-  # libcrypto3 and libssl3 3.5.9-r0 in the Alpine base of caddy:2.11.9-alpine, registry:3.1.2 and
-  # victoriametrics/victoria-metrics:v1.157.0. Fixed in Alpine (3.5.9-r2), not yet in those images:
-  # their digests were unchanged on 2026-12-01. Each service is a static Go binary that does not load
-  # OpenSSL (`ldd`: "Not a valid dynamic program"); only busybox's ssl_client and c_rehash use it,
-  # and none of the services runs them. A short expiry, so that the rebuilt digests are taken soon.
+  # libcrypto3 and libssl3 3.5.9-r0 in the Alpine base of caddy:2.11.9-alpine and registry:3.1.2,
+  # and libssl3t64 3.5.9-1~deb13u1 in postgres:17 (Debian 13). Fixed in Alpine (3.5.9-r2) and Debian
+  # (3.5.10-1~deb13u1), not yet in those images: on 2026-12-08 caddy's and registry's digests were
+  # unchanged, registry:3.1.3 and the newest postgres:17 still carry it. caddy and registry are static
+  # Go binaries that do not load OpenSSL (`ldd`: "Not a valid dynamic program"); only busybox's
+  # ssl_client and c_rehash use it, and neither service runs them. PostgreSQL uses OpenSSL for TLS
+  # over TCP, never QUIC, where the flaw is. Extended once, on 2026-12-08, for that reason;
+  # victoria-metrics v1.158.0 has the fix and no longer needs it.
   - id: CVE-2026-124709
     statement: >-
-      OpenSSL QUIC memory leak in the Alpine base of the caddy, registry and victoria-metrics
-      images, whose static Go binaries do not use OpenSSL. Fixed in Alpine, not yet upstream.
-    expired_at: 2026-12-08
-  # busybox 1.37.0-r31 (busybox, busybox-binsh, ssl_client) in the Alpine base of the same three
-  # images. The flaw is in busybox's httpd applet, which none of these services runs: each is a
-  # static Go binary. Fixed in Alpine (1.37.0-r32), not yet in those images: their digests were
-  # unchanged on 2026-12-02.
+      OpenSSL QUIC memory leak in the caddy and registry images, whose static Go binaries do not use
+      OpenSSL, and in postgres:17, which never uses QUIC. Fixed in Alpine and Debian, not yet upstream.
+    expired_at: 2026-12-15
+  # busybox 1.37.0-r31 (busybox, busybox-binsh, ssl_client) in the Alpine base of caddy and registry
+  # (3.1.2 and 3.1.3 alike). The flaw is in busybox's httpd applet, which neither service runs: each
+  # is a static Go binary. Fixed in Alpine (1.37.0-r32), not yet in those images on 2026-12-08.
   - id: CVE-2026-140044
     statement: >-
-      busybox httpd information disclosure in the Alpine base of the caddy, registry and
-      victoria-metrics images, which never run busybox's httpd. Fixed in Alpine, not yet upstream.
-    expired_at: 2026-12-09
-  # libcrypto3 and libssl3 3.5.9-r0 again, a second QUIC flaw: the same images, and the same reason
-  # as CVE-2026-124709 above. Fixed in Alpine (3.5.10-r0), not yet in those images.
+      busybox httpd information disclosure in the Alpine base of the caddy and registry images,
+      which never run busybox's httpd. Fixed in Alpine, not yet upstream.
+    expired_at: 2026-12-15
+  # A second OpenSSL QUIC flaw in the same packages of caddy, registry and postgres:17, with the same
+  # reason as CVE-2026-124709 above. Fixed in Alpine (3.5.10-r0), not yet in those images.
   - id: CVE-2026-107494
     statement: >-
-      OpenSSL QUIC denial of service in the Alpine base of the caddy, registry and victoria-metrics
-      images, whose static Go binaries do not use OpenSSL. Fixed in Alpine, not yet upstream.
-    expired_at: 2026-12-09
+      OpenSSL QUIC denial of service in the caddy and registry images, whose static Go binaries do
+      not use OpenSSL, and in postgres:17, which never uses QUIC. Fixed upstream, not yet in them.
+    expired_at: 2026-12-15
   - id: CVE-2026-85091
     statement: >-
       zlib1g in postgres:17 (Debian 13). Fixed in Debian (1:1.3.dfsg+really1.3.1-1+deb13u1), not
@@ -179,82 +181,6 @@ vulnerabilities:
     paths:
       - 'usr/local/bin/gosu'
     statement: Go standard library in gosu (postgres image), which only switches user at start.
-    expired_at: 2026-12-18
-  # MIT krb5 in postgres:17 (Debian 13): the client libraries libgssapi-krb5-2, libk5crypto3,
-  # libkrb5-3 and libkrb5support0. Fixed in Debian (1.21.3-5+deb13u2), not yet in the official
-  # image (still deb13u1 in its digest of 2026-11-23). Every finding is in the KDC or in kadmind,
-  # neither of which runs in the image, and Shipkeep authenticates to PostgreSQL with SCRAM on the
-  # private Compose network, never with GSSAPI. Listed one by one, so that a new finding in krb5
-  # still fails the scan.
-  - id: CVE-2026-107364
-    statement: >-
-      krb5 client libraries in postgres:17 (Debian 13). The flaw is in the KDC or kadmind, which
-      do not run there. Fixed in Debian, not yet in the official postgres image.
-    expired_at: 2026-12-18
-  - id: CVE-2026-112315
-    statement: >-
-      krb5 client libraries in postgres:17 (Debian 13). The flaw is in the KDC or kadmind, which
-      do not run there. Fixed in Debian, not yet in the official postgres image.
-    expired_at: 2026-12-18
-  - id: CVE-2026-112316
-    statement: >-
-      krb5 client libraries in postgres:17 (Debian 13). The flaw is in the KDC or kadmind, which
-      do not run there. Fixed in Debian, not yet in the official postgres image.
-    expired_at: 2026-12-18
-  - id: CVE-2026-112317
-    statement: >-
-      krb5 client libraries in postgres:17 (Debian 13). The flaw is in the KDC or kadmind, which
-      do not run there. Fixed in Debian, not yet in the official postgres image.
-    expired_at: 2026-12-18
-  - id: CVE-2026-112318
-    statement: >-
-      krb5 client libraries in postgres:17 (Debian 13). The flaw is in the KDC or kadmind, which
-      do not run there. Fixed in Debian, not yet in the official postgres image.
-    expired_at: 2026-12-18
-  - id: CVE-2026-112319
-    statement: >-
-      krb5 client libraries in postgres:17 (Debian 13). The flaw is in the KDC or kadmind, which
-      do not run there. Fixed in Debian, not yet in the official postgres image.
-    expired_at: 2026-12-18
-  - id: CVE-2026-112320
-    statement: >-
-      krb5 client libraries in postgres:17 (Debian 13). The flaw is in the KDC or kadmind, which
-      do not run there. Fixed in Debian, not yet in the official postgres image.
-    expired_at: 2026-12-18
-  - id: CVE-2026-112321
-    statement: >-
-      krb5 client libraries in postgres:17 (Debian 13). The flaw is in the KDC or kadmind, which
-      do not run there. Fixed in Debian, not yet in the official postgres image.
-    expired_at: 2026-12-18
-  - id: CVE-2026-112322
-    statement: >-
-      krb5 client libraries in postgres:17 (Debian 13). The flaw is in the KDC or kadmind, which
-      do not run there. Fixed in Debian, not yet in the official postgres image.
-    expired_at: 2026-12-18
-  - id: CVE-2026-112323
-    statement: >-
-      krb5 client libraries in postgres:17 (Debian 13). The flaw is in the KDC or kadmind, which
-      do not run there. Fixed in Debian, not yet in the official postgres image.
-    expired_at: 2026-12-18
-  - id: CVE-2026-118380
-    statement: >-
-      krb5 client libraries in postgres:17 (Debian 13). The flaw is in the KDC or kadmind, which
-      do not run there. Fixed in Debian, not yet in the official postgres image.
-    expired_at: 2026-12-18
-  - id: CVE-2026-119079
-    statement: >-
-      krb5 client libraries in postgres:17 (Debian 13). The flaw is in the KDC or kadmind, which
-      do not run there. Fixed in Debian, not yet in the official postgres image.
-    expired_at: 2026-12-18
-  - id: CVE-2026-71199
-    statement: >-
-      krb5 client libraries in postgres:17 (Debian 13). The flaw is in the KDC or kadmind, which
-      do not run there. Fixed in Debian, not yet in the official postgres image.
-    expired_at: 2026-12-18
-  - id: CVE-2026-71200
-    statement: >-
-      krb5 client libraries in postgres:17 (Debian 13). The flaw is in the KDC or kadmind, which
-      do not run there. Fixed in Debian, not yet in the official postgres image.
     expired_at: 2026-12-18
   # The registry binary of registry:3.1.2 (CNCF Distribution v3.1.2, built with Go 1.26.8). No
   # Distribution release fixes these yet; main has the go-jose fix since 2026-11-11 (#543). Each
