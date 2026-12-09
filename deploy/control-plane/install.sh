@@ -351,6 +351,9 @@ compose_reads_override() { version_at_least "$1" 2 24 4; }
 # Before Docker Engine 28, hosts on the same network segment could reach a port published on
 # 127.0.0.1, where the control plane's plain HTTP listens on one machine. $1 is the server version.
 engine_keeps_loopback() { version_at_least "$1" 28 0 0; }
+# Docker Engine 29 is the first to accept a firewall mark on its bridge networks
+# (bridge-accept-fwmark), which the private network between environments needs (ADR 0034).
+engine_accepts_mark() { version_at_least "$1" 29 0 0; }
 
 # The agent pins Docker API 1.47 (agent/internal/docker). $1 is the API version the daemon serves.
 docker_api_for_agent() {
@@ -370,7 +373,10 @@ without_agent() {
 # The checks of one machine that need Docker, before anything is written.
 assert_single_machine_docker() {
   compose_reads_override "$(docker compose version --short 2>/dev/null)" || fail 'Applications on this machine need Docker Compose 2.24.4 or later. Upgrade the Compose plugin, then run this installer again: nothing was changed.'
-  engine_keeps_loopback "$(docker version --format '{{.Server.Version}}' 2>/dev/null)" || fail 'Applications on this machine need Docker Engine 28 or later: older engines let the local network reach ports published on 127.0.0.1. Upgrade Docker, then run this installer again: nothing was changed.'
+  local engine
+  engine=$(docker version --format '{{.Server.Version}}' 2>/dev/null) || true
+  engine_keeps_loopback "$engine" || fail 'Applications on this machine need Docker Engine 28 or later: older engines let the local network reach ports published on 127.0.0.1. Upgrade Docker, then run this installer again: nothing was changed.'
+  engine_accepts_mark "$engine" || fail "Applications on this machine need Docker Engine 29 or later: older engines cannot accept the private network's firewall mark (ADR 0034). Upgrade Docker, then run this installer again: nothing was changed."
 }
 
 # The steps done after the settings file, one per line in install-state, so that `--resume yes`
