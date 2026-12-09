@@ -48,7 +48,7 @@ overrides:
   # minimatch 7 to 11.0.0, GHSA-g3hv-75wg-m249, ReDoS-style amplification; 11.0.0 to 11.0.6,
   # CVE-2026-140008, quadratic compile time; 7.4.0 to 11.0.7, CVE-2026-140006, escape() that
   # matches other input (via nx, eslint and others).
-  'minimatch@>=7.0.0 <11.0.8': 11.0.9
+  'minimatch@>=7.0.0 <11.0.8': 11.0.10
   # glob 9 to 14.0.1, GHSA-3g3m-2fjr-6pw4, AbortSignal bypass, and 13.0.5 to 14.0.5,
   # CVE-2026-137196, ignore patterns without the brace expansion limit (via nx and jest tooling).
   'glob@>=9.0.0 <14.0.6': 14.0.6
