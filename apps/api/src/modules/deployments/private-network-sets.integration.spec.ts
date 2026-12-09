@@ -248,6 +248,90 @@ describe('private network sets with PostgreSQL', () => {
     expect(again.version).toBe(BigInt(later.getTime()));
   });
 
+  // ADR 0034: what left waits for every server to hold a set without it, then is given again.
+  it('releases the address of a stopped replica, and frees it once every server holds the set', async () => {
+    const three = await server('private-three');
+    const [kept, stopped] = await replicas(three.id, three.address, 'net-jobs', 2);
+    if (!kept || !stopped) throw new Error('no replicas');
+    const sets = fixture.app.get(PrivateNetworkSets);
+    const first = new Date(Date.now() + 10_000);
+    await sets.sync(fixture.organizationId, first);
+    await sql("UPDATE allocations SET state = 'stopped' WHERE id = $1", [stopped]);
+    const at = new Date(first.getTime() + 1000);
+    const version = BigInt(at.getTime());
+    expect(await sets.sync(fixture.organizationId, at)).toBe(version);
+    const row = async () =>
+      await sql(
+        'SELECT host, released_version::text AS released FROM container_addresses WHERE node_id = $1 ORDER BY host',
+        [three.id],
+      );
+    expect(await row()).toEqual([
+      { host: 2, released: null },
+      { host: 3, released: String(version) },
+    ]);
+    const block = containerBlockOf(POOL, three.address);
+    const address = `${block.split('/')[0]?.replace(/\.0$/, '') ?? ''}.3`;
+    expect(
+      await sql(
+        "SELECT metadata FROM audit_events WHERE organization_id = $1 AND action = 'container_address.released' AND target_id = $2",
+        [fixture.organizationId, three.id],
+      ),
+    ).toEqual([{ metadata: { address, version: String(version) } }]);
+    // Not every server holds it yet: the address waits.
+    const later = new Date(at.getTime() + 1000);
+    await sql(
+      'UPDATE nodes SET private_network_version = $2 WHERE organization_id = $1 AND id <> $3',
+      [fixture.organizationId, version, three.id],
+    );
+    expect(await sets.sync(fixture.organizationId, later)).toBe(version);
+    expect(await row()).toHaveLength(2);
+    // Every server holds a set this control plane sent: the address is deleted, and given again.
+    await sql('UPDATE nodes SET private_network_version = $2 WHERE organization_id = $1', [
+      fixture.organizationId,
+      version,
+    ]);
+    expect(await sets.sync(fixture.organizationId, later)).toBe(version);
+    expect(await row()).toEqual([{ host: 2, released: null }]);
+    expect(
+      await sql(
+        "SELECT metadata FROM audit_events WHERE organization_id = $1 AND action = 'container_address.freed' AND target_id = $2",
+        [fixture.organizationId, three.id],
+      ),
+    ).toEqual([{ metadata: { address } }]);
+    const [again] = await replicas(three.id, three.address, 'net-cron', 1);
+    if (!again) throw new Error('no replica');
+    expect(await row()).toEqual([
+      { host: 2, released: null },
+      { host: 3, released: null },
+    ]);
+    // The environment leaves the server: its addresses, then its /27, go too.
+    await sql("UPDATE allocations SET state = 'stopped' WHERE id = ANY($1::uuid[])", [
+      [kept, again],
+    ]);
+    const gone = new Date(later.getTime() + 1000);
+    const left = BigInt(gone.getTime());
+    expect(await sets.sync(fixture.organizationId, gone)).toBe(left);
+    const subnet = async () =>
+      await sql(
+        'SELECT released_version::text AS released FROM environment_subnets WHERE node_id = $1',
+        [three.id],
+      );
+    expect(await subnet()).toEqual([{ released: String(left) }]);
+    await sql('UPDATE nodes SET private_network_version = $2 WHERE organization_id = $1', [
+      fixture.organizationId,
+      left,
+    ]);
+    expect(await sets.sync(fixture.organizationId, gone)).toBe(left);
+    expect(await row()).toEqual([]);
+    expect(await subnet()).toEqual([]);
+    expect(
+      await sql(
+        "SELECT metadata FROM audit_events WHERE organization_id = $1 AND action = 'environment_subnet.freed' AND target_id = $2",
+        [fixture.organizationId, three.id],
+      ),
+    ).toEqual([{ metadata: { subnet: `${block.split('/')[0] ?? ''}/27` } }]);
+  });
+
   // A run reads only once a placement or change that holds the organization's lock has committed.
   it('makes a run wait for a change that holds the lock', async () => {
     const unit = fixture.app.get(PrismaUnitOfWork);

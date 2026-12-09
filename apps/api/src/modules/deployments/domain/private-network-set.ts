@@ -69,8 +69,64 @@ export interface HeldAddress {
   readonly index: number;
   readonly host: number;
   readonly application: string | null;
+  /** Its replica is placed: neither stopped nor deleted. */
+  readonly placed: boolean;
   /** Placed, and last seen running by its server. */
   readonly serving: boolean;
+}
+
+/** A /27 of a server's block, by its index. */
+export interface SubnetKey {
+  readonly nodeId: string;
+  readonly index: number;
+}
+
+/** A container address, by its /27 and its host. */
+export interface AddressKey extends SubnetKey {
+  readonly host: number;
+}
+
+/**
+ * What leaves the private network at the next set (ADR 0034): the address of a replica that is
+ * no longer placed, and the /27 of an environment that is deleted (`orphans`), or that no placed
+ * replica holds on that server any more. A /27 that still holds the address of a placed replica
+ * stays, whatever else says it left: its container would lose its network.
+ */
+export function leavingRows(input: {
+  readonly subnets: readonly HeldSubnet[];
+  readonly orphans: readonly SubnetKey[];
+  readonly addresses: readonly HeldAddress[];
+  readonly placed: readonly { readonly nodeId: string; readonly environmentId: string }[];
+}): { subnets: SubnetKey[]; addresses: AddressKey[] } {
+  const key = (row: SubnetKey) => `${row.nodeId}/${String(row.index)}`;
+  const holding = new Set(input.placed.map((row) => `${row.nodeId}/${row.environmentId}`));
+  const kept = new Set(input.addresses.filter((row) => row.placed).map(key));
+  const subnets = [
+    ...input.orphans,
+    ...input.subnets.filter((row) => !holding.has(`${row.nodeId}/${row.environmentId}`)),
+  ]
+    .filter((row) => !kept.has(key(row)))
+    .map(({ nodeId, index }) => ({ nodeId, index }));
+  const addresses = input.addresses
+    .filter((row) => !row.placed)
+    .map(({ nodeId, index, host }) => ({ nodeId, index, host }));
+  return { subnets, addresses };
+}
+
+/**
+ * The version up to which what was released can be freed: the lowest that a server taking sets
+ * holds and was sent by this control plane (`vouched`), or the organization's own version when no
+ * server takes sets. A server that missed every set holds 0, and frees nothing.
+ */
+export function freeableUpTo(
+  members: readonly SetMember[],
+  vouched: ReadonlyMap<string, bigint>,
+  current: bigint,
+): bigint {
+  return members.reduce((lowest, member) => {
+    const held = vouched.get(member.id) ?? 0n;
+    return held < lowest ? held : lowest;
+  }, current);
 }
 
 export interface InternalNameSet {

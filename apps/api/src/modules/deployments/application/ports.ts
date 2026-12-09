@@ -4,7 +4,13 @@ import type { RegistryLogin } from '../../registries/domain/registry-credential'
 
 import type { Application } from '../../apps/domain/application';
 import type { AgentActionView } from '../../fleet/domain/agent-action';
-import type { HeldAddress, HeldSubnet, SetNode } from '../domain/private-network-set';
+import type {
+  AddressKey,
+  HeldAddress,
+  HeldSubnet,
+  SetNode,
+  SubnetKey,
+} from '../domain/private-network-set';
 import type { RetainedRelease } from '../domain/retention';
 import type { StepEvent } from '../domain/timeline';
 import type {
@@ -345,4 +351,24 @@ export interface PrivateNetworkStore {
   addresses(organizationId: string): Promise<HeldAddress[]>;
   /** Whether a private network set for the node is still on its way to it. */
   waiting(organizationId: string, nodeId: string, now: Date): Promise<boolean>;
+  /** The unreleased /27s whose environment is deleted. */
+  orphanSubnets(organizationId: string): Promise<SubnetKey[]>;
+  /** Each server and environment that a placed replica holds. */
+  placed(organizationId: string): Promise<{ nodeId: string; environmentId: string }[]>;
+  /** Marks the rows released at `version`; rows already released keep theirs. */
+  release(
+    organizationId: string,
+    version: bigint,
+    rows: { subnets: readonly SubnetKey[]; addresses: readonly AddressKey[] },
+  ): Promise<void>;
+  /**
+   * Deletes the rows released at `upTo` or before, addresses first: a /27 goes only once no row
+   * of its addresses is left. Returns what it deleted.
+   */
+  free(
+    organizationId: string,
+    upTo: bigint,
+  ): Promise<{ subnets: SubnetKey[]; addresses: AddressKey[] }>;
+  /** Whether this control plane queued the node a set at that version. */
+  sent(organizationId: string, nodeId: string, version: bigint): Promise<boolean>;
 }

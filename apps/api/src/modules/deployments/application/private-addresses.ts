@@ -39,7 +39,9 @@ export class PrivateAddresses {
 
   /**
    * The /27 an environment holds on a node, given now when it holds none: the lowest index that no
-   * row of the node holds. `block` is the node's container block (`containerBlockOf`).
+   * row of the node holds. `block` is the node's container block (`containerBlockOf`). Give it in
+   * the transaction that places the environment's replica there: a private network set run
+   * releases a /27 that no placed replica holds.
    */
   async subnetFor(input: {
     organizationId: string;

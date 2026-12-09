@@ -5,11 +5,13 @@ import { describe, expect, it } from 'vitest';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import {
+  type AddressKey,
   type HeldAddress,
   type HeldSubnet,
   privateNetworkSetFor,
   type SetNode,
   setMembers,
+  type SubnetKey,
 } from '../domain/private-network-set';
 
 import type { ActionQueue, DeploymentTransaction, PrivateNetworkStore } from './ports';
@@ -56,6 +58,57 @@ class MemoryStore implements PrivateNetworkStore {
   }
   waiting(_o: string, nodeId: string): Promise<boolean> {
     return Promise.resolve(this.waitingFor.has(nodeId));
+  }
+  orphans: SubnetKey[] = [];
+  placedRows: { nodeId: string; environmentId: string }[] = [];
+  /** Released rows, by key, with the version of the first set sent without them. */
+  readonly released = new Map<string, bigint>();
+  readonly sentTo = new Set<string>();
+  freedUpTo: bigint[] = [];
+  orphanSubnets(): Promise<SubnetKey[]> {
+    return Promise.resolve(this.orphans);
+  }
+  placed(): Promise<{ nodeId: string; environmentId: string }[]> {
+    return Promise.resolve(this.placedRows);
+  }
+  release(
+    _o: string,
+    version: bigint,
+    rows: { subnets: readonly SubnetKey[]; addresses: readonly AddressKey[] },
+  ): Promise<void> {
+    for (const row of rows.subnets) {
+      this.released.set(`s ${row.nodeId}/${String(row.index)}`, version);
+      this.subnetRows = this.subnetRows.filter(
+        (held) => held.nodeId !== row.nodeId || held.index !== row.index,
+      );
+      this.orphans = this.orphans.filter(
+        (held) => held.nodeId !== row.nodeId || held.index !== row.index,
+      );
+    }
+    for (const row of rows.addresses) {
+      this.released.set(`a ${row.nodeId}/${String(row.index)}/${String(row.host)}`, version);
+      this.addressRows = this.addressRows.filter(
+        (held) => held.nodeId !== row.nodeId || held.index !== row.index || held.host !== row.host,
+      );
+    }
+    return Promise.resolve();
+  }
+  free(_o: string, upTo: bigint): Promise<{ subnets: SubnetKey[]; addresses: AddressKey[] }> {
+    this.freedUpTo.push(upTo);
+    const subnets: SubnetKey[] = [];
+    const addresses: AddressKey[] = [];
+    for (const [key, version] of this.released) {
+      if (version > upTo) continue;
+      this.released.delete(key);
+      const [kind, rest = ''] = key.split(' ');
+      const [nodeId = '', index = '0', host] = rest.split('/');
+      if (kind === 's') subnets.push({ nodeId, index: Number(index) });
+      else addresses.push({ nodeId, index: Number(index), host: Number(host) });
+    }
+    return Promise.resolve({ subnets, addresses });
+  }
+  sent(_o: string, nodeId: string, version: bigint): Promise<boolean> {
+    return Promise.resolve(this.sentTo.has(`${nodeId} ${version.toString()}`));
   }
 }
 
@@ -129,6 +182,7 @@ describe('a private network set run (ADR 0034)', () => {
         projectSlug: 'shop',
       },
     ];
+    store.placedRows = [{ nodeId: node(1), environmentId: env }];
     expect(await sets.sync(org, NOW)).toBe(CLOCK);
     expect(store.calls.slice(0, 2)).toEqual([`tenant ${org}`, `lock ${org}`]);
     expect(queued).toEqual([
@@ -167,6 +221,7 @@ describe('a private network set run (ADR 0034)', () => {
         projectSlug: 'shop',
       },
     ];
+    store.placedRows = [{ nodeId: node(2), environmentId: env }];
     const later = new Date(NOW.getTime() + 2000);
     expect(await sets.sync(org, later)).toBe(BigInt(later.getTime()));
     expect(queued).toHaveLength(4);
@@ -207,6 +262,97 @@ describe('a private network set run (ADR 0034)', () => {
     expect(store.version).toBe(0n);
     expect(queued).toEqual([]);
     expect(published).toEqual([]);
+  });
+});
+
+describe('what leaves the private network (ADR 0034)', () => {
+  const prod = { environmentId: env, environmentName: 'prod', projectSlug: 'shop' };
+
+  /** Node 1 holds prod's /27 0, with a running replica at .2 and a stopped one at .3. */
+  function leaving() {
+    const h = harness();
+    h.store.subnetRows = [{ nodeId: node(1), index: 0, ...prod }];
+    h.store.placedRows = [{ nodeId: node(1), environmentId: env }];
+    h.store.addressRows = [
+      { nodeId: node(1), index: 0, host: 2, application: 'api', placed: true, serving: true },
+      { nodeId: node(1), index: 0, host: 3, application: 'api', placed: false, serving: false },
+    ];
+    return h;
+  }
+
+  it('is released at a new version, even when no set changes, and audited', async () => {
+    const { store, queued, published, sets } = leaving();
+    // First sent while its replica is placed, though not running: no name holds it.
+    store.addressRows = store.addressRows.map((row) => ({ ...row, placed: true }));
+    expect(await sets.sync(org, NOW)).toBe(CLOCK);
+    expect(store.released.size).toBe(0);
+    queued.length = 0;
+    published.length = 0;
+    store.addressRows = store.addressRows.map((row) =>
+      row.host === 3 ? { ...row, placed: false } : row,
+    );
+    const at = new Date(NOW.getTime() + 1000);
+    expect(await sets.sync(org, at)).toBe(CLOCK + 1000n);
+    expect([...store.released]).toEqual([[`a ${node(1)}/0/3`, CLOCK + 1000n]]);
+    expect(queued).toHaveLength(2);
+    expect(published.map((event) => [event.type, event.target, event.payload])).toEqual([
+      [
+        'container_address.released',
+        { type: 'node', id: node(1) },
+        { address: '10.216.8.3', version: (CLOCK + 1000n).toString() },
+      ],
+      ['private_network.sets_sent', { type: 'organization', id: org }, expect.anything()],
+    ]);
+    // Already released: the next run, with the same sets, sends nothing.
+    expect(await sets.sync(org, new Date(NOW.getTime() + 2000))).toBe(CLOCK + 1000n);
+    expect(queued).toHaveLength(2);
+  });
+
+  it("releases an environment's /27 once no placed replica holds it there", async () => {
+    const { store, queued, published, sets } = leaving();
+    store.placedRows = [];
+    store.addressRows = store.addressRows.map((row) => ({ ...row, placed: false, serving: false }));
+    await sets.sync(org, NOW);
+    expect([...store.released.keys()].sort()).toEqual([
+      `a ${node(1)}/0/2`,
+      `a ${node(1)}/0/3`,
+      `s ${node(1)}/0`,
+    ]);
+    // The set sent at that version no longer holds the environment.
+    expect(queued.map((set) => [set.nodeId, set.environments])).toEqual([
+      [node(1), 0],
+      [node(2), 0],
+    ]);
+    expect(published.map((event) => event.type)).toContain('environment_subnet.released');
+  });
+
+  it('is freed once every server holds a version this control plane sent it, and audited', async () => {
+    const { store, published, sets } = leaving();
+    await sets.sync(org, NOW);
+    published.length = 0;
+    // One server holds the set, the other one not yet: nothing is freed.
+    store.nodeRows = [member(1, { held: CLOCK }), member(2, { held: CLOCK - 1n })];
+    store.sentTo.add(`${node(1)} ${CLOCK.toString()}`);
+    store.sentTo.add(`${node(2)} ${(CLOCK - 1n).toString()}`);
+    await sets.sync(org, NOW);
+    expect(store.released.size).toBe(1);
+    store.nodeRows = [member(1, { held: CLOCK }), member(2, { held: CLOCK })];
+    store.sentTo.add(`${node(2)} ${CLOCK.toString()}`);
+    await sets.sync(org, NOW);
+    expect(store.released.size).toBe(0);
+    expect(published.map((event) => [event.type, event.payload])).toEqual([
+      ['container_address.freed', { address: '10.216.8.3' }],
+    ]);
+  });
+
+  it('is held back by a server that holds a version this control plane never sent it', async () => {
+    const { store, sets } = leaving();
+    await sets.sync(org, NOW);
+    store.nodeRows = [member(1, { held: CLOCK }), member(2, { held: CLOCK })];
+    store.sentTo.add(`${node(1)} ${CLOCK.toString()}`);
+    await sets.sync(org, NOW);
+    expect(store.released.size).toBe(1);
+    expect(store.freedUpTo).toEqual([]);
   });
 });
 
@@ -285,6 +431,7 @@ describe('the sets the agent takes (ADR 0034)', () => {
             index: subnet,
             host,
             application: ['api', 'web', 'worker-1'][host % 3] ?? null,
+            placed: true,
             serving: host % 5 !== 0,
           });
       });

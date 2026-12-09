@@ -23,8 +23,10 @@ export const PRIVATE_NETWORK_SETS_QUEUE = 'private-network-sets';
  * What can change the private network sets (ADR 0034): an environment's /27 or a container's
  * address given, a replica that starts, stops or goes, a deployment that moves an application to
  * new replicas, a server that joins or leaves the mesh or whose agent can now take sets, and a
- * server that holds a version above the organization's. Never `sets_sent` nor
- * `private_network_reported`: the sets a run sends change them, and would queue another run.
+ * server that holds a version above the organization's. A server that reports a new version may
+ * free what was released: the sets a run sends change that version, but the run it queues finds
+ * the sets unchanged and sends nothing, so it never loops. Never `sets_sent`, which every run
+ * that sends publishes.
  */
 export const PRIVATE_NETWORK_CHANGES = new Set([
   'environment_subnet.assigned',
@@ -40,6 +42,7 @@ export const PRIVATE_NETWORK_CHANGES = new Set([
   'fleet.node.wireguard_key_changed',
   'fleet.node.agent_version_changed',
   'private_network.version_ahead',
+  'fleet.node.private_network_reported',
 ]);
 
 /**

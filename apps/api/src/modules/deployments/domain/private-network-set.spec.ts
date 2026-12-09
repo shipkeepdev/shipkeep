@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  freeableUpTo,
   type HeldAddress,
   type HeldSubnet,
+  leavingRows,
   MAX_NAME_ADDRESSES,
   MAX_NAMES,
   privateNetworkSetFor,
@@ -37,7 +39,7 @@ function address(
   application: string | null = 'api',
   serving = true,
 ): HeldAddress {
-  return { nodeId, index, host, application, serving };
+  return { nodeId, index, host, application, placed: true, serving };
 }
 
 function setOf(
@@ -209,5 +211,69 @@ describe('the zone of an environment', () => {
     expect(zoneOf('a'.repeat(41), 'shop')).toBeUndefined();
     expect(zoneOf('prod.x', 'shop')).toBeUndefined();
     expect(zoneOf('prod\n', 'shop')).toBeUndefined();
+  });
+});
+
+describe('what leaves the private network (ADR 0034)', () => {
+  const stopped = (nodeId: string, index: number, host: number): HeldAddress => ({
+    ...address(nodeId, index, host),
+    placed: false,
+    serving: false,
+  });
+
+  it('is the address of a replica no longer placed, and the /27 no placed replica holds', () => {
+    expect(
+      leavingRows({
+        subnets: [subnet('a', 0), subnet('a', 1, STAGING), subnet('b', 0)],
+        orphans: [],
+        addresses: [address('a', 0, 2), stopped('a', 0, 3), stopped('a', 1, 2)],
+        placed: [
+          { nodeId: 'a', environmentId: PROD },
+          { nodeId: 'b', environmentId: PROD },
+        ],
+      }),
+    ).toEqual({
+      subnets: [{ nodeId: 'a', index: 1 }],
+      addresses: [
+        { nodeId: 'a', index: 0, host: 3 },
+        { nodeId: 'a', index: 1, host: 2 },
+      ],
+    });
+  });
+
+  it("is the /27 of a deleted environment, and an environment's /27 on a server it left", () => {
+    expect(
+      leavingRows({
+        subnets: [subnet('a', 0), subnet('b', 0)],
+        orphans: [{ nodeId: 'c', index: 9 }],
+        addresses: [],
+        placed: [{ nodeId: 'a', environmentId: PROD }],
+      }).subnets,
+    ).toEqual([
+      { nodeId: 'c', index: 9 },
+      { nodeId: 'b', index: 0 },
+    ]);
+  });
+
+  it('never takes a /27 that holds the address of a placed replica', () => {
+    expect(
+      leavingRows({
+        subnets: [subnet('a', 0)],
+        orphans: [{ nodeId: 'a', index: 3 }],
+        addresses: [address('a', 0, 2), address('a', 3, 2)],
+        placed: [],
+      }),
+    ).toEqual({ subnets: [], addresses: [] });
+  });
+
+  it('is freed up to the lowest version a server taking sets holds and was sent', () => {
+    const vouched = new Map([
+      ['a', 9n],
+      ['b', 7n],
+      ['z', 1n],
+    ]);
+    expect(freeableUpTo([A, B], vouched, 10n)).toBe(7n);
+    expect(freeableUpTo([A, B, C], vouched, 10n)).toBe(0n);
+    expect(freeableUpTo([], vouched, 10n)).toBe(10n);
   });
 });

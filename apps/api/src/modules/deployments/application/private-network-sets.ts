@@ -10,12 +10,23 @@ import { CONTAINER_POOL } from '../../fleet/application/ports';
 import type { NodeIdentity } from '../../fleet/domain/node-identity';
 import { plausibleVersion } from '../../fleet/domain/peer-set';
 import {
+  containerAddressOf,
+  containerBlockOf,
+  environmentSubnetOf,
+} from '../../fleet/domain/wireguard';
+import { privateAddressFreed, privateAddressReleased } from '../domain/private-addresses';
+import {
+  type AddressKey,
+  freeableUpTo,
+  leavingRows,
   type PrivateNetworkSet,
   privateNetworkSetFor,
   privateNetworkSetsSent,
   privateNetworkVersionAhead,
   type SetMember,
+  type SetNode,
   setMembers,
+  type SubnetKey,
 } from '../domain/private-network-set';
 
 import {
@@ -91,10 +102,38 @@ export class PrivateNetworkSets {
       }
       // No server takes a set: nothing to send, and no version spent on it.
       if (members.length === 0) return current.version;
-      const sets = await this.sets(organizationId, members, 0n);
+      const { sets, leaving } = await this.sets(organizationId, members, 0n);
       const digest = digestOf(sets);
-      if (digest === current.digest && highest === current.version) return current.version;
+      const releasing = leaving.subnets.length > 0 || leaving.addresses.length > 0;
+      if (!releasing && digest === current.digest && highest === current.version) {
+        await this.free(organizationId, nodes, members, current.version, now);
+        return current.version;
+      }
       const version = await this.store.next(organizationId, highest, BigInt(now.getTime()), digest);
+      // What left is named by none of the sets at this version: it waits for every server to
+      // hold one of them before it is given again.
+      await this.store.release(organizationId, version, leaving);
+      const blocks = this.blocks(nodes);
+      await this.events.publish([
+        ...leaving.subnets.map((row) =>
+          privateAddressReleased({
+            organizationId,
+            nodeId: row.nodeId,
+            kind: 'environment_subnet',
+            text: subnetText(blocks, row),
+            version,
+          }),
+        ),
+        ...leaving.addresses.map((row) =>
+          privateAddressReleased({
+            organizationId,
+            nodeId: row.nodeId,
+            kind: 'container_address',
+            text: addressText(blocks, row),
+            version,
+          }),
+        ),
+      ]);
       for (const set of sets)
         await this.send(
           organizationId,
@@ -106,8 +145,63 @@ export class PrivateNetworkSets {
       await this.events.publish([
         privateNetworkSetsSent({ organizationId, version, servers: sets.length }),
       ]);
+      await this.free(organizationId, nodes, members, version, now);
       return version;
     });
+  }
+
+  /**
+   * Deletes what was released at a version every server taking sets holds, each audited: a /27
+   * or an address given from then on can name nothing a server still routes or names. A server
+   * counts only for a version this control plane sent it: one it holds from before a restore
+   * frees nothing, even once the versions issued since have passed it.
+   */
+  private async free(
+    organizationId: string,
+    nodes: readonly SetNode[],
+    members: readonly SetMember[],
+    current: bigint,
+    now: Date,
+  ): Promise<void> {
+    // Only the servers taking sets count (freeableUpTo): a version counts once this control
+    // plane sent it, which also leaves out 0 and any version above its own.
+    const vouched = new Map<string, bigint>();
+    for (const node of nodes) {
+      const held = plausibleVersion(node.held, now);
+      if (await this.store.sent(organizationId, node.id, held)) vouched.set(node.id, held);
+    }
+    const upTo = freeableUpTo(members, vouched, current);
+    if (upTo === 0n) return;
+    const freed = await this.store.free(organizationId, upTo);
+    if (freed.subnets.length === 0 && freed.addresses.length === 0) return;
+    const blocks = this.blocks(nodes);
+    await this.events.publish([
+      ...freed.addresses.map((row) =>
+        privateAddressFreed({
+          organizationId,
+          nodeId: row.nodeId,
+          kind: 'container_address',
+          text: addressText(blocks, row),
+        }),
+      ),
+      ...freed.subnets.map((row) =>
+        privateAddressFreed({
+          organizationId,
+          nodeId: row.nodeId,
+          kind: 'environment_subnet',
+          text: subnetText(blocks, row),
+        }),
+      ),
+    ]);
+  }
+
+  /** Each node's container block, from its WireGuard address. */
+  private blocks(nodes: readonly SetNode[]): Map<string, string> {
+    return new Map(
+      nodes.flatMap((node) =>
+        node.wireguardIp ? [[node.id, containerBlockOf(this.pool, node.wireguardIp)]] : [],
+      ),
+    );
   }
 
   /**
@@ -134,7 +228,7 @@ export class PrivateNetworkSets {
         return;
       }
       if (current === 0n || (await this.store.waiting(organizationId, nodeId, now))) return;
-      const set = (await this.sets(organizationId, [member], current, members)).at(0);
+      const set = (await this.sets(organizationId, [member], current, members)).sets.at(0);
       if (!set) return;
       await this.send(
         organizationId,
@@ -146,25 +240,40 @@ export class PrivateNetworkSets {
     });
   }
 
-  /** The set of each server of `to`, at `version`, from what the organization holds now. */
+  /**
+   * The set of each server of `to`, at `version`, from what the organization holds now, without
+   * what leaves at this set, and what leaves.
+   */
   private async sets(
     organizationId: string,
     to: readonly SetMember[],
     version: bigint,
     members: readonly SetMember[] = to,
-  ): Promise<{ nodeId: string; set: PrivateNetworkSet }[]> {
+  ): Promise<{
+    sets: { nodeId: string; set: PrivateNetworkSet }[];
+    leaving: { subnets: SubnetKey[]; addresses: AddressKey[] };
+  }> {
     const subnets = await this.store.subnets(organizationId);
     const addresses = await this.store.addresses(organizationId);
-    return to.map((member) => ({
-      nodeId: member.id,
-      set: privateNetworkSetFor(member, {
-        version,
-        pool: this.pool,
-        members,
-        subnets,
-        addresses,
-      }),
-    }));
+    const leaving = leavingRows({
+      subnets,
+      addresses,
+      orphans: await this.store.orphanSubnets(organizationId),
+      placed: await this.store.placed(organizationId),
+    });
+    // A leaving address names nothing already: only a placed replica serves.
+    const left = new Set(leaving.subnets.map((row) => `${row.nodeId}/${String(row.index)}`));
+    const live = {
+      subnets: subnets.filter((row) => !left.has(`${row.nodeId}/${String(row.index)}`)),
+      addresses,
+    };
+    return {
+      leaving,
+      sets: to.map((member) => ({
+        nodeId: member.id,
+        set: privateNetworkSetFor(member, { version, pool: this.pool, members, ...live }),
+      })),
+    };
   }
 
   private async send(
@@ -187,6 +296,16 @@ export class PrivateNetworkSets {
 }
 
 /** SHA-256 of the sets in a fixed order, their version left out: the same sets, the same digest. */
+function subnetText(blocks: ReadonlyMap<string, string>, row: SubnetKey): string | null {
+  const block = blocks.get(row.nodeId);
+  return block === undefined ? null : environmentSubnetOf(block, row.index);
+}
+
+function addressText(blocks: ReadonlyMap<string, string>, row: AddressKey): string | null {
+  const subnet = subnetText(blocks, row);
+  return subnet === null ? null : containerAddressOf(subnet, row.host);
+}
+
 function digestOf(sets: readonly { nodeId: string; set: PrivateNetworkSet }[]): string {
   const canonical = sets.map(({ nodeId, set }) => ({
     nodeId,
