@@ -67,28 +67,34 @@ describe('the installation registry with Distribution', () => {
       .expect(200);
     return (answer.body as { token: string }).token;
   };
-  const upload = (repository: string, token: string) =>
+  const upload = (repository: string, token: string, signal?: AbortSignal) =>
     fetch(`${registry?.url ?? ''}/v2/${repository}/blobs/uploads/`, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}` },
+      ...(signal ? { signal } : {}),
     });
 
   // #543: Distribution parses a token's header before it checks the token, and go-jose before
-  // 4.1.6 validated an RSA key found there in time cubic in its size (GHSA-mgcc-cww5-fp2q). The
-  // advisory's key, straight to the registry without Caddy's filter: Distribution 3.1.2 took 2.8 s
-  // for this one request on 2026-12-09, 3.1.3 about a millisecond.
+  // 4.1.6 validated an RSA key found there in time cubic in its size (GHSA-mgcc-cww5-fp2q). Twice
+  // the advisory's key, straight to the registry without Caddy's filter: on 2026-12-09 Distribution
+  // 3.1.2 took 21 s for this one request (2.7 s with the advisory's), 3.1.3 4 ms. A runner many
+  // times faster still tells them apart, and a vulnerable registry fails the test in 5 s.
   it('refuses at once a token whose header carries an oversized RSA key (#543)', async () => {
     const b64 = (value: string | Uint8Array) => Buffer.from(value).toString('base64url');
-    // A 16 384-bit p, as in the advisory: the cost is in validating it, whatever the other values.
-    const p = new Uint8Array(2048);
+    // A 32 768-bit p, twice the advisory's: the cost is in validating it, whatever the other values.
+    const p = new Uint8Array(4096);
     p[0] = 0x80;
-    p[2047] = 0x01;
+    p[4095] = 0x01;
     const n = new Uint8Array(257);
     n[0] = 0x01;
     const jwk = { kty: 'RSA', n: b64(n), e: 'AQAB', d: 'Aw', p: b64(p), q: 'Aw' };
     const token = `${b64(JSON.stringify({ alg: 'RS256', jwk }))}.${b64('{}')}.${b64('not-a-real-signature')}`;
     const started = performance.now();
-    const answer = await upload(`${fixture.organizationId}/${applicationId}`, token);
+    const answer = await upload(
+      `${fixture.organizationId}/${applicationId}`,
+      token,
+      AbortSignal.timeout(5_000),
+    );
     const elapsed = performance.now() - started;
     expect(answer.status).toBe(401);
     expect(elapsed).toBeLessThan(1_000);
