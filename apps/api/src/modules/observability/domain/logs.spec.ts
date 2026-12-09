@@ -13,8 +13,10 @@ import {
   logLineOf,
   logRecords,
   logsQuery,
+  MAX_LOG_AFTER,
   MAX_LOG_ENTRIES,
   MAX_LOG_LINE_BYTES,
+  nextCursor,
   outputLineOf,
   outputLogsQuery,
   validEntries,
@@ -298,8 +300,20 @@ describe('log searches (ADR 0029)', () => {
 
   it('reads forward from a time for a live view, so that nothing between two reads is missed', () => {
     expect(logsQuery({ ...search, order: 'oldest' })).toMatch(
-      / \| sort by \(_time\) \| limit 200$/,
+      / \| sort by \(_time, instance, stream, _msg\) limit 200$/,
     );
+  });
+
+  it('skips the lines at `from` a forward read already has, in an order that does not change (#602)', () => {
+    expect(logsQuery({ ...search, order: 'oldest', after: 400 })).toMatch(
+      / \| sort by \(_time, instance, stream, _msg\) offset 400 limit 200$/,
+    );
+    // Newest first, nothing is skipped.
+    expect(logsQuery({ ...search, after: 400 })).toMatch(
+      / \| sort by \(_time desc\) \| limit 200$/,
+    );
+    for (const after of [-1, 1.5, MAX_LOG_AFTER + 1, Number.NaN])
+      expect(() => logsQuery({ ...search, order: 'oldest', after })).toThrow();
   });
 
   it('keeps the text one quoted substring, whatever it holds', () => {
@@ -387,7 +401,7 @@ describe('action output searches (ADR 0032)', () => {
     expect(outputLogsQuery(search)).toBe(
       '{org="019d0000-0000-7000-8000-00000000000a",app="019d0000-0000-7000-8000-0000000000a1",instance="build",stream="build"} ' +
         'deployment:="019d0000-0000-7000-8000-0000000000d1" ' +
-        '_time:[2026-11-24T11:00:00.000Z, 2026-11-24T12:00:00.000Z] | sort by (_time) | limit 500',
+        '_time:[2026-11-24T11:00:00.000Z, 2026-11-24T12:00:00.000Z] | sort by (_time, _msg) limit 500',
     );
   });
 
@@ -395,7 +409,13 @@ describe('action output searches (ADR 0032)', () => {
     expect(outputLogsQuery({ ...search, output: 'release' })).toBe(
       '{org="019d0000-0000-7000-8000-00000000000a",app="019d0000-0000-7000-8000-0000000000a1",instance="release",stream="release"} ' +
         'deployment:="019d0000-0000-7000-8000-0000000000d1" ' +
-        '_time:[2026-11-24T11:00:00.000Z, 2026-11-24T12:00:00.000Z] | sort by (_time) | limit 500',
+        '_time:[2026-11-24T11:00:00.000Z, 2026-11-24T12:00:00.000Z] | sort by (_time, _msg) limit 500',
+    );
+  });
+
+  it('skips the lines at `from` the page already has (#602)', () => {
+    expect(outputLogsQuery({ ...search, after: 3 })).toMatch(
+      / \| sort by \(_time, _msg\) offset 3 limit 500$/,
     );
   });
 
@@ -471,5 +491,44 @@ describe('action output searches (ADR 0032)', () => {
       line('2026-11-24T11:30:00.000000001Z', 'step'),
       line('2026-11-24T11:30:00.000000002Z', 'step'),
     ]);
+  });
+});
+
+describe('where a forward read goes on (#602)', () => {
+  const at = (fraction: string) => ({ _time: `2026-11-24T11:00:00${fraction}Z`, _msg: 'x' });
+
+  it('says nothing when the page was not full: the reader has every line there is', () => {
+    expect(nextCursor([at('.1'), at('.2')], 3, undefined, undefined)).toBeUndefined();
+  });
+
+  it("goes on at the last line's time, past the lines at it the page holds", () => {
+    // VictoriaLogs trims trailing zeros: the cursor carries nine digits, as lines do.
+    expect(nextCursor([at('.1'), at('.2'), at('.2')], 3, undefined, undefined)).toEqual({
+      from: '2026-11-24T11:00:00.200000000Z',
+      after: 2,
+    });
+    expect(nextCursor([at(''), at(''), at('')], 3, '2026-11-24T10:00:00Z', 7)).toEqual({
+      from: '2026-11-24T11:00:00.000000000Z',
+      after: 3,
+    });
+  });
+
+  it('adds the lines it skipped when the page still ends at the time it started from', () => {
+    // A burst of lines stamped alike, larger than a page: each read moves past one page of it.
+    for (const from of ['2026-11-24T11:00:00.5Z', '2026-11-24T12:00:00.500000000+01:00'])
+      expect(nextCursor([at('.5'), at('.5')], 2, from, 400)).toEqual({
+        from: '2026-11-24T11:00:00.500000000Z',
+        after: 402,
+      });
+  });
+
+  it('stops rather than skip more lines than a read may', () => {
+    expect(
+      nextCursor([at('.5'), at('.5')], 2, '2026-11-24T11:00:00.5Z', MAX_LOG_AFTER - 1),
+    ).toBeUndefined();
+  });
+
+  it('says nothing when the last record carries no time it can read', () => {
+    expect(nextCursor([at('.1'), { _msg: 'x' }], 2, undefined, undefined)).toBeUndefined();
   });
 });
