@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"net/netip"
-	"os"
 	"slices"
 	"sync"
 	"time"
@@ -13,11 +12,12 @@ import (
 // resolversEvery is the least time between two looks at the host's resolv.conf.
 const resolversEvery = 5 * time.Second
 
-// HostResolvers forwards to the host's resolvers, read from a resolv.conf again whenever the file
-// changes, at most once every few seconds. A resolv.conf rewritten after the agent started, by
-// DHCP, systemd-resolved or an operator, reaches the forwarder without a restart; a first read
-// that failed is tried again. A file that is briefly missing or unreadable, as during a rewrite,
-// leaves the resolvers last read.
+// HostResolvers forwards to the host's resolvers, read from a resolv.conf again at each look, at
+// most once every few seconds. A resolv.conf rewritten after the agent started, by DHCP,
+// systemd-resolved or an operator, reaches the forwarder without a restart, whatever its stamp
+// says; a read that failed, the first one included, is tried again at the next look. A file that
+// is missing, unreadable or without a name server, as during a rewrite, leaves the resolvers last
+// read, and the log says so once until a read succeeds again.
 type HostResolvers struct {
 	Path string
 	// Upstreams holds the exchange's bounds; its servers are the ones read.
@@ -26,19 +26,16 @@ type HostResolvers struct {
 
 	mu      sync.Mutex
 	checked time.Time
-	file    os.FileInfo
 	servers []netip.AddrPort
 	err     error
-	// bad is the stamp of a file whose read failed, nil when none, or when it was missing: an
-	// unchanged bad file is not read again. warned says the failure streak was logged.
-	bad    os.FileInfo
+	// warned says the current failure streak was logged.
 	warned bool
 	// now is time.Now, unless a test sets it.
 	now func() time.Time
 }
 
-// Servers is the resolvers read last, read again first when the file changed and the last look is
-// old enough; an error until one read succeeded.
+// Servers is the resolvers read last, read again first when the last look is old enough; an error
+// until one read succeeded.
 func (h *HostResolvers) Servers() ([]netip.AddrPort, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -50,16 +47,10 @@ func (h *HostResolvers) Servers() ([]netip.AddrPort, error) {
 		return h.servers, h.err
 	}
 	h.checked = now
-	info, statErr := os.Stat(h.Path)
-	if statErr == nil && (sameStamp(info, h.file) || sameStamp(info, h.bad)) {
-		return h.servers, h.err
-	}
+	// Read every time rather than trusted by its stamp: a rewrite of the same size within the
+	// file system's time granularity, or a read error that a chmod ends, leaves the stamp as is.
 	servers, err := ReadResolvers(h.Path)
 	if err != nil {
-		h.bad = nil
-		if statErr == nil {
-			h.bad = info
-		}
 		if h.servers == nil {
 			h.err = err
 			return nil, err
@@ -75,14 +66,8 @@ func (h *HostResolvers) Servers() ([]netip.AddrPort, error) {
 	if h.servers != nil && !slices.Equal(servers, h.servers) {
 		h.log().Info("host resolvers changed", "resolvers", len(servers))
 	}
-	h.file, h.servers, h.err, h.bad, h.warned = info, servers, nil, nil, false
+	h.servers, h.err, h.warned = servers, nil, false
 	return servers, nil
-}
-
-// sameStamp says whether info is the file of stamp, unchanged: same file, time and size. A nil
-// stamp matches nothing.
-func sameStamp(info, stamp os.FileInfo) bool {
-	return stamp != nil && os.SameFile(info, stamp) && info.ModTime().Equal(stamp.ModTime()) && info.Size() == stamp.Size()
 }
 
 // Forward implements Forward with the resolvers read last.

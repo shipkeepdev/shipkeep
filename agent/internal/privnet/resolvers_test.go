@@ -78,29 +78,29 @@ func TestHostResolversFollowTheirResolvConf(t *testing.T) {
 	}
 }
 
-// An unchanged file is not read again: its stamp says so.
-func TestHostResolversReadAnUnchangedFileOnce(t *testing.T) {
+// A rewrite that keeps the stamp, the same size within the file system's time granularity, is
+// read at the next look: nothing trusts the stamp.
+func TestHostResolversReadARewriteThatKeepsItsStamp(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "resolv.conf")
 	stamp := time.Date(2026, 12, 9, 11, 0, 0, 0, time.UTC)
 	must(t, os.WriteFile(path, []byte("nameserver 192.0.2.53\n"), 0o600))
 	must(t, os.Chtimes(path, stamp, stamp))
 	at := stamp
 	resolvers := &HostResolvers{Path: path, now: func() time.Time { return at }}
-	first, err := resolvers.Servers()
+	_, err := resolvers.Servers()
 	must(t, err)
-	// Same size, same time, same file, other bytes: an unchanged stamp is not read again.
 	must(t, os.WriteFile(path, []byte("nameserver 192.0.2.54\n"), 0o600))
 	must(t, os.Chtimes(path, stamp, stamp))
 	at = at.Add(resolversEvery)
-	second, err := resolvers.Servers()
+	got, err := resolvers.Servers()
 	must(t, err)
-	if !slices.Equal(first, second) || second[0] != netip.MustParseAddrPort("192.0.2.53:53") {
-		t.Fatalf("read again: %v then %v", first, second)
+	if len(got) != 1 || got[0] != netip.MustParseAddrPort("192.0.2.54:53") {
+		t.Fatalf("a rewrite that kept its stamp was not read: %v", got)
 	}
 }
 
-// A file that stays bad is neither read again while unchanged nor warned about more than once:
-// the forwarder keeps the last resolvers and the log says it once per failure streak.
+// A file that stays bad is read at each look but warned about once: the forwarder keeps the last
+// resolvers, and the log says it once per failure streak.
 func TestHostResolversWarnOnceWhileTheirFileStaysBad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "resolv.conf")
 	stamp := time.Date(2026, 12, 9, 11, 0, 0, 0, time.UTC)
@@ -129,11 +129,11 @@ func TestHostResolversWarnOnceWhileTheirFileStaysBad(t *testing.T) {
 	if warnings() != 1 {
 		t.Fatalf("warned %d times, not once:\n%s", warnings(), logs.String())
 	}
-	// Same file, time and size, now valid: not read again while its stamp says it is the bad file.
+	// Fixed in place, same time and size: read at the next look, which ends the streak.
 	write("nameserver 198.51.100.53\n", stamp.Add(time.Second))
 	at = at.Add(resolversEvery)
-	if got, _ := resolvers.Servers(); got[0] != netip.MustParseAddrPort("192.0.2.53:53") {
-		t.Fatalf("an unchanged bad file was read again: %v", got)
+	if got, _ := resolvers.Servers(); got[0] != netip.MustParseAddrPort("198.51.100.53:53") {
+		t.Fatalf("a file fixed in place was not read: %v", got)
 	}
 	// Gone too: still once for the streak. Back and good: read, and a new streak warns again.
 	must(t, os.Remove(path))
@@ -147,7 +147,7 @@ func TestHostResolversWarnOnceWhileTheirFileStaysBad(t *testing.T) {
 	write("", stamp.Add(3*time.Second))
 	at = at.Add(resolversEvery)
 	_, _ = resolvers.Servers()
-	if warnings() != 2 {
-		t.Fatalf("warned %d times over two streaks:\n%s", warnings(), logs.String())
+	if warnings() != 3 {
+		t.Fatalf("warned %d times over three streaks:\n%s", warnings(), logs.String())
 	}
 }
