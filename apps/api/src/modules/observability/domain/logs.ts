@@ -205,12 +205,27 @@ export const MAX_LOG_AFTER = 100_000;
  */
 const FORWARD_ORDER = '_time, instance, stream, _msg';
 
-/** The sort pipe of a forward read: its order, the lines at `from` already read skipped. */
-function forwardSort(order: string, after: number | undefined, limit: number): string {
+/**
+ * The sort pipe of a forward read: its order, the lines at `from` already read skipped. `after`
+ * counts lines at exactly `from`, so it needs `from` to the nanosecond (`exactTime`): read from a
+ * rounder time, the next cursor could not add the lines it skipped, and the reader would get them
+ * again.
+ */
+function forwardSort(
+  order: string,
+  after: number | undefined,
+  fromExact: string | undefined,
+  limit: number,
+): string {
   if (after !== undefined && (!Number.isInteger(after) || after < 0 || after > MAX_LOG_AFTER))
     throw new InvalidInputError(
       'invalid_log_cursor',
       `after is a whole number from 0 to ${String(MAX_LOG_AFTER)}.`,
+    );
+  if (after && exactTime(fromExact) === undefined)
+    throw new InvalidInputError(
+      'invalid_log_cursor',
+      'after counts lines at exactly from: give from as the cursor gave it, with seconds and its offset.',
     );
   const skip = after ? ` offset ${String(after)}` : '';
   return `| sort by (${order})${skip} limit ${String(limit)}`;
@@ -258,7 +273,7 @@ export function logsQuery(search: LogSearch): string {
   if (search.instance !== undefined) parts.push(`instance:="${String(search.instance)}"`);
   if (search.text) parts.push(`*${quoted(search.text)}*`);
   if (search.order === 'oldest')
-    return `${parts.join(' ')} ${forwardSort(FORWARD_ORDER, search.after, search.limit)}`;
+    return `${parts.join(' ')} ${forwardSort(FORWARD_ORDER, search.after, search.fromExact, search.limit)}`;
   return `${parts.join(' ')} | sort by (_time desc) | limit ${String(search.limit)}`;
 }
 
@@ -429,7 +444,7 @@ export function outputLogsQuery(search: OutputSearch): string {
     `deployment:="${search.deploymentId}"`,
     `_time:[${exactTime(search.fromExact) ?? search.from.toISOString()}, ${search.to.toISOString()}]`,
     // One instance and one stream: the text alone orders lines stamped alike.
-    forwardSort('_time, _msg', search.after, search.limit),
+    forwardSort('_time, _msg', search.after, search.fromExact, search.limit),
   ].join(' ');
 }
 

@@ -305,15 +305,23 @@ describe('log searches (ADR 0029)', () => {
   });
 
   it('skips the lines at `from` a forward read already has, in an order that does not change (#602)', () => {
-    expect(logsQuery({ ...search, order: 'oldest', after: 400 })).toMatch(
+    const fromExact = '2026-11-24T11:00:00.5Z';
+    expect(logsQuery({ ...search, order: 'oldest', after: 400, fromExact })).toMatch(
       / \| sort by \(_time, instance, stream, _msg\) offset 400 limit 200$/,
     );
+    // `after` counts lines at exactly `from`: read from a rounder time, the next cursor could not
+    // add the lines it skipped, so it is refused.
+    for (const rounder of [undefined, '2026-11-24T11:00Z', 'x'])
+      expect(() =>
+        logsQuery({ ...search, order: 'oldest', after: 400, fromExact: rounder }),
+      ).toThrow(expect.objectContaining({ code: 'invalid_log_cursor' }));
+    expect(logsQuery({ ...search, order: 'oldest', after: 0 })).toMatch(/ limit 200$/);
     // Newest first, nothing is skipped.
     expect(logsQuery({ ...search, after: 400 })).toMatch(
       / \| sort by \(_time desc\) \| limit 200$/,
     );
     for (const after of [-1, 1.5, MAX_LOG_AFTER + 1, Number.NaN])
-      expect(() => logsQuery({ ...search, order: 'oldest', after })).toThrow(
+      expect(() => logsQuery({ ...search, order: 'oldest', after, fromExact })).toThrow(
         expect.objectContaining({ code: 'invalid_log_cursor' }),
       );
   });
@@ -416,8 +424,12 @@ describe('action output searches (ADR 0032)', () => {
   });
 
   it('skips the lines at `from` the page already has (#602)', () => {
-    expect(outputLogsQuery({ ...search, after: 3 })).toMatch(
-      / \| sort by \(_time, _msg\) offset 3 limit 500$/,
+    expect(
+      outputLogsQuery({ ...search, after: 3, fromExact: '2026-11-24T11:00:00.000000007Z' }),
+    ).toMatch(/ \| sort by \(_time, _msg\) offset 3 limit 500$/);
+    // Without its exact time, a cursor is refused: the next one could not count what it skipped.
+    expect(() => outputLogsQuery({ ...search, after: 3 })).toThrow(
+      expect.objectContaining({ code: 'invalid_log_cursor' }),
     );
   });
 
