@@ -48,33 +48,48 @@ export function overlapFrom(newest: string): string {
 /** Pages a live view reads at most on each tick before it waits for the next. */
 export const FORWARD_ROUNDS = 5;
 
+/**
+ * Where a forward read goes on (#602): a time, and how many lines at exactly that time were read
+ * already, as the server counts them. Lines stamped alike can outnumber a page.
+ */
+export interface ForwardCursor {
+  readonly from: string;
+  readonly after?: number | undefined;
+}
+
+/** One page of a forward read: its lines, and where the next page goes on when this one was full. */
+export interface ForwardPage<L> {
+  readonly lines: readonly L[];
+  readonly next?: ForwardCursor | undefined;
+}
+
 /** What a forward read found, and where the next one goes on when it stopped before the end. */
 export interface ForwardRead<L extends { readonly time: string } = LogLine> {
   readonly lines: L[];
-  /** Set when the last page came back full after FORWARD_ROUNDS: more lines wait from there. */
-  readonly resume?: string;
+  /** Set when the last page came back full after its rounds: more lines wait from there. */
+  readonly resume?: ForwardCursor | undefined;
 }
 
 /**
- * The lines after `from`, oldest first, read page by page while pages come back full: a burst
- * larger than one page is read whole instead of skipped. A page whose last line is at `from` again
- * ends the reading, so that it always moves forward. When the rounds run out on a full page, the
- * read says where to go on, so the next one does not read the same lines again.
+ * The lines after `from`, oldest first, read page by page while the server says more follow: a
+ * burst larger than one page is read whole, even one whose lines all carry the same time (#602).
+ * A cursor that does not move ends the reading. When the rounds run out, the read says where to go
+ * on, so the next one does not read the same lines again.
  */
 export async function readForward<L extends { readonly time: string }>(
-  page: (from: string) => Promise<readonly L[]>,
-  from: string,
-  limit: number,
+  page: (at: ForwardCursor) => Promise<ForwardPage<L>>,
+  from: ForwardCursor,
   rounds = FORWARD_ROUNDS,
 ): Promise<ForwardRead<L>> {
   const lines: L[] = [];
   let cursor = from;
   for (let round = 0; round < rounds; round++) {
     const answer = await page(cursor);
-    lines.push(...answer);
-    const last = answer.at(-1);
-    if (answer.length < limit || !last || last.time === cursor) return { lines };
-    cursor = last.time;
+    lines.push(...answer.lines);
+    const next = answer.next;
+    if (!next || (next.from === cursor.from && (next.after ?? 0) <= (cursor.after ?? 0)))
+      return { lines };
+    cursor = next;
   }
   return { lines, resume: cursor };
 }
