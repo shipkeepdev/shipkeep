@@ -47,13 +47,18 @@ const (
 
 var errNoResolver = errors.New("no host resolver answered")
 
-// ReadResolvers reads the name servers of a resolv.conf, at most three, on port 53.
+// ReadResolvers reads the name servers of a resolv.conf, at most three, on port 53. Only a regular
+// file is read, opened without blocking: a FIFO or a device there is refused at once rather than
+// waited on.
 func ReadResolvers(path string) ([]netip.AddrPort, error) {
-	file, err := os.Open(path) //nolint:gosec // the host's resolver configuration, never remote input
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // the host's resolver configuration, never remote input
 	if err != nil {
 		return nil, fmt.Errorf("read the host's resolvers: %w", err)
 	}
 	defer file.Close() //nolint:errcheck // read-only file
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, errors.New("the host's resolv.conf is not a regular file")
+	}
 	var servers []netip.AddrPort
 	scanner := bufio.NewScanner(io.LimitReader(file, 64<<10))
 	for scanner.Scan() && len(servers) < maxResolvers {

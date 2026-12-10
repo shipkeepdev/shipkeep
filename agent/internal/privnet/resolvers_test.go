@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -28,7 +29,7 @@ func TestHostResolversFollowTheirResolvConf(t *testing.T) {
 	}
 	servers := func() []string {
 		t.Helper()
-		got, err := resolvers.Servers()
+		got, err := resolvers.Servers(t.Context())
 		if err != nil {
 			return []string{"error"}
 		}
@@ -89,12 +90,12 @@ func TestHostResolversReadARewriteThatKeepsItsStamp(t *testing.T) {
 	must(t, os.Chtimes(path, stamp, stamp))
 	at := stamp
 	resolvers := &HostResolvers{Path: path, now: func() time.Time { return at }}
-	_, err := resolvers.Servers()
+	_, err := resolvers.Servers(t.Context())
 	must(t, err)
 	must(t, os.WriteFile(path, []byte("nameserver 192.0.2.54\n"), 0o600))
 	must(t, os.Chtimes(path, stamp, stamp))
 	at = at.Add(resolversEvery)
-	got, err := resolvers.Servers()
+	got, err := resolvers.Servers(t.Context())
 	must(t, err)
 	if len(got) != 1 || got[0] != netip.MustParseAddrPort("192.0.2.54:53") {
 		t.Fatalf("a rewrite that kept its stamp was not read: %v", got)
@@ -115,14 +116,14 @@ func TestHostResolversWarnOnceWhileTheirFileStaysBad(t *testing.T) {
 	at := stamp
 	resolvers := &HostResolvers{Path: path, now: func() time.Time { return at }, Logger: slog.New(slog.NewTextHandler(&logs, nil))}
 	write("nameserver 192.0.2.53\n", stamp)
-	_, err := resolvers.Servers()
+	_, err := resolvers.Servers(t.Context())
 	must(t, err)
 	warnings := func() int { return strings.Count(logs.String(), "level=WARN") }
 	// Commented out, and left so for a hundred looks: one warning, the resolvers kept.
 	write("#ameserver 198.51.100.53\n", stamp.Add(time.Second))
 	for range 100 {
 		at = at.Add(resolversEvery)
-		got, err := resolvers.Servers()
+		got, err := resolvers.Servers(t.Context())
 		must(t, err)
 		if len(got) != 1 || got[0] != netip.MustParseAddrPort("192.0.2.53:53") {
 			t.Fatalf("lost the resolvers: %v", got)
@@ -134,96 +135,149 @@ func TestHostResolversWarnOnceWhileTheirFileStaysBad(t *testing.T) {
 	// Fixed in place, same time and size: read at the next look, which ends the streak.
 	write("nameserver 198.51.100.53\n", stamp.Add(time.Second))
 	at = at.Add(resolversEvery)
-	if got, _ := resolvers.Servers(); got[0] != netip.MustParseAddrPort("198.51.100.53:53") {
+	if got, _ := resolvers.Servers(t.Context()); got[0] != netip.MustParseAddrPort("198.51.100.53:53") {
 		t.Fatalf("a file fixed in place was not read: %v", got)
 	}
 	// Gone too: still once for the streak. Back and good: read, and a new streak warns again.
 	must(t, os.Remove(path))
 	at = at.Add(resolversEvery)
-	_, _ = resolvers.Servers()
+	_, _ = resolvers.Servers(t.Context())
 	write("nameserver 203.0.113.53\n", stamp.Add(2*time.Second))
 	at = at.Add(resolversEvery)
-	if got, _ := resolvers.Servers(); got[0] != netip.MustParseAddrPort("203.0.113.53:53") {
+	if got, _ := resolvers.Servers(t.Context()); got[0] != netip.MustParseAddrPort("203.0.113.53:53") {
 		t.Fatalf("after it came back: %v", got)
 	}
 	write("", stamp.Add(3*time.Second))
 	at = at.Add(resolversEvery)
-	_, _ = resolvers.Servers()
+	_, _ = resolvers.Servers(t.Context())
 	if warnings() != 3 {
 		t.Fatalf("warned %d times over three streaks:\n%s", warnings(), logs.String())
 	}
 }
 
-// A read that stalls holds back the query that started it, never the others: they get the
-// resolvers read last at once.
-func TestHostResolversReadOutsideTheirLock(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "resolv.conf")
-	must(t, os.WriteFile(path, []byte("nameserver 192.0.2.53\n"), 0o600))
+// A read that stalls holds back the query that started it only as long as its context allows, and
+// the others not at all: they get the resolvers read last at once, and the log says once that the
+// read does not end.
+func TestHostResolversDoNotWaitForAStalledRead(t *testing.T) {
 	at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	var mu sync.Mutex
 	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return at }
-	advance := func() { mu.Lock(); at = at.Add(resolversEvery); mu.Unlock() }
-	resolvers := &HostResolvers{Path: path, now: clock}
-	_, err := resolvers.Servers()
+	advance := func(by time.Duration) { mu.Lock(); at = at.Add(by); mu.Unlock() }
+	release := make(chan struct{})
+	var reads atomic.Int32
+	var logs syncBuffer
+	resolvers := &HostResolvers{Path: "resolv.conf", now: clock, Logger: slog.New(slog.NewTextHandler(&logs, nil)), read: func(string) ([]netip.AddrPort, error) {
+		if reads.Add(1) == 1 {
+			return []netip.AddrPort{netip.MustParseAddrPort("192.0.2.53:53")}, nil
+		}
+		<-release
+		return []netip.AddrPort{netip.MustParseAddrPort("198.51.100.53:53")}, nil
+	}}
+	t.Cleanup(func() { close(release) })
+	first, err := resolvers.Servers(t.Context())
 	must(t, err)
-	// The file becomes a FIFO: opening it blocks until a writer comes.
-	must(t, os.Remove(path))
-	must(t, syscall.Mkfifo(path, 0o600))
-	advance()
-	stalled := make(chan []netip.AddrPort)
-	go func() {
-		got, _ := resolvers.Servers()
-		stalled <- got
-	}()
-	// Wait until that read has started: the next look must not read again.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		resolvers.mu.Lock()
-		reading := resolvers.reading
-		resolvers.mu.Unlock()
-		if reading {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the read never started")
-		}
-		time.Sleep(time.Millisecond)
+	// The next read stalls: its query waits until its own deadline, then gets the last resolvers.
+	advance(resolversEvery)
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	got, err := resolvers.Servers(ctx)
+	must(t, err)
+	if !slices.Equal(got, first) {
+		t.Fatalf("while its read stalls: %v", got)
 	}
-	advance()
-	done := make(chan []netip.AddrPort)
+	// Another query, with all the time in the world, does not wait at all, and starts no second
+	// read.
+	advance(resolversEvery)
+	answered := make(chan []netip.AddrPort, 1)
 	go func() {
-		got, _ := resolvers.Servers()
-		done <- got
+		got, _ := resolvers.Servers(t.Context())
+		answered <- got
 	}()
 	select {
-	case got := <-done:
-		if len(got) != 1 || got[0] != netip.MustParseAddrPort("192.0.2.53:53") {
-			t.Fatalf("during a stalled read: %v", got)
+	case got := <-answered:
+		if !slices.Equal(got, first) {
+			t.Fatalf("beside a stalled read: %v", got)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Second):
 		t.Fatal("a query waited for another one's read")
 	}
-	// The writer comes: the stalled read ends with what it wrote.
-	writer, err := os.OpenFile(path, os.O_WRONLY, 0)
-	must(t, err)
-	_, err = writer.WriteString("nameserver 198.51.100.53\n")
-	must(t, err)
-	must(t, writer.Close())
-	select {
-	case got := <-stalled:
-		if len(got) != 1 || got[0] != netip.MustParseAddrPort("198.51.100.53:53") {
-			t.Fatalf("after the stalled read: %v", got)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the stalled read never ended")
+	quick, stop := context.WithTimeout(t.Context(), time.Nanosecond)
+	defer stop()
+	<-quick.Done()
+	if reads.Load() != 2 {
+		t.Fatalf("%d reads, not one at a time", reads.Load())
+	}
+	// Past 10 s the log says so, once.
+	advance(resolversStall)
+	_, _ = resolvers.Servers(quick)
+	_, _ = resolvers.Servers(quick)
+	if n := strings.Count(logs.String(), "has not been read after"); n != 1 {
+		t.Fatalf("said %d times that the read does not end:\n%s", n, logs.String())
 	}
 }
 
-// While the first read has not ended, a query gets an error, never an empty list of resolvers.
+// While the first read has not ended, a query whose context ends gets an error, never an empty
+// list of resolvers.
 func TestHostResolversSayTheirFirstReadIsUnderWay(t *testing.T) {
-	resolvers := &HostResolvers{Path: filepath.Join(t.TempDir(), "resolv.conf"), reading: true}
-	if got, err := resolvers.Servers(); err == nil || got != nil {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	resolvers := &HostResolvers{Path: "resolv.conf", read: func(string) ([]netip.AddrPort, error) {
+		<-release
+		return nil, nil
+	}}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if got, err := resolvers.Servers(ctx); err == nil || got != nil {
 		t.Fatalf("during the first read: %v, %v", got, err)
+	}
+}
+
+// A FIFO, a device or any file that is not regular is refused at once, never waited on, even one
+// that would give name servers.
+func TestReadResolversRefusesWhatIsNotARegularFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "resolv.conf")
+	must(t, syscall.Mkfifo(path, 0o600))
+	// Lines waiting in the pipe: read, they would give a name server.
+	pipe, err := os.OpenFile(path, os.O_RDWR, 0)
+	must(t, err)
+	t.Cleanup(func() { _ = pipe.Close() })
+	_, err = pipe.WriteString("nameserver 192.0.2.53\n")
+	must(t, err)
+	done := make(chan error, 1)
+	go func() {
+		_, err := ReadResolvers(path)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("read a FIFO")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("waited on a FIFO")
+	}
+}
+
+// A FIFO that nothing writes to is refused at once: opening it for reading would otherwise wait
+// for a writer that never comes.
+func TestReadResolversDoNotWaitForAWriter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "resolv.conf")
+	must(t, syscall.Mkfifo(path, 0o600))
+	done := make(chan error, 1)
+	go func() {
+		_, err := ReadResolvers(path)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("read a FIFO")
+		}
+	case <-time.After(5 * time.Second):
+		// Let the blocked open end, so the test leaves no goroutine behind.
+		if writer, err := os.OpenFile(path, os.O_WRONLY, 0); err == nil {
+			_ = writer.Close()
+		}
+		t.Fatal("waited for a writer on a FIFO")
 	}
 }

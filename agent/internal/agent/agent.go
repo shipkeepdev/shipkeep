@@ -162,7 +162,11 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 		// The host's resolvers, read again whenever resolv.conf changes: one rewritten after start,
 		// or missing at first, reaches the forwarder without a restart.
 		resolvers := &privnet.HostResolvers{Path: "/etc/resolv.conf", Logger: a.logger}
-		if _, err := resolvers.Servers(); err != nil {
+		// The first read, waited for a short while only: a hung mount must not hold the agent's start.
+		first, stopFirst := context.WithTimeout(reconcileCtx, 2*time.Second)
+		_, err := resolvers.Servers(first)
+		stopFirst()
+		if err != nil {
 			a.logger.Warn("internal DNS forwards nothing until the host's resolv.conf lists a name server: containers on routed networks resolve internal names only meanwhile", "error", err)
 		}
 		answerer := &privnet.Answerer{Forward: resolvers.Forward}
