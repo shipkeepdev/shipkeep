@@ -56,9 +56,15 @@ describe('the logs route', () => {
       environmentId: '019d0000-0000-7000-8000-00000000000c',
       applicationId: '019d0000-0000-7000-8000-0000000000a1',
     };
-    for (const query of [{ after: 200 }, { after: 200, from: '2026-11-25T11:00:00Z' }])
+    // A `from` within the allowed period: only the cursor check can refuse these.
+    const from = new Date(Date.now() - 60_000).toISOString();
+    for (const query of [
+      { after: 200 },
+      { after: 200, from },
+      { after: 200, order: 'oldest' as const },
+    ])
       await expect(controller.applicationLogs(request, application, query)).rejects.toThrow(
-        BadRequestException,
+        'after reads forward from from: it needs from and order=oldest.',
       );
     await expect(
       controller.buildOutput(
@@ -66,6 +72,6 @@ describe('the logs route', () => {
         { ...application, deploymentId: '019d0000-0000-7000-8000-0000000000d1' },
         { after: 200 },
       ),
-    ).rejects.toThrow(BadRequestException);
+    ).rejects.toThrow('after reads forward from from: it needs from.');
   });
 });

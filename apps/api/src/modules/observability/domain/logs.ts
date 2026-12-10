@@ -343,7 +343,9 @@ export interface LogCursor {
  * (#602): undefined unless the answer was full, for then more may follow. The next read starts at
  * the last record's time and skips the records at it already read: those of this answer, and the
  * ones the read itself skipped when its `from` was that time. Counted on the records, before
- * repeats are taken out, as the store counts them. Undefined past MAX_LOG_AFTER as well.
+ * repeats are taken out, as the store counts them. Past MAX_LOG_AFTER records at one time, the
+ * next read starts a nanosecond later: the rest of that burst is not read, and the reader moves on
+ * rather than read it again from its start.
  */
 export function nextCursor(
   records: readonly unknown[],
@@ -361,7 +363,18 @@ export function nextCursor(
   if (last === undefined) return undefined;
   const atLast = times.filter((time) => time === last).length;
   const next = (last === fullTime(exactTime(from)) ? (after ?? 0) : 0) + atLast;
-  return next > MAX_LOG_AFTER ? undefined : { from: last, after: next };
+  return next > MAX_LOG_AFTER
+    ? { from: nanosecondAfter(last), after: 0 }
+    : { from: last, after: next };
+}
+
+/** The time a nanosecond after `time`, both with nine digits of fraction (`fullTime`). */
+function nanosecondAfter(time: string): string {
+  const seconds = time.slice(0, 19);
+  const fraction = Number(time.slice(20, 29)) + 1;
+  if (fraction < 1_000_000_000) return `${seconds}.${String(fraction).padStart(9, '0')}Z`;
+  const next = new Date(new Date(`${seconds}Z`).getTime() + 1000);
+  return `${next.toISOString().slice(0, 19)}.000000000Z`;
 }
 
 /**

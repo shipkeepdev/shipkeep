@@ -522,10 +522,22 @@ describe('where a forward read goes on (#602)', () => {
       });
   });
 
-  it('stops rather than skip more lines than a read may', () => {
+  it('moves a nanosecond past a time that holds more lines than a read may skip', () => {
+    // Read again from the burst's start, the live view would never reach the lines after it.
     expect(
       nextCursor([at('.5'), at('.5')], 2, '2026-11-24T11:00:00.5Z', MAX_LOG_AFTER - 1),
-    ).toBeUndefined();
+    ).toEqual({ from: '2026-11-24T11:00:00.500000001Z', after: 0 });
+    expect(
+      nextCursor(
+        [at('.999999999'), at('.999999999')],
+        2,
+        '2026-11-24T11:00:00.999999999Z',
+        MAX_LOG_AFTER,
+      ),
+    ).toEqual({ from: '2026-11-24T11:00:01.000000000Z', after: 0 });
+    expect(
+      nextCursor([at('.5'), at('.5')], 2, '2026-11-24T11:00:00.5Z', MAX_LOG_AFTER - 2),
+    ).toEqual({ from: '2026-11-24T11:00:00.500000000Z', after: MAX_LOG_AFTER });
   });
 
   it('says nothing when the last record carries no time it can read', () => {
