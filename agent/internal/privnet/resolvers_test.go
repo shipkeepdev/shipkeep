@@ -1,11 +1,14 @@
 package privnet
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -93,5 +96,58 @@ func TestHostResolversReadAnUnchangedFileOnce(t *testing.T) {
 	must(t, err)
 	if !slices.Equal(first, second) || second[0] != netip.MustParseAddrPort("192.0.2.53:53") {
 		t.Fatalf("read again: %v then %v", first, second)
+	}
+}
+
+// A file that stays bad is neither read again while unchanged nor warned about more than once:
+// the forwarder keeps the last resolvers and the log says it once per failure streak.
+func TestHostResolversWarnOnceWhileTheirFileStaysBad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "resolv.conf")
+	stamp := time.Date(2026, 12, 9, 11, 0, 0, 0, time.UTC)
+	write := func(text string, at time.Time) {
+		t.Helper()
+		must(t, os.WriteFile(path, []byte(text), 0o600))
+		must(t, os.Chtimes(path, at, at))
+	}
+	var logs bytes.Buffer
+	at := stamp
+	resolvers := &HostResolvers{Path: path, now: func() time.Time { return at }, Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	write("nameserver 192.0.2.53\n", stamp)
+	_, err := resolvers.Servers()
+	must(t, err)
+	warnings := func() int { return strings.Count(logs.String(), "level=WARN") }
+	// Commented out, and left so for a hundred looks: one warning, the resolvers kept.
+	write("#ameserver 198.51.100.53\n", stamp.Add(time.Second))
+	for range 100 {
+		at = at.Add(resolversEvery)
+		got, err := resolvers.Servers()
+		must(t, err)
+		if len(got) != 1 || got[0] != netip.MustParseAddrPort("192.0.2.53:53") {
+			t.Fatalf("lost the resolvers: %v", got)
+		}
+	}
+	if warnings() != 1 {
+		t.Fatalf("warned %d times, not once:\n%s", warnings(), logs.String())
+	}
+	// Same file, time and size, now valid: not read again while its stamp says it is the bad file.
+	write("nameserver 198.51.100.53\n", stamp.Add(time.Second))
+	at = at.Add(resolversEvery)
+	if got, _ := resolvers.Servers(); got[0] != netip.MustParseAddrPort("192.0.2.53:53") {
+		t.Fatalf("an unchanged bad file was read again: %v", got)
+	}
+	// Gone too: still once for the streak. Back and good: read, and a new streak warns again.
+	must(t, os.Remove(path))
+	at = at.Add(resolversEvery)
+	_, _ = resolvers.Servers()
+	write("nameserver 203.0.113.53\n", stamp.Add(2*time.Second))
+	at = at.Add(resolversEvery)
+	if got, _ := resolvers.Servers(); got[0] != netip.MustParseAddrPort("203.0.113.53:53") {
+		t.Fatalf("after it came back: %v", got)
+	}
+	write("", stamp.Add(3*time.Second))
+	at = at.Add(resolversEvery)
+	_, _ = resolvers.Servers()
+	if warnings() != 2 {
+		t.Fatalf("warned %d times over two streaks:\n%s", warnings(), logs.String())
 	}
 }

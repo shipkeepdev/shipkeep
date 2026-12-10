@@ -29,6 +29,10 @@ type HostResolvers struct {
 	file    os.FileInfo
 	servers []netip.AddrPort
 	err     error
+	// bad is the stamp of a file whose read failed, nil when none, or when it was missing: an
+	// unchanged bad file is not read again. warned says the failure streak was logged.
+	bad    os.FileInfo
+	warned bool
 	// now is time.Now, unless a test sets it.
 	now func() time.Time
 }
@@ -46,25 +50,39 @@ func (h *HostResolvers) Servers() ([]netip.AddrPort, error) {
 		return h.servers, h.err
 	}
 	h.checked = now
-	info, err := os.Stat(h.Path)
-	if err == nil && h.file != nil && os.SameFile(info, h.file) && info.ModTime().Equal(h.file.ModTime()) && info.Size() == h.file.Size() {
+	info, statErr := os.Stat(h.Path)
+	if statErr == nil && (sameStamp(info, h.file) || sameStamp(info, h.bad)) {
 		return h.servers, h.err
 	}
 	servers, err := ReadResolvers(h.Path)
-	switch {
-	case err != nil && h.servers != nil:
-		// Kept: a rewrite can leave the file missing or empty for an instant.
-		h.log().Warn("host resolvers not read again; the previous ones stay", "error", err)
+	if err != nil {
+		h.bad = nil
+		if statErr == nil {
+			h.bad = info
+		}
+		if h.servers == nil {
+			h.err = err
+			return nil, err
+		}
+		// Kept: a rewrite can leave the file missing or empty for an instant. Said once per
+		// failure streak, however long the file stays so.
+		if !h.warned {
+			h.log().Warn("host resolvers not read again; the previous ones stay", "error", err)
+			h.warned = true
+		}
 		return h.servers, nil
-	case err != nil:
-		h.err = err
-		return nil, err
 	}
 	if h.servers != nil && !slices.Equal(servers, h.servers) {
 		h.log().Info("host resolvers changed", "resolvers", len(servers))
 	}
-	h.file, h.servers, h.err = info, servers, nil
+	h.file, h.servers, h.err, h.bad, h.warned = info, servers, nil, nil, false
 	return servers, nil
+}
+
+// sameStamp says whether info is the file of stamp, unchanged: same file, time and size. A nil
+// stamp matches nothing.
+func sameStamp(info, stamp os.FileInfo) bool {
+	return stamp != nil && os.SameFile(info, stamp) && info.ModTime().Equal(stamp.ModTime()) && info.Size() == stamp.Size()
 }
 
 // Forward implements Forward with the resolvers read last.
