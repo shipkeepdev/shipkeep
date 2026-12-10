@@ -313,7 +313,9 @@ describe('log searches (ADR 0029)', () => {
       / \| sort by \(_time desc\) \| limit 200$/,
     );
     for (const after of [-1, 1.5, MAX_LOG_AFTER + 1, Number.NaN])
-      expect(() => logsQuery({ ...search, order: 'oldest', after })).toThrow();
+      expect(() => logsQuery({ ...search, order: 'oldest', after })).toThrow(
+        expect.objectContaining({ code: 'invalid_log_cursor' }),
+      );
   });
 
   it('keeps the text one quoted substring, whatever it holds', () => {

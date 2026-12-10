@@ -1,3 +1,5 @@
+import { InvalidInputError } from '@shipkeep/domain';
+
 import type { ContainerTarget } from './metrics';
 
 /** Bounds of a batch (ADR 0029). Entries past them, or malformed, are dropped. */
@@ -206,7 +208,10 @@ const FORWARD_ORDER = '_time, instance, stream, _msg';
 /** The sort pipe of a forward read: its order, the lines at `from` already read skipped. */
 function forwardSort(order: string, after: number | undefined, limit: number): string {
   if (after !== undefined && (!Number.isInteger(after) || after < 0 || after > MAX_LOG_AFTER))
-    throw new Error('invalid log cursor');
+    throw new InvalidInputError(
+      'invalid_log_cursor',
+      `after is a whole number from 0 to ${String(MAX_LOG_AFTER)}.`,
+    );
   const skip = after ? ` offset ${String(after)}` : '';
   return `| sort by (${order})${skip} limit ${String(limit)}`;
 }
