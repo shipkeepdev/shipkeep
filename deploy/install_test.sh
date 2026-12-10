@@ -530,6 +530,12 @@ migrate_first_install=$(grep -n '^  prepare_egress "$work"$' deploy/install.sh |
 if [[ -z $migrate_update || -z $migrate_first_install ]] || ((migrate_update > migrate_first_install)); then
   die '--migrate installs packages before it refreshes the package lists'
 fi
+# What follows the || only warns: no fail, no exit, on standard error.
+migrate_update_failure=$(sed -n "$((migrate_update + 1))p" deploy/install.sh)
+if [[ $migrate_update_failure != "    printf 'shipkeep-install: "* || $migrate_update_failure != *'>&2' ||
+  $migrate_update_failure == *fail* || $migrate_update_failure == *exit* ]]; then
+  die '--migrate stops when the package lists cannot be refreshed'
+fi
 # shellcheck source=/dev/null
 . deploy/docker-repository-test.sh
 check_docker_repository deploy/install.sh "$work/apt"
