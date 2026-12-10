@@ -6417,7 +6417,7 @@
             "description": "Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped.",
             "schema": {
               "minimum": 0,
-              "maximum": 100000,
+              "maximum": 2000,
               "type": "integer"
             }
           },
@@ -6524,7 +6524,7 @@
             "description": "Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped.",
             "schema": {
               "minimum": 0,
-              "maximum": 100000,
+              "maximum": 2000,
               "type": "integer"
             }
           },
@@ -6631,7 +6631,7 @@
             "description": "Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped.",
             "schema": {
               "minimum": 0,
-              "maximum": 100000,
+              "maximum": 2000,
               "type": "integer"
             }
           },
@@ -11048,7 +11048,7 @@
           "after": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 100000,
+            "maximum": 2000,
             "description": "How many lines at that time were read: the next `after`."
           }
         },

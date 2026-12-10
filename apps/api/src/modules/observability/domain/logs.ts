@@ -196,8 +196,12 @@ export class ByteRate {
 export const MAX_LOG_RESULTS = 500;
 /** The longest search text. */
 export const MAX_LOG_TEXT = 256;
-/** The most lines at one time a forward read skips (#602): a burst of lines stamped alike. */
-export const MAX_LOG_AFTER = 100_000;
+/**
+ * The most lines at one time a forward read skips (#602): a burst of lines stamped alike. The
+ * store sorts and holds `after` lines plus a page to answer one read, whatever is at `from`, so
+ * this bounds that work: 2,500 lines of at most 16 KiB. A keyset cursor (#666) would need no bound.
+ */
+export const MAX_LOG_AFTER = 2_000;
 
 /**
  * The order of a forward read (#602): by time, then by what the lines carry, so that lines stamped
