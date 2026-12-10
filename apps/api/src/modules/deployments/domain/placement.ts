@@ -15,6 +15,8 @@ export interface NodeView {
   readonly facts: Readonly<Record<string, string | number>>;
   /** Its WireGuard address (ADR 0033), which derives its container block (ADR 0034). */
   readonly wireguardIp?: string | null;
+  /** Its WireGuard key: without one it is no member of the mesh, and takes no set. */
+  readonly wireguardPublicKey?: string | null;
   /** Why it cannot serve routed networks yet; empty when it can, null before it said. */
   readonly privateNetworkUnready?: string | null;
 }

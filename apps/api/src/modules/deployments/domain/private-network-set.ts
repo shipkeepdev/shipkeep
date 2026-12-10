@@ -45,26 +45,44 @@ export function setMembers(nodes: readonly SetNode[]): SetMember[] {
   return [...nodes]
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .flatMap((node) =>
-      node.role !== 'control-plane-only' &&
-      node.wireguardIp &&
-      node.wireguardPublicKey &&
-      agentReportsPrivateNetwork(node.agentVersion)
-        ? [{ id: node.id, address: node.wireguardIp }]
-        : [],
+      takesSets(node) && node.wireguardIp ? [{ id: node.id, address: node.wireguardIp }] : [],
     );
 }
 
+/** Whether a node takes private network sets (setMembers). */
+function takesSets(node: {
+  readonly role: unknown;
+  readonly wireguardIp?: string | null;
+  readonly wireguardPublicKey?: string | null;
+  readonly agentVersion: unknown;
+}): boolean {
+  return (
+    node.role !== 'control-plane-only' &&
+    Boolean(node.wireguardIp) &&
+    Boolean(node.wireguardPublicKey) &&
+    agentReportsPrivateNetwork(node.agentVersion)
+  );
+}
+
 /**
- * The container block of a server that serves routed networks (ADR 0034): it reported nothing in
- * the way, which an agent of 0.1.0-beta.2 or before, or a server without a private network such
- * as a control-plane-only machine, never does; undefined for any other, or while the pool is off.
- * Its replicas get an address there; the others keep their plain network.
+ * The container block of a server that serves routed networks (ADR 0034): it takes private
+ * network sets, which name its networks, and it reported nothing in the way; undefined for any
+ * other, or while the pool is off. Both are asked: what it reported may predate a change of its
+ * agent or of its key. Its replicas get an address there; the others keep their plain network.
  */
 export function routedBlock(
-  node: { readonly wireguardIp?: string | null; readonly privateNetworkUnready?: string | null },
+  node: {
+    readonly wireguardIp?: string | null;
+    readonly wireguardPublicKey?: string | null;
+    readonly privateNetworkUnready?: string | null;
+    readonly facts: Readonly<Record<string, unknown>>;
+  },
   pool: string,
 ): string | undefined {
-  return pool && node.wireguardIp && node.privateNetworkUnready === ''
+  return pool &&
+    node.wireguardIp &&
+    node.privateNetworkUnready === '' &&
+    takesSets({ ...node, role: node.facts['role'], agentVersion: node.facts['agent_version'] })
     ? containerBlockOf(pool, node.wireguardIp)
     : undefined;
 }

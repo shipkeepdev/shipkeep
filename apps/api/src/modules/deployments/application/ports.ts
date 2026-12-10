@@ -151,6 +151,8 @@ export interface RoutedAddress {
   readonly index: number;
   readonly host: number;
   readonly named: boolean;
+  /** When the address was given: how long its replica has waited for its network. */
+  readonly givenAt: Date;
 }
 
 export interface PipelineApplication {
@@ -389,4 +391,13 @@ export interface PrivateNetworkStore {
   sent(organizationId: string, nodeId: string, version: bigint): Promise<boolean>;
   /** Records `version` on the /27s it is the first set to name; others keep theirs. */
   named(organizationId: string, version: bigint, subnets: readonly SubnetKey[]): Promise<void>;
+  /**
+   * The sets at `version` queued for the node, and whether the last of them ended without being
+   * applied: failed, cancelled, undone or expired.
+   */
+  attempts(
+    organizationId: string,
+    nodeId: string,
+    version: bigint,
+  ): Promise<{ count: number; lastUnapplied: boolean }>;
 }

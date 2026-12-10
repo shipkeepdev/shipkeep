@@ -31,6 +31,8 @@ export interface Allocation {
     readonly subnet: string;
     readonly address: string;
     readonly named: boolean;
+    /** It has waited longer than a server takes to apply a set: something refuses it. */
+    readonly waitedOut?: boolean;
   };
 }
 
@@ -326,7 +328,9 @@ function releaseTask(context: PipelineContext): Progress | PipelineDecision {
   const image = context.release.pinnedImage;
   if (!image) return { status: 'failed', reason: 'The image is not resolved.' };
   if (waitsForItsNetwork(first) && !context.steps.has(key(context, 'task')))
-    return { status: 'pending', steps: [] };
+    return first.routed?.waitedOut
+      ? { status: 'failed', reason: NETWORK_NOT_NAMED }
+      : { status: 'pending', steps: [] };
   return chain(context, [
     ...prepare(context, first, image),
     {
@@ -347,6 +351,12 @@ function releaseTask(context: PipelineContext): Progress | PipelineDecision {
   ]);
 }
 
+/** How long a replica waits for its server to hold a set that names its network (ADR 0034). */
+export const NETWORK_WAIT_MS = 10 * 60_000;
+
+const NETWORK_NOT_NAMED =
+  "The server did not apply the private network set that names this environment's network within 10 minutes. Its agent may refuse it: the server's page says why it cannot serve routed networks.";
+
 /**
  * A replica on a routed network waits until its server holds a private network set that names
  * the network's /27: the agent creates no routed network its set does not name (ADR 0034).
@@ -360,7 +370,9 @@ function replica(context: PipelineContext, allocation: Allocation): Progress {
   if (!image) return { status: 'failed', reason: 'The image is not resolved.' };
   const create = key(context, `create:${String(allocation.index)}`);
   if (waitsForItsNetwork(allocation) && !context.steps.has(create))
-    return { status: 'pending', steps: [] };
+    return allocation.routed?.waitedOut
+      ? { status: 'failed', reason: NETWORK_NOT_NAMED }
+      : { status: 'pending', steps: [] };
   const prepared = chain(context, [
     ...prepare(context, allocation, image),
     {

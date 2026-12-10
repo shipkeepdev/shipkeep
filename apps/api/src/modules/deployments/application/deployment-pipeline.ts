@@ -46,6 +46,7 @@ import {
   pinnedReference,
 } from '../domain/image-reference';
 import {
+  NETWORK_WAIT_MS,
   type PipelineContext,
   type PipelineDecision,
   type PipelineStep,
@@ -159,7 +160,7 @@ export class DeploymentPipeline {
   ): Promise<'wait' | 'done'> {
     for (let round = 0; round < MAX_DECISIONS; round++) {
       const loaded = await this.transaction.runTenant(organizationId, () =>
-        this.load(deploymentId),
+        this.load(deploymentId, clock()),
       );
       if (!loaded) return 'done';
       // Once its build has ended, whatever the deployment does next, its Git token is revoked
@@ -309,7 +310,7 @@ export class DeploymentPipeline {
     }
   }
 
-  private async load(deploymentId: string): Promise<Loaded | undefined> {
+  private async load(deploymentId: string, now: Date): Promise<Loaded | undefined> {
     const deployment = await this.deployments.byId(deploymentId);
     if (!deployment) return undefined;
     const [application, release, placed, steps] = await Promise.all([
@@ -334,7 +335,12 @@ export class DeploymentPipeline {
       );
       return {
         ...allocation,
-        routed: { subnet, address: containerAddressOf(subnet, route.host), named: route.named },
+        routed: {
+          subnet,
+          address: containerAddressOf(subnet, route.host),
+          named: route.named,
+          waitedOut: now.getTime() - route.givenAt.getTime() > NETWORK_WAIT_MS,
+        },
       };
     });
     // A stop places nothing: every placed replica is one it removes, whatever its release. A

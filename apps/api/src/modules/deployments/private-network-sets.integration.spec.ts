@@ -339,7 +339,7 @@ describe('private network sets with PostgreSQL', () => {
     if (!allocation) throw new Error('no replica');
     const pipeline = fixture.app.get<PipelineStore>(PIPELINE_STORE);
     const routed = () => run(() => pipeline.routedAddresses([allocation]));
-    const expected = { wireguardIp: four.address, index: 0, host: 2 };
+    const expected = { wireguardIp: four.address, index: 0, host: 2, givenAt: expect.any(Date) };
     expect(await routed()).toEqual(new Map([[allocation, { ...expected, named: false }]]));
     const at = new Date(Date.now() + 60_000);
     const version = await fixture.app.get(PrivateNetworkSets).sync(fixture.organizationId, at);
@@ -366,6 +366,16 @@ describe('private network sets with PostgreSQL', () => {
       (candidate) => candidate.id === four.id,
     );
     expect(node).toMatchObject({ wireguardIp: four.address, privateNetworkUnready: '' });
+    expect(node?.wireguardPublicKey).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+    // The sets of that version queued for the server, and whether the last was not applied.
+    const store = fixture.app.get<PrivateNetworkStore>(PRIVATE_NETWORK_STORE);
+    const attempts = () => run(() => store.attempts(fixture.organizationId, four.id, version));
+    expect(await attempts()).toEqual({ count: 1, lastUnapplied: false });
+    await sql(
+      "UPDATE agent_actions SET state = 'failed' WHERE node_id = $1 AND kind = 'configurePrivateNetwork' AND idempotency_key = $2",
+      [four.id, `pn:${String(version)}:${four.id}`],
+    );
+    expect(await attempts()).toEqual({ count: 1, lastUnapplied: true });
   });
 
   // A run reads only once a placement or change that holds the organization's lock has committed.

@@ -75,6 +75,8 @@ function world(
   /** Addresses given by allocation id (ADR 0034), and whether their server's set names them. */
   const given = new Map<string, { nodeId: string; index: number; host: number }>();
   let named = false;
+  /** When the addresses were given: a test moves it back to wait past the deadline. */
+  let givenAt = NOW;
   const addresses = {
     subnetFor: (input: { nodeId: string; block: string }) =>
       Promise.resolve({ index: 0, subnet: `${input.block.split('/')[0] ?? ''}/27` }),
@@ -209,7 +211,7 @@ function world(
             const address = given.get(id);
             const node = nodes.find((candidate) => candidate.id === address?.nodeId);
             return address && node?.wireguardIp
-              ? [[id, { wireguardIp: node.wireguardIp, ...address, named }] as const]
+              ? [[id, { wireguardIp: node.wireguardIp, ...address, named, givenAt }] as const]
               : [];
           }),
         ),
@@ -341,6 +343,10 @@ function world(
     name() {
       named = true;
     },
+    /** The addresses were given this long before the runs' clock. */
+    givenBefore(ms: number) {
+      givenAt = new Date(NOW.getTime() - ms);
+    },
     cancel() {
       deployment = {
         ...deployment,
@@ -363,6 +369,7 @@ describe('DeploymentPipeline', () => {
       labels: {},
       facts: { ...READY_FACTS, agent_version: '0.1.0' },
       wireguardIp: '10.210.3.1',
+      wireguardPublicKey: `${'k'.repeat(43)}=`,
       privateNetworkUnready: unready,
     });
     const network = 'sk-env-0190f5a87b1c7e2d8f3a0000000000aa';
@@ -422,6 +429,29 @@ describe('DeploymentPipeline', () => {
       expect([...w.queued.values()].map((a) => a.kind)).toEqual(['ensureNetwork']);
     });
 
+    it('fails a deployment whose server did not apply the set that names its network within 10 minutes', async () => {
+      for (const withTask of [true, false]) {
+        const w = world({
+          pool: POOL,
+          nodes: [routedNode('')],
+          ...(withTask
+            ? {
+                config: { ...config, release: { command: ['migrate'] } },
+                plan: { build: false, release: true },
+              }
+            : {}),
+        });
+        w.givenBefore(10 * 60_000 + 1);
+        for (let round = 0; round < 6; round++) {
+          await w.subject.run(ORG, w.deployment.id, () => NOW);
+          w.agentsFinish();
+        }
+        expect(w.deployment.state).toBe('failed');
+        expect(w.deployment.error).toContain('did not apply the private network set');
+        expect(w.queued.size).toBe(0);
+      }
+    });
+
     it('gives addresses only on the servers that serve routed networks, beside plain ones', async () => {
       const plain: NodeView = {
         ...routedNode("the private network's firewall is not set"),
@@ -460,6 +490,12 @@ describe('DeploymentPipeline', () => {
         world({ pool: POOL, nodes: [routedNode(null)] }),
         world({ nodes: [routedNode('')] }),
         world({ pool: POOL, nodes: [routedNode('')], zone: undefined }),
+        // What it reported may predate its agent or its key: it takes no set, so no routed network.
+        world({
+          pool: POOL,
+          nodes: [{ ...routedNode(''), facts: { ...READY_FACTS, agent_version: '0.1.0-beta.2' } }],
+        }),
+        world({ pool: POOL, nodes: [{ ...routedNode(''), wireguardPublicKey: null }] }),
       ]) {
         for (
           let round = 0;

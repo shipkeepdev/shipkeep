@@ -45,6 +45,17 @@ export const PRIVATE_NETWORK_CHANGES = new Set([
   'fleet.node.private_network_reported',
 ]);
 
+/** A set its server did not apply: the run sends it again, a few times (PrivateNetworkSets). */
+const UNAPPLIED_SET = /^fleet\.action\.(failed|cancelled|compensated|expired)$/;
+
+/** Whether an event can change the sets, or a set must be sent again. */
+export function changesTheSets(event: DomainEvent): boolean {
+  return (
+    PRIVATE_NETWORK_CHANGES.has(event.type) ||
+    (UNAPPLIED_SET.test(event.type) && event.payload['kind'] === 'configurePrivateNetwork')
+  );
+}
+
 /**
  * pg-boss queue of private network set runs, one organization at a time: `stately` keeps at most
  * one queued and one active run per organization, so a burst of changes sends one set, and a run
@@ -110,7 +121,7 @@ export class PrivateNetworkSetsQueue implements OnModuleInit, OnModuleDestroy {
 
   private async onEvent(event: DomainEvent): Promise<void> {
     const organizationId = event.organizationId;
-    if (!organizationId || !PRIVATE_NETWORK_CHANGES.has(event.type)) return;
+    if (!organizationId || !changesTheSets(event)) return;
     const inTransaction = this.database.inTransaction();
     if (inTransaction) await this.store.lock(organizationId);
     await this.jobs.send(

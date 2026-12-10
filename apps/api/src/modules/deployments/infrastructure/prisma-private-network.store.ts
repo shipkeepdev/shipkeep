@@ -244,6 +244,25 @@ export class PrismaPrivateNetworkStore implements PrivateNetworkStore {
     return row !== null;
   }
 
+  async attempts(
+    organizationId: string,
+    nodeId: string,
+    version: bigint,
+  ): Promise<{ count: number; lastUnapplied: boolean }> {
+    const rows = await this.database.client.agentAction.findMany({
+      where: {
+        organizationId,
+        nodeId,
+        kind: 'configurePrivateNetwork',
+        idempotencyKey: { startsWith: `pn:${version.toString()}:${nodeId}` },
+      },
+      select: { state: true },
+      orderBy: { id: 'desc' },
+      take: 10,
+    });
+    return { count: rows.length, lastUnapplied: UNAPPLIED.has(rows.at(0)?.state ?? '') };
+  }
+
   async named(
     organizationId: string,
     version: bigint,
@@ -259,6 +278,8 @@ export class PrismaPrivateNetworkStore implements PrivateNetworkStore {
         )`;
   }
 }
+
+const UNAPPLIED = new Set(['failed', 'cancelled', 'compensated', 'expired']);
 
 function record(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

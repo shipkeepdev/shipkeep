@@ -147,6 +147,7 @@ export class PrismaPipelineStore implements PipelineStore {
         typeof value === 'string' || typeof value === 'number' ? value : undefined,
       ),
       wireguardIp: row.wireguardIp,
+      wireguardPublicKey: row.wireguardPublicKey,
       privateNetworkUnready: row.privateNetworkUnready,
     }));
   }
@@ -159,6 +160,7 @@ export class PrismaPipelineStore implements PipelineStore {
         allocationId: true,
         subnetIndex: true,
         host: true,
+        createdAt: true,
         subnet: {
           select: {
             namedVersion: true,
@@ -179,6 +181,7 @@ export class PrismaPipelineStore implements PipelineStore {
               index: row.subnetIndex,
               host: row.host,
               named: namedVersion !== null && node.privateNetworkVersion >= namedVersion,
+              givenAt: row.createdAt,
             },
           ],
         ];

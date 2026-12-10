@@ -110,6 +110,16 @@ class MemoryStore implements PrivateNetworkStore {
   sent(_o: string, nodeId: string, version: bigint): Promise<boolean> {
     return Promise.resolve(this.sentTo.has(`${nodeId} ${version.toString()}`));
   }
+  /** Sets a node did not apply, by `<node> <version>`, with how many were queued. */
+  readonly unapplied = new Map<string, number>();
+  attempts(
+    _o: string,
+    nodeId: string,
+    version: bigint,
+  ): Promise<{ count: number; lastUnapplied: boolean }> {
+    const count = this.unapplied.get(`${nodeId} ${version.toString()}`);
+    return Promise.resolve({ count: count ?? 1, lastUnapplied: count !== undefined });
+  }
   readonly namedAt: [bigint, SubnetKey[]][] = [];
   named(_o: string, version: bigint, subnets: readonly SubnetKey[]): Promise<void> {
     this.namedAt.push([version, [...subnets]]);
@@ -363,8 +373,75 @@ describe('what leaves the private network (ADR 0034)', () => {
   });
 });
 
+describe('a set its server did not apply (ADR 0034)', () => {
+  it('is sent again at the same version, with a key of its own, at most three times', async () => {
+    const { store, queued, sets } = harness();
+    await sets.sync(org, NOW);
+    store.nodeRows = [member(1, { held: CLOCK }), member(2)];
+    queued.length = 0;
+    // Node 2's set was refused: the next run, with nothing else to send, sends it again.
+    store.unapplied.set(`${node(2)} ${CLOCK.toString()}`, 1);
+    const later = new Date(NOW.getTime() + 1000);
+    expect(await sets.sync(org, later)).toBe(CLOCK);
+    expect(queued.map((set) => [set.nodeId, set.idempotencyKey, set.version])).toEqual([
+      [node(2), `pn:${CLOCK.toString()}:${node(2)}:${String(later.getTime())}`, CLOCK],
+    ]);
+    // Three sets of that version queued already: no more, the agent keeps refusing it.
+    store.unapplied.set(`${node(2)} ${CLOCK.toString()}`, 3);
+    queued.length = 0;
+    await sets.sync(org, later);
+    expect(queued).toEqual([]);
+    // Applied after all, or still on its way: nothing either.
+    store.unapplied.delete(`${node(2)} ${CLOCK.toString()}`);
+    await sets.sync(org, later);
+    expect(queued).toEqual([]);
+  });
+
+  it('is not sent again to a server that holds its version', async () => {
+    const { store, queued, sets } = harness();
+    await sets.sync(org, NOW);
+    store.nodeRows = [member(1, { held: CLOCK }), member(2, { held: CLOCK })];
+    store.unapplied.set(`${node(1)} ${CLOCK.toString()}`, 1);
+    queued.length = 0;
+    await sets.sync(org, NOW);
+    expect(queued).toEqual([]);
+  });
+});
+
 describe("a server's Hello (ADR 0034)", () => {
   const identity = { organizationId: org, nodeId: node(1), serial: '0a' };
+
+  it('runs at once when the tables no longer give the sets sent at its version', async () => {
+    const { store, queued, published, sets } = harness();
+    store.subnetRows = [
+      {
+        nodeId: node(1),
+        index: 0,
+        environmentId: env,
+        environmentName: 'prod',
+        projectSlug: 'shop',
+      },
+    ];
+    store.placedRows = [{ nodeId: node(1), environmentId: env }];
+    store.addressRows = [
+      { nodeId: node(1), index: 0, host: 2, application: 'api', placed: true, serving: true },
+    ];
+    await sets.sync(org, NOW);
+    queued.length = 0;
+    published.length = 0;
+    // Seen stopped, while the run it queued waits: a Hello now would send other names at CLOCK.
+    store.addressRows = store.addressRows.map((row) => ({ ...row, serving: false }));
+    const hello = new Date(NOW.getTime() + 5000);
+    await sets.hello(identity, CLOCK, hello);
+    // A new version to every server instead, which the waiting run then finds sent.
+    expect(queued.map((set) => [set.nodeId, set.idempotencyKey])).toEqual([
+      [node(1), `pn:${String(hello.getTime())}:${node(1)}`],
+      [node(2), `pn:${String(hello.getTime())}:${node(2)}`],
+    ]);
+    expect(published.map((event) => event.type)).toEqual(['private_network.sets_sent']);
+    expect(await sets.sync(org, new Date(hello.getTime() + 1000))).toBe(BigInt(hello.getTime()));
+    expect(queued).toHaveLength(2);
+  });
 
   it('gets the current set, at the version it holds too, under a key of its own', async () => {
     const { store, queued, sets } = harness();
