@@ -281,3 +281,26 @@ func TestReadResolversDoNotWaitForAWriter(t *testing.T) {
 		t.Fatal("waited for a writer on a FIFO")
 	}
 }
+
+// A forwarded query stays within its budget, a wait for the resolvers' read included.
+func TestHostResolversForwardWithinTheirBudget(t *testing.T) {
+	at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	resolvers := &HostResolvers{
+		Path:      "resolv.conf",
+		Upstreams: Upstreams{Budget: 50 * time.Millisecond},
+		now:       func() time.Time { return at },
+		read: func(string) ([]netip.AddrPort, error) {
+			<-release
+			return nil, nil
+		},
+	}
+	began := time.Now()
+	if _, err := resolvers.Forward(context.Background(), make([]byte, 12), false); err == nil {
+		t.Fatal("forwarded without a resolver")
+	}
+	if took := time.Since(began); took > time.Second {
+		t.Fatalf("a query waited %s for a read, past its budget", took)
+	}
+}

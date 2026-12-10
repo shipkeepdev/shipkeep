@@ -56,7 +56,11 @@ func ReadResolvers(path string) ([]netip.AddrPort, error) {
 		return nil, fmt.Errorf("read the host's resolvers: %w", err)
 	}
 	defer file.Close() //nolint:errcheck // read-only file
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+	info, err := file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("read the host's resolvers: %w", err)
+	}
+	if !info.Mode().IsRegular() {
 		return nil, errors.New("the host's resolv.conf is not a regular file")
 	}
 	var servers []netip.AddrPort

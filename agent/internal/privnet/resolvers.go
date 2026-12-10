@@ -120,8 +120,15 @@ func (h *HostResolvers) refresh(done chan struct{}) {
 	h.servers, h.err, h.warned = servers, nil, false
 }
 
-// Forward implements Forward with the resolvers read last.
+// Forward implements Forward with the resolvers read last. The exchange's budget starts before the
+// resolvers are asked for, so a wait for their read counts in it: the whole query stays within it.
 func (h *HostResolvers) Forward(ctx context.Context, query []byte, tcp bool) ([]byte, error) {
+	budget := h.Upstreams.Budget
+	if budget <= 0 {
+		budget = forwardBudget
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	servers, err := h.Servers(ctx)
 	if err != nil {
 		return nil, err
