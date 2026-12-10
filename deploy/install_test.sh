@@ -519,9 +519,10 @@ done
 grep -qxF '  if docker_guarded "$slice" && docker_accepts_mark; then' deploy/install.sh || die 'Docker keeps running without the mark'
 grep -q '^  docker_accepts_mark || fail ' deploy/install.sh || die 'the restart is not checked for the mark'
 # --migrate refreshes the package lists before the first package it installs, as a fresh install
-# does: a server installed long ago may hold stale lists, or none.
+# does: a server installed long ago may hold stale lists, or none. A refresh that fails goes on,
+# with a message: a server that migrated before this refresh still does.
 # shellcheck disable=SC2016 # the installer's lines, as written
-migrate_update=$(grep -n '^  apt-get update -qq </dev/null$' deploy/install.sh | cut -d: -f1 | while read -r line; do
+migrate_update=$(grep -n '^  apt-get update -qq </dev/null ||$' deploy/install.sh | cut -d: -f1 | while read -r line; do
   ((line > $(grep -n '^  # Changes start here' deploy/install.sh | cut -d: -f1))) && echo "$line" && break
 done)
 # shellcheck disable=SC2016 # as above
