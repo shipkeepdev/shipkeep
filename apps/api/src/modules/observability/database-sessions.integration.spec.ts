@@ -62,24 +62,33 @@ describe('idle PostgreSQL sessions with PostgreSQL', () => {
 
   it('counts the idle sessions that began before a start, and their age, and none after', async () => {
     const before = await left();
+    const inTransaction = await left();
+    await inTransaction.query('BEGIN');
+    await inTransaction.query('SELECT 1');
     await new Promise((settle) => setTimeout(settle, 1100));
-    const start = new Date();
+    const start = Date.now();
+    // Past the few milliseconds between the uptime taken here and PostgreSQL's now().
+    await new Promise((settle) => setTimeout(settle, 500));
     const after = await left();
+    // Closed once each, whatever fails: a session left open would count in the next test.
+    const open = [before, inTransaction, after];
+    const uptime = () => (Date.now() - start) / 1000;
     try {
-      const found = await sessions.idleBefore(start);
-      expect(found).toEqual({ role, count: 1, oldestSeconds: expect.any(Number) as number });
+      // Idle in a transaction counts: a process that died in one leaves its session so.
+      const found = await sessions.idleBefore(uptime());
+      expect(found).toEqual({ role, count: 2, oldestSeconds: expect.any(Number) as number });
       expect(found.oldestSeconds).toBeGreaterThanOrEqual(1);
-      // Every idle session of the role, wherever it began: both, and this store's own pool.
+      // Every idle session of the role, wherever it began: these three, and this store's pool.
       const idle = await sessions.idle();
       expect(idle.role).toBe(role);
-      expect(idle.count).toBeGreaterThanOrEqual(2);
+      expect(idle.count).toBeGreaterThanOrEqual(3);
+      // One that ends, as a drained session does, is no longer counted.
+      await Promise.all(open.splice(0, 2).map((client) => client.end()));
+      await new Promise((settle) => setTimeout(settle, 200));
+      expect((await sessions.idleBefore(uptime())).count).toBe(0);
     } finally {
-      await after.end();
+      await Promise.all(open.map((client) => client.end()));
     }
-    // One that ends, as a drained session does, is no longer counted.
-    await before.end();
-    await new Promise((settle) => setTimeout(settle, 200));
-    expect((await sessions.idleBefore(start)).count).toBe(0);
   });
 
   it('does not count a session busy in a query', async () => {
@@ -88,7 +97,7 @@ describe('idle PostgreSQL sessions with PostgreSQL', () => {
     const sleeping = busy.query('SELECT pg_sleep(2)');
     await new Promise((settle) => setTimeout(settle, 300));
     try {
-      expect((await sessions.idleBefore(new Date())).count).toBe(0);
+      expect((await sessions.idleBefore(0)).count).toBe(0);
     } finally {
       await sleeping;
       await busy.end();

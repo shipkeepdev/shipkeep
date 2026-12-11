@@ -81,8 +81,12 @@ export interface IdleSessions {
  * role's sessions do not show their state. Outside any tenant transaction.
  */
 export interface DatabaseSessions {
-  /** Its role's idle sessions that began before `before`; the age is since they began. */
-  idleBefore(before: Date): Promise<IdleSessions>;
+  /**
+   * Its role's idle sessions that began more than `uptimeSeconds` ago, on PostgreSQL's own clock,
+   * so that a clock of the control plane ahead or behind changes nothing; the age is since they
+   * began. Idle in a transaction counts too: a process that died in one leaves its session so.
+   */
+  idleBefore(uptimeSeconds: number): Promise<IdleSessions>;
   /** All its role's idle sessions; the age is how long the oldest has been idle. */
   idle(): Promise<IdleSessions>;
 }

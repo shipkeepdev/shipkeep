@@ -25,6 +25,8 @@ import {
 export const LEFTOVER_CHECK_MS = 3 * 60_000;
 /** How often the idle sessions are written to VictoriaMetrics. */
 export const IDLE_SAMPLE_MS = 60_000;
+/** After a failed read, the leftover check is tried again a minute later, at most this often. */
+export const LEFTOVER_TRIES = 10;
 
 /**
  * The control plane's idle sessions in PostgreSQL (#626): once after it starts, those a previous
@@ -35,8 +37,6 @@ export const IDLE_SAMPLE_MS = 60_000;
 @Injectable()
 export class DatabaseSessionsWatch implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(DatabaseSessionsWatch.name);
-  /** When this process started: every session it opened began after. */
-  private readonly startedAt = new Date(performance.timeOrigin);
   private check: NodeJS.Timeout | undefined;
   private sampling: NodeJS.Timeout | undefined;
 
@@ -46,11 +46,21 @@ export class DatabaseSessionsWatch implements OnApplicationBootstrap, OnModuleDe
   ) {}
 
   onApplicationBootstrap(): void {
-    this.check = setTimeout(() => void this.quietly(() => this.leftovers()), LEFTOVER_CHECK_MS);
-    this.check.unref();
+    this.checkIn(LEFTOVER_CHECK_MS, LEFTOVER_TRIES);
     if (!this.metrics) return;
-    this.sampling = setInterval(() => void this.quietly(() => this.sample()), IDLE_SAMPLE_MS);
+    this.sampling = setInterval(() => void this.sample().catch(() => undefined), IDLE_SAMPLE_MS);
     this.sampling.unref();
+  }
+
+  /** Looks for leftovers in `delay`, and again a minute later after a failed read, `tries` times. */
+  private checkIn(delay: number, tries: number): void {
+    this.check = setTimeout(() => {
+      this.leftovers().catch(() => {
+        this.logger.warn('idle PostgreSQL sessions not read');
+        if (tries > 1) this.checkIn(IDLE_SAMPLE_MS, tries - 1);
+      });
+    }, delay);
+    this.check.unref();
   }
 
   onModuleDestroy(): void {
@@ -58,39 +68,49 @@ export class DatabaseSessionsWatch implements OnApplicationBootstrap, OnModuleDe
     clearInterval(this.sampling);
   }
 
-  /** The idle sessions of the control plane's role that began before it did, logged when any. */
-  async leftovers(startedAt = this.startedAt): Promise<IdleSessions> {
-    const found = await this.sessions.idleBefore(startedAt);
+  /**
+   * The idle sessions of the control plane's role that began before it did, logged when any. The
+   * process's uptime goes to PostgreSQL, which compares it with its own clock (`performance.now`
+   * counts from the process's start, whatever the wall clock does).
+   */
+  async leftovers(uptimeSeconds = performance.now() / 1000): Promise<IdleSessions> {
+    const found = await this.sessions.idleBefore(uptimeSeconds);
     if (found.count > 0)
       this.logger.warn(
         { role: found.role, sessions: found.count, oldestSeconds: found.oldestSeconds },
-        'idle PostgreSQL sessions of this role began before the control plane started: a previous control plane left them (see "Upgrade" in the installation guide)',
+        'idle PostgreSQL sessions of this role began before the control plane started: most likely a previous control plane left them (see "Upgrade" in the installation guide)',
       );
     return found;
   }
 
-  /** Writes how many idle sessions the role has and how long the oldest has been idle. */
+  /**
+   * Writes how many idle sessions the role has and how long the oldest has been idle. A failure is
+   * logged without its text, which may carry driver details, naming the step that failed, and
+   * tried again at the next sample.
+   */
   async sample(at = new Date()): Promise<void> {
-    if (!this.metrics) return;
-    const idle = await this.sessions.idle();
-    const labels = { role: idle.role };
-    await this.metrics.write(
-      exposition(
-        [
-          { name: 'shipkeep_postgres_idle_sessions', labels, value: idle.count },
-          { name: 'shipkeep_postgres_oldest_idle_seconds', labels, value: idle.oldestSeconds },
-        ],
-        at,
-      ),
-    );
-  }
-
-  /** A failure is logged without its text, which may carry driver details, and tried next time. */
-  private async quietly(work: () => Promise<unknown>): Promise<void> {
+    const metrics = this.metrics;
+    if (!metrics) return;
+    let idle: IdleSessions;
     try {
-      await work();
+      idle = await this.sessions.idle();
     } catch {
       this.logger.warn('idle PostgreSQL sessions not read');
+      return;
+    }
+    const labels = { role: idle.role };
+    try {
+      await metrics.write(
+        exposition(
+          [
+            { name: 'shipkeep_postgres_idle_sessions', labels, value: idle.count },
+            { name: 'shipkeep_postgres_oldest_idle_seconds', labels, value: idle.oldestSeconds },
+          ],
+          at,
+        ),
+      );
+    } catch {
+      this.logger.warn('idle PostgreSQL sessions not written to VictoriaMetrics');
     }
   }
 }
