@@ -93,8 +93,8 @@ func TestFollowLogsGivesTheLinesOfAStreamIncreasingTimes(t *testing.T) {
 		stamped(Stdout, "2026-11-24T20:00:05Z", "first\n"),
 		// A coarse clock: the same time again.
 		stamped(Stdout, "2026-11-24T20:00:05Z", "same time\n"),
-		// A clock set back.
-		stamped(Stdout, "2026-11-24T20:00:01Z", "earlier\n"),
+		// A little earlier, within MaxTimeStepBack.
+		stamped(Stdout, "2026-11-24T20:00:04.5Z", "earlier\n"),
 		// The other stream keeps its own times, even those before stdout's.
 		stamped(Stderr, "2026-11-24T20:00:02Z", "stderr\n"),
 		stamped(Stderr, "2026-11-24T20:00:02Z", "stderr again\n"),
@@ -113,7 +113,7 @@ func TestFollowLogsGivesTheLinesOfAStreamIncreasingTimes(t *testing.T) {
 		{Stream: Stdout, Time: at(5, 0), Resume: at(5, 0), Text: "first"},
 		{Stream: Stdout, Time: at(5, 1), Resume: at(5, 0), Text: "same time"},
 		// Reading again still goes from Docker's own time.
-		{Stream: Stdout, Time: at(5, 2), Resume: at(1, 0), Text: "earlier"},
+		{Stream: Stdout, Time: at(5, 2), Resume: at(4, 5e8), Text: "earlier"},
 		{Stream: Stderr, Time: at(2, 0), Resume: at(2, 0), Text: "stderr"},
 		{Stream: Stderr, Time: at(2, 1), Resume: at(2, 0), Text: "stderr again"},
 		{Stream: Stdout, Time: at(9, 0), Resume: at(9, 0), Text: "later"},
@@ -126,6 +126,32 @@ func TestFollowLogsGivesTheLinesOfAStreamIncreasingTimes(t *testing.T) {
 		got := lines[i]
 		if got.Stream != want[i].Stream || !got.Time.Equal(want[i].Time) || !got.Resume.Equal(want[i].Resume) || got.Text != want[i].Text {
 			t.Errorf("line %d: got %+v, want %+v", i, got, want[i])
+		}
+	}
+}
+
+// A clock set back further than MaxTimeStepBack is not hidden: the lines keep Docker's times, and
+// the stream goes on from them, rather than every later line being pinned to the time before.
+func TestFollowLogsKeepsTheTimesOfAClockSetBack(t *testing.T) {
+	client, _ := logsDaemon(t, multiplexed,
+		stamped(Stdout, "2026-11-24T20:00:05Z", "before the step\n"),
+		stamped(Stdout, "2026-11-24T19:00:00Z", "an hour back\n"),
+		stamped(Stdout, "2026-11-24T19:00:00Z", "same time after it\n"),
+		stamped(Stdout, "2026-11-24T20:00:04Z", "later again\n"),
+		stamped(Stdout, "2026-11-24T20:00:03Z", "a second back exactly\n"),
+	)
+	lines, err := follow(t, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(hour, sec, nsec int) time.Time { return time.Date(2026, 11, 24, hour, 0, sec, nsec, time.UTC) }
+	want := []time.Time{at(20, 5, 0), at(19, 0, 0), at(19, 0, 1), at(20, 4, 0), at(20, 4, 1)}
+	if len(lines) != len(want) {
+		t.Fatalf("got %+v", lines)
+	}
+	for i := range want {
+		if !lines[i].Time.Equal(want[i]) {
+			t.Errorf("line %d (%s): got %s, want %s", i, lines[i].Text, lines[i].Time, want[i])
 		}
 	}
 }

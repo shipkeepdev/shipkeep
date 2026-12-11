@@ -15,13 +15,19 @@ import (
 // MaxLogLine bounds one line of a container's output (ADR 0029); a longer one is cut.
 const MaxLogLine = 16 << 10
 
+// MaxTimeStepBack is how far before a stream's previous line a line may be stamped and still be
+// moved a nanosecond past it (#667). A clock set back further would otherwise pin every later line
+// to the time before the step, until the clock caught up: such a line keeps its own time.
+const MaxTimeStepBack = time.Second
+
 // LogLine is one line of a container's output.
 type LogLine struct {
 	// Stream is Stdout or Stderr.
 	Stream int
 	// Time is Docker's timestamp of the line, or of its first part. One that is not after the
-	// time of the stream's previous line becomes that time plus a nanosecond, so the lines of a
-	// stream keep their order when the clock gives them the same time, or an earlier one (#667).
+	// time of the stream's previous line, by at most MaxTimeStepBack, becomes that time plus a
+	// nanosecond, so the lines of a stream keep their order when a coarse clock gives them the
+	// same time (#667). Further back, the clock itself was set back: the line keeps its time.
 	Time time.Time
 	// Resume is where to read again from once this line is kept: its own time, or an earlier
 	// one when a line of the other stream, still being joined, started before it. Reading
@@ -195,7 +201,7 @@ func (r *lineReader) send(stream int) error {
 		line.Resume = open.Time
 	}
 	// Resume keeps Docker's own time, which reading again filters on.
-	if last := r.last[stream]; !line.Time.After(last) {
+	if last := r.last[stream]; !line.Time.After(last) && last.Sub(line.Time) <= MaxTimeStepBack {
 		line.Time = last.Add(time.Nanosecond)
 	}
 	r.last[stream] = line.Time

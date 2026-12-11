@@ -74,15 +74,16 @@ func (b *BuildOutput) TaskLine(actionID string, line docker.LogLine) {
 	b.keep(&agentv1.LogEntry{ActionId: actionID, Stream: stream, Time: timestamppb.New(line.Time), Line: line.Text, Truncated: line.Truncated})
 }
 
-// keep buffers a line. One whose time is not after that of its stream's previous line takes that
-// time plus a nanosecond: a coarse clock, or one set back, never puts a stream's lines out of the
-// order they were written in (#667).
+// keep buffers a line. One whose time is not after that of its stream's previous line, by at most
+// docker.MaxTimeStepBack, takes that time plus a nanosecond: a coarse clock never puts a stream's
+// lines out of the order they were written in (#667). A clock set back further keeps its times,
+// rather than pinning every later line to the time before the step.
 func (b *BuildOutput) keep(entry *agentv1.LogEntry) {
 	b.mu.Lock()
 	b.next++
 	stream := actionStream{action: entry.GetActionId(), stream: entry.GetStream()}
 	at := entry.GetTime().AsTime()
-	if previous := b.last[stream]; !at.After(previous.at) {
+	if previous := b.last[stream]; !at.After(previous.at) && previous.at.Sub(at) <= docker.MaxTimeStepBack {
 		at = previous.at.Add(time.Nanosecond)
 		entry.Time = timestamppb.New(at)
 	}

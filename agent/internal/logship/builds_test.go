@@ -181,6 +181,26 @@ func TestBuildOutputGivesTheLinesOfAStreamIncreasingTimes(t *testing.T) {
 	}
 }
 
+// A clock set back further than docker.MaxTimeStepBack keeps its times (issue #667).
+func TestBuildOutputKeepsTheTimesOfAClockSetBack(t *testing.T) {
+	builds := NewBuildOutput()
+	at := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	builds.line(buildAction, "before the step", at)
+	builds.line(buildAction, "an hour back", at.Add(-time.Hour))
+	builds.line(buildAction, "same time after it", at.Add(-time.Hour))
+	builds.line(buildAction, "a second back exactly", at.Add(-time.Hour-time.Second+time.Nanosecond))
+	want := []time.Time{at, at.Add(-time.Hour), at.Add(-time.Hour + time.Nanosecond), at.Add(-time.Hour + 2*time.Nanosecond)}
+	kept := builds.after(0, 10)
+	if len(kept) != len(want) {
+		t.Fatalf("kept %d lines", len(kept))
+	}
+	for i, line := range kept {
+		if got := line.entry.GetTime().AsTime(); !got.Equal(want[i]) {
+			t.Errorf("line %d (%s): got %s, want %s", i, line.entry.GetLine(), got, want[i])
+		}
+	}
+}
+
 // What keeps a stream's times increasing stays bounded: streams quiet for maxBuildLines lines are
 // forgotten once there are more than twice that many, and a stream that wrote since is not.
 func TestBuildOutputForgetsQuietStreams(t *testing.T) {
