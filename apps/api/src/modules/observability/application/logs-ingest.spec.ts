@@ -143,6 +143,7 @@ describe('log ingestion (ADR 0029)', () => {
           instance: '2',
           node: 'n1',
           stream: 'stdout',
+          line_key: expect.stringMatching(/^\d+$/) as string,
         },
         {
           _time: '2026-11-24T12:00:00.000000000Z',
@@ -154,6 +155,7 @@ describe('log ingestion (ADR 0029)', () => {
           instance: '2',
           node: 'n1',
           stream: 'stderr',
+          line_key: expect.stringMatching(/^\d+$/) as string,
         },
       ],
     ]);
@@ -190,6 +192,7 @@ describe('log ingestion (ADR 0029)', () => {
           instance: 'build',
           node: 'n1',
           stream: 'build',
+          line_key: expect.stringMatching(/^\d+$/) as string,
           deployment: 'd1',
         },
         {
@@ -202,6 +205,7 @@ describe('log ingestion (ADR 0029)', () => {
           instance: 'release',
           node: 'n1',
           stream: 'release',
+          line_key: expect.stringMatching(/^\d+$/) as string,
           deployment: 'd1',
         },
       ],

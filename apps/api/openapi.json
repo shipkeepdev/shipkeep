@@ -6411,14 +6411,13 @@
             }
           },
           {
-            "name": "after",
+            "name": "key",
             "required": false,
             "in": "query",
-            "description": "Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped.",
+            "description": "Reading forward from `from`: the key of the last line read at exactly `from`, as the last answer's `next` gave it (#666). The read goes on after it.",
             "schema": {
-              "minimum": 0,
-              "maximum": 2000,
-              "type": "integer"
+              "pattern": "^(?:0|[1-9]\\d{0,15})$",
+              "type": "string"
             }
           },
           {
@@ -6518,14 +6517,13 @@
             }
           },
           {
-            "name": "after",
+            "name": "key",
             "required": false,
             "in": "query",
-            "description": "Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped.",
+            "description": "Reading forward from `from`: the key of the last line read at exactly `from`, as the last answer's `next` gave it (#666). The read goes on after it.",
             "schema": {
-              "minimum": 0,
-              "maximum": 2000,
-              "type": "integer"
+              "pattern": "^(?:0|[1-9]\\d{0,15})$",
+              "type": "string"
             }
           },
           {
@@ -6625,14 +6623,13 @@
             }
           },
           {
-            "name": "after",
+            "name": "key",
             "required": false,
             "in": "query",
-            "description": "Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped.",
+            "description": "Reading forward from `from`: the key of the last line read at exactly `from`, as the last answer's `next` gave it (#666). The read goes on after it.",
             "schema": {
-              "minimum": 0,
-              "maximum": 2000,
-              "type": "integer"
+              "pattern": "^(?:0|[1-9]\\d{0,15})$",
+              "type": "string"
             }
           },
           {
@@ -11045,16 +11042,14 @@
             "format": "date-time",
             "description": "The time of the last line read: the next `from`."
           },
-          "after": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2000,
-            "description": "How many lines at that time were read: the next `after`."
+          "key": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9]\\d{0,15})$",
+            "description": "The key of the last line read: the next `key`. Absent when the next read starts at `from` itself, that time's lines included: after an answer that ended on lines stored before keys, which it left out. `0` after a burst of such lines larger than a page: the next read goes on with that time's keyed lines."
           }
         },
         "required": [
-          "from",
-          "after"
+          "from"
         ]
       },
       "LogsDto": {
