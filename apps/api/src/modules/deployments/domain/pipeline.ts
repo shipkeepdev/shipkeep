@@ -9,6 +9,7 @@ import {
   environmentNetwork,
   type HealthPlan,
   healthPlan,
+  routedEnvironmentNetwork,
 } from './container-plan';
 import { type ActionReason, reasonText } from '../../fleet/domain/agent-action';
 
@@ -21,6 +22,18 @@ export interface Allocation {
   readonly container: string;
   /** Port its release listens on (`run.port`), so routes can be restored to older releases. */
   readonly port: number;
+  /**
+   * On a server that serves routed networks (ADR 0034): its environment's /27 there, the address
+   * the control plane gave the replica in it, and whether the server holds a private network set
+   * that names that /27, without which its agent refuses to create the network.
+   */
+  readonly routed?: {
+    readonly subnet: string;
+    readonly address: string;
+    readonly named: boolean;
+    /** It has waited longer than a server takes to apply a set: something refuses it. */
+    readonly waitedOut?: boolean;
+  };
 }
 
 /** Agent action states as the control plane records them (M1.4a2). */
@@ -56,6 +69,8 @@ export interface PipelineContext {
     readonly id: string;
     readonly name: string;
     readonly environmentId: string;
+    /** Its environment's zone, `<env>.<project>.internal`: the search domain on a routed network. */
+    readonly zone?: string;
   };
   readonly release: {
     readonly id: string;
@@ -88,7 +103,12 @@ export interface PipelineContext {
 
 /** An agent action the pipeline needs, keyed for idempotent enqueueing (one per node and key). */
 export type PipelineStep = { readonly key: string; readonly nodeId: string } & (
-  | { readonly kind: 'ensure_network'; readonly network: string }
+  | {
+      readonly kind: 'ensure_network';
+      readonly network: string;
+      /** A routed network's /27 (ADR 0034); absent for a network whose subnet Docker chooses. */
+      readonly subnet?: string;
+    }
   | { readonly kind: 'pull_image'; readonly image: string }
   | {
       readonly kind: 'build_image';
@@ -307,34 +327,59 @@ function releaseTask(context: PipelineContext): Progress | PipelineDecision {
   if (!first) return place(context);
   const image = context.release.pinnedImage;
   if (!image) return { status: 'failed', reason: 'The image is not resolved.' };
+  if (waitsForItsNetwork(first) && !context.steps.has(key(context, 'task')))
+    return first.routed?.waitedOut
+      ? { status: 'failed', reason: NETWORK_NOT_NAMED }
+      : { status: 'pending', steps: [] };
   return chain(context, [
-    ...prepare(context, first.nodeId, image),
+    ...prepare(context, first, image),
     {
       kind: 'run_release_task',
       key: key(context, 'task'),
       nodeId: first.nodeId,
+      // On a routed network the task takes the first replica's address: the agent removes the
+      // task before the step ends, and the replica is created only once it has succeeded.
       container: plannedContainer(
         context,
         image,
         containerName(context.application, context.release.number, 'release'),
         true,
+        first,
       ),
       timeoutMs: durationMs(context.release.config.release?.timeout, DEFAULT_RELEASE_TIMEOUT_MS),
     },
   ]);
 }
 
+/** How long a replica waits for its server to hold a set that names its network (ADR 0034). */
+export const NETWORK_WAIT_MS = 10 * 60_000;
+
+const NETWORK_NOT_NAMED =
+  "The server did not apply the private network set that names this environment's network within 10 minutes. Its agent may refuse it: the server's page says why it cannot serve routed networks.";
+
+/**
+ * A replica on a routed network waits until its server holds a private network set that names
+ * the network's /27: the agent creates no routed network its set does not name (ADR 0034).
+ */
+function waitsForItsNetwork(allocation: Allocation): boolean {
+  return allocation.routed !== undefined && !allocation.routed.named;
+}
+
 function replica(context: PipelineContext, allocation: Allocation): Progress {
   const image = context.release.pinnedImage;
   if (!image) return { status: 'failed', reason: 'The image is not resolved.' };
   const create = key(context, `create:${String(allocation.index)}`);
+  if (waitsForItsNetwork(allocation) && !context.steps.has(create))
+    return allocation.routed?.waitedOut
+      ? { status: 'failed', reason: NETWORK_NOT_NAMED }
+      : { status: 'pending', steps: [] };
   const prepared = chain(context, [
-    ...prepare(context, allocation.nodeId, image),
+    ...prepare(context, allocation, image),
     {
       kind: 'create_container',
       key: create,
       nodeId: allocation.nodeId,
-      container: plannedContainer(context, image, allocation.container, false),
+      container: plannedContainer(context, image, allocation.container, false, allocation),
     },
   ]);
   if (prepared.status !== 'done') return prepared;
@@ -538,13 +583,24 @@ const BUILD_FAILURES: Partial<Record<ActionReason, string>> = {
     "The server's builder does not answer. To add it, run the installer that set up the server again with --migrate yes: on a server, the command of its Servers page; on the machine of the control plane, the control plane's installer (docs/INSTALL.md, Upgrade). Otherwise, inspect journalctl -u shipkeep-build on that server.",
 };
 
-function prepare(context: PipelineContext, nodeId: string, image: string): PipelineStep[] {
+/**
+ * The network and image a replica needs on its server. A replica with an address takes its
+ * environment's routed network on its /27 (ADR 0034); the others, its plain network. The
+ * replicas of one release on one server are all one or the other, so they share the key.
+ */
+function prepare(context: PipelineContext, allocation: Allocation, image: string): PipelineStep[] {
+  const { nodeId, routed } = allocation;
   return [
     {
       kind: 'ensure_network',
       key: key(context, `net:${nodeId}`),
       nodeId,
-      network: environmentNetwork(context.application.environmentId),
+      ...(routed
+        ? {
+            network: routedEnvironmentNetwork(context.application.environmentId),
+            subnet: routed.subnet,
+          }
+        : { network: environmentNetwork(context.application.environmentId) }),
     },
     { kind: 'pull_image', key: key(context, `pull:${nodeId}`), nodeId, image },
   ];
@@ -555,18 +611,24 @@ function plannedContainer(
   image: string,
   name: string,
   task: boolean,
+  allocation: Allocation,
 ): ContainerPlan {
+  const { routed } = allocation;
+  const zone = context.application.zone;
   return containerPlan({
     config: context.release.config,
     image,
     name,
-    network: environmentNetwork(context.application.environmentId),
+    network: routed
+      ? routedEnvironmentNetwork(context.application.environmentId)
+      : environmentNetwork(context.application.environmentId),
     labels: {
       'shipkeep.application': context.application.id,
       'shipkeep.release': context.release.id,
       'shipkeep.deployment': context.deployment.id,
     },
     task,
+    ...(routed && zone ? { routed: { address: routed.address, zone } } : {}),
   });
 }
 

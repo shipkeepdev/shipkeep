@@ -39,7 +39,9 @@ export class PrivateAddresses {
 
   /**
    * The /27 an environment holds on a node, given now when it holds none: the lowest index that no
-   * row of the node holds. `block` is the node's container block (`containerBlockOf`).
+   * row of the node holds. `block` is the node's container block (`containerBlockOf`). Give it in
+   * the transaction that places the environment's replica there: a private network set run
+   * releases a /27 that no placed replica holds.
    */
   async subnetFor(input: {
     organizationId: string;
@@ -60,7 +62,7 @@ export class PrivateAddresses {
     if (index === undefined)
       throw new ConflictError(
         'environment_subnets_full',
-        'This server holds the networks of 64 environments, the most it can. Deploy this environment on another server, or wait until the networks of environments that left this one are freed.',
+        'This server holds the networks of 64 environments, the most it can. Deploy this environment on another server, or wait until the networks of environments that left this one are freed: that happens once every server has applied the latest private network set, so a server that stays offline holds them back until it reconnects or is removed.',
       );
     await this.store.insertSubnet({
       organizationId,
@@ -103,7 +105,7 @@ export class PrivateAddresses {
     if (host === undefined)
       throw new ConflictError(
         'container_addresses_full',
-        'This environment runs 29 containers on this server, the most one environment can. Place some of its replicas on another server, or wait until the addresses of containers that stopped are freed.',
+        'This environment runs 29 containers on this server, the most one environment can. Place some of its replicas on another server, or wait until the addresses of containers that stopped are freed: that happens once every server has applied the latest private network set, so a server that stays offline holds them back until it reconnects or is removed.',
       );
     await this.store.insertAddress({
       organizationId,

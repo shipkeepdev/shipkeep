@@ -38,6 +38,7 @@ GRANT SELECT,INSERT,UPDATE ON wireguard_meshes TO shipkeep_runtime;
 -- Private addresses (ADR 0034) are given, marked released, and deleted once every server dropped
 -- them, which gives them again.
 GRANT SELECT,INSERT,UPDATE,DELETE ON environment_subnets,container_addresses TO shipkeep_runtime;
+GRANT SELECT,INSERT,UPDATE ON private_networks TO shipkeep_runtime;
 -- An organization's GitHub App and its encrypted secrets: replacing it will be a confirmed command
 -- of its own (ADR 0031); until then the API only reads and adds.
 GRANT SELECT,INSERT ON github_apps TO shipkeep_runtime;

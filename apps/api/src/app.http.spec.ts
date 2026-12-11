@@ -19,6 +19,7 @@ import { AgentUpgradeQueue } from './modules/fleet/infrastructure/agent-upgrade-
 import { GithubPushQueue } from './modules/git/infrastructure/github-push-queue';
 import { ExecSessionChecks } from './modules/fleet/infrastructure/exec-session-checks';
 import { MeshPeersQueue } from './modules/fleet/infrastructure/mesh-peers-queue';
+import { PrivateNetworkSetsQueue } from './modules/deployments/infrastructure/private-network-sets-queue';
 import { JobQueue } from './platform/jobs/job-queue';
 import { MemoryDataKeyStore, MemoryInstallationKeyStore } from './testing/memory-stores';
 import { routeInventory } from './testing/route-inventory';
@@ -57,6 +58,8 @@ describe('HTTP pipeline', () => {
       .overrideProvider(ExecSessionChecks)
       .useValue({ schedule: () => Promise.resolve() })
       .overrideProvider(MeshPeersQueue)
+      .useValue({ start: () => Promise.resolve() })
+      .overrideProvider(PrivateNetworkSetsQueue)
       .useValue({ start: () => Promise.resolve() })
       .compile();
     app = configureApp(moduleRef.createNestApplication({ bufferLogs: true }));

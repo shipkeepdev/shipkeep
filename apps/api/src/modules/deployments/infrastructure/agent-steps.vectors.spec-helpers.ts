@@ -16,11 +16,13 @@ import { agentAction } from './agent-steps';
  * Every action a full pipeline run sends, for the agent compatibility test. Test-only fixture:
  * fixed identifiers, a fixture secret, and fake outcomes for each step.
  */
-export function plannedActions(): ActionRequest['action'][] {
+export function plannedActions(options: { routed?: boolean } = {}): ActionRequest['action'][] {
+  // On a routed network (ADR 0034): the environment's zone, and the replica's address in its /27.
   const application = {
     id: '0190f5a8-7b1c-7e2d-8f3a-0123456789ab',
     name: 'billing-api',
     environmentId: '0190f5a8-7b1c-7e2d-8f3a-0123456789ac',
+    ...(options.routed ? { zone: 'prod.shop.internal' } : {}),
   };
   const node = '0190f5a8-7b1c-7e2d-8f3a-00000000000a';
   let deployment: DeploymentRecord = {
@@ -48,7 +50,15 @@ export function plannedActions(): ActionRequest['action'][] {
     },
   ];
   const allocations = [
-    { index: 0, nodeId: node, container: containerName(application, 2, 0), port: 3000 },
+    {
+      index: 0,
+      nodeId: node,
+      container: containerName(application, 2, 0),
+      port: 3000,
+      ...(options.routed
+        ? { routed: { subnet: '10.216.8.0/27', address: '10.216.8.2', named: true } }
+        : {}),
+    },
   ];
   for (let round = 0; round < 50; round++) {
     const context: PipelineContext = {

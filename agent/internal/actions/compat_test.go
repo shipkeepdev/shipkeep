@@ -22,7 +22,8 @@ func TestControlPlaneActionsPassAgentValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer file.Close() //nolint:errcheck // read-only test fixture
-	handlers := dockerHandlers(newFakeEngine(), confirmer{}, &fakeProber{}, nil)
+	// A server with a private network: routed networks plan too (ADR 0034).
+	handlers := dockerHandlers(newFakeEngine(), confirmer{}, &fakeProber{}, nil, WithPrivateNetwork(&fakeNetwork{}))
 	for kind, handler := range RouteHandlers(&fakeRouter{routes: map[string]caddy.Route{}}, fakeContainers{}, nil, nil) {
 		handlers[kind] = handler
 	}

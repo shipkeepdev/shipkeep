@@ -104,7 +104,10 @@ export function agentAction(
         }),
       };
     case 'ensure_network':
-      return { case: 'ensureNetwork', value: create(EnsureNetworkSchema, { name: step.network }) };
+      return {
+        case: 'ensureNetwork',
+        value: create(EnsureNetworkSchema, { name: step.network, subnet: step.subnet ?? '' }),
+      };
     case 'pull_image':
       return {
         case: 'pullImage',
@@ -264,6 +267,9 @@ function containerSpec(plan: ContainerPlan, secrets: SecretValues): ContainerSpe
     restartPolicy: {
       mode: plan.restart === 'always' ? RestartPolicy_Mode.ALWAYS : RestartPolicy_Mode.NEVER,
     },
+    // On a routed network the agent makes the network's gateway the name server (ADR 0034).
+    ipv4Address: plan.routed?.address ?? '',
+    dnsSearch: plan.routed?.zone ?? '',
   });
 }
 

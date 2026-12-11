@@ -6,8 +6,14 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import { actionReason } from '../../fleet/domain/agent-action';
-import type { PipelineApplication, PipelineStore, StoredAllocation } from '../application/ports';
+import type {
+  PipelineApplication,
+  PipelineStore,
+  RoutedAddress,
+  StoredAllocation,
+} from '../application/ports';
 import type { StepOutcome, StepState } from '../domain/pipeline';
+import { zoneOf } from '../domain/private-network-set';
 import {
   type NodeLoad,
   nodeLoads,
@@ -140,7 +146,55 @@ export class PrismaPipelineStore implements PipelineStore {
       facts: record(row.facts, (value) =>
         typeof value === 'string' || typeof value === 'number' ? value : undefined,
       ),
+      wireguardIp: row.wireguardIp,
+      wireguardPublicKey: row.wireguardPublicKey,
+      privateNetworkUnready: row.privateNetworkUnready,
     }));
+  }
+
+  async routedAddresses(allocationIds: readonly string[]): Promise<Map<string, RoutedAddress>> {
+    if (allocationIds.length === 0) return new Map();
+    const rows = await this.database.client.containerAddress.findMany({
+      where: { allocationId: { in: [...allocationIds] }, releasedVersion: null },
+      select: {
+        allocationId: true,
+        subnetIndex: true,
+        host: true,
+        createdAt: true,
+        subnet: {
+          select: {
+            namedVersion: true,
+            node: { select: { wireguardIp: true, privateNetworkVersion: true } },
+          },
+        },
+      },
+    });
+    return new Map(
+      rows.flatMap((row) => {
+        const { node, namedVersion } = row.subnet;
+        if (!row.allocationId || !node.wireguardIp) return [];
+        return [
+          [
+            row.allocationId,
+            {
+              wireguardIp: node.wireguardIp,
+              index: row.subnetIndex,
+              host: row.host,
+              named: namedVersion !== null && node.privateNetworkVersion >= namedVersion,
+              givenAt: row.createdAt,
+            },
+          ],
+        ];
+      }),
+    );
+  }
+
+  async zone(environmentId: string): Promise<string | undefined> {
+    const row = await this.database.client.environment.findFirst({
+      where: { id: environmentId },
+      select: { name: true, project: { select: { slug: true } } },
+    });
+    return row ? zoneOf(row.name, row.project.slug) : undefined;
   }
 
   async application(applicationId: string): Promise<PipelineApplication | undefined> {

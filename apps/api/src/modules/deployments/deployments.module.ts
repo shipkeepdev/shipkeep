@@ -30,6 +30,7 @@ import {
   OBSERVATION_STORE,
   PIPELINE_STORE,
   PRIVATE_ADDRESS_STORE,
+  PRIVATE_NETWORK_STORE,
 } from './application/ports';
 import { DeploymentQueue } from './infrastructure/deployment-queue';
 import { DeploymentWorker } from './infrastructure/deployment-worker';
@@ -43,6 +44,9 @@ import { PrismaObservationStore } from './infrastructure/prisma-observation.stor
 import { PrismaPipelineStore } from './infrastructure/prisma-pipeline.store';
 import { PrismaPrivateAddressStore } from './infrastructure/prisma-private-address.store';
 import { PrivateAddresses } from './application/private-addresses';
+import { PrivateNetworkSets } from './application/private-network-sets';
+import { PrismaPrivateNetworkStore } from './infrastructure/prisma-private-network.store';
+import { PrivateNetworkSetsQueue } from './infrastructure/private-network-sets-queue';
 import { RegistryResolver } from './infrastructure/registry/registry-resolver';
 import { DeploymentController } from './interface/deployment.controller';
 import { ExecSessionController } from './interface/exec-session.controller';
@@ -76,6 +80,9 @@ import { NodeReplicasController } from './interface/node-replicas.controller';
     { provide: PIPELINE_STORE, useClass: PrismaPipelineStore },
     { provide: PRIVATE_ADDRESS_STORE, useClass: PrismaPrivateAddressStore },
     PrivateAddresses,
+    { provide: PRIVATE_NETWORK_STORE, useClass: PrismaPrivateNetworkStore },
+    PrivateNetworkSets,
+    PrivateNetworkSetsQueue,
     { provide: ACTION_QUEUE, useExisting: AgentActions },
     { provide: ACTION_HISTORY, useExisting: AgentActions },
     { provide: BUILD_TOKENS, useExisting: AgentActions },
@@ -92,6 +99,13 @@ import { NodeReplicasController } from './interface/node-replicas.controller';
     ImageRetentionWorker,
     { provide: RETENTION_STORE, useClass: PrismaRetentionStore },
   ],
-  exports: [DEPLOYMENT_STORE, IMAGE_RESOLVER, DeploymentWorker, PushWorker, ImageRetentionWorker],
+  exports: [
+    DEPLOYMENT_STORE,
+    IMAGE_RESOLVER,
+    DeploymentWorker,
+    PushWorker,
+    ImageRetentionWorker,
+    PrivateNetworkSetsQueue,
+  ],
 })
 export class DeploymentsModule {}

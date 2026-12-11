@@ -29,6 +29,11 @@ export interface ContainerPlan {
   /** A read-only root filesystem with a bounded tmpfs at /tmp (`run.read_only_root`). */
   readonly readOnlyRoot: boolean;
   readonly restart: 'always' | 'never';
+  /**
+   * On a routed network (ADR 0034): the address the control plane gave the container in its
+   * environment's /27, and its DNS search domain, the environment's zone. Absent on any other.
+   */
+  readonly routed?: { readonly address: string; readonly zone: string };
 }
 
 /** The tmpfs at /tmp of a container with a read-only root (ADR 0022); it counts in its memory. */
@@ -84,6 +89,14 @@ export function environmentNetwork(environmentId: string): string {
   return `sk-env-${environmentId.replace(/-/g, '')}`;
 }
 
+/**
+ * The routed network of an environment on a node (ADR 0034), on its /27: a name of its own, so
+ * that a deployment moves the environment's containers to it from the network above.
+ */
+export function routedEnvironmentNetwork(environmentId: string): string {
+  return `${environmentNetwork(environmentId)}-routed`;
+}
+
 /** Container of replica `index` of release `number`, unique per node across environments. */
 export function containerName(
   application: { readonly id: string; readonly name: string },
@@ -102,6 +115,7 @@ export function containerPlan(input: {
   readonly network: string;
   readonly labels: Readonly<Record<string, string>>;
   readonly task: boolean;
+  readonly routed?: { readonly address: string; readonly zone: string };
 }): ContainerPlan {
   const { config } = input;
   return {
@@ -121,6 +135,7 @@ export function containerPlan(input: {
     diskBytes: diskBudget(config),
     readOnlyRoot: config.run?.read_only_root === true,
     restart: input.task ? 'never' : 'always',
+    ...(input.routed ? { routed: { ...input.routed } } : {}),
   };
 }
 

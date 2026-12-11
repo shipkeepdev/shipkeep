@@ -38,6 +38,7 @@ export const TENANT_TABLES = [
   'wireguard_meshes',
   'environment_subnets',
   'container_addresses',
+  'private_networks',
 ] as const;
 
 /** Check both login and effective roles, including memberships that permit a later SET ROLE.

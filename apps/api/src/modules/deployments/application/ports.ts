@@ -4,6 +4,13 @@ import type { RegistryLogin } from '../../registries/domain/registry-credential'
 
 import type { Application } from '../../apps/domain/application';
 import type { AgentActionView } from '../../fleet/domain/agent-action';
+import type {
+  AddressKey,
+  HeldAddress,
+  HeldSubnet,
+  SetNode,
+  SubnetKey,
+} from '../domain/private-network-set';
 import type { RetainedRelease } from '../domain/retention';
 import type { StepEvent } from '../domain/timeline';
 import type {
@@ -116,6 +123,14 @@ export interface PipelineStore {
   steps(deploymentId: string): Promise<Map<string, StepOutcome>>;
   nodes(organizationId: string): Promise<NodeView[]>;
   /**
+   * The unreleased private address of each of these replicas that has one (ADR 0034), by
+   * allocation id, with its server's WireGuard address and whether the server holds a private
+   * network set that names its /27.
+   */
+  routedAddresses(allocationIds: readonly string[]): Promise<Map<string, RoutedAddress>>;
+  /** The zone of an environment's names; undefined when a slug is not one the agent takes. */
+  zone(environmentId: string): Promise<string | undefined>;
+  /**
    * Serializes the placements of one organization until the transaction ends. Taken before the
    * nodes and their load are read, so that two deployments placed at the same moment cannot
    * both count the same room as free (SPEC 6).
@@ -130,6 +145,16 @@ export interface PipelineStore {
 }
 
 /** The application fields the pipeline needs. */
+/** A replica's private address, as the store holds it (ADR 0034). */
+export interface RoutedAddress {
+  readonly wireguardIp: string;
+  readonly index: number;
+  readonly host: number;
+  readonly named: boolean;
+  /** When the address was given: how long its replica has waited for its network. */
+  readonly givenAt: Date;
+}
+
 export interface PipelineApplication {
   readonly id: string;
   readonly organizationId: string;
@@ -315,4 +340,64 @@ export interface PrivateAddressStore {
     host: number;
     allocationId: string;
   }): Promise<void>;
+}
+
+export const PRIVATE_NETWORK_STORE = Symbol('PrivateNetworkStore');
+
+/**
+ * What the private network sets read and record (ADR 0034). Every method runs under
+ * `runTenant(organizationId)`.
+ */
+export interface PrivateNetworkStore {
+  /**
+   * The lock of the organization's private addresses (PrivateAddressStore.lock): until the
+   * transaction ends, no placement gives a /27 or an address, and no other run sends sets.
+   */
+  lock(organizationId: string): Promise<void>;
+  /** The organization's version and the digest of the sets sent at it; 0 and null before any. */
+  current(organizationId: string): Promise<{ version: bigint; digest: string | null }>;
+  /**
+   * Records a new version, above the current one, above `above` and at least `floor`, with the
+   * digest of the sets sent at it. One statement, so two runs never get the same one.
+   */
+  next(organizationId: string, above: bigint, floor: bigint, digest: string): Promise<bigint>;
+  /** Every node of the organization that is not removed. */
+  nodes(organizationId: string): Promise<SetNode[]>;
+  /** The unreleased /27s of environments that still exist, with their names. */
+  subnets(organizationId: string): Promise<HeldSubnet[]>;
+  /** The unreleased container addresses, with their application and whether they serve. */
+  addresses(organizationId: string): Promise<HeldAddress[]>;
+  /** Whether a private network set for the node is still on its way to it. */
+  waiting(organizationId: string, nodeId: string, now: Date): Promise<boolean>;
+  /** The unreleased /27s whose environment is deleted. */
+  orphanSubnets(organizationId: string): Promise<SubnetKey[]>;
+  /** Each server and environment that a placed replica holds. */
+  placed(organizationId: string): Promise<{ nodeId: string; environmentId: string }[]>;
+  /** Marks the rows released at `version`; rows already released keep theirs. */
+  release(
+    organizationId: string,
+    version: bigint,
+    rows: { subnets: readonly SubnetKey[]; addresses: readonly AddressKey[] },
+  ): Promise<void>;
+  /**
+   * Deletes the rows released at `upTo` or before, addresses first: a /27 goes only once no row
+   * of its addresses is left. Returns what it deleted.
+   */
+  free(
+    organizationId: string,
+    upTo: bigint,
+  ): Promise<{ subnets: SubnetKey[]; addresses: AddressKey[] }>;
+  /** Whether this control plane queued the node a set at that version. */
+  sent(organizationId: string, nodeId: string, version: bigint): Promise<boolean>;
+  /** Records `version` on the /27s it is the first set to name; others keep theirs. */
+  named(organizationId: string, version: bigint, subnets: readonly SubnetKey[]): Promise<void>;
+  /**
+   * The sets at `version` queued for the node, and whether the last of them ended without being
+   * applied: failed, cancelled, undone or expired.
+   */
+  attempts(
+    organizationId: string,
+    nodeId: string,
+    version: bigint,
+  ): Promise<{ count: number; lastUnapplied: boolean }>;
 }
