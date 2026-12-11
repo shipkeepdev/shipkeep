@@ -137,6 +137,31 @@ describe('reading forward through VictoriaLogs', () => {
     expect(distinct.at(-1)?.line).toBe('after');
   });
 
+  it('keeps a blank line blank, in its place', async () => {
+    const at = (nanos: number) => logTime(new Date(NOW - 300_000), nanos);
+    const app = '019d0000-0000-7000-8000-0000000000a2';
+    await store.write([
+      record({ app, _time: at(1), _msg: 'before' }),
+      record({ app, _time: at(2), _msg: '' }),
+      record({ app, _time: at(3), _msg: 'after' }),
+    ]);
+    const query = logsQuery({
+      organizationId: ORG,
+      applicationId: app,
+      text: '',
+      from,
+      to,
+      limit: 10,
+      order: 'oldest',
+    });
+    let records: unknown[] = [];
+    for (let wait = 0; wait < 100 && records.length < 3; wait++) {
+      records = await store.query(query, 10);
+      if (records.length < 3) await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    expect(records.map((stored) => logLineOf(stored)?.line)).toEqual(['before', '', 'after']);
+  });
+
   it("reads a build's burst whole, each line once, then the line after it", async () => {
     const { lines, pages } = await readAll(
       (cursor) =>

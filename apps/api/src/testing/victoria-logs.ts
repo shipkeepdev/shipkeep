@@ -9,7 +9,8 @@ export async function victoriaLogs(): Promise<{ url: string; stop: () => Promise
   const given = process.env['VICTORIALOGS_TEST_URL'];
   if (given) return { url: given, stop: () => Promise.resolve() };
   const container: StartedTestContainer = await new GenericContainer(VICTORIALOGS_TEST_IMAGE)
-    .withCommand(['-retentionPeriod=1d'])
+    // As deploy/control-plane/compose.yml runs it: a blank line is kept blank.
+    .withCommand(['-retentionPeriod=1d', '-defaultMsgValue='])
     .withExposedPorts(9428)
     .withWaitStrategy(Wait.forHttp('/health', 9428))
     .start();

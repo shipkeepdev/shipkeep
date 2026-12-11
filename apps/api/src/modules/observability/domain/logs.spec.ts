@@ -378,8 +378,26 @@ describe('log searches (ADR 0029)', () => {
       { _time: '2026-11-24T11:30:00Z', _msg: 'm', stream: 'stdout', instance: null },
       { _time: '2026-11-24T11:30:00Z', _msg: 'm', stream: 'stdout', instance: '1e2' },
       { _time: 't', _msg: 'm', stream: 'stdout', instance: '1' },
+      { _time: '2026-11-24T11:30:00Z', _msg: null, stream: 'stdout', instance: '1' },
+      { _time: '2026-11-24T11:30:00Z', _msg: 3, stream: 'stdout', instance: '1' },
     ])
       expect(logLineOf(record)).toBeUndefined();
+  });
+
+  it('reads a blank line back blank: VictoriaLogs keeps it without its text', () => {
+    expect(
+      logLineOf({ _time: '2026-11-24T11:30:00Z', stream: 'stdout', instance: '1' })?.line,
+    ).toBe('');
+    expect(
+      outputLineOf({ _time: '2026-11-24T11:30:00Z', stream: 'build', instance: 'build' }, 'build')
+        ?.line,
+    ).toBe('');
+    expect(
+      outputLineOf(
+        { _time: '2026-11-24T11:30:00Z', _msg: 7, stream: 'build', instance: 'build' },
+        'build',
+      ),
+    ).toBeUndefined();
   });
 
   it('shows once a line the agent sent again after an outage', () => {
