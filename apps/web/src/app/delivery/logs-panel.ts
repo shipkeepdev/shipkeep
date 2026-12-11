@@ -225,7 +225,7 @@ export class LogsPanel {
               const answer = await this.api.logs(this.environment(), this.applicationId(), {
                 ...query,
                 from: at.from,
-                ...(at.after ? { after: at.after } : {}),
+                ...(at.key === undefined ? {} : { key: at.key }),
                 order: 'oldest',
               });
               kept = answer.kept;

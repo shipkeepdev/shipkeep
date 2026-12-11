@@ -13,10 +13,10 @@ import {
   logLineOf,
   logRecords,
   logsQuery,
-  MAX_LOG_AFTER,
   MAX_LOG_ENTRIES,
   MAX_LOG_LINE_BYTES,
-  nextCursor,
+  LineKeys,
+  forwardPage,
   outputLineOf,
   outputLogsQuery,
   validEntries,
@@ -78,6 +78,7 @@ describe('build output (ADR 0032)', () => {
       [target],
       scope,
       NOW,
+      new LineKeys(),
       [build],
     );
     expect(records).toEqual([
@@ -107,6 +108,7 @@ describe('build output (ADR 0032)', () => {
       [target],
       scope,
       NOW,
+      new LineKeys(),
       [build, task],
     );
     expect(records).toEqual([
@@ -121,7 +123,9 @@ describe('build output (ADR 0032)', () => {
       expect.objectContaining({ _msg: '#2 RUN npm ci', instance: 'build', stream: 'build' }),
     ]);
     // A container's line never takes an action's labels, even named after one.
-    expect(logRecords([entry({ container: TASK })], [target], scope, NOW, [task])).toEqual([]);
+    expect(
+      logRecords([entry({ container: TASK })], [target], scope, NOW, new LineKeys(), [task]),
+    ).toEqual([]);
   });
 
   it("never comes back with an application's lines", () => {
@@ -160,6 +164,7 @@ describe('log batches (ADR 0029)', () => {
       [target],
       scope,
       NOW,
+      new LineKeys(),
     );
     expect(records).toEqual([
       {
@@ -172,6 +177,7 @@ describe('log batches (ADR 0029)', () => {
         instance: '1',
         node: 'n1',
         stream: 'stdout',
+        line_key: String(NOW.getTime() * 1000),
       },
       {
         _time: '2026-11-24T11:59:59.123456789Z',
@@ -184,6 +190,7 @@ describe('log batches (ADR 0029)', () => {
         node: 'n1',
         stream: 'stderr',
         truncated: true,
+        line_key: String(NOW.getTime() * 1000 + 1),
       },
     ]);
     expect(JSON.stringify(records)).not.toContain('sk-web');
@@ -195,6 +202,7 @@ describe('log batches (ADR 0029)', () => {
       [target],
       scope,
       NOW,
+      new LineKeys(),
     );
     expect(record._time).toBe('2026-11-24T12:00:00.000000000Z');
   });
@@ -209,6 +217,7 @@ describe('log batches (ADR 0029)', () => {
       [target],
       scope,
       NOW,
+      new LineKeys(),
     );
     expect(records.map((record) => [record._time, record._msg])).toEqual([
       ['2026-11-24T11:00:00.123456789Z', 'GET / 200'],
@@ -300,30 +309,59 @@ describe('log searches (ADR 0029)', () => {
 
   it('reads forward from a time for a live view, so that nothing between two reads is missed', () => {
     expect(logsQuery({ ...search, order: 'oldest' })).toMatch(
-      / \| sort by \(_time, instance, stream, _msg\) limit 200$/,
+      / \| sort by \(_time, line_key\) limit 200$/,
     );
   });
 
-  it('skips the lines at `from` a forward read already has, in an order that does not change (#602)', () => {
-    const fromExact = '2026-11-24T11:00:00.5Z';
-    expect(logsQuery({ ...search, order: 'oldest', after: 400, fromExact })).toMatch(
-      / \| sort by \(_time, instance, stream, _msg\) offset 400 limit 200$/,
+  it('goes on after the last line read, by its time and key, whatever else is at that time (#666)', () => {
+    const fromExact = '2026-11-24T12:00:00.5+01:00';
+    expect(logsQuery({ ...search, order: 'oldest', key: '9007199254740991', fromExact })).toMatch(
+      /^\{[^}]+\} _time:\[2026-11-24T11:00:00.5Z, 2026-11-24T12:00:00.000Z\] \(_time:\(2026-11-24T11:00:00.5Z, 2026-11-24T12:00:00.000Z\] or \(_time:\[2026-11-24T11:00:00.5Z, 2026-11-24T11:00:00.5Z\] line_key:>9007199254740991\)\) -stream:=build -stream:=release \| sort by \(_time, line_key\) limit 200$/,
     );
-    // `after` counts lines at exactly `from`: read from a rounder time, the next cursor could not
-    // add the lines it skipped, so it is refused.
+    // The key is the last line's at exactly `from`: with a rounder time, it would skip others.
     for (const rounder of [undefined, '2026-11-24T11:00Z', 'x'])
-      expect(() =>
-        logsQuery({ ...search, order: 'oldest', after: 400, fromExact: rounder }),
-      ).toThrow(expect.objectContaining({ code: 'invalid_log_cursor' }));
-    expect(logsQuery({ ...search, order: 'oldest', after: 0 })).toMatch(/ limit 200$/);
-    // Newest first, nothing is skipped.
-    expect(logsQuery({ ...search, after: 400 })).toMatch(
-      / \| sort by \(_time desc\) \| limit 200$/,
-    );
-    for (const after of [-1, 1.5, MAX_LOG_AFTER + 1, Number.NaN])
-      expect(() => logsQuery({ ...search, order: 'oldest', after, fromExact })).toThrow(
+      expect(() => logsQuery({ ...search, order: 'oldest', key: '7', fromExact: rounder })).toThrow(
         expect.objectContaining({ code: 'invalid_log_cursor' }),
       );
+    // Newest first, there is no cursor.
+    const newest = logsQuery({ ...search, key: '7', fromExact });
+    expect(newest).toContain('_time:[2026-11-24T11:00:00.5Z, 2026-11-24T12:00:00.000Z] ');
+    expect(newest).not.toContain('line_key');
+    expect(newest).toMatch(/ \| sort by \(_time desc\) \| limit 200$/);
+    // Only a whole number a line key can be reaches the query.
+    for (const key of [
+      '-1',
+      '1.5',
+      '01',
+      '9007199254740992',
+      '12345678901234567',
+      '1e3',
+      '',
+      '7) or (*',
+      '7 | delete',
+      '"\\\n',
+    ])
+      expect(() => logsQuery({ ...search, order: 'oldest', key, fromExact })).toThrow(
+        expect.objectContaining({ code: 'invalid_log_cursor' }),
+      );
+    expect(logsQuery({ ...search, order: 'oldest', key: '0', fromExact })).toContain(
+      'line_key:>0)',
+    );
+  });
+
+  it('keys lines in the order they reach the control plane, as numbers VictoriaLogs reads exactly', () => {
+    const keys = new LineKeys();
+    const now = Date.parse('2026-12-11T10:00:00.123Z');
+    expect(keys.next(now)).toBe(String(now * 1000));
+    // Within one millisecond, and when the clock goes back, keys still grow.
+    expect(keys.next(now)).toBe(String(now * 1000 + 1));
+    expect(keys.next(now - 60_000)).toBe(String(now * 1000 + 2));
+    expect(keys.next(now + 1)).toBe(String((now + 1) * 1000));
+    expect(keys.next(now + 1.9)).toBe(String((now + 1) * 1000 + 1));
+    // Never past what VictoriaLogs compares exactly.
+    const late = new LineKeys();
+    expect(late.next(Number.MAX_SAFE_INTEGER)).toBe(String(Number.MAX_SAFE_INTEGER));
+    expect(late.next(Number.MAX_SAFE_INTEGER)).toBe(String(Number.MAX_SAFE_INTEGER));
   });
 
   it('keeps the text one quoted substring, whatever it holds', () => {
@@ -429,7 +467,7 @@ describe('action output searches (ADR 0032)', () => {
     expect(outputLogsQuery(search)).toBe(
       '{org="019d0000-0000-7000-8000-00000000000a",app="019d0000-0000-7000-8000-0000000000a1",instance="build",stream="build"} ' +
         'deployment:="019d0000-0000-7000-8000-0000000000d1" ' +
-        '_time:[2026-11-24T11:00:00.000Z, 2026-11-24T12:00:00.000Z] | sort by (_time, _msg) limit 500',
+        '_time:[2026-11-24T11:00:00.000Z, 2026-11-24T12:00:00.000Z] | sort by (_time, line_key) limit 500',
     );
   });
 
@@ -437,16 +475,18 @@ describe('action output searches (ADR 0032)', () => {
     expect(outputLogsQuery({ ...search, output: 'release' })).toBe(
       '{org="019d0000-0000-7000-8000-00000000000a",app="019d0000-0000-7000-8000-0000000000a1",instance="release",stream="release"} ' +
         'deployment:="019d0000-0000-7000-8000-0000000000d1" ' +
-        '_time:[2026-11-24T11:00:00.000Z, 2026-11-24T12:00:00.000Z] | sort by (_time, _msg) limit 500',
+        '_time:[2026-11-24T11:00:00.000Z, 2026-11-24T12:00:00.000Z] | sort by (_time, line_key) limit 500',
     );
   });
 
-  it('skips the lines at `from` the page already has (#602)', () => {
+  it('goes on after the last line the page has (#666)', () => {
     expect(
-      outputLogsQuery({ ...search, after: 3, fromExact: '2026-11-24T11:00:00.000000007Z' }),
-    ).toMatch(/ \| sort by \(_time, _msg\) offset 3 limit 500$/);
-    // Without its exact time, a cursor is refused: the next one could not count what it skipped.
-    expect(() => outputLogsQuery({ ...search, after: 3 })).toThrow(
+      outputLogsQuery({ ...search, key: '3', fromExact: '2026-11-24T11:00:00.000000007Z' }),
+    ).toContain(
+      '_time:[2026-11-24T11:00:00.000000007Z, 2026-11-24T12:00:00.000Z] (_time:(2026-11-24T11:00:00.000000007Z, 2026-11-24T12:00:00.000Z] or (_time:[2026-11-24T11:00:00.000000007Z, 2026-11-24T11:00:00.000000007Z] line_key:>3)) | sort by (_time, line_key) limit 500',
+    );
+    // Without its exact time, a cursor is refused.
+    expect(() => outputLogsQuery({ ...search, key: '3' })).toThrow(
       expect.objectContaining({ code: 'invalid_log_cursor' }),
     );
   });
@@ -526,53 +566,58 @@ describe('action output searches (ADR 0032)', () => {
   });
 });
 
-describe('where a forward read goes on (#602)', () => {
-  const at = (fraction: string) => ({ _time: `2026-11-24T11:00:00${fraction}Z`, _msg: 'x' });
+describe('where a forward read goes on (#602, #666)', () => {
+  const at = (fraction: string, key = '42') => ({
+    _time: `2026-11-24T11:00:00${fraction}Z`,
+    _msg: 'x',
+    line_key: key,
+  });
+
+  const old = (fraction: string, msg = 'old') => ({
+    _time: `2026-11-24T11:00:00${fraction}Z`,
+    _msg: msg,
+  });
 
   it('says nothing when the page was not full: the reader has every line there is', () => {
-    expect(nextCursor([at('.1'), at('.2')], 3, undefined, undefined)).toBeUndefined();
+    const records = [at('.1'), at('.2')];
+    expect(forwardPage(records, 3)).toEqual({ records });
   });
 
-  it("goes on at the last line's time, past the lines at it the page holds", () => {
+  it("goes on after the last line's time and key", () => {
     // VictoriaLogs trims trailing zeros: the cursor carries nine digits, as lines do.
-    expect(nextCursor([at('.1'), at('.2'), at('.2')], 3, undefined, undefined)).toEqual({
-      from: '2026-11-24T11:00:00.200000000Z',
-      after: 2,
+    const records = [at('.1'), at('.2', '9'), at('.2', '17')];
+    expect(forwardPage(records, 3)).toEqual({
+      records,
+      next: { from: '2026-11-24T11:00:00.200000000Z', key: '17' },
     });
-    expect(nextCursor([at(''), at(''), at('')], 3, '2026-11-24T10:00:00Z', 7)).toEqual({
+    expect(forwardPage([at(''), at(''), at('', '0')], 3).next).toEqual({
       from: '2026-11-24T11:00:00.000000000Z',
-      after: 3,
+      key: '0',
     });
   });
 
-  it('adds the lines it skipped when the page still ends at the time it started from', () => {
-    // A burst of lines stamped alike, larger than a page: each read moves past one page of it.
-    for (const from of ['2026-11-24T11:00:00.5Z', '2026-11-24T12:00:00.500000000+01:00'])
-      expect(nextCursor([at('.5'), at('.5')], 2, from, 400)).toEqual({
-        from: '2026-11-24T11:00:00.500000000Z',
-        after: 402,
+  it('reads a time again, whole, when the page ends on a line stored before keys', () => {
+    // Lines without a key sort first at their time: the page leaves them out, and the next read
+    // starts at that time, so the ones after the page are not skipped.
+    for (const key of [undefined, '', 'x', '-1', '9007199254740992']) {
+      const last = { _time: '2026-11-24T11:00:00.5Z', _msg: 'x', line_key: key };
+      expect(forwardPage([at('.1'), old('.5'), last], 3)).toEqual({
+        records: [at('.1')],
+        next: { from: '2026-11-24T11:00:00.500000000Z' },
       });
+    }
   });
 
-  it('moves a nanosecond past a time that holds more lines than a read may skip', () => {
-    // Read again from the burst's start, the live view would never reach the lines after it.
-    expect(
-      nextCursor([at('.5'), at('.5')], 2, '2026-11-24T11:00:00.5Z', MAX_LOG_AFTER - 1),
-    ).toEqual({ from: '2026-11-24T11:00:00.500000001Z', after: 0 });
-    expect(
-      nextCursor(
-        [at('.999999999'), at('.999999999')],
-        2,
-        '2026-11-24T11:00:00.999999999Z',
-        MAX_LOG_AFTER,
-      ),
-    ).toEqual({ from: '2026-11-24T11:00:01.000000000Z', after: 0 });
-    expect(
-      nextCursor([at('.5'), at('.5')], 2, '2026-11-24T11:00:00.5Z', MAX_LOG_AFTER - 2),
-    ).toEqual({ from: '2026-11-24T11:00:00.500000000Z', after: MAX_LOG_AFTER });
+  it('goes on with the keyed lines of a time past a burst stored before keys larger than a page', () => {
+    const burst = [old('.5', 'a'), old('.5', 'b')];
+    expect(forwardPage(burst, 2)).toEqual({
+      records: burst,
+      next: { from: '2026-11-24T11:00:00.500000000Z', key: '0' },
+    });
   });
 
   it('says nothing when the last record carries no time it can read', () => {
-    expect(nextCursor([at('.1'), { _msg: 'x' }], 2, undefined, undefined)).toBeUndefined();
+    expect(forwardPage([at('.1'), { _msg: 'x', line_key: '1' }], 2).next).toBeUndefined();
+    expect(forwardPage([at('.1'), null], 2).next).toBeUndefined();
   });
 });
