@@ -6,6 +6,7 @@ import {
   ConnectResponseSchema,
   type ConnectRequest,
   type ConnectResponse,
+  type StateReport,
 } from '@shipkeep/proto-ts';
 
 import { AgentActions } from '../application/agent-actions';
@@ -18,6 +19,7 @@ import { MeshPeers } from '../application/mesh-peers';
 import { PrivateNetworkReports } from '../application/private-network-reports';
 import { WireGuardMembership } from '../application/wireguard-membership';
 import { NodeAuthenticationError, type NodeIdentity } from '../domain/node-identity';
+import { REPORT_BURST, REPORT_EVERY_MS, ReportBudget } from '../domain/report-budget';
 
 import { nextFrame, tick, waitForFrame } from './stream-frames';
 
@@ -64,10 +66,22 @@ export class NodeStream {
     let recordedAt = 0;
     // Actions sent on this stream; a new stream redelivers every unfinished one.
     const sent = new Set<string>();
+    // State reports past the budget (#659): the latest waits for a place, and replaces the one
+    // waiting, since each report is the node's whole state.
+    const budget = new ReportBudget(Date.now());
+    let waiting: StateReport | undefined;
+    let heldBack = false;
     try {
       while (!signal.aborted) {
         // Poll even a silent peer: revocation, expiry and removal must terminate existing streams.
         const credential = await this.authenticate.execute(identity);
+        if (waiting && budget.take(Date.now())) {
+          const report = waiting;
+          waiting = undefined;
+          if (report.leaseEpoch !== BigInt(credential.leaseEpoch))
+            throw new ConnectError('state report with a stale epoch', Code.FailedPrecondition);
+          await this.reports.deliver(identity, report);
+        }
         if (hello)
           for (const request of await this.actions.deliverable(identity, sent)) {
             sent.add(request.actionId);
@@ -136,7 +150,18 @@ export class NodeStream {
         } else if (message.case === 'stateReport') {
           if (message.value.leaseEpoch !== BigInt(credential.leaseEpoch))
             throw new ConnectError('state report with a stale epoch', Code.FailedPrecondition);
-          await this.reports.deliver(identity, message.value);
+          if (budget.take(Date.now())) {
+            waiting = undefined;
+            await this.reports.deliver(identity, message.value);
+          } else {
+            waiting = message.value;
+            if (!heldBack) {
+              heldBack = true;
+              this.logger.warn(
+                `State reports of node ${identity.nodeId} come faster than ${String(REPORT_BURST)} at once and one every ${String(REPORT_EVERY_MS / 1000)} seconds: the latest waits for its turn`,
+              );
+            }
+          }
         } else if (message.case === 'metricsReport') {
           // Accepted only when Welcome announced it; never awaited, so heartbeats keep flowing.
           if (!this.metrics.accepting || message.value.leaseEpoch !== BigInt(credential.leaseEpoch))

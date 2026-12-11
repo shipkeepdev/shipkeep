@@ -1,4 +1,5 @@
 import { create } from '@bufbuild/protobuf';
+import { Logger } from '@nestjs/common';
 import {
   type MetricsReport,
   type ActionRequest,
@@ -19,6 +20,7 @@ import type { StateReports } from '../application/state-reports';
 import type { MeshPeers } from '../application/mesh-peers';
 import type { PrivateNetworkReports } from '../application/private-network-reports';
 import type { WireGuardMembership } from '../application/wireguard-membership';
+import { REPORT_BURST, REPORT_EVERY_MS } from '../domain/report-budget';
 import { NodeStream } from './node-stream';
 
 const idle = { deliverable: () => Promise.resolve([]), record: () => Promise.resolve() };
@@ -302,5 +304,165 @@ describe('stream timeouts and failure boundaries', () => {
     const metrics = new MetricsReports();
     metrics.register(() => undefined);
     await expect(run(metrics, [metricsFrame(2n)])).rejects.toMatchObject({ code: 9 });
+  });
+
+  /** Frames the test pushes as it goes; the stream waits for the next one meanwhile. */
+  function feed() {
+    const queued: IteratorResult<ConnectRequest>[] = [];
+    let waiter: ((frame: IteratorResult<ConnectRequest>) => void) | undefined;
+    const give = (frame: IteratorResult<ConnectRequest>) => {
+      if (waiter) {
+        const resolve = waiter;
+        waiter = undefined;
+        resolve(frame);
+      } else queued.push(frame);
+    };
+    const input: AsyncIterable<ConnectRequest> = {
+      [Symbol.asyncIterator]: () => ({
+        next: () => {
+          const frame = queued.shift();
+          return frame ? Promise.resolve(frame) : new Promise((resolve) => (waiter = resolve));
+        },
+      }),
+    };
+    return {
+      input,
+      push: (...frames: ConnectRequest[]) => {
+        for (const value of frames) give({ done: false, value });
+      },
+      end: () => {
+        give({ done: true, value: undefined });
+      },
+    };
+  }
+  const report = (unready: string, leaseEpoch = 1n) =>
+    create(ConnectRequestSchema, {
+      msg: { case: 'stateReport', value: { leaseEpoch, privateNetworkUnready: unready } },
+    });
+  const heartbeat = () =>
+    create(ConnectRequestSchema, {
+      msg: { case: 'heartbeat', value: { leaseEpoch: 1n, sentAt: { seconds: 1n, nanos: 0 } } },
+    });
+
+  /** A stream of a ready node whose epoch the test can change, past its welcome. */
+  async function budgeted(epoch: { value: number }) {
+    const authenticate = new AuthenticateNode({
+      find: () =>
+        Promise.resolve({
+          ...identity,
+          status: 'ready',
+          leaseEpoch: epoch.value,
+          notBefore: new Date(Date.now() - 1000),
+          notAfter: new Date(Date.now() + 3600_000),
+          revokedAt: null,
+        }),
+      replace: () => Promise.resolve(false),
+    });
+    const frames = feed();
+    const stream = new NodeStream(
+      authenticate,
+      queue(idle),
+      liveness,
+      reports,
+      new MetricsReports(),
+      new LogBatches(),
+      membership,
+      meshPeers,
+      privateNetworks,
+    ).connect(frames.input, new AbortController(), identity);
+    frames.push(
+      create(ConnectRequestSchema, {
+        msg: { case: 'hello', value: { nodeId: 'node', leaseEpoch: 1n, agentVersion: 'test' } },
+      }),
+    );
+    const first = await stream.next();
+    expect(first.done ? undefined : first.value.msg.case).toBe('welcome');
+    // Idle, the stream yields nothing more: this settles when it ends.
+    const ended = stream.next();
+    void ended.catch(() => undefined);
+    return { frames, ended };
+  }
+
+  it('handles a burst of state reports within its budget, the latest held back for its turn', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    delivered.length = 0;
+    try {
+      const { frames, ended } = await budgeted({ value: 1 });
+      const burst = Array.from({ length: REPORT_BURST + 3 }, (_, i) => report(`r${String(i)}`));
+      frames.push(...burst);
+      await vi.advanceTimersByTimeAsync(0);
+      const handled = () => delivered.map((each) => each.privateNetworkUnready);
+      expect(handled()).toEqual(burst.slice(0, REPORT_BURST).map((_, i) => `r${String(i)}`));
+      // Held back, said once, and the node stays connected.
+      expect(warn).toHaveBeenCalledTimes(1);
+      frames.push(heartbeat());
+      await vi.advanceTimersByTimeAsync(REPORT_EVERY_MS - 1000);
+      expect(handled()).toHaveLength(REPORT_BURST);
+      // Its turn comes: only the latest is handled, as it holds the whole state.
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(handled().slice(REPORT_BURST)).toEqual([`r${String(REPORT_BURST + 2)}`]);
+      // Past the burst, the normal 30-second cadence is handled at once.
+      for (let second = 5; second < 35; second += 5) {
+        frames.push(heartbeat());
+        await vi.advanceTimersByTimeAsync(5000);
+      }
+      frames.push(report('cadence'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(handled().at(-1)).toBe('cadence');
+      expect(warn).toHaveBeenCalledTimes(1);
+      frames.end();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect((await ended).done).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('drops the report held back once a newer one is handled', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    delivered.length = 0;
+    try {
+      const { frames, ended } = await budgeted({ value: 1 });
+      frames.push(...Array.from({ length: REPORT_BURST + 1 }, (_, i) => report(`r${String(i)}`)));
+      await vi.advanceTimersByTimeAsync(REPORT_EVERY_MS - 500);
+      // A frame moves the stream's next check past the moment a place is free again...
+      frames.push(heartbeat());
+      await vi.advanceTimersByTimeAsync(700);
+      // ...so a report arriving now takes that place, and the older one must never follow it.
+      frames.push(report('newer'));
+      for (let turn = 0; turn < 3; turn++) {
+        await vi.advanceTimersByTimeAsync(REPORT_EVERY_MS);
+        frames.push(heartbeat());
+      }
+      expect(delivered.slice(REPORT_BURST).map((each) => each.privateNetworkUnready)).toEqual([
+        'newer',
+      ]);
+      frames.end();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect((await ended).done).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('refuses a held report once its epoch is stale', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    delivered.length = 0;
+    try {
+      const epoch = { value: 1 };
+      const { frames, ended } = await budgeted(epoch);
+      frames.push(...Array.from({ length: REPORT_BURST + 1 }, (_, i) => report(`r${String(i)}`)));
+      await vi.advanceTimersByTimeAsync(0);
+      epoch.value = 2;
+      const refused = expect(ended).rejects.toMatchObject({ code: 9 });
+      await vi.advanceTimersByTimeAsync(REPORT_EVERY_MS);
+      await refused;
+      expect(delivered).toHaveLength(REPORT_BURST);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
