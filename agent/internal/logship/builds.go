@@ -27,7 +27,8 @@ type BuildOutput struct {
 	bytes   int
 	next    uint64
 	dropped uint64
-	// last is the time of each action's stream's last line, so their times strictly increase.
+	// last is the time of each action's stream's last line, so that their times increase, except
+	// across a clock set back by more than docker.MaxTimeStepBack (see keep).
 	last map[actionStream]lastLine
 	// ready is signalled when a line arrives.
 	ready chan struct{}
