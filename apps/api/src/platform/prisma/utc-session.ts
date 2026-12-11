@@ -1,5 +1,7 @@
 import { Pool } from 'pg';
 
+import { CONNECTION_NAME, withConnectionName } from './connection-name';
+
 /**
  * Every database session of the API runs in UTC (#322). The `pg` driver sends a `Date` as text
  * without an offset, and PostgreSQL reads such text in the session time zone: in any other zone, a
@@ -20,7 +22,8 @@ export const UTC_SESSION = "SET TIME ZONE 'UTC'";
  */
 export function utcPool(connectionString: string): Pool {
   return new Pool({
-    connectionString,
+    connectionString: withConnectionName(connectionString),
+    application_name: CONNECTION_NAME,
     // pg-pool awaits the returned promise, although its type says void.
     // eslint-disable-next-line @typescript-eslint/no-misused-promises -- awaited by pg-pool
     onConnect: async (client) => {

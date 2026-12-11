@@ -7,16 +7,19 @@ import { FleetModule } from '../fleet/fleet.module';
 import { IdentityModule } from '../identity/identity.module';
 import { TenantAccessModule } from '../organizations/tenant-access.module';
 
+import { DatabaseSessionsWatch } from './application/database-sessions';
 import { MetricsIngest } from './application/metrics-ingest';
 import { MetricsQueries } from './application/metrics-queries';
 import { LogsIngest } from './application/logs-ingest';
 import { LogsQueries } from './application/logs-queries';
 import {
+  DATABASE_SESSIONS,
   LOGS_STORE,
   METRICS_STORE,
   METRICS_TARGETS,
   METRICS_TRANSACTION,
 } from './application/ports';
+import { PrismaDatabaseSessions } from './infrastructure/prisma-database-sessions';
 import { PrismaMetricsTargets } from './infrastructure/prisma-metrics-targets.store';
 import { VictoriaLogsStore } from './infrastructure/victoria-logs.store';
 import { VictoriaMetricsStore } from './infrastructure/victoria-metrics.store';
@@ -32,6 +35,8 @@ import { MetricsController } from './interface/metrics.controller';
     MetricsQueries,
     LogsIngest,
     LogsQueries,
+    DatabaseSessionsWatch,
+    { provide: DATABASE_SESSIONS, useClass: PrismaDatabaseSessions },
     {
       provide: LOGS_STORE,
       useFactory: (config: AppConfig) => {
