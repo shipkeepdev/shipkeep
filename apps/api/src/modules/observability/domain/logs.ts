@@ -351,7 +351,7 @@ export function logLineOf(record: unknown): LogLine | undefined {
   if (!record || typeof record !== 'object') return undefined;
   const value = record as Record<string, unknown>;
   const time = fullTime(value['_time']);
-  const line = value['_msg'];
+  const line = storedText(value['_msg']);
   const stream = value['stream'];
   const instance = value['instance'];
   if (
@@ -369,6 +369,14 @@ export function logLineOf(record: unknown): LogLine | undefined {
     line,
     truncated: value['truncated'] === 'true',
   };
+}
+
+/**
+ * A stored line's text. VictoriaLogs keeps a blank line without `_msg`, since the control plane
+ * runs it with `-defaultMsgValue=` empty: read back, it is blank again, never its own placeholder.
+ */
+function storedText(value: unknown): unknown {
+  return value === undefined ? '' : value;
 }
 
 /** A line's time in RFC 3339 with nine digits of fraction, as Docker stamps it. */
@@ -498,7 +506,7 @@ export function outputLineOf(record: unknown, output: ActionOutput): OutputLine 
   if (!record || typeof record !== 'object') return undefined;
   const value = record as Record<string, unknown>;
   const time = fullTime(value['_time']);
-  const line = value['_msg'];
+  const line = storedText(value['_msg']);
   if (
     time === undefined ||
     typeof line !== 'string' ||
