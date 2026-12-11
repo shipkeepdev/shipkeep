@@ -82,11 +82,12 @@ export class NodeStream {
       while (!signal.aborted) {
         // Poll even a silent peer: revocation, expiry and removal must terminate existing streams.
         const credential = await this.authenticate.execute(identity);
+        // A held report of a stale epoch is refused before it takes a place in the budget.
+        if (waiting && waiting.leaseEpoch !== BigInt(credential.leaseEpoch))
+          throw new ConnectError('state report with a stale epoch', Code.FailedPrecondition);
         if (waiting && budget.take(Date.now())) {
           const report = waiting;
           waiting = undefined;
-          if (report.leaseEpoch !== BigInt(credential.leaseEpoch))
-            throw new ConnectError('state report with a stale epoch', Code.FailedPrecondition);
           await this.reports.deliver(identity, report);
         }
         if (hello)

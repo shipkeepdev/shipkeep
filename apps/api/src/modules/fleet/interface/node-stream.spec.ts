@@ -476,6 +476,30 @@ describe('stream timeouts and failure boundaries', () => {
     }
   });
 
+  it('handles a held report at the close when a place came free since the last check', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    delivered.length = 0;
+    try {
+      const { frames, ended } = await budgeted({ value: 1 });
+      frames.push(...Array.from({ length: REPORT_BURST + 1 }, (_, i) => report(`r${String(i)}`)));
+      await vi.advanceTimersByTimeAsync(REPORT_EVERY_MS - 500);
+      // A frame moves the stream's next check past the moment a place comes free...
+      frames.push(heartbeat());
+      await vi.advanceTimersByTimeAsync(700);
+      expect(delivered).toHaveLength(REPORT_BURST);
+      // ...and the agent closes before that check: the close takes the free place.
+      frames.end();
+      await vi.advanceTimersByTimeAsync(0);
+      expect((await ended).done).toBe(true);
+      expect(delivered.map((each) => each.privateNetworkUnready).slice(REPORT_BURST)).toEqual([
+        `r${String(REPORT_BURST)}`,
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('keeps a node budget across its streams: a new stream gets no fresh burst', async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
