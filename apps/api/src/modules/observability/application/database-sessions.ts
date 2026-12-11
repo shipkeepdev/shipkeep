@@ -40,6 +40,7 @@ export class DatabaseSessionsWatch implements OnApplicationBootstrap, OnModuleDe
   private check: NodeJS.Timeout | undefined;
   /** Set once the module is destroyed: a read still under way then arms no new try. */
   private stopped = false;
+  private sampleUnderWay = false;
   private sampling: NodeJS.Timeout | undefined;
 
   constructor(
@@ -50,7 +51,14 @@ export class DatabaseSessionsWatch implements OnApplicationBootstrap, OnModuleDe
   onApplicationBootstrap(): void {
     this.checkIn(LEFTOVER_CHECK_MS, LEFTOVER_TRIES);
     if (!this.metrics) return;
-    this.sampling = setInterval(() => void this.sample().catch(() => undefined), IDLE_SAMPLE_MS);
+    this.sampling = setInterval(() => {
+      // A sample still waiting for its read, on a saturated pool, makes the next one skip.
+      if (this.sampleUnderWay) return;
+      this.sampleUnderWay = true;
+      void this.sample()
+        .catch(() => undefined)
+        .finally(() => (this.sampleUnderWay = false));
+    }, IDLE_SAMPLE_MS);
     this.sampling.unref();
   }
 
@@ -91,7 +99,7 @@ export class DatabaseSessionsWatch implements OnApplicationBootstrap, OnModuleDe
    * logged without its text, which may carry driver details, naming the step that failed, and
    * tried again at the next sample.
    */
-  async sample(at = new Date()): Promise<void> {
+  async sample(clock: () => Date = () => new Date()): Promise<void> {
     const metrics = this.metrics;
     if (!metrics) return;
     let idle: IdleSessions;
@@ -101,6 +109,8 @@ export class DatabaseSessionsWatch implements OnApplicationBootstrap, OnModuleDe
       this.logger.warn('idle PostgreSQL sessions not read');
       return;
     }
+    // Stamped when the read answered, not when it was asked: the pool may have made it wait.
+    const at = clock();
     const labels = { role: idle.role };
     try {
       await metrics.write(

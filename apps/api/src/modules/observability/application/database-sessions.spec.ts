@@ -191,18 +191,56 @@ describe('the idle sessions as metrics (#626)', () => {
     await new DatabaseSessionsWatch(
       { idleBefore: () => Promise.resolve(idle), idle: () => Promise.resolve(idle) },
       failing,
-    ).sample(NOW);
+    ).sample(() => NOW);
     await new DatabaseSessionsWatch(
       {
         idleBefore: () => Promise.resolve(idle),
         idle: () => Promise.reject(new Error('connection refused')),
       },
       failing,
-    ).sample(NOW);
+    ).sample(() => NOW);
     expect(warnings).toEqual([
       ['idle PostgreSQL sessions not written to VictoriaMetrics'],
       ['idle PostgreSQL sessions not read'],
     ]);
+  });
+
+  it('are stamped when the read answered, and skip a minute while a read still waits', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    let reads = 0;
+    let answer: (idle: IdleSessions) => void = () => undefined;
+    const written: string[] = [];
+    const watch = new DatabaseSessionsWatch(
+      {
+        idleBefore: () => Promise.resolve({ role: 'shipkeep_app', count: 0, oldestSeconds: 0 }),
+        idle: () => {
+          reads++;
+          return new Promise((resolve) => (answer = resolve));
+        },
+      },
+      {
+        write: (exposition) => {
+          written.push(exposition);
+          return Promise.resolve();
+        },
+        queryRange: () => Promise.resolve([]),
+        queryInstant: () => Promise.resolve([]),
+      },
+    );
+    watch.onApplicationBootstrap();
+    await vi.advanceTimersByTimeAsync(IDLE_SAMPLE_MS);
+    // A saturated pool: the read waits three more minutes, and no other sample starts meanwhile.
+    await vi.advanceTimersByTimeAsync(IDLE_SAMPLE_MS * 3);
+    expect(reads).toBe(1);
+    answer({ role: 'shipkeep_app', count: 4, oldestSeconds: 9 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(written).toEqual([
+      expect.stringContaining(` ${String(NOW.getTime() + IDLE_SAMPLE_MS * 4)}\n`) as string,
+    ]);
+    await vi.advanceTimersByTimeAsync(IDLE_SAMPLE_MS);
+    expect(reads).toBe(2);
+    watch.onModuleDestroy();
   });
 
   it('are not sampled without a metrics store', async () => {

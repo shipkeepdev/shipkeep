@@ -34,7 +34,7 @@ export class PrismaDatabaseSessions implements DatabaseSessions {
   async idle(): Promise<IdleSessions> {
     const rows = await this.prisma.$queryRaw<Row[]>`
       SELECT current_user::text AS role, count(*)::int AS count,
-        coalesce(floor(extract(epoch FROM max(now() - state_change))), 0)::int AS oldest
+        greatest(coalesce(floor(extract(epoch FROM max(now() - state_change))), 0), 0)::int AS oldest
       FROM pg_stat_activity
       WHERE usename = current_user AND datname = current_database() AND state IN (${IDLE_STATES})`;
     return idle(rows);
