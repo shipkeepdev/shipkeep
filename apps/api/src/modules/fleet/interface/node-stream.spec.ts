@@ -541,7 +541,8 @@ describe('stream timeouts and failure boundaries', () => {
       await vi.advanceTimersByTimeAsync(0);
       epoch.value = 2;
       const refused = expect(ended).rejects.toMatchObject({ code: 9 });
-      await vi.advanceTimersByTimeAsync(REPORT_EVERY_MS);
+      // Refused at the stream's next check, before a place comes free: it takes none.
+      await vi.advanceTimersByTimeAsync(REPORT_EVERY_MS - 1000);
       await refused;
       expect(delivered).toHaveLength(REPORT_BURST);
     } finally {
