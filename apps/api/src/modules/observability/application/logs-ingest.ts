@@ -146,7 +146,7 @@ export class LogsIngest implements OnModuleInit {
     }));
     signal.throwIfAborted();
     await store.write(
-      logRecords(entries, found.containers, identity, now, found.actions, this.keys),
+      logRecords(entries, found.containers, identity, now, this.keys, found.actions),
       signal,
     );
   }

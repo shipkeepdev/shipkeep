@@ -78,6 +78,7 @@ describe('build output (ADR 0032)', () => {
       [target],
       scope,
       NOW,
+      new LineKeys(),
       [build],
     );
     expect(records).toEqual([
@@ -107,6 +108,7 @@ describe('build output (ADR 0032)', () => {
       [target],
       scope,
       NOW,
+      new LineKeys(),
       [build, task],
     );
     expect(records).toEqual([
@@ -121,7 +123,9 @@ describe('build output (ADR 0032)', () => {
       expect.objectContaining({ _msg: '#2 RUN npm ci', instance: 'build', stream: 'build' }),
     ]);
     // A container's line never takes an action's labels, even named after one.
-    expect(logRecords([entry({ container: TASK })], [target], scope, NOW, [task])).toEqual([]);
+    expect(
+      logRecords([entry({ container: TASK })], [target], scope, NOW, new LineKeys(), [task]),
+    ).toEqual([]);
   });
 
   it("never comes back with an application's lines", () => {
@@ -160,6 +164,7 @@ describe('log batches (ADR 0029)', () => {
       [target],
       scope,
       NOW,
+      new LineKeys(),
     );
     expect(records).toEqual([
       {
@@ -197,6 +202,7 @@ describe('log batches (ADR 0029)', () => {
       [target],
       scope,
       NOW,
+      new LineKeys(),
     );
     expect(record._time).toBe('2026-11-24T12:00:00.000000000Z');
   });
@@ -211,6 +217,7 @@ describe('log batches (ADR 0029)', () => {
       [target],
       scope,
       NOW,
+      new LineKeys(),
     );
     expect(records.map((record) => [record._time, record._msg])).toEqual([
       ['2026-11-24T11:00:00.123456789Z', 'GET / 200'],

@@ -109,8 +109,9 @@ export function logRecords(
   targets: readonly ContainerTarget[],
   scope: { organizationId: string; nodeId: string },
   now: Date,
+  // Required: one sequence for every write of the process, or keys could repeat or go back.
+  keys: LineKeys,
   actions: readonly ActionTarget[] = [],
-  keys: LineKeys = new LineKeys(),
 ): LogRecord[] {
   const byName = new Map(targets.map((target) => [target.container, target]));
   const byAction = new Map(actions.map((action) => [action.actionId, action]));
