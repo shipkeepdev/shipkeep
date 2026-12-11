@@ -14,7 +14,7 @@ import {
   type LogLine,
   logLineOf,
   logsQuery,
-  nextCursor,
+  forwardPage,
   type OutputLine,
   outputLineOf,
   outputLogsQuery,
@@ -34,7 +34,7 @@ export interface LogsAnswer {
   readonly kept: boolean;
   /** In the order the search asked: newest first by default. */
   readonly lines: readonly LogLine[];
-  /** Reading forward: where the next read goes on, when this answer was full (#602). */
+  /** Reading forward: where the next read goes on, when this answer was full (#602, #666). */
   readonly next?: LogCursor | undefined;
 }
 
@@ -66,7 +66,7 @@ export class LogsQueries {
       to: Date;
       limit: number;
       order?: 'newest' | 'oldest' | undefined;
-      after?: number | undefined;
+      key?: string | undefined;
     },
   ): Promise<LogsAnswer> {
     const scope = {
@@ -99,13 +99,11 @@ export class LogsQueries {
       search.limit,
     );
     await authorize();
-    const lines = distinctLines(records.map(logLineOf).filter((line) => line !== undefined));
-    if (search.order !== 'oldest') return { kept: true, lines };
-    return {
-      kept: true,
-      lines,
-      next: nextCursor(records, search.limit, search.fromExact, search.after),
-    };
+    const linesOf = (kept: readonly unknown[]) =>
+      distinctLines(kept.map(logLineOf).filter((line) => line !== undefined));
+    if (search.order !== 'oldest') return { kept: true, lines: linesOf(records) };
+    const page = forwardPage(records, search.limit);
+    return { kept: true, lines: linesOf(page.records), next: page.next };
   }
 
   /**
@@ -124,7 +122,7 @@ export class LogsQueries {
       fromExact?: string | undefined;
       to: Date;
       limit: number;
-      after?: number | undefined;
+      key?: string | undefined;
     },
   ): Promise<{ kept: boolean; lines: OutputLine[]; next?: LogCursor | undefined }> {
     const scope = {
@@ -163,17 +161,20 @@ export class LogsQueries {
         fromExact: search.fromExact,
         to: search.to,
         limit: search.limit,
-        after: search.after,
+        key: search.key,
       }),
       search.limit,
     );
     await authorize();
+    const page = forwardPage(records, search.limit);
     return {
       kept: true,
       lines: distinctOutputLines(
-        records.map((record) => outputLineOf(record, output)).filter((line) => line !== undefined),
+        page.records
+          .map((record) => outputLineOf(record, output))
+          .filter((line) => line !== undefined),
       ),
-      next: nextCursor(records, search.limit, search.fromExact, search.after),
+      next: page.next,
     };
   }
 }
