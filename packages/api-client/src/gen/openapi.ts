@@ -2130,7 +2130,7 @@ export type components = {
              * @description The time of the last line read: the next `from`.
              */
             readonly from: string;
-            /** @description The key of the last line read: the next `key`. Absent after a line stored before keys, whose `from` is then a nanosecond later. */
+            /** @description The key of the last line read: the next `key`. Absent when the next read starts at `from` itself, that time's lines included: after an answer that ended on lines stored before keys, which it left out. `0` after a burst of such lines larger than a page: the next read goes on with that time's keyed lines. */
             readonly key?: string;
         };
         readonly LoginCredentialsDto: {
