@@ -19,7 +19,9 @@ const MaxLogLine = 16 << 10
 type LogLine struct {
 	// Stream is Stdout or Stderr.
 	Stream int
-	// Time is Docker's timestamp of the line, or of its first part.
+	// Time is Docker's timestamp of the line, or of its first part. One that is not after the
+	// time of the stream's previous line becomes that time plus a nanosecond, so the lines of a
+	// stream keep their order when the clock gives them the same time, or an earlier one (#667).
 	Time time.Time
 	// Resume is where to read again from once this line is kept: its own time, or an earlier
 	// one when a line of the other stream, still being joined, started before it. Reading
@@ -90,6 +92,8 @@ type lineReader struct {
 	// dropping says the stream's current line was sent once full: its rest, up to its
 	// newline, is dropped.
 	dropping [Stderr + 1]bool
+	// last is the time of the stream's last line sent.
+	last [Stderr + 1]time.Time
 }
 
 func (r *lineReader) frame(stream int, data []byte) error {
@@ -190,6 +194,11 @@ func (r *lineReader) send(stream int) error {
 	if open := r.pending[other]; open != nil && open.Time.Before(line.Resume) {
 		line.Resume = open.Time
 	}
+	// Resume keeps Docker's own time, which reading again filters on.
+	if last := r.last[stream]; !line.Time.After(last) {
+		line.Time = last.Add(time.Nanosecond)
+	}
+	r.last[stream] = line.Time
 	return r.emit(*line)
 }
 

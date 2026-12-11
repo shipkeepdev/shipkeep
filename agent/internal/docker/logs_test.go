@@ -67,9 +67,10 @@ func TestFollowLogsReadsLinesWithTheirStreamAndTime(t *testing.T) {
 		// Reading again from 20:00:02.5 would lose the first half of the stdout line still open.
 		{Stream: Stderr, Time: at(2, 5e8), Resume: at(2, 0), Text: "interleaved"},
 		{Stream: Stdout, Time: at(2, 0), Resume: at(2, 0), Text: "first half, second half"},
+		// The lines of one message share its time: each takes a nanosecond more than the last.
 		{Stream: Stdout, Time: at(4, 0), Resume: at(4, 0), Text: "a"},
-		{Stream: Stdout, Time: at(4, 0), Resume: at(4, 0), Text: "b"},
-		{Stream: Stdout, Time: at(4, 0), Resume: at(4, 0), Text: "no newline"},
+		{Stream: Stdout, Time: at(4, 1), Resume: at(4, 0), Text: "b"},
+		{Stream: Stdout, Time: at(4, 2), Resume: at(4, 0), Text: "no newline"},
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("got %+v", lines)
@@ -83,6 +84,48 @@ func TestFollowLogsReadsLinesWithTheirStreamAndTime(t *testing.T) {
 	for _, part := range []string{"follow=1", "timestamps=1", "stdout=1", "stderr=1", "since=1700000000.000000005"} {
 		if !strings.Contains(*query, part) {
 			t.Errorf("query %q lacks %s", *query, part)
+		}
+	}
+}
+
+func TestFollowLogsGivesTheLinesOfAStreamIncreasingTimes(t *testing.T) {
+	client, _ := logsDaemon(t, multiplexed,
+		stamped(Stdout, "2026-11-24T20:00:05Z", "first\n"),
+		// A coarse clock: the same time again.
+		stamped(Stdout, "2026-11-24T20:00:05Z", "same time\n"),
+		// A clock set back.
+		stamped(Stdout, "2026-11-24T20:00:01Z", "earlier\n"),
+		// The other stream keeps its own times, even those before stdout's.
+		stamped(Stderr, "2026-11-24T20:00:02Z", "stderr\n"),
+		stamped(Stderr, "2026-11-24T20:00:02Z", "stderr again\n"),
+		// A line already after the previous one keeps its time.
+		stamped(Stdout, "2026-11-24T20:00:09Z", "later\n"),
+		// A line split by Docker takes the time of its first part, moved like any other.
+		stamped(Stdout, "2026-11-24T20:00:09Z", "split "),
+		stamped(Stdout, "2026-11-24T20:00:10Z", "line\n"),
+	)
+	lines, err := follow(t, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(sec, nsec int) time.Time { return time.Date(2026, 11, 24, 20, 0, sec, nsec, time.UTC) }
+	want := []LogLine{
+		{Stream: Stdout, Time: at(5, 0), Resume: at(5, 0), Text: "first"},
+		{Stream: Stdout, Time: at(5, 1), Resume: at(5, 0), Text: "same time"},
+		// Reading again still goes from Docker's own time.
+		{Stream: Stdout, Time: at(5, 2), Resume: at(1, 0), Text: "earlier"},
+		{Stream: Stderr, Time: at(2, 0), Resume: at(2, 0), Text: "stderr"},
+		{Stream: Stderr, Time: at(2, 1), Resume: at(2, 0), Text: "stderr again"},
+		{Stream: Stdout, Time: at(9, 0), Resume: at(9, 0), Text: "later"},
+		{Stream: Stdout, Time: at(9, 1), Resume: at(9, 0), Text: "split line"},
+	}
+	if len(lines) != len(want) {
+		t.Fatalf("got %+v", lines)
+	}
+	for i := range want {
+		got := lines[i]
+		if got.Stream != want[i].Stream || !got.Time.Equal(want[i].Time) || !got.Resume.Equal(want[i].Resume) || got.Text != want[i].Text {
+			t.Errorf("line %d: got %+v, want %+v", i, got, want[i])
 		}
 	}
 }

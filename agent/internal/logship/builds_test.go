@@ -139,3 +139,66 @@ func TestBuildOutputKeepsATaskLineAsDockerStampedIt(t *testing.T) {
 		t.Fatalf("second = %v", second)
 	}
 }
+
+// The lines of one action's stream ship with strictly increasing times, whatever the clock gives
+// (issue #667); other streams and other actions keep their own.
+func TestBuildOutputGivesTheLinesOfAStreamIncreasingTimes(t *testing.T) {
+	builds := NewBuildOutput()
+	at := func(nsec int) time.Time { return time.Date(2026, 12, 11, 9, 0, 0, nsec, time.UTC) }
+	const other = "01JDACTIONOTHER0000000000"
+	builds.line(buildAction, "Step 1/3", at(500))
+	// A coarse clock: the same time again.
+	builds.line(buildAction, "Step 2/3", at(500))
+	// A clock set back.
+	builds.line(buildAction, "Step 3/3", at(100))
+	// The task's stdout follows the build's own lines; its stderr and another action do not.
+	builds.TaskLine(buildAction, docker.LogLine{Stream: docker.Stdout, Time: at(200), Text: "migrated"})
+	builds.TaskLine(buildAction, docker.LogLine{Stream: docker.Stderr, Time: at(200), Text: "warning"})
+	builds.line(other, "other", at(300))
+	// A line already after the previous one keeps its time.
+	builds.line(buildAction, "done", at(900))
+	want := []struct {
+		action, line string
+		nsec         int
+	}{
+		{buildAction, "Step 1/3", 500},
+		{buildAction, "Step 2/3", 501},
+		{buildAction, "Step 3/3", 502},
+		{buildAction, "migrated", 503},
+		{buildAction, "warning", 200},
+		{other, "other", 300},
+		{buildAction, "done", 900},
+	}
+	kept := builds.after(0, 10)
+	if len(kept) != len(want) {
+		t.Fatalf("kept %d lines", len(kept))
+	}
+	for i, line := range want {
+		entry := kept[i].entry
+		if entry.GetActionId() != line.action || entry.GetLine() != line.line || !entry.GetTime().AsTime().Equal(at(line.nsec)) {
+			t.Errorf("line %d = %v, want %q at %d ns", i, entry, line.line, line.nsec)
+		}
+	}
+}
+
+// What keeps a stream's times increasing stays bounded: streams quiet for maxBuildLines lines are
+// forgotten once there are more than twice that many, and a stream that wrote since is not.
+func TestBuildOutputForgetsQuietStreams(t *testing.T) {
+	builds := NewBuildOutput()
+	at := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	builds.line(buildAction, "first", at)
+	for i := range 2 * maxBuildLines {
+		builds.line(fmt.Sprintf("action-%d", i), "one line", at)
+		if i == 3*maxBuildLines/2 {
+			builds.line(buildAction, "again", at)
+		}
+	}
+	if len(builds.last) != maxBuildLines {
+		t.Fatalf("remembers %d streams", len(builds.last))
+	}
+	builds.line(buildAction, "still in order", at)
+	last := builds.after(0, maxBuildLines+10)
+	if got := last[len(last)-1].entry; got.GetLine() != "still in order" || !got.GetTime().AsTime().Equal(at.Add(2*time.Nanosecond)) {
+		t.Fatalf("last line = %v", got)
+	}
+}
