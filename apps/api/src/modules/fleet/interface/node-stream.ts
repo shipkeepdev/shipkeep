@@ -101,8 +101,14 @@ export class NodeStream {
           continue;
         }
         if (result.done) {
-          // The agent closed its stream: the report held back is its last state, handled now.
-          if (waiting && waiting.leaseEpoch === BigInt(credential.leaseEpoch))
+          // The agent closed its stream: the report held back is its last state, handled now if
+          // the budget has a place for it. Otherwise it goes, as a reconnect must not bypass the
+          // budget: the agent's next session starts with a full report, which takes its turn.
+          if (
+            waiting &&
+            waiting.leaseEpoch === BigInt(credential.leaseEpoch) &&
+            budget.take(Date.now())
+          )
             await this.reports.deliver(identity, waiting);
           return;
         }

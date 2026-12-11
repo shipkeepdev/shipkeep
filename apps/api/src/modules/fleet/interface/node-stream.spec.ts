@@ -457,7 +457,7 @@ describe('stream timeouts and failure boundaries', () => {
     }
   });
 
-  it('handles the report held back when the agent closes its stream before its turn', async () => {
+  it('handles a held report at the close only when the budget has a place for it', async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     delivered.length = 0;
@@ -466,12 +466,11 @@ describe('stream timeouts and failure boundaries', () => {
       frames.push(...Array.from({ length: REPORT_BURST + 2 }, (_, i) => report(`r${String(i)}`)));
       await vi.advanceTimersByTimeAsync(0);
       expect(delivered).toHaveLength(REPORT_BURST);
+      // Closed before its turn: no place, so it goes rather than pass the budget by.
       frames.end();
       await vi.advanceTimersByTimeAsync(0);
       expect((await ended).done).toBe(true);
-      expect(delivered.map((each) => each.privateNetworkUnready).slice(REPORT_BURST)).toEqual([
-        `r${String(REPORT_BURST + 1)}`,
-      ]);
+      expect(delivered).toHaveLength(REPORT_BURST);
     } finally {
       warn.mockRestore();
     }
