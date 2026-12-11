@@ -60,6 +60,8 @@ export interface LogRecord {
   /** The deployment an action's output belongs to (ADR 0032). */
   readonly deployment?: string;
   readonly truncated?: true;
+  /** Orders lines stamped alike, and a forward read goes on after it (`LineKeys`, #666). */
+  readonly line_key: string;
 }
 
 /** The output of a deployment's action: its build's, or its release task's. */
@@ -107,6 +109,8 @@ export function logRecords(
   targets: readonly ContainerTarget[],
   scope: { organizationId: string; nodeId: string },
   now: Date,
+  // Required: one sequence for every write of the process, or keys could repeat or go back.
+  keys: LineKeys,
   actions: readonly ActionTarget[] = [],
 ): LogRecord[] {
   const byName = new Map(targets.map((target) => [target.container, target]));
@@ -137,6 +141,7 @@ export function logRecords(
       stream: owner.stream,
       ...(action ? { deployment: action.deploymentId } : {}),
       ...(entry.truncated ? { truncated: true as const } : {}),
+      line_key: keys.next(now.getTime()),
     });
   }
   return records;
@@ -196,43 +201,65 @@ export class ByteRate {
 export const MAX_LOG_RESULTS = 500;
 /** The longest search text. */
 export const MAX_LOG_TEXT = 256;
-/**
- * The most lines at one time a forward read skips (#602): a burst of lines stamped alike. The
- * store sorts and holds `after` lines plus a page to answer one read, whatever is at `from`, so
- * this bounds that work: 2,500 lines of at most 16 KiB. A keyset cursor (#666) would need no bound.
- */
-export const MAX_LOG_AFTER = 2_000;
+/** The largest line key: VictoriaLogs compares keys as numbers, exactly up to 2^53 - 1. */
+const MAX_LINE_KEY = Number.MAX_SAFE_INTEGER;
+const LINE_KEY = /^(?:0|[1-9]\d{0,15})$/;
+
+function validKey(key: string): boolean {
+  return LINE_KEY.test(key) && Number(key) <= MAX_LINE_KEY;
+}
 
 /**
- * The order of a forward read (#602): by time, then by what the lines carry, so that lines stamped
- * alike come back in the same order every time and `after` skips the same ones.
+ * Line keys in the order lines reach the control plane (#666): the microseconds of its clock,
+ * strictly increasing within the process, so that a line written after a reader's cursor sorts
+ * after it even when it is stamped with the cursor's very time. VictoriaLogs compares keys as
+ * numbers, in its sort as in a filter, which it does not do for text: it sorts text in a natural
+ * order of its own (`a2` before `a10`). Valid until the year 2255.
  */
-const FORWARD_ORDER = '_time, instance, stream, _msg';
+export class LineKeys {
+  private last = 0;
+
+  next(nowMs: number): string {
+    this.last = Math.min(MAX_LINE_KEY, Math.max(this.last + 1, Math.floor(nowMs) * 1000));
+    return String(this.last);
+  }
+}
 
 /**
- * The sort pipe of a forward read: its order, the lines at `from` already read skipped. `after`
- * counts lines at exactly `from`, so it needs `from` to the nanosecond (`exactTime`): read from a
- * rounder time, the next cursor could not add the lines it skipped, and the reader would get them
- * again.
+ * The order of a forward read (#602, #666): by time, then by line key, both of which VictoriaLogs
+ * compares as it filters.
  */
-function forwardSort(
-  order: string,
-  after: number | undefined,
+const FORWARD_ORDER = '_time, line_key';
+
+function forwardSort(limit: number): string {
+  return `| sort by (${FORWARD_ORDER}) limit ${String(limit)}`;
+}
+
+/**
+ * The time filter of a read. Given a cursor's `key`, it takes the lines strictly after (`from`,
+ * `key`): those of a later time, and those of that time with a greater key. The key goes with
+ * `from` to the nanosecond (`exactTime`), as the cursor gave it.
+ */
+function timeFilter(
+  from: string,
+  to: string,
+  key: string | undefined,
   fromExact: string | undefined,
-  limit: number,
 ): string {
-  if (after !== undefined && (!Number.isInteger(after) || after < 0 || after > MAX_LOG_AFTER))
+  if (key === undefined) return `_time:[${from}, ${to}]`;
+  const at = exactTime(fromExact);
+  if (!validKey(key))
     throw new InvalidInputError(
       'invalid_log_cursor',
-      `after is a whole number from 0 to ${String(MAX_LOG_AFTER)}.`,
+      `key is a whole number from 0 to ${String(MAX_LINE_KEY)}, as the last answer's next gave it.`,
     );
-  if (after && exactTime(fromExact) === undefined)
+  if (at === undefined)
     throw new InvalidInputError(
       'invalid_log_cursor',
-      'after counts lines at exactly from: give from as the cursor gave it, with seconds and its offset.',
+      'key goes with from to the nanosecond: give from as the cursor gave it, with seconds and its offset.',
     );
-  const skip = after ? ` offset ${String(after)}` : '';
-  return `| sort by (${order})${skip} limit ${String(limit)}`;
+  // The range at the top bounds the read by `to`, and lets VictoriaLogs pick its partitions.
+  return `_time:[${at}, ${to}] (_time:(${at}, ${to}] or (_time:[${at}, ${at}] line_key:>${key}))`;
 }
 
 export interface LogSearch {
@@ -253,10 +280,10 @@ export interface LogSearch {
   /** `newest` first for a search, `oldest` first for a live view reading forward from `from`. */
   readonly order?: 'newest' | 'oldest' | undefined;
   /**
-   * Reading forward: how many lines at exactly `from` the reader already has, in the order of
-   * FORWARD_ORDER; they are skipped (#602). Ignored newest first.
+   * Reading forward: the key of the last line read at exactly `from`, as the cursor gave it; the
+   * read goes on after it (#666). Ignored newest first.
    */
-  readonly after?: number | undefined;
+  readonly key?: string | undefined;
 }
 
 /**
@@ -266,9 +293,16 @@ export interface LogSearch {
 export function logsQuery(search: LogSearch): string {
   if (!UUID.test(search.organizationId) || !UUID.test(search.applicationId))
     throw new Error('invalid log search scope');
+  const forward = search.order === 'oldest';
   const parts = [
     `{org="${search.organizationId}",app="${search.applicationId}"}`,
-    `_time:[${exactTime(search.fromExact) ?? search.from.toISOString()}, ${search.to.toISOString()}]`,
+    timeFilter(
+      exactTime(search.fromExact) ?? search.from.toISOString(),
+      search.to.toISOString(),
+      // Newest first, a search has no cursor.
+      forward ? search.key : undefined,
+      search.fromExact,
+    ),
     // An action's output is read with its deployment, never with the application's lines.
     '-stream:=build',
     '-stream:=release',
@@ -276,8 +310,7 @@ export function logsQuery(search: LogSearch): string {
   if (search.stream) parts.push(`stream:=${search.stream}`);
   if (search.instance !== undefined) parts.push(`instance:="${String(search.instance)}"`);
   if (search.text) parts.push(`*${quoted(search.text)}*`);
-  if (search.order === 'oldest')
-    return `${parts.join(' ')} ${forwardSort(FORWARD_ORDER, search.after, search.fromExact, search.limit)}`;
+  if (forward) return `${parts.join(' ')} ${forwardSort(search.limit)}`;
   return `${parts.join(' ')} | sort by (_time desc) | limit ${String(search.limit)}`;
 }
 
@@ -356,49 +389,46 @@ function fullTime(value: unknown): string | undefined {
   return `${match[1]}.${match[2].slice(1).padEnd(9, '0')}Z`;
 }
 
-/** Where a forward read goes on (#602): the time of the last line read, and how many at it. */
+/** Where a forward read goes on (#602, #666): the time and the key of the last line read. */
 export interface LogCursor {
   readonly from: string;
-  readonly after: number;
+  /**
+   * The last line's key. Absent when the read goes on from `from` itself, its lines included, after
+   * a line stored before keys.
+   */
+  readonly key?: string | undefined;
 }
 
 /**
- * Where a forward read of `records`, as the store answered them in the order of the read, goes on
- * (#602): undefined unless the answer was full, for then more may follow. The next read starts at
- * the last record's time and skips the records at it already read: those of this answer, and the
- * ones the read itself skipped when its `from` was that time. Counted on the records, before
- * repeats are taken out, as the store counts them. Past MAX_LOG_AFTER records at one time, the
- * next read starts a nanosecond later: the rest of that burst is not read, and the reader moves on
- * rather than read it again from its start.
+ * What a forward read answers of `records`, as the store answered them in the order of the read,
+ * and where the next read goes on: no cursor unless the answer was full, for then more may follow.
+ * The next read takes the lines after the last record's time and key, however many lines share
+ * that time, and whatever lines reached the store meanwhile.
+ *
+ * A record stored before line keys has none, and such records sort first at their time. When the
+ * answer ends on one, the records of that time are left out of it and the next read starts at that
+ * time, so that none is skipped. Only the rest of a burst of them larger than a page is skipped:
+ * the next read goes on with the keyed lines of that time (`key` 0, which no keyless line passes).
  */
-export function nextCursor(
+export function forwardPage(
   records: readonly unknown[],
   limit: number,
-  from: string | undefined,
-  after: number | undefined,
-): LogCursor | undefined {
-  if (records.length < limit) return undefined;
-  const times = records.map((record) =>
-    record && typeof record === 'object'
-      ? fullTime((record as Record<string, unknown>)['_time'])
-      : undefined,
-  );
-  const last = times.at(-1);
-  if (last === undefined) return undefined;
-  const atLast = times.filter((time) => time === last).length;
-  const next = (last === fullTime(exactTime(from)) ? (after ?? 0) : 0) + atLast;
-  return next > MAX_LOG_AFTER
-    ? { from: nanosecondAfter(last), after: 0 }
-    : { from: last, after: next };
+): { records: readonly unknown[]; next?: LogCursor } {
+  if (records.length < limit) return { records };
+  const time = recordTime(records.at(-1));
+  if (time === undefined) return { records };
+  const key = (records.at(-1) as Record<string, unknown>)['line_key'];
+  if (typeof key === 'string' && validKey(key)) return { records, next: { from: time, key } };
+  const before = records.filter((record) => recordTime(record) !== time);
+  return before.length > 0
+    ? { records: before, next: { from: time } }
+    : { records, next: { from: time, key: '0' } };
 }
 
-/** The time a nanosecond after `time`, both with nine digits of fraction (`fullTime`). */
-function nanosecondAfter(time: string): string {
-  const seconds = time.slice(0, 19);
-  const fraction = Number(time.slice(20, 29)) + 1;
-  if (fraction < 1_000_000_000) return `${seconds}.${String(fraction).padStart(9, '0')}Z`;
-  const next = new Date(new Date(`${seconds}Z`).getTime() + 1000);
-  return `${next.toISOString().slice(0, 19)}.000000000Z`;
+function recordTime(record: unknown): string | undefined {
+  return record && typeof record === 'object'
+    ? fullTime((record as Record<string, unknown>)['_time'])
+    : undefined;
 }
 
 /**
@@ -426,8 +456,8 @@ export interface OutputSearch {
   readonly fromExact?: string | undefined;
   readonly to: Date;
   readonly limit: number;
-  /** How many lines at exactly `from` the reader already has; they are skipped (#602). */
-  readonly after?: number | undefined;
+  /** The key of the last line read at exactly `from`; the read goes on after it (#666). */
+  readonly key?: string | undefined;
 }
 
 /**
@@ -446,9 +476,13 @@ export function outputLogsQuery(search: OutputSearch): string {
   return [
     `{org="${search.organizationId}",app="${search.applicationId}",instance="${output}",stream="${output}"}`,
     `deployment:="${search.deploymentId}"`,
-    `_time:[${exactTime(search.fromExact) ?? search.from.toISOString()}, ${search.to.toISOString()}]`,
-    // One instance and one stream: the text alone orders lines stamped alike.
-    forwardSort('_time, _msg', search.after, search.fromExact, search.limit),
+    timeFilter(
+      exactTime(search.fromExact) ?? search.from.toISOString(),
+      search.to.toISOString(),
+      search.key,
+      search.fromExact,
+    ),
+    forwardSort(search.limit),
   ].join(' ');
 }
 
