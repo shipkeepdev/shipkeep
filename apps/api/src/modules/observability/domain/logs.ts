@@ -1,3 +1,5 @@
+import { InvalidInputError } from '@shipkeep/domain';
+
 import type { ContainerTarget } from './metrics';
 
 /** Bounds of a batch (ADR 0029). Entries past them, or malformed, are dropped. */
@@ -194,6 +196,44 @@ export class ByteRate {
 export const MAX_LOG_RESULTS = 500;
 /** The longest search text. */
 export const MAX_LOG_TEXT = 256;
+/**
+ * The most lines at one time a forward read skips (#602): a burst of lines stamped alike. The
+ * store sorts and holds `after` lines plus a page to answer one read, whatever is at `from`, so
+ * this bounds that work: 2,500 lines of at most 16 KiB. A keyset cursor (#666) would need no bound.
+ */
+export const MAX_LOG_AFTER = 2_000;
+
+/**
+ * The order of a forward read (#602): by time, then by what the lines carry, so that lines stamped
+ * alike come back in the same order every time and `after` skips the same ones.
+ */
+const FORWARD_ORDER = '_time, instance, stream, _msg';
+
+/**
+ * The sort pipe of a forward read: its order, the lines at `from` already read skipped. `after`
+ * counts lines at exactly `from`, so it needs `from` to the nanosecond (`exactTime`): read from a
+ * rounder time, the next cursor could not add the lines it skipped, and the reader would get them
+ * again.
+ */
+function forwardSort(
+  order: string,
+  after: number | undefined,
+  fromExact: string | undefined,
+  limit: number,
+): string {
+  if (after !== undefined && (!Number.isInteger(after) || after < 0 || after > MAX_LOG_AFTER))
+    throw new InvalidInputError(
+      'invalid_log_cursor',
+      `after is a whole number from 0 to ${String(MAX_LOG_AFTER)}.`,
+    );
+  if (after && exactTime(fromExact) === undefined)
+    throw new InvalidInputError(
+      'invalid_log_cursor',
+      'after counts lines at exactly from: give from as the cursor gave it, with seconds and its offset.',
+    );
+  const skip = after ? ` offset ${String(after)}` : '';
+  return `| sort by (${order})${skip} limit ${String(limit)}`;
+}
 
 export interface LogSearch {
   readonly organizationId: string;
@@ -212,6 +252,11 @@ export interface LogSearch {
   readonly limit: number;
   /** `newest` first for a search, `oldest` first for a live view reading forward from `from`. */
   readonly order?: 'newest' | 'oldest' | undefined;
+  /**
+   * Reading forward: how many lines at exactly `from` the reader already has, in the order of
+   * FORWARD_ORDER; they are skipped (#602). Ignored newest first.
+   */
+  readonly after?: number | undefined;
 }
 
 /**
@@ -231,8 +276,9 @@ export function logsQuery(search: LogSearch): string {
   if (search.stream) parts.push(`stream:=${search.stream}`);
   if (search.instance !== undefined) parts.push(`instance:="${String(search.instance)}"`);
   if (search.text) parts.push(`*${quoted(search.text)}*`);
-  const sort = search.order === 'oldest' ? '_time' : '_time desc';
-  return `${parts.join(' ')} | sort by (${sort}) | limit ${String(search.limit)}`;
+  if (search.order === 'oldest')
+    return `${parts.join(' ')} ${forwardSort(FORWARD_ORDER, search.after, search.fromExact, search.limit)}`;
+  return `${parts.join(' ')} | sort by (_time desc) | limit ${String(search.limit)}`;
 }
 
 const EXACT_TIME = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
@@ -310,6 +356,51 @@ function fullTime(value: unknown): string | undefined {
   return `${match[1]}.${match[2].slice(1).padEnd(9, '0')}Z`;
 }
 
+/** Where a forward read goes on (#602): the time of the last line read, and how many at it. */
+export interface LogCursor {
+  readonly from: string;
+  readonly after: number;
+}
+
+/**
+ * Where a forward read of `records`, as the store answered them in the order of the read, goes on
+ * (#602): undefined unless the answer was full, for then more may follow. The next read starts at
+ * the last record's time and skips the records at it already read: those of this answer, and the
+ * ones the read itself skipped when its `from` was that time. Counted on the records, before
+ * repeats are taken out, as the store counts them. Past MAX_LOG_AFTER records at one time, the
+ * next read starts a nanosecond later: the rest of that burst is not read, and the reader moves on
+ * rather than read it again from its start.
+ */
+export function nextCursor(
+  records: readonly unknown[],
+  limit: number,
+  from: string | undefined,
+  after: number | undefined,
+): LogCursor | undefined {
+  if (records.length < limit) return undefined;
+  const times = records.map((record) =>
+    record && typeof record === 'object'
+      ? fullTime((record as Record<string, unknown>)['_time'])
+      : undefined,
+  );
+  const last = times.at(-1);
+  if (last === undefined) return undefined;
+  const atLast = times.filter((time) => time === last).length;
+  const next = (last === fullTime(exactTime(from)) ? (after ?? 0) : 0) + atLast;
+  return next > MAX_LOG_AFTER
+    ? { from: nanosecondAfter(last), after: 0 }
+    : { from: last, after: next };
+}
+
+/** The time a nanosecond after `time`, both with nine digits of fraction (`fullTime`). */
+function nanosecondAfter(time: string): string {
+  const seconds = time.slice(0, 19);
+  const fraction = Number(time.slice(20, 29)) + 1;
+  if (fraction < 1_000_000_000) return `${seconds}.${String(fraction).padStart(9, '0')}Z`;
+  const next = new Date(new Date(`${seconds}Z`).getTime() + 1000);
+  return `${next.toISOString().slice(0, 19)}.000000000Z`;
+}
+
 /**
  * The lines without repeats, in their order. An agent sends a line again after an outage (at least
  * once, ADR 0029); the copy has the same time, replica, stream and text, so it shows once.
@@ -335,6 +426,8 @@ export interface OutputSearch {
   readonly fromExact?: string | undefined;
   readonly to: Date;
   readonly limit: number;
+  /** How many lines at exactly `from` the reader already has; they are skipped (#602). */
+  readonly after?: number | undefined;
 }
 
 /**
@@ -354,7 +447,8 @@ export function outputLogsQuery(search: OutputSearch): string {
     `{org="${search.organizationId}",app="${search.applicationId}",instance="${output}",stream="${output}"}`,
     `deployment:="${search.deploymentId}"`,
     `_time:[${exactTime(search.fromExact) ?? search.from.toISOString()}, ${search.to.toISOString()}]`,
-    `| sort by (_time) | limit ${String(search.limit)}`,
+    // One instance and one stream: the text alone orders lines stamped alike.
+    forwardSort('_time, _msg', search.after, search.fromExact, search.limit),
   ].join(' ');
 }
 

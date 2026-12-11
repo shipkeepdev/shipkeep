@@ -210,6 +210,7 @@ export class DeliveryApi extends WorkspaceApi {
       text?: string;
       stream?: 'stdout' | 'stderr';
       from?: string;
+      after?: number;
       limit?: number;
       order?: 'newest' | 'oldest';
     },
@@ -227,7 +228,7 @@ export class DeliveryApi extends WorkspaceApi {
     applicationId: string,
     deploymentId: string,
     output: 'build' | 'release',
-    query: { from?: string; limit?: number },
+    query: { from?: string; after?: number; limit?: number },
   ): Promise<ActionOutput> {
     const params = { params: { path: { ...environment, applicationId, deploymentId }, query } };
     return this.required(() =>

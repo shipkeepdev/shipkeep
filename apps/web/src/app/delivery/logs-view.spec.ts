@@ -9,6 +9,7 @@ import {
   mergeLines,
   overlapFrom,
   readForward,
+  type ForwardCursor,
 } from './logs-view';
 
 const line = (time: string, text: string, instance = 1): LogLine => ({
@@ -54,61 +55,74 @@ describe('reading a live view forward', () => {
     truncated: false,
   });
 
-  it('reads page after page while they come back full, from the last line read', async () => {
-    const asked: string[] = [];
-    const { lines, resume } = await readForward(
-      (from) => {
-        asked.push(from);
-        const start = Number(from.slice(17, 19));
-        // Pages of 3 until line 7.
-        return Promise.resolve(
-          [start, start + 1, start + 2].filter((i) => i <= 7).map((i) => line(i)),
-        );
-      },
-      at(1),
-      3,
-    );
-    expect(asked).toEqual([at(1), at(3), at(5), at(7)]);
-    expect(lines.map((l) => l.line)).toEqual([
-      'l1',
-      'l2',
-      'l3',
-      'l3',
-      'l4',
-      'l5',
-      'l5',
-      'l6',
-      'l7',
-      'l7',
-    ]);
+  /**
+   * The server's side of a forward read (#602): the lines from `from` on, oldest first, the first
+   * `after` at exactly `from` skipped, and where the next page goes on when this one is full.
+   */
+  const server =
+    (all: readonly ReturnType<typeof line>[], limit: number, asked: ForwardCursor[] = []) =>
+    (at: ForwardCursor) => {
+      asked.push(at);
+      const from = all.filter((l) => l.time >= at.from).slice(at.after ?? 0);
+      const lines = from.slice(0, limit);
+      const last = lines.at(-1);
+      if (lines.length < limit || !last) return Promise.resolve({ lines });
+      const atLast = lines.filter((l) => l.time === last.time).length;
+      const after = (last.time === at.from ? (at.after ?? 0) : 0) + atLast;
+      return Promise.resolve({ lines, next: { from: last.time, after } });
+    };
+
+  it('reads page after page while the server says more follow, from where it says', async () => {
+    const asked: ForwardCursor[] = [];
+    const all = [1, 2, 3, 4, 5, 6, 7].map((i) => line(i));
+    const { lines, resume } = await readForward(server(all, 3, asked), { from: at(1) });
+    expect(asked).toEqual([{ from: at(1) }, { from: at(3), after: 1 }, { from: at(6), after: 1 }]);
+    // Each line once: the server skips the ones at the cursor's time already read.
+    expect(lines.map((l) => l.line)).toEqual(['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7']);
     // It reached the end: the next read starts from the newest line again.
     expect(resume).toBeUndefined();
   });
 
-  it('stops after its rounds, and when a full page does not move', async () => {
+  it('reads a burst of lines stamped alike that is larger than a page, each line once', async () => {
+    // 501 lines of one nanosecond, then one more: pages of 200 used to stop at the first.
+    const burst = Array.from({ length: 501 }, (_, i) => ({ ...line(1), line: `b${String(i)}` }));
+    const all = [...burst, line(2)];
+    const asked: ForwardCursor[] = [];
+    const { lines, resume } = await readForward(server(all, 200, asked), { from: at(1) });
+    expect(asked).toEqual([
+      { from: at(1) },
+      { from: at(1), after: 200 },
+      { from: at(1), after: 400 },
+    ]);
+    expect(lines).toHaveLength(502);
+    expect(new Set(lines.map((l) => l.line)).size).toBe(502);
+    expect(lines.at(-1)?.line).toBe('l2');
+    expect(resume).toBeUndefined();
+  });
+
+  it('stops after its rounds, and when the server gives a cursor that does not move', async () => {
+    const all = Array.from({ length: 30 }, (_, i) => line(i + 1));
     let calls = 0;
+    const counted = server(all, 2);
     const stopped = await readForward(
-      (from) => {
+      (at) => {
         calls++;
-        const start = Number(from.slice(17, 19));
-        return Promise.resolve([line(start + 1), line(start + 2)]);
+        return counted(at);
       },
-      at(0),
-      2,
+      { from: at(0) },
       3,
     );
     expect(calls).toBe(3);
-    // Out of rounds on a full page: the next read goes on from the last line, not from the
-    // start again, so more lines than its rounds can hold are read in the end.
-    expect(stopped.resume).toBe(at(6));
+    // Out of rounds on a full page: the next read goes on from where the server said, not from
+    // the start again, so more lines than its rounds can hold are read in the end.
+    expect(stopped.resume).toEqual({ from: at(6), after: 1 });
     calls = 0;
     const still = await readForward(
       () => {
         calls++;
-        return Promise.resolve([line(5), line(5)]);
+        return Promise.resolve({ lines: [line(5), line(5)], next: { from: at(5), after: 2 } });
       },
-      at(5),
-      2,
+      { from: at(5), after: 2 },
     );
     expect(calls).toBe(1);
     expect(still.resume).toBeUndefined();

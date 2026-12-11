@@ -10,9 +10,11 @@ import {
   type ActionOutput,
   distinctLines,
   distinctOutputLines,
+  type LogCursor,
   type LogLine,
   logLineOf,
   logsQuery,
+  nextCursor,
   type OutputLine,
   outputLineOf,
   outputLogsQuery,
@@ -32,6 +34,8 @@ export interface LogsAnswer {
   readonly kept: boolean;
   /** In the order the search asked: newest first by default. */
   readonly lines: readonly LogLine[];
+  /** Reading forward: where the next read goes on, when this answer was full (#602). */
+  readonly next?: LogCursor | undefined;
 }
 
 /** How far behind the control plane an agent's clock may be when an action's output is read. */
@@ -62,6 +66,7 @@ export class LogsQueries {
       to: Date;
       limit: number;
       order?: 'newest' | 'oldest' | undefined;
+      after?: number | undefined;
     },
   ): Promise<LogsAnswer> {
     const scope = {
@@ -95,7 +100,12 @@ export class LogsQueries {
     );
     await authorize();
     const lines = distinctLines(records.map(logLineOf).filter((line) => line !== undefined));
-    return { kept: true, lines };
+    if (search.order !== 'oldest') return { kept: true, lines };
+    return {
+      kept: true,
+      lines,
+      next: nextCursor(records, search.limit, search.fromExact, search.after),
+    };
   }
 
   /**
@@ -109,8 +119,14 @@ export class LogsQueries {
     applicationId: string,
     deploymentId: string,
     output: ActionOutput,
-    search: { from?: Date | undefined; fromExact?: string | undefined; to: Date; limit: number },
-  ): Promise<{ kept: boolean; lines: OutputLine[] }> {
+    search: {
+      from?: Date | undefined;
+      fromExact?: string | undefined;
+      to: Date;
+      limit: number;
+      after?: number | undefined;
+    },
+  ): Promise<{ kept: boolean; lines: OutputLine[]; next?: LogCursor | undefined }> {
     const scope = {
       organizationId: target.organizationId,
       projectId: target.projectId,
@@ -147,6 +163,7 @@ export class LogsQueries {
         fromExact: search.fromExact,
         to: search.to,
         limit: search.limit,
+        after: search.after,
       }),
       search.limit,
     );
@@ -156,6 +173,7 @@ export class LogsQueries {
       lines: distinctOutputLines(
         records.map((record) => outputLineOf(record, output)).filter((line) => line !== undefined),
       ),
+      next: nextCursor(records, search.limit, search.fromExact, search.after),
     };
   }
 }

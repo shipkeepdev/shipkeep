@@ -19,7 +19,7 @@ x-app-url: &app-url postgresql://shipkeep_app:${POSTGRES_APP_PASSWORD:?set POSTG
 
 services:
   postgres:
-    image: postgres:17@sha256:87c8b42f423b45d5247e6aa8fdb2e7762fec164c68a50fe3eb07e7bfcaf4dbcf
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
     # TCP keepalives end a half-open session within two minutes (#429). When `up -d` recreates
     # `net` (a new pause image, or other ports), it does so before it stops the old control plane,
     # whose connections then never close: without them, PostgreSQL keeps those sessions about two

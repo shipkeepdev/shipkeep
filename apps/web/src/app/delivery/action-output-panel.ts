@@ -18,7 +18,15 @@ import { Icon } from '../shell/icon';
 import { T } from '../ui/i18n';
 
 import { type OutputLine, DeliveryApi, type EnvironmentRef } from './delivery-api';
-import { outputLineKey, clock, mergeOutputLines, overlapFrom, readForward } from './logs-view';
+import {
+  type ForwardCursor,
+  type ForwardRead,
+  outputLineKey,
+  clock,
+  mergeOutputLines,
+  overlapFrom,
+  readForward,
+} from './logs-view';
 
 /** How often the page reads newer lines while the deployment runs. */
 const LIVE_MS = 3000;
@@ -138,7 +146,7 @@ export class ActionOutputPanel {
   /** The read under way, if any: the next tick waits for it instead of reading the same lines. */
   private reading: symbol | undefined;
   /** Where a read that stopped on a full page goes on; otherwise a little before the last line. */
-  private resume: string | undefined;
+  private resume: ForwardCursor | undefined;
   /**
    * Reads left once the deployment has finished. They are armed for each deployment shown and each
    * change of its state, so one that finished before the page saw it still gets its last lines.
@@ -213,39 +221,37 @@ export class ActionOutputPanel {
     const deploymentId = this.deploymentId();
     const output = this.output();
     const last = this.lines().at(-1)?.time;
-    const from = this.resume ?? (last ? overlapFrom(last) : undefined);
+    const from = this.resume ?? (last ? { from: overlapFrom(last) } : undefined);
     const read = Symbol('read');
     this.reading = read;
     try {
       let kept = true;
-      const page = async (at: string | undefined) => {
+      const page = async (at: ForwardCursor | undefined) => {
         const answer = await this.api.actionOutput(
           environment,
           applicationId,
           deploymentId,
           output,
           {
-            ...(at ? { from: at } : {}),
+            ...(at ? { from: at.from, ...(at.after ? { after: at.after } : {}) } : {}),
             limit: LIMIT,
           },
         );
         kept = answer.kept;
-        return answer.lines;
+        return answer;
       };
-      let found: { lines: OutputLine[]; resume?: string | undefined };
+      let found: ForwardRead<OutputLine>;
       if (from) {
-        found = await readForward(page, from, LIMIT);
+        found = await readForward(page, from);
       } else {
-        // The first page starts with the deployment; the next ones from its last line.
+        // The first page starts with the deployment; the next ones where the server says.
         const first = await page(undefined);
-        const next = first.at(-1);
-        found =
-          first.length < LIMIT || !next
-            ? { lines: [...first] }
-            : await readForward(page, next.time, LIMIT, FIRST_ROUNDS - 1).then((rest) => ({
-                lines: [...first, ...rest.lines],
-                resume: rest.resume,
-              }));
+        found = first.next
+          ? await readForward(page, first.next, FIRST_ROUNDS - 1).then((rest) => ({
+              lines: [...first.lines, ...rest.lines],
+              resume: rest.resume,
+            }))
+          : { lines: [...first.lines] };
       }
       if (generation !== this.generation) return;
       const box = this.box()?.nativeElement;

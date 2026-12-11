@@ -3,7 +3,9 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { describe, expect, it } from 'vitest';
 
-import { logsPeriod } from './logs.controller';
+import type { IdentityRequest } from '../../identity/interface/session-http';
+import type { LogsQueries } from '../application/logs-queries';
+import { LogsController, logsPeriod } from './logs.controller';
 import { LogsQueryDto } from './logs.dto';
 
 const now = new Date('2026-11-25T12:00:00Z');
@@ -36,5 +38,40 @@ describe('the logs route', () => {
     expect(await invalid({ from: '2026-11-25T11:00:00' })).toEqual(['from']);
     expect(await invalid({ to: '2026-11-25T11:00:00' })).toEqual(['to']);
     expect(await invalid({ order: 'random' })).toEqual(['order']);
+  });
+
+  it('takes a forward read cursor as a whole count of lines, and nothing else (#602)', async () => {
+    const from = '2026-11-25T11:00:00.123456789Z';
+    expect(await invalid({ from, order: 'oldest', after: '400' })).toEqual([]);
+    for (const after of ['-1', '1.5', '100001', 'x', '1e3; drop'])
+      expect(await invalid({ from, order: 'oldest', after })).toEqual(['after']);
+  });
+
+  it('refuses a cursor without the forward read it goes on from', async () => {
+    const controller = new LogsController({} as LogsQueries);
+    const request = {} as IdentityRequest;
+    const application = {
+      organizationId: '019d0000-0000-7000-8000-00000000000a',
+      projectId: '019d0000-0000-7000-8000-00000000000b',
+      environmentId: '019d0000-0000-7000-8000-00000000000c',
+      applicationId: '019d0000-0000-7000-8000-0000000000a1',
+    };
+    // A `from` within the allowed period: only the cursor check can refuse these.
+    const from = new Date(Date.now() - 60_000).toISOString();
+    for (const query of [
+      { after: 200 },
+      { after: 200, from },
+      { after: 200, order: 'oldest' as const },
+    ])
+      await expect(controller.applicationLogs(request, application, query)).rejects.toThrow(
+        'after reads forward from from: it needs from and order=oldest.',
+      );
+    await expect(
+      controller.buildOutput(
+        request,
+        { ...application, deploymentId: '019d0000-0000-7000-8000-0000000000d1' },
+        { after: 200 },
+      ),
+    ).rejects.toThrow('after reads forward from from: it needs from.');
   });
 });

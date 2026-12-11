@@ -1524,6 +1524,8 @@ export type components = {
             readonly kept: boolean;
             /** @description Oldest first. */
             readonly lines: readonly components["schemas"]["OutputLineDto"][];
+            /** @description Where the next read goes on, given when this answer was full. Absent, nothing more is there yet. */
+            readonly next?: components["schemas"]["LogCursorDto"];
         };
         readonly AddMemberDto: {
             /**
@@ -2122,6 +2124,15 @@ export type components = {
             /** @description Single-use enrollment secret, shown once. Give it to the agent through its join token file, never on a command line. */
             readonly token: string;
         };
+        readonly LogCursorDto: {
+            /** @description How many lines at that time were read: the next `after`. */
+            readonly after: number;
+            /**
+             * Format: date-time
+             * @description The time of the last line read: the next `from`.
+             */
+            readonly from: string;
+        };
         readonly LoginCredentialsDto: {
             /**
              * Format: email
@@ -2150,6 +2161,8 @@ export type components = {
             readonly kept: boolean;
             /** @description Newest first. */
             readonly lines: readonly components["schemas"]["LogLineDto"][];
+            /** @description Reading forward (`order=oldest`): where the next read goes on, given when this answer was full. Absent, nothing more is there yet. */
+            readonly next?: components["schemas"]["LogCursorDto"];
         };
         readonly MemberPageDto: {
             readonly items: readonly components["schemas"]["MemberViewDto"][];
@@ -4678,6 +4691,8 @@ export interface operations {
     readonly buildOutput: {
         readonly parameters: {
             readonly query?: {
+                /** @description Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped. */
+                readonly after?: number;
                 /** @description The start of the deployment by default. A live view reads again from its last line's time, and again at once while an answer is full. With its offset (`Z` or `±hh:mm`). */
                 readonly from?: string;
                 readonly limit?: number;
@@ -4732,6 +4747,8 @@ export interface operations {
     readonly releaseOutput: {
         readonly parameters: {
             readonly query?: {
+                /** @description Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped. */
+                readonly after?: number;
                 /** @description The start of the deployment by default. A live view reads again from its last line's time, and again at once while an answer is full. With its offset (`Z` or `±hh:mm`). */
                 readonly from?: string;
                 readonly limit?: number;
@@ -4863,6 +4880,8 @@ export interface operations {
     readonly applicationLogs: {
         readonly parameters: {
             readonly query?: {
+                /** @description Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped. */
+                readonly after?: number;
                 /** @description One hour ago by default. With its offset (`Z` or `±hh:mm`). */
                 readonly from?: string;
                 /** @description The replica, numbered from 0. */

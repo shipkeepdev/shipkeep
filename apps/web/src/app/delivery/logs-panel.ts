@@ -13,7 +13,14 @@ import { Icon } from '../shell/icon';
 import { T } from '../ui/i18n';
 
 import { DeliveryApi, type EnvironmentRef, type LogLine } from './delivery-api';
-import { clock, lineKey, mergeLines, overlapFrom, readForward } from './logs-view';
+import {
+  clock,
+  type ForwardCursor,
+  lineKey,
+  mergeLines,
+  overlapFrom,
+  readForward,
+} from './logs-view';
 
 type Filter = 'all' | 'stdout' | 'stderr';
 
@@ -151,7 +158,7 @@ export class LogsPanel {
   private shown: string | undefined;
   /** Where a live read that stopped on a full page goes on; otherwise a tick starts a little
    * before the newest line. */
-  private resume: string | undefined;
+  private resume: ForwardCursor | undefined;
 
   constructor() {
     effect((onCleanup) => {
@@ -203,7 +210,7 @@ export class LogsPanel {
     // The lines kept answer another filter or search, whose fresh load failed: load afresh.
     const fresh = asked || asking !== this.shown;
     const newest = fresh ? undefined : this.lines().at(0)?.time;
-    const from = this.resume ?? (newest ? overlapFrom(newest) : undefined);
+    const from = this.resume ?? (newest ? { from: overlapFrom(newest) } : undefined);
     const generation = fresh ? ++this.generation : this.generation;
     const query = { ...(text ? { text } : {}), ...(stream ? { stream } : {}), limit: LIMIT };
     if (fresh) this.loading.set(true);
@@ -214,19 +221,16 @@ export class LogsPanel {
       // From a little before the newest line, a line another server sent late still shows.
       const read =
         !fresh && from
-          ? await readForward(
-              async (at) => {
-                const answer = await this.api.logs(this.environment(), this.applicationId(), {
-                  ...query,
-                  from: at,
-                  order: 'oldest',
-                });
-                kept = answer.kept;
-                return answer.lines;
-              },
-              from,
-              LIMIT,
-            )
+          ? await readForward(async (at) => {
+              const answer = await this.api.logs(this.environment(), this.applicationId(), {
+                ...query,
+                from: at.from,
+                ...(at.after ? { after: at.after } : {}),
+                order: 'oldest',
+              });
+              kept = answer.kept;
+              return answer;
+            }, from)
           : await this.api.logs(this.environment(), this.applicationId(), query).then((answer) => {
               kept = answer.kept;
               return { lines: answer.lines, resume: undefined };
