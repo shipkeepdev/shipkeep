@@ -309,7 +309,7 @@ describe('log searches (ADR 0029)', () => {
   it('goes on after the last line read, by its time and key, whatever else is at that time (#666)', () => {
     const fromExact = '2026-11-24T12:00:00.5+01:00';
     expect(logsQuery({ ...search, order: 'oldest', key: '9007199254740991', fromExact })).toMatch(
-      /^\{[^}]+\} \(_time:\(2026-11-24T11:00:00.5Z, 2026-11-24T12:00:00.000Z\] or \(_time:\[2026-11-24T11:00:00.5Z, 2026-11-24T11:00:00.5Z\] line_key:>9007199254740991\)\) -stream:=build -stream:=release \| sort by \(_time, line_key\) limit 200$/,
+      /^\{[^}]+\} _time:\[2026-11-24T11:00:00.5Z, 2026-11-24T12:00:00.000Z\] \(_time:\(2026-11-24T11:00:00.5Z, 2026-11-24T12:00:00.000Z\] or \(_time:\[2026-11-24T11:00:00.5Z, 2026-11-24T11:00:00.5Z\] line_key:>9007199254740991\)\) -stream:=build -stream:=release \| sort by \(_time, line_key\) limit 200$/,
     );
     // The key is the last line's at exactly `from`: with a rounder time, it would skip others.
     for (const rounder of [undefined, '2026-11-24T11:00Z', 'x'])
@@ -458,7 +458,7 @@ describe('action output searches (ADR 0032)', () => {
     expect(
       outputLogsQuery({ ...search, key: '3', fromExact: '2026-11-24T11:00:00.000000007Z' }),
     ).toContain(
-      '(_time:(2026-11-24T11:00:00.000000007Z, 2026-11-24T12:00:00.000Z] or (_time:[2026-11-24T11:00:00.000000007Z, 2026-11-24T11:00:00.000000007Z] line_key:>3)) | sort by (_time, line_key) limit 500',
+      '_time:[2026-11-24T11:00:00.000000007Z, 2026-11-24T12:00:00.000Z] (_time:(2026-11-24T11:00:00.000000007Z, 2026-11-24T12:00:00.000Z] or (_time:[2026-11-24T11:00:00.000000007Z, 2026-11-24T11:00:00.000000007Z] line_key:>3)) | sort by (_time, line_key) limit 500',
     );
     // Without its exact time, a cursor is refused.
     expect(() => outputLogsQuery({ ...search, key: '3' })).toThrow(

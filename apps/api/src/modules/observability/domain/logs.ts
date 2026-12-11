@@ -257,7 +257,8 @@ function timeFilter(
       'invalid_log_cursor',
       'key goes with from to the nanosecond: give from as the cursor gave it, with seconds and its offset.',
     );
-  return `(_time:(${at}, ${to}] or (_time:[${at}, ${at}] line_key:>${key}))`;
+  // The range at the top bounds the read by `to`, and lets VictoriaLogs pick its partitions.
+  return `_time:[${at}, ${to}] (_time:(${at}, ${to}] or (_time:[${at}, ${at}] line_key:>${key}))`;
 }
 
 export interface LogSearch {
