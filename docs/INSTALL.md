@@ -276,10 +276,10 @@ The installer does not upgrade. In the installation directory, replace `compose.
 Three minutes after it starts, the control plane looks for idle sessions of its database role that began before it did, idle in a transaction included (#626). Most likely a previous control plane left them: within those three minutes, a session drained normally has ended, and one that lost its network too, unless the keepalive settings of the `postgres` service are not in effect. It then logs `idle PostgreSQL sessions of this role began before the control plane started`, with their number and the age of the oldest, never their addresses. Each one holds a connection slot until it ends. To list them, with the time of the upgrade in UTC:
 
 ```sh
-docker compose exec postgres psql -U shipkeep_admin -d shipkeep -c "SELECT pid, state, backend_start, state_change FROM pg_stat_activity WHERE usename = 'shipkeep_app' AND datname = current_database() AND state LIKE 'idle%' AND backend_start < '2026-12-11 09:00:00+00'"
+docker compose exec postgres psql -U shipkeep_admin -d shipkeep -c "SELECT pid, application_name, state, backend_start, state_change FROM pg_stat_activity WHERE usename = 'shipkeep_app' AND datname = current_database() AND state LIKE 'idle%' AND backend_start < '2026-12-11 09:00:00+00'"
 ```
 
-`SELECT pg_terminate_backend(pid)` with the same condition ends them. Only one control plane runs per installation; if you started another process with the same role yourself, make sure it is not among them first. The control plane also writes, every minute, `shipkeep_postgres_idle_sessions` and `shipkeep_postgres_oldest_idle_seconds` (label `role`) to VictoriaMetrics, so an alert can catch slots leaking at any other time.
+`SELECT pg_terminate_backend(pid)` with the same condition ends them. The running control plane's own sessions are named `shipkeep-control-plane-` followed by 12 hexadecimal characters, new at each start, and began after the upgrade. Only one control plane runs per installation; if you started another process with the same role yourself, make sure it is not among them first. The control plane also writes, every minute, `shipkeep_postgres_idle_sessions` and `shipkeep_postgres_oldest_idle_seconds` (label `role`) to VictoriaMetrics, so an alert can catch slots leaking at any other time.
 
 **From `v0.1.0-alpha.7` or earlier**, also add the timer of the registry's nightly garbage collection (ADR 0030), which only the installer writes. Run this once as root, after `docker compose up -d`, with `dir` set to the installation directory:
 

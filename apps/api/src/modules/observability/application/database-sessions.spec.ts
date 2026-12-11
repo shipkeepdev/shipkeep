@@ -15,7 +15,7 @@ function harness(found: IdleSessions, idle: IdleSessions = found, store = true) 
   const asked: number[] = [];
   const sessions: DatabaseSessions = {
     idleBefore: (uptime) => {
-      asked.push(uptime());
+      asked.push(uptime);
       return Promise.resolve(found);
     },
     idle: () => Promise.resolve(idle),
@@ -65,7 +65,7 @@ describe('the sessions a previous control plane left (#626)', () => {
 
   it('are logged as a count and an age when there are some, and not otherwise', async () => {
     const left = harness({ role: 'shipkeep_app', count: 2, oldestSeconds: 7260 });
-    await left.watch.leftovers(() => 240);
+    await left.watch.leftovers(240);
     expect(left.warnings).toEqual([
       [
         { role: 'shipkeep_app', sessions: 2, oldestSeconds: 7260 },
@@ -73,7 +73,7 @@ describe('the sessions a previous control plane left (#626)', () => {
       ],
     ]);
     const none = harness({ role: 'shipkeep_app', count: 0, oldestSeconds: 0 });
-    await none.watch.leftovers(() => 240);
+    await none.watch.leftovers(240);
     expect(none.warnings).toEqual([]);
   });
 

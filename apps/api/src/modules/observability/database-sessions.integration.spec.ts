@@ -7,6 +7,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import { Client } from 'pg';
 
 import { applyMigrations } from '../../testing/apply-migrations';
+import { CONNECTION_NAME } from '../../platform/prisma/connection-name';
 import { POSTGRES_TEST_IMAGE } from '../../testing/postgres-image';
 import { resetDatabase } from '../../testing/reset-database';
 import { AppConfig } from '../../platform/config/app-config';
@@ -75,7 +76,7 @@ describe('idle PostgreSQL sessions with PostgreSQL', () => {
     const uptime = () => (Date.now() - start) / 1000;
     try {
       // Idle in a transaction counts: a process that died in one leaves its session so.
-      const found = await sessions.idleBefore(uptime);
+      const found = await sessions.idleBefore(uptime());
       expect(found).toEqual({ role, count: 2, oldestSeconds: expect.any(Number) as number });
       expect(found.oldestSeconds).toBeGreaterThanOrEqual(1);
       // Every idle session of the role, wherever it began: these three, and this store's pool.
@@ -85,29 +86,30 @@ describe('idle PostgreSQL sessions with PostgreSQL', () => {
       // One that ends, as a drained session does, is no longer counted.
       await Promise.all(open.splice(0, 2).map((client) => client.end()));
       await new Promise((settle) => setTimeout(settle, 200));
-      expect((await sessions.idleBefore(uptime)).count).toBe(0);
+      expect((await sessions.idleBefore(uptime())).count).toBe(0);
     } finally {
       await Promise.all(open.map((client) => client.end()));
     }
   });
 
-  it('never counts a session that began after the process, however long the query waited', async () => {
-    // The process "started" just now; the query's answer comes 1.5 s later, as from a busy pool.
-    const start = Date.now();
-    const late = await left();
-    let reads = 0;
-    const uptime = () => {
-      reads++;
-      // Before the query is sent, as if the process had only just started, so that every idle
-      // session falls in the superset; once it answered, the time a busy pool would have taken.
-      return reads === 1 ? 0 : (Date.now() - start) / 1000 + 1.5;
-    };
+  it("never counts this process's own sessions, whatever the clocks say", async () => {
+    // Two queries at once leave the pool two sessions: one stays idle while the next one reads.
+    await Promise.all([
+      prisma.$queryRaw`SELECT 1 AS one FROM pg_sleep(0.2)`,
+      prisma.$queryRaw`SELECT 1 AS one FROM pg_sleep(0.2)`,
+    ]);
+    // Its pool's sessions carry its name.
+    const named = await admin.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename = $1 AND application_name = $2',
+      [role, CONNECTION_NAME],
+    );
+    expect(named.rows[0]?.n).toBeGreaterThanOrEqual(2);
+    // A cutoff an hour ahead, as after a step of PostgreSQL's clock: only the stranger counts.
+    const stranger = await left();
     try {
-      await new Promise((settle) => setTimeout(settle, 300));
-      expect((await sessions.idleBefore(uptime)).count).toBe(0);
-      expect(reads).toBe(2);
+      expect((await sessions.idleBefore(-3600)).count).toBe(1);
     } finally {
-      await late.end();
+      await stranger.end();
     }
   });
 
@@ -117,7 +119,7 @@ describe('idle PostgreSQL sessions with PostgreSQL', () => {
     const sleeping = busy.query('SELECT pg_sleep(2)');
     await new Promise((settle) => setTimeout(settle, 300));
     try {
-      expect((await sessions.idleBefore(() => 0)).count).toBe(0);
+      expect((await sessions.idleBefore(0)).count).toBe(0);
     } finally {
       await sleeping;
       await busy.end();

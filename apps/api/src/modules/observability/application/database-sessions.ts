@@ -72,11 +72,11 @@ export class DatabaseSessionsWatch implements OnApplicationBootstrap, OnModuleDe
   }
 
   /**
-   * The idle sessions of the control plane's role that began before it did, logged when any. The
-   * process's uptime goes to PostgreSQL, which compares it with its own clock (`performance.now`
-   * counts from the process's start, whatever the wall clock does).
+   * The idle sessions of the control plane's role that began before it did, logged when any. They
+   * are told apart by name (CONNECTION_NAME), and the process's uptime goes to PostgreSQL, which
+   * compares it with its own clock (`performance.now` counts from the process's start).
    */
-  async leftovers(uptimeSeconds = () => performance.now() / 1000): Promise<IdleSessions> {
+  async leftovers(uptimeSeconds = performance.now() / 1000): Promise<IdleSessions> {
     const found = await this.sessions.idleBefore(uptimeSeconds);
     if (found.count > 0)
       this.logger.warn(
