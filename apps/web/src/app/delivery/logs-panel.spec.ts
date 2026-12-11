@@ -68,7 +68,9 @@ describe('the logs panel', () => {
       const from = Date.parse(query.from) - base;
       const limit = query.limit ?? 200;
       const lines = Array.from({ length: limit }, (_, i) => line(from + i + 1));
-      return Promise.resolve({ kept: true, lines });
+      // A full page: the server says where the next one goes on (#602).
+      const last = lines.at(-1)?.time ?? query.from;
+      return Promise.resolve({ kept: true, lines, next: { from: last, after: 1 } });
     });
     await panel.load(true);
     await panel.load(false);
@@ -80,6 +82,30 @@ describe('the logs panel', () => {
     const second = asked[1 + FORWARD_ROUNDS];
     expect(Date.parse(second.from ?? '')).toBeGreaterThan(Date.parse(stopped));
     expect(second.from).not.toBe(first[0]?.from);
+    expect(second.after).toBe(1);
+  });
+
+  it('reads on through lines stamped alike with the cursor the server gives (#602)', async () => {
+    const same = new Date(base + 5_000).toISOString();
+    const { panel, asked } = mount((query) => {
+      if (!query.from) return Promise.resolve({ kept: true, lines: [line(4_000)] });
+      // 450 lines of one time: two full pages of 200, then the rest.
+      const skip = query.after ?? 0;
+      const count = Math.min(200, 450 - skip);
+      const lines = Array.from({ length: count }, (_, i) => ({
+        ...line(5_000),
+        line: `burst ${String(skip + i)}`,
+      }));
+      return Promise.resolve({
+        kept: true,
+        lines,
+        ...(count === 200 ? { next: { from: same, after: skip + 200 } } : {}),
+      });
+    });
+    await panel.load(true);
+    await panel.load(false);
+    expect(asked.slice(1).map((query) => query.after)).toEqual([undefined, 200, 400]);
+    expect(panel.lines()).toHaveLength(451);
   });
 
   it('loads afresh after a failed load for another filter, instead of merging old lines in', async () => {

@@ -159,12 +159,17 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	// its WireGuard key has none, and says so. Containers' other names go to the host's resolvers,
 	// as Docker sent them.
 	if mesh != nil && !key.IsZero() {
-		answerer := &privnet.Answerer{}
-		if resolvers, err := privnet.ReadResolvers("/etc/resolv.conf"); err != nil {
-			a.logger.Warn("internal DNS forwards nothing: containers on routed networks resolve internal names only", "error", err)
-		} else {
-			answerer.Forward = privnet.Upstreams{Servers: resolvers}.Forward
+		// The host's resolvers, read again whenever resolv.conf changes: one rewritten after start,
+		// or missing at first, reaches the forwarder without a restart.
+		resolvers := &privnet.HostResolvers{Path: "/etc/resolv.conf", Logger: a.logger}
+		// The first read, waited for a short while only: a hung mount must not hold the agent's start.
+		first, stopFirst := context.WithTimeout(reconcileCtx, 2*time.Second)
+		_, err := resolvers.Servers(first)
+		stopFirst()
+		if err != nil {
+			a.logger.Warn("internal DNS forwards nothing until the host's resolv.conf lists a name server: containers on routed networks resolve internal names only meanwhile", "error", err)
 		}
+		answerer := &privnet.Answerer{Forward: resolvers.Forward}
 		network = &privnet.Network{
 			StateDir: a.cfg.Paths.StateDir, Firewall: mesh.Firewall, Mesh: mesh, Answerer: answerer,
 			Server: &privnet.Server{Answerer: answerer, Logger: a.logger}, Logger: a.logger,

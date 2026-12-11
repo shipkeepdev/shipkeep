@@ -6411,6 +6411,17 @@
             }
           },
           {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "description": "Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped.",
+            "schema": {
+              "minimum": 0,
+              "maximum": 2000,
+              "type": "integer"
+            }
+          },
+          {
             "name": "limit",
             "required": false,
             "in": "query",
@@ -6507,6 +6518,17 @@
             }
           },
           {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "description": "Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped.",
+            "schema": {
+              "minimum": 0,
+              "maximum": 2000,
+              "type": "integer"
+            }
+          },
+          {
             "name": "limit",
             "required": false,
             "in": "query",
@@ -6600,6 +6622,17 @@
             "schema": {
               "format": "date-time",
               "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "description": "Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped.",
+            "schema": {
+              "minimum": 0,
+              "maximum": 2000,
+              "type": "integer"
             }
           },
           {
@@ -11004,6 +11037,26 @@
           "truncated"
         ]
       },
+      "LogCursorDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The time of the last line read: the next `from`."
+          },
+          "after": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000,
+            "description": "How many lines at that time were read: the next `after`."
+          }
+        },
+        "required": [
+          "from",
+          "after"
+        ]
+      },
       "LogsDto": {
         "type": "object",
         "properties": {
@@ -11017,6 +11070,14 @@
             "items": {
               "$ref": "#/components/schemas/LogLineDto"
             }
+          },
+          "next": {
+            "description": "Reading forward (`order=oldest`): where the next read goes on, given when this answer was full. Absent, nothing more is there yet.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LogCursorDto"
+              }
+            ]
           }
         },
         "required": [
@@ -11059,6 +11120,14 @@
             "items": {
               "$ref": "#/components/schemas/OutputLineDto"
             }
+          },
+          "next": {
+            "description": "Where the next read goes on, given when this answer was full. Absent, nothing more is there yet.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LogCursorDto"
+              }
+            ]
           }
         },
         "required": [

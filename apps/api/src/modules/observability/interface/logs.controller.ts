@@ -44,6 +44,10 @@ export class LogsController {
   ): Promise<LogsDto> {
     const { applicationId, ...target } = path;
     const { from, to } = logsPeriod(query);
+    if (query.after !== undefined && (query.from === undefined || query.order !== 'oldest'))
+      throw new BadRequestException(
+        'after reads forward from from: it needs from and order=oldest.',
+      );
     return logsDto(
       await this.logs.search(resourceContext(request), target, applicationId, {
         text: query.text ?? '',
@@ -54,6 +58,7 @@ export class LogsController {
         to,
         limit: query.limit ?? 200,
         order: query.order,
+        after: query.after,
       }),
     );
   }
@@ -102,6 +107,8 @@ export class LogsController {
     const from = query.from ? new Date(query.from) : undefined;
     if (from && !(from.getTime() < to.getTime()))
       throw new BadRequestException('from must be in the past.');
+    if (query.after !== undefined && from === undefined)
+      throw new BadRequestException('after reads forward from from: it needs from.');
     return actionOutputDto(
       await this.logs.actionOutput(
         resourceContext(request),
@@ -109,7 +116,13 @@ export class LogsController {
         applicationId,
         deploymentId,
         output,
-        { from, fromExact: query.from, to, limit: query.limit ?? MAX_LOG_RESULTS },
+        {
+          from,
+          fromExact: query.from,
+          to,
+          limit: query.limit ?? MAX_LOG_RESULTS,
+          after: query.after,
+        },
       ),
     );
   }

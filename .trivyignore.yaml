@@ -32,11 +32,16 @@ vulnerabilities:
       OpenSSL QUIC denial of service in the caddy and registry images, whose static Go binaries do
       not use OpenSSL, and in postgres:17, which never uses QUIC. Fixed upstream, not yet in them.
     expired_at: 2026-12-15
-  - id: CVE-2026-85091
+  # glibc 2.41-12+deb13u5 (libc6, libc-bin, libc-l10n, locales) in postgres:17 (Debian 13): the
+  # OUTPUT_CHARSET environment variable is not sanitized. Fixed in Debian (2.41-12+deb13u6), not
+  # yet in the official image: the newest postgres:17, pinned here on 2026-12-09, still carries
+  # deb13u5. The container's environment comes from Compose, never from a client, and PostgreSQL
+  # listens only on the private Compose network.
+  - id: CVE-2026-136270
     statement: >-
-      zlib1g in postgres:17 (Debian 13). Fixed in Debian (1:1.3.dfsg+really1.3.1-1+deb13u1), not
-      yet in the official postgres image. PostgreSQL listens only on the private Compose network.
-    expired_at: 2026-12-18
+      glibc OUTPUT_CHARSET handling in postgres:17 (Debian 13), whose environment only Compose sets.
+      Fixed in Debian, not yet in the official postgres image.
+    expired_at: 2026-12-16
   - id: CVE-2026-124851
     statement: >-
       libzstd1 in postgres:17 (Debian 13). Fixed in Debian (1.5.7+dfsg-1+deb13u1), not yet in the
