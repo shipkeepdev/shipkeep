@@ -66,3 +66,23 @@ export interface LogsStore {
   /** The answer of a LogsQL query, one record per line. */
   query(logsql: string, limit: number): Promise<unknown[]>;
 }
+
+export const DATABASE_SESSIONS = Symbol('DatabaseSessions');
+
+/** Idle sessions of the control plane's own role in PostgreSQL: how many, and the oldest's age. */
+export interface IdleSessions {
+  readonly role: string;
+  readonly count: number;
+  readonly oldestSeconds: number;
+}
+
+/**
+ * The control plane's own sessions, as `pg_stat_activity` shows them to its role (#626): another
+ * role's sessions do not show their state. Outside any tenant transaction.
+ */
+export interface DatabaseSessions {
+  /** Its role's idle sessions that began before `before`; the age is since they began. */
+  idleBefore(before: Date): Promise<IdleSessions>;
+  /** All its role's idle sessions; the age is how long the oldest has been idle. */
+  idle(): Promise<IdleSessions>;
+}
