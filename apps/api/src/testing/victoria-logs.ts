@@ -4,7 +4,12 @@ import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainer
 export const VICTORIALOGS_TEST_IMAGE =
   'victoriametrics/victoria-logs:v1.54.0@sha256:ee4e820cac3721f5f5d91641b950c22439593adc4224f9655e5333d5a84c1dfe';
 
-/** A VictoriaLogs for one spec file: VICTORIALOGS_TEST_URL where Docker is out of reach, else a container. */
+/**
+ * A VictoriaLogs for one spec file: VICTORIALOGS_TEST_URL where Docker is out of reach, else a
+ * container. One given by URL must run as deploy/control-plane/compose.yml runs it, with
+ * `-defaultMsgValue=` empty: otherwise blank lines come back as VictoriaLogs' placeholder, and the
+ * test that keeps them blank fails.
+ */
 export async function victoriaLogs(): Promise<{ url: string; stop: () => Promise<void> }> {
   const given = process.env['VICTORIALOGS_TEST_URL'];
   if (given) return { url: given, stop: () => Promise.resolve() };
