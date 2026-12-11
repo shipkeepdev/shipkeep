@@ -16,7 +16,7 @@ import {
   MAX_LOG_ENTRIES,
   MAX_LOG_LINE_BYTES,
   LineKeys,
-  nextCursor,
+  forwardPage,
   outputLineOf,
   outputLogsQuery,
   validEntries,
@@ -548,34 +548,51 @@ describe('where a forward read goes on (#602, #666)', () => {
     line_key: key,
   });
 
+  const old = (fraction: string, msg = 'old') => ({
+    _time: `2026-11-24T11:00:00${fraction}Z`,
+    _msg: msg,
+  });
+
   it('says nothing when the page was not full: the reader has every line there is', () => {
-    expect(nextCursor([at('.1'), at('.2')], 3)).toBeUndefined();
+    const records = [at('.1'), at('.2')];
+    expect(forwardPage(records, 3)).toEqual({ records });
   });
 
   it("goes on after the last line's time and key", () => {
     // VictoriaLogs trims trailing zeros: the cursor carries nine digits, as lines do.
-    expect(nextCursor([at('.1'), at('.2', '9'), at('.2', '17')], 3)).toEqual({
-      from: '2026-11-24T11:00:00.200000000Z',
-      key: '17',
+    const records = [at('.1'), at('.2', '9'), at('.2', '17')];
+    expect(forwardPage(records, 3)).toEqual({
+      records,
+      next: { from: '2026-11-24T11:00:00.200000000Z', key: '17' },
     });
-    expect(nextCursor([at(''), at(''), at('', '0')], 3)).toEqual({
+    expect(forwardPage([at(''), at(''), at('', '0')], 3).next).toEqual({
       from: '2026-11-24T11:00:00.000000000Z',
       key: '0',
     });
   });
 
-  it('moves a nanosecond past a line stored before keys, or with a key it cannot use', () => {
-    for (const key of [undefined, '', 'x', '-1', '9007199254740992'])
-      expect(
-        nextCursor([at('.5'), { _time: '2026-11-24T11:00:00.5Z', _msg: 'x', line_key: key }], 2),
-      ).toEqual({ from: '2026-11-24T11:00:00.500000001Z' });
-    expect(nextCursor([at('.999999999'), { _time: '2026-11-24T11:00:00.999999999Z' }], 2)).toEqual({
-      from: '2026-11-24T11:00:01.000000000Z',
+  it('reads a time again, whole, when the page ends on a line stored before keys', () => {
+    // Lines without a key sort first at their time: the page leaves them out, and the next read
+    // starts at that time, so the ones after the page are not skipped.
+    for (const key of [undefined, '', 'x', '-1', '9007199254740992']) {
+      const last = { _time: '2026-11-24T11:00:00.5Z', _msg: 'x', line_key: key };
+      expect(forwardPage([at('.1'), old('.5'), last], 3)).toEqual({
+        records: [at('.1')],
+        next: { from: '2026-11-24T11:00:00.500000000Z' },
+      });
+    }
+  });
+
+  it('goes on with the keyed lines of a time past a burst stored before keys larger than a page', () => {
+    const burst = [old('.5', 'a'), old('.5', 'b')];
+    expect(forwardPage(burst, 2)).toEqual({
+      records: burst,
+      next: { from: '2026-11-24T11:00:00.500000000Z', key: '0' },
     });
   });
 
   it('says nothing when the last record carries no time it can read', () => {
-    expect(nextCursor([at('.1'), { _msg: 'x', line_key: '1' }], 2)).toBeUndefined();
-    expect(nextCursor([at('.1'), null], 2)).toBeUndefined();
+    expect(forwardPage([at('.1'), { _msg: 'x', line_key: '1' }], 2).next).toBeUndefined();
+    expect(forwardPage([at('.1'), null], 2).next).toBeUndefined();
   });
 });

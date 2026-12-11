@@ -14,7 +14,7 @@ import {
   type LogLine,
   logLineOf,
   logsQuery,
-  nextCursor,
+  forwardPage,
   type OutputLine,
   outputLineOf,
   outputLogsQuery,
@@ -99,13 +99,11 @@ export class LogsQueries {
       search.limit,
     );
     await authorize();
-    const lines = distinctLines(records.map(logLineOf).filter((line) => line !== undefined));
-    if (search.order !== 'oldest') return { kept: true, lines };
-    return {
-      kept: true,
-      lines,
-      next: nextCursor(records, search.limit),
-    };
+    const linesOf = (kept: readonly unknown[]) =>
+      distinctLines(kept.map(logLineOf).filter((line) => line !== undefined));
+    if (search.order !== 'oldest') return { kept: true, lines: linesOf(records) };
+    const page = forwardPage(records, search.limit);
+    return { kept: true, lines: linesOf(page.records), next: page.next };
   }
 
   /**
@@ -168,12 +166,15 @@ export class LogsQueries {
       search.limit,
     );
     await authorize();
+    const page = forwardPage(records, search.limit);
     return {
       kept: true,
       lines: distinctOutputLines(
-        records.map((record) => outputLineOf(record, output)).filter((line) => line !== undefined),
+        page.records
+          .map((record) => outputLineOf(record, output))
+          .filter((line) => line !== undefined),
       ),
-      next: nextCursor(records, search.limit),
+      next: page.next,
     };
   }
 }

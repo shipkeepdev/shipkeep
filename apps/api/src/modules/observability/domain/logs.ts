@@ -390,37 +390,43 @@ function fullTime(value: unknown): string | undefined {
 /** Where a forward read goes on (#602, #666): the time and the key of the last line read. */
 export interface LogCursor {
   readonly from: string;
-  /** Absent after a line stored without a key, before #666: the read goes on a nanosecond later. */
+  /**
+   * The last line's key. Absent when the read goes on from `from` itself, its lines included, after
+   * a line stored before keys.
+   */
   readonly key?: string | undefined;
 }
 
 /**
- * Where a forward read of `records`, as the store answered them in the order of the read, goes on:
- * undefined unless the answer was full, for then more may follow. The next read takes the lines
- * after the last record's time and key, however many lines share that time, and whatever lines
- * reached the store meanwhile. A record stored before line keys has none: the read then goes on a
- * nanosecond after its time, and the rest of that time is not read.
+ * What a forward read answers of `records`, as the store answered them in the order of the read,
+ * and where the next read goes on: no cursor unless the answer was full, for then more may follow.
+ * The next read takes the lines after the last record's time and key, however many lines share
+ * that time, and whatever lines reached the store meanwhile.
+ *
+ * A record stored before line keys has none, and such records sort first at their time. When the
+ * answer ends on one, the records of that time are left out of it and the next read starts at that
+ * time, so that none is skipped. Only the rest of a burst of them larger than a page is skipped:
+ * the next read goes on with the keyed lines of that time (`key` 0, which no keyless line passes).
  */
-export function nextCursor(records: readonly unknown[], limit: number): LogCursor | undefined {
-  if (records.length < limit) return undefined;
-  const last = records.at(-1);
-  if (!last || typeof last !== 'object') return undefined;
-  const value = last as Record<string, unknown>;
-  const time = fullTime(value['_time']);
-  if (time === undefined) return undefined;
-  const key = value['line_key'];
-  return typeof key === 'string' && validKey(key)
-    ? { from: time, key }
-    : { from: nanosecondAfter(time) };
+export function forwardPage(
+  records: readonly unknown[],
+  limit: number,
+): { records: readonly unknown[]; next?: LogCursor } {
+  if (records.length < limit) return { records };
+  const time = recordTime(records.at(-1));
+  if (time === undefined) return { records };
+  const key = (records.at(-1) as Record<string, unknown>)['line_key'];
+  if (typeof key === 'string' && validKey(key)) return { records, next: { from: time, key } };
+  const before = records.filter((record) => recordTime(record) !== time);
+  return before.length > 0
+    ? { records: before, next: { from: time } }
+    : { records, next: { from: time, key: '0' } };
 }
 
-/** The time a nanosecond after `time`, both with nine digits of fraction (`fullTime`). */
-function nanosecondAfter(time: string): string {
-  const seconds = time.slice(0, 19);
-  const fraction = Number(time.slice(20, 29)) + 1;
-  if (fraction < 1_000_000_000) return `${seconds}.${String(fraction).padStart(9, '0')}Z`;
-  const next = new Date(new Date(`${seconds}Z`).getTime() + 1000);
-  return `${next.toISOString().slice(0, 19)}.000000000Z`;
+function recordTime(record: unknown): string | undefined {
+  return record && typeof record === 'object'
+    ? fullTime((record as Record<string, unknown>)['_time'])
+    : undefined;
 }
 
 /**

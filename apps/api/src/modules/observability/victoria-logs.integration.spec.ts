@@ -11,7 +11,7 @@ import {
   logLineOf,
   logsQuery,
   logTime,
-  nextCursor,
+  forwardPage,
   outputLineOf,
   outputLogsQuery,
 } from './domain/logs';
@@ -111,9 +111,9 @@ describe('reading forward through VictoriaLogs', () => {
     let cursor: LogCursor | undefined;
     for (let round = 0; round < 10; round++) {
       pages.push(cursor);
-      const records = await store.query(query(cursor), page);
-      lines.push(...records.map(lineOf).filter((line) => line !== undefined));
-      cursor = nextCursor(records, page);
+      const answer = forwardPage(await store.query(query(cursor), page), page);
+      lines.push(...answer.records.map(lineOf).filter((line) => line !== undefined));
+      cursor = answer.next;
       if (!cursor) return { lines, pages };
     }
     throw new Error('the read did not end');
@@ -180,13 +180,35 @@ describe('reading forward through VictoriaLogs', () => {
     );
     await searchable(forward(app, 10), 3);
     const first = await store.query(forward(app, 2), 2);
-    const cursor = nextCursor(first, 2);
+    const cursor = forwardPage(first, 2).next;
     expect(first.map((stored) => logLineOf(stored)?.line)).toEqual(['m first', 'm second']);
     // Stamped at the cursor's time, from another server, and first in any order of the text.
     await store.write([record({ app, _time: at, _msg: '0 late', instance: '1' })]);
     await searchable(forward(app, 10), 4);
     const next = await store.query(forward(app, 10, cursor), 10);
     expect(next.map((stored) => logLineOf(stored)?.line)).toEqual(['m third', '0 late']);
+  });
+
+  it('reads every line of a time whose lines were stored before keys, across pages (#666)', async () => {
+    const app = '019d0000-0000-7000-8000-0000000000a5';
+    const at = logTime(new Date(NOW - 300_000), 11);
+    const later = logTime(new Date(NOW - 299_000), 0);
+    const keyless = (fields: Partial<LogRecord>): Omit<LogRecord, 'line_key'> => {
+      const { line_key: _ignored, ...rest } = record({ app, ...fields });
+      return rest;
+    };
+    await store.write([
+      keyless({ _time: logTime(new Date(NOW - 301_000), 0), _msg: 'first' }),
+      ...['old a', 'old b', 'old c'].map((_msg) => keyless({ _time: at, _msg })),
+      record({ app, _time: at, _msg: 'new at that time' }),
+      keyless({ _time: later, _msg: 'later' }),
+    ] as LogRecord[]);
+    await searchable(forward(app, 10), 6);
+    // Pages of 3 end inside the time whose lines have no key.
+    const { lines } = await readAll((cursor) => forward(app, 3, cursor), logLineOf, 3);
+    expect(lines.map((line) => line.line).sort()).toEqual(
+      ['first', 'later', 'new at that time', 'old a', 'old b', 'old c'].sort(),
+    );
   });
 
   it('reads a burst past what an offset could skip, each line once (#666)', async () => {
