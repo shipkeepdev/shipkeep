@@ -2125,13 +2125,13 @@ export type components = {
             readonly token: string;
         };
         readonly LogCursorDto: {
-            /** @description How many lines at that time were read: the next `after`. */
-            readonly after: number;
             /**
              * Format: date-time
              * @description The time of the last line read: the next `from`.
              */
             readonly from: string;
+            /** @description The key of the last line read: the next `key`. Absent after a line stored before keys, whose `from` is then a nanosecond later. */
+            readonly key?: string;
         };
         readonly LoginCredentialsDto: {
             /**
@@ -4691,10 +4691,10 @@ export interface operations {
     readonly buildOutput: {
         readonly parameters: {
             readonly query?: {
-                /** @description Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped. */
-                readonly after?: number;
                 /** @description The start of the deployment by default. A live view reads again from its last line's time, and again at once while an answer is full. With its offset (`Z` or `±hh:mm`). */
                 readonly from?: string;
+                /** @description Reading forward from `from`: the key of the last line read at exactly `from`, as the last answer's `next` gave it (#666). The read goes on after it. */
+                readonly key?: string;
                 readonly limit?: number;
             };
             readonly header?: never;
@@ -4747,10 +4747,10 @@ export interface operations {
     readonly releaseOutput: {
         readonly parameters: {
             readonly query?: {
-                /** @description Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped. */
-                readonly after?: number;
                 /** @description The start of the deployment by default. A live view reads again from its last line's time, and again at once while an answer is full. With its offset (`Z` or `±hh:mm`). */
                 readonly from?: string;
+                /** @description Reading forward from `from`: the key of the last line read at exactly `from`, as the last answer's `next` gave it (#666). The read goes on after it. */
+                readonly key?: string;
                 readonly limit?: number;
             };
             readonly header?: never;
@@ -4880,12 +4880,12 @@ export interface operations {
     readonly applicationLogs: {
         readonly parameters: {
             readonly query?: {
-                /** @description Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped. */
-                readonly after?: number;
                 /** @description One hour ago by default. With its offset (`Z` or `±hh:mm`). */
                 readonly from?: string;
                 /** @description The replica, numbered from 0. */
                 readonly instance?: number;
+                /** @description Reading forward from `from`: the key of the last line read at exactly `from`, as the last answer's `next` gave it (#666). The read goes on after it. */
+                readonly key?: string;
                 readonly limit?: number;
                 /** @description `newest` first by default. A live view reads `oldest` first from its last line, and again at once while an answer is full, so that no line is skipped. */
                 readonly order?: "newest" | "oldest";

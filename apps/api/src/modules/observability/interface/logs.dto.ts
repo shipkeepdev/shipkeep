@@ -14,10 +14,12 @@ import {
 
 import type { LogsAnswer } from '../application/logs-queries';
 import type { OutputLine } from '../domain/logs';
-import { MAX_LOG_AFTER, MAX_LOG_RESULTS, MAX_LOG_TEXT } from '../domain/logs';
+import { MAX_LOG_RESULTS, MAX_LOG_TEXT } from '../domain/logs';
 
 /** A time the server cannot read in its own time zone. */
 const WITH_OFFSET = /(?:Z|[+-]\d{2}:\d{2})$/;
+/** A line key as a cursor gives it (#666): a whole number, which the domain bounds. */
+const LINE_KEY_PATTERN = '^(?:0|[1-9]\\d{0,15})$';
 
 export class LogsQueryDto {
   @ApiProperty({
@@ -81,18 +83,13 @@ export class LogsQueryDto {
 
   @ApiProperty({
     required: false,
-    type: 'integer',
-    minimum: 0,
-    maximum: MAX_LOG_AFTER,
+    pattern: LINE_KEY_PATTERN,
     description:
-      "Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped.",
+      "Reading forward from `from`: the key of the last line read at exactly `from`, as the last answer's `next` gave it (#666). The read goes on after it.",
   })
   @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_LOG_AFTER)
-  after?: number;
+  @Matches(new RegExp(LINE_KEY_PATTERN), { message: 'key is a whole number, as next gave it' })
+  key?: string;
 
   @ApiProperty({
     required: false,
@@ -118,7 +115,7 @@ export class LogLineDto {
   @ApiProperty({ description: 'The line was longer than 16 KiB and was cut.' }) truncated!: boolean;
 }
 
-/** Where a forward read goes on (#602). */
+/** Where a forward read goes on (#602, #666). */
 export class LogCursorDto {
   @ApiProperty({
     format: 'date-time',
@@ -126,12 +123,12 @@ export class LogCursorDto {
   })
   from!: string;
   @ApiProperty({
-    type: 'integer',
-    minimum: 0,
-    maximum: MAX_LOG_AFTER,
-    description: 'How many lines at that time were read: the next `after`.',
+    required: false,
+    pattern: LINE_KEY_PATTERN,
+    description:
+      'The key of the last line read: the next `key`. Absent after a line stored before keys, whose `from` is then a nanosecond later.',
   })
-  after!: number;
+  key?: string;
 }
 
 export class LogsDto {
@@ -168,18 +165,13 @@ export class ActionOutputQueryDto {
 
   @ApiProperty({
     required: false,
-    type: 'integer',
-    minimum: 0,
-    maximum: MAX_LOG_AFTER,
+    pattern: LINE_KEY_PATTERN,
     description:
-      "Reading forward from `from`: how many lines at exactly `from` the reader already has, as the last answer's `next` gave it (#602). They are skipped.",
+      "Reading forward from `from`: the key of the last line read at exactly `from`, as the last answer's `next` gave it (#666). The read goes on after it.",
   })
   @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_LOG_AFTER)
-  after?: number;
+  @Matches(new RegExp(LINE_KEY_PATTERN), { message: 'key is a whole number, as next gave it' })
+  key?: string;
 
   @ApiProperty({
     required: false,
@@ -220,7 +212,7 @@ export class ActionOutputDto {
 export function actionOutputDto(answer: {
   readonly kept: boolean;
   readonly lines: readonly OutputLine[];
-  readonly next?: { readonly from: string; readonly after: number } | undefined;
+  readonly next?: { readonly from: string; readonly key?: string | undefined } | undefined;
 }): ActionOutputDto {
   return {
     kept: answer.kept,
