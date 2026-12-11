@@ -15,7 +15,7 @@ function harness(found: IdleSessions, idle: IdleSessions = found, store = true) 
   const asked: number[] = [];
   const sessions: DatabaseSessions = {
     idleBefore: (uptime) => {
-      asked.push(uptime);
+      asked.push(uptime());
       return Promise.resolve(found);
     },
     idle: () => Promise.resolve(idle),
@@ -65,7 +65,7 @@ describe('the sessions a previous control plane left (#626)', () => {
 
   it('are logged as a count and an age when there are some, and not otherwise', async () => {
     const left = harness({ role: 'shipkeep_app', count: 2, oldestSeconds: 7260 });
-    await left.watch.leftovers(240);
+    await left.watch.leftovers(() => 240);
     expect(left.warnings).toEqual([
       [
         { role: 'shipkeep_app', sessions: 2, oldestSeconds: 7260 },
@@ -73,7 +73,7 @@ describe('the sessions a previous control plane left (#626)', () => {
       ],
     ]);
     const none = harness({ role: 'shipkeep_app', count: 0, oldestSeconds: 0 });
-    await none.watch.leftovers(240);
+    await none.watch.leftovers(() => 240);
     expect(none.warnings).toEqual([]);
   });
 
@@ -104,6 +104,32 @@ describe('the sessions a previous control plane left (#626)', () => {
     expect(reads).toBe(LEFTOVER_TRIES);
     expect(warnings).toHaveLength(LEFTOVER_TRIES);
     watch.onModuleDestroy();
+  });
+
+  it('are not looked for again once the module is destroyed during a failing read', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    let reads = 0;
+    let fail: (error: Error) => void = () => undefined;
+    const watch = new DatabaseSessionsWatch(
+      {
+        idleBefore: () => {
+          reads++;
+          return new Promise((_resolve, reject) => (fail = reject));
+        },
+        idle: () => Promise.reject(new Error('x')),
+      },
+      null,
+    );
+    watch.onApplicationBootstrap();
+    await vi.advanceTimersByTimeAsync(LEFTOVER_CHECK_MS);
+    expect(reads).toBe(1);
+    // Destroyed while the read is under way: its failure arms nothing.
+    watch.onModuleDestroy();
+    fail(new Error('Prisma is disconnecting'));
+    await vi.advanceTimersByTimeAsync(IDLE_SAMPLE_MS * 5);
+    expect(reads).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('stop being looked for once a read succeeds', async () => {

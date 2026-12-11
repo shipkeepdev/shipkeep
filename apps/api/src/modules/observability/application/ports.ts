@@ -82,11 +82,13 @@ export interface IdleSessions {
  */
 export interface DatabaseSessions {
   /**
-   * Its role's idle sessions that began more than `uptimeSeconds` ago, on PostgreSQL's own clock,
-   * so that a clock of the control plane ahead or behind changes nothing; the age is since they
-   * began. Idle in a transaction counts too: a process that died in one leaves its session so.
+   * Its role's idle sessions that began before the process did, on PostgreSQL's own clock, so that
+   * a clock of the control plane ahead or behind changes nothing: `uptimeSeconds` is read before
+   * the query and again once it answered, and only sessions older than the second reading count,
+   * whatever the wait for a connection. The age is since they began. Idle in a transaction counts
+   * too: a process that died in one leaves its session so.
    */
-  idleBefore(uptimeSeconds: number): Promise<IdleSessions>;
+  idleBefore(uptimeSeconds: () => number): Promise<IdleSessions>;
   /** All its role's idle sessions; the age is how long the oldest has been idle. */
   idle(): Promise<IdleSessions>;
 }

@@ -38,6 +38,8 @@ export const LEFTOVER_TRIES = 10;
 export class DatabaseSessionsWatch implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(DatabaseSessionsWatch.name);
   private check: NodeJS.Timeout | undefined;
+  /** Set once the module is destroyed: a read still under way then arms no new try. */
+  private stopped = false;
   private sampling: NodeJS.Timeout | undefined;
 
   constructor(
@@ -57,13 +59,14 @@ export class DatabaseSessionsWatch implements OnApplicationBootstrap, OnModuleDe
     this.check = setTimeout(() => {
       this.leftovers().catch(() => {
         this.logger.warn('idle PostgreSQL sessions not read');
-        if (tries > 1) this.checkIn(IDLE_SAMPLE_MS, tries - 1);
+        if (tries > 1 && !this.stopped) this.checkIn(IDLE_SAMPLE_MS, tries - 1);
       });
     }, delay);
     this.check.unref();
   }
 
   onModuleDestroy(): void {
+    this.stopped = true;
     clearTimeout(this.check);
     clearInterval(this.sampling);
   }
@@ -73,7 +76,7 @@ export class DatabaseSessionsWatch implements OnApplicationBootstrap, OnModuleDe
    * process's uptime goes to PostgreSQL, which compares it with its own clock (`performance.now`
    * counts from the process's start, whatever the wall clock does).
    */
-  async leftovers(uptimeSeconds = performance.now() / 1000): Promise<IdleSessions> {
+  async leftovers(uptimeSeconds = () => performance.now() / 1000): Promise<IdleSessions> {
     const found = await this.sessions.idleBefore(uptimeSeconds);
     if (found.count > 0)
       this.logger.warn(
