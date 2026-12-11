@@ -344,8 +344,24 @@ describe('stream timeouts and failure boundaries', () => {
       msg: { case: 'heartbeat', value: { leaseEpoch: 1n, sentAt: { seconds: 1n, nanos: 0 } } },
     });
 
+  const streamOf = (authenticate: AuthenticateNode) =>
+    new NodeStream(
+      authenticate,
+      queue(idle),
+      liveness,
+      reports,
+      new MetricsReports(),
+      new LogBatches(),
+      membership,
+      meshPeers,
+      privateNetworks,
+    );
+
   /** A stream of a ready node whose epoch the test can change, past its welcome. */
-  async function budgeted(epoch: { value: number }) {
+  async function budgeted(
+    epoch: { value: number },
+    node?: (authenticate: AuthenticateNode) => NodeStream,
+  ) {
     const authenticate = new AuthenticateNode({
       find: () =>
         Promise.resolve({
@@ -359,17 +375,11 @@ describe('stream timeouts and failure boundaries', () => {
       replace: () => Promise.resolve(false),
     });
     const frames = feed();
-    const stream = new NodeStream(
-      authenticate,
-      queue(idle),
-      liveness,
-      reports,
-      new MetricsReports(),
-      new LogBatches(),
-      membership,
-      meshPeers,
-      privateNetworks,
-    ).connect(frames.input, new AbortController(), identity);
+    const stream = (node ?? streamOf)(authenticate).connect(
+      frames.input,
+      new AbortController(),
+      identity,
+    );
     frames.push(
       create(ConnectRequestSchema, {
         msg: { case: 'hello', value: { nodeId: 'node', leaseEpoch: 1n, agentVersion: 'test' } },
@@ -462,6 +472,36 @@ describe('stream timeouts and failure boundaries', () => {
       expect(delivered.map((each) => each.privateNetworkUnready).slice(REPORT_BURST)).toEqual([
         `r${String(REPORT_BURST + 1)}`,
       ]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps a node budget across its streams: a new stream gets no fresh burst', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    delivered.length = 0;
+    try {
+      let shared: NodeStream | undefined;
+      const same = (authenticate: AuthenticateNode) => (shared ??= streamOf(authenticate));
+      const first = await budgeted({ value: 1 }, same);
+      first.frames.push(...Array.from({ length: REPORT_BURST }, (_, i) => report(`r${String(i)}`)));
+      await vi.advanceTimersByTimeAsync(0);
+      first.frames.end();
+      await vi.advanceTimersByTimeAsync(0);
+      await first.ended;
+      expect(delivered).toHaveLength(REPORT_BURST);
+      // The node opens another stream at once: its report waits for the budget, as on the first.
+      const second = await budgeted({ value: 1 }, same);
+      second.frames.push(report('again'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(delivered).toHaveLength(REPORT_BURST);
+      second.frames.push(heartbeat());
+      await vi.advanceTimersByTimeAsync(REPORT_EVERY_MS);
+      expect(delivered.at(-1)?.privateNetworkUnready).toBe('again');
+      second.frames.end();
+      await vi.advanceTimersByTimeAsync(1000);
+      await second.ended;
     } finally {
       warn.mockRestore();
     }

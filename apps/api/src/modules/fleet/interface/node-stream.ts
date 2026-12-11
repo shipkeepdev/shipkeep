@@ -35,6 +35,12 @@ const recordEveryMs = 10_000;
 @Injectable()
 export class NodeStream {
   private readonly active = new Map<string, AbortController>();
+  /**
+   * Each node's state report budget (#659), kept across its streams: a node that opens a new one,
+   * on the same HTTP/2 connection or not, does not get a fresh burst. One small entry per node
+   * that ever connected to this process.
+   */
+  private readonly budgets = new Map<string, ReportBudget>();
   private readonly logger = new Logger(NodeStream.name);
 
   constructor(
@@ -68,7 +74,8 @@ export class NodeStream {
     const sent = new Set<string>();
     // State reports past the budget (#659): the latest waits for a place, and replaces the one
     // waiting, since each report is the node's whole state.
-    const budget = new ReportBudget(Date.now());
+    const budget = this.budgets.get(key) ?? new ReportBudget(Date.now());
+    this.budgets.set(key, budget);
     let waiting: StateReport | undefined;
     let heldBack = false;
     try {
