@@ -447,6 +447,26 @@ describe('stream timeouts and failure boundaries', () => {
     }
   });
 
+  it('handles the report held back when the agent closes its stream before its turn', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    delivered.length = 0;
+    try {
+      const { frames, ended } = await budgeted({ value: 1 });
+      frames.push(...Array.from({ length: REPORT_BURST + 2 }, (_, i) => report(`r${String(i)}`)));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(delivered).toHaveLength(REPORT_BURST);
+      frames.end();
+      await vi.advanceTimersByTimeAsync(0);
+      expect((await ended).done).toBe(true);
+      expect(delivered.map((each) => each.privateNetworkUnready).slice(REPORT_BURST)).toEqual([
+        `r${String(REPORT_BURST + 1)}`,
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('refuses a held report once its epoch is stale', async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);

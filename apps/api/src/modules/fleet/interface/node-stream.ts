@@ -93,7 +93,12 @@ export class NodeStream {
             throw new ConnectError('agent stream idle timeout', Code.DeadlineExceeded);
           continue;
         }
-        if (result.done) return;
+        if (result.done) {
+          // The agent closed its stream: the report held back is its last state, handled now.
+          if (waiting && waiting.leaseEpoch === BigInt(credential.leaseEpoch))
+            await this.reports.deliver(identity, waiting);
+          return;
+        }
         lastMessage = Date.now();
         const message = result.value.msg;
         if (!hello) {
