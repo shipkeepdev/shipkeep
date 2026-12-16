@@ -33,6 +33,17 @@ export interface SchedulableNode {
   readonly diskFreeBytes?: number;
   /** Disk budgets of the replicas this placement already put on the node. */
   readonly diskPlannedBytes?: number;
+  /**
+   * Private addresses the application's environment has left on the node, where its replicas run
+   * on the environment's routed network (ADR 0034): each replica placed there takes one. Absent
+   * where they run on its plain network, in which case nothing is counted.
+   */
+  readonly freeAddresses?: number;
+  /**
+   * The environment runs on its routed network on the node, which cannot serve routed networks
+   * now (ADR 0034): a replica placed there would be cut off from the others, so none is.
+   */
+  readonly privateNetworkUnready?: boolean;
 }
 
 /** Free disk left beside the budgets, for images, logs and the agent (ADR 0022). */
@@ -66,7 +77,9 @@ export type PlacementRejection =
   | 'surge'
   | 'disk'
   | 'ports'
-  | 'volume';
+  | 'volume'
+  | 'addresses'
+  | 'private_network';
 
 export function describeRejection(code: PlacementRejection, nodeName: string): string {
   switch (code) {
@@ -90,6 +103,10 @@ export function describeRejection(code: PlacementRejection, nodeName: string): s
       return `${nodeName} does not have enough disk space for the replica and the required margin`;
     case 'ports':
       return `${nodeName} already uses a required host port`;
+    case 'addresses':
+      return `${nodeName} has no private address left for this environment, counting those the replicas being replaced keep until the switch and those not yet freed`;
+    case 'private_network':
+      return `${nodeName} runs this environment on its routed network, which it cannot serve now`;
   }
 }
 
@@ -164,6 +181,7 @@ export function placeReplicas(
             usedPorts: [...node.usedPorts, ...request.ports],
             apps: node.apps.includes(request.app) ? node.apps : [...node.apps, request.app],
             diskPlannedBytes: (node.diskPlannedBytes ?? 0) + (request.diskBytes ?? 0),
+            ...(node.freeAddresses === undefined ? {} : { freeAddresses: node.freeAddresses - 1 }),
           }
         : node,
     );
@@ -212,6 +230,8 @@ function reject(
   )
     return 'disk';
   if (request.ports.some((port) => node.usedPorts.includes(port))) return 'ports';
+  if (node.privateNetworkUnready === true) return 'private_network';
+  if (node.freeAddresses !== undefined && node.freeAddresses < 1) return 'addresses';
   return undefined;
 }
 
@@ -261,6 +281,7 @@ function assertNode(node: SchedulableNode): void {
     (node.surge !== undefined && !validResources(node.surge)) ||
     !optionalAmount(node.diskFreeBytes) ||
     !optionalAmount(node.diskPlannedBytes) ||
+    !optionalAmount(node.freeAddresses) ||
     !node.usedPorts.every(validPort)
   )
     throw invalid(`Invalid scheduling state for node ${node.name || '(unnamed)'}.`);

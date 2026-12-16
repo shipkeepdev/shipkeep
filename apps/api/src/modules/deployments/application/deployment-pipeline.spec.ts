@@ -9,6 +9,7 @@ import type { RegistryLogin } from '../../registries/domain/registry-credential'
 import type { SecretStore } from '../../secrets/application/ports';
 import type { StepOutcome } from '../domain/pipeline';
 import { nodeLoads, type NodeView } from '../domain/placement';
+import type { EnvironmentOnServer } from '../domain/private-addresses';
 import type { DeploymentRecord, Release } from '../domain/release';
 
 import { DeploymentPipeline } from './deployment-pipeline';
@@ -70,6 +71,8 @@ function world(
     pool?: string;
     /** The environment's zone; one the agent would refuse is undefined. */
     zone?: string;
+    /** How the environment stands on each server, by node id; nothing of it runs anywhere by default. */
+    environment?: ReadonlyMap<string, EnvironmentOnServer>;
   } = {},
 ) {
   /** Addresses given by allocation id (ADR 0034), and whether their server's set names them. */
@@ -217,6 +220,7 @@ function world(
         ),
       ),
     zone: () => Promise.resolve('zone' in options ? options.zone : 'prod.shop.internal'),
+    environmentNetworks: () => Promise.resolve(new Map(options.environment ?? [])),
     // Like the store: every placed replica of the organization, from one read.
     load: (_org, replacing) => {
       calls.push('load');
@@ -481,6 +485,95 @@ describe('DeploymentPipeline', () => {
           [NODE, '10.216.8.2'],
           [plain.id, ''],
         ].sort(),
+      );
+    });
+
+    const settle = async (w: ReturnType<typeof world>) => {
+      w.name();
+      for (
+        let round = 0;
+        round < 10 && (await w.subject.run(ORG, w.deployment.id, () => NOW)) === 'wait';
+        round++
+      )
+        w.agentsFinish();
+    };
+    const second: NodeView = {
+      ...routedNode(''),
+      id: '0190f5a8-7b1c-7e2d-8f3a-00000000000b',
+      name: 'edge-2',
+      wireguardIp: '10.210.3.2',
+    };
+
+    it('keeps the plain network on a server where another application of the environment runs on it', async () => {
+      const w = world({
+        pool: POOL,
+        nodes: [routedNode('')],
+        environment: new Map([[NODE, { plainNeighbour: true, subnetLeft: true }]]),
+      });
+      await settle(w);
+      expect(w.deployment.state).toBe('succeeded');
+      expect(w.given.size).toBe(0);
+      const containers = [...w.queued.values()].flatMap((a) => spec(a.action) ?? []);
+      expect(containers.map((c) => [c.network, c.ipv4Address])).toEqual([[network, '']]);
+    });
+
+    it('places replicas where the environment has addresses left, counting those it holds', async () => {
+      const w = world({
+        pool: POOL,
+        nodes: [routedNode(''), second],
+        config: { ...config, scale: { replicas: 2 } },
+        // edge-1 ranks first, but its /27 has one address left, held back by nothing else.
+        environment: new Map([
+          [NODE, { subnet: { index: 0, usedHosts: 28 }, plainNeighbour: false, subnetLeft: true }],
+        ]),
+      });
+      await settle(w);
+      expect(w.deployment.state).toBe('succeeded');
+      expect([...w.given.values()].map((address) => address.nodeId).sort()).toEqual(
+        [NODE, second.id].sort(),
+      );
+    });
+
+    it('fails a placement that finds no address left, and says why', async () => {
+      const w = world({
+        pool: POOL,
+        nodes: [routedNode('')],
+        config: { ...config, scale: { replicas: 2 } },
+        environment: new Map([
+          [NODE, { subnet: { index: 0, usedHosts: 28 }, plainNeighbour: false, subnetLeft: true }],
+        ]),
+      });
+      await settle(w);
+      expect(w.deployment.state).toBe('failed');
+      expect(w.deployment.error).toContain('No node can run replica 2 of 2');
+      expect(w.deployment.error).toContain(
+        'edge-1: no private address is left there for this environment',
+      );
+      expect(w.given.size).toBe(0);
+    });
+
+    it('takes no replica on a server that cannot serve the routed network the environment runs on there', async () => {
+      const w = world({
+        pool: POOL,
+        nodes: [routedNode("the private network's firewall is not set"), second],
+        environment: new Map([
+          [NODE, { subnet: { index: 0, usedHosts: 3 }, plainNeighbour: false, subnetLeft: true }],
+        ]),
+      });
+      await settle(w);
+      expect(w.deployment.state).toBe('succeeded');
+      expect([...w.given.values()].map((address) => address.nodeId)).toEqual([second.id]);
+      const alone = world({
+        pool: POOL,
+        nodes: [routedNode("the private network's firewall is not set")],
+        environment: new Map([
+          [NODE, { subnet: { index: 0, usedHosts: 3 }, plainNeighbour: false, subnetLeft: true }],
+        ]),
+      });
+      await settle(alone);
+      expect(alone.deployment.state).toBe('failed');
+      expect(alone.deployment.error).toContain(
+        'edge-1: the environment runs there on its routed network, which the server cannot serve now',
       );
     });
 

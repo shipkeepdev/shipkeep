@@ -44,6 +44,11 @@ describe('describeRejection', () => {
     ['surge', 'cannot fit both releases alongside the control plane reservation'],
     ['disk', 'does not have enough disk space for the replica and the required margin'],
     ['ports', 'already uses a required host port'],
+    [
+      'addresses',
+      'has no private address left for this environment, counting those the replicas being replaced keep until the switch and those not yet freed',
+    ],
+    ['private_network', 'runs this environment on its routed network, which it cannot serve now'],
   ] as const)('describes %s for the rejected node', (code, reason) => {
     expect(describeRejection(code, 'edge-2')).toBe(`edge-2 ${reason}`);
   });
@@ -384,6 +389,48 @@ describe('replaced replicas on a node with a reservation (ADR 0021)', () => {
     ])
       expect(() => placeReplica(request, [shared({ surge })])).toThrow(
         'Invalid scheduling state for node cp.',
+      );
+  });
+});
+
+describe('private addresses (ADR 0034)', () => {
+  it('places a replica only where the environment has an address left, and counts each one placed', () => {
+    const two = [node('a', { freeAddresses: 1 }), node('b', { freeAddresses: 2 })];
+    // b has more addresses but ranks by memory and name like any node: the count only filters.
+    expect(placeReplicas({ ...request, spread: 'none' }, 3, two)).toEqual({
+      nodes: ['a', 'b', 'b'],
+      unplaced: 0,
+    });
+    expect(placeReplicas({ ...request, spread: 'none' }, 4, two)).toEqual({
+      nodes: ['a', 'b', 'b'],
+      unplaced: 1,
+      rejections: { a: 'addresses', b: 'addresses' },
+    });
+  });
+
+  it('places elsewhere when a node has none left, and counts nothing on a plain network', () => {
+    expect(placeReplica(request, [node('a', { freeAddresses: 0 }), node('b')])).toEqual({
+      placed: true,
+      node: 'b',
+    });
+    const tiny = {
+      ...request,
+      spread: 'none' as const,
+      resources: { cpuMillis: 1, memoryBytes: 1 },
+    };
+    expect(placeReplicas(tiny, 40, [node('plain')]).unplaced).toBe(0);
+  });
+
+  it('refuses a node whose routed network the environment runs on but it cannot serve', () => {
+    expect(
+      placeReplica(request, [node('a', { privateNetworkUnready: true, freeAddresses: 29 })]),
+    ).toEqual({ placed: false, rejections: { a: 'private_network' } });
+  });
+
+  it('refuses a count that is not a whole number of addresses', () => {
+    for (const freeAddresses of [-1, 1.5, Number.NaN])
+      expect(() => placeReplica(request, [node('a', { freeAddresses })])).toThrow(
+        'Invalid scheduling state for node a.',
       );
   });
 });

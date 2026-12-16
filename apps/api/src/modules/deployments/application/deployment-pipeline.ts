@@ -39,6 +39,7 @@ import {
 } from '../../fleet/domain/wireguard';
 import { containerName } from '../domain/container-plan';
 import { routedBlock } from '../domain/private-network-set';
+import { type ServerNetwork, serverNetwork } from '../domain/private-addresses';
 import {
   acceptsDockerHubCredentials,
   credentialServer,
@@ -413,7 +414,16 @@ export class DeploymentPipeline {
       // The time is read here, not before the lock: a node whose heartbeats stopped while this
       // placement waited is no longer ready (SPEC 5.2).
       const now = clock();
-      const scheduler = schedulableNodes(nodes, load, now);
+      // Where the environment's replicas run on its routed network, each takes one of its
+      // addresses there, and a server that cannot serve that network takes none (ADR 0034).
+      const networks = await this.serverNetworks(application, nodes);
+      const names = new Map(nodes.map((node) => [node.name, node.id]));
+      const scheduler = schedulableNodes(nodes, load, now).map((node) => {
+        const network = networks.get(names.get(node.name) ?? '');
+        if (network?.kind === 'routed') return { ...node, freeAddresses: network.freeAddresses };
+        if (network?.kind === 'unready') return { ...node, privateNetworkUnready: true };
+        return node;
+      });
       let request: PlacementRequest;
       let placed: ReturnType<typeof schedule>;
       try {
@@ -445,7 +455,7 @@ export class DeploymentPipeline {
       ) {
         // In the same transaction: a private network set run releases a /27 that no placed
         // replica holds, and an address whose replica is not placed (ADR 0034).
-        const failure = await this.giveAddresses(application, context.release.id, nodes);
+        const failure = await this.giveAddresses(application, context.release.id, networks);
         if (failure) return this.failInTransaction(loaded, failure, now);
         await this.events.publish([
           this.event('deployment.placed', application, 'deployment', context.deployment.id, now, {
@@ -459,37 +469,52 @@ export class DeploymentPipeline {
   }
 
   /**
-   * Gives each replica of the release placed on a server that serves routed networks its
-   * environment's /27 there and an address in it (ADR 0034); the others keep their plain network.
-   * Returns why it could not, a /27 or the addresses of a server being full.
+   * The network the application's replicas take on each server, by node id (ADR 0034): its
+   * environment's routed network where `serverNetwork` says so, while the container pool is on and
+   * the agent takes the environment's zone. Otherwise, and on a server left out, its plain one.
+   */
+  private async serverNetworks(
+    application: PipelineApplication,
+    nodes: readonly NodeView[],
+  ): Promise<Map<string, ServerNetwork>> {
+    if (!this.pool) return new Map();
+    // A slug the agent would not take leaves the environment on its plain networks.
+    if (!(await this.pipeline.zone(application.environmentId))) return new Map();
+    const on = await this.pipeline.environmentNetworks(
+      application.organizationId,
+      application.environmentId,
+      application.id,
+    );
+    return new Map(
+      nodes.map((node) => [node.id, serverNetwork(routedBlock(node, this.pool), on.get(node.id))]),
+    );
+  }
+
+  /**
+   * Gives each replica of the release placed where its environment's routed network runs the
+   * environment's /27 on that server and an address in it (ADR 0034); the others keep their plain
+   * network. Placement counted the addresses left, so this fails only if a /27 or the addresses
+   * of a server were taken since, which the organization's lock prevents.
    */
   private async giveAddresses(
     application: PipelineApplication,
     releaseId: string,
-    nodes: readonly NodeView[],
+    networks: ReadonlyMap<string, ServerNetwork>,
   ): Promise<string | undefined> {
-    const blocks = new Map(
-      nodes.flatMap((node) => {
-        const block = routedBlock(node, this.pool);
-        return block ? [[node.id, block] as const] : [];
-      }),
-    );
-    if (blocks.size === 0) return undefined;
-    // A slug the agent would not take leaves the environment on its plain networks.
-    if (!(await this.pipeline.zone(application.environmentId))) return undefined;
+    if (![...networks.values()].some((network) => network.kind === 'routed')) return undefined;
     const replicas = (await this.pipeline.allocations(application.id)).filter(
       (allocation) => allocation.releaseId === releaseId,
     );
     try {
       for (const replica of replicas) {
-        const block = blocks.get(replica.nodeId);
-        if (!block) continue;
+        const network = networks.get(replica.nodeId);
+        if (network?.kind !== 'routed') continue;
         const subnet = await this.addresses.subnetFor({
           organizationId: application.organizationId,
           projectId: application.projectId,
           environmentId: application.environmentId,
           nodeId: replica.nodeId,
-          block,
+          block: network.block,
         });
         await this.addresses.addressFor({
           organizationId: application.organizationId,
@@ -837,6 +862,10 @@ export const NO_SERVER = 'no server runs applications; add one on the Servers pa
 const REJECTIONS: Partial<Record<PlacementRejection, string>> = {
   surge:
     'the old and the new release do not fit together beside the control plane reservation; lower the limits or place the application on another server',
+  addresses:
+    'no private address is left there for this environment: it has 29 per server, the replicas being replaced keep theirs until the switch, and those of stopped containers are freed once every server has applied the latest private network set; place some replicas on another server',
+  private_network:
+    "the environment runs there on its routed network, which the server cannot serve now (its page says why), and a replica on its plain network would be cut off from the environment's other containers",
 };
 
 function reason(error: unknown, fallback: string): string {

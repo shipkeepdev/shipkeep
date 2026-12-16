@@ -2,6 +2,8 @@
 
 import { createEvent, type DomainEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
 
+import { FIRST_CONTAINER_HOST, LAST_CONTAINER_HOST } from '../../fleet/domain/wireguard';
+
 /** The lowest whole number from `first` to `last` that `taken` does not hold, or undefined. */
 export function lowestFree(
   taken: Iterable<number>,
@@ -11,6 +13,46 @@ export function lowestFree(
   const used = new Set(taken);
   for (let value = first; value <= last; value++) if (!used.has(value)) return value;
   return undefined;
+}
+
+/** How an environment stands on a server, for a deployment of one of its applications. */
+export interface EnvironmentOnServer {
+  /** Its unreleased /27 there, and how many of the /27's hosts a row holds, released or not. */
+  readonly subnet?: { readonly index: number; readonly usedHosts: number };
+  /** A placed replica of another of its applications runs there on its plain network. */
+  readonly plainNeighbour: boolean;
+  /** The server has a /27 left to give. */
+  readonly subnetLeft: boolean;
+}
+
+/** The network a deployment's replicas take on one server. */
+export type ServerNetwork =
+  | { readonly kind: 'plain' }
+  | { readonly kind: 'routed'; readonly block: string; readonly freeAddresses: number }
+  | { readonly kind: 'unready' };
+
+/**
+ * The network a deployment's replicas take on a server (ADR 0034), so that moving to the routed
+ * network never cuts an application off from the others of its environment there: a container
+ * is on one network. `block` is the server's container block when it serves routed networks.
+ * - Once the environment holds a /27 there, it stays on its routed network: a server that
+ *   cannot serve it now takes none of its replicas.
+ * - While another of its applications runs there on its plain network, it stays on it.
+ * - Otherwise its replicas take its routed network where the server serves routed networks.
+ * Free addresses count every row of the /27, which the replicas being replaced keep until the
+ * switch and released ones until they are freed.
+ */
+export function serverNetwork(
+  block: string | undefined,
+  on: EnvironmentOnServer | undefined,
+): ServerNetwork {
+  const hosts = LAST_CONTAINER_HOST - FIRST_CONTAINER_HOST + 1;
+  if (on?.subnet) {
+    if (block === undefined) return { kind: 'unready' };
+    return { kind: 'routed', block, freeAddresses: Math.max(0, hosts - on.subnet.usedHosts) };
+  }
+  if (block === undefined || on?.plainNeighbour) return { kind: 'plain' };
+  return { kind: 'routed', block, freeAddresses: on?.subnetLeft === false ? 0 : hosts };
 }
 
 /** An environment got a /27 on a server: its network there will take it. */

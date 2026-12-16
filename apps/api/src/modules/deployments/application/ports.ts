@@ -11,6 +11,7 @@ import type {
   SetNode,
   SubnetKey,
 } from '../domain/private-network-set';
+import type { EnvironmentOnServer } from '../domain/private-addresses';
 import type { RetainedRelease } from '../domain/retention';
 import type { StepEvent } from '../domain/timeline';
 import type {
@@ -130,6 +131,16 @@ export interface PipelineStore {
   routedAddresses(allocationIds: readonly string[]): Promise<Map<string, RoutedAddress>>;
   /** The zone of an environment's names; undefined when a slug is not one the agent takes. */
   zone(environmentId: string): Promise<string | undefined>;
+  /**
+   * How the environment stands on each server where it holds a /27 or runs another application
+   * than this one, or where /27s are taken, by node id (ADR 0034). A server left out holds none
+   * of its replicas and has /27s left.
+   */
+  environmentNetworks(
+    organizationId: string,
+    environmentId: string,
+    applicationId: string,
+  ): Promise<Map<string, EnvironmentOnServer>>;
   /**
    * Serializes the placements of one organization until the transaction ends. Taken before the
    * nodes and their load are read, so that two deployments placed at the same moment cannot

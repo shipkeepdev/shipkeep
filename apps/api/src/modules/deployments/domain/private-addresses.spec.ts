@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { lowestFree } from './private-addresses';
+import { lowestFree, serverNetwork } from './private-addresses';
 
 describe('the lowest free value (ADR 0034)', () => {
   it('takes the lowest value of the range that nothing holds', () => {
@@ -26,5 +26,57 @@ describe('the lowest free value (ADR 0034)', () => {
         30,
       ),
     ).toBeUndefined();
+  });
+});
+
+describe('serverNetwork (ADR 0034)', () => {
+  const block = '10.216.8.0/21';
+  const alone = { plainNeighbour: false, subnetLeft: true };
+
+  it('takes the routed network where the server serves it and nothing of the environment runs there', () => {
+    expect(serverNetwork(block, undefined)).toEqual({ kind: 'routed', block, freeAddresses: 29 });
+    expect(serverNetwork(block, alone)).toEqual({ kind: 'routed', block, freeAddresses: 29 });
+  });
+
+  it('keeps the plain network while another application of the environment runs there on it', () => {
+    expect(serverNetwork(block, { ...alone, plainNeighbour: true })).toEqual({ kind: 'plain' });
+  });
+
+  it('keeps the routed network once the environment holds a /27 there, counting every address held', () => {
+    const subnet = { index: 3, usedHosts: 27 };
+    expect(serverNetwork(block, { ...alone, subnet })).toEqual({
+      kind: 'routed',
+      block,
+      freeAddresses: 2,
+    });
+    // A neighbour left on the plain network by an earlier split moves at its next deployment.
+    expect(serverNetwork(block, { plainNeighbour: true, subnetLeft: false, subnet })).toEqual({
+      kind: 'routed',
+      block,
+      freeAddresses: 2,
+    });
+    expect(serverNetwork(block, { ...alone, subnet: { index: 3, usedHosts: 29 } })).toEqual({
+      kind: 'routed',
+      block,
+      freeAddresses: 0,
+    });
+  });
+
+  it('has no address to give on a server whose /27s are all taken', () => {
+    expect(serverNetwork(block, { ...alone, subnetLeft: false })).toEqual({
+      kind: 'routed',
+      block,
+      freeAddresses: 0,
+    });
+  });
+
+  it('refuses a server that cannot serve the routed network the environment runs on there', () => {
+    const subnet = { index: 0, usedHosts: 1 };
+    expect(serverNetwork(undefined, { ...alone, subnet })).toEqual({ kind: 'unready' });
+  });
+
+  it('keeps the plain network on a server that cannot serve routed networks otherwise', () => {
+    expect(serverNetwork(undefined, undefined)).toEqual({ kind: 'plain' });
+    expect(serverNetwork(undefined, { ...alone, plainNeighbour: true })).toEqual({ kind: 'plain' });
   });
 });

@@ -7,6 +7,7 @@ import { tenantHttpFixture } from '../../testing/tenant-http';
 import { AgentActions } from '../fleet/application/agent-actions';
 
 import { PIPELINE_STORE, type PipelineStore } from './application/ports';
+import type { EnvironmentOnServer } from './domain/private-addresses';
 
 /** PLAN M3.4c4a: allocations, digests and step outcomes in the tenant context. */
 describe('pipeline store', () => {
@@ -116,6 +117,100 @@ describe('pipeline store', () => {
         nodeId,
       ),
     ).toBe(false);
+  });
+
+  it('tells how the environment stands on each server (ADR 0034)', async () => {
+    const database = fixture.app.get(PrismaUnitOfWork);
+    const organizationId = fixture.organizationId;
+    const node = await enrollTestNode(fixture, {
+      facts: { hostname: 'edge-networks.example.com', architecture: 'amd64', cpu_count: 2 },
+      ready: false,
+    });
+    const crowded = await enrollTestNode(fixture, {
+      facts: { hostname: 'edge-crowded.example.com', architecture: 'amd64', cpu_count: 2 },
+      ready: false,
+    });
+    const worker = await fixture
+      .post(`${fixture.environment}/applications`, 'owner', {
+        config: {
+          version: 1,
+          name: 'worker',
+          build: { type: 'image', image: 'ghcr.io/acme/worker:1.0.0' },
+          run: { port: 3000 },
+        },
+      })
+      .expect(201);
+    const workerId = (worker.body as { id: string }).id;
+    const workerRelease = (
+      (
+        await fixture
+          .post(`${fixture.environment}/applications/${workerId}/deployments`, 'owner', {})
+          .expect(201)
+      ).body as { release: { id: string } }
+    ).release.id;
+    const replica = (name: string) => ({
+      index: 0,
+      nodeId: node,
+      container: name,
+      port: 3000,
+      cpuMillis: 100,
+      memoryBytes: 2 ** 27,
+    });
+    const now = new Date();
+    await tenant((s) =>
+      s.place(organizationId, workerId, workerRelease, [replica('sk-worker-r1-0')], now),
+    );
+    const networks = (application: string) =>
+      tenant((s) => s.environmentNetworks(organizationId, fixture.environmentId, application));
+
+    // The worker runs there on its plain network: billing-api would be cut off from it.
+    expect(await networks(applicationId)).toEqual(
+      new Map([[node, { plainNeighbour: true, subnetLeft: true }]]),
+    );
+    // Its own replicas are never its neighbours.
+    expect(await networks(workerId)).toEqual(new Map());
+
+    // Moved to the routed network, the worker holds a /27 with its address, beside a released one.
+    const [allocation] = await tenant((s) => s.allocations(workerId));
+    await database.runTenant(organizationId, async () => {
+      await database.client.environmentSubnet.create({
+        data: {
+          organizationId,
+          nodeId: node,
+          subnetIndex: 5,
+          projectId: fixture.projectId,
+          environmentId: fixture.environmentId,
+        },
+      });
+      await database.client.containerAddress.createMany({
+        data: [
+          { organizationId, nodeId: node, subnetIndex: 5, host: 2, allocationId: allocation.id },
+          { organizationId, nodeId: node, subnetIndex: 5, host: 3, releasedVersion: 7n },
+        ],
+      });
+      // Another environment took every /27 of the crowded server.
+      await database.client.environmentSubnet.createMany({
+        data: Array.from({ length: 64 }, (_, index) => ({
+          organizationId,
+          nodeId: crowded,
+          subnetIndex: index,
+          releasedVersion: 1n,
+        })),
+      });
+    });
+    const routed: EnvironmentOnServer = {
+      subnet: { index: 5, usedHosts: 2 },
+      plainNeighbour: false,
+      subnetLeft: true,
+    };
+    expect(await networks(applicationId)).toEqual(
+      new Map<string, EnvironmentOnServer>([
+        [node, routed],
+        [crowded, { plainNeighbour: false, subnetLeft: false }],
+      ]),
+    );
+    expect((await networks(workerId)).get(node)).toEqual(routed);
+    await tenant((s) => s.stop(workerId, [workerRelease], now));
   });
 
   it('records a release digest once and reads the deployment steps by prefix', async () => {
