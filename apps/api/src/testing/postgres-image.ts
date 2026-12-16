@@ -4,4 +4,4 @@
  * Renovate updates the three references together.
  */
 export const POSTGRES_TEST_IMAGE =
-  'postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9';
+  'postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49';
