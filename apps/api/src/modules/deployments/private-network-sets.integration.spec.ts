@@ -42,6 +42,24 @@ describe('private network sets with PostgreSQL', () => {
     await fixture.close();
   });
 
+  /** Waits until a statement of this database waits for the organization's advisory lock. */
+  const waitingForTheLock = async (): Promise<void> => {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const waiting = Number(
+        (
+          await sql(
+            `SELECT count(*)::int AS n FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'
+               AND wait_event = 'advisory' AND query ILIKE '%pg_advisory_xact_lock%'`,
+          )
+        ).at(0)?.['n'],
+      );
+      if (waiting > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('nothing waits for the lock');
+  };
+
   /** A server of the mesh: enrolled, then its Hello gives it a WireGuard key and address. */
   const server = async (name: string): Promise<{ id: string; address: string }> => {
     const id = await enrollTestNode(fixture, {
@@ -386,6 +404,8 @@ describe('private network sets with PostgreSQL', () => {
 
   // A run reads only once a placement or change that holds the organization's lock has committed.
   it('makes a run wait for a change that holds the lock', async () => {
+    // Its own server: a run with a member to send to spends a version.
+    await server('private-lockwait');
     const unit = fixture.app.get(PrismaUnitOfWork);
     const store = fixture.app.get<PrivateNetworkStore>(PRIVATE_NETWORK_STORE);
     let release: () => void = () => undefined;
@@ -406,10 +426,13 @@ describe('private network sets with PostgreSQL', () => {
         done = true;
         return version;
       });
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(done).toBe(false);
-    release();
-    await change;
+    try {
+      await waitingForTheLock();
+      expect(done).toBe(false);
+    } finally {
+      release();
+      await change;
+    }
     expect(await sync).toBeGreaterThan(0n);
   });
 
@@ -422,7 +445,24 @@ describe('private network sets with PostgreSQL', () => {
     ).at(0);
     const env = String(current?.['env']);
     const project = { name: String(current?.['project']), slug: String(current?.['slug']) };
-    // The tests above gave this environment its /27s: its name and its project's slug stay.
+    // Its own /27 when the tests above gave it none.
+    const held = Number(
+      (
+        await sql(
+          'SELECT count(*)::int AS n FROM environment_subnets WHERE environment_id = $1 AND released_version IS NULL',
+          [fixture.environmentId],
+        )
+      ).at(0)?.['n'],
+    );
+    if (held === 0) {
+      const own = await server('private-rename');
+      await sql(
+        `INSERT INTO environment_subnets (organization_id, node_id, subnet_index, project_id, environment_id)
+         VALUES ($1, $2, 0, $3, $4)`,
+        [fixture.organizationId, own.id, fixture.projectId, fixture.environmentId],
+      );
+    }
+    // The environment holds a /27: its name and its project's slug stay.
     const renamed = await fixture
       .post(`${fixture.environment}/settings`, 'owner', { name: 'renamed' })
       .expect(409);
@@ -455,13 +495,7 @@ describe('private network sets with PostgreSQL', () => {
       .post(`${fixture.project}/environments`, 'owner', { name: 'racing' })
       .expect(201);
     const environmentId = (created.body as { id: string }).id;
-    const node = String(
-      (
-        await sql('SELECT id FROM nodes WHERE organization_id = $1 LIMIT 1', [
-          fixture.organizationId,
-        ])
-      ).at(0)?.['id'],
-    );
+    const node = (await server('private-race')).id;
     // Another transaction holds the lock: it renames the environment and gives it a /27 there,
     // while an update that still says "racing" waits for the lock.
     const other = new Client({ connectionString: fixture.databaseUrl });
@@ -476,7 +510,7 @@ describe('private network sets with PostgreSQL', () => {
           name: 'racing',
         })
         .then((response) => response);
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await waitingForTheLock();
       await other.query('UPDATE environments SET name = $2 WHERE id = $1', [
         environmentId,
         'raced',

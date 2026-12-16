@@ -280,11 +280,8 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork, private Private
 				// existing one holds it already. A bridge of an environment that left the server
 				// may still hold it: that one gives way when nothing uses it.
 				if spec.Subnet.IsValid() {
-					if err := removeOverlapping(ctx, engine, private, spec.Subnet); err != nil {
+					if err := free(ctx, engine, private, spec.Subnet); err != nil {
 						return journal.Outcome{}, err
-					}
-					if err := private.Free(ctx, spec.Subnet); err != nil {
-						return journal.Outcome{}, fmt.Errorf("private network: %w", err)
 					}
 				}
 				if id, err = engine.CreateNetwork(ctx, spec); err != nil {
@@ -303,11 +300,19 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork, private Private
 	}}}, nil
 }
 
-// removeOverlapping removes the stale routed bridges whose subnet overlaps subnet (removeStale).
-func removeOverlapping(ctx context.Context, engine Engine, private PrivateNetwork, subnet netip.Prefix) error {
+// free says why subnet cannot become a bridge, nil when it can (PrivateNetwork.Free). Only when
+// something overlaps it are the managed networks listed: the stale routed bridges among them are
+// removed (removeStale), and the subnet is checked again. Anything else that overlaps it, or a
+// daemon that cannot say, still refuses it.
+func free(ctx context.Context, engine Engine, private PrivateNetwork, subnet netip.Prefix) error {
+	taken := private.Free(ctx, subnet)
+	if taken == nil {
+		return nil
+	}
+	refused := fmt.Errorf("private network: %w", taken)
 	networks, err := engine.ManagedNetworks(ctx)
 	if err != nil {
-		return fmt.Errorf("list networks: %w", err)
+		return errors.Join(refused, fmt.Errorf("list networks: %w", err))
 	}
 	var overlapping []docker.Network
 	for _, network := range networks {
@@ -315,8 +320,17 @@ func removeOverlapping(ctx context.Context, engine Engine, private PrivateNetwor
 			overlapping = append(overlapping, network)
 		}
 	}
-	_, err = removeStale(ctx, engine, private, overlapping)
-	return err
+	removed, err := removeStale(ctx, engine, private, overlapping)
+	if err != nil {
+		return errors.Join(refused, err)
+	}
+	if removed == 0 {
+		return refused
+	}
+	if err := private.Free(ctx, subnet); err != nil {
+		return fmt.Errorf("private network: %w", err)
+	}
+	return nil
 }
 
 // removeStale removes, of networks, each bridge left by an environment that is no longer on the

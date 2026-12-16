@@ -25,6 +25,7 @@ type fakeEngine struct {
 	// createdNetworks counts the networks CreateNetwork made; removedNetworks names the ones
 	// RemoveNetwork removed, and summaries are the managed containers ManagedContainers lists.
 	createdNetworks int
+	listedNetworks  int
 	removedNetworks []string
 	summaries       []docker.ContainerSummary
 	volumes         map[string]docker.Volume
@@ -127,6 +128,7 @@ func (f *fakeEngine) NetworkByName(_ context.Context, name string) (docker.Netwo
 func (f *fakeEngine) ManagedNetworks(context.Context) ([]docker.Network, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.listedNetworks++
 	var networks []docker.Network
 	for _, network := range f.networks {
 		if network.Labels[docker.ManagedLabel] == "true" {
@@ -700,7 +702,7 @@ func TestEnsureNetworkReplacesAStaleRoutedBridge(t *testing.T) {
 		}
 		return summary
 	}
-	ensure := func(engine *fakeEngine, private *fakeNetwork, name, subnet string) error {
+	ensure := func(engine Engine, private PrivateNetwork, name, subnet string) error {
 		plan, err := ensureNetwork(engine, &agentv1.EnsureNetwork{Name: name, Subnet: subnet}, private)
 		if err != nil {
 			return err
@@ -721,14 +723,32 @@ func TestEnsureNetworkReplacesAStaleRoutedBridge(t *testing.T) {
 		t.Fatalf("removed %v, created %d, network %+v", engine.removedNetworks, engine.createdNetworks, engine.networks["sk-env-prod-routed"])
 	}
 
-	// Another environment's old bridge still holds the subnet: removed before Free checks it.
+	// Another environment's old bridge still holds the subnet: Free sees it, it is removed, and
+	// Free then finds the subnet free.
 	engine = newFakeEngine()
 	engine.networks["sk-env-gone-routed"] = bridge("gone", "sk-env-gone-routed", "10.216.8.0/27")
-	if err := ensure(engine, &fakeNetwork{}, "sk-env-prod-routed", "10.216.8.0/27"); err != nil {
+	if err := ensure(engine, overlapping{&fakeNetwork{}, engine}, "sk-env-prod-routed", "10.216.8.0/27"); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(engine.removedNetworks, []string{"sk-env-gone-routed"}) || engine.createdNetworks != 1 {
 		t.Fatalf("removed %v, created %d", engine.removedNetworks, engine.createdNetworks)
+	}
+
+	// The stale bridge goes, but a network Shipkeep does not manage still overlaps: refused.
+	engine = newFakeEngine()
+	engine.networks["sk-env-gone-routed"] = bridge("gone", "sk-env-gone-routed", "10.216.8.0/27")
+	foreign := bridge("vpn", "vpn", "10.216.8.0/26")
+	foreign.Labels = nil
+	engine.networks["vpn"] = foreign
+	if err := ensure(engine, overlapping{&fakeNetwork{}, engine}, "sk-env-prod-routed", "10.216.8.0/27"); err == nil || engine.createdNetworks != 0 ||
+		!slices.Equal(engine.removedNetworks, []string{"sk-env-gone-routed"}) {
+		t.Fatalf("%v, removed %v, created %d", err, engine.removedNetworks, engine.createdNetworks)
+	}
+
+	// A free subnet lists nothing: a daemon with many networks never slows or blocks it.
+	engine = newFakeEngine()
+	if err := ensure(engine, overlapping{&fakeNetwork{}, engine}, "sk-env-prod-routed", "10.216.8.0/27"); err != nil || engine.listedNetworks != 0 {
+		t.Fatalf("%v, listed %d times", err, engine.listedNetworks)
 	}
 
 	// Never removed: one a container uses, running or not; one the set still names; one Shipkeep
@@ -825,7 +845,7 @@ func TestEnsureNetworkFailsWhenAStaleBridgeCannotBeChecked(t *testing.T) {
 		stale := docker.Network{ID: "old", Name: "sk-env-gone-routed", Labels: map[string]string{docker.ManagedLabel: "true"}, Options: map[string]string{docker.GatewayModeIPv4: "routed"}}
 		stale.IPAM.Config = []docker.IPAMConfig{{Subnet: "10.216.8.0/27", Gateway: "10.216.8.1"}}
 		engine.networks[stale.Name] = stale
-		plan, err := ensureNetwork(engine, &agentv1.EnsureNetwork{Name: "sk-env-prod-routed", Subnet: "10.216.8.0/27"}, &fakeNetwork{})
+		plan, err := ensureNetwork(engine, &agentv1.EnsureNetwork{Name: "sk-env-prod-routed", Subnet: "10.216.8.0/27"}, overlapping{&fakeNetwork{}, engine.fakeEngine})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -833,4 +853,22 @@ func TestEnsureNetworkFailsWhenAStaleBridgeCannotBeChecked(t *testing.T) {
 			t.Fatalf("%s: %v, %d created", name, err, engine.createdNetworks)
 		}
 	}
+}
+
+// overlapping is a private network whose Free sees the routed bridges of the fake daemon, as the
+// kernel sees their addresses.
+type overlapping struct {
+	*fakeNetwork
+	engine *fakeEngine
+}
+
+func (o overlapping) Free(_ context.Context, subnet netip.Prefix) error {
+	o.engine.mu.Lock()
+	defer o.engine.mu.Unlock()
+	for _, network := range o.engine.networks {
+		if held, ok := network.RoutedSubnet(); ok && held.Overlaps(subnet) {
+			return errors.New("a network of the server overlaps this routed network's subnet")
+		}
+	}
+	return nil
 }
