@@ -43,13 +43,10 @@ vulnerabilities:
       golang.org/x/net/html in the caddy binary, which parses no HTML: its templates handler is not
       configured.
     expired_at: 2026-12-30
-  - id: CVE-2026-97044
-    paths:
-      - 'usr/bin/caddy'
-    statement: >-
-      CPU spent converting a long invalid Unicode host name to ASCII. Caddy converts only the host
-      names of its own configuration, when it loads it, not those of requests.
-    expired_at: 2026-12-30
+  # CVE-2026-97044 (IDNA conversion of a long invalid host name) is not accepted for Caddy: on every
+  # TLS handshake, its connection policies convert the client's SNI with idna.ToASCII when it is not
+  # ASCII (asciiServerNameForMatch, caddytls), before any policy applies. The caddy scan fails on it
+  # until a Caddy release carries x/net 0.64.0 and Go 1.26.12 or 1.27.5.
   - id: CVE-2026-97047
     paths:
       - 'usr/bin/caddy'
