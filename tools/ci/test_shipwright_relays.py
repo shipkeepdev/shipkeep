@@ -352,6 +352,11 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(workflow("shipwright-collector.yml")["name"], "Shipwright PR signal")
         job = w["jobs"]["request"]
         self.assertEqual(job["permissions"], {"pull-requests": "read"})
+        # A pull request event asks for a review only while automatic reviews are on; a command
+        # does not depend on that switch.
+        signal_clause = job["if"].split("github.event_name == 'issue_comment'")[0]
+        self.assertIn("vars.SHIPWRIGHT_REVIEW_AUTOMATIC == 'true'", signal_clause)
+        self.assertEqual(job["if"].count("SHIPWRIGHT_REVIEW_AUTOMATIC"), 1)
         for guard in ("SHIPWRIGHT_REVIEW_ENABLED == 'true'", "workflow_run.conclusion == 'success'",
                       "head_repository.full_name == github.repository", "comment.author_association"):
             self.assertIn(guard, job["if"])
