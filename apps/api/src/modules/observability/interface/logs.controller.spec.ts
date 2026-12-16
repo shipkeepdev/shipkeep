@@ -40,11 +40,12 @@ describe('the logs route', () => {
     expect(await invalid({ order: 'random' })).toEqual(['order']);
   });
 
-  it('takes a forward read cursor as a whole count of lines, and nothing else (#602)', async () => {
+  it('takes a forward read cursor as a whole number, and nothing else (#666)', async () => {
     const from = '2026-11-25T11:00:00.123456789Z';
-    expect(await invalid({ from, order: 'oldest', after: '400' })).toEqual([]);
-    for (const after of ['-1', '1.5', '100001', 'x', '1e3; drop'])
-      expect(await invalid({ from, order: 'oldest', after })).toEqual(['after']);
+    for (const key of ['0', '400', '9007199254740991'])
+      expect(await invalid({ from, order: 'oldest', key })).toEqual([]);
+    for (const key of ['-1', '1.5', '01', '12345678901234567', 'x', '1e3; drop', '7) or (*', ''])
+      expect(await invalid({ from, order: 'oldest', key })).toEqual(['key']);
   });
 
   it('refuses a cursor without the forward read it goes on from', async () => {
@@ -59,19 +60,19 @@ describe('the logs route', () => {
     // A `from` within the allowed period: only the cursor check can refuse these.
     const from = new Date(Date.now() - 60_000).toISOString();
     for (const query of [
-      { after: 200 },
-      { after: 200, from },
-      { after: 200, order: 'oldest' as const },
+      { key: '200' },
+      { key: '200', from },
+      { key: '200', order: 'oldest' as const },
     ])
       await expect(controller.applicationLogs(request, application, query)).rejects.toThrow(
-        'after reads forward from from: it needs from and order=oldest.',
+        'key reads forward from from: it needs from and order=oldest.',
       );
     await expect(
       controller.buildOutput(
         request,
         { ...application, deploymentId: '019d0000-0000-7000-8000-0000000000d1' },
-        { after: 200 },
+        { key: '200' },
       ),
-    ).rejects.toThrow('after reads forward from from: it needs from.');
+    ).rejects.toThrow('key reads forward from from: it needs from.');
   });
 });

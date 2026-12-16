@@ -233,7 +233,7 @@ export class ActionOutputPanel {
           deploymentId,
           output,
           {
-            ...(at ? { from: at.from, ...(at.after ? { after: at.after } : {}) } : {}),
+            ...(at ? { from: at.from, ...(at.key === undefined ? {} : { key: at.key }) } : {}),
             limit: LIMIT,
           },
         );

@@ -6,6 +6,7 @@ import {
   ConnectResponseSchema,
   type ConnectRequest,
   type ConnectResponse,
+  type StateReport,
 } from '@shipkeep/proto-ts';
 
 import { AgentActions } from '../application/agent-actions';
@@ -18,6 +19,7 @@ import { MeshPeers } from '../application/mesh-peers';
 import { PrivateNetworkReports } from '../application/private-network-reports';
 import { WireGuardMembership } from '../application/wireguard-membership';
 import { NodeAuthenticationError, type NodeIdentity } from '../domain/node-identity';
+import { REPORT_BURST, REPORT_EVERY_MS, ReportBudget } from '../domain/report-budget';
 
 import { nextFrame, tick, waitForFrame } from './stream-frames';
 
@@ -33,6 +35,12 @@ const recordEveryMs = 10_000;
 @Injectable()
 export class NodeStream {
   private readonly active = new Map<string, AbortController>();
+  /**
+   * Each node's state report budget (#659), kept across its streams: a node that opens a new one,
+   * on the same HTTP/2 connection or not, does not get a fresh burst. One small entry per node
+   * that ever connected to this process.
+   */
+  private readonly budgets = new Map<string, ReportBudget>();
   private readonly logger = new Logger(NodeStream.name);
 
   constructor(
@@ -64,10 +72,24 @@ export class NodeStream {
     let recordedAt = 0;
     // Actions sent on this stream; a new stream redelivers every unfinished one.
     const sent = new Set<string>();
+    // State reports past the budget (#659): the latest waits for a place, and replaces the one
+    // waiting, since each report is the node's whole state.
+    const budget = this.budgets.get(key) ?? new ReportBudget(Date.now());
+    this.budgets.set(key, budget);
+    let waiting: StateReport | undefined;
+    let heldBack = false;
     try {
       while (!signal.aborted) {
         // Poll even a silent peer: revocation, expiry and removal must terminate existing streams.
         const credential = await this.authenticate.execute(identity);
+        // A held report of a stale epoch is refused before it takes a place in the budget.
+        if (waiting && waiting.leaseEpoch !== BigInt(credential.leaseEpoch))
+          throw new ConnectError('state report with a stale epoch', Code.FailedPrecondition);
+        if (waiting && budget.take(Date.now())) {
+          const report = waiting;
+          waiting = undefined;
+          await this.reports.deliver(identity, report);
+        }
         if (hello)
           for (const request of await this.actions.deliverable(identity, sent)) {
             sent.add(request.actionId);
@@ -79,7 +101,18 @@ export class NodeStream {
             throw new ConnectError('agent stream idle timeout', Code.DeadlineExceeded);
           continue;
         }
-        if (result.done) return;
+        if (result.done) {
+          // The agent closed its stream: the report held back is its last state, handled now if
+          // the budget has a place for it. Otherwise it goes, as a reconnect must not bypass the
+          // budget: the agent's next session starts with a full report, which takes its turn.
+          if (
+            waiting &&
+            waiting.leaseEpoch === BigInt(credential.leaseEpoch) &&
+            budget.take(Date.now())
+          )
+            await this.reports.deliver(identity, waiting);
+          return;
+        }
         lastMessage = Date.now();
         const message = result.value.msg;
         if (!hello) {
@@ -136,7 +169,18 @@ export class NodeStream {
         } else if (message.case === 'stateReport') {
           if (message.value.leaseEpoch !== BigInt(credential.leaseEpoch))
             throw new ConnectError('state report with a stale epoch', Code.FailedPrecondition);
-          await this.reports.deliver(identity, message.value);
+          if (budget.take(Date.now())) {
+            waiting = undefined;
+            await this.reports.deliver(identity, message.value);
+          } else {
+            waiting = message.value;
+            if (!heldBack) {
+              heldBack = true;
+              this.logger.warn(
+                `State reports of node ${identity.nodeId} come faster than ${String(REPORT_BURST)} at once and one every ${String(REPORT_EVERY_MS / 1000)} seconds: the latest waits for its turn`,
+              );
+            }
+          }
         } else if (message.case === 'metricsReport') {
           // Accepted only when Welcome announced it; never awaited, so heartbeats keep flowing.
           if (!this.metrics.accepting || message.value.leaseEpoch !== BigInt(credential.leaseEpoch))

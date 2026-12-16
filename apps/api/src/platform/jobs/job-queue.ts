@@ -2,6 +2,7 @@ import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@ne
 import { PgBoss } from 'pg-boss';
 
 import { AppConfig } from '../config/app-config';
+import { CONNECTION_NAME, withConnectionName } from '../prisma/connection-name';
 import { assertUtcSession, SESSION_ZONE, UTC_SESSION } from '../prisma/utc-session';
 
 /** PostgreSQL is the only durable queue dependency (ADR 0004). */
@@ -11,7 +12,10 @@ export class JobQueue extends PgBoss implements OnModuleInit, OnModuleDestroy {
 
   constructor(config: AppConfig) {
     super({
-      connectionString: config.get('DATABASE_URL').expose(),
+      // This process's sessions, apart from those another one left (#626), named whatever the
+      // connection string says.
+      connectionString: withConnectionName(config.get('DATABASE_URL').expose()),
+      application_name: CONNECTION_NAME,
       schema: 'shipkeep_jobs',
       // Provisioned by migrations; the runtime login cannot create database schemas.
       createSchema: false,

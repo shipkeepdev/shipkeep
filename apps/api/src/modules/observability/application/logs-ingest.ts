@@ -8,6 +8,7 @@ import type { NodeIdentity } from '../../fleet/domain/node-identity';
 import {
   batchBytes,
   ByteRate,
+  LineKeys,
   type LogInput,
   logRecords,
   MAX_LOG_WAIT_MS,
@@ -42,6 +43,8 @@ export class LogsIngest implements OnModuleInit {
   /** Batches waiting for their quota, and batches being looked up and written, of all nodes. */
   private waits = 0;
   private writes = 0;
+  /** One sequence for every write, so that keys follow the order lines reach the store (#666). */
+  private readonly keys = new LineKeys();
 
   constructor(
     private readonly batches: LogBatches,
@@ -142,7 +145,10 @@ export class LogsIngest implements OnModuleInit {
         : [],
     }));
     signal.throwIfAborted();
-    await store.write(logRecords(entries, found.containers, identity, now, found.actions), signal);
+    await store.write(
+      logRecords(entries, found.containers, identity, now, this.keys, found.actions),
+      signal,
+    );
   }
 
   private rate(nodeId: string): ByteRate {

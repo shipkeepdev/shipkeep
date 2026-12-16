@@ -41,6 +41,7 @@ const record = {
   instance: '1',
   node: 'n',
   stream: 'stdout' as const,
+  line_key: '1797000000000000',
 };
 
 describe('the VictoriaLogs store', () => {
