@@ -7,7 +7,7 @@ name: shipkeep-dev
 
 services:
   postgres:
-    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    image: postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
     environment:
       POSTGRES_USER: shipkeep
       POSTGRES_PASSWORD: shipkeep
@@ -24,7 +24,7 @@ services:
     restart: unless-stopped
 
   victorialogs:
-    image: victoriametrics/victoria-logs:v1.54.0@sha256:ee4e820cac3721f5f5d91641b950c22439593adc4224f9655e5333d5a84c1dfe
+    image: victoriametrics/victoria-logs:v1.56.0@sha256:66f069eca6c23ac2480e4344df62e70875834d90659d54897ab8ab46380ab673
     command:
       - -storageDataPath=/victoria-logs-data
       - -retentionPeriod=30d
@@ -50,7 +50,7 @@ services:
 
   registry:
     # CNCF Distribution (ADR 0012). Loopback only until WireGuard lands (M4.1).
-    image: registry:3.1.3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469
+    image: registry:3.1.4@sha256:41d26afe8fcc6a4207477775043700b6a3af939268b9d5b44b8af9bd6aeef2c0
     environment:
       REGISTRY_STORAGE_DELETE_ENABLED: 'true'
       REGISTRY_HTTP_ADDR: 0.0.0.0:5000
