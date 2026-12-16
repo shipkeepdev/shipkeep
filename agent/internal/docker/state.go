@@ -14,6 +14,10 @@ type ContainerSummary struct {
 	Labels map[string]string `json:"Labels"`
 	// SizeRw is the size of the container's writable layer, only in ManagedContainersWithSize.
 	SizeRw int64 `json:"SizeRw"`
+	// NetworkSettings names the networks the container is attached to, running or not.
+	NetworkSettings struct {
+		Networks map[string]struct{} `json:"Networks"`
+	} `json:"NetworkSettings"`
 }
 
 // ManagedContainers includes stopped containers; an Engine failure never becomes an empty list.

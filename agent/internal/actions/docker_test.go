@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -21,8 +22,11 @@ const digest = "sha256:" + "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12
 type fakeEngine struct {
 	mu       sync.Mutex
 	networks map[string]docker.Network
-	// createdNetworks counts the networks CreateNetwork made.
+	// createdNetworks counts the networks CreateNetwork made; removedNetworks names the ones
+	// RemoveNetwork removed, and summaries are the managed containers ManagedContainers lists.
 	createdNetworks int
+	removedNetworks []string
+	summaries       []docker.ContainerSummary
 	volumes         map[string]docker.Volume
 	images          map[string]docker.Image
 	pulls           []string
@@ -118,6 +122,37 @@ func (f *fakeEngine) NetworkByName(_ context.Context, name string) (docker.Netwo
 		return network, nil
 	}
 	return docker.Network{}, docker.ErrNotFound
+}
+
+func (f *fakeEngine) ManagedNetworks(context.Context) ([]docker.Network, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var networks []docker.Network
+	for _, network := range f.networks {
+		if network.Labels[docker.ManagedLabel] == "true" {
+			networks = append(networks, network)
+		}
+	}
+	return networks, nil
+}
+
+func (f *fakeEngine) RemoveNetwork(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for name, network := range f.networks {
+		if network.ID == id {
+			delete(f.networks, name)
+			f.removedNetworks = append(f.removedNetworks, name)
+			return nil
+		}
+	}
+	return docker.ErrNotFound
+}
+
+func (f *fakeEngine) ManagedContainers(context.Context) ([]docker.ContainerSummary, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.summaries, nil
 }
 
 func (f *fakeEngine) CreateNetwork(_ context.Context, spec docker.NetworkSpec) (string, error) {
@@ -316,7 +351,6 @@ func TestEnsureNetworkCreatesARoutedNetworkOnce(t *testing.T) {
 		return network
 	}
 	for name, existing := range map[string]docker.Network{
-		"routed on another subnet":         other("10.216.8.32/27", "10.216.8.33", routed),
 		"plain, its subnet Docker's":       other("", "", nil),
 		"on the same subnet, not routed":   other("10.216.8.0/27", "10.216.8.1", nil),
 		"on the same subnet, in NAT mode":  other("10.216.8.0/27", "10.216.8.1", map[string]string{docker.GatewayModeIPv4: "nat"}),
@@ -644,5 +678,159 @@ func TestRemoveVolumeNeedsConfirmationAndManagedVolume(t *testing.T) {
 	foreign.volumes["sk-data"] = docker.Volume{Name: "sk-data"}
 	if succeeded(remove(foreign, confirmer{}, "sk-data")) || len(foreign.removed) != 0 {
 		t.Fatal("removed an unmanaged volume")
+	}
+}
+
+// ADR 0034: an environment that left a server and comes back gets another /27, while its bridge
+// may still hold the old one under the same name. That bridge, and one of another environment
+// that still holds the subnet, give way when the set no longer names them and nothing uses them.
+func TestEnsureNetworkReplacesAStaleRoutedBridge(t *testing.T) {
+	managed := map[string]string{docker.ManagedLabel: "true"}
+	bridge := func(id, name, subnet string) docker.Network {
+		network := docker.Network{ID: id, Name: name, Labels: managed, Options: map[string]string{docker.GatewayModeIPv4: "routed"}}
+		prefix := netip.MustParsePrefix(subnet)
+		network.IPAM.Config = []docker.IPAMConfig{{Subnet: subnet, Gateway: prefix.Addr().Next().String()}}
+		return network
+	}
+	attached := func(networks ...string) docker.ContainerSummary {
+		var summary docker.ContainerSummary
+		summary.NetworkSettings.Networks = map[string]struct{}{}
+		for _, network := range networks {
+			summary.NetworkSettings.Networks[network] = struct{}{}
+		}
+		return summary
+	}
+	ensure := func(engine *fakeEngine, private *fakeNetwork, name, subnet string) error {
+		plan, err := ensureNetwork(engine, &agentv1.EnsureNetwork{Name: name, Subnet: subnet}, private)
+		if err != nil {
+			return err
+		}
+		_, err = plan.Steps[0].Apply(context.Background())
+		return err
+	}
+
+	// Same name, the /27 it held before: removed, then created on the new one.
+	engine := newFakeEngine()
+	engine.networks["sk-env-prod-routed"] = bridge("old", "sk-env-prod-routed", "10.216.8.32/27")
+	engine.summaries = []docker.ContainerSummary{attached("sk-env-other-routed")}
+	if err := ensure(engine, &fakeNetwork{}, "sk-env-prod-routed", "10.216.8.0/27"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(engine.removedNetworks, []string{"sk-env-prod-routed"}) || engine.createdNetworks != 1 ||
+		!engine.networks["sk-env-prod-routed"].Routed(netip.MustParsePrefix("10.216.8.0/27"), netip.MustParseAddr("10.216.8.1")) {
+		t.Fatalf("removed %v, created %d, network %+v", engine.removedNetworks, engine.createdNetworks, engine.networks["sk-env-prod-routed"])
+	}
+
+	// Another environment's old bridge still holds the subnet: removed before Free checks it.
+	engine = newFakeEngine()
+	engine.networks["sk-env-gone-routed"] = bridge("gone", "sk-env-gone-routed", "10.216.8.0/27")
+	if err := ensure(engine, &fakeNetwork{}, "sk-env-prod-routed", "10.216.8.0/27"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(engine.removedNetworks, []string{"sk-env-gone-routed"}) || engine.createdNetworks != 1 {
+		t.Fatalf("removed %v, created %d", engine.removedNetworks, engine.createdNetworks)
+	}
+
+	// Never removed: one a container uses, running or not; one the set still names; one Shipkeep
+	// does not manage; a plain one; and nothing at all before the set names the new network.
+	for name, setup := range map[string]func(*fakeEngine, *fakeNetwork){
+		"attached to a container": func(e *fakeEngine, _ *fakeNetwork) {
+			e.networks["sk-env-prod-routed"] = bridge("old", "sk-env-prod-routed", "10.216.8.32/27")
+			e.summaries = []docker.ContainerSummary{attached("sk-env-prod-routed")}
+		},
+		"named by the set": func(e *fakeEngine, n *fakeNetwork) {
+			e.networks["sk-env-prod-routed"] = bridge("old", "sk-env-prod-routed", "10.216.8.32/27")
+			n.named = map[string]bool{"sk-env-prod-routed 10.216.8.32/27": true}
+		},
+		"not set yet": func(e *fakeEngine, n *fakeNetwork) {
+			e.networks["sk-env-prod-routed"] = bridge("old", "sk-env-prod-routed", "10.216.8.32/27")
+			n.notReady = errors.New("not in the set")
+		},
+	} {
+		engine := newFakeEngine()
+		private := &fakeNetwork{}
+		setup(engine, private)
+		if err := ensure(engine, private, "sk-env-prod-routed", "10.216.8.0/27"); err == nil || len(engine.removedNetworks) != 0 {
+			t.Fatalf("%s: %v, removed %v", name, err, engine.removedNetworks)
+		}
+	}
+	for name, network := range map[string]docker.Network{
+		"not managed": {ID: "x", Name: "sk-env-gone-routed", Options: map[string]string{docker.GatewayModeIPv4: "routed"},
+			IPAM: bridge("", "", "10.216.8.0/27").IPAM},
+		"plain":            {ID: "y", Name: "sk-env-gone", Labels: managed, IPAM: bridge("", "", "10.216.8.0/27").IPAM},
+		"named by the set": bridge("z", "sk-env-other-routed", "10.216.8.0/27"),
+	} {
+		engine := newFakeEngine()
+		engine.networks[network.Name] = network
+		private := &fakeNetwork{taken: errors.New("a network of the server overlaps this subnet")}
+		if name == "named by the set" {
+			private.named = map[string]bool{"sk-env-other-routed 10.216.8.0/27": true, "sk-env-prod-routed 10.216.8.0/27": true}
+		}
+		if err := ensure(engine, private, "sk-env-prod-routed", "10.216.8.0/27"); err == nil || len(engine.removedNetworks) != 0 {
+			t.Fatalf("overlapping %s: %v, removed %v", name, err, engine.removedNetworks)
+		}
+	}
+}
+
+// removeStale never trusts the listing's label filter alone: a network Shipkeep does not manage,
+// even routed and named by nothing, stays.
+func TestRemoveStaleKeepsNetworksShipkeepDoesNotManage(t *testing.T) {
+	engine := newFakeEngine()
+	foreign := docker.Network{ID: "f", Name: "sk-env-gone-routed", Options: map[string]string{docker.GatewayModeIPv4: "routed"}}
+	foreign.IPAM.Config = []docker.IPAMConfig{{Subnet: "10.216.8.0/27", Gateway: "10.216.8.1"}}
+	engine.networks[foreign.Name] = foreign
+	removed, err := removeStale(context.Background(), engine, &fakeNetwork{}, []docker.Network{foreign})
+	if err != nil || removed != 0 || len(engine.removedNetworks) != 0 {
+		t.Fatalf("removed %d (%v): %v", removed, engine.removedNetworks, err)
+	}
+}
+
+// failingNetworks is a daemon whose network listing, container listing or removal fails.
+type failingNetworks struct {
+	*fakeEngine
+	list, containers, remove error
+}
+
+func (f failingNetworks) ManagedNetworks(ctx context.Context) ([]docker.Network, error) {
+	if f.list != nil {
+		return nil, f.list
+	}
+	return f.fakeEngine.ManagedNetworks(ctx)
+}
+
+func (f failingNetworks) ManagedContainers(ctx context.Context) ([]docker.ContainerSummary, error) {
+	if f.containers != nil {
+		return nil, f.containers
+	}
+	return f.fakeEngine.ManagedContainers(ctx)
+}
+
+func (f failingNetworks) RemoveNetwork(ctx context.Context, id string) error {
+	if f.remove != nil {
+		return f.remove
+	}
+	return f.fakeEngine.RemoveNetwork(ctx, id)
+}
+
+// A daemon that cannot list or remove fails the step, which the journal retries: no network is
+// created over a bridge that may still hold the subnet.
+func TestEnsureNetworkFailsWhenAStaleBridgeCannotBeChecked(t *testing.T) {
+	failure := errors.New("daemon unavailable")
+	for name, engine := range map[string]failingNetworks{
+		"listing networks":   {list: failure},
+		"listing containers": {containers: failure},
+		"removing":           {remove: failure},
+	} {
+		engine.fakeEngine = newFakeEngine()
+		stale := docker.Network{ID: "old", Name: "sk-env-gone-routed", Labels: map[string]string{docker.ManagedLabel: "true"}, Options: map[string]string{docker.GatewayModeIPv4: "routed"}}
+		stale.IPAM.Config = []docker.IPAMConfig{{Subnet: "10.216.8.0/27", Gateway: "10.216.8.1"}}
+		engine.networks[stale.Name] = stale
+		plan, err := ensureNetwork(engine, &agentv1.EnsureNetwork{Name: "sk-env-prod-routed", Subnet: "10.216.8.0/27"}, &fakeNetwork{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := plan.Steps[0].Apply(context.Background()); !errors.Is(err, failure) || engine.createdNetworks != 0 {
+			t.Fatalf("%s: %v, %d created", name, err, engine.createdNetworks)
+		}
 	}
 }

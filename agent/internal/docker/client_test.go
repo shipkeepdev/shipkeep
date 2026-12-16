@@ -260,3 +260,62 @@ func TestClientReadsTheDaemonProxies(t *testing.T) {
 		t.Fatal("a failing daemon gave proxy settings")
 	}
 }
+
+// A stale routed bridge is found by Shipkeep's label and removed by its full id only: a name, a
+// prefix or a path never reaches DELETE.
+func TestClientListsManagedNetworksAndRemovesThemByID(t *testing.T) {
+	id := strings.Repeat("ab", 32)
+	var deleted []string
+	var filter string
+	client := fakeDaemon(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/"+apiVersion+"/networks":
+			filter = r.URL.Query().Get("filters")
+			_ = json.NewEncoder(w).Encode([]Network{{ID: id, Name: "sk-env-old-routed"}})
+		case r.Method == http.MethodDelete:
+			deleted = append(deleted, r.URL.EscapedPath())
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	networks, err := client.ManagedNetworks(context.Background())
+	if err != nil || len(networks) != 1 || networks[0].ID != id || filter != `{"label":["`+ManagedLabel+`=true"]}` {
+		t.Fatalf("got %v, %v, filter %q", networks, err, filter)
+	}
+	if err := client.RemoveNetwork(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "sk-env-old-routed", id[:12], id + "0", strings.ToUpper(id), "../containers/" + id[:50], id[:63] + "/"} {
+		if err := client.RemoveNetwork(context.Background(), bad); !errors.Is(err, errNetworkID) {
+			t.Fatalf("removed %q: %v", bad, err)
+		}
+	}
+	if len(deleted) != 1 || deleted[0] != "/"+apiVersion+"/networks/"+id {
+		t.Fatalf("deleted %v", deleted)
+	}
+}
+
+func TestNetworkRoutedSubnet(t *testing.T) {
+	network := func(mode string, subnets ...string) Network {
+		n := Network{Options: map[string]string{GatewayModeIPv4: mode}}
+		for _, subnet := range subnets {
+			n.IPAM.Config = append(n.IPAM.Config, IPAMConfig{Subnet: subnet})
+		}
+		return n
+	}
+	if subnet, ok := network("routed", "10.216.8.0/27").RoutedSubnet(); !ok || subnet != netip.MustParsePrefix("10.216.8.0/27") {
+		t.Fatalf("routed: %v %v", subnet, ok)
+	}
+	for name, n := range map[string]Network{
+		"nat":           network("nat", "10.216.8.0/27"),
+		"no range":      network("routed"),
+		"two ranges":    network("routed", "10.216.8.0/27", "10.216.8.32/27"),
+		"not a subnet":  network("routed", "10.216.8.0"),
+		"an IPv6 range": network("routed", "fd00::/64"),
+	} {
+		if _, ok := n.RoutedSubnet(); ok {
+			t.Fatalf("%s taken for a routed network", name)
+		}
+	}
+}

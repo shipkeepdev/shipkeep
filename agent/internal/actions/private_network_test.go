@@ -24,6 +24,19 @@ type fakeNetwork struct {
 	taken    error
 	created  int
 	asked    []string
+	// named are the routed networks the held set names, as name and subnet; nil means those Ready
+	// was asked about while it answered nil, as with a real set.
+	named map[string]bool
+}
+
+func (n *fakeNetwork) Named(network string, subnet netip.Prefix) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	key := network + " " + subnet.String()
+	if n.named != nil {
+		return n.named[key]
+	}
+	return n.notReady == nil && slices.Contains(n.asked, key)
 }
 
 func (n *fakeNetwork) Ready(_ context.Context, network string, subnet netip.Prefix) error {

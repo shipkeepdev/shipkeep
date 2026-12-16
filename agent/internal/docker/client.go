@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -179,6 +180,19 @@ func (n Network) Routed(subnet netip.Prefix, gateway netip.Addr) bool {
 		n.IPAM.Config[0].Subnet == subnet.String() && n.IPAM.Config[0].Gateway == gateway.String()
 }
 
+// RoutedSubnet is the subnet of a network created in the routed IPv4 gateway mode with one address
+// range, and false for any other network.
+func (n Network) RoutedSubnet() (netip.Prefix, bool) {
+	if n.Options[GatewayModeIPv4] != "routed" || len(n.IPAM.Config) != 1 {
+		return netip.Prefix{}, false
+	}
+	subnet, err := netip.ParsePrefix(n.IPAM.Config[0].Subnet)
+	if err != nil || !subnet.Addr().Is4() {
+		return netip.Prefix{}, false
+	}
+	return subnet.Masked(), true
+}
+
 // Volume is the subset of a volume the agent relies on.
 type Volume struct {
 	Name   string            `json:"Name"`
@@ -221,6 +235,35 @@ func (c *Client) NetworkByName(ctx context.Context, name string) (Network, error
 		}
 	}
 	return Network{}, ErrNotFound
+}
+
+// ManagedNetworks lists the networks that carry Shipkeep's label, whatever their name.
+func (c *Client) ManagedNetworks(ctx context.Context) ([]Network, error) {
+	filters, err := json.Marshal(map[string][]string{"label": {ManagedLabel + "=true"}})
+	if err != nil {
+		return nil, fmt.Errorf("encode network filter: %w", err)
+	}
+	var networks []Network
+	if err := c.do(ctx, http.MethodGet, "/networks?filters="+url.QueryEscape(string(filters)), nil, &networks); err != nil {
+		return nil, err
+	}
+	return networks, nil
+}
+
+// networkID is a network's full id, as Docker lists it: removing by id never matches a prefix or a
+// name.
+var networkID = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// errNetworkID refuses to remove a network by anything but its full id.
+var errNetworkID = errors.New("docker: a network is removed by its full id")
+
+// RemoveNetwork removes the network whose full id is id. Docker refuses one that a running
+// container is attached to.
+func (c *Client) RemoveNetwork(ctx context.Context, id string) error {
+	if !networkID.MatchString(id) {
+		return errNetworkID
+	}
+	return c.do(ctx, http.MethodDelete, "/networks/"+id, nil, nil)
 }
 
 // CreateNetwork creates the bridge network spec describes.

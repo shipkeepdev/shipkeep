@@ -26,6 +26,9 @@ type PrivateNetwork interface {
 	// Free says why subnet cannot become a bridge, nil when no network of the server overlaps
 	// it: asked right before a routed network is created.
 	Free(ctx context.Context, subnet netip.Prefix) error
+	// Named reports whether the set the node holds names the routed network network on subnet: one
+	// it does not name is no environment's here any more.
+	Named(network string, subnet netip.Prefix) bool
 	// NetworkCreated wakes the DNS for a gateway that now exists.
 	NetworkCreated()
 }

@@ -23,6 +23,9 @@ import (
 type Engine interface {
 	NetworkByName(ctx context.Context, name string) (docker.Network, error)
 	CreateNetwork(ctx context.Context, spec docker.NetworkSpec) (string, error)
+	ManagedNetworks(ctx context.Context) ([]docker.Network, error)
+	RemoveNetwork(ctx context.Context, id string) error
+	ManagedContainers(ctx context.Context) ([]docker.ContainerSummary, error)
 	Volume(ctx context.Context, name string) (docker.Volume, error)
 	CreateVolume(ctx context.Context, name string, labels map[string]string) error
 	RemoveVolume(ctx context.Context, name string) error
@@ -235,6 +238,14 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork, private Private
 		Name:      "ensure",
 		RetrySafe: true,
 		Apply: func(ctx context.Context) (journal.Outcome, error) {
+			if spec.Subnet.IsValid() {
+				// The node serves a routed network only while its private network can, and only one
+				// its set names: checked first, so that nothing below is removed for a set the node
+				// does not hold yet.
+				if err := private.Ready(ctx, name, spec.Subnet); err != nil {
+					return journal.Outcome{}, fmt.Errorf("private network: %w", err)
+				}
+			}
 			existing, err := engine.NetworkByName(ctx, name)
 			found := err == nil
 			switch {
@@ -246,23 +257,32 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork, private Private
 				// plain network keeps the internal flag it was asked for.
 				if spec.Subnet.IsValid() && !existing.Routed(spec.Subnet, spec.Gateway) ||
 					!spec.Subnet.IsValid() && (existing.Options[docker.GatewayModeIPv4] == "routed" || existing.Internal != spec.Internal) {
-					return journal.Outcome{}, errNetworkMismatch
+					// The environment's earlier bridge, on the /27 it held before it left the server,
+					// gives way when nothing uses it (ADR 0034).
+					if !spec.Subnet.IsValid() {
+						return journal.Outcome{}, errNetworkMismatch
+					}
+					removed, err := removeStale(ctx, engine, private, []docker.Network{existing})
+					if err != nil {
+						return journal.Outcome{}, err
+					}
+					if removed == 0 {
+						return journal.Outcome{}, errNetworkMismatch
+					}
+					found = false
 				}
 			case !errors.Is(err, docker.ErrNotFound):
 				return journal.Outcome{}, fmt.Errorf("inspect network: %w", err)
 			}
-			if spec.Subnet.IsValid() {
-				// Found or about to be created: the node serves a routed network only while its
-				// private network can.
-				if err := private.Ready(ctx, name, spec.Subnet); err != nil {
-					return journal.Outcome{}, fmt.Errorf("private network: %w", err)
-				}
-			}
 			id := existing.ID
 			if !found {
 				// A new bridge takes its subnet only when no network of the server overlaps it; an
-				// existing one holds it already.
+				// existing one holds it already. A bridge of an environment that left the server
+				// may still hold it: that one gives way when nothing uses it.
 				if spec.Subnet.IsValid() {
+					if err := removeOverlapping(ctx, engine, private, spec.Subnet); err != nil {
+						return journal.Outcome{}, err
+					}
 					if err := private.Free(ctx, spec.Subnet); err != nil {
 						return journal.Outcome{}, fmt.Errorf("private network: %w", err)
 					}
@@ -281,6 +301,62 @@ func ensureNetwork(engine Engine, action *agentv1.EnsureNetwork, private Private
 		// Ensuring is idempotent and a leftover empty network is harmless: nothing to undo.
 		Compensate: func(context.Context) error { return nil },
 	}}}, nil
+}
+
+// removeOverlapping removes the stale routed bridges whose subnet overlaps subnet (removeStale).
+func removeOverlapping(ctx context.Context, engine Engine, private PrivateNetwork, subnet netip.Prefix) error {
+	networks, err := engine.ManagedNetworks(ctx)
+	if err != nil {
+		return fmt.Errorf("list networks: %w", err)
+	}
+	var overlapping []docker.Network
+	for _, network := range networks {
+		if held, ok := network.RoutedSubnet(); ok && held.Overlaps(subnet) {
+			overlapping = append(overlapping, network)
+		}
+	}
+	_, err = removeStale(ctx, engine, private, overlapping)
+	return err
+}
+
+// removeStale removes, of networks, each bridge left by an environment that is no longer on the
+// server on that /27 (ADR 0034), and returns how many: one Shipkeep manages, in the routed gateway
+// mode, that the set the node holds does not name with its subnet, and that no managed container
+// is attached to, running or not. Docker itself refuses one that a running container uses. Any
+// other network is left as it is.
+func removeStale(ctx context.Context, engine Engine, private PrivateNetwork, networks []docker.Network) (int, error) {
+	var candidates []docker.Network
+	for _, network := range networks {
+		subnet, routed := network.RoutedSubnet()
+		if network.Labels[docker.ManagedLabel] != "true" || !routed || private.Named(network.Name, subnet) {
+			continue
+		}
+		candidates = append(candidates, network)
+	}
+	if len(candidates) == 0 {
+		return 0, nil
+	}
+	containers, err := engine.ManagedContainers(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("list containers: %w", err)
+	}
+	used := map[string]bool{}
+	for _, container := range containers {
+		for network := range container.NetworkSettings.Networks {
+			used[network] = true
+		}
+	}
+	removed := 0
+	for _, network := range candidates {
+		if used[network.Name] {
+			continue
+		}
+		if err := engine.RemoveNetwork(ctx, network.ID); err != nil {
+			return removed, fmt.Errorf("remove the stale network %s: %w", network.Name, err)
+		}
+		removed++
+	}
+	return removed, nil
 }
 
 // routedSubnet reads the subnet of a routed network (ADR 0034): empty for a network whose subnet

@@ -80,18 +80,25 @@ var (
 // Ready says why the node cannot serve the routed network named network on subnet yet, nil when
 // it can.
 func (n *Network) Ready(_ context.Context, network string, subnet netip.Prefix) error {
-	n.mu.Lock()
-	named := false
-	if n.held != nil {
-		for _, environment := range n.held.Environments {
-			named = named || (environment.Network == network && environment.Subnet == subnet)
-		}
-	}
-	n.mu.Unlock()
-	if !named {
+	if !n.Named(network, subnet) {
 		return errNotInSet
 	}
 	return n.capable()
+}
+
+// Named reports whether the set the node holds names the routed network network on subnet.
+func (n *Network) Named(network string, subnet netip.Prefix) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.held == nil {
+		return false
+	}
+	for _, environment := range n.held.Environments {
+		if environment.Network == network && environment.Subnet == subnet {
+			return true
+		}
+	}
+	return false
 }
 
 // Free says why subnet cannot become a bridge, nil when it can: an address or a route of the
