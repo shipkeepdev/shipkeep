@@ -104,8 +104,18 @@ export interface HeldAddress {
   readonly application: string | null;
   /** Its replica is placed: neither stopped nor deleted. */
   readonly placed: boolean;
-  /** Placed, and last seen running by its server. */
+  /** Placed, and last seen by its server in a state that keeps its names (keepsNames). */
   readonly serving: boolean;
+}
+
+/**
+ * Whether a replica last seen in this state keeps its names (ADR 0034): running, or restarting,
+ * which Docker reports between two starts its restart policy makes. A container that crashes in a
+ * loop then keeps its names, rather than change the set of every server at each start; it loses
+ * them once Docker stops restarting it, or a deployment stops it.
+ */
+export function keepsNames(state: string | undefined): boolean {
+  return state === 'running' || state === 'restarting';
 }
 
 /** A /27 of a server's block, by its index. */

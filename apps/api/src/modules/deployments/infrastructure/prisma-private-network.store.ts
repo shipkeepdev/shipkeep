@@ -9,6 +9,7 @@ import type {
   SetNode,
   SubnetKey,
 } from '../domain/private-network-set';
+import { keepsNames } from '../domain/private-network-set';
 
 import { PRIVATE_ADDRESSES_LOCK } from './prisma-private-address.store';
 
@@ -132,7 +133,7 @@ export class PrismaPrivateNetworkStore implements PrivateNetworkStore {
         host: row.host,
         application: allocation?.application.name ?? null,
         placed: allocation?.state === 'placed',
-        serving: allocation?.state === 'placed' && allocation.observation?.state === 'running',
+        serving: allocation?.state === 'placed' && keepsNames(allocation.observation?.state),
       };
     });
   }

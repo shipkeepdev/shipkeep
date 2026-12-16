@@ -4,13 +4,14 @@ import {
   freeableUpTo,
   type HeldAddress,
   type HeldSubnet,
+  keepsNames,
   leavingRows,
   MAX_NAME_ADDRESSES,
   MAX_NAMES,
   privateNetworkSetFor,
   type SetMember,
-  type SetNode,
   setMembers,
+  type SetNode,
   zoneOf,
 } from './private-network-set';
 
@@ -277,5 +278,15 @@ describe('what leaves the private network (ADR 0034)', () => {
     expect(freeableUpTo([A, B], vouched, 10n)).toBe(7n);
     expect(freeableUpTo([A, B, C], vouched, 10n)).toBe(0n);
     expect(freeableUpTo([], vouched, 10n)).toBe(10n);
+  });
+});
+
+describe('keepsNames (ADR 0034)', () => {
+  it('keeps the names of a replica running or restarting, and of no other', () => {
+    expect(keepsNames('running')).toBe(true);
+    // Between two starts of a crash loop: the sets stay as they are.
+    expect(keepsNames('restarting')).toBe(true);
+    for (const state of ['created', 'paused', 'exited', 'dead', 'missing', undefined])
+      expect(keepsNames(state)).toBe(false);
   });
 });

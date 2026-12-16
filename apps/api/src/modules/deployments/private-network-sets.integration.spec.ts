@@ -406,4 +406,34 @@ describe('private network sets with PostgreSQL', () => {
     await change;
     expect(await sync).toBeGreaterThan(0n);
   });
+
+  // Last: its versions run ahead of the clock the tests above build theirs from.
+  it('keeps the names of a replica that crashes in a loop, and drops them once it stays down', async () => {
+    const crash = await server('private-crash');
+    const [looping] = await replicas(crash.id, crash.address, 'net-crash', 1);
+    if (!looping) throw new Error('no replica');
+    await running([looping]);
+    const sets = fixture.app.get(PrivateNetworkSets);
+    const first = new Date(Date.now() + 20_000);
+    const version = await sets.sync(fixture.organizationId, first);
+    const sent = await sentCount();
+    const observe = (state: string) =>
+      sql('UPDATE allocation_observations SET state = $2 WHERE allocation_id = $1', [
+        looping,
+        state,
+      ]);
+    // Docker restarts it, again and again: no new set, no new action.
+    for (const [index, state] of ['restarting', 'running', 'restarting'].entries()) {
+      await observe(state);
+      expect(
+        await sets.sync(fixture.organizationId, new Date(first.getTime() + 1000 * (index + 1))),
+      ).toBe(version);
+    }
+    expect(await sentCount()).toBe(sent);
+    // Docker gave up: its name goes, at a new version.
+    await observe('exited');
+    const later = new Date(first.getTime() + 10_000);
+    expect(await sets.sync(fixture.organizationId, later)).toBeGreaterThan(version);
+    expect(await sentCount()).toBeGreaterThan(sent);
+  });
 });
