@@ -450,6 +450,53 @@ describe('private network sets with PostgreSQL', () => {
       .expect(200);
   });
 
+  it('reads the name it replaces under the lock that gives /27s', async () => {
+    const created = await fixture
+      .post(`${fixture.project}/environments`, 'owner', { name: 'racing' })
+      .expect(201);
+    const environmentId = (created.body as { id: string }).id;
+    const node = String(
+      (
+        await sql('SELECT id FROM nodes WHERE organization_id = $1 LIMIT 1', [
+          fixture.organizationId,
+        ])
+      ).at(0)?.['id'],
+    );
+    // Another transaction holds the lock: it renames the environment and gives it a /27 there,
+    // while an update that still says "racing" waits for the lock.
+    const other = new Client({ connectionString: fixture.databaseUrl });
+    await other.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query('SELECT pg_advisory_xact_lock(7315333, hashtext($1))', [
+        fixture.organizationId,
+      ]);
+      const update = fixture
+        .post(`${fixture.project}/environments/${environmentId}/settings`, 'owner', {
+          name: 'racing',
+        })
+        .then((response) => response);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await other.query('UPDATE environments SET name = $2 WHERE id = $1', [
+        environmentId,
+        'raced',
+      ]);
+      await other.query(
+        `INSERT INTO environment_subnets (organization_id, node_id, subnet_index, project_id, environment_id)
+         VALUES ($1, $2, 63, $3, $4)`,
+        [fixture.organizationId, node, fixture.projectId, environmentId],
+      );
+      await other.query('COMMIT');
+      // It reads "raced" once it holds the lock: writing "racing" back would change the zone.
+      const response = await update;
+      expect(response.status).toBe(409);
+      expect((response.body as { code: string }).code).toBe('name_in_private_network');
+    } finally {
+      await other.end();
+    }
+    await sql('DELETE FROM environment_subnets WHERE environment_id = $1', [environmentId]);
+  });
+
   // Last: its versions run ahead of the clock the tests above build theirs from.
   it('keeps the names of a replica that crashes in a loop, and drops them once it stays down', async () => {
     const crash = await server('private-crash');

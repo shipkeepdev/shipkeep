@@ -39,6 +39,8 @@ export class PrismaResourceStore implements ResourceStore {
     now: Date,
   ): Promise<ProjectRecord> {
     return translateConflict('project', async () => {
+      // The lock first: the name read below is the one this update replaces.
+      await this.lockZones(target.organizationId);
       const current = await this.database.client.project.findFirst({
         where: { id: target.projectId, organizationId: target.organizationId },
         select: { slug: true },
@@ -63,17 +65,23 @@ export class PrismaResourceStore implements ResourceStore {
     return record;
   }
   /**
-   * Refuses a change of a name that makes a DNS zone (ADR 0034), the environment's or its project's
-   * slug, while an environment it covers holds a /27 on a server: its containers there resolve
-   * their siblings in that zone, which the servers would stop serving. Taken under the lock that
-   * gives /27s, so none is given meanwhile.
+   * Takes the lock that gives /27s (ADR 0034) until the transaction ends, before a name that makes
+   * a DNS zone is read and changed: no /27 is given meanwhile, and no other update changes the
+   * name between the read and the write.
+   */
+  private async lockZones(organizationId: string): Promise<void> {
+    await this.database.client
+      .$executeRaw`SELECT pg_advisory_xact_lock(${PRIVATE_ADDRESSES_LOCK}::int, hashtext(${organizationId}))`;
+  }
+  /**
+   * Refuses a change of a name that makes a DNS zone, the environment's or its project's slug,
+   * while an environment it covers holds a /27 on a server: its containers there resolve their
+   * siblings in that zone, which the servers would stop serving. Runs under lockZones.
    */
   private async keepZones(
     organizationId: string,
     scope: { environmentId: string } | { projectId: string },
   ): Promise<void> {
-    await this.database.client
-      .$executeRaw`SELECT pg_advisory_xact_lock(${PRIVATE_ADDRESSES_LOCK}::int, hashtext(${organizationId}))`;
     const held = await this.database.client.environmentSubnet.count({
       where: {
         organizationId,
@@ -105,6 +113,8 @@ export class PrismaResourceStore implements ResourceStore {
     now: Date,
   ): Promise<EnvironmentRecord> {
     return translateConflict('environment', async () => {
+      // The lock first: the name read below is the one this update replaces.
+      await this.lockZones(target.organizationId);
       const current = await this.database.client.environment.findFirst({
         where: {
           id: target.environmentId,
