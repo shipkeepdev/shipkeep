@@ -2,7 +2,7 @@ import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainer
 
 /** VictoriaLogs image used by integration tests, the one deploy/control-plane/compose.yml pins. */
 export const VICTORIALOGS_TEST_IMAGE =
-  'victoriametrics/victoria-logs:v1.54.0@sha256:ee4e820cac3721f5f5d91641b950c22439593adc4224f9655e5333d5a84c1dfe';
+  'victoriametrics/victoria-logs:v1.56.0@sha256:66f069eca6c23ac2480e4344df62e70875834d90659d54897ab8ab46380ab673';
 
 /**
  * A VictoriaLogs for one spec file: VICTORIALOGS_TEST_URL where Docker is out of reach, else a
