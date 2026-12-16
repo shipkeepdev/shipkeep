@@ -413,6 +413,43 @@ describe('private network sets with PostgreSQL', () => {
     expect(await sync).toBeGreaterThan(0n);
   });
 
+  it('keeps the names that make the zone of an environment holding a /27', async () => {
+    const current = (
+      await sql(
+        'SELECT e.name AS env, p.name AS project, p.slug AS slug FROM environments e JOIN projects p ON p.id = e.project_id WHERE e.id = $1',
+        [fixture.environmentId],
+      )
+    ).at(0);
+    const env = String(current?.['env']);
+    const project = { name: String(current?.['project']), slug: String(current?.['slug']) };
+    // The tests above gave this environment its /27s: its name and its project's slug stay.
+    const renamed = await fixture
+      .post(`${fixture.environment}/settings`, 'owner', { name: 'renamed' })
+      .expect(409);
+    expect((renamed.body as { code: string }).code).toBe('name_in_private_network');
+    await fixture
+      .post(`${fixture.project}/settings`, 'owner', { ...project, slug: 'renamed' })
+      .expect(409);
+    // Other settings, and the same names, still change.
+    await fixture
+      .post(`${fixture.environment}/settings`, 'owner', { name: env, protected: false })
+      .expect(200);
+    await fixture.post(`${fixture.project}/settings`, 'owner', project).expect(200);
+    // An environment without a /27 is renamed as before.
+    const other = await fixture
+      .post(`${fixture.project}/environments`, 'owner', { name: 'staging' })
+      .expect(201);
+    await fixture
+      .post(
+        `${fixture.project}/environments/${(other.body as { id: string }).id}/settings`,
+        'owner',
+        {
+          name: 'qa',
+        },
+      )
+      .expect(200);
+  });
+
   // Last: its versions run ahead of the clock the tests above build theirs from.
   it('keeps the names of a replica that crashes in a loop, and drops them once it stays down', async () => {
     const crash = await server('private-crash');

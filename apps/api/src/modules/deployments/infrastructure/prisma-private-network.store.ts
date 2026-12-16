@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
+import { PRIVATE_ADDRESSES_LOCK } from '../../../platform/prisma/private-addresses-lock';
 import type { PrivateNetworkStore } from '../application/ports';
 import type {
   AddressKey,
@@ -10,8 +11,6 @@ import type {
   SubnetKey,
 } from '../domain/private-network-set';
 import { keepsNames } from '../domain/private-network-set';
-
-import { PRIVATE_ADDRESSES_LOCK } from './prisma-private-address.store';
 
 /** States of an action that may still reach its agent (the fleet's action store). */
 const UNFINISHED = ['queued', 'pending', 'running', 'compensating'];

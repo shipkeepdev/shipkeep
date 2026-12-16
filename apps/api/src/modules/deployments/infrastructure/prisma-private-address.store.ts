@@ -1,10 +1,8 @@
 import { Injectable } from '@nestjs/common';
 
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
+import { PRIVATE_ADDRESSES_LOCK } from '../../../platform/prisma/private-addresses-lock';
 import type { PrivateAddressStore } from '../application/ports';
-
-/** Arbitrary key of the transaction lock that serializes an organization's private addresses. */
-export const PRIVATE_ADDRESSES_LOCK = 7_315_333;
 
 @Injectable()
 export class PrismaPrivateAddressStore implements PrivateAddressStore {
