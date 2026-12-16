@@ -28,7 +28,9 @@ Both paths have the same shape: decide, change the outside world, record. If the
 2. **Three steps, none holding a transaction across the network.** Each state change is one conditional update: a step changes a row only from the state it expects, so two attempts never both win a step, and none moves a row back.
    - **Intent.** One short transaction authorizes, validates and inserts the operation as `pending`. With an `Idempotency-Key`, the key is bound to the operation in the same transaction. A reused key with another body is still refused, and the same key finds the same operation. A refusal here (authorization, validation) creates nothing and keeps its own answer.
    - **Apply.** No SQL transaction and no lock are held across the change:
-     1. **Authorization.** A short transaction checks the actor's authorization and credentials again. If they no longer hold, nothing was changed outside: the operation ends `abandoned`, with its `*.failed` audit event, and the request keeps that error.
+     1. **Authorization.** A short transaction checks the actor's authorization and credentials again and, when they hold, counts the attempt (`attempts`) before anything is sent outside. If they no longer hold:
+        - when no attempt was counted before, nothing was changed outside: the operation ends `abandoned`, with its `*.failed` audit event, and the request keeps that error;
+        - when an earlier attempt was counted, it may have written before a crash, so the outcome is unknown: the operation is retried, and ends `unverified` as recovery says, never `abandoned`.
      2. **The change**, idempotent by construction:
         - **A configuration change** carries its name: the `Shipkeep-Change` trailer and the `shipkeep/config-<16 hex>` branch. The intent records the branch head the change was built on (`base`). An attempt first looks for an earlier one: the pull request by its branch, or the commit by its trailer among the commits from `base` to the branch's head (GitHub's compare, at most 250 commits). It writes only when none is found, so later commits on the branch never hide the first one.
         - **A tag deletion.** The intent fixes the candidate tags, an upper bound. Just before deleting, the attempt reads the registry and the releases again and computes retention afresh. It deletes only the candidates that retention still drops: a tag that a rollback or a deployment needs since the intent is kept.
@@ -42,7 +44,7 @@ Both paths have the same shape: decide, change the outside world, record. If the
 
    It works across restarts and needs no request from the user.
 
-   - **Abandoned.** An error that cannot pass, when the external change is known not to have happened, ends the operation as `abandoned`, with a `*.failed` audit event. Examples: the authorization check fails, or the lookup finds no earlier attempt and the write is refused.
+   - **Abandoned.** An error that cannot pass, when the external change is known not to have happened, ends the operation as `abandoned`, with a `*.failed` audit event. Examples: the authorization check fails before any attempt was counted, or the lookup finds no earlier attempt and the write is refused.
    - **Never a failure.** An answer that never came, a timeout, is never taken as one.
    - **Unverified.** The outcome may stay unknowable: a write may have reached GitHub before a crash, then access was revoked, the App uninstalled or the repository deleted, so no lookup can say whether it did. After 7 days of failed attempts, such an operation ends `unverified`. Its audit event (`*.unverified`) records the intent and says that the outcome could not be checked.
 
@@ -65,7 +67,8 @@ Both paths have the same shape: decide, change the outside world, record. If the
   - a tag that a rollback needs since the intent, kept;
   - a crash between two deletions, which reports the first tag `absent`;
   - access lost after an unknown outcome, which ends `unverified`;
-  - an authorization refused at apply time, which ends `abandoned` and answers with that error.
+  - an authorization refused at the first apply, which ends `abandoned` and answers with that error;
+  - an authorization refused when an earlier attempt was counted, which keeps retrying and ends `unverified`.
 - The SPEC sections on repository configuration writes (section 12) and on image retention change. The SPEC line that lets a log keep removed tags goes away.
 - Later kinds, such as a DNS provider or a cloud API, use the same table and job instead of a path of their own.
 
