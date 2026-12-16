@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Control plane image (task M8.3): the API, the web UI it serves, and what a deployment needs to
 # prepare its database (Prisma migrations and the restricted runtime role).
 #
