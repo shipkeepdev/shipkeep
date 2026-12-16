@@ -49,12 +49,12 @@ export function overlapFrom(newest: string): string {
 export const FORWARD_ROUNDS = 5;
 
 /**
- * Where a forward read goes on (#602): a time, and how many lines at exactly that time were read
- * already, as the server counts them. Lines stamped alike can outnumber a page.
+ * Where a forward read goes on (#602, #666): a time, and the key of the last line read at exactly
+ * that time, as the server gave them. Lines stamped alike can outnumber a page.
  */
 export interface ForwardCursor {
   readonly from: string;
-  readonly after?: number | undefined;
+  readonly key?: string | undefined;
 }
 
 /** One page of a forward read: its lines, and where the next page goes on when this one was full. */
@@ -87,8 +87,7 @@ export async function readForward<L extends { readonly time: string }>(
     const answer = await page(cursor);
     lines.push(...answer.lines);
     const next = answer.next;
-    if (!next || (next.from === cursor.from && (next.after ?? 0) <= (cursor.after ?? 0)))
-      return { lines };
+    if (!next || (next.from === cursor.from && next.key === cursor.key)) return { lines };
     cursor = next;
   }
   return { lines, resume: cursor };

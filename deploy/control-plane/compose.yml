@@ -196,6 +196,8 @@ services:
     command:
       - -storageDataPath=/victoria-logs-data
       - -retentionPeriod=30d
+      # A blank line stays blank: by default VictoriaLogs stores a placeholder text in its place.
+      - -defaultMsgValue=
       # The disk is shared with PostgreSQL: past 80 % of it in use, the oldest days of logs are
       # dropped, and below 1 GiB free no line is accepted (agents send it again later).
       - -retention.maxDiskUsagePercent=80
