@@ -1,0 +1,80 @@
+# ADR 0036: Durable external operations
+
+- Status: Accepted
+- Date: 2026-12-16 (proposed 2026-12-09)
+- Issues: #600, #601
+- Refines: CLAUDE.md rule 6 (every state change is audited) for changes made outside PostgreSQL
+
+## Context
+
+Some commands change something that a SQL transaction cannot roll back: a commit or a pull request on GitHub, a tag deleted from the registry. Two paths handle this badly today.
+
+- **Repository configuration changes (#600).** With an `Idempotency-Key`, `PrivateIdentityReplay` runs the whole command in one transaction, which holds a pooled connection, the account lock and a 10-second deadline across the GitHub calls. A valid change made of two slow calls (5.5 s each) is committed on GitHub, then the transaction times out: the answer is `503 config_written_unrecorded` and no `application.config_written` event exists. The SPEC tells the user to retry. Nothing records the work, so if nobody retries, nothing finishes it.
+- **Image retention (#601).** `ImageRetention` deletes tags, then publishes `application.images_pruned`. When the audit store fails, it logs the tags and returns. The next run cannot rebuild the event, because the tags are already gone.
+
+Both paths have the same shape: decide, change the outside world, record. If the third step fails, the second step is not lost, but nothing durable says it happened.
+
+## Decision
+
+1. **One table, `external_operations`**, under row security like every tenant table:
+   - `id` (UUIDv7), `organization_id`, `kind` (a closed list: `repository_config_change`, `registry_tag_deletion`), and the target (`application_id`);
+   - `intent` (JSON validated per kind): what is to be done, never a credential. A token is minted when the operation is applied, used once and revoked, as today (ADR 0031);
+   - `state`: `pending`, `applied`, `completed`, `abandoned` or `unverified`;
+   - `result` (JSON, per kind): what the outside world answered, such as the commit, the pull request or the tags deleted;
+   - `actor`, `attempts`, `next_attempt_at`, `created_at`, `completed_at`.
+
+   Rows are kept for 30 days after they end. The audit log keeps the history.
+
+2. **Three steps, none holding a transaction across the network.** Each state change is one conditional update: a step changes a row only from the state it expects, so two attempts never both win a step, and none moves a row back.
+   - **Intent.** One short transaction authorizes, validates and inserts the operation as `pending`. With an `Idempotency-Key`, the key is bound to the operation in the same transaction. A reused key with another body is still refused, and the same key finds the same operation. A refusal here (authorization, validation) creates nothing and keeps its own answer.
+   - **Apply.** No SQL transaction and no lock are held across the change:
+     1. **Authorization.** A short transaction checks the actor's authorization and credentials again and, when they hold, counts the attempt (`attempts`) before anything is sent outside. If they no longer hold:
+        - when no attempt was counted before, nothing was changed outside: the operation ends `abandoned`, with its `*.failed` audit event, and the request keeps that error;
+        - when an earlier attempt was counted, it may have written before a crash, so the outcome is unknown: the operation is retried, and ends `unverified` as recovery says, never `abandoned`.
+     2. **The change**, idempotent by construction:
+        - **A configuration change** carries its name: the `Shipkeep-Change` trailer and the `shipkeep/config-<16 hex>` branch. The intent records the branch head the change was built on (`base`). An attempt first looks for an earlier one: the pull request by its branch, or the commit by its trailer among the commits from `base` to the branch's head (GitHub's compare, at most 250 commits). It writes only when none is found, so later commits on the branch never hide the first one.
+        - **A tag deletion.** The intent fixes the candidate tags, an upper bound. Just before deleting, the attempt reads the registry and the releases again and computes retention afresh. It deletes only the candidates that retention still drops: a tag that a rollback or a deployment needs since the intent is kept.
+     3. **The answer**, recorded at once in a short transaction: `pending` → `applied`, with its `result`. An attempt that finds the row already `applied` or `completed` keeps the stored `result` and goes on to complete; it never writes its own.
+   - **Complete.** One transaction publishes the domain events (so the audit rows), stores the replay answer for an idempotent request, and moves the operation from `applied` to `completed`, under its row lock: there is exactly one completion. If the audit store fails, this transaction rolls back and the operation stays `applied`.
+   - **A tag deletion reports what it saw, never more.** Its `result` gives each candidate as `deleted` (this attempt deleted it), `kept` (retention keeps it now) or `absent` (already gone when the attempt looked). An attempt that resumes after a crash cannot tell a tag it deleted from one another actor removed, so such a tag is `absent`. `application.images_pruned` gives both lists.
+
+3. **Recovery.** A pg-boss job (ADR 0004) runs every minute. It takes the operations that have not ended and whose `next_attempt_at` has passed, with backoff:
+   - an `applied` operation is completed;
+   - a `pending` one is applied again, which is idempotent, then completed.
+
+   It works across restarts and needs no request from the user.
+
+   - **Abandoned.** An error that cannot pass, when the external change is known not to have happened, ends the operation as `abandoned`, with a `*.failed` audit event. Examples: the authorization check fails before any attempt was counted, or the lookup finds no earlier attempt and the write is refused.
+   - **Never a failure.** An answer that never came, a timeout, is never taken as one.
+   - **Unverified.** The outcome may stay unknowable: a write may have reached GitHub before a crash, then access was revoked, the App uninstalled or the repository deleted, so no lookup can say whether it did. After 7 days of failed attempts, such an operation ends `unverified`. Its audit event (`*.unverified`) records the intent and says that the outcome could not be checked.
+
+4. **The request.** A configuration change runs the three steps inline, as today, but outside any transaction.
+   - A refusal before the change keeps its own answer (403, 404, 409, 422).
+   - `503 config_written_unrecorded` is kept for a change that was made, or may have been, and is not yet completed. Recovery then completes it, and a retry with the same `Idempotency-Key` returns the completed answer.
+   - Image retention records one operation per repository and run.
+5. **Rule 6, for external operations.** The command still fails when the audit store fails. Every operation then ends with exactly one audit event appended from the durable row, instead of being left to a log line: completed, failed (known not to have happened) or unverified (unknowable).
+
+## Consequences
+
+- GitHub calls no longer hold a connection, the account lock or the replay deadline. A slow but valid change succeeds.
+- A change made on GitHub or in the registry is always audited in the end, exactly once, even after an audit outage or a restart. When it cannot be checked, the audit log says so rather than claim an outcome.
+- One more tenant table, its grants in `deploy/postgres/runtime-role.sql`, a job and its tests:
+  - a failure before the change, after it, while it is recorded and while it is completed;
+  - a restart between steps;
+  - two attempts at once: one records `applied` and completes, the other keeps that result, and one event is appended;
+  - two identical retries at once, and a reused key with another body;
+  - a commit found after later commits moved the branch;
+  - a tag that a rollback needs since the intent, kept;
+  - a crash between two deletions, which reports the first tag `absent`;
+  - access lost after an unknown outcome, which ends `unverified`;
+  - an authorization refused at the first apply, which ends `abandoned` and answers with that error;
+  - an authorization refused when an earlier attempt was counted, which keeps retrying and ends `unverified`.
+- The SPEC sections on repository configuration writes (section 12) and on image retention change. The SPEC line that lets a log keep removed tags goes away.
+- Later kinds, such as a DNS provider or a cloud API, use the same table and job instead of a path of their own.
+
+## Alternatives considered
+
+- **A longer transaction deadline.** This holds the connection and the lock longer, and still loses the record when the audit store is down. Rejected, as #600 says.
+- **Throwing after the deletion (#601).** The tags are gone anyway, and nothing remains to retry from.
+- **A fix per path.** Two recovery mechanisms to keep correct instead of one.
+- **Recording each tag before deleting it.** It would tell a resumed attempt which tags it deleted, at the cost of one write per tag. It still could not tell whether the deletion itself went through before a crash: `absent` stays the honest answer.
