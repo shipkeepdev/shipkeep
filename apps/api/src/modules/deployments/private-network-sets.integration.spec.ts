@@ -350,6 +350,12 @@ describe('private network sets with PostgreSQL', () => {
     ).toEqual([{ named: String(version) }]);
     // Named by a set, but not one the server holds yet.
     expect((await routed()).get(allocation)?.named).toBe(false);
+    // A version this control plane never sent it, as after a restore, names nothing.
+    await sql('UPDATE nodes SET private_network_version = $2 WHERE id = $1', [
+      four.id,
+      version + 1n,
+    ]);
+    expect((await routed()).get(allocation)?.named).toBe(false);
     await sql('UPDATE nodes SET private_network_version = $2 WHERE id = $1', [four.id, version]);
     expect(await routed()).toEqual(new Map([[allocation, { ...expected, named: true }]]));
     const names = (

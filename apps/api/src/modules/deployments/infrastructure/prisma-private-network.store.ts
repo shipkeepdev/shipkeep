@@ -230,19 +230,8 @@ export class PrismaPrivateNetworkStore implements PrivateNetworkStore {
     };
   }
 
-  async sent(organizationId: string, nodeId: string, version: bigint): Promise<boolean> {
-    // `pn:<version>:<node>` from a run, the same with `:<time>` from a Hello. Node ids have a
-    // fixed length, so no other node's key starts with this one.
-    const row = await this.database.client.agentAction.findFirst({
-      where: {
-        organizationId,
-        nodeId,
-        kind: 'configurePrivateNetwork',
-        idempotencyKey: { startsWith: `pn:${version.toString()}:${nodeId}` },
-      },
-      select: { id: true },
-    });
-    return row !== null;
+  sent(organizationId: string, nodeId: string, version: bigint): Promise<boolean> {
+    return sentSet(this.database.client, organizationId, nodeId, version);
   }
 
   async attempts(
@@ -286,4 +275,27 @@ function record(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+/**
+ * Whether this control plane queued the server a private network set at this version. `pn:<version>:<node>`
+ * from a run, the same with `:<time>` from a Hello. Node ids have a fixed length, so no other
+ * node's key starts with this one.
+ */
+export async function sentSet(
+  client: PrismaUnitOfWork['client'],
+  organizationId: string,
+  nodeId: string,
+  version: bigint,
+): Promise<boolean> {
+  const row = await client.agentAction.findFirst({
+    where: {
+      organizationId,
+      nodeId,
+      kind: 'configurePrivateNetwork',
+      idempotencyKey: { startsWith: `pn:${version.toString()}:${nodeId}` },
+    },
+    select: { id: true },
+  });
+  return row !== null;
 }

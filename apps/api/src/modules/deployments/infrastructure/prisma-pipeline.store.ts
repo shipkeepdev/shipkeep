@@ -16,6 +16,8 @@ import type {
 import type { StepOutcome, StepState } from '../domain/pipeline';
 import type { EnvironmentOnServer } from '../domain/private-addresses';
 import { zoneOf } from '../domain/private-network-set';
+
+import { sentSet } from './prisma-private-network.store';
 import {
   type NodeLoad,
   nodeLoads,
@@ -159,6 +161,8 @@ export class PrismaPipelineStore implements PipelineStore {
     const rows = await this.database.client.containerAddress.findMany({
       where: { allocationId: { in: [...allocationIds] }, releasedVersion: null },
       select: {
+        organizationId: true,
+        nodeId: true,
         allocationId: true,
         subnetIndex: true,
         host: true,
@@ -171,6 +175,17 @@ export class PrismaPipelineStore implements PipelineStore {
         },
       },
     });
+    // A version names the /27 only when this control plane sent the server a set at it: one the
+    // server holds from before a restore, or from no set of this control plane, may not name it,
+    // and the agent would refuse the network (as PrivateNetworkSets.free counts versions).
+    const vouched = new Map<string, boolean>();
+    for (const row of rows) {
+      const { namedVersion, node } = row.subnet;
+      const held = node.privateNetworkVersion;
+      const key = `${row.nodeId}:${held.toString()}`;
+      if (namedVersion === null || held < namedVersion || vouched.has(key)) continue;
+      vouched.set(key, await sentSet(this.database.client, row.organizationId, row.nodeId, held));
+    }
     return new Map(
       rows.flatMap((row) => {
         const { node, namedVersion } = row.subnet;
@@ -182,7 +197,10 @@ export class PrismaPipelineStore implements PipelineStore {
               wireguardIp: node.wireguardIp,
               index: row.subnetIndex,
               host: row.host,
-              named: namedVersion !== null && node.privateNetworkVersion >= namedVersion,
+              named:
+                namedVersion !== null &&
+                node.privateNetworkVersion >= namedVersion &&
+                vouched.get(`${row.nodeId}:${node.privateNetworkVersion.toString()}`) === true,
               givenAt: row.createdAt,
             },
           ],
