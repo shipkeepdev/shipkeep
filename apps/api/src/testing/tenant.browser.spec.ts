@@ -7,6 +7,7 @@ import {
   createAccount,
   fillPrivate,
   FIXTURE_PASSWORD,
+  openAccountSecurity,
   signIn,
   submit,
 } from './browser-identity';
@@ -190,6 +191,41 @@ describe('organizations and roles in Chromium', () => {
     await outsider.goto('/orgs');
     await outsider.getByRole('link', { name: 'Other', exact: true }).waitFor();
     expect(await outsider.getByRole('link', { name: 'Acme', exact: true }).count()).toBe(0);
+  });
+
+  it("shows the next account of a tab none of the previous one's organizations (#679)", async () => {
+    const page = await (await fixture.newContext()).newPage();
+    watchProblems(page);
+    await signIn(page, 'tenant-owner@example.com');
+    await page.goto(`/orgs/${organizationId}`);
+    // From here on the app navigates itself: a reload would hide what a long-lived tab keeps.
+    await page.evaluate(() => {
+      (window as unknown as { sameTab: boolean }).sameTab = true;
+    });
+    const menu = page.locator('button[aria-haspopup="menu"]').first();
+    await menu.click();
+    await page.getByRole('menuitem', { name: 'Acme', exact: true }).waitFor();
+    await menu.click();
+    await openAccountSecurity(page);
+    await submit(page, 'Sign out', '/api/v1/auth/logout', 204);
+    await page.waitForURL(/\/auth\//);
+    if (!page.url().includes('/auth/login'))
+      await page.getByRole('link', { name: 'Sign in' }).first().click();
+    await page.getByLabel('Email', { exact: true }).fill(outsiderEmail);
+    await fillPrivate(page.getByLabel('Password', { exact: true }), FIXTURE_PASSWORD);
+    await submit(page, 'Sign in', '/api/v1/auth/login');
+    await page.waitForURL(/\/orgs/);
+    if (!/\/orgs\/[0-9a-f-]{36}/.test(page.url()))
+      await page.getByRole('link', { name: 'Other', exact: true }).click();
+    await page.waitForURL(/\/orgs\/[0-9a-f-]{36}/);
+    await menu.click();
+    await page.getByRole('menuitem', { name: 'Other', exact: true }).waitFor();
+    expect(await page.getByRole('menuitem', { name: 'Acme', exact: true }).count()).toBe(0);
+    expect(
+      await page.evaluate(() => (window as unknown as { sameTab?: boolean }).sameTab === true),
+    ).toBe(true);
+    expect(problems).toEqual([]);
+    await page.context().close();
   });
 
   it('applies role changes on the next request', async () => {
