@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,13 +19,41 @@ type fakeEngine struct {
 	lines []docker.LogLine
 	mu    sync.Mutex
 	since []time.Time
+	// listed replaces the running container c1 as what ManagedContainers lists; scans counts the
+	// listings, and followed the containers FollowLogs read, in order.
+	listed   func(scan int) []docker.ContainerSummary
+	scans    int
+	followed []string
+	// followErr makes the first FollowLogs of a stopped container fail; stops ends a running
+	// container's output as when it stops.
+	followErr error
+	stops     chan struct{}
 	// labels and env replace the container's defaults when set.
 	labels map[string]string
 	env    []string
 }
 
 func (f *fakeEngine) ManagedContainers(context.Context) ([]docker.ContainerSummary, error) {
-	return []docker.ContainerSummary{{ID: "c1", State: "running"}, {ID: "c2", State: "exited"}}, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.scans++
+	if f.listed != nil {
+		return f.listed(f.scans), nil
+	}
+	return []docker.ContainerSummary{{ID: "c1", State: "running"}}, nil
+}
+
+// state is what the latest listing says of id.
+func (f *fakeEngine) state(id string) string {
+	if f.listed == nil {
+		return "running"
+	}
+	for _, c := range f.listed(f.scans) {
+		if c.ID == id {
+			return c.State
+		}
+	}
+	return ""
 }
 
 func (f *fakeEngine) Container(_ context.Context, id string) (docker.Container, error) {
@@ -41,17 +70,40 @@ func (f *fakeEngine) Container(_ context.Context, id string) (docker.Container, 
 	return container, nil
 }
 
-func (f *fakeEngine) FollowLogs(ctx context.Context, _ string, since time.Time, emit func(docker.LogLine) error) error {
+func (f *fakeEngine) FollowLogs(ctx context.Context, id string, since time.Time, emit func(docker.LogLine) error) error {
 	f.mu.Lock()
 	f.since = append(f.since, since)
+	f.followed = append(f.followed, id)
+	stopped := f.state(id) != "running"
+	failure := f.followErr
+	if stopped {
+		f.followErr = nil
+	}
+	stops := f.stops
 	f.mu.Unlock()
+	if stopped && failure != nil {
+		return failure
+	}
 	for _, line := range f.lines {
 		if err := emit(line); err != nil {
 			return err
 		}
 	}
-	<-ctx.Done()
-	return ctx.Err()
+	if stopped {
+		return nil // Docker ends the output of a stopped container once it sent what it holds
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-stops:
+		return nil
+	}
+}
+
+func (f *fakeEngine) follows() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.followed)
 }
 
 type fakeCursors struct {
