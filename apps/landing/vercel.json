@@ -5,9 +5,9 @@
   "redirects": [
     { "source": "/en", "destination": "/", "permanent": true },
     {
-      "source": "/:path*",
+      "source": "/(.*)",
       "has": [{ "type": "host", "value": "shipkeep.vercel.app" }],
-      "destination": "https://shipkeep.dev/:path*",
+      "destination": "https://shipkeep.dev/$1",
       "permanent": true
     }
   ],
