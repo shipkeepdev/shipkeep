@@ -27,6 +27,9 @@ type Container struct {
 		Running  bool   `json:"Running"`
 		Status   string `json:"Status"`
 		ExitCode int    `json:"ExitCode"`
+		// StartedAt is when the container last started: it names a run of the container, whose
+		// ID stays the same when it starts again.
+		StartedAt string `json:"StartedAt"`
 	} `json:"State"`
 }
 
