@@ -201,6 +201,8 @@ export class ShellContext {
     ]);
     // Read for an account that is no longer signed in, or before an invalidation: dropped.
     if (generation !== this.generation) return;
+    // A failed read of the account is made again on the next navigation, not kept stale.
+    if (!organizations || !mfa) this.loaded = false;
     if (organizations) this.organizations.set(organizations);
     this.mfa.set(mfa?.enabled ?? null);
     this.version.set(health?.version ?? null);

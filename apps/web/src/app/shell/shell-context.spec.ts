@@ -81,19 +81,27 @@ describe('shell context across accounts (#679)', () => {
     let account = 'a';
     const held: (() => void)[] = [];
     let hold = false;
-    const later = <T>(value: () => T): Promise<T> =>
-      hold
+    // The answer is the account's at the time it is asked for, even when it arrives later.
+    const later = <T>(value: () => T): Promise<T> => {
+      const answer = value();
+      return hold
         ? new Promise<T>((resolve) =>
             held.push(() => {
-              resolve(value());
+              resolve(answer);
             }),
           )
-        : Promise.resolve(value());
+        : Promise.resolve(answer);
+    };
     const url = { value: `/orgs/${ORG_A}` };
+    const lists: Record<string, { id: string; name: string }[]> = {
+      a: [{ id: ORG_A, name: 'Org of A' }],
+      b: [{ id: ORG_B, name: 'Org of B' }],
+    };
+    let organizationsDown = false;
     const organizations = vi.fn(() =>
-      later(() =>
-        account === 'a' ? [{ id: ORG_A, name: 'Org of A' }] : [{ id: ORG_B, name: 'Org of B' }],
-      ),
+      organizationsDown
+        ? Promise.reject(new Error('organizations unavailable'))
+        : later(() => [...(lists[account] ?? [])]),
     );
     const mfaStatus = vi.fn(() => later(() => ({ enabled: account === 'a' })));
     TestBed.configureTestingModule({
@@ -142,6 +150,10 @@ describe('shell context across accounts (#679)', () => {
       session,
       organizations,
       mfaStatus,
+      lists,
+      organizationsDown: (down: boolean) => {
+        organizationsDown = down;
+      },
       settle,
       signIn: (who: string, organization: string) => {
         account = who;
@@ -201,6 +213,7 @@ describe('shell context across accounts (#679)', () => {
     w.release(); // A's late answers arrive now, while B is signed in
     await w.settle();
     expect(w.shell.organizations().map((o) => o.id)).not.toContain(ORG_A);
+    expect(w.shell.mfa()).toBeNull();
     await w.shell.refresh();
     await w.settle();
     expect(w.shell.organizations().map((o) => o.id)).toEqual([ORG_B]);
@@ -217,5 +230,24 @@ describe('shell context across accounts (#679)', () => {
     await w.settle();
     expect(w.mfaStatus).toHaveBeenCalledTimes(2);
     expect(w.organizations).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the organizations again on the next navigation when the invalidated read failed', async () => {
+    const w = world();
+    w.signIn('a', ORG_A);
+    await w.shell.refresh();
+    await w.settle();
+    // An organization is created, and the read the invalidation makes fails.
+    const ORG_NEW = '01900000-0000-7000-8000-00000000000c';
+    w.lists['a'].push({ id: ORG_NEW, name: 'New' });
+    w.organizationsDown(true);
+    w.shell.invalidate();
+    await w.settle();
+    expect(w.shell.organizations().map((o) => o.id)).toEqual([ORG_A]);
+    // The next navigation reads it again.
+    w.organizationsDown(false);
+    await w.shell.refresh();
+    await w.settle();
+    expect(w.shell.organizations().map((o) => o.id)).toEqual([ORG_A, ORG_NEW]);
   });
 });
