@@ -1,6 +1,6 @@
 # Landing page
 
-Static marketing page, deployed on Vercel at <https://shipkeep.dev> (project `shipkeep`, not linked to Git). `www.shipkeep.dev` redirects there; the DNS records are at the registrar, GoDaddy.
+Static marketing page, deployed on Vercel at <https://shipkeep.dev> (project `shipkeep`, not linked to Git). `www.shipkeep.dev` redirects there, and so does `shipkeep.vercel.app` (a host rule in `vercel.json`); the DNS records are at the registrar, GoDaddy.
 
 - `index.html` (English, the default, at `/`) and `fr/index.html` (French, at `/fr`) are static pages. Edit them directly: they have no build step. `/en`, the English page's former address, redirects to `/` (`vercel.json`).
 - `site.css` holds the styles and `site.js` the interactions, with no dependency. `hero-art.js` draws the hero's watermark on a canvas: a container ship, modelled in 3D, painted in greys and written in faint characters, fading behind the text. Only the sea moves, about three times a second, and the masthead light blinks; it is still under reduced motion and paused off screen. `theme.js` applies the saved light or dark theme before the page is painted, the only thing the page stores. The page is dark unless the visitor chose light. `vercel.json` sets the Content-Security-Policy, which allows the site's own origin only.
