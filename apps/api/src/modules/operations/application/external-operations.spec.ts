@@ -92,19 +92,74 @@ describe('external operations', () => {
     expect(memory.rows.get(id)?.state).toBe('completed');
   });
 
-  it('keeps the first result of two attempts at once, and audits it once (ADR 0036)', async () => {
+  it('applies an operation one attempt at a time: another meanwhile leaves it to the first (CodeRabbit on #690)', async () => {
     const memory = memoryOperations();
     const first = handler({ deleted: ['1'], kept: [], absent: [], failed: [] });
     memory.operations.register('registry_tag_deletion', first.subject);
     const id = await begin(memory.operations);
     let release: () => void = () => undefined;
     first.holdUntil(new Promise<void>((resolve) => (release = resolve)));
-    // The first attempt applies and waits; the second, recovery, applies too and records first.
+    // The first attempt applies and waits; recovery comes meanwhile and does not apply it.
     const slow = memory.operations.run(ORG, id, NOW);
-    const fast = memory.operations.run(ORG, id, NOW);
+    await expect(memory.operations.run(ORG, id, NOW)).rejects.toThrow(
+      'external operation in progress',
+    );
     release();
-    await Promise.all([slow, fast]);
-    expect(memory.rows.get(id)?.state).toBe('completed');
+    expect((await slow).state).toBe('completed');
+    expect(first.applied()).toBe(1);
+    expect(memory.events).toHaveLength(1);
+    // Recovery, looking again, finds it ended.
+    expect((await memory.operations.run(ORG, id, NOW)).state).toBe('completed');
+  });
+
+  it("lets another attempt take over once a claim lapsed, and drops the lost attempt's late result", async () => {
+    const memory = memoryOperations();
+    const taker = handler({ deleted: [], kept: [], absent: ['1'], failed: [] });
+    memory.operations.register('registry_tag_deletion', taker.subject);
+    const id = await begin(memory.operations);
+    let release: () => void = () => undefined;
+    const lost = handler({ deleted: ['1'], kept: [], absent: [], failed: [] });
+    lost.holdUntil(new Promise<void>((resolve) => (release = resolve)));
+    const first = memory.operations.run(ORG, id, NOW, lost.subject);
+    // Past the claim, the first attempt is taken for lost: recovery takes over and completes it.
+    const later = new Date(NOW.getTime() + 31 * 60 * 1000);
+    expect((await memory.operations.run(ORG, id, later)).state).toBe('completed');
+    release();
+    expect((await first).state).toBe('completed');
+    expect(memory.events).toHaveLength(1);
+    expect(memory.rows.get(id)?.result).toEqual({
+      deleted: [],
+      kept: [],
+      absent: ['1'],
+      failed: [],
+    });
+  });
+
+  it('records nothing from an attempt whose claim lapsed, even when it answers first', async () => {
+    const memory = memoryOperations();
+    const taker = handler({ deleted: [], kept: [], absent: ['1'], failed: [] });
+    memory.operations.register('registry_tag_deletion', taker.subject);
+    const id = await begin(memory.operations);
+    const lost = handler({ deleted: [], kept: [], absent: [], failed: ['1'] });
+    let releaseLost: () => void = () => undefined;
+    lost.holdUntil(new Promise<void>((resolve) => (releaseLost = resolve)));
+    let releaseTaker: () => void = () => undefined;
+    taker.holdUntil(new Promise<void>((resolve) => (releaseTaker = resolve)));
+    const first = memory.operations.run(ORG, id, NOW, lost.subject);
+    const later = new Date(NOW.getTime() + 31 * 60 * 1000);
+    const second = memory.operations.run(ORG, id, later);
+    // The lost attempt answers while the one that took over still works: it records nothing.
+    releaseLost();
+    await expect(first).rejects.toThrow('external operation in progress');
+    expect(memory.rows.get(id)?.state).toBe('pending');
+    releaseTaker();
+    expect((await second).state).toBe('completed');
+    expect(memory.rows.get(id)?.result).toEqual({
+      deleted: [],
+      kept: [],
+      absent: ['1'],
+      failed: [],
+    });
     expect(memory.events).toHaveLength(1);
   });
 
@@ -149,9 +204,11 @@ describe('external operations', () => {
     const eightDays = new Date(NOW.getTime() + 8 * 24 * 3600 * 1000);
     // Eight days on, one attempt waits for an answer from the registry.
     const first = memory.operations.run(ORG, id, eightDays, late);
-    // Another records its result while the audit store is down: the operation stays applied.
+    // Past its claim, another takes over and records its result while the audit store is down:
+    // the operation stays applied.
     down = true;
-    await expect(memory.operations.run(ORG, id, eightDays)).rejects.toThrow('audit store down');
+    const takeover = new Date(eightDays.getTime() + 31 * 60 * 1000);
+    await expect(memory.operations.run(ORG, id, takeover)).rejects.toThrow('audit store down');
     expect(memory.rows.get(id)?.state).toBe('applied');
     // The audit store is back, and the first attempt's answer is an error, past seven days.
     down = false;

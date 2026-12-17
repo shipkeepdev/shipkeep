@@ -20,6 +20,13 @@ export const ENDED: ReadonlySet<OperationState> = new Set(['completed', 'abandon
 /** An operation whose outcome could not be checked for this long ends `unverified`. */
 export const UNVERIFIED_AFTER_MS = 7 * 24 * 3600 * 1000;
 
+/**
+ * How long an attempt holds the operation it applies: no other attempt applies it meanwhile, so
+ * no result is recorded while another attempt can still change the outside world. Past it, the
+ * attempt is taken for lost and another may take over.
+ */
+export const CLAIM_MS = 30 * 60 * 1000;
+
 /** How long an ended operation is kept; the audit log keeps the history. */
 export const KEPT_AFTER_END_MS = 30 * 24 * 3600 * 1000;
 

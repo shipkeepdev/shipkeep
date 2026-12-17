@@ -846,6 +846,8 @@ model ExternalOperation {
   state          String       @default("pending") @db.VarChar(16)
   result         Json?
   attempts       Int          @default(0)
+  /// Until when the attempt applying it holds it; another waits until then.
+  claimedUntil   DateTime?    @map("claimed_until") @db.Timestamptz(6)
   createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime     @map("updated_at") @db.Timestamptz(6)
   endedAt        DateTime?    @map("ended_at") @db.Timestamptz(6)

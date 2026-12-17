@@ -15,6 +15,8 @@ CREATE TABLE external_operations (
   state varchar(16) NOT NULL DEFAULT 'pending',
   result jsonb,
   attempts integer NOT NULL DEFAULT 0,
+  -- Until when the attempt applying it holds it: two attempts never apply it at once.
+  claimed_until timestamptz(6),
   created_at timestamptz(6) NOT NULL,
   updated_at timestamptz(6) NOT NULL,
   ended_at timestamptz(6),

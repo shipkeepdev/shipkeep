@@ -180,13 +180,25 @@ describe('external operations with PostgreSQL', () => {
     );
     // Not applied yet: it cannot complete.
     expect(await tenant(org, () => store().end(org, id, 'completed', now))).toBe(false);
-    expect(await tenant(org, () => store().applied(org, id, result, now))).toBe(true);
+    // One attempt holds it at a time; another may take over once the claim lapsed, and the
+    // first attempt can then record nothing (CodeRabbit on #690).
+    const claim = new Date(now.getTime() + 60_000);
+    expect(await tenant(org, () => store().claim(org, id, now, claim))).toBe(true);
+    expect(await tenant(org, () => store().claim(org, id, now, new Date(now.getTime() + 1)))).toBe(
+      false,
+    );
+    const lapsed = new Date(claim.getTime() + 1);
+    const taken = new Date(lapsed.getTime() + 60_000);
+    expect(await tenant(org, () => store().claim(org, id, lapsed, taken))).toBe(true);
+    expect(await tenant(org, () => store().applied(org, id, result, now, claim))).toBe(false);
+    expect(await tenant(org, () => store().end(org, id, 'unverified', now, claim))).toBe(false);
+    expect(await tenant(org, () => store().applied(org, id, result, now, taken))).toBe(true);
     // Applied, it holds its result: it can only complete, never end unverified (CodeRabbit on #690).
     expect(await tenant(org, () => store().end(org, id, 'unverified', now))).toBe(false);
     // A second attempt never records over the first.
-    expect(await tenant(org, () => store().applied(org, id, { ...result, deleted: [] }, now))).toBe(
-      false,
-    );
+    expect(
+      await tenant(org, () => store().applied(org, id, { ...result, deleted: [] }, now, taken)),
+    ).toBe(false);
     expect(await tenant(org, () => store().end(org, id, 'abandoned', now))).toBe(false);
     expect(await tenant(org, () => store().end(org, id, 'completed', now))).toBe(true);
     expect(await tenant(org, () => store().end(org, id, 'completed', now))).toBe(false);
@@ -215,7 +227,7 @@ describe('external operations with PostgreSQL', () => {
     );
     const foreign = fixture.foreignId;
     expect(await tenant(foreign, () => store().find(org, id))).toBeUndefined();
-    expect(await tenant(foreign, () => store().applied(org, id, {}, new Date()))).toBe(false);
+    expect(await tenant(foreign, () => store().claim(org, id, new Date(), new Date()))).toBe(false);
     // Nor can one organization write an operation for another.
     await expect(
       tenant(foreign, () =>

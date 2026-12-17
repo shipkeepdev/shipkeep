@@ -65,16 +65,28 @@ export class PrismaExternalOperationStore implements ExternalOperationStore {
     };
   }
 
-  async attempt(organizationId: string, id: string, now: Date): Promise<void> {
-    await this.database.client.externalOperation.updateMany({
-      where: { organizationId, id },
-      data: { attempts: { increment: 1 }, updatedAt: now },
+  async claim(organizationId: string, id: string, now: Date, until: Date): Promise<boolean> {
+    const updated = await this.database.client.externalOperation.updateMany({
+      where: {
+        organizationId,
+        id,
+        state: 'pending',
+        OR: [{ claimedUntil: null }, { claimedUntil: { lte: now } }],
+      },
+      data: { attempts: { increment: 1 }, claimedUntil: until, updatedAt: now },
     });
+    return updated.count === 1;
   }
 
-  async applied(organizationId: string, id: string, result: unknown, now: Date): Promise<boolean> {
+  async applied(
+    organizationId: string,
+    id: string,
+    result: unknown,
+    now: Date,
+    claim: Date,
+  ): Promise<boolean> {
     const updated = await this.database.client.externalOperation.updateMany({
-      where: { organizationId, id, state: 'pending' },
+      where: { organizationId, id, state: 'pending', claimedUntil: claim },
       data: { state: 'applied', result: result as Prisma.InputJsonValue, updatedAt: now },
     });
     return updated.count === 1;
@@ -85,11 +97,17 @@ export class PrismaExternalOperationStore implements ExternalOperationStore {
     id: string,
     state: 'completed' | 'abandoned' | 'unverified',
     now: Date,
+    claim?: Date,
   ): Promise<boolean> {
     // The update takes the row's lock until the transaction ends: a second attempt to end it
     // waits, then finds it ended.
     const updated = await this.database.client.externalOperation.updateMany({
-      where: { organizationId, id, state: { in: LEAVES[state] } },
+      where: {
+        organizationId,
+        id,
+        state: { in: LEAVES[state] },
+        ...(claim ? { claimedUntil: claim } : {}),
+      },
       data: { state, endedAt: now, updatedAt: now },
     });
     return updated.count === 1;

@@ -20,19 +20,33 @@ export interface ExternalOperationStore {
     readonly now: Date;
   }): Promise<void>;
   find(organizationId: string, id: string): Promise<ExternalOperation | undefined>;
-  /** Counts an attempt to apply it. */
-  attempt(organizationId: string, id: string, now: Date): Promise<void>;
-  /** pending → applied with its result; false when the row was no longer pending. */
-  applied(organizationId: string, id: string, result: unknown, now: Date): Promise<boolean>;
+  /**
+   * Claims a pending operation until `until`, counting the attempt; false when it is no longer
+   * pending or another attempt's claim has not lapsed at `now`.
+   */
+  claim(organizationId: string, id: string, now: Date, until: Date): Promise<boolean>;
+  /**
+   * pending → applied with its result, by the attempt holding the claim `claim`; false when the
+   * row was no longer pending, or another attempt claimed it since.
+   */
+  applied(
+    organizationId: string,
+    id: string,
+    result: unknown,
+    now: Date,
+    claim: Date,
+  ): Promise<boolean>;
   /**
    * applied → completed, or pending → abandoned or unverified, under the row's lock until the
-   * transaction ends; false when the row was not in a state it can leave that way.
+   * transaction ends; false when the row was not in a state it can leave that way. With `claim`,
+   * only while the attempt that holds that claim still holds it.
    */
   end(
     organizationId: string,
     id: string,
     state: 'completed' | 'abandoned' | 'unverified',
     now: Date,
+    claim?: Date,
   ): Promise<boolean>;
   /** The organization's operations not ended and untouched since `before`, oldest first. */
   unfinished(organizationId: string, before: Date, limit: number): Promise<string[]>;

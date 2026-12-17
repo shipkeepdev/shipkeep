@@ -31,7 +31,7 @@ export interface MemoryOperations {
   readonly store: ExternalOperationStore;
 }
 
-type Row = ExternalOperation & { endedAt: Date | null; updatedAt: Date };
+type Row = ExternalOperation & { endedAt: Date | null; updatedAt: Date; claimedUntil: Date | null };
 
 export function memoryOperations(options: { failingAudit?: () => boolean } = {}): MemoryOperations {
   const rows = new Map<string, Row>();
@@ -68,6 +68,7 @@ export function memoryOperations(options: { failingAudit?: () => boolean } = {})
         attempts: 0,
         createdAt: operation.now,
         updatedAt: operation.now,
+        claimedUntil: null,
         endedAt: null,
       });
       return Promise.resolve();
@@ -76,20 +77,24 @@ export function memoryOperations(options: { failingAudit?: () => boolean } = {})
       const row = rows.get(id);
       return Promise.resolve(row && row.organizationId === organizationId ? { ...row } : undefined);
     },
-    attempt: (_organizationId, id, now) => {
+    claim: (_organizationId, id, now, until) => {
       const row = rows.get(id);
-      if (row) rows.set(id, { ...row, attempts: row.attempts + 1, updatedAt: now });
-      return Promise.resolve();
+      if (row?.state !== 'pending' || (row.claimedUntil && row.claimedUntil > now))
+        return Promise.resolve(false);
+      rows.set(id, { ...row, attempts: row.attempts + 1, claimedUntil: until, updatedAt: now });
+      return Promise.resolve(true);
     },
-    applied: (_organizationId, id, result, now) => {
+    applied: (_organizationId, id, result, now, claim) => {
       const row = rows.get(id);
-      if (row?.state !== 'pending') return Promise.resolve(false);
+      if (row?.state !== 'pending' || row.claimedUntil?.getTime() !== claim.getTime())
+        return Promise.resolve(false);
       rows.set(id, { ...row, state: 'applied', result: structuredClone(result), updatedAt: now });
       return Promise.resolve(true);
     },
-    end: (_organizationId, id, state, now) => {
+    end: (_organizationId, id, state, now, claim) => {
       const row = rows.get(id);
       if (!row || !LEAVES[state].includes(row.state)) return Promise.resolve(false);
+      if (claim && row.claimedUntil?.getTime() !== claim.getTime()) return Promise.resolve(false);
       rows.set(id, { ...row, state, endedAt: now, updatedAt: now });
       return Promise.resolve(true);
     },

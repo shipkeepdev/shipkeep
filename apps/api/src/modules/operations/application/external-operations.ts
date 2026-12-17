@@ -3,6 +3,7 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import {
+  CLAIM_MS,
   ENDED,
   type ExternalOperation,
   KEPT_AFTER_END_MS,
@@ -18,8 +19,11 @@ import {
   type OperationRecovery,
 } from './ports';
 
-/** An operation no attempt touched for this long is taken up by the organization's sweep. */
-export const SWEEP_AFTER_MS = 30 * 60 * 1000;
+/**
+ * An operation no attempt touched for this long is taken up by the organization's sweep: as long
+ * as a claim, so that an attempt still at work keeps it.
+ */
+export const SWEEP_AFTER_MS = CLAIM_MS;
 /** The most operations one sweep takes up; the next sweep takes the rest. */
 const SWEEP_BATCH = 50;
 
@@ -88,27 +92,35 @@ export class ExternalOperations {
     if (ENDED.has(operation.state)) return operation;
     const handler = own ?? this.handler(operation.kind);
     if (operation.state === 'pending') {
-      await this.store.tenant(organizationId, () => this.store.attempt(organizationId, id, now));
-      let result: unknown;
-      let made = true;
-      try {
-        result = await handler.apply(operation);
-      } catch (error: unknown) {
-        if (!overdue(operation, now)) throw error;
-        // Only a pending operation ends unverified: one that another attempt recorded meanwhile
-        // completes below with that attempt's result.
-        await this.endUnverified(operation, handler, now);
-        made = false;
+      // One attempt applies it at a time: another that came meanwhile could still change the
+      // outside world after this one recorded what it saw.
+      const claim = new Date(now.getTime() + CLAIM_MS);
+      const mine = await this.store.tenant(organizationId, () =>
+        this.store.claim(organizationId, id, now, claim),
+      );
+      if (mine) {
+        let result: unknown;
+        let made = true;
+        try {
+          result = await handler.apply(operation);
+        } catch (error: unknown) {
+          if (!overdue(operation, now)) throw error;
+          // Only a pending operation ends unverified: one that another attempt recorded meanwhile
+          // completes below with that attempt's result.
+          await this.endUnverified(operation, handler, now, claim);
+          made = false;
+        }
+        // An attempt that took over past the claim records its own result: this one is dropped.
+        if (made)
+          await this.store.tenant(organizationId, () =>
+            this.store.applied(organizationId, id, result, now, claim),
+          );
       }
-      // Another attempt may have recorded its own result first: that one stands.
-      if (made)
-        await this.store.tenant(organizationId, () =>
-          this.store.applied(organizationId, id, result, now),
-        );
       operation = await this.read(organizationId, id);
       if (ENDED.has(operation.state)) return operation;
     }
-    if (operation.state !== 'applied') throw new Error('external operation not applied');
+    // Still pending: another attempt holds it, and recovery looks again later.
+    if (operation.state !== 'applied') throw new Error('external operation in progress');
     const result = handler.result(operation.result);
     if (result === undefined) throw new Error('invalid operation result');
     // The audit and the end in one transaction: an audit store that fails leaves it applied.
@@ -145,10 +157,11 @@ export class ExternalOperations {
     operation: ExternalOperation,
     handler: OperationHandler,
     now: Date,
+    claim: Date,
   ): Promise<void> {
     const { organizationId, id } = operation;
     await this.store.tenant(organizationId, async () => {
-      if (!(await this.store.end(organizationId, id, 'unverified', now))) return;
+      if (!(await this.store.end(organizationId, id, 'unverified', now, claim))) return;
       await this.events.publish(handler.unverified(operation, now));
     });
   }
