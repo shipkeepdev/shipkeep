@@ -78,3 +78,11 @@ Both paths have the same shape: decide, change the outside world, record. If the
 - **Throwing after the deletion (#601).** The tags are gone anyway, and nothing remains to retry from.
 - **A fix per path.** Two recovery mechanisms to keep correct instead of one.
 - **Recording each tag before deleting it.** It would tell a resumed attempt which tags it deleted, at the cost of one write per tag. It still could not tell whether the deletion itself went through before a crash: `absent` stays the honest answer.
+
+## Implementation notes
+
+Image retention (#601) is the first kind. Its implementation departs from the decision above in three points, with the same guarantees:
+
+- **Recovery is one pg-boss job per operation, not a sweep every minute.** The job is queued in the transaction that inserts the operation, so neither exists without the other. It carries the organization, so each attempt runs under that organization's row security: a sweep would have to read every organization's operations past it. The first attempt runs inline; the job looks two minutes later, then retries with backoff (one minute, doubling, at most one hour, 250 retries, about ten days). pg-boss keeps its schedule, so there is no `next_attempt_at` column. The 7-day `unverified` end comes first, and pg-boss keeps a queued job for 14 days.
+- **`ended_at`, not `completed_at`.** It marks every end (`completed`, `abandoned` or `unverified`), and the 30-day prune reads it.
+- **No `actor` column yet.** Retention has no actor. Repository configuration changes (#600) add it with their kind.
