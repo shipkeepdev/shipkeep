@@ -10,10 +10,11 @@ import type {
 } from '../domain/external-operation';
 
 /** The state each end leaves from: an operation never moves back, nor ends twice. */
+// An applied operation holds its result: it only ever completes, never ends unverified.
 const LEAVES: Record<'completed' | 'abandoned' | 'unverified', OperationState[]> = {
   completed: ['applied'],
   abandoned: ['pending'],
-  unverified: ['pending', 'applied'],
+  unverified: ['pending'],
 };
 
 @Injectable()
@@ -92,6 +93,16 @@ export class PrismaExternalOperationStore implements ExternalOperationStore {
       data: { state, endedAt: now, updatedAt: now },
     });
     return updated.count === 1;
+  }
+
+  async unfinished(organizationId: string, before: Date, limit: number): Promise<string[]> {
+    const rows = await this.database.client.externalOperation.findMany({
+      where: { organizationId, endedAt: null, updatedAt: { lt: before } },
+      orderBy: { updatedAt: 'asc' },
+      take: limit,
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
   }
 
   async prune(organizationId: string, before: Date): Promise<number> {

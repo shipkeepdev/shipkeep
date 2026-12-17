@@ -63,7 +63,7 @@ describe('HTTP pipeline', () => {
       .overrideProvider(PrivateNetworkSetsQueue)
       .useValue({ start: () => Promise.resolve() })
       .overrideProvider(OPERATION_RECOVERY)
-      .useValue({ schedule: () => Promise.resolve() })
+      .useValue({ schedule: () => Promise.resolve(), watch: () => Promise.resolve() })
       .compile();
     app = configureApp(moduleRef.createNestApplication({ bufferLogs: true }));
     const prisma = app.get(PrismaService);

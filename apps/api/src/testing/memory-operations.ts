@@ -14,7 +14,7 @@ import type {
 const LEAVES: Record<'completed' | 'abandoned' | 'unverified', OperationState[]> = {
   completed: ['applied'],
   abandoned: ['pending'],
-  unverified: ['pending', 'applied'],
+  unverified: ['pending'],
 };
 
 /**
@@ -23,15 +23,20 @@ const LEAVES: Record<'completed' | 'abandoned' | 'unverified', OperationState[]>
  */
 export interface MemoryOperations {
   readonly operations: ExternalOperations;
-  readonly rows: Map<string, ExternalOperation & { endedAt: Date | null }>;
+  readonly rows: Map<string, Row>;
   readonly scheduled: string[];
+  /** The organizations whose sweep was scheduled. */
+  readonly watched: string[];
   readonly events: DomainEvent[];
   readonly store: ExternalOperationStore;
 }
 
+type Row = ExternalOperation & { endedAt: Date | null; updatedAt: Date };
+
 export function memoryOperations(options: { failingAudit?: () => boolean } = {}): MemoryOperations {
-  const rows = new Map<string, ExternalOperation & { endedAt: Date | null }>();
+  const rows = new Map<string, Row>();
   const scheduled: string[] = [];
+  const watched: string[] = [];
   const events: DomainEvent[] = [];
   let pending: (() => void)[] | undefined;
   const store: ExternalOperationStore = {
@@ -62,6 +67,7 @@ export function memoryOperations(options: { failingAudit?: () => boolean } = {})
         result: null,
         attempts: 0,
         createdAt: operation.now,
+        updatedAt: operation.now,
         endedAt: null,
       });
       return Promise.resolve();
@@ -70,23 +76,34 @@ export function memoryOperations(options: { failingAudit?: () => boolean } = {})
       const row = rows.get(id);
       return Promise.resolve(row && row.organizationId === organizationId ? { ...row } : undefined);
     },
-    attempt: (_organizationId, id) => {
+    attempt: (_organizationId, id, now) => {
       const row = rows.get(id);
-      if (row) rows.set(id, { ...row, attempts: row.attempts + 1 });
+      if (row) rows.set(id, { ...row, attempts: row.attempts + 1, updatedAt: now });
       return Promise.resolve();
     },
-    applied: (_organizationId, id, result) => {
+    applied: (_organizationId, id, result, now) => {
       const row = rows.get(id);
       if (row?.state !== 'pending') return Promise.resolve(false);
-      rows.set(id, { ...row, state: 'applied', result: structuredClone(result) });
+      rows.set(id, { ...row, state: 'applied', result: structuredClone(result), updatedAt: now });
       return Promise.resolve(true);
     },
     end: (_organizationId, id, state, now) => {
       const row = rows.get(id);
       if (!row || !LEAVES[state].includes(row.state)) return Promise.resolve(false);
-      rows.set(id, { ...row, state, endedAt: now });
+      rows.set(id, { ...row, state, endedAt: now, updatedAt: now });
       return Promise.resolve(true);
     },
+    unfinished: (organizationId, before, limit) =>
+      Promise.resolve(
+        [...rows.values()]
+          .filter(
+            (row) =>
+              row.organizationId === organizationId && !row.endedAt && row.updatedAt < before,
+          )
+          .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime())
+          .slice(0, limit)
+          .map((row) => row.id),
+      ),
     prune: (_organizationId, before) => {
       let count = 0;
       for (const [id, row] of rows)
@@ -102,6 +119,10 @@ export function memoryOperations(options: { failingAudit?: () => boolean } = {})
       scheduled.push(id);
       return Promise.resolve();
     },
+    watch: (organizationId) => {
+      watched.push(organizationId);
+      return Promise.resolve();
+    },
   };
   const bus = {
     publish: (batch: DomainEvent[]) => {
@@ -114,6 +135,7 @@ export function memoryOperations(options: { failingAudit?: () => boolean } = {})
     operations: new ExternalOperations(store, recovery, bus),
     rows,
     scheduled,
+    watched,
     events,
     store,
   };

@@ -25,8 +25,8 @@ export interface ExternalOperationStore {
   /** pending → applied with its result; false when the row was no longer pending. */
   applied(organizationId: string, id: string, result: unknown, now: Date): Promise<boolean>;
   /**
-   * applied → completed, or pending/applied → abandoned or unverified, under the row's lock until
-   * the transaction ends; false when the row was not in a state it can leave that way.
+   * applied → completed, or pending → abandoned or unverified, under the row's lock until the
+   * transaction ends; false when the row was not in a state it can leave that way.
    */
   end(
     organizationId: string,
@@ -34,6 +34,8 @@ export interface ExternalOperationStore {
     state: 'completed' | 'abandoned' | 'unverified',
     now: Date,
   ): Promise<boolean>;
+  /** The organization's operations not ended and untouched since `before`, oldest first. */
+  unfinished(organizationId: string, before: Date, limit: number): Promise<string[]>;
   /** Deletes the organization's operations that ended before `before`; returns how many. */
   prune(organizationId: string, before: Date): Promise<number>;
 }
@@ -43,6 +45,11 @@ export const OPERATION_RECOVERY = Symbol('OperationRecovery');
 export interface OperationRecovery {
   /** Queued in the transaction that records the operation: one never exists without the other. */
   schedule(organizationId: string, id: string): Promise<void>;
+  /**
+   * Makes sure the organization's operations are swept periodically, in the same transaction:
+   * an operation whose own job ran out, or expired, is still taken up again.
+   */
+  watch(organizationId: string): Promise<void>;
 }
 
 /** What one kind of operation does outside PostgreSQL, and how it is audited (ADR 0036). */

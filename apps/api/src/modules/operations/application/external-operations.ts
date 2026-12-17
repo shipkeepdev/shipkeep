@@ -18,11 +18,17 @@ import {
   type OperationRecovery,
 } from './ports';
 
+/** An operation no attempt touched for this long is taken up by the organization's sweep. */
+export const SWEEP_AFTER_MS = 30 * 60 * 1000;
+/** The most operations one sweep takes up; the next sweep takes the rest. */
+const SWEEP_BATCH = 50;
+
 /**
  * Durable external operations (ADR 0036): an intent recorded before a change outside PostgreSQL,
  * the change made outside any transaction, its result recorded, then audited once. A recovery job,
  * queued with the intent, takes up an operation that the attempt which recorded it did not finish:
- * after a crash, a restart or an audit outage.
+ * after a crash, a restart or an audit outage. The organization's periodic sweep takes up any
+ * operation that job left: its retries ran out, or it expired.
  */
 @Injectable()
 export class ExternalOperations {
@@ -59,6 +65,7 @@ export class ExternalOperations {
     await this.store.tenant(input.organizationId, async () => {
       await this.store.insert({ id, ...input, now });
       await this.recovery.schedule(input.organizationId, id);
+      await this.recovery.watch(input.organizationId);
       await this.store.prune(input.organizationId, new Date(now.getTime() - KEPT_AFTER_END_MS));
     });
     return id;
@@ -83,20 +90,25 @@ export class ExternalOperations {
     if (operation.state === 'pending') {
       await this.store.tenant(organizationId, () => this.store.attempt(organizationId, id, now));
       let result: unknown;
+      let made = true;
       try {
         result = await handler.apply(operation);
       } catch (error: unknown) {
         if (!overdue(operation, now)) throw error;
+        // Only a pending operation ends unverified: one that another attempt recorded meanwhile
+        // completes below with that attempt's result.
         await this.endUnverified(operation, handler, now);
-        return this.read(organizationId, id);
+        made = false;
       }
       // Another attempt may have recorded its own result first: that one stands.
-      await this.store.tenant(organizationId, () =>
-        this.store.applied(organizationId, id, result, now),
-      );
+      if (made)
+        await this.store.tenant(organizationId, () =>
+          this.store.applied(organizationId, id, result, now),
+        );
       operation = await this.read(organizationId, id);
       if (ENDED.has(operation.state)) return operation;
     }
+    if (operation.state !== 'applied') throw new Error('external operation not applied');
     const result = handler.result(operation.result);
     if (result === undefined) throw new Error('invalid operation result');
     // The audit and the end in one transaction: an audit store that fails leaves it applied.
@@ -105,6 +117,28 @@ export class ExternalOperations {
       await this.events.publish(handler.completed(operation, result, now));
     });
     return this.read(organizationId, id);
+  }
+
+  /**
+   * Takes up again the organization's operations that have not ended and that no attempt touched
+   * for SWEEP_AFTER_MS: those whose own recovery job ran out or expired. Each runs as recovery
+   * would run it. Returns how many were taken up and how many are still not finished.
+   */
+  async sweep(organizationId: string, now = new Date()): Promise<{ taken: number; left: number }> {
+    const ids = await this.store.tenant(organizationId, () =>
+      this.store.unfinished(organizationId, new Date(now.getTime() - SWEEP_AFTER_MS), SWEEP_BATCH),
+    );
+    let left = 0;
+    for (const id of ids) {
+      try {
+        const operation = await this.run(organizationId, id, now);
+        if (!ENDED.has(operation.state)) left++;
+      } catch {
+        // The next sweep tries again: the error may carry the outside world's details.
+        left++;
+      }
+    }
+    return { taken: ids.length, left };
   }
 
   private async endUnverified(

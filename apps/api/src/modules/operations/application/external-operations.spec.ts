@@ -63,6 +63,7 @@ describe('external operations', () => {
     const id = await begin(memory.operations);
     expect(memory.rows.get(id)?.state).toBe('pending');
     expect(memory.scheduled).toEqual([id]);
+    expect(memory.watched).toEqual([ORG]);
     expect(h.applied()).toBe(0);
     await expect(
       memory.operations.begin(
@@ -119,6 +120,74 @@ describe('external operations', () => {
     await memory.operations.run(ORG, id, NOW);
     expect(h.applied()).toBe(1);
     expect(memory.events).toHaveLength(1);
+  });
+
+  it('never ends unverified an operation another attempt recorded: the late attempt completes it (CodeRabbit on #690)', async () => {
+    let down = false;
+    const memory = memoryOperations({ failingAudit: () => down });
+    const ok = handler();
+    memory.operations.register('registry_tag_deletion', ok.subject);
+    const id = await begin(memory.operations);
+    let fail: (error: Error) => void = () => undefined;
+    const late: OperationHandler<Intent, Result> = {
+      ...ok.subject,
+      apply: () =>
+        new Promise<Result>((_, reject) => {
+          fail = reject;
+        }),
+      unverified: (operation) => [
+        createEvent({
+          type: 'test.unverified',
+          organizationId: operation.organizationId,
+          actor: SYSTEM_ACTOR,
+          target: { type: 'operation', id: operation.id },
+          payload: {},
+          occurredAt: NOW,
+        }),
+      ],
+    };
+    const eightDays = new Date(NOW.getTime() + 8 * 24 * 3600 * 1000);
+    // Eight days on, one attempt waits for an answer from the registry.
+    const first = memory.operations.run(ORG, id, eightDays, late);
+    // Another records its result while the audit store is down: the operation stays applied.
+    down = true;
+    await expect(memory.operations.run(ORG, id, eightDays)).rejects.toThrow('audit store down');
+    expect(memory.rows.get(id)?.state).toBe('applied');
+    // The audit store is back, and the first attempt's answer is an error, past seven days.
+    down = false;
+    fail(new Error('registry down'));
+    expect((await first).state).toBe('completed');
+    expect(memory.events.map((event) => event.type)).toEqual(['test.applied']);
+  });
+
+  it("takes up in its organization's sweep an operation whose recovery job ran out (CodeRabbit on #690)", async () => {
+    let down = true;
+    const memory = memoryOperations({ failingAudit: () => down });
+    const h = handler();
+    memory.operations.register('registry_tag_deletion', h.subject);
+    const id = await begin(memory.operations);
+    await expect(memory.operations.run(ORG, id, NOW)).rejects.toThrow('audit store down');
+    // Its job gave up while the audit store was down; the store is back.
+    down = false;
+    // An operation touched a moment ago is left to the attempt at work on it.
+    const soon = new Date(NOW.getTime() + 60_000);
+    expect(await memory.operations.sweep(ORG, soon)).toEqual({ taken: 0, left: 0 });
+    const hourLater = new Date(NOW.getTime() + 3600_000);
+    expect(await memory.operations.sweep(ORG, hourLater)).toEqual({ taken: 1, left: 0 });
+    expect(memory.rows.get(id)?.state).toBe('completed');
+    expect(h.applied()).toBe(1);
+    expect(memory.events).toHaveLength(1);
+    expect(await memory.operations.sweep(ORG, hourLater)).toEqual({ taken: 0, left: 0 });
+  });
+
+  it('counts what a sweep could not finish, for the next one', async () => {
+    const memory = memoryOperations({ failingAudit: () => true });
+    memory.operations.register('registry_tag_deletion', handler().subject);
+    const id = await begin(memory.operations);
+    await expect(memory.operations.run(ORG, id, NOW)).rejects.toThrow('audit store down');
+    const hourLater = new Date(NOW.getTime() + 3600_000);
+    expect(await memory.operations.sweep(ORG, hourLater)).toEqual({ taken: 1, left: 1 });
+    expect(memory.rows.get(id)?.state).toBe('applied');
   });
 
   it('deletes the operations that ended 30 days ago when it records a new one', async () => {

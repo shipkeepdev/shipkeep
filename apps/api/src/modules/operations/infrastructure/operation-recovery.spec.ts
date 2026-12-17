@@ -6,6 +6,8 @@ import type { ExternalOperations } from '../application/external-operations';
 
 import {
   EXTERNAL_OPERATIONS_QUEUE,
+  EXTERNAL_OPERATIONS_SWEEP_CRON,
+  EXTERNAL_OPERATIONS_SWEEP_QUEUE,
   ExternalOperationsWorker,
   PgBossOperationRecovery,
 } from './operation-recovery';
@@ -28,11 +30,51 @@ describe('external operation recovery (ADR 0036)', () => {
     );
   });
 
+  it('keeps one sweep schedule per organization, in pg-boss for good (CodeRabbit on #690)', async () => {
+    const schedule = vi.fn(() => Promise.resolve());
+    const recovery = new PgBossOperationRecovery(
+      { schedule } as unknown as JobQueue,
+      { inTransaction: () => false } as unknown as PrismaUnitOfWork,
+    );
+    await recovery.watch(ORG);
+    expect(schedule).toHaveBeenCalledWith(
+      EXTERNAL_OPERATIONS_SWEEP_QUEUE,
+      EXTERNAL_OPERATIONS_SWEEP_CRON,
+      { organizationId: ORG },
+      { key: ORG },
+    );
+  });
+
+  it('sweeps each organization a schedule names, and skips malformed jobs', async () => {
+    const handlers = new Map<string, (jobs: { data: unknown }[]) => Promise<void>>();
+    const jobs = {
+      work: (
+        queue: string,
+        _options: unknown,
+        work: (jobs: { data: unknown }[]) => Promise<void>,
+      ) => {
+        handlers.set(queue, work);
+        return Promise.resolve('worker');
+      },
+    } as unknown as JobQueue;
+    const sweep = vi.fn(() => Promise.resolve({ taken: 1, left: 0 }));
+    await new ExternalOperationsWorker(jobs, { sweep } as unknown as ExternalOperations).start();
+    const handler = handlers.get(EXTERNAL_OPERATIONS_SWEEP_QUEUE);
+    if (!handler) throw new Error('no sweep worker');
+    await handler([
+      { data: { organizationId: ORG } },
+      { data: { organizationId: 'nope' } },
+      { data: null },
+    ]);
+    expect(sweep).toHaveBeenCalledTimes(1);
+    expect(sweep).toHaveBeenCalledWith(ORG);
+  });
+
   it('runs each queued operation in its organization, skips malformed jobs, and lets pg-boss retry a failure', async () => {
     let handler: ((jobs: { data: unknown }[]) => Promise<void>) | undefined;
     const jobs = {
-      work: (_queue: string, _options: unknown, work: typeof handler) => {
-        handler = work;
+      work: (queue: string, _options: unknown, work: typeof handler) => {
+        if (queue === EXTERNAL_OPERATIONS_QUEUE) handler = work;
         return Promise.resolve('worker');
       },
     } as unknown as JobQueue;

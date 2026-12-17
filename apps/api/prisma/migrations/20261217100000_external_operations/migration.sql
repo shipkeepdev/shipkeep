@@ -8,7 +8,8 @@ CREATE TABLE external_operations (
   id uuid PRIMARY KEY,
   organization_id uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE RESTRICT,
   kind varchar(40) NOT NULL,
-  -- The application the change is for, kept as history after the application is deleted.
+  -- The application the change is for, of the same organization; null once it is deleted, while
+  -- the operation and its intent stay as history.
   application_id uuid,
   intent jsonb NOT NULL,
   state varchar(16) NOT NULL DEFAULT 'pending',
@@ -25,7 +26,10 @@ CREATE TABLE external_operations (
   -- An applied or completed operation holds what the outside world answered.
   CONSTRAINT external_operations_result_check
     CHECK (state NOT IN ('applied', 'completed') OR result IS NOT NULL),
-  CONSTRAINT external_operations_attempts_check CHECK (attempts >= 0)
+  CONSTRAINT external_operations_attempts_check CHECK (attempts >= 0),
+  CONSTRAINT external_operations_application_fkey
+    FOREIGN KEY (organization_id, application_id) REFERENCES applications(organization_id, id)
+    ON DELETE SET NULL (application_id) ON UPDATE RESTRICT
 );
 CREATE INDEX external_operations_organization_id_ended_at_idx
   ON external_operations(organization_id, ended_at);

@@ -8,6 +8,9 @@ import { ExternalOperations } from '../application/external-operations';
 import type { OperationRecovery } from '../application/ports';
 
 export const EXTERNAL_OPERATIONS_QUEUE = 'external-operations';
+export const EXTERNAL_OPERATIONS_SWEEP_QUEUE = 'external-operations-sweep';
+/** Every quarter of an hour, each organization with operations has them swept. */
+export const EXTERNAL_OPERATIONS_SWEEP_CRON = '*/15 * * * *';
 /**
  * How long the attempt that records an operation has to finish it before recovery looks: it
  * normally ends it in seconds, and recovery then finds it ended and does nothing.
@@ -18,7 +21,11 @@ const FIRST_LOOK_SECONDS = 120;
  * Queues the recovery of external operations (ADR 0036): one pg-boss job per operation, in the
  * transaction that records it, carrying its organization, so that recovery reads nothing outside
  * that tenant. While an operation cannot finish, pg-boss retries its job with a growing delay, up
- * to an hour, past the 7 days after which the operation ends unverified.
+ * to an hour, past the 7 days after which a pending one ends unverified. A job has a finite life,
+ * though: an audit store down longer than its retries, or a job left past its retention, would
+ * leave its operation unfinished. So each organization with operations also gets a schedule of
+ * its own, kept in pg-boss for good, whose sweep takes up its operations that no attempt touched
+ * for half an hour, under that organization's row security.
  */
 @Injectable()
 export class PgBossOperationRecovery implements OperationRecovery, OnModuleInit {
@@ -37,6 +44,12 @@ export class PgBossOperationRecovery implements OperationRecovery, OnModuleInit 
       retentionSeconds: 14 * 86400,
       deleteAfterSeconds: 7 * 86400,
     });
+    await this.jobs.createQueue(EXTERNAL_OPERATIONS_SWEEP_QUEUE, {
+      retryLimit: 2,
+      retryDelay: 60,
+      expireInSeconds: 900,
+      deleteAfterSeconds: 86400,
+    });
   }
 
   async schedule(organizationId: string, id: string): Promise<void> {
@@ -47,9 +60,23 @@ export class PgBossOperationRecovery implements OperationRecovery, OnModuleInit 
         singletonKey: id,
         startAfter: FIRST_LOOK_SECONDS,
         // Joins the transaction that records the operation (fixed queue name and schema).
-        ...(this.database.inTransaction() ? { db: fromPrisma(this.database.client) } : {}),
+        ...this.transaction(),
       },
     );
+  }
+
+  async watch(organizationId: string): Promise<void> {
+    // One schedule per organization, keyed by its id: recording it again changes nothing.
+    await this.jobs.schedule(
+      EXTERNAL_OPERATIONS_SWEEP_QUEUE,
+      EXTERNAL_OPERATIONS_SWEEP_CRON,
+      { organizationId },
+      { key: organizationId, ...this.transaction() },
+    );
+  }
+
+  private transaction() {
+    return this.database.inTransaction() ? { db: fromPrisma(this.database.client) } : {};
   }
 }
 
@@ -64,6 +91,23 @@ export class ExternalOperationsWorker {
   ) {}
 
   async start(): Promise<void> {
+    await this.jobs.work<unknown>(
+      EXTERNAL_OPERATIONS_SWEEP_QUEUE,
+      { batchSize: 1 },
+      async (jobs) => {
+        for (const job of jobs) {
+          const data = job.data as Record<string, unknown> | null;
+          const organizationId = data?.['organizationId'];
+          if (!isTenantId(organizationId)) continue;
+          const { taken, left } = await this.operations.sweep(organizationId);
+          if (left)
+            this.logger.warn(
+              { organizationId, taken, left },
+              'external operations still unfinished',
+            );
+        }
+      },
+    );
     await this.jobs.work<unknown>(EXTERNAL_OPERATIONS_QUEUE, { batchSize: 1 }, async (jobs) => {
       for (const job of jobs) {
         const data = job.data as Record<string, unknown> | null;

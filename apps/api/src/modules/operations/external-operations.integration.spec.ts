@@ -70,6 +70,99 @@ describe('external operations with PostgreSQL', () => {
     expect(await sql('SELECT 1 FROM external_operations WHERE id = $1', [rolledBack])).toEqual([]);
   });
 
+  it('keeps a sweep schedule per organization, committed with its first operation (CodeRabbit on #690)', async () => {
+    const operations = fixture.app.get(ExternalOperations);
+    const schedules = async (organizationId: string) =>
+      sql(
+        "SELECT cron, data FROM shipkeep_jobs.schedule WHERE name = 'external-operations-sweep' AND key = $1",
+        [organizationId],
+      );
+    // A transaction that fails leaves no schedule behind.
+    const foreign = fixture.foreignId;
+    expect(await schedules(foreign)).toEqual([]);
+    await expect(
+      tenant(foreign, async () => {
+        await operations.begin({
+          organizationId: foreign,
+          kind: 'registry_tag_deletion',
+          applicationId: null,
+          intent: intent(foreign),
+        });
+        throw new Error('the command failed');
+      }),
+    ).rejects.toThrow();
+    expect(await schedules(foreign)).toEqual([]);
+    // One that commits keeps one, whatever number of operations it records.
+    for (let i = 0; i < 2; i++)
+      await operations.begin({
+        organizationId: foreign,
+        kind: 'registry_tag_deletion',
+        applicationId: null,
+        intent: intent(foreign),
+      });
+    expect(await schedules(foreign)).toEqual([
+      { cron: '*/15 * * * *', data: { organizationId: foreign } },
+    ]);
+  });
+
+  it('lists the operations a sweep takes up: not ended, untouched for a while, its own only', async () => {
+    const org = fixture.organizationId;
+    const now = new Date();
+    const hourAgo = new Date(now.getTime() - 3600_000);
+    const add = async (at: Date) => {
+      const id = uuidv7();
+      await tenant(org, () =>
+        store().insert({
+          id,
+          organizationId: org,
+          kind: 'registry_tag_deletion',
+          applicationId: null,
+          intent: intent(org),
+          now: at,
+        }),
+      );
+      return id;
+    };
+    const stale = await add(hourAgo);
+    const fresh = await add(now);
+    const ended = await add(hourAgo);
+    await tenant(org, () => store().end(org, ended, 'abandoned', hourAgo));
+    const halfHourAgo = new Date(now.getTime() - 1800_000);
+    const listed = await tenant(org, () => store().unfinished(org, halfHourAgo, 500));
+    expect(listed).toContain(stale);
+    expect(listed).not.toContain(fresh);
+    expect(listed).not.toContain(ended);
+    expect(
+      await tenant(fixture.foreignId, () => store().unfinished(org, halfHourAgo, 500)),
+    ).toEqual([]);
+  });
+
+  it('ties an operation to an application of its own organization, and keeps it once the application is deleted (CodeRabbit on #690)', async () => {
+    const org = fixture.organizationId;
+    const application = uuidv7();
+    await sql(
+      `INSERT INTO applications (id, organization_id, project_id, environment_id, name, source, config, config_sha, created_at, updated_at)
+       SELECT $1::uuid, organization_id, project_id, id, $3, 'image', '{}', repeat('0', 64), now(), now()
+       FROM environments WHERE id = $2`,
+      [application, fixture.environmentId, `ops-${application.slice(-8)}`],
+    );
+    const add = (organizationId: string) =>
+      sql(
+        `INSERT INTO external_operations (id, organization_id, kind, application_id, intent, created_at, updated_at)
+         VALUES ($1, $2, 'registry_tag_deletion', $3, '{}', now(), now()) RETURNING id`,
+        [uuidv7(), organizationId, application],
+      );
+    // Another organization's operation cannot name it.
+    await expect(add(fixture.foreignId)).rejects.toThrow(/external_operations_application_fkey/);
+    const id = (await add(org)).at(0)?.['id'];
+    await sql('DELETE FROM applications WHERE id = $1', [application]);
+    expect(
+      await sql('SELECT application_id, organization_id FROM external_operations WHERE id = $1', [
+        id,
+      ]),
+    ).toEqual([{ application_id: null, organization_id: org }]);
+  });
+
   it('moves an operation only from the state each step expects', async () => {
     const id = uuidv7();
     const org = fixture.organizationId;
@@ -88,6 +181,8 @@ describe('external operations with PostgreSQL', () => {
     // Not applied yet: it cannot complete.
     expect(await tenant(org, () => store().end(org, id, 'completed', now))).toBe(false);
     expect(await tenant(org, () => store().applied(org, id, result, now))).toBe(true);
+    // Applied, it holds its result: it can only complete, never end unverified (CodeRabbit on #690).
+    expect(await tenant(org, () => store().end(org, id, 'unverified', now))).toBe(false);
     // A second attempt never records over the first.
     expect(await tenant(org, () => store().applied(org, id, { ...result, deleted: [] }, now))).toBe(
       false,
@@ -99,10 +194,9 @@ describe('external operations with PostgreSQL', () => {
     const stored = await tenant(org, () => store().find(org, id));
     expect(stored).toMatchObject({ state: 'completed', result });
     // Kept 30 days after it ended, then deleted.
-    expect(await tenant(org, () => store().prune(org, now))).toBe(0);
-    expect(
-      await tenant(org, () => store().prune(org, new Date(now.getTime() + 1))),
-    ).toBeGreaterThanOrEqual(1);
+    await tenant(org, () => store().prune(org, now));
+    expect(await tenant(org, () => store().find(org, id))).toBeDefined();
+    await tenant(org, () => store().prune(org, new Date(now.getTime() + 1)));
     expect(await tenant(org, () => store().find(org, id))).toBeUndefined();
   });
 
