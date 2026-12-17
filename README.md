@@ -1,9 +1,9 @@
 <p align="center">
-  <a href="https://shipkeep.vercel.app"><img src="docs/assets/readme-banner.jpg" alt="Shipkeep: your servers, your keys. The open source PaaS that deploys to your machines, without a root key in a panel." width="100%"></a>
+  <a href="https://shipkeep.dev"><img src="docs/assets/readme-banner.jpg" alt="Shipkeep: your servers, your keys. The open source PaaS that deploys to your machines, without a root key in a panel." width="100%"></a>
 </p>
 
 <p align="center">
-  <a href="https://shipkeep.vercel.app"><strong>Website</strong></a> ·
+  <a href="https://shipkeep.dev"><strong>Website</strong></a> ·
   <a href="docs/PRODUCT.md"><strong>Product brief</strong></a> ·
   <a href="docs/ARCHITECTURE.md"><strong>Architecture</strong></a> ·
   <a href="docs/PLAN.md"><strong>Roadmap</strong></a> ·
