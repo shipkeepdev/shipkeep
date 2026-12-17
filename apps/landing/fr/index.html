@@ -23,8 +23,14 @@
 <meta property="og:image" content="https://shipkeep.dev/og-fr.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:alt" content="Shipkeep : vos serveurs, vos clés. Le PaaS open source qui déploie sur vos propres machines, sans clé root dans un panneau web.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Shipkeep · PaaS open source auto-hébergé sur vos serveurs">
+<meta name="twitter:description" content="PaaS open source auto-hébergé, en développement : déployez vos applications sur vos propres serveurs, sans Kubernetes ni clé root dans un panneau web.">
 <meta name="twitter:image" content="https://shipkeep.dev/og-fr.jpg">
+<meta name="twitter:image:alt" content="Shipkeep : vos serveurs, vos clés. Le PaaS open source qui déploie sur vos propres machines, sans clé root dans un panneau web.">
+<meta name="theme-color" content="#000000">
 <script type="application/ld+json">
 {
  "@context": "https://schema.org",
@@ -50,7 +56,62 @@
    "image": "https://shipkeep.dev/og-fr.jpg",
    "sameAs": [
     "https://github.com/shipkeepdev/shipkeep"
+   ],
+   "publisher": {
+    "@id": "https://shipkeep.dev/#organization"
+   },
+   "author": {
+    "@id": "https://shipkeep.dev/#organization"
+   }
+  },
+  {
+   "@type": "Organization",
+   "@id": "https://shipkeep.dev/#organization",
+   "name": "Shipkeep",
+   "url": "https://shipkeep.dev/",
+   "logo": {
+    "@type": "ImageObject",
+    "url": "https://shipkeep.dev/apple-touch-icon.png",
+    "width": 180,
+    "height": 180
+   },
+   "sameAs": [
+    "https://github.com/shipkeepdev/shipkeep"
    ]
+  },
+  {
+   "@type": "WebSite",
+   "@id": "https://shipkeep.dev/#website",
+   "name": "Shipkeep",
+   "url": "https://shipkeep.dev/",
+   "description": "PaaS open source auto-hébergé qui déploie applications, bases de données et services sur vos propres serveurs.",
+   "inLanguage": [
+    "en",
+    "fr"
+   ],
+   "publisher": {
+    "@id": "https://shipkeep.dev/#organization"
+   }
+  },
+  {
+   "@type": "WebPage",
+   "@id": "https://shipkeep.dev/fr#webpage",
+   "url": "https://shipkeep.dev/fr",
+   "name": "Shipkeep · PaaS open source auto-hébergé sur vos serveurs",
+   "description": "PaaS open source auto-hébergé, en développement : déployez vos applications sur vos propres serveurs, sans Kubernetes ni clé root dans un panneau web.",
+   "inLanguage": "fr",
+   "isPartOf": {
+    "@id": "https://shipkeep.dev/#website"
+   },
+   "about": {
+    "@id": "https://shipkeep.dev/#software"
+   },
+   "primaryImageOfPage": {
+    "@type": "ImageObject",
+    "url": "https://shipkeep.dev/og-fr.jpg",
+    "width": 1200,
+    "height": 630
+   }
   }
  ]
 }

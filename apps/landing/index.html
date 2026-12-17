@@ -23,8 +23,14 @@
 <meta property="og:image" content="https://shipkeep.dev/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:alt" content="Shipkeep: your servers, your keys. The open source PaaS that deploys to your own machines, without a root key in a web panel.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Shipkeep · Open source self-hosted PaaS for your own servers">
+<meta name="twitter:description" content="Open source, self-hosted PaaS in development: deploy your applications to your own servers, without Kubernetes and without leaving a root key in a web panel.">
 <meta name="twitter:image" content="https://shipkeep.dev/og.jpg">
+<meta name="twitter:image:alt" content="Shipkeep: your servers, your keys. The open source PaaS that deploys to your own machines, without a root key in a web panel.">
+<meta name="theme-color" content="#000000">
 <script type="application/ld+json">
 {
  "@context": "https://schema.org",
@@ -50,7 +56,62 @@
    "image": "https://shipkeep.dev/og.jpg",
    "sameAs": [
     "https://github.com/shipkeepdev/shipkeep"
+   ],
+   "publisher": {
+    "@id": "https://shipkeep.dev/#organization"
+   },
+   "author": {
+    "@id": "https://shipkeep.dev/#organization"
+   }
+  },
+  {
+   "@type": "Organization",
+   "@id": "https://shipkeep.dev/#organization",
+   "name": "Shipkeep",
+   "url": "https://shipkeep.dev/",
+   "logo": {
+    "@type": "ImageObject",
+    "url": "https://shipkeep.dev/apple-touch-icon.png",
+    "width": 180,
+    "height": 180
+   },
+   "sameAs": [
+    "https://github.com/shipkeepdev/shipkeep"
    ]
+  },
+  {
+   "@type": "WebSite",
+   "@id": "https://shipkeep.dev/#website",
+   "name": "Shipkeep",
+   "url": "https://shipkeep.dev/",
+   "description": "Open source, self-hosted PaaS that deploys applications, databases and services to servers you own.",
+   "inLanguage": [
+    "en",
+    "fr"
+   ],
+   "publisher": {
+    "@id": "https://shipkeep.dev/#organization"
+   }
+  },
+  {
+   "@type": "WebPage",
+   "@id": "https://shipkeep.dev/#webpage",
+   "url": "https://shipkeep.dev/",
+   "name": "Shipkeep · Open source self-hosted PaaS for your own servers",
+   "description": "Open source, self-hosted PaaS in development: deploy your applications to your own servers, without Kubernetes and without leaving a root key in a web panel.",
+   "inLanguage": "en",
+   "isPartOf": {
+    "@id": "https://shipkeep.dev/#website"
+   },
+   "about": {
+    "@id": "https://shipkeep.dev/#software"
+   },
+   "primaryImageOfPage": {
+    "@type": "ImageObject",
+    "url": "https://shipkeep.dev/og.jpg",
+    "width": 1200,
+    "height": 630
+   }
   }
  ]
 }
