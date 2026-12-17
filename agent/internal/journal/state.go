@@ -423,6 +423,19 @@ func (s *Store) StopReasons(ctx context.Context) (map[string]string, error) {
 	return reasons, nil
 }
 
+// Intent returns whether container should run, and false for found when no intent is recorded.
+func (s *Store) Intent(ctx context.Context, container string) (running, found bool, err error) {
+	var value int
+	err = s.db.QueryRowContext(ctx, "SELECT running FROM intent WHERE container=?", container).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, fmt.Errorf("read intent: %w", err)
+	}
+	return value == 1, true, nil
+}
+
 // Intents returns every recorded container intent.
 func (s *Store) Intents(ctx context.Context) (map[string]bool, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT container,running FROM intent ORDER BY container")

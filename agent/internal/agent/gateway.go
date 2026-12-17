@@ -120,6 +120,8 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 		actions.WithWorkloads(actions.Workloads{Slice: a.cfg.Docker.WorkloadsSlice, OOMScoreAdj: a.cfg.Docker.WorkloadsOOMScoreAdj}),
 		// The reconciler follows the containers of each route (ADR 0017).
 		actions.WithRouteBook(routes),
+		// Start, stop and remove share each container's lock with the reconciler (#678).
+		actions.WithIntentLocks(&a.locks),
 		// The agent replaces its own binary with a verified release (ADR 0028).
 		actions.WithUpgrader(actions.Upgrader{
 			Version: buildinfo.Version, Arch: runtime.GOARCH, Binary: upgrade.BinaryPath,

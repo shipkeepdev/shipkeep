@@ -10,6 +10,7 @@ import (
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/confirm"
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
+	"github.com/shipkeepdev/shipkeep/agent/internal/intentlock"
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 )
@@ -33,7 +34,7 @@ func managed(ctx context.Context, engine Engine, ref string) (docker.Container, 
 	return container, nil
 }
 
-func startContainer(engine Engine, intents Intents, action *agentv1.StartContainer) (journal.Plan, error) {
+func startContainer(engine Engine, intents Intents, locks *intentlock.Locks, action *agentv1.StartContainer) (journal.Plan, error) {
 	ref := action.GetContainerId()
 	if !containerRef.MatchString(ref) {
 		return journal.Plan{}, errInput
@@ -49,6 +50,11 @@ func startContainer(engine Engine, intents Intents, action *agentv1.StartContain
 			if err != nil {
 				return journal.Outcome{}, err
 			}
+			release, err := lockContainer(ctx, locks, container)
+			if err != nil {
+				return journal.Outcome{}, err
+			}
+			defer release()
 			if err := engine.StartContainer(ctx, container.ID); err != nil {
 				return journal.Outcome{}, fmt.Errorf("start container: %w", err)
 			}
@@ -62,7 +68,7 @@ func startContainer(engine Engine, intents Intents, action *agentv1.StartContain
 	}}}, nil
 }
 
-func stopContainer(engine Engine, intents Intents, action *agentv1.StopContainer) (journal.Plan, error) {
+func stopContainer(engine Engine, intents Intents, locks *intentlock.Locks, action *agentv1.StopContainer) (journal.Plan, error) {
 	ref := action.GetContainerId()
 	seconds := defaultStopSeconds
 	if timeout := action.GetStopTimeout(); timeout != nil {
@@ -86,7 +92,13 @@ func stopContainer(engine Engine, intents Intents, action *agentv1.StopContainer
 			if err != nil {
 				return journal.Outcome{}, err
 			}
-			// Record the intent first: the reconciler must never restart a container being stopped.
+			// Record the intent first, under the container's lock: the reconciler must never restart a
+			// container being stopped, from an intent it read before (#678).
+			release, err := lockContainer(ctx, locks, container)
+			if err != nil {
+				return journal.Outcome{}, err
+			}
+			defer release()
 			if err := setIntent(ctx, intents, container, false); err != nil {
 				return journal.Outcome{}, err
 			}
@@ -101,7 +113,7 @@ func stopContainer(engine Engine, intents Intents, action *agentv1.StopContainer
 
 // removeContainer removes a managed container. Removing its volumes destroys data and needs a
 // `container.remove` confirmation for that container, spent in a non-retryable first step.
-func removeContainer(engine Engine, confirmations Confirmer, intents Intents, action *agentv1.RemoveContainer) (journal.Plan, error) {
+func removeContainer(engine Engine, confirmations Confirmer, intents Intents, locks *intentlock.Locks, action *agentv1.RemoveContainer) (journal.Plan, error) {
 	ref, volumes, token := action.GetContainerId(), action.GetRemoveVolumes(), action.GetConfirmationToken()
 	if !containerRef.MatchString(ref) || (volumes && (confirmations == nil || !confirm.Wellformed(token))) || (!volumes && token != "") {
 		return journal.Plan{}, errInput
@@ -130,6 +142,11 @@ func removeContainer(engine Engine, confirmations Confirmer, intents Intents, ac
 			if err != nil {
 				return journal.Outcome{}, err
 			}
+			release, err := lockContainer(ctx, locks, container)
+			if err != nil {
+				return journal.Outcome{}, err
+			}
+			defer release()
 			if err := setIntent(ctx, intents, container, false); err != nil {
 				return journal.Outcome{}, err
 			}
@@ -146,6 +163,16 @@ func removeContainer(engine Engine, confirmations Confirmer, intents Intents, ac
 		Compensate: func(context.Context) error { return nil },
 	})
 	return journal.Plan{Version: "remove-container-v1", Steps: steps}, nil
+}
+
+// lockContainer takes the container's intent lock (#678), shared with the reconciler and the disk
+// budget watcher.
+func lockContainer(ctx context.Context, locks *intentlock.Locks, container docker.Container) (func(), error) {
+	release, err := locks.Lock(ctx, strings.TrimPrefix(container.Name, "/"))
+	if err != nil {
+		return nil, fmt.Errorf("wait for the container's intent: %w", err)
+	}
+	return release, nil
 }
 
 func setIntent(ctx context.Context, intents Intents, container docker.Container, running bool) error {
