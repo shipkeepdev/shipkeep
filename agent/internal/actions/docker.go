@@ -14,6 +14,7 @@ import (
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/confirm"
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
+	"github.com/shipkeepdev/shipkeep/agent/internal/intentlock"
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 	"github.com/shipkeepdev/shipkeep/lib/secret"
@@ -94,6 +95,7 @@ type handlerOptions struct {
 	mesh            Mesh
 	privateNetwork  PrivateNetwork
 	controlPlane    bool
+	locks           *intentlock.Locks
 }
 
 // Workloads places application containers on the machine that hosts the control plane (ADR 0021):
@@ -115,6 +117,12 @@ func WithWorkloads(w Workloads) Option {
 // control plane's name on the machine that hosts it (ADR 0021), whose route the agent keeps itself.
 func WithReservedHosts(hosts ...string) Option {
 	return func(o *handlerOptions) { o.reservedHosts = append(o.reservedHosts, hosts...) }
+}
+
+// WithIntentLocks shares the per-container locks of the reconciler and the disk budget watcher
+// (#678): start, stop and remove record the intent and act under the container's lock.
+func WithIntentLocks(locks *intentlock.Locks) Option {
+	return func(o *handlerOptions) { o.locks = locks }
 }
 
 // WithRouteBook records the routes to local containers, for reconciliation, in the book the
@@ -192,13 +200,13 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 			return createContainer(engine, req.GetCreateContainer().GetSpec(), settings.workloads)
 		}, Result: resourceResult},
 		"start_container": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
-			return startContainer(engine, intents, req.GetStartContainer())
+			return startContainer(engine, intents, settings.locks, req.GetStartContainer())
 		}, Result: resourceResult},
 		"stop_container": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
-			return stopContainer(engine, intents, req.GetStopContainer())
+			return stopContainer(engine, intents, settings.locks, req.GetStopContainer())
 		}, Result: resourceResult},
 		"remove_container": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
-			return removeContainer(engine, confirmations, intents, req.GetRemoveContainer())
+			return removeContainer(engine, confirmations, intents, settings.locks, req.GetRemoveContainer())
 		}, Result: resourceResult},
 	}
 	if exec := settings.exec; exec != nil {
