@@ -32,6 +32,37 @@ def code(step):
     return source
 
 
+def github_if(expression, context):
+    """Evaluate a GitHub Actions `if:` expression against a context of dotted names.
+
+    Covers what the Shipwright workflows use: quoted strings, `==`, `!=`, `&&`, `||`, `!`,
+    parentheses, `contains()` (array membership or case-insensitive substring) and `fromJSON()`.
+    A name the context does not hold reads as null, as on GitHub."""
+
+    def lookup(name):
+        value = context
+        for part in name.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        return value
+
+    def contains(haystack, needle):
+        if isinstance(haystack, list):
+            return needle in haystack
+        return isinstance(haystack, str) and isinstance(needle, str) and needle.lower() in haystack.lower()
+
+    out = []
+    for i, piece in enumerate(re.split(r"('(?:[^']|'')*')", expression)):
+        if i % 2:
+            out.append(repr(piece[1:-1].replace("''", "'")))
+            continue
+        piece = re.sub(r"\b(github|vars)((?:\.[A-Za-z_][\w-]*)+)", lambda m: f"_get({m.group(0)!r})", piece)
+        piece = piece.replace("&&", " and ").replace("||", " or ").replace("fromJSON(", "_json(")
+        piece = re.sub(r"!(?!=)", " not ", piece)
+        out.append(piece)
+    source = " ".join("".join(out).split())
+    return bool(eval(source, {"__builtins__": {}}, {"_get": lookup, "_json": json.loads, "contains": contains}))
+
+
 def namespace(kind, step=0):
     w = workflow(f"shipwright-{kind}-relay.yml")
     source = code(w["jobs"]["relay"]["steps"][step])
@@ -352,11 +383,22 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(workflow("shipwright-collector.yml")["name"], "Shipwright PR signal")
         job = w["jobs"]["request"]
         self.assertEqual(job["permissions"], {"pull-requests": "read"})
-        # A pull request event asks for a review only while automatic reviews are on; a command
-        # does not depend on that switch.
-        signal_clause = job["if"].split("github.event_name == 'issue_comment'")[0]
-        self.assertIn("vars.SHIPWRIGHT_REVIEW_AUTOMATIC == 'true'", signal_clause)
-        self.assertEqual(job["if"].count("SHIPWRIGHT_REVIEW_AUTOMATIC"), 1)
+        # A pull request event asks for a review only while automatic reviews are on; a
+        # maintainer's command asks for one either way.
+        signal = {"event_name": "workflow_run", "repository": "shipkeepdev/shipkeep",
+                  "event": {"workflow_run": {"event": "pull_request", "conclusion": "success",
+                                             "head_repository": {"full_name": "shipkeepdev/shipkeep"}}}}
+        command = {"event_name": "issue_comment", "repository": "shipkeepdev/shipkeep",
+                   "event": {"action": "created", "issue": {"pull_request": {"url": "x"}},
+                             "comment": {"body": "/shipwright review", "author_association": "OWNER",
+                                         "user": {"type": "User", "id": 1}}, "sender": {"id": 1}}}
+        for automatic, signal_asks in (("true", True), ("", False), ("false", False)):
+            setting = {"SHIPWRIGHT_REVIEW_ENABLED": "true", "SHIPWRIGHT_REVIEW_AUTOMATIC": automatic}
+            self.assertEqual(github_if(job["if"], {"github": signal, "vars": setting}), signal_asks)
+            self.assertTrue(github_if(job["if"], {"github": command, "vars": setting}))
+        off = {"SHIPWRIGHT_REVIEW_ENABLED": "false", "SHIPWRIGHT_REVIEW_AUTOMATIC": "true"}
+        self.assertFalse(github_if(job["if"], {"github": signal, "vars": off}))
+        self.assertFalse(github_if(job["if"], {"github": command, "vars": off}))
         for guard in ("SHIPWRIGHT_REVIEW_ENABLED == 'true'", "workflow_run.conclusion == 'success'",
                       "head_repository.full_name == github.repository", "comment.author_association"):
             self.assertIn(guard, job["if"])
