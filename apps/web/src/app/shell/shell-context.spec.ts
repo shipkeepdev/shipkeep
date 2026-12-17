@@ -5,6 +5,7 @@ import { Subject } from 'rxjs';
 import { AccessApi, type Member } from '../access/access-api';
 import { FleetApi } from '../fleet/fleet-api';
 import { IdentityApi } from '../identity/identity-api';
+import { SessionStore } from '../identity/session-store';
 import { WorkspaceApi } from '../workspace/workspace-api';
 
 import { ShellContext } from './shell-context';
@@ -61,5 +62,192 @@ describe('shell context', () => {
     expect(shell.members()).toBe(2);
     expect(shell.names().get('u1')).toBe('Ada Lovelace');
     expect(shell.names().get('u2')).toBe('Grace Hopper');
+  });
+});
+
+describe('shell context across accounts (#679)', () => {
+  const ORG_A = '01900000-0000-7000-8000-00000000000a';
+  const ORG_B = '01900000-0000-7000-8000-00000000000b';
+  const profile = (userId: string) =>
+    ({
+      userId,
+      email: `${userId}@example.com`,
+      displayName: null,
+      expiresAt: '2026-12-31T00:00:00Z',
+    }) as unknown as Parameters<SessionStore['accept']>[0];
+
+  /** A world whose APIs answer for whichever account is signed in, or wait when told to. */
+  function world() {
+    let account = 'a';
+    const held: (() => void)[] = [];
+    let hold = false;
+    // The answer is the account's at the time it is asked for, even when it arrives later.
+    const later = <T>(value: () => T): Promise<T> => {
+      const answer = value();
+      return hold
+        ? new Promise<T>((resolve) =>
+            held.push(() => {
+              resolve(answer);
+            }),
+          )
+        : Promise.resolve(answer);
+    };
+    const url = { value: `/orgs/${ORG_A}` };
+    const lists: Record<string, { id: string; name: string }[]> = {
+      a: [{ id: ORG_A, name: 'Org of A' }],
+      b: [{ id: ORG_B, name: 'Org of B' }],
+    };
+    let organizationsDown = false;
+    const organizations = vi.fn(() =>
+      organizationsDown
+        ? Promise.reject(new Error('organizations unavailable'))
+        : later(() => [...(lists[account] ?? [])]),
+    );
+    const mfaStatus = vi.fn(() => later(() => ({ enabled: account === 'a' })));
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: Router,
+          useValue: {
+            get url() {
+              return url.value;
+            },
+            events: new Subject(),
+          },
+        },
+        {
+          provide: WorkspaceApi,
+          useValue: {
+            organization: (id: string) =>
+              Promise.resolve({ id, name: id === ORG_A ? 'Org of A' : 'Org of B' }),
+            projects: () => Promise.resolve([]),
+            environments: () => Promise.resolve([]),
+            organizations,
+          },
+        },
+        { provide: FleetApi, useValue: { nodes: () => Promise.resolve([]) } },
+        {
+          provide: AccessApi,
+          useValue: { members: () => Promise.resolve({ items: [], nextCursor: null }) },
+        },
+        {
+          provide: IdentityApi,
+          useValue: {
+            mfaStatus,
+            health: () => Promise.resolve({ version: 'test' }),
+            session: () => Promise.reject(new Error('n/a')),
+          },
+        },
+      ],
+    });
+    const shell = TestBed.inject(ShellContext);
+    const session = TestBed.inject(SessionStore);
+    const settle = async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    };
+    return {
+      shell,
+      session,
+      organizations,
+      mfaStatus,
+      lists,
+      organizationsDown: (down: boolean) => {
+        organizationsDown = down;
+      },
+      settle,
+      signIn: (who: string, organization: string) => {
+        account = who;
+        url.value = `/orgs/${organization}`;
+        session.accept(profile(who));
+      },
+      signOut: () => {
+        url.value = '/auth/login';
+        session.clear();
+      },
+      hold: () => {
+        hold = true;
+      },
+      release: () => {
+        hold = false;
+        for (const resolve of held.splice(0)) resolve();
+      },
+    };
+  }
+
+  it("never shows the previous account's organizations or second factor to the next one", async () => {
+    const w = world();
+    w.signIn('a', ORG_A);
+    await w.shell.refresh();
+    await w.settle();
+    expect(w.shell.organizations().map((o) => o.id)).toEqual([ORG_A]);
+    expect(w.shell.mfa()).toBe(true);
+
+    // Signed out, on the sign-in page: nothing of A is left, even before any refresh.
+    w.signOut();
+    TestBed.tick();
+    expect(w.shell.organizations()).toEqual([]);
+    expect(w.shell.mfa()).toBeNull();
+    expect(w.shell.names().size).toBe(0);
+
+    // B reads its own list and second factor.
+    w.signIn('b', ORG_B);
+    await w.shell.refresh();
+    await w.settle();
+    expect(w.shell.organizations().map((o) => o.id)).toEqual([ORG_B]);
+    expect(w.shell.mfa()).toBe(false);
+    expect(w.organizations).toHaveBeenCalledTimes(2);
+    expect(w.mfaStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops an answer asked for under the previous account', async () => {
+    const w = world();
+    w.signIn('a', ORG_A);
+    w.hold();
+    void w.shell.refresh();
+    await w.settle();
+    // A's answers are still on their way when A signs out and B signs in.
+    w.signOut();
+    TestBed.tick();
+    w.signIn('b', ORG_B);
+    TestBed.tick();
+    w.release(); // A's late answers arrive now, while B is signed in
+    await w.settle();
+    expect(w.shell.organizations().map((o) => o.id)).not.toContain(ORG_A);
+    expect(w.shell.mfa()).toBeNull();
+    await w.shell.refresh();
+    await w.settle();
+    expect(w.shell.organizations().map((o) => o.id)).toEqual([ORG_B]);
+    expect(w.shell.mfa()).toBe(false);
+  });
+
+  it('reads the second factor and the organizations again once invalidated', async () => {
+    const w = world();
+    w.signIn('a', ORG_A);
+    await w.shell.refresh();
+    await w.settle();
+    expect(w.mfaStatus).toHaveBeenCalledTimes(1);
+    w.shell.invalidate();
+    await w.settle();
+    expect(w.mfaStatus).toHaveBeenCalledTimes(2);
+    expect(w.organizations).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the organizations again on the next navigation when the invalidated read failed', async () => {
+    const w = world();
+    w.signIn('a', ORG_A);
+    await w.shell.refresh();
+    await w.settle();
+    // An organization is created, and the read the invalidation makes fails.
+    const ORG_NEW = '01900000-0000-7000-8000-00000000000c';
+    w.lists['a'].push({ id: ORG_NEW, name: 'New' });
+    w.organizationsDown(true);
+    w.shell.invalidate();
+    await w.settle();
+    expect(w.shell.organizations().map((o) => o.id)).toEqual([ORG_A]);
+    // The next navigation reads it again.
+    w.organizationsDown(false);
+    await w.shell.refresh();
+    await w.settle();
+    expect(w.shell.organizations().map((o) => o.id)).toEqual([ORG_A, ORG_NEW]);
   });
 });

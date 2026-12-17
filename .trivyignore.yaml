@@ -134,6 +134,14 @@ vulnerabilities:
       An https:// forward proxy seeing a net/http client's requests. VictoriaMetrics is configured
       with no proxy.
     expired_at: 2026-12-30
+  # Published on 2026-12-16, after the review above: GO-2026-7038, fixed in Go 1.27.5.
+  - id: CVE-2026-97050
+    paths:
+      - 'victoria-metrics-prod'
+    statement: >-
+      Memory spent on error values while decoding crafted JSON (encoding/json). Only the control
+      plane sends VictoriaMetrics requests, on the private Compose network.
+    expired_at: 2026-12-30
   # shadow 1:4.17.4-2 (login.defs, passwd) in postgres:17 (Debian 13), still in the digest pinned on
   # 2026-12-16: a symlink race in useradd and usermod that AccountsService can turn into a local
   # privilege escalation. The container runs no AccountsService and creates or changes no user at
