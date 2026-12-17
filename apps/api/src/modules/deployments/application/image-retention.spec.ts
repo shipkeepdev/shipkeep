@@ -1,8 +1,8 @@
-import type { DomainEvent } from '@shipkeep/domain';
 import { describe, expect, it } from 'vitest';
 
-import type { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { memoryOperations } from '../../../testing/memory-operations';
 import type { RegistryStorage } from '../../registries/application/ports';
+import { UNVERIFIED_AFTER_MS } from '../../operations/domain/external-operation';
 
 import { ImageRetention } from './image-retention';
 import type { DeploymentTransaction, RetentionStore } from './ports';
@@ -11,12 +11,22 @@ const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const APP = '0190f5a8-7b1c-7e2d-8f3a-0000000000ab';
 const GONE = '0190f5a8-7b1c-7e2d-8f3a-0000000000ac';
 const FAILING = '0190f5a8-7b1c-7e2d-8f3a-0000000000ad';
+const PROJECT = '0190f5a8-7b1c-7e2d-8f3a-0000000000ae';
+const ENVIRONMENT = '0190f5a8-7b1c-7e2d-8f3a-0000000000af';
 const at = (minute: number) => new Date(Date.UTC(2026, 10, 27, 12, minute));
 const image = (tag: number) => `cp.example.com/${ORG}/${APP}:${String(tag)}`;
 
 function world(
-  options: { catalogPage?: number; failingTag?: string; failingAudit?: boolean } = {},
+  options: {
+    catalogPage?: number;
+    failingTag?: string;
+    /** A tag whose deletion answers with an error although the registry deleted it. */
+    silentTag?: string;
+    failingAudit?: boolean;
+  } = {},
 ) {
+  let auditDown = options.failingAudit ?? false;
+  let registryDown = false;
   const repositories = [
     `${ORG}/${APP}`,
     `${ORG}/${GONE}`,
@@ -43,22 +53,32 @@ function world(
       );
     },
     tags: (repository) => {
-      if (repository.endsWith(FAILING)) return Promise.reject(new Error('internal detail'));
+      if (repository.endsWith(FAILING) || registryDown)
+        return Promise.reject(new Error('internal detail'));
       return Promise.resolve([...(tags.get(repository) ?? [])]);
     },
     deleteTag: (repository, tag) => {
       if (tag === options.failingTag) return Promise.reject(new Error('internal detail'));
+      const held = tags.get(repository) ?? [];
+      if (!held.includes(tag)) return Promise.resolve(false);
+      tags.set(
+        repository,
+        held.filter((other) => other !== tag),
+      );
       deleted.push(`${repository}:${tag}`);
+      if (tag === options.silentTag) return Promise.reject(new Error('internal detail'));
       return Promise.resolve(true);
     },
   };
+  /** Releases deployed since the run read them: a rollback that now needs tag 3. */
+  let rolledBackTo3 = false;
   const store: RetentionStore = {
     releases: (applicationId) =>
       Promise.resolve(
         applicationId === APP
           ? {
-              projectId: 'project',
-              environmentId: 'environment',
+              projectId: PROJECT,
+              environmentId: ENVIRONMENT,
               releases: [
                 ...Array.from({ length: 8 }, (_, index) => ({
                   number: index + 1,
@@ -76,6 +96,15 @@ function world(
                   image: image(2),
                   deployments: [{ state: 'succeeded', finishedAt: at(25) }],
                 },
+                ...(rolledBackTo3
+                  ? [
+                      {
+                        number: 11,
+                        image: image(3),
+                        deployments: [{ state: 'running', finishedAt: null }],
+                      },
+                    ]
+                  : []),
               ],
             }
           : undefined,
@@ -88,20 +117,28 @@ function world(
       return work();
     },
   };
-  const events: DomainEvent[] = [];
-  const bus = {
-    publish: (batch: DomainEvent[]) => {
-      if (options.failingAudit) return Promise.reject(new Error('audit store down'));
-      events.push(...batch);
-      return Promise.resolve();
-    },
-  } as unknown as DomainEventBus;
+  const memory = memoryOperations({ failingAudit: () => auditDown });
+  const retention = new ImageRetention(registry, store, transaction, memory.operations);
+  retention.onModuleInit();
   return {
-    retention: new ImageRetention(registry, store, transaction, bus),
+    retention,
+    operations: memory.operations,
+    rows: memory.rows,
+    scheduled: memory.scheduled,
     deleted,
-    events,
+    events: memory.events,
     tenants,
     catalogCalls,
+    tags,
+    auditUp: () => {
+      auditDown = false;
+    },
+    registry: (up: boolean) => {
+      registryDown = !up;
+    },
+    rollBackTo3: () => {
+      rolledBackTo3 = true;
+    },
   };
 }
 
@@ -147,7 +184,8 @@ describe('image retention runs (ADR 0030)', () => {
     await retention.run(at(30));
     expect(deleted).not.toContain(`${ORG}/${APP}:3`);
     expect(deleted).toContain(`${ORG}/${APP}:9`);
-    expect(events[0]?.payload).toMatchObject({ tags: '1,10,9,latest', count: 4 });
+    // Read again, the registry still holds it: a failure it can prove, not a deletion.
+    expect(events[0]?.payload).toMatchObject({ tags: '1,10,9,latest', count: 4, failed: '3' });
   });
 
   it('removes the tags even when the audit cannot be written, and goes on', async () => {
@@ -169,5 +207,120 @@ describe('image retention runs (ADR 0030)', () => {
       'library/nginx',
       `${ORG}/not-an-id`,
     ]);
+  });
+
+  it('records the deletion before it, as an operation whose recovery is queued with it (ADR 0036)', async () => {
+    const { retention, rows, scheduled } = world();
+    await retention.run(at(30));
+    const operation = [...rows.values()].at(0);
+    expect(operation).toMatchObject({
+      organizationId: ORG,
+      kind: 'registry_tag_deletion',
+      applicationId: APP,
+      state: 'completed',
+      intent: { repository: `${ORG}/${APP}`, candidates: ['1', '10', '3', '9', 'latest'] },
+      result: { deleted: ['1', '10', '3', '9', 'latest'], kept: [], absent: [], failed: [] },
+    });
+    expect(scheduled).toEqual([operation?.id]);
+  });
+
+  it('keeps the deletion when the audit fails, and audits it once on recovery', async () => {
+    const w = world({ failingAudit: true });
+    await w.retention.run(at(30));
+    const operation = [...w.rows.values()].at(0);
+    expect(operation?.state).toBe('applied');
+    expect(w.events).toHaveLength(0);
+    w.auditUp();
+    if (!operation) throw new Error('no operation');
+    await w.operations.run(ORG, operation.id, at(40));
+    await w.operations.run(ORG, operation.id, at(41));
+    expect(w.rows.get(operation.id)?.state).toBe('completed');
+    expect(w.events).toHaveLength(1);
+    expect(w.events[0]?.payload).toMatchObject({ tags: '1,10,3,9,latest', count: 5 });
+  });
+
+  it('reports as absent, never as deleted, the tags an attempt that crashed had deleted', async () => {
+    const w = world();
+    // The intent is recorded, then the process stops: the registry deletes but nothing is kept.
+    const id = await w.operations.begin(
+      {
+        organizationId: ORG,
+        kind: 'registry_tag_deletion',
+        applicationId: APP,
+        intent: {
+          repository: `${ORG}/${APP}`,
+          candidates: ['1', '9'],
+          projectId: ORG,
+          environmentId: ORG,
+        },
+      },
+      at(30),
+    );
+    w.tags.set(
+      `${ORG}/${APP}`,
+      (w.tags.get(`${ORG}/${APP}`) ?? []).filter((tag) => tag !== '1'),
+    );
+    await w.operations.run(ORG, id, at(31));
+    expect(w.rows.get(id)?.result).toEqual({ deleted: ['9'], kept: [], absent: ['1'], failed: [] });
+    expect(w.events[0]?.payload).toMatchObject({ tags: '9', count: 1, absent: '1' });
+  });
+
+  it('calls absent, not failed, a tag whose deletion answered with an error yet happened', async () => {
+    const { retention, events } = world({ silentTag: '3' });
+    await retention.run(at(30));
+    expect(events[0]?.payload).toMatchObject({ tags: '1,10,9,latest', count: 4, absent: '3' });
+    expect(events[0]?.payload).not.toHaveProperty('failed');
+  });
+
+  it('keeps a tag that a deployment needs since the intent was recorded', async () => {
+    const w = world();
+    const id = await w.operations.begin(
+      {
+        organizationId: ORG,
+        kind: 'registry_tag_deletion',
+        applicationId: APP,
+        intent: {
+          repository: `${ORG}/${APP}`,
+          candidates: ['1', '3'],
+          projectId: ORG,
+          environmentId: ORG,
+        },
+      },
+      at(30),
+    );
+    w.rollBackTo3();
+    await w.operations.run(ORG, id, at(31));
+    expect(w.rows.get(id)?.result).toEqual({ deleted: ['1'], kept: ['3'], absent: [], failed: [] });
+    expect(w.deleted).not.toContain(`${ORG}/${APP}:3`);
+  });
+
+  it('stays pending while the registry cannot be read, then ends unverified after 7 days', async () => {
+    const w = world();
+    const id = await w.operations.begin(
+      {
+        organizationId: ORG,
+        kind: 'registry_tag_deletion',
+        applicationId: APP,
+        intent: {
+          repository: `${ORG}/${APP}`,
+          candidates: ['1'],
+          projectId: ORG,
+          environmentId: ORG,
+        },
+      },
+      at(30),
+    );
+    w.registry(false);
+    await expect(w.operations.run(ORG, id, at(31))).rejects.toThrow();
+    expect(w.rows.get(id)?.state).toBe('pending');
+    expect(w.events).toHaveLength(0);
+    const later = new Date(at(30).getTime() + UNVERIFIED_AFTER_MS);
+    await w.operations.run(ORG, id, later);
+    expect(w.rows.get(id)?.state).toBe('unverified');
+    expect(w.events).toHaveLength(1);
+    expect(w.events[0]).toMatchObject({
+      type: 'application.images_prune_unverified',
+      payload: { candidates: '1', operationId: id },
+    });
   });
 });

@@ -38,6 +38,7 @@ export const TENANT_TABLES = [
   'wireguard_meshes',
   'environment_subnets',
   'container_addresses',
+  'external_operations',
   'private_networks',
 ] as const;
 

@@ -8,6 +8,7 @@ import { AppsModule } from '../apps/apps.module';
 import { GitModule } from '../git/git.module';
 import { ConfirmationsModule } from '../confirmations/confirmations.module';
 import { IdentityModule } from '../identity/identity.module';
+import { OperationsModule } from '../operations/operations.module';
 import { TenantAccessModule } from '../organizations/tenant-access.module';
 import { RegistriesModule } from '../registries/registries.module';
 import { SecretsModule } from '../secrets/secrets.module';
@@ -67,6 +68,7 @@ import { NodeReplicasController } from './interface/node-replicas.controller';
     JobsModule,
     ConfirmationsModule,
     RegistriesModule,
+    OperationsModule,
   ],
   controllers: [DeploymentController, NodeReplicasController, ExecSessionController],
   providers: [

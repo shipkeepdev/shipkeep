@@ -39,6 +39,9 @@ GRANT SELECT,INSERT,UPDATE ON wireguard_meshes TO shipkeep_runtime;
 -- them, which gives them again.
 GRANT SELECT,INSERT,UPDATE,DELETE ON environment_subnets,container_addresses TO shipkeep_runtime;
 GRANT SELECT,INSERT,UPDATE ON private_networks TO shipkeep_runtime;
+-- Durable external operations (ADR 0036): recorded, moved from state to state, and deleted 30 days
+-- after they end.
+GRANT SELECT,INSERT,UPDATE,DELETE ON external_operations TO shipkeep_runtime;
 -- An organization's GitHub App and its encrypted secrets: replacing it will be a confirmed command
 -- of its own (ADR 0031); until then the API only reads and adds.
 GRANT SELECT,INSERT ON github_apps TO shipkeep_runtime;

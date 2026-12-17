@@ -1,0 +1,63 @@
+import type { DomainEvent } from '@shipkeep/domain';
+
+import type { ExternalOperation, OperationKind } from '../domain/external-operation';
+
+export const EXTERNAL_OPERATION_STORE = Symbol('ExternalOperationStore');
+/**
+ * The operations of one organization (ADR 0036). Every state change is one conditional update
+ * from the state it expects: two attempts never both win a step, and none moves a row back.
+ */
+export interface ExternalOperationStore {
+  /** Runs work in the organization's tenant transaction, joining one already open. */
+  tenant<T>(organizationId: string, work: () => Promise<T>): Promise<T>;
+  /** Records a pending operation. */
+  insert(operation: {
+    readonly id: string;
+    readonly organizationId: string;
+    readonly kind: OperationKind;
+    readonly applicationId: string | null;
+    readonly intent: unknown;
+    readonly now: Date;
+  }): Promise<void>;
+  find(organizationId: string, id: string): Promise<ExternalOperation | undefined>;
+  /** Counts an attempt to apply it. */
+  attempt(organizationId: string, id: string, now: Date): Promise<void>;
+  /** pending → applied with its result; false when the row was no longer pending. */
+  applied(organizationId: string, id: string, result: unknown, now: Date): Promise<boolean>;
+  /**
+   * applied → completed, or pending/applied → abandoned or unverified, under the row's lock until
+   * the transaction ends; false when the row was not in a state it can leave that way.
+   */
+  end(
+    organizationId: string,
+    id: string,
+    state: 'completed' | 'abandoned' | 'unverified',
+    now: Date,
+  ): Promise<boolean>;
+  /** Deletes the organization's operations that ended before `before`; returns how many. */
+  prune(organizationId: string, before: Date): Promise<number>;
+}
+
+export const OPERATION_RECOVERY = Symbol('OperationRecovery');
+/** Takes an operation up again later, should the attempt that recorded it not finish it. */
+export interface OperationRecovery {
+  /** Queued in the transaction that records the operation: one never exists without the other. */
+  schedule(organizationId: string, id: string): Promise<void>;
+}
+
+/** What one kind of operation does outside PostgreSQL, and how it is audited (ADR 0036). */
+export interface OperationHandler<Intent = unknown, Result = unknown> {
+  /** A stored intent, or undefined when it is not one this kind writes. */
+  intent(value: unknown): Intent | undefined;
+  /** A stored result, or undefined when it is not one this kind writes. */
+  result(value: unknown): Result | undefined;
+  /**
+   * Makes the change, idempotent by construction: a second attempt finds what the first did. It
+   * throws when it cannot tell yet; never when the outcome is known.
+   */
+  apply(operation: ExternalOperation<Intent, Result>): Promise<Result>;
+  /** The events that audit the operation once its result is recorded. */
+  completed(operation: ExternalOperation<Intent, Result>, result: Result, now: Date): DomainEvent[];
+  /** The events that audit an operation whose outcome stayed unknowable. */
+  unverified(operation: ExternalOperation<Intent, Result>, now: Date): DomainEvent[];
+}

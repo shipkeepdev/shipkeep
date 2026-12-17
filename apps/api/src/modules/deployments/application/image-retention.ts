@@ -1,8 +1,16 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { createEvent, isTenantId, SYSTEM_ACTOR } from '@shipkeep/domain';
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { createEvent, type DomainEvent, isTenantId, SYSTEM_ACTOR } from '@shipkeep/domain';
 
-import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { REGISTRY_STORAGE, type RegistryStorage } from '../../registries/application/ports';
+import { ExternalOperations } from '../../operations/application/external-operations';
+import type { OperationHandler } from '../../operations/application/ports';
+import {
+  type ExternalOperation,
+  tagDeletionIntent,
+  type TagDeletionIntent,
+  tagDeletionResult,
+  type TagDeletionResult,
+} from '../../operations/domain/external-operation';
 import { keptTags } from '../domain/retention';
 
 import {
@@ -18,22 +26,36 @@ const MAX_REPOSITORIES = 100_000;
 /** An application's repository: `<organization>/<application>` (ADR 0030). */
 const APPLICATION_REPOSITORY = /^([0-9a-f-]{36})\/([0-9a-f-]{36})$/;
 
+/** What a tag deletion records beyond the tags: where the application lives, for its audit. */
+type RetentionIntent = TagDeletionIntent & {
+  readonly projectId: string;
+  readonly environmentId: string;
+};
+
 /**
  * Removes from the installation's registry the images no rollback can reach and no deployment
  * needs (ADR 0030): of each application's repository, every manifest that no kept tag names, and
  * the whole repository of an application that no longer exists. Distribution's garbage
- * collection frees their layers afterwards. Every removal for an application is audited.
+ * collection frees their layers afterwards. The tags of an existing application are deleted as a
+ * durable external operation (ADR 0036): recorded before, audited once after, even across a crash
+ * or an audit outage.
  */
 @Injectable()
-export class ImageRetention {
+export class ImageRetention
+  implements OnModuleInit, OperationHandler<RetentionIntent, TagDeletionResult>
+{
   private readonly logger = new Logger(ImageRetention.name);
 
   constructor(
     @Inject(REGISTRY_STORAGE) private readonly registry: RegistryStorage,
     @Inject(RETENTION_STORE) private readonly store: RetentionStore,
     @Inject(DEPLOYMENT_TRANSACTION) private readonly transaction: DeploymentTransaction,
-    private readonly events: DomainEventBus,
+    private readonly operations: ExternalOperations,
   ) {}
+
+  onModuleInit(): void {
+    this.operations.register('registry_tag_deletion', this);
+  }
 
   /** One pass over the registry; a repository that fails is left for the next one. */
   async run(now = new Date()): Promise<{ repositories: number; deleted: number }> {
@@ -65,7 +87,8 @@ export class ImageRetention {
    * go, never a manifest: one that another tag names stays, even a tag pushed after this read
    * (a build in progress, whose release is kept), and the registry's garbage collection removes
    * the manifests no tag names. A deployment queued after the read is a new release, with a tag of
-   * its own, or a rollback to the release before the one that serves, which is kept.
+   * its own, or a rollback to the release before the one that serves, which is kept; the operation
+   * computes retention again just before it deletes.
    */
   private async prune(repository: string, now: Date): Promise<number> {
     const named = APPLICATION_REPOSITORY.exec(repository);
@@ -84,50 +107,146 @@ export class ImageRetention {
       this.store.releases(applicationId),
     );
     const kept = keptTags(application?.releases ?? [], repository);
-    const removed: string[] = [];
+    const candidates = tags.filter((tag) => !kept.has(tag)).sort();
+    if (!candidates.length) return 0;
+    if (!application) return this.pruneDeleted(repository, candidates);
+    const intent: RetentionIntent = {
+      repository,
+      candidates,
+      projectId: application.projectId,
+      environmentId: application.environmentId,
+    };
+    const id = await this.operations.begin(
+      { organizationId, kind: 'registry_tag_deletion', applicationId, intent },
+      now,
+    );
+    // Recovery finishes it if this attempt cannot: what it deleted is then audited later.
+    const operation = await this.operations.run(organizationId, id, now, this);
+    return tagDeletionResult(operation.result)?.deleted.length ?? 0;
+  }
+
+  /** The tags of an application that no longer exists: nothing is left to audit them to. */
+  private async pruneDeleted(repository: string, tags: readonly string[]): Promise<number> {
+    let removed = 0;
     for (const tag of tags) {
-      if (kept.has(tag)) continue;
-      // One tag that fails does not stop the others, nor the record of those removed.
       try {
-        if (await this.registry.deleteTag(repository, tag)) removed.push(tag);
+        if (await this.registry.deleteTag(repository, tag)) removed++;
       } catch {
         this.logger.warn({ repository }, 'image retention could not remove a tag');
       }
     }
-    removed.sort();
-    if (removed.length && application) {
-      try {
-        await this.transaction.runTenant(organizationId, () =>
-          this.events.publish([
-            createEvent({
-              type: 'application.images_pruned',
-              organizationId,
-              actor: SYSTEM_ACTOR,
-              target: { type: 'application', id: applicationId },
-              payload: {
-                projectId: application.projectId,
-                environmentId: application.environmentId,
-                applicationId,
-                tags: removed.join(','),
-                count: removed.length,
-              },
-              occurredAt: now,
-            }),
-          ]),
-        );
-      } catch {
-        // The registry has changed and cannot change back: the log keeps what the audit could not.
-        this.logger.error(
-          { repository, tags: removed.join(','), count: removed.length },
-          'image retention removed tags it could not audit',
-        );
-      }
-    }
-    if (removed.length && !application)
+    if (removed)
       this.logger.log(
-        { repository, count: removed.length },
+        { repository, count: removed },
         'removed the images of a deleted application',
       );
-    return removed.length;
+    return removed;
+  }
+
+  intent(value: unknown): RetentionIntent | undefined {
+    const intent = tagDeletionIntent(value);
+    if (!intent) return undefined;
+    const { projectId, environmentId } = value as Record<string, unknown>;
+    if (!isTenantId(projectId) || !isTenantId(environmentId)) return undefined;
+    return { ...intent, projectId, environmentId };
+  }
+
+  result(value: unknown): TagDeletionResult | undefined {
+    return tagDeletionResult(value);
+  }
+
+  /**
+   * Deletes the candidates retention still drops, computed again from the releases as they are
+   * now: a tag a rollback or a deployment needs since the intent is kept. Each candidate is
+   * reported deleted, kept, absent or failed. A deletion that answers with an error may still have
+   * happened, so the registry is read again: a tag it still holds failed, one it no longer holds is
+   * absent. A tag deleted by an attempt that crashed reads as absent too. When the registry cannot
+   * be read, this throws: the operation stays pending and is tried again.
+   */
+  async apply(
+    operation: ExternalOperation<RetentionIntent, TagDeletionResult>,
+  ): Promise<TagDeletionResult> {
+    const { repository, candidates } = operation.intent;
+    const present = new Set(await this.registry.tags(repository));
+    const applicationId = operation.applicationId;
+    const application = applicationId
+      ? await this.transaction.runTenant(operation.organizationId, () =>
+          this.store.releases(applicationId),
+        )
+      : undefined;
+    const keep = keptTags(application?.releases ?? [], repository);
+    const deleted: string[] = [];
+    const kept: string[] = [];
+    const absent: string[] = [];
+    const uncertain: string[] = [];
+    for (const tag of candidates) {
+      if (keep.has(tag)) kept.push(tag);
+      else if (!present.has(tag)) absent.push(tag);
+      else {
+        try {
+          if (await this.registry.deleteTag(repository, tag)) deleted.push(tag);
+          else absent.push(tag);
+        } catch {
+          // One tag that fails does not stop the others.
+          uncertain.push(tag);
+        }
+      }
+    }
+    const failed: string[] = [];
+    if (uncertain.length) {
+      const left = new Set(await this.registry.tags(repository));
+      for (const tag of uncertain) (left.has(tag) ? failed : absent).push(tag);
+    }
+    return { deleted, kept, absent, failed };
+  }
+
+  completed(
+    operation: ExternalOperation<RetentionIntent, TagDeletionResult>,
+    result: TagDeletionResult,
+    now: Date,
+  ): DomainEvent[] {
+    return [
+      this.event('application.images_pruned', operation, now, {
+        tags: result.deleted.join(','),
+        count: result.deleted.length,
+        ...(result.absent.length ? { absent: result.absent.join(',') } : {}),
+        ...(result.kept.length ? { kept: result.kept.join(',') } : {}),
+        ...(result.failed.length ? { failed: result.failed.join(',') } : {}),
+      }),
+    ];
+  }
+
+  unverified(
+    operation: ExternalOperation<RetentionIntent, TagDeletionResult>,
+    now: Date,
+  ): DomainEvent[] {
+    return [
+      this.event('application.images_prune_unverified', operation, now, {
+        candidates: operation.intent.candidates.join(','),
+      }),
+    ];
+  }
+
+  private event(
+    type: string,
+    operation: ExternalOperation<RetentionIntent, TagDeletionResult>,
+    now: Date,
+    payload: Record<string, string | number>,
+  ): DomainEvent {
+    const applicationId = operation.applicationId ?? '';
+    return createEvent({
+      type,
+      organizationId: operation.organizationId,
+      actor: SYSTEM_ACTOR,
+      target: { type: 'application', id: applicationId },
+      payload: {
+        projectId: operation.intent.projectId,
+        environmentId: operation.intent.environmentId,
+        applicationId,
+        operationId: operation.id,
+        ...payload,
+      },
+      occurredAt: now,
+    });
   }
 }
