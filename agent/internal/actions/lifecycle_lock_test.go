@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"sync"
@@ -47,8 +48,14 @@ func (e runningEngine) running() bool {
 	return len(e.containers) == 1 && e.containers[0].State.Running
 }
 
+func (e runningEngine) stops() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.stopped)
+}
+
 // snapshotThenWait holds the reconciler between its snapshot of the intents and its first
-// container (#678) until resume is closed.
+// container (#678) until resume is closed or its context ends.
 type snapshotThenWait struct {
 	*journal.Store
 	snapshot, resume chan struct{}
@@ -57,66 +64,108 @@ type snapshotThenWait struct {
 func (s snapshotThenWait) Intents(ctx context.Context) (map[string]bool, error) {
 	intents, err := s.Store.Intents(ctx)
 	close(s.snapshot)
-	<-s.resume
-	return intents, err
+	select {
+	case <-s.resume:
+		return intents, err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// lockFixture is one container that should run, its journal, and a bounded context whose end
+// stops and joins every worker the test started, before the journal closes.
+type lockFixture struct {
+	ctx     context.Context
+	store   *journal.Store
+	engine  runningEngine
+	locks   intentlock.Locks
+	workers sync.WaitGroup
+}
+
+func newLockFixture(t *testing.T, state string) *lockFixture {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	store, err := journal.Open(ctx, t.TempDir())
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	f := &lockFixture{ctx: ctx, store: store, engine: runningEngine{newFakeEngine()}}
+	t.Cleanup(func() {
+		cancel()
+		f.workers.Wait()
+		_ = store.Close()
+	})
+	if err := store.SetIntent(ctx, lockedName, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	c := docker.Container{ID: "c" + lockedName, Name: "/" + lockedName}
+	c.Config.Labels = map[string]string{docker.ManagedLabel: "true"}
+	c.State.Running, c.State.Status = state == "running", state
+	f.engine.containers = []docker.Container{c}
+	return f
+}
+
+const lockedName = "sk-web-r1-0"
+
+// reconcile runs one pass in a worker the fixture owns; its result arrives on the channel.
+func (f *lockFixture) reconcile(engine reconcile.Engine, state reconcile.State) <-chan error {
+	done := make(chan error, 1)
+	r := reconcile.Reconciler{Engine: engine, State: state, Locks: &f.locks, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	f.workers.Go(func() { done <- r.Pass(f.ctx) })
+	return done
+}
+
+// within receives from ch, or fails the test once the fixture's context ends.
+func within[T any](t *testing.T, ctx context.Context, ch <-chan T) T {
+	t.Helper()
+	select {
+	case value := <-ch:
+		return value
+	case <-ctx.Done():
+		t.Fatal("timed out")
+		panic("unreachable")
+	}
 }
 
 // #678: an operator's stop, or a removal, completed after the reconciler read the intents is
 // never undone by that pass: start, stop and remove share the container's lock with it, and it
 // reads the intent again there.
 func TestLifecycleActionsAreNeverUndoneByAnEarlierReconcileSnapshot(t *testing.T) {
-	const name = "sk-web-r1-0"
 	for action, plan := range map[string]func(Engine, Intents, *intentlock.Locks) (journal.Plan, error){
 		"stop": func(e Engine, i Intents, l *intentlock.Locks) (journal.Plan, error) {
-			return stopContainer(e, i, l, &agentv1.StopContainer{ContainerId: name})
+			return stopContainer(e, i, l, &agentv1.StopContainer{ContainerId: lockedName})
 		},
 		"remove": func(e Engine, i Intents, l *intentlock.Locks) (journal.Plan, error) {
-			return removeContainer(e, nil, i, l, &agentv1.RemoveContainer{ContainerId: name})
+			return removeContainer(e, nil, i, l, &agentv1.RemoveContainer{ContainerId: lockedName})
 		},
 	} {
 		t.Run(action, func(t *testing.T) {
-			ctx := context.Background()
-			store, err := journal.Open(ctx, t.TempDir())
+			f := newLockFixture(t, "running")
+			state := snapshotThenWait{Store: f.store, snapshot: make(chan struct{}), resume: make(chan struct{})}
+			reconciled := f.reconcile(f.engine, state)
+			within(t, f.ctx, state.snapshot)
+
+			steps, err := plan(f.engine, f.store, &f.locks)
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer store.Close() //nolint:errcheck // test cleanup
-			if err := store.SetIntent(ctx, name, true, time.Now()); err != nil {
-				t.Fatal(err)
-			}
-			engine := runningEngine{newFakeEngine()}
-			c := docker.Container{ID: "c" + name, Name: "/" + name}
-			c.Config.Labels = map[string]string{docker.ManagedLabel: "true"}
-			c.State.Running, c.State.Status = true, "running"
-			engine.containers = []docker.Container{c}
-
-			var locks intentlock.Locks
-			state := snapshotThenWait{Store: store, snapshot: make(chan struct{}), resume: make(chan struct{})}
-			reconciler := reconcile.Reconciler{Engine: engine, State: state, Locks: &locks, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-			reconciled := make(chan error, 1)
-			go func() { reconciled <- reconciler.Pass(ctx) }()
-			<-state.snapshot
-
-			steps, err := plan(engine, store, &locks)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := steps.Steps[len(steps.Steps)-1].Apply(ctx); err != nil {
+			if _, err := steps.Steps[len(steps.Steps)-1].Apply(f.ctx); err != nil {
 				t.Fatal(err)
 			}
 			close(state.resume)
-			if err := <-reconciled; err != nil {
+			if err := within(t, f.ctx, reconciled); err != nil {
 				t.Fatal(err)
 			}
-			if engine.running() || len(engine.started) != 0 {
-				t.Fatalf("%s undone: running %v, starts %v", action, engine.running(), engine.started)
+			if f.engine.running() || len(f.engine.started) != 0 {
+				t.Fatalf("%s undone: running %v, starts %v", action, f.engine.running(), f.engine.started)
 			}
 		})
 	}
 }
 
 // pausingEngine holds the reconciler inside its first inspection, after it read the intent under
-// the container's lock, until resume is closed.
+// the container's lock, until resume is closed or its context ends.
 type pausingEngine struct {
 	runningEngine
 	pause, resume chan struct{}
@@ -124,62 +173,57 @@ type pausingEngine struct {
 }
 
 func (e pausingEngine) Container(ctx context.Context, ref string) (docker.Container, error) {
+	var ended error
 	e.once.Do(func() {
 		close(e.pause)
-		<-e.resume
+		select {
+		case <-e.resume:
+		case <-ctx.Done():
+			ended = ctx.Err()
+		}
 	})
+	if ended != nil {
+		return docker.Container{}, ended
+	}
 	return e.runningEngine.Container(ctx, ref)
 }
 
-// #678, the other order: the reconciler read the intent and holds the container's lock, so an
-// operator's stop waits for it, then records the intent and stops the container.
+// #678, the other order: while the reconciler holds the container, an operator's stop waits for
+// its lock. Asked to give up at a deadline, it returns having changed nothing: it reached the
+// lock. Once the reconciler is done, a stop records the intent and stops the container.
 func TestStopWaitsForTheReconcilerHoldingTheContainer(t *testing.T) {
-	const name = "sk-web-r1-0"
-	ctx := context.Background()
-	store, err := journal.Open(ctx, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close() //nolint:errcheck // test cleanup
-	if err := store.SetIntent(ctx, name, true, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	base := runningEngine{newFakeEngine()}
-	c := docker.Container{ID: "c" + name, Name: "/" + name}
-	c.Config.Labels = map[string]string{docker.ManagedLabel: "true"}
-	c.State.Status = "exited" // crashed: the reconciler would start it from its intent
-	base.containers = []docker.Container{c}
-	engine := pausingEngine{runningEngine: base, pause: make(chan struct{}), resume: make(chan struct{}), once: &sync.Once{}}
+	f := newLockFixture(t, "exited") // crashed: the reconciler starts it from its intent
+	engine := pausingEngine{runningEngine: f.engine, pause: make(chan struct{}), resume: make(chan struct{}), once: &sync.Once{}}
+	reconciled := f.reconcile(engine, f.store)
+	within(t, f.ctx, engine.pause)
 
-	var locks intentlock.Locks
-	reconciler := reconcile.Reconciler{Engine: engine, State: store, Locks: &locks, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	reconciled := make(chan error, 1)
-	go func() { reconciled <- reconciler.Pass(ctx) }()
-	<-engine.pause
+	stop := func(ctx context.Context) error {
+		plan, err := stopContainer(f.engine, f.store, &f.locks, &agentv1.StopContainer{ContainerId: lockedName})
+		if err != nil {
+			return err
+		}
+		_, err = plan.Steps[0].Apply(ctx)
+		return err
+	}
+	short, cancel := context.WithTimeout(f.ctx, 50*time.Millisecond)
+	err := stop(short)
+	cancel()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the stop did not wait for the reconciler: %v", err)
+	}
+	if running, _, err := f.store.Intent(f.ctx, lockedName); err != nil || !running || f.engine.stops() != 0 {
+		t.Fatalf("the stop acted inside the reconciler's turn: intent %v (%v), %d stops", running, err, f.engine.stops())
+	}
 
-	plan, err := stopContainer(base, store, &locks, &agentv1.StopContainer{ContainerId: name})
-	if err != nil {
-		t.Fatal(err)
-	}
-	stopped := make(chan error, 1)
-	go func() {
-		_, err := plan.Steps[0].Apply(ctx)
-		stopped <- err
-	}()
-	select {
-	case err := <-stopped:
-		t.Fatalf("the stop ran inside the reconciler's turn: %v", err)
-	case <-time.After(100 * time.Millisecond):
-	}
 	close(engine.resume)
-	if err := <-reconciled; err != nil {
+	if err := within(t, f.ctx, reconciled); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-stopped; err != nil {
+	if err := stop(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	running, found, err := store.Intent(ctx, name)
-	if err != nil || !found || running || base.running() {
-		t.Fatalf("intent %v (found %v, %v), running %v", running, found, err, base.running())
+	running, found, err := f.store.Intent(f.ctx, lockedName)
+	if err != nil || !found || running || f.engine.running() {
+		t.Fatalf("intent %v (found %v, %v), running %v", running, found, err, f.engine.running())
 	}
 }

@@ -10,7 +10,8 @@ import (
 
 func TestLockExcludesTheSameNameOnly(t *testing.T) {
 	var locks Locks
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	release, err := locks.Lock(ctx, "sk-web-r1-0")
 	if err != nil {
 		t.Fatal(err)
@@ -21,25 +22,32 @@ func TestLockExcludesTheSameNameOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	other()
-	// The same name waits for the release.
-	acquired := make(chan struct{})
-	go func() {
+	// The same name waits: asked to give up at a deadline, it does.
+	short, cancelShort := context.WithTimeout(ctx, 20*time.Millisecond)
+	_, err = locks.Lock(short, "sk-web-r1-0")
+	cancelShort()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the same name was taken twice: %v", err)
+	}
+	// A waiter gets it once released.
+	var waiter sync.WaitGroup
+	acquired := make(chan error, 1)
+	waiter.Go(func() {
 		again, err := locks.Lock(ctx, "sk-web-r1-0")
 		if err == nil {
-			close(acquired)
 			again()
 		}
-	}()
-	select {
-	case <-acquired:
-		t.Fatal("the same name was taken twice")
-	case <-time.After(50 * time.Millisecond):
-	}
+		acquired <- err
+	})
+	defer waiter.Wait()
 	release()
 	release() // a second release changes nothing
 	select {
-	case <-acquired:
-	case <-time.After(time.Second):
+	case err := <-acquired:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
 		t.Fatal("the waiter never got the lock")
 	}
 }
@@ -71,10 +79,12 @@ func TestLocksKeepNothingOnceReleased(t *testing.T) {
 	var locks Locks
 	var wg sync.WaitGroup
 	counter := 0
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	for i := range 64 {
 		wg.Go(func() {
 			name := []string{"sk-a", "sk-b"}[i%2]
-			release, err := locks.Lock(context.Background(), name)
+			release, err := locks.Lock(ctx, name)
 			if err != nil {
 				t.Error(err)
 				return
