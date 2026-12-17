@@ -38,9 +38,9 @@ Shipkeep is a self-hosted platform to deploy applications, databases and service
 | **Safe by default**     | Snapshots before upgrades, resumable operations, and explicit confirmation for anything destructive.                                                                |
 
 <p align="center">
-  <img src="docs/assets/demo.webp" alt="Shipkeep's web UI: the applications list, then a first deployment of an nginx application followed step by step until it is live, then the servers page with one ready server and its metrics." width="100%">
+  <img src="docs/assets/demo.webp" alt="Shipkeep's web UI: the applications list, then a first deployment of an nginx application followed step by step until it is live, then the servers page with two ready servers and the metrics of one." width="100%">
   <br>
-  <sub>A first deployment in the web UI, recorded on 21 November 2026 from <code>main</code>, not released yet, on a test lab of two Ubuntu 24.04 containers: one runs the control plane, the other is the server, enrolled with the installer. Everything shown is real: one server, a real image pulled and started, and the server's CPU, memory, disk and network as its agent measured them. The wait during the deployment plays 10 times faster.</sub>
+  <sub>A first deployment in the web UI, recorded on 17 December 2026 from <code>main</code> (7e4016a), not released yet, on a test lab of two Ubuntu 24.04 containers: one runs the control plane, installed from v0.1.0-beta.2 and upgraded to <code>main</code>, the other is the server, enrolled with the command the Servers page shows. Everything shown is real: both machines with their agents (the control plane machine runs one of its own), a real image started, and the server's CPU, memory, disk and network as its agent measured them. The wait during the deployment plays 10 times faster.</sub>
 </p>
 
 ## How it works
