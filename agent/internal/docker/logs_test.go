@@ -88,6 +88,25 @@ func TestFollowLogsReadsLinesWithTheirStreamAndTime(t *testing.T) {
 	}
 }
 
+// #680: a stopped container is read with a request that never waits for more output, so that one
+// started again meanwhile cannot hold the read open.
+func TestReadLogsAsksForWhatDockerHoldsOnly(t *testing.T) {
+	client, query := logsDaemon(t, multiplexed, stamped(Stdout, "2026-11-24T20:00:00Z", "last words\n"))
+	var lines []LogLine
+	err := client.ReadLogs(context.Background(), "sk-app-r1-0", time.Unix(1700000000, 5), func(line LogLine) error {
+		lines = append(lines, line)
+		return nil
+	})
+	if err != nil || len(lines) != 1 || lines[0].Text != "last words" {
+		t.Fatalf("lines %+v, error %v", lines, err)
+	}
+	for _, part := range []string{"follow=0", "timestamps=1", "stdout=1", "stderr=1", "since=1700000000.000000005"} {
+		if !strings.Contains(*query, part) {
+			t.Errorf("query %q lacks %s", *query, part)
+		}
+	}
+}
+
 func TestFollowLogsGivesTheLinesOfAStreamIncreasingTimes(t *testing.T) {
 	client, _ := logsDaemon(t, multiplexed,
 		stamped(Stdout, "2026-11-24T20:00:05Z", "first\n"),

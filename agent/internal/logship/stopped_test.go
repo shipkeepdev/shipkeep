@@ -9,15 +9,17 @@ import (
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
 )
 
-func exited(id string) func(int) []docker.ContainerSummary {
-	return func(int) []docker.ContainerSummary { return []docker.ContainerSummary{{ID: id, State: "exited"}} }
+// exitedC2 lists one stopped container, c2.
+func exitedC2(int) []docker.ContainerSummary {
+	return []docker.ContainerSummary{{ID: "c2", State: "exited"}}
 }
 
 // #680: a container that stopped while the stream was down, here before the first scan, has its
 // retained lines read from its cursor, once for the stream, however many scans list it.
 func TestShipperReadsAStoppedContainerFromItsCursorOnce(t *testing.T) {
 	shipper, engine, cursors, stream, ctx, cancel := world(2)
-	engine.listed = exited("c2")
+	defer cancel()
+	engine.listed = exitedC2
 	shipper.Scan = time.Millisecond
 	done := make(chan error, 1)
 	go func() { done <- shipper.Run(ctx, stream, 1) }()
@@ -50,7 +52,8 @@ func TestShipperReadsAStoppedContainerFromItsCursorOnce(t *testing.T) {
 // again by the next stream, from the cursor that did not move.
 func TestShipperReadsAStoppedContainerAgainOnTheNextStream(t *testing.T) {
 	shipper, engine, cursors, stream, ctx, cancel := world(2)
-	engine.listed = exited("c2")
+	defer cancel()
+	engine.listed = exitedC2
 	done := make(chan error, 1)
 	go func() { done <- shipper.Run(ctx, stream, 1) }()
 	eventually(t, func() bool { return len(stream.batches()) == 1 })
@@ -62,6 +65,7 @@ func TestShipperReadsAStoppedContainerAgainOnTheNextStream(t *testing.T) {
 		t.Fatal("a cursor moved without an acknowledgement")
 	}
 	shipper2, _, _, stream2, ctx2, cancel2 := world(0)
+	defer cancel2()
 	shipper2.Engine, shipper2.Cursors = engine, cursors
 	done2 := make(chan error, 1)
 	go func() { done2 <- shipper2.Run(ctx2, stream2, 2) }()
@@ -78,7 +82,8 @@ func TestShipperReadsAStoppedContainerAgainOnTheNextStream(t *testing.T) {
 // A read that fails is tried again at the next scan.
 func TestShipperRetriesAStoppedContainerWhoseReadFailed(t *testing.T) {
 	shipper, engine, _, stream, ctx, cancel := world(1)
-	engine.listed = exited("c2")
+	defer cancel()
+	engine.listed = exitedC2
 	engine.followErr = errors.New("daemon busy")
 	shipper.Scan = time.Millisecond
 	done := make(chan error, 1)
@@ -93,10 +98,12 @@ func TestShipperRetriesAStoppedContainerWhoseReadFailed(t *testing.T) {
 	}
 }
 
-// A container followed while it ran, then stopped, was read to its end: the scans that list it
-// stopped do not read it again; started again, it is followed again.
-func TestShipperDoesNotReadAgainAContainerFollowedUntilItStopped(t *testing.T) {
+// A container followed while it ran, then stopped, is read once more from its cursor, with a read
+// that never waits: Docker may have closed the followed stream before it stopped, and a line may
+// arrive twice. Later scans do not read that run again; started again, it is followed again.
+func TestShipperReadsOnceAContainerFollowedUntilItStopped(t *testing.T) {
 	shipper, engine, _, stream, ctx, cancel := world(1)
+	defer cancel()
 	stopped := make(chan struct{})
 	engine.stops = stopped
 	state := "running"
@@ -111,6 +118,7 @@ func TestShipperDoesNotReadAgainAContainerFollowedUntilItStopped(t *testing.T) {
 	state = "exited"
 	engine.mu.Unlock()
 	close(stopped)
+	eventually(t, func() bool { return len(engine.follows()) == 2 })
 	scans := func() int {
 		engine.mu.Lock()
 		defer engine.mu.Unlock()
@@ -118,14 +126,107 @@ func TestShipperDoesNotReadAgainAContainerFollowedUntilItStopped(t *testing.T) {
 	}
 	after := scans()
 	eventually(t, func() bool { return scans() > after+5 })
-	if follows := engine.follows(); len(follows) != 1 {
-		t.Fatalf("read %v after it stopped", follows)
+	if modes := engine.readModes(); !slices.Equal(modes, []string{"follow", "read"}) {
+		t.Fatalf("reads %v after it stopped, want one follow then one read", modes)
 	}
 	engine.mu.Lock()
 	state = "running"
 	engine.stops = make(chan struct{})
 	engine.mu.Unlock()
+	eventually(t, func() bool { return len(engine.follows()) == 3 })
+	if modes := engine.readModes(); modes[2] != "follow" {
+		t.Fatalf("started again, read with %v", modes)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// CodeRabbit on #685: a stopped container read to its end, started again between two scans, then
+// stopped again, has a new run whose lines are read; the run read already is not read again.
+func TestShipperReadsTheNewRunOfAContainerRestartedBetweenScans(t *testing.T) {
+	shipper, engine, _, stream, ctx, cancel := world(1)
+	defer cancel()
+	engine.listed = exitedC2
+	engine.runs = map[string]string{"c2": "2026-12-17T10:00:00Z"}
+	shipper.Scan = time.Millisecond
+	done := make(chan error, 1)
+	go func() { done <- shipper.Run(ctx, stream, 1) }()
+	eventually(t, func() bool { return len(engine.follows()) == 1 })
+	scans := func() int {
+		engine.mu.Lock()
+		defer engine.mu.Unlock()
+		return engine.scans
+	}
+	after := scans()
+	eventually(t, func() bool { return scans() > after+5 })
+	if reads := engine.follows(); len(reads) != 1 {
+		t.Fatalf("the run read already was read %d times", len(reads))
+	}
+	// Started, written to and stopped between two scans: the scans only ever list it stopped.
+	engine.mu.Lock()
+	engine.runs["c2"] = "2026-12-17T10:05:00Z"
+	engine.mu.Unlock()
 	eventually(t, func() bool { return len(engine.follows()) == 2 })
+	after = scans()
+	eventually(t, func() bool { return scans() > after+5 })
+	if modes := engine.readModes(); !slices.Equal(modes, []string{"read", "read"}) {
+		t.Fatalf("reads %v, want one per run", modes)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// CodeRabbit on #685: a container listed stopped that runs again by the time it is read is left to
+// the scans that list it running, which follow it; no read of a stopped container ever follows its
+// output, so none keeps a place of the drains.
+func TestShipperNeverFollowsAContainerListedStopped(t *testing.T) {
+	shipper, engine, _, stream, ctx, cancel := world(1)
+	defer cancel()
+	// Listed exited, running when inspected: started meanwhile.
+	listing := "exited"
+	engine.listed = func(int) []docker.ContainerSummary {
+		return []docker.ContainerSummary{{ID: "c1", State: listing}}
+	}
+	engine.inspectRunning = map[string]bool{"c1": true}
+	engine.stops = make(chan struct{})
+	shipper.Scan = time.Millisecond
+	done := make(chan error, 1)
+	go func() { done <- shipper.Run(ctx, stream, 1) }()
+	scans := func() int {
+		engine.mu.Lock()
+		defer engine.mu.Unlock()
+		return engine.scans
+	}
+	eventually(t, func() bool { return scans() > 5 })
+	if reads := engine.follows(); len(reads) != 0 {
+		t.Fatalf("a container running when inspected was read as stopped: %v", engine.readModes())
+	}
+	// The next scans list it running: followed.
+	engine.mu.Lock()
+	listing = "running"
+	engine.mu.Unlock()
+	eventually(t, func() bool { return len(engine.follows()) == 1 })
+	// Five stopped containers: every one is read, with reads that do not wait for more output.
+	engine.mu.Lock()
+	engine.inspectRunning = nil
+	engine.listed = func(int) []docker.ContainerSummary {
+		list := make([]docker.ContainerSummary, 0, 5)
+		for _, id := range []string{"s1", "s2", "s3", "s4", "s5"} {
+			list = append(list, docker.ContainerSummary{ID: id, State: "exited"})
+		}
+		return list
+	}
+	engine.mu.Unlock()
+	eventually(t, func() bool { return len(engine.follows()) == 6 })
+	for i, mode := range engine.readModes()[1:] {
+		if mode != "read" {
+			t.Fatalf("stopped container %d read with %s", i, mode)
+		}
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
@@ -136,6 +237,7 @@ func TestShipperDoesNotReadAgainAContainerFollowedUntilItStopped(t *testing.T) {
 // are not read.
 func TestShipperLeavesOtherStatesAlone(t *testing.T) {
 	shipper, engine, _, stream, ctx, cancel := world(1)
+	defer cancel()
 	engine.listed = func(int) []docker.ContainerSummary {
 		return []docker.ContainerSummary{{ID: "a", State: "created"}, {ID: "b", State: "paused"}, {ID: "c", State: "restarting"}}
 	}

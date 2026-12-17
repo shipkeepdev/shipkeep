@@ -34,6 +34,7 @@ type Engine interface {
 	ManagedContainers(ctx context.Context) ([]docker.ContainerSummary, error)
 	Container(ctx context.Context, ref string) (docker.Container, error)
 	FollowLogs(ctx context.Context, ref string, since time.Time, emit func(docker.LogLine) error) error
+	ReadLogs(ctx context.Context, ref string, since time.Time, emit func(docker.LogLine) error) error
 }
 
 // Cursors keeps, for each container, the time of its last line the control plane kept.
@@ -217,17 +218,20 @@ func (s *Shipper) relayBuilds(ctx context.Context, lines chan<- line) {
 const maxDrains = 4
 
 // follow starts a follower for every running managed container, and reads once from its cursor
-// every stopped one (#680), whose last lines may have been written while the stream was down,
-// until ctx ends.
+// every run of a stopped one (#680), whose last lines may have been written while the stream was
+// down, until ctx ends.
 func (s *Shipper) follow(ctx context.Context, lines chan<- line) {
 	var followers sync.WaitGroup
 	defer followers.Wait()
 	var mu sync.Mutex
 	active := map[string]bool{}
-	// read holds the containers this stream read to the end of their output: a stopped container
-	// drained, or one followed until it stopped. Each is read again on the next stream, from its
-	// cursor, which moves only once the control plane keeps its lines.
-	read := map[string]bool{}
+	// read holds, for each stopped container this stream read to the end of its output, the run it
+	// read (when it started): one started again since, even between two scans, has a new run to
+	// read. Following a running container never counts, since Docker may close its stream before
+	// it stops: once stopped, it is read from its cursor, and a line may arrive twice. Each
+	// container is read again on the next stream, from its cursor, which moves only once the
+	// control plane keeps its lines.
+	read := map[string]string{}
 	drains := make(chan struct{}, maxDrains)
 	ticker := time.NewTicker(s.every(s.Scan, 10*time.Second))
 	defer ticker.Stop()
@@ -241,22 +245,36 @@ func (s *Shipper) follow(ctx context.Context, lines chan<- line) {
 			listed[container.ID] = true
 			running := container.State == "running"
 			stopped := container.State == "exited" || container.State == "dead"
+			if !running && !stopped {
+				continue
+			}
 			mu.Lock()
-			start := !active[container.ID] && (running || stopped && !read[container.ID])
+			start := !active[container.ID]
 			if start {
 				active[container.ID] = true
 			}
+			run, drained := read[container.ID]
 			mu.Unlock()
 			if !start {
 				continue
 			}
 			followers.Go(func() {
-				err := s.followOrDrain(ctx, container.ID, stopped, drains, lines)
+				var err error
+				if running {
+					err = s.followOne(ctx, container.ID, lines)
+				} else {
+					var done string
+					done, err = s.drain(ctx, container.ID, run, drained, drains, lines)
+					if err == nil && done != "" {
+						mu.Lock()
+						read[container.ID] = done
+						mu.Unlock()
+					}
+				}
 				mu.Lock()
 				delete(active, container.ID)
-				// Read to its end, or not: a failed read is tried again at the next scan.
-				read[container.ID] = err == nil
 				mu.Unlock()
+				// A failed read is tried again at the next scan.
 				if err != nil && ctx.Err() == nil {
 					s.Logger.Warn("container logs not followed", "container_id", container.ID, "error", err)
 				}
@@ -280,27 +298,47 @@ func (s *Shipper) follow(ctx context.Context, lines chan<- line) {
 	}
 }
 
-// followOrDrain follows a running container, or reads a stopped one to its end, holding one of the
-// drains' places.
-func (s *Shipper) followOrDrain(ctx context.Context, id string, stopped bool, drains chan struct{}, lines chan<- line) error {
-	if stopped {
-		select {
-		case drains <- struct{}{}:
-		case <-ctx.Done():
-			return fmt.Errorf("wait to read a stopped container: %w", ctx.Err())
-		}
-		defer func() { <-drains }()
+// drain reads a stopped container's output from its cursor to what Docker holds, unless the run
+// it stopped from is the one read already (run, when drained), holding one of the drains' places.
+// It returns the run it read, or nothing when the container runs again: the scans that list it
+// running follow it. The read never waits for more output, so a container started meanwhile
+// cannot keep its place.
+func (s *Shipper) drain(ctx context.Context, id, run string, drained bool, drains chan struct{}, lines chan<- line) (string, error) {
+	container, err := s.Engine.Container(ctx, id)
+	if err != nil {
+		return "", fmt.Errorf("inspect container: %w", err)
 	}
-	return s.followOne(ctx, id, lines)
+	if container.State.Running {
+		return "", nil
+	}
+	if drained && container.State.StartedAt == run {
+		return run, nil
+	}
+	select {
+	case drains <- struct{}{}:
+	case <-ctx.Done():
+		return "", fmt.Errorf("wait to read a stopped container: %w", ctx.Err())
+	}
+	defer func() { <-drains }()
+	if err := s.ship(ctx, container, false, lines); err != nil {
+		return "", err
+	}
+	return container.State.StartedAt, nil
 }
 
-// followOne sends one container's lines from its cursor until it stops or ctx ends; for a stopped
-// container, Docker ends the output once it has sent what it holds.
+// followOne sends a running container's lines from its cursor until its output ends or ctx ends.
 func (s *Shipper) followOne(ctx context.Context, id string, lines chan<- line) error {
 	container, err := s.Engine.Container(ctx, id)
 	if err != nil {
 		return fmt.Errorf("inspect container: %w", err)
 	}
+	return s.ship(ctx, container, true, lines)
+}
+
+// ship sends a container's lines from its cursor: as they come when follow is set, else what Docker
+// holds now.
+func (s *Shipper) ship(ctx context.Context, container docker.Container, follow bool, lines chan<- line) error {
+	id := container.ID
 	name := container.Config.Labels[NameLabel]
 	if name == "" {
 		name = strings.TrimPrefix(container.Name, "/")
@@ -319,7 +357,11 @@ func (s *Shipper) followOne(ctx context.Context, id string, lines chan<- line) e
 			s.Logger.Info("container predates its secret names: every environment value is redacted from its logs until it is redeployed", "container", name)
 		}
 	}
-	err = s.Engine.FollowLogs(ctx, id, since, func(output docker.LogLine) error {
+	read := s.Engine.ReadLogs
+	if follow {
+		read = s.Engine.FollowLogs
+	}
+	err = read(ctx, id, since, func(output docker.LogLine) error {
 		stream := agentv1.LogStream_LOG_STREAM_STDOUT
 		if output.Stream == docker.Stderr {
 			stream = agentv1.LogStream_LOG_STREAM_STDERR
@@ -339,7 +381,7 @@ func (s *Shipper) followOne(ctx context.Context, id string, lines chan<- line) e
 		}
 	})
 	if err != nil {
-		return fmt.Errorf("follow container logs: %w", err)
+		return fmt.Errorf("read container logs: %w", err)
 	}
 	return nil
 }

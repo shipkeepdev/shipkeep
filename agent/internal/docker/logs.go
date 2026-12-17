@@ -49,9 +49,22 @@ var errRawLogs = errors.New("docker logs: container output is not multiplexed")
 // again a container still running. Lines Docker split, longer than its own buffer, are joined
 // again up to MaxLogLine; a longer one is sent as soon as it is full, and the rest of it dropped.
 func (c *Client) FollowLogs(ctx context.Context, ref string, since time.Time, emit func(LogLine) error) error {
+	return c.logs(ctx, ref, since, true, emit)
+}
+
+// ReadLogs reads the output of the container ref from since on, as FollowLogs does, up to what
+// Docker holds when it answers: it never waits for more, even when the container runs (#680).
+func (c *Client) ReadLogs(ctx context.Context, ref string, since time.Time, emit func(LogLine) error) error {
+	return c.logs(ctx, ref, since, false, emit)
+}
+
+func (c *Client) logs(ctx context.Context, ref string, since time.Time, follow bool, emit func(LogLine) error) error {
 	query := url.Values{
-		"follow": {"1"}, "stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"},
+		"follow": {"0"}, "stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"},
 		"since": {fmt.Sprintf("%d.%09d", since.Unix(), since.Nanosecond())},
+	}
+	if follow {
+		query.Set("follow", "1")
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/"+apiVersion+"/containers/"+url.PathEscape(ref)+"/logs?"+query.Encode(), nil)
 	if err != nil {

@@ -24,10 +24,16 @@ type fakeEngine struct {
 	listed   func(scan int) []docker.ContainerSummary
 	scans    int
 	followed []string
-	// followErr makes the first FollowLogs of a stopped container fail; stops ends a running
+	// followErr makes the first read of a stopped container fail; stops ends a running
 	// container's output as when it stops.
 	followErr error
 	stops     chan struct{}
+	// modes says, for each read in followed, whether it followed the output or read what Docker
+	// held; runs gives a container's last start, which names its run.
+	modes []string
+	runs  map[string]string
+	// inspectRunning overrides what inspecting a container says of it running.
+	inspectRunning map[string]bool
 	// labels and env replace the container's defaults when set.
 	labels map[string]string
 	env    []string
@@ -59,6 +65,16 @@ func (f *fakeEngine) state(id string) string {
 func (f *fakeEngine) Container(_ context.Context, id string) (docker.Container, error) {
 	var container docker.Container
 	container.ID = id
+	f.mu.Lock()
+	container.State.Running = f.state(id) == "running"
+	if running, ok := f.inspectRunning[id]; ok {
+		container.State.Running = running
+	}
+	container.State.StartedAt = f.runs[id]
+	if container.State.StartedAt == "" {
+		container.State.StartedAt = "2026-12-17T10:00:00Z"
+	}
+	f.mu.Unlock()
 	container.Config.Labels = map[string]string{NameLabel: "sk-web-r1-0", SecretEnvLabel: "TOKEN"}
 	container.Config.Env = []string{"TOKEN=sk_fake_abcdefgh"}
 	if f.labels != nil {
@@ -70,10 +86,31 @@ func (f *fakeEngine) Container(_ context.Context, id string) (docker.Container, 
 	return container, nil
 }
 
+// ReadLogs sends what the container holds and returns, as Docker does without follow.
+func (f *fakeEngine) ReadLogs(_ context.Context, id string, since time.Time, emit func(docker.LogLine) error) error {
+	f.mu.Lock()
+	f.since = append(f.since, since)
+	f.followed = append(f.followed, id)
+	f.modes = append(f.modes, "read")
+	failure := f.followErr
+	f.followErr = nil
+	f.mu.Unlock()
+	if failure != nil {
+		return failure
+	}
+	for _, line := range f.lines {
+		if err := emit(line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (f *fakeEngine) FollowLogs(ctx context.Context, id string, since time.Time, emit func(docker.LogLine) error) error {
 	f.mu.Lock()
 	f.since = append(f.since, since)
 	f.followed = append(f.followed, id)
+	f.modes = append(f.modes, "follow")
 	stopped := f.state(id) != "running"
 	failure := f.followErr
 	if stopped {
@@ -104,6 +141,12 @@ func (f *fakeEngine) follows() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.followed)
+}
+
+func (f *fakeEngine) readModes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.modes)
 }
 
 type fakeCursors struct {
