@@ -387,7 +387,7 @@ docker ps -aq --filter label=sk.managed=true | xargs -r docker rm -f
 nft delete table inet shipkeep_egress 2>/dev/null || true
 rm -rf /etc/shipkeep /var/lib/shipkeep /var/lib/shipkeep-caddy /run/shipkeep \
   /etc/shipkeep-caddy.json /etc/shipkeep-egress.nft /etc/shipkeep-nftables.nft /etc/shipkeep-nftables-stop.nft \
-  /usr/local/libexec/shipkeep-egress /etc/tmpfiles.d/shipkeep.conf \
+  /usr/local/libexec/shipkeep-egress /etc/tmpfiles.d/shipkeep.conf /etc/sysctl.d/60-shipkeep-caddy.conf \
   /etc/systemd/system/shipkeep-agent.service /etc/systemd/system/shipkeep-caddy.service /etc/systemd/system/shipkeep-egress.service \
   /etc/systemd/system/shipkeep.slice /etc/systemd/system/shipkeep-workloads.slice \
   /etc/systemd/system/docker.service.d/shipkeep-egress.conf /etc/systemd/system/nftables.service.d/shipkeep-egress.conf \
