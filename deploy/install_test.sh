@@ -290,7 +290,7 @@ done
   die 'the Caddy sysctl file is not the one setting'
 (
   caddy_sysctl_file=$work/caddy-sysctl.conf
-  # shellcheck disable=SC2317 # run by install_caddy_sysctl
+  # shellcheck disable=SC2329 # run by install_caddy_sysctl
   sysctl() { [[ $* == "-q -p $caddy_sysctl_file" ]] && return 1; die "sysctl $*"; }
   (install_caddy_sysctl) 2>"$work/output" || die 'a refused setting stopped the installation'
   grep -q "refused $caddy_sysctl_file" "$work/output" || die 'a refused setting was not reported'
