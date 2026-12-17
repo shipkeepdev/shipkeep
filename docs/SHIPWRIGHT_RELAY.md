@@ -41,7 +41,11 @@ The workflow has two jobs. The first, `request`, holds no secret: it reads the
 API and decides whether there is a review to ask for. The second, `ask`, runs only
 when there is one; it holds the App key and reads nothing.
 
-The first review of a pull request is asked for at once. Once the reviewer has
+A pull request event asks for a review only when repository variable
+`SHIPWRIGHT_REVIEW_AUTOMATIC` is `true`. Unset, or anything else, reviews are
+asked for only by a command (`/shipwright review`), which this variable does not
+affect. When automatic reviews are on, the first review of a pull request is
+asked for at once. Once the reviewer has
 written on a pull request, a push asks for the next review only after the pull
 request has been quiet for ten minutes: `ask` waits, and the next push cancels it
 before any token is minted. A burst of pushes therefore ends in one review, of
