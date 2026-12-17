@@ -1,10 +1,11 @@
-// Footer drawing: the sea at night, in a halftone of dots. Swells are laid from back to front, each
-// lit along its crest and fading below it, the next one covering it; the light comes from the
-// right, so the faces turned to it shine. The two chevrons of the mark rise out of it, the second
-// fainter, as in the logo. The field is then read as dots whose area follows the light. The swell
-// moves slowly, the far waves slower than the near ones, about twelve times a second; the chevrons
-// stay where they are. Still when the visitor asks for reduced motion, and paused while the band is
-// out of sight or the page hidden. No dependency and no network.
+// Footer drawing: dunes at night, in a halftone of dots. A few large ridges, each with a sharp
+// crest, a long face to the light and a short one in shadow, are rendered in perspective (each
+// column walks the ground from near to far, as old terrain renderers did), several samples per dot,
+// so the light falls off smoothly from the crests to the foot of each dune. The field is read as
+// dots whose area follows the light. It is computed once per size; then a faint sheen drifts across
+// the dots, like wind over sand, about twelve times a second. Still when the visitor asks for
+// reduced motion, and paused while the band is out of sight or the page hidden. No dependency and
+// no network.
 (() => {
   const canvas = document.querySelector('.sea-art');
   if (!canvas) return;
@@ -14,73 +15,90 @@
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const TICK = 85; // about twelve frames a second
 
-  // Each layer, from back to front: crest height and amplitude (fractions of the band's height),
-  // where its peak is (fraction of the width) and how wide (negative: a chevron with 45 degree
-  // arms), a slow swell's frequency and phase, how far below the crest the light fades, strength.
-  const LAYERS = [
-    [0.62, 0.2, 0.2, 0.25, 1.3, 0.3, 0.1, 0.5],
-    [0.7, 0.58, 0.5, -1, 1, 0, 0.13, 1],
-    [0.9, 0.4, 0.5, -1, 1, 1, 0.12, 0.45],
-    [0.86, 0.2, 0.08, 0.1, 1.7, 2.2, 0.08, 0.85],
-    [0.88, 0.22, 0.93, 0.1, 1.4, 4.1, 0.08, 0.9],
-    [1.02, 0.06, 0.3, 0.25, 2.3, 1, 0.06, 0.8],
-  ];
-  const SIDE = 2.6; // how sharply the light falls off on faces turned away from it
+  // Ridges, in metres on the ground: centre x and depth z, the direction of the crest (degrees),
+  // height, the width of the face to the light and of the face in shadow, and half-length.
+  const RIDGES = [
+    [0, 2000, 190, 650, 700, 120, 1300],
+    [-1700, 1400, 170, 260, 500, 90, 900],
+    [1600, 1300, 195, 280, 520, 90, 900],
+    [-700, 800, 175, 140, 380, 70, 700],
+    [800, 700, 190, 150, 380, 70, 700],
+  ].map(([cx, cz, angle, height, lit, shade, length]) => {
+    const a = (angle * Math.PI) / 180;
+    return { cx, cz, tx: Math.cos(a), tz: Math.sin(a), height, lit, shade, length };
+  });
+  const LIGHT = (() => {
+    const v = [-0.8, 0.45, -0.35];
+    const n = Math.hypot(...v);
+    return v.map((c) => c / n);
+  })();
+  const EYE = 340; // the camera's height above the ground
+  const HORIZON = 0.22; // where the horizon sits, as a fraction of the band's height
+  const FOCAL = 1.6; // in band heights
+  const SPREAD = 1.7; // how much ground each column covers sideways
 
-  // The swell's drift, in radians a second: the far waves move slower than the near ones.
-  const drift = (index) => 0.16 + (0.2 * index) / (LAYERS.length - 1);
-
-  function field(columns, rows, width, height, time) {
-    const aspect = width / height;
-    const light = new Float32Array(columns * rows);
-    const xs = Array.from({ length: columns }, (_, c) => (c + 0.5) / columns);
-    for (const [index, [base, amp, px, pw, fq, ph, depth, strength]] of LAYERS.entries()) {
-      const phase = ph + time * drift(index);
-      // The waves rise and fall a little; the chevrons hold still.
-      const lift = pw < 0 ? 0 : 0.012 * Math.sin(time * 0.7 + index * 1.9);
-      const crest = xs.map((x) => {
-        const swell = 0.5 + 0.5 * Math.sin(x * fq * 2 * Math.PI - phase);
-        if (pw < 0) {
-          const arm = Math.abs(x - px) * aspect;
-          return base - amp * Math.max(0, 1 - arm / amp) - 0.03 * swell;
-        }
-        const peak = Math.exp(-(((x - px) / pw) ** 2));
-        const lee = x > px ? Math.exp(-(((x - px) / (pw * 0.55)) ** 2)) : peak;
-        return base + lift - amp * (0.35 * swell * swell + 0.85 * lee);
-      });
-      const floor = pw < 0 ? 0.6 : 0.05;
-      for (let c = 0; c < columns; c++) {
-        const a = crest[Math.max(0, c - 1)];
-        const b = crest[Math.min(columns - 1, c + 1)];
-        const slope =
-          (b - a) / ((Math.min(columns - 1, c + 1) - Math.max(0, c - 1)) / columns) / aspect;
-        const lit = floor + (1 - floor) * (0.5 + 0.5 * Math.tanh(SIDE * slope));
-        for (let r = 0; r < rows; r++) {
-          const d = (r + 0.5) / rows - crest[c];
-          if (d >= 0) light[r * columns + c] = lit * Math.exp(-d / depth) * strength;
-        }
+  // Height of the ground, and how far up its dune a point is (0 at the foot, 1 on the crest).
+  // The dunes repeat every PERIOD metres sideways: a wide band sees more of them, never bare ground.
+  const PERIOD = 4400;
+  let up = 0;
+  const ground = (x, z) => {
+    let h = 0;
+    up = 0;
+    const wx = x - PERIOD * Math.round(x / PERIOD);
+    for (const r of RIDGES) {
+      let dx = wx - r.cx;
+      dx -= PERIOD * Math.round(dx / PERIOD);
+      const dz = z - r.cz;
+      const across = dx * -r.tz + dz * r.tx;
+      const along = dx * r.tx + dz * r.tz;
+      const profile =
+        across >= 0 ? Math.max(0, 1 - across / r.lit) ** 0.7 : Math.max(0, 1 + across / r.shade);
+      const crest = profile * Math.exp(-((along / r.length) ** 2));
+      const v = r.height * crest;
+      if (v > h) {
+        h = v;
+        up = crest;
       }
     }
-    // The band rises out of the page's black, and a light blur softens the steps.
-    const soft = new Float32Array(columns * rows);
-    for (let r = 0; r < rows; r++) {
-      const fade = Math.min(1, Math.max(0, ((r + 0.5) / rows - 0.05) / 0.45)) ** 1.2;
+    return h;
+  };
+
+  // The light of each dot, from samples taken `fine` times finer in both directions.
+  function field(columns, rows, fine) {
+    const width = columns * fine;
+    const height = rows * fine;
+    const samples = new Float32Array(width * height);
+    const horizon = height * HORIZON;
+    const focal = height * FOCAL;
+    for (let c = 0; c < width; c++) {
+      const sx = c + 0.5 - width / 2;
+      let lowest = height; // the first row not yet covered, from the bottom
+      for (let z = 120; z < 6000 && lowest > 0; z += 2 + z * 0.005) {
+        const x = (sx / focal) * z * SPREAD;
+        const h = ground(x, z);
+        const row = Math.floor(horizon + ((EYE - h) / z) * focal);
+        if (row >= lowest) continue;
+        const crest = up;
+        const e = 2;
+        const gx = (ground(x + e, z) - ground(x - e, z)) / (2 * e);
+        const gz = (ground(x, z + e) - ground(x, z - e)) / (2 * e);
+        const n = Math.hypot(gx, 1, gz);
+        const lambert = Math.max(0, (-gx * LIGHT[0] + LIGHT[1] - gz * LIGHT[2]) / n);
+        const fog = Math.exp(-z / 4500);
+        const v = lambert ** 1.4 * (0.03 + 0.97 * crest ** 1.6) * (0.35 + 0.65 * fog);
+        for (let r = Math.max(0, row); r < lowest; r++) samples[r * width + c] = v;
+        lowest = Math.max(0, row);
+      }
+    }
+    const light = new Float32Array(columns * rows);
+    for (let r = 0; r < rows; r++)
       for (let c = 0; c < columns; c++) {
         let sum = 0;
-        let n = 0;
-        for (let dr = -1; dr <= 1; dr++)
-          for (let dc = -1; dc <= 1; dc++) {
-            const rr = r + dr;
-            const cc = c + dc;
-            if (rr < 0 || rr >= rows || cc < 0 || cc >= columns) continue;
-            const w = dr === 0 && dc === 0 ? 4 : dr === 0 || dc === 0 ? 2 : 1;
-            sum += light[rr * columns + cc] * w;
-            n += w;
-          }
-        soft[r * columns + c] = (sum / n) * fade;
+        for (let i = 0; i < fine; i++)
+          for (let j = 0; j < fine; j++) sum += samples[(r * fine + i) * width + c * fine + j];
+        light[r * columns + c] = sum / (fine * fine);
       }
-    }
-    return soft;
+    return light;
   }
 
   let size = null;
@@ -92,32 +110,33 @@
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const step = width < 600 ? 5 : 7;
-    size = {
-      width,
-      height,
-      step,
-      columns: Math.floor(width / step),
-      rows: Math.floor(height / step),
-    };
+    const pitch = width < 600 ? 6 : 8;
+    const columns = Math.floor(width / pitch);
+    const rows = Math.floor(height / pitch);
+    // The grid's spare pixels are shared by both sides, and left above it.
+    const left = (width - columns * pitch) / 2;
+    const top = height - rows * pitch;
+    const light = field(columns, rows, width < 600 ? 2 : 3);
+    size = { width, height, pitch, columns, rows, left, top, light };
     return true;
   }
 
   function paint(time) {
     if (!size) return;
-    const { width, height, step, columns, rows } = size;
-    const light = field(columns, rows, width, height, time);
-    const radius = step * 0.54;
+    const { width, height, pitch, columns, rows, left, top, light } = size;
+    const radius = pitch * 0.5;
     context.clearRect(0, 0, width, height);
     context.fillStyle = INK;
     context.beginPath();
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < columns; c++) {
-        const v = light[r * columns + c] ** 1.3;
-        if (v < 0.05) continue;
-        const x = (c + 0.5) * step;
-        const y = (r + 0.5) * step;
-        const rad = radius * Math.sqrt(Math.min(1, v));
+        const v = light[r * columns + c];
+        if (v < 0.03) continue;
+        // A faint sheen drifts across the dunes; without motion, it holds still.
+        const sheen = 0.9 + 0.1 * Math.sin((c / columns) * 7 - (r / rows) * 2.5 - time * 0.6);
+        const rad = radius * Math.sqrt(Math.min(1, v * sheen));
+        const x = left + (c + 0.5) * pitch;
+        const y = top + (r + 0.5) * pitch;
         context.moveTo(x + rad, y);
         context.arc(x, y, rad, 0, 2 * Math.PI);
       }
@@ -148,9 +167,13 @@
   }
 
   let pending = 0;
+  let measured = 0;
   new ResizeObserver(() => {
     cancelAnimationFrame(pending);
     pending = requestAnimationFrame(() => {
+      // Computed again when the band changes width, not when a phone's address bar moves.
+      if (size && host.clientWidth === measured) return;
+      measured = host.clientWidth;
       if (measure()) paint(now());
     });
   }).observe(host);
