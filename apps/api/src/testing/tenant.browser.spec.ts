@@ -200,7 +200,7 @@ describe('organizations and roles in Chromium', () => {
     await page.goto(`/orgs/${organizationId}`);
     // From here on the app navigates itself: a reload would hide what a long-lived tab keeps.
     await page.evaluate(() => {
-      (window as unknown as { sameTab: boolean }).sameTab = true;
+      (globalThis as unknown as { sameTab: boolean }).sameTab = true;
     });
     const menu = page.locator('button[aria-haspopup="menu"]').first();
     await menu.click();
@@ -222,7 +222,7 @@ describe('organizations and roles in Chromium', () => {
     await page.getByRole('menuitem', { name: 'Other', exact: true }).waitFor();
     expect(await page.getByRole('menuitem', { name: 'Acme', exact: true }).count()).toBe(0);
     expect(
-      await page.evaluate(() => (window as unknown as { sameTab?: boolean }).sameTab === true),
+      await page.evaluate(() => (globalThis as unknown as { sameTab?: boolean }).sameTab === true),
     ).toBe(true);
     expect(problems).toEqual([]);
     await page.context().close();
