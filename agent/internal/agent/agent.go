@@ -18,6 +18,7 @@ import (
 	"github.com/shipkeepdev/shipkeep/agent/internal/config"
 	"github.com/shipkeepdev/shipkeep/agent/internal/diskbudget"
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
+	"github.com/shipkeepdev/shipkeep/agent/internal/intentlock"
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
 	"github.com/shipkeepdev/shipkeep/agent/internal/privnet"
 	"github.com/shipkeepdev/shipkeep/agent/internal/reconcile"
@@ -32,6 +33,9 @@ const ShutdownTimeout = 20 * time.Second
 type Agent struct {
 	cfg    config.Config
 	logger *slog.Logger
+	// locks serializes each container's intent and its start, stop or removal across the lifecycle
+	// actions, the reconciler and the disk budget watcher (#678).
+	locks intentlock.Locks
 }
 
 // New validates the configuration and prepares an agent. Nothing runs until Run is called.
@@ -121,7 +125,7 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	var reconciling sync.WaitGroup
 	reconciling.Go(func() {
 		refresher := actions.RouteRefresher{Router: router, Containers: engine, Book: routes}
-		reconcile.Reconciler{Engine: engine, State: store, Routes: refresher, Logger: a.logger}.Run(reconcileCtx)
+		reconcile.Reconciler{Engine: engine, State: store, Routes: refresher, Locks: &a.locks, Logger: a.logger}.Run(reconcileCtx)
 	})
 	defer func() {
 		stopReconcile()
@@ -135,7 +139,7 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	}
 	// The disk budget of each container (ADR 0022), enforced on the node alone as well.
 	reconciling.Go(func() {
-		diskbudget.Watcher{Engine: engine, State: store, Logger: a.logger}.Run(reconcileCtx)
+		diskbudget.Watcher{Engine: engine, State: store, Locks: &a.locks, Logger: a.logger}.Run(reconcileCtx)
 	})
 	// The node's WireGuard key (ADR 0033), created at its first start with the mesh, before it
 	// enrolls. Without one the server stays out of the private network and runs its applications.

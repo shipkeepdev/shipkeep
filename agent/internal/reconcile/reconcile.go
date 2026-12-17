@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
+	"github.com/shipkeepdev/shipkeep/agent/internal/intentlock"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 )
 
@@ -25,6 +26,7 @@ type Engine interface {
 // State is the journal: recorded intents and observed container status.
 type State interface {
 	Intents(ctx context.Context) (map[string]bool, error)
+	Intent(ctx context.Context, container string) (running, found bool, err error)
 	Observe(ctx context.Context, id string, status *agentv1.ContainerStatus, at time.Time) error
 }
 
@@ -39,6 +41,9 @@ type Reconciler struct {
 	State  State
 	// Routes, when set, runs after the containers: one the pass started may have a new address.
 	Routes Routes
+	// Locks is shared with the lifecycle actions and the disk budget watcher (#678): each container
+	// is reconciled under its lock, from its intent read again there.
+	Locks  *intentlock.Locks
 	Logger *slog.Logger
 	Now    func() time.Time
 }
@@ -66,38 +71,59 @@ func (r Reconciler) Pass(ctx context.Context) error {
 		return err // logged by Run without details
 	}
 	var failures []error
-	for name, running := range intents {
-		container, err := r.Engine.Container(ctx, name)
-		if errors.Is(err, docker.ErrNotFound) {
-			// The control plane redeploys missing containers: their secrets are not stored here.
-			continue
-		}
-		if err != nil {
+	// The snapshot only names the containers: a stop or a removal may have changed an intent since.
+	for name := range intents {
+		if err := r.reconcile(ctx, name); err != nil {
 			failures = append(failures, err)
-			continue
-		}
-		if container.Config.Labels[docker.ManagedLabel] != "true" {
-			continue
-		}
-		if running && !container.State.Running {
-			if err := r.Engine.StartContainer(ctx, container.ID); err != nil {
-				failures = append(failures, err)
-			} else {
-				r.Logger.Info("restarted managed container", "container", name)
-				if container, err = r.Engine.Container(ctx, name); err != nil {
-					failures = append(failures, err)
-					continue
-				}
+			if ctx.Err() != nil {
+				break
 			}
-		}
-		if err := r.State.Observe(ctx, name, status(container), r.now()); err != nil {
-			failures = append(failures, err)
 		}
 	}
 	if r.Routes != nil {
 		if err := r.Routes.Refresh(ctx); err != nil {
 			failures = append(failures, err)
 		}
+	}
+	return errors.Join(failures...)
+}
+
+// reconcile restores one container under its lock, from its intent as the journal holds it now:
+// a stop that wrote false and stopped the container before is never undone by an earlier read.
+func (r Reconciler) reconcile(ctx context.Context, name string) error {
+	release, err := r.Locks.Lock(ctx, name)
+	if err != nil {
+		return err
+	}
+	defer release()
+	running, found, err := r.State.Intent(ctx, name)
+	if err != nil || !found {
+		return err // removed since the snapshot: nothing to restore
+	}
+	container, err := r.Engine.Container(ctx, name)
+	if errors.Is(err, docker.ErrNotFound) {
+		// The control plane redeploys missing containers: their secrets are not stored here.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if container.Config.Labels[docker.ManagedLabel] != "true" {
+		return nil
+	}
+	var failures []error
+	if running && !container.State.Running {
+		if err := r.Engine.StartContainer(ctx, container.ID); err != nil {
+			failures = append(failures, err)
+		} else {
+			r.Logger.Info("restarted managed container", "container", name)
+			if container, err = r.Engine.Container(ctx, name); err != nil {
+				return err
+			}
+		}
+	}
+	if err := r.State.Observe(ctx, name, status(container), r.now()); err != nil {
+		failures = append(failures, err)
 	}
 	return errors.Join(failures...)
 }

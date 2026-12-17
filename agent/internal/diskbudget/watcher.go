@@ -13,6 +13,7 @@ import (
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/actions"
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
+	"github.com/shipkeepdev/shipkeep/agent/internal/intentlock"
 )
 
 const (
@@ -44,8 +45,10 @@ type State interface {
 
 // Watcher measures the managed containers every Interval until its context ends.
 type Watcher struct {
-	Engine   Engine
-	State    State
+	Engine Engine
+	State  State
+	// Locks is shared with the lifecycle actions and the reconciler (#678).
+	Locks    *intentlock.Locks
 	Logger   *slog.Logger
 	Interval time.Duration
 	Now      func() time.Time
@@ -92,16 +95,8 @@ func (w Watcher) Pass(ctx context.Context) error {
 			continue
 		}
 		name := strings.TrimPrefix(container.Names[0], "/")
-		if err := w.State.SetIntent(ctx, name, false, now()); err != nil {
+		if err := w.stop(ctx, name, container.ID, now); err != nil {
 			failures = append(failures, err)
-			continue
-		}
-		if err := w.State.RecordStopReason(ctx, name, Reason, now()); err != nil {
-			failures = append(failures, err)
-			continue
-		}
-		if err := w.Engine.StopContainer(ctx, container.ID, StopSeconds); err != nil {
-			failures = append(failures, errors.New("cannot stop a container over its disk budget"))
 			continue
 		}
 		// Name, budget and size only: never a path or anything the application wrote.
@@ -109,6 +104,26 @@ func (w Watcher) Pass(ctx context.Context) error {
 			"budget_bytes", budget, "size_bytes", container.SizeRw)
 	}
 	return errors.Join(failures...)
+}
+
+// stop records the intent and the reason, then stops the container, under its lock (#678): the
+// reconciler cannot start it again from an intent it read before.
+func (w Watcher) stop(ctx context.Context, name, id string, now func() time.Time) error {
+	release, err := w.Locks.Lock(ctx, name)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := w.State.SetIntent(ctx, name, false, now()); err != nil {
+		return err
+	}
+	if err := w.State.RecordStopReason(ctx, name, Reason, now()); err != nil {
+		return err
+	}
+	if err := w.Engine.StopContainer(ctx, id, StopSeconds); err != nil {
+		return errors.New("cannot stop a container over its disk budget")
+	}
+	return nil
 }
 
 // Budget reads the label the agent set at creation: false when there is none, or when it is not
