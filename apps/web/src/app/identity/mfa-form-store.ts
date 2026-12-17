@@ -5,6 +5,8 @@ import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { passwordValidator } from './auth-form-store';
 import { IdentityApi, IdentityRequestError, type IdentitySchema } from './identity-api';
 import { MutationRunner } from './mutation-runner';
+import { ShellContext } from '../shell/shell-context';
+
 import { SessionStore } from './session-store';
 
 type Mode = 'idle' | 'setup' | 'enable' | 'disable' | 'recovery';
@@ -14,6 +16,8 @@ type Setup = Pick<IdentitySchema<'MfaSetupDto'>, 'secret' | 'expiresAt'>;
 export class MfaFormStore {
   private readonly api = inject(IdentityApi);
   private readonly session = inject(SessionStore);
+  /** The frame's second-factor badge follows an enabled or disabled factor (#679). */
+  private readonly shell = inject(ShellContext);
   readonly submission = inject(MutationRunner);
   private readonly destroyRef = inject(DestroyRef);
   #revision = 0;
@@ -147,6 +151,7 @@ export class MfaFormStore {
     if (!result.ok) return;
     this.clearPrivate();
     const { value } = result;
+    if (value.kind === 'recovery' || value.kind === 'disabled') this.shell.invalidate();
     if (value.kind === 'setup') {
       const duration = Math.min(600000, Date.parse(value.grant.expiresAt) - Date.now());
       if (!Number.isFinite(duration) || duration <= 0) {

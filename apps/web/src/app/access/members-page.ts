@@ -407,8 +407,11 @@ export class MembersPage {
     const { role } = this.roleForm.getRawValue();
     return this.api.changeRole(this.organizationId(), this.targetId(), { role, ...proof }, key);
   };
-  protected readonly removeMember = (proof: Proof, key: string): Promise<void> =>
-    this.api.removeMember(this.organizationId(), this.targetId(), proof, key);
+  protected readonly removeMember = async (proof: Proof, key: string): Promise<void> => {
+    await this.api.removeMember(this.organizationId(), this.targetId(), proof, key);
+    // Leaving an organization takes it out of the frame's menu (#679).
+    this.shell.invalidate();
+  };
 
   constructor() {
     effect(() => {

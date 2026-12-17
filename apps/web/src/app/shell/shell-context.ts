@@ -1,4 +1,4 @@
-import { computed, inject, Injectable, signal } from '@angular/core';
+import { computed, effect, inject, Injectable, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter, map } from 'rxjs';
@@ -20,7 +20,9 @@ export interface ShellProject extends Project {
 
 /**
  * What the dashboard frame shows: the current organization (read from the URL), the other
- * organizations of the user, projects, servers, members and the user's second factor.
+ * organizations of the user, projects, servers, members and the user's second factor. All of it
+ * belongs to the signed-in account (#679): when the account changes, signed out included, it is
+ * cleared, and an answer asked for under the previous one is dropped.
  */
 @Injectable({ providedIn: 'root' })
 export class ShellContext {
@@ -31,6 +33,10 @@ export class ShellContext {
   private readonly router = inject(Router);
   private readonly session = inject(SessionStore);
   private revision = 0;
+  /** The account the values below were read for; undefined before the first one. */
+  private account: string | null | undefined;
+  /** Moves with the account: an answer read for an earlier one is never applied. */
+  private generation = 0;
   readonly url = toSignal(
     this.router.events.pipe(
       filter((event) => event instanceof NavigationEnd),
@@ -61,8 +67,42 @@ export class ShellContext {
         .length ?? null,
   );
 
+  constructor() {
+    // Signing out clears the frame even where no page refreshes it, such as the sign-in page.
+    effect(() => {
+      const account = this.session.profile()?.userId ?? null;
+      untracked(() => {
+        this.follow(account);
+      });
+    });
+  }
+
+  /**
+   * Makes `account` the one the frame shows: on a change, every value it read for another account
+   * goes, and answers still on their way for it are dropped.
+   */
+  private follow(account: string | null): void {
+    if (account === this.account) return;
+    this.account = account;
+    this.generation++;
+    this.revision++;
+    this.loaded = false;
+    this.organization.set(null);
+    this.refused.set(false);
+    this.organizations.set([]);
+    this.projects.set([]);
+    this.nodes.set(null);
+    this.members.set(null);
+    this.names.set(new Map());
+    this.role.set(null);
+    this.roleOrganization.set(null);
+    this.mfa.set(null);
+  }
+
   /** Called on every navigation, so a project created a moment ago appears on the next one. */
   async refresh(): Promise<void> {
+    // Before anything else: the effect above may not have run yet after a sign-in.
+    this.follow(this.session.profile()?.userId ?? null);
     const revision = ++this.revision;
     const id = this.organizationId();
     const profile = this.session.profile();
@@ -146,6 +186,7 @@ export class ShellContext {
   private async loadOnce(): Promise<void> {
     if (this.loaded) return;
     this.loaded = true;
+    const generation = this.generation;
     const quietly = async <T>(load: () => Promise<T>): Promise<T | null> => {
       try {
         return await load();
@@ -158,13 +199,19 @@ export class ShellContext {
       quietly(() => this.identity.mfaStatus()),
       quietly(() => this.identity.health()),
     ]);
+    // Read for an account that is no longer signed in, or before an invalidation: dropped.
+    if (generation !== this.generation) return;
+    // A failed read of the account is made again on the next navigation, not kept stale.
+    if (!organizations || !mfa) this.loaded = false;
     if (organizations) this.organizations.set(organizations);
     this.mfa.set(mfa?.enabled ?? null);
     this.version.set(health?.version ?? null);
   }
 
-  /** After the organization list or the second factor changed. */
+  /** After the organization list or the second factor changed: read again at once. */
   invalidate(): void {
+    this.generation++;
     this.loaded = false;
+    if (this.account) void this.loadOnce();
   }
 }

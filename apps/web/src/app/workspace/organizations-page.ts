@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { MutationRunner } from '../identity/mutation-runner';
 import { SessionStore } from '../identity/session-store';
+import { ShellContext } from '../shell/shell-context';
 import { T } from '../ui/i18n';
 
 import { Collection } from './collection';
@@ -155,6 +156,7 @@ export class OrganizationsPage {
   private readonly router = inject(Router);
   protected readonly session = inject(SessionStore);
   protected readonly runner = inject(MutationRunner);
+  private readonly shell = inject(ShellContext);
   protected readonly list = new Collection(() => this.api.organizations());
   protected readonly form = new FormGroup({
     name: new FormControl('', { nonNullable: true, validators: [required] }),
@@ -187,6 +189,8 @@ export class OrganizationsPage {
     if (!outcome.ok) return;
     // Creation rotates the session; keep only its public fields.
     this.session.accept(outcome.value.session);
+    // The frame's organization menu names the new one (#679).
+    this.shell.invalidate();
     await this.router.navigate(['/orgs', outcome.value.organization.id]);
   }
 }
