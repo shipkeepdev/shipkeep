@@ -65,6 +65,8 @@ function setup(
   options: {
     allowed?: boolean;
     name?: string | null;
+    /** An account resolver that names any account it is asked for. */
+    anyAccount?: boolean;
     /** Where the application's resolver says it lives; null when it does not say. */
     located?: { projectId: string; environmentId: string } | null;
   } = {},
@@ -128,7 +130,7 @@ function setup(
   targets.register('account.delete', {
     resolve: (wanted) =>
       Promise.resolve(
-        wanted.target === user && wanted.organizationId === user
+        options.anyAccount || (wanted.target === user && wanted.organizationId === user)
           ? { name: 'owner@example.com' }
           : null,
       ),
@@ -309,9 +311,11 @@ describe('confirmations of actions on the account itself (account.delete)', () =
   });
 
   it('refuses another account, an API token, a wrong address and tenant actions', async () => {
-    await expect(
-      setup().commands.issueForAccount(context, { ...wanted, target: other }, now),
-    ).rejects.toMatchObject({ kind: 'not_found' });
+    // Even where a resolver would name any account, the command confirms the requester's own.
+    for (const options of [{}, { anyAccount: true }])
+      await expect(
+        setup(options).commands.issueForAccount(context, { ...wanted, target: other }, now),
+      ).rejects.toMatchObject({ kind: 'not_found' });
     const token = { ...context, apiCredential: { id: other, value: new Secret('x'.repeat(43)) } };
     await expect(setup().commands.issueForAccount(token, wanted, now)).rejects.toMatchObject({
       kind: 'not_found',
