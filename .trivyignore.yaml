@@ -25,6 +25,16 @@ vulnerabilities:
       busybox httpd information disclosure in the Alpine base of the caddy image, which never runs
       busybox's httpd. Fixed in Alpine, not yet in the caddy image.
     expired_at: 2026-12-30
+  # busybox's wget (FTP resume heap overflow, found 2026-12-18) in the Alpine base of the caddy and
+  # registry images. No caddy or registry image published upstream has the fixed busybox yet:
+  # registry:3.1.4, rebuilt on 2026-12-17, still carries 1.38.0-r9. Both containers run only their
+  # static Go binary and never run wget, let alone against an FTP server. VictoriaMetrics moved to
+  # its -scratch image of the same release, which has no busybox at all.
+  - id: CVE-2026-124747
+    statement: >-
+      busybox wget FTP resume overflow in the Alpine base of the caddy and registry images, which
+      run only their Go binary and never wget. Fixed in Alpine, not yet in either image.
+    expired_at: 2027-01-15
   # The caddy binary of caddy 2.11.9 (Go 1.27.3, golang.org/x/net 0.60.0, klauspost/compress 1.20.1;
   # scanned on 2026-12-16, both architectures). This Caddy only proxies to the control plane and the
   # registry of its own Compose project, from a fixed configuration: what each finding needs and why
