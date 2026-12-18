@@ -342,6 +342,37 @@ describe('legal acceptance over HTTP', () => {
     await get('/auth/session', browser).expect(401);
   });
 
+  it("checks the terms of a token's account before its access to the target", async () => {
+    const owner = await account();
+    const organizationId = await createOrganization(owner);
+    const member = await account();
+    const database = fixture.app.get(PrismaUnitOfWork);
+    await database.runTenant(organizationId, () =>
+      database.client.membership.create({
+        data: { id: uuidv7(), organizationId, userId: member.userId, orgRole: 'member' },
+      }),
+    );
+    const token = await fixture.app.get(ApiTokenCommands).create(
+      { userId: member.userId, securityVersion: 0, ip: '127.0.0.1', userAgent: 'Legal HTTP' },
+      {
+        name: 'Legal',
+        scopes: [{ permission: 'organization.read', organizationId }],
+        expiresAt: new Date(Date.now() + 3600_000),
+      },
+      password,
+      {},
+    );
+    const bearer = `Bearer ${token.token.expose()}`;
+    const read = () =>
+      http().get(`/api/v1/organizations/${organizationId}`).set('Authorization', bearer);
+    // Its account leaves the organization.
+    await admin.query('DELETE FROM memberships WHERE user_id = $1', [member.userId]);
+    expect((await read().expect(403)).body).toMatchObject({ code: 'api_token_permission_denied' });
+    // With terms to accept, the terms answer first: nothing is said about the organization.
+    settings = { terms: terms('1') };
+    expect((await read().expect(403)).body).toMatchObject({ code: 'legal_acceptance_required' });
+  });
+
   it('records an acceptance only for the live account that asked, as it was', async () => {
     settings = { terms: terms('1') };
     const commands = fixture.app.get(TermsAcceptanceCommands);

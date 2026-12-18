@@ -196,8 +196,15 @@ export class IdentityGuard implements CanActivate {
     const expected = access.kind === 'tenant' ? access.permission : 'profile.read';
     if (!value || permission !== expected) throw new AuthenticationError();
     const credential = new Secret(value);
-    const { user, token } = await this.tokens.authenticate(credential, permission, target);
-    await this.requireAccountTerms(context, user.id);
+    // The credential, then the account's terms, then its access to the target: as for a session,
+    // an account with terms to accept learns nothing of the target.
+    const { user, token } = await this.tokens.authenticate(
+      credential,
+      permission,
+      target,
+      new Date(),
+      (account) => this.requireAccountTerms(context, account.id),
+    );
     await this.requireOrganizationDpa(context, access, target, unsafe);
     if (access.kind === 'tenant')
       await this.admitOrganization(context, target, {

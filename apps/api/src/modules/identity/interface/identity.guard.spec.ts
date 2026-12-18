@@ -26,6 +26,7 @@ import { IDENTITY_THROTTLE, type IdentityThrottle } from '../application/identit
 import { SessionCommands } from '../application/session-commands';
 import { ApiTokenAuthentication } from '../application/api-token-authentication';
 import { AuthenticationError } from '../domain/identity-policy';
+import { TokenPermissionError } from '../domain/token-permission-error';
 
 import { AllowSignedBody } from '../../../platform/http/allow-anonymous';
 
@@ -352,7 +353,13 @@ describe('identity HTTP guards', () => {
       },
     });
     await http().get(resourcePath).set('Authorization', `Bearer ${value}`).expect(200);
-    expect(authenticateToken).toHaveBeenCalledWith(expect.any(Secret), 'environment.read', target);
+    expect(authenticateToken).toHaveBeenCalledWith(
+      expect.any(Secret),
+      'environment.read',
+      target,
+      expect.any(Date),
+      expect.any(Function),
+    );
     // A token's requests count for its organization too, its own id the actor of a refusal.
     expect(admit).toHaveBeenCalledWith(organizationId);
     admit.mockResolvedValueOnce({ allowed: false, limit: 5, retryAfterSeconds: 3 });
@@ -379,8 +386,9 @@ describe('identity HTTP guards', () => {
   const write = (path: string) =>
     http().post(path).set('Cookie', cookie).set('Origin', origin).set('X-Shipkeep-CSRF', csrf);
   const asBearer = (permission: 'profile.read' | 'deploy.run') =>
-    authenticateToken.mockImplementation(async () => {
+    authenticateToken.mockImplementation(async (_value, _permission, _target, _now, before) => {
       const session = await authenticate(new Secret(value));
+      await before?.(session.user);
       return {
         user: session.user,
         token: {
@@ -425,6 +433,24 @@ describe('identity HTTP guards', () => {
     // Once accepted, everything goes through again.
     requireAccount.mockResolvedValue(undefined);
     await http().get('/fixture/private').set('Cookie', cookie).expect(200);
+  });
+
+  it("checks the terms of a token's account before its access to the target (#711)", async () => {
+    requireAccount.mockRejectedValue(new LegalAcceptanceRequiredError([terms]));
+    // The credential is valid; the account has lost its access to the organization meanwhile.
+    authenticateToken.mockImplementation(async (_value, _permission, _target, _now, before) => {
+      const session = await authenticate(new Secret(value));
+      await before?.(session.user);
+      throw new TokenPermissionError();
+    });
+    const refused = await http().post(resourcePath).set('Authorization', `Bearer ${value}`);
+    // The terms answer first, as for a session: nothing is said about the target.
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: 'legal_acceptance_required' });
+    expect(requireAccount).toHaveBeenCalledWith('user-id');
+    requireAccount.mockResolvedValue(undefined);
+    const denied = await http().post(resourcePath).set('Authorization', `Bearer ${value}`);
+    expect(denied.body).toMatchObject({ code: 'api_token_permission_denied' });
   });
 
   it("refuses an organization's new work, never its reads, until its DPA is accepted (#711)", async () => {
@@ -519,7 +545,13 @@ describe('identity HTTP guards', () => {
       .expect(201);
     expect(response.body).toEqual({ kind: 'api_token' });
     expect(authenticate).not.toHaveBeenCalled();
-    expect(authenticateToken).toHaveBeenCalledWith(expect.any(Secret), 'profile.read', {});
+    expect(authenticateToken).toHaveBeenCalledWith(
+      expect.any(Secret),
+      'profile.read',
+      {},
+      expect.any(Date),
+      expect.any(Function),
+    );
     expect(acquire).toHaveBeenCalledTimes(1);
     await http().post('/fixture/token').set('Cookie', cookie).expect(403);
   });
