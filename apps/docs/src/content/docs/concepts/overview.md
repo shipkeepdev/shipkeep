@@ -17,7 +17,7 @@ description: Organizations, projects, environments, servers, applications, relea
 
 ## From a configuration to running containers
 
-- **Release**: an immutable pair of an image digest and the configuration resolved for it, with the commit it was read at for an application from GitHub. Every deployment of a new configuration or a new image makes a release, so you can return to any earlier one.
+- **Release**: an immutable pair of an image digest and the configuration resolved for it, with the commit it was read at for an application from GitHub. Every deployment of a new configuration or a new image makes a release, which you can return to later.
 - **Deployment**: the process that turns a release into running replicas. You can follow each of its steps, from `queued` to `succeeded`:
   1. For an image, its tag is resolved to a digest, so that every replica runs the same image.
   2. Replicas are placed on servers that have room for the memory and CPU they ask for.
@@ -27,8 +27,10 @@ description: Organizations, projects, environments, servers, applications, relea
   6. When every replica is healthy, the routes switch to them, then the previous replicas are drained and stopped.
 - **Failure**: a deployment that fails before the switch leaves the previous release serving, untouched. A failure during the switch puts the previous routes back.
 - **Rollback**: deploys an earlier release that succeeded, the same way, with its image and its configuration. It builds nothing and does not run the release command again.
+  - For an application from GitHub, the installation's registry keeps the images of the six releases most recently deployed with success, and of any release a deployment still runs. A daily job removes the others.
+  - A rollback to a release whose image was removed is not refused up front: it fails when a server has to pull the image and does not hold it already, and the release that serves keeps serving.
 - **Stop**: removes the application's routes and replicas and frees their room on the servers. The releases and the history stay, and deploying starts it again.
-- **Maintenance**: visitors get a maintenance page served by Caddy, while the replicas keep running. Deploying is refused until maintenance is left, and a push to GitHub deploys nothing meanwhile.
+- **Maintenance**: visitors get a maintenance page served by Caddy, while the replicas keep running. Deploying is refused until maintenance is left, and a push to GitHub deploys nothing meanwhile: leaving maintenance serves the same release again, so deploy the pushed commit afterwards.
 
 ## Routing and HTTPS
 
@@ -44,7 +46,7 @@ This part is being built ([ADR 0033](https://github.com/shipkeepdev/shipkeep/blo
 
 - The servers of an organization are joined in a WireGuard network. They need UDP port 51820 open between them, as [Add a server](/start/install/#add-a-server) says.
 - The containers of one environment reach each other across servers by name, as `<application>.<environment>.<project>.internal`.
-- An environment reaches only itself: an application of `production` never reaches one of `staging`.
+- Over this network, an environment reaches only itself: through internal names and the mesh, an application of `production` never reaches one of `staging`. This isolation covers the private network only: traffic that leaves it, to a public domain for example, reaches any application that serves one, whatever its environment.
 
 Routing a domain through any server to a replica on another, and moving replicas off a server that fails, are planned, as the [roadmap](https://github.com/shipkeepdev/shipkeep/blob/main/docs/PLAN.md) says.
 
