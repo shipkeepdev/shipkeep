@@ -39,7 +39,7 @@ function setup(node: Partial<NodeRecord> = {}) {
   const pool = parseWireGuardPool(DEFAULT_WIREGUARD_POOL);
   if (!pool) throw new Error('no pool');
   const transaction = new RecordingTransaction();
-  const addresses = new WireGuardAddresses(new MemoryWireGuardStore(nodes), pool, bus);
+  const addresses = new WireGuardAddresses(new MemoryWireGuardStore(nodes), pool, bus, 'unique');
   const membership = new WireGuardMembership(nodes, transaction, addresses, bus);
   return { nodes, published, membership };
 }
@@ -56,6 +56,14 @@ describe('WireGuardMembership', () => {
       ['fleet.node.wireguard_address_assigned', { address: '10.210.0.1' }],
     ]);
     expect(published.every((event) => event.actor.kind === 'node')).toBe(true);
+  });
+
+  // ADR 0037: when that node is its organization's first, its Hello's networks choose the range.
+  it("gives the organization a range apart from the networks of the node's Hello", async () => {
+    const { nodes, published, membership } = setup();
+    await membership.hello(identity, key(5), ['10.210.0.0/23']);
+    expect(nodes.nodes[0]).toMatchObject({ wireguardIp: '10.210.2.1' });
+    expect(published[0]?.payload).toEqual({ network: '10.210.2.0/24' });
   });
 
   it('takes a new key on the same address, and nothing for the same key', async () => {

@@ -1,4 +1,4 @@
-import { create, fromBinary, toBinary, toJson } from '@bufbuild/protobuf';
+import { clone, create, fromBinary, toBinary, toJson } from '@bufbuild/protobuf';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   type Actor,
@@ -14,6 +14,7 @@ import {
   type ActionKind,
   type ActionRequest,
   ActionRequestSchema,
+  type ActionResult,
   ActionResultSchema,
   type ActionUpdate,
   OperationState,
@@ -67,6 +68,17 @@ const WHILE_SUSPENDED: ReadonlySet<ActionKind> = new Set<ActionKind>([
 export const MAX_HISTORY_PAGE = 100;
 /** Most actions one deployment's timeline lists; callers may ask for one more. */
 export const MAX_DEPLOYMENT_ACTIONS = 200;
+
+/**
+ * A result as it is stored: a CollectFacts result without the server's private networks, which
+ * the control plane reads only to choose an organization's range and never keeps (ADR 0037).
+ */
+function storedResult(result: ActionResult): ActionResult {
+  if (result.result.case !== 'facts') return result;
+  const stored = clone(ActionResultSchema, result);
+  if (stored.result.case === 'facts') stored.result.value.privatePrefixes = [];
+  return stored;
+}
 
 /**
  * Durable action queue between the control plane and its agents (PLAN M1.4a2). Delivery is at
@@ -302,7 +314,7 @@ export class AgentActions {
     const state = STATES[update.state];
     if (!isTenantId(update.actionId) || !state) return;
     const step = STEP.test(update.step) ? update.step : '';
-    const result = update.result ? toJson(ActionResultSchema, update.result) : null;
+    const result = update.result ? toJson(ActionResultSchema, storedResult(update.result)) : null;
     await this.transaction.runTenant(identity.organizationId, async () => {
       const changed = await this.store.apply(
         identity.organizationId,

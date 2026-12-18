@@ -300,6 +300,11 @@ export class PrismaWireGuardStore implements WireGuardStore {
       .$executeRaw`SELECT pg_advisory_xact_lock(${WIREGUARD_RANGES_LOCK}::int, 0)`;
   }
 
+  async lockRangeOf(organizationId: string): Promise<void> {
+    await this.database.client
+      .$executeRaw`SELECT pg_advisory_xact_lock(${WIREGUARD_RANGES_LOCK}::int, hashtext(${organizationId}))`;
+  }
+
   async ranges(): Promise<string[]> {
     const rows = await this.database.client.wireguardRange.findMany({ select: { network: true } });
     return rows.map((row) => row.network);
@@ -313,8 +318,14 @@ export class PrismaWireGuardStore implements WireGuardStore {
     return row?.network;
   }
 
-  async insertRange(organizationId: string, network: string): Promise<void> {
-    await this.database.client.wireguardRange.create({ data: { organizationId, network } });
+  async insertRange(
+    organizationId: string,
+    network: string,
+    perOrganization: boolean,
+  ): Promise<void> {
+    await this.database.client.wireguardRange.create({
+      data: { organizationId, network, perOrganization },
+    });
   }
 
   async lockAddresses(organizationId: string): Promise<void> {

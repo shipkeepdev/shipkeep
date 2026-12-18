@@ -54,9 +54,12 @@ function setup() {
   const history: AgentActionEntry[] = [];
   const busy = { value: false };
   const pages: unknown[][] = [];
+  const applied: AgentActionChange[] = [];
   const store = {
-    apply: (_org: string, _node: string, _id: string, change: AgentActionChange) =>
-      Promise.resolve({ ...record, ...change } as unknown as AgentActionRecord),
+    apply: (_org: string, _node: string, _id: string, change: AgentActionChange) => {
+      applied.push(change);
+      return Promise.resolve({ ...record, ...change } as unknown as AgentActionRecord);
+    },
     findByKey: () => Promise.resolve(undefined),
     hasUnfinished: () => Promise.resolve(busy.value),
     insert: (row: AgentActionRecord) => {
@@ -84,6 +87,7 @@ function setup() {
   } as unknown as OrganizationSuspensions;
   return {
     nodes,
+    applied,
     inserted,
     history,
     pages,
@@ -124,6 +128,30 @@ describe('AgentActions.record', () => {
       reserved_cpu_millis: 0,
       reserved_memory_bytes: 0,
     });
+  });
+
+  // ADR 0037: the server's private networks choose its organization's range at enrollment, and
+  // the control plane never keeps them, a stored CollectFacts result included.
+  it("stores a CollectFacts result without the server's private networks", async () => {
+    const { applied, actions } = setup();
+    const update = create(ActionUpdateSchema, {
+      actionId: ACTION,
+      state: OperationState.SUCCEEDED,
+      result: {
+        result: {
+          case: 'facts',
+          value: { hostname: 'edge-1', cpuCount: 8, privatePrefixes: ['10.0.0.0/16'] },
+        },
+      },
+    });
+    await actions.record({ organizationId: ORG, nodeId: NODE, serial: '01' }, update);
+    expect(applied).toHaveLength(1);
+    expect(applied[0]?.result).toEqual({ facts: { hostname: 'edge-1', cpuCount: 8 } });
+    expect(JSON.stringify(applied)).not.toContain('10.0.0.0');
+    // The update itself is left whole: only what is stored loses them.
+    expect(
+      update.result?.result.case === 'facts' && update.result.result.value.privatePrefixes,
+    ).toEqual(['10.0.0.0/16']);
   });
 
   it('ignores facts from an action that did not succeed', async () => {
