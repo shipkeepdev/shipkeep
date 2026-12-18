@@ -45,13 +45,15 @@ export type PurgeOutcome =
       readonly purged: false;
       /**
        * Why it waits: an organization it alone owns, or one being deleted that it alone owns; for
-       * an organization, a server still enrolled, or a step outside PostgreSQL not completed.
+       * an organization, a server still enrolled, or a step outside PostgreSQL not completed; for
+       * both, no backup that began after the request has succeeded yet.
        */
       readonly reason:
         | 'account_sole_owner'
         | 'organization_deleting'
         | 'organization_has_servers'
-        | 'organization_external_pending';
+        | 'organization_external_pending'
+        | 'awaiting_backup';
       readonly organizations: readonly string[];
     };
 
@@ -60,6 +62,7 @@ const WAIT_REASONS: ReadonlySet<string> = new Set([
   'organization_deleting',
   'organization_has_servers',
   'organization_external_pending',
+  'awaiting_backup',
 ]);
 
 /** The purge function's answer, or undefined when it is not one it gives. */

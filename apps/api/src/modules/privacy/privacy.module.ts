@@ -11,17 +11,20 @@ import { RegistriesModule } from '../registries/registries.module';
 import { AccountConfirmationTarget } from './application/account-confirmation-target';
 import { AccountDeletion } from './application/account-deletion';
 import { AccountExport } from './application/account-export';
+import { BackupRecords } from './application/backup-records';
 import { OrganizationConfirmationTarget } from './application/organization-confirmation-target';
 import { OrganizationDeletion } from './application/organization-deletion';
 import { OrganizationPurgeSteps } from './application/organization-purge-steps';
 import {
   ACCOUNT_DELETION_STORE,
   ACCOUNT_EXPORT_STORE,
+  BACKUP_RECORD_STORE,
   ORGANIZATION_DELETION_STORE,
   PURGE_STORE,
 } from './application/ports';
 import { PurgeRunner } from './application/purge-runner';
 import { PrismaAccountDeletionStore } from './infrastructure/prisma-account-deletion.store';
+import { PrismaBackupRecordStore } from './infrastructure/prisma-backup-record.store';
 import { PrismaOrganizationDeletionStore } from './infrastructure/prisma-organization-deletion.store';
 import { PrismaPurgeStore } from './infrastructure/prisma-purge.store';
 import { PurgeWorker } from './infrastructure/purge-worker';
@@ -47,6 +50,7 @@ import { OrganizationPrivacyController } from './interface/organization-privacy.
     AccountDeletion,
     AccountExport,
     AccountConfirmationTarget,
+    BackupRecords,
     OrganizationDeletion,
     OrganizationConfirmationTarget,
     OrganizationPurgeSteps,
@@ -57,7 +61,15 @@ import { OrganizationPrivacyController } from './interface/organization-privacy.
     { provide: ACCOUNT_EXPORT_STORE, useExisting: PrismaAccountDeletionStore },
     { provide: PURGE_STORE, useClass: PrismaPurgeStore },
     { provide: ORGANIZATION_DELETION_STORE, useClass: PrismaOrganizationDeletionStore },
+    { provide: BACKUP_RECORD_STORE, useClass: PrismaBackupRecordStore },
   ],
-  exports: [AccountDeletion, AccountExport, OrganizationDeletion, PurgeRunner, PurgeWorker],
+  exports: [
+    AccountDeletion,
+    AccountExport,
+    BackupRecords,
+    OrganizationDeletion,
+    PurgeRunner,
+    PurgeWorker,
+  ],
 })
 export class PrivacyModule {}

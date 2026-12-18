@@ -16,6 +16,16 @@ import type {
 export class PrismaAccountDeletionStore implements AccountDeletionStore, AccountExportStore {
   constructor(private readonly database: PrismaUnitOfWork) {}
 
+  transaction<T>(work: () => Promise<T>): Promise<T> {
+    return this.database.run(work);
+  }
+
+  async lockAccount(userId: string): Promise<string | null> {
+    const rows = await this.database.client.$queryRaw<{ status: string }[]>`
+      SELECT status FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+    return rows.at(0)?.status ?? null;
+  }
+
   account<T>(userId: string, work: () => Promise<T>): Promise<T> {
     return this.database.runAccountDiscovery(userId, work);
   }
@@ -55,7 +65,13 @@ export class PrismaAccountDeletionStore implements AccountDeletionStore, Account
     const client = this.database.client;
     await client.user.update({
       where: { id: userId },
-      data: { status: 'deleting', purgeAt, securityVersion: { increment: 1 }, updatedAt: now },
+      data: {
+        status: 'deleting',
+        deletionRequestedAt: now,
+        purgeAt,
+        securityVersion: { increment: 1 },
+        updatedAt: now,
+      },
     });
     await client.userSession.updateMany({
       where: { userId, revokedAt: null },

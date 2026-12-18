@@ -75,7 +75,7 @@ export class PrismaIdentityStore implements IdentityStore {
   async keepAccount(id: string, now: Date): Promise<void> {
     await this.database.client.user.updateMany({
       where: { id, status: 'deleting' },
-      data: { status: 'active', purgeAt: null, updatedAt: now },
+      data: { status: 'active', deletionRequestedAt: null, purgeAt: null, updatedAt: now },
     });
   }
 

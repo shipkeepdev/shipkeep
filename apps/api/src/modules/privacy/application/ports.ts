@@ -13,6 +13,10 @@ export const ACCOUNT_DELETION_STORE = Symbol('AccountDeletionStore');
  * each one names: the account's own (`account`), an organization's (`tenant`), or none.
  */
 export interface AccountDeletionStore {
+  /** A transaction of its own, joining one already open. */
+  transaction<T>(work: () => Promise<T>): Promise<T>;
+  /** The account's status, its row locked until the transaction ends; null when unknown. */
+  lockAccount(userId: string): Promise<string | null>;
   /** The account's own scope: its memberships and organizations, its confirmations. */
   account<T>(userId: string, work: () => Promise<T>): Promise<T>;
   /** An organization's tenant scope. */
@@ -157,4 +161,14 @@ export interface OrganizationDeletionStore {
   cancelQueuedDeployments(organizationId: string, now: Date): Promise<CancelledDeployment[]>;
   markDeleting(organizationId: string, purgeAt: Date, now: Date): Promise<void>;
   cancelDeletion(organizationId: string, now: Date): Promise<void>;
+}
+
+export const BACKUP_RECORD_STORE = Symbol('BackupRecordStore');
+/** The runs of the installation's backups, through the database's functions (ADR 0037). */
+export interface BackupRecordStore {
+  transaction<T>(work: () => Promise<T>): Promise<T>;
+  /** Records a run that begins now; answers its start. */
+  started(): Promise<Date>;
+  /** Marks the oldest run of the last day not marked yet; its start, or null when none. */
+  succeeded(): Promise<Date | null>;
 }

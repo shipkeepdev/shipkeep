@@ -1,5 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { type Actor, ConflictError, createEvent, type Secret } from '@shipkeep/domain';
+import {
+  type Actor,
+  ConflictError,
+  createEvent,
+  NotFoundError,
+  type Secret,
+} from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { ConfirmationVerifier } from '../../confirmations/application/confirmation-verifier';
@@ -111,6 +117,34 @@ export class AccountDeletion {
       },
       now,
     );
+  }
+
+  /**
+   * Schedules an active account's purge for the operator's command (#707), audited with `actor`:
+   * seven days from now, or, with `immediately` (`--now`), at the next backup (a purge waits for a
+   * backup that began after the request). Refused, as on the account's own request, while it alone
+   * owns an organization. The command checks the address typed again (`--confirm`) before.
+   */
+  async requestAsOperator(
+    userId: string,
+    actor: Actor,
+    options: { readonly immediately: boolean },
+    now = new Date(),
+  ): Promise<{ purgeAt: Date }> {
+    return this.store.transaction(async () => {
+      const status = await this.store.lockAccount(userId);
+      if (status === null) throw new NotFoundError('account');
+      if (status !== 'active')
+        throw new ConflictError(
+          'account_not_active',
+          'Only an active account can be deleted. A suspended one is unsuspended first.',
+        );
+      await this.assertNotSoleOwner(userId);
+      const purgeAt = options.immediately ? now : purgeTime(now);
+      await this.store.markDeleting(userId, purgeAt, now);
+      await this.events.publish([deletionRequested(userId, actor, purgeAt, now)]);
+      return { purgeAt };
+    });
   }
 
   /**

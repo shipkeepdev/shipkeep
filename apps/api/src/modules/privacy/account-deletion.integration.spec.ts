@@ -67,9 +67,12 @@ describe('account deletion against PostgreSQL', () => {
   /** Credential attempts on one account are spaced out: the steps of a test are not an attack. */
   const unthrottle = () => admin.query('DELETE FROM identity_throttles');
   const dueNow = (actor: TenantActor) =>
-    admin.query(`UPDATE users SET purge_at = now() - interval '1 second' WHERE id = $1`, [
-      fixture.actors[actor].id,
-    ]);
+    // Seven days later.
+    admin.query(
+      `UPDATE users SET deletion_requested_at = now() - interval '7 days',
+         purge_at = now() - interval '1 second' WHERE id = $1`,
+      [fixture.actors[actor].id],
+    );
 
   it('confirms only the account itself, for its exact address', async () => {
     await confirm('member', fixture.actors.member.email.toUpperCase()).expect(400);
@@ -269,7 +272,8 @@ describe('account deletion against PostgreSQL', () => {
     await expect(purge(viewer)).rejects.toThrow();
     await expect(purge(uuidv7())).rejects.toThrow();
     await admin.query(
-      `UPDATE users SET status = 'deleting', purge_at = now() + interval '1 day' WHERE id = $1`,
+      `UPDATE users SET status = 'deleting', deletion_requested_at = now() - interval '6 days',
+         purge_at = now() + interval '1 day' WHERE id = $1`,
       [viewer],
     );
     await expect(purge(viewer)).rejects.toThrow();
@@ -283,9 +287,11 @@ describe('account deletion against PostgreSQL', () => {
     await expect(fixture.prisma.$executeRaw`UPDATE audit_events SET ip = NULL`).rejects.toThrow();
     await expect(fixture.prisma.$executeRaw`DELETE FROM audit_events`).rejects.toThrow();
     expect(await status('environmentViewer')).toMatchObject({ status: 'deleting' });
-    await admin.query(`UPDATE users SET status = 'active', purge_at = NULL WHERE id = $1`, [
-      viewer,
-    ]);
+    await admin.query(
+      `UPDATE users SET status = 'active', deletion_requested_at = NULL, purge_at = NULL
+       WHERE id = $1`,
+      [viewer],
+    );
   });
 
   it('purges the account and leaves a pseudonym in the organizations it acted in', async () => {
@@ -535,7 +541,8 @@ describe('account deletion against PostgreSQL', () => {
     // A restored database holds the `deleting` state of a request older than its purge.
     const actor = 'environmentViewer';
     await admin.query(
-      `UPDATE users SET status = 'deleting', purge_at = now() - interval '1 hour' WHERE id = $1`,
+      `UPDATE users SET status = 'deleting', deletion_requested_at = now() - interval '8 days',
+         purge_at = now() - interval '1 hour' WHERE id = $1`,
       [fixture.actors[actor].id],
     );
     await fixture.app.get(PurgeWorker).start();

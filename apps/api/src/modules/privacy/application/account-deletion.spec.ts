@@ -17,11 +17,14 @@ function setup(
     owned?: Record<string, { otherOwner: boolean; deleting: boolean }>;
     lastExport?: Date | null;
     claim?: boolean;
+    status?: string | null;
   } = {},
 ) {
   const steps: string[] = [];
   const owned = options.owned ?? {};
   const store: AccountDeletionStore = {
+    transaction: (work) => work(),
+    lockAccount: () => Promise.resolve(options.status === undefined ? 'active' : options.status),
     account: (id, work) => {
       steps.push(`account:${id}`);
       return work();
@@ -158,5 +161,39 @@ describe('AccountDeletion.authorizeExport', () => {
     const { deletion, events } = setup({ claim: false });
     await expect(authorize(deletion)).rejects.toMatchObject({ code: 'export_too_soon' });
     expect(events).toEqual([]);
+  });
+});
+
+describe('AccountDeletion.requestAsOperator', () => {
+  const operator = { kind: 'system' as const };
+
+  it('schedules an active account at the next backup with --now, audited with the actor', async () => {
+    const { deletion, steps, events } = setup();
+    await expect(
+      deletion.requestAsOperator(user, operator, { immediately: true }, NOW),
+    ).resolves.toEqual({ purgeAt: NOW });
+    expect(steps).toContain(`deleting:${user}:${NOW.toISOString()}`);
+    expect(events.map((event) => [event.type, event.actor])).toEqual([
+      ['identity.deletion_requested', operator],
+    ]);
+  });
+
+  it('refuses an unknown, an inactive and a sole owner account', async () => {
+    await expect(
+      setup({ status: null }).deletion.requestAsOperator(user, operator, { immediately: false }),
+    ).rejects.toMatchObject({ kind: 'not_found' });
+    await expect(
+      setup({ status: 'suspended' }).deletion.requestAsOperator(user, operator, {
+        immediately: false,
+      }),
+    ).rejects.toMatchObject({ code: 'account_not_active' });
+    await expect(
+      setup({ owned: { a: { otherOwner: false, deleting: false } } }).deletion.requestAsOperator(
+        user,
+        operator,
+        { immediately: false },
+        NOW,
+      ),
+    ).rejects.toMatchObject({ code: 'account_sole_owner' });
   });
 });
