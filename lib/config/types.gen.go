@@ -9,7 +9,7 @@ type Build struct {
 	// Context corresponds to the JSON schema field "context".
 	Context *RelativePath `json:"context,omitempty,omitzero" yaml:"context,omitempty" mapstructure:"context,omitempty"`
 
-	// Dockerfile corresponds to the JSON schema field "dockerfile".
+	// Path of the Dockerfile inside build.context. No parent directory segments.
 	Dockerfile *RelativePath `json:"dockerfile,omitempty,omitzero" yaml:"dockerfile,omitempty" mapstructure:"dockerfile,omitempty"`
 
 	// Image corresponds to the JSON schema field "image".

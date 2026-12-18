@@ -234,6 +234,7 @@ export const shipkeepSchema = {
           "$ref": "#/$defs/relativePath"
         },
         "dockerfile": {
+          "description": "Path of the Dockerfile inside build.context. No parent directory segments.",
           "$ref": "#/$defs/relativePath"
         },
         "args": {

@@ -115,7 +115,10 @@ export interface Build {
    */
   type: 'dockerfile' | 'railpack' | 'nixpacks' | 'image';
   context?: RelativePath;
-  dockerfile?: RelativePath;
+  /**
+   * Path relative to the repository root. No parent directory segments.
+   */
+  dockerfile?: string;
   /**
    * Build arguments. Non-secret values only.
    */
