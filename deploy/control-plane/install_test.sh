@@ -92,6 +92,50 @@ refuse 'Run with sudo' --single-machine no --dir /opt/shipkeep --domain shipkeep
 refuse 'Run with sudo' --single-machine yes --organization 'Acme Corp' --domain shipkeep.example.com --email owner@example.com
 refuse 'Run with sudo' --single-machine yes --build-disk 20 --organization 'Acme Corp' --domain shipkeep.example.com --email owner@example.com
 refuse 'Run with sudo' --single-machine no --domain shipkeep.example.com --email owner@example.com
+# The nightly backup to S3 and the heartbeats (ADR 0037): optional, checked as strictly as the rest.
+# shellcheck disable=SC2016
+for bucket in Shipkeep ab -bucket bucket- 'my bucket' '$(id)' 'bucket;id' $'bucket\nx' "${long:0:64}"; do
+  refuse 'Invalid --backup-s3-bucket' --backup-s3-bucket "$bucket"
+done
+# shellcheck disable=SC2016
+for endpoint in http://s3.example.com https://user:pass@s3.example.com 'https://s3.example.com/?x=1' 'https://s3.example.com/#x' 's3.example.com' 'https://$(id).example.com' "https://s3.example.com'" $'https://s3.example.com\nx' 'https://s3.example.com/ x' "https://$long$long$long$long$long$long$long.com"; do
+  refuse 'Invalid --backup-s3-endpoint' --backup-s3-bucket backups --backup-s3-endpoint "$endpoint"
+done
+for region in EU-West 'eu west' 'eu;west' "${long:0:33}"; do
+  refuse 'Invalid --backup-s3-region' --backup-s3-bucket backups --backup-s3-region "$region"
+done
+for prefix in shipkeep / ../ shipkeep/../ ./ a//b/ 'ship keep/' 'a/b/c/d/e/f/g/h/i/'; do
+  refuse 'Invalid --backup-s3-prefix' --backup-s3-bucket backups --backup-s3-prefix "$prefix"
+done
+# shellcheck disable=SC2016
+for id in 'key id' '$(id)' $'key\nid' 'key;id' "$long"; do
+  refuse 'Invalid --backup-s3-access-key-id' --backup-s3-bucket backups --backup-s3-access-key-id "$id"
+done
+# shellcheck disable=SC2016
+for url in http://hc-ping.example.com/abc 'https://hc-ping.example.com/a b' 'https://hc-ping.example.com/$(id)' "https://hc-ping.example.com/a'b" 'https://hc-ping.example.com/a"b' 'https://hc-ping.example.com/a#b' 'https://hc-ping.example.com/a\b' $'https://hc-ping.example.com/a\nb' 'https://user@hc-ping.example.com/' 'hc-ping.example.com/abc' 'https://-x.example.com/' "https://hc-ping.example.com/$long$long$long$long$long$long$long"; do
+  refuse 'Invalid --heartbeat-watch-url' --heartbeat-watch-url "$url"
+  refuse 'Invalid --heartbeat-backup-url' --backup-s3-bucket backups --backup-s3-access-key-id KEY --heartbeat-backup-url "$url"
+done
+# The backup's settings mean nothing without its bucket, its heartbeat nothing without the backup,
+# and the bucket nothing without an access key.
+refuse 'Give --backup-s3-bucket' --backup-s3-endpoint https://s3.example.com
+refuse 'Give --backup-s3-bucket' --backup-s3-access-key-id KEY
+refuse 'Give --backup-s3-bucket' --backup-s3-prefix shipkeep/
+refuse 'Give --backup-s3-bucket' --heartbeat-backup-url https://hc-ping.example.com/abc
+refuse 'Give --backup-s3-access-key-id' --backup-s3-bucket backups
+# A resumed run or a migration takes them from the installation.
+refuse 'Give --resume yes with --dir only' --resume yes --backup-s3-bucket backups --backup-s3-access-key-id KEY
+refuse 'Give --resume yes with --dir only' --resume yes --heartbeat-watch-url https://hc-ping.example.com/abc
+refuse 'Give --resume yes with --dir only' --resume yes --backup-s3-region eu-central-1
+refuse 'Give --migrate yes with --dir only' --migrate yes --heartbeat-watch-url https://hc-ping.example.com/abc
+refuse 'Give --migrate yes with --dir only' --migrate yes --backup-s3-prefix shipkeep/
+# Valid ones go as far as the sudo check. The secret of the access key is never an option.
+refuse 'Run with sudo' --single-machine no --domain shipkeep.example.com --email owner@example.com \
+  --backup-s3-bucket shipkeep-backups --backup-s3-access-key-id 003a1b2c3d4e5f60000000001 --backup-s3-endpoint https://s3.eu-central-003.backblazeb2.com \
+  --backup-s3-region eu-central-003 --backup-s3-prefix cloud/nightly/ \
+  --heartbeat-backup-url 'https://hc-ping.example.com/0a1b2c3d-4e5f-6789-abcd-ef0123456789' \
+  --heartbeat-watch-url 'https://status.example.com/api/push/Ab12Cd34?status=up&msg=OK&ping='
+refuse 'Unknown option' --backup-s3-secret-access-key "$secret"
 
 # The remaining checks call the installer's own functions.
 # shellcheck source=/dev/null
@@ -261,14 +305,16 @@ rest=''
   export SMTP_HOST=other.example.com SMTP_PORT=25 SMTP_FROM=other@example.com SMTP_USER=other SMTP_PASSWORD=other
   export COMPOSE_FILE=/elsewhere.yml COMPOSE_ENV_FILES=/elsewhere.env COMPOSE_PROJECT_NAME=other COMPOSE_PROFILES=other
   export COMPOSE_DISABLE_ENV_FILE=1 COMPOSE_REMOVE_ORPHANS=1
+  export backup_secret=inherited SHIPKEEP_MONITOR_TOKEN=inherited SHIPKEEP_BACKUP_S3_BUCKET=other SHIPKEEP_BACKUP_S3_SECRET_ACCESS_KEY=x
+  export SHIPKEEP_HEARTBEAT_WATCH_URL=https://other.example.com SHIPKEEP_LOG_DRIVER=none SHIPKEEP_REGISTRY_READ_ONLY=true
   own_variables
   # What the installer then does with these names.
   # shellcheck disable=SC2034
-  owner_password=$passphrase smtp_password=$secret admin_password=$secret app_password=$secret
+  owner_password=$passphrase smtp_password=$secret admin_password=$secret app_password=$secret backup_secret=$secret
   env >"$work/child-environment"
 )
 ! grep -q -- "$passphrase\|$secret" "$work/child-environment" || die 'a password reached the environment of child processes'
-! grep -Eq '^(owner_password|smtp_password|admin_password|app_password|SHIPKEEP_IMAGE|SHIPKEEP_DOMAIN|POSTGRES_ADMIN_PASSWORD|POSTGRES_APP_PASSWORD|SMTP_HOST|SMTP_PORT|SMTP_FROM|SMTP_USER|SMTP_PASSWORD|COMPOSE_[A-Z_]*)=' "$work/child-environment" || die 'an inherited variable would override the settings of the installation'
+! grep -Eq '^(owner_password|smtp_password|admin_password|app_password|backup_secret|SHIPKEEP_[A-Z0-9_]*|POSTGRES_ADMIN_PASSWORD|POSTGRES_APP_PASSWORD|SMTP_HOST|SMTP_PORT|SMTP_FROM|SMTP_USER|SMTP_PASSWORD|COMPOSE_[A-Z_]*)=' "$work/child-environment" || die 'an inherited variable would override the settings of the installation'
 
 # The account is created by the control plane's command line: the address is an argument, the
 # password is not. It goes on standard input, where no other process can read it.
@@ -400,6 +446,204 @@ for bad in 'mode=separate\ndomain=shipkeep.example.com\nemail=owner@example.com\
   refused recorded_size || die "accepted the install-state: $bad"
 done
 
+# The nightly backup and the host check (ADR 0037) are recorded, so that a resumed run writes their
+# units too; nothing else is read from those lines.
+timers_of() (
+  # shellcheck disable=SC2034
+  directory=$state single=0 compose_files='-f compose.yml' domain='' owner_email='' organization='' organization_id='' started=0 account_done=0 organization_done=0 server_done=0 sends_email=0 backup_s3=0 watch=0
+  read_state "$state/install-state"
+  printf '%s|%s\n' "$backup_s3" "$watch"
+)
+base_state='mode=separate\ndomain=shipkeep.example.com\nemail=owner@example.com\nemail_mode=none\n'
+# shellcheck disable=SC2059
+printf "${base_state}backup=s3\nwatch\n" >"$state/install-state"
+[[ $(timers_of) == '1|1' ]] || die "the backup and the host check were not read back: $(timers_of)"
+# shellcheck disable=SC2059
+printf "$base_state" >"$state/install-state"
+[[ $(timers_of) == '0|0' ]] || die "an installation without them got them: $(timers_of)"
+# shellcheck disable=SC2016
+for bad in 'backup=yes' 'backup' 'backup=s3;id' 'watch=yes' 'watch=https://hc-ping.example.com/x' 'backup=$(id)'; do
+  # shellcheck disable=SC2059
+  printf "${base_state}%s\n" "$bad" >"$state/install-state"
+  refused timers_of || die "accepted the install-state line: $bad"
+done
+
+# The units of the nightly backup and of the host check: as root, from the installation's
+# directory, after Docker. The heartbeat of a backup runs only once the backup succeeded: systemd
+# runs ExecStartPost of a oneshot service after ExecStart exits 0, and a failure ends the unit.
+service=$(backup_service /opt/shipkeep)
+grep -qxF 'Type=oneshot' <<<"$service" || die 'the backup is not a oneshot service'
+grep -qxF 'WorkingDirectory=/opt/shipkeep' <<<"$service" || die 'the backup runs elsewhere'
+grep -qxF 'After=docker.service' <<<"$service" || die 'the backup may run before Docker'
+[[ $(grep '^Exec' <<<"$service") == $'ExecStart=/opt/shipkeep/backup.sh create --s3\nExecStartPost=/opt/shipkeep/watch.sh heartbeat backup' ]] || die "the backup runs something else: $service"
+timer=$(backup_timer)
+for line in 'OnCalendar=*-*-* 02:00:00 UTC' 'RandomizedDelaySec=30min' 'Persistent=true' 'WantedBy=timers.target'; do
+  grep -qxF -- "$line" <<<"$timer" || die "the backup timer lacks $line"
+done
+service=$(watch_service /opt/shipkeep)
+[[ $(grep '^Exec' <<<"$service") == 'ExecStart=/opt/shipkeep/watch.sh' ]] || die "the host check runs something else: $service"
+grep -qxF 'WorkingDirectory=/opt/shipkeep' <<<"$service" || die 'the host check runs elsewhere'
+grep -qxF 'Type=oneshot' <<<"$service" || die 'the host check is not a oneshot service'
+grep -qxF 'OnCalendar=*:0/5' <<<"$(watch_timer)" || die 'the host check does not run every 5 minutes'
+# An installation made before them gets the same units by hand, as the documentation writes them.
+documented() {
+  # shellcheck disable=SC2016 # $dir is the documentation's own variable, replaced here
+  awk -v start="cat >/etc/systemd/system/$2 <<$3" '$0 == start { on = 1; next } on && $0 == "EOF" { exit } on' "$1" | sed 's|\$dir|/opt/shipkeep|g'
+}
+[[ $(documented docs/INSTALL.md shipkeep-backup.service EOF) == "$(backup_service /opt/shipkeep)" ]] || die 'INSTALL.md writes another backup service than the installer'
+[[ $(documented docs/INSTALL.md shipkeep-backup.timer "'EOF'") == "$(backup_timer)" ]] || die 'INSTALL.md writes another backup timer than the installer'
+[[ $(documented docs/OPERATIONS.md shipkeep-watch.service EOF) == "$(watch_service /opt/shipkeep)" ]] || die 'OPERATIONS.md writes another host check service than the installer'
+[[ $(documented docs/OPERATIONS.md shipkeep-watch.timer "'EOF'") == "$(watch_timer)" ]] || die 'OPERATIONS.md writes another host check timer than the installer'
+# Without systemd, the backup's heartbeat follows a backup that worked there too.
+grep -qxF '0 2 * * * cd /opt/shipkeep && ./backup.sh create --s3 && ./watch.sh heartbeat backup' docs/INSTALL.md || die 'INSTALL.md shows no crontab line for the nightly backup'
+# Written where systemd reads them, and started: the registry's collection always, the backup with
+# an S3 destination, the host check with its heartbeat. Absent without them.
+timers_written() (
+  # shellcheck disable=SC2034
+  unit_directory=$work/units/$1 systemd_running=$work/units directory=/opt/shipkeep backup_s3=$2 watch=$3
+  mkdir -p "$unit_directory"
+  # shellcheck disable=SC2329
+  systemctl() { printf '%s\n' "$*" >>"$unit_directory/systemctl"; }
+  install_timers >"$unit_directory/output"
+  find "$unit_directory" -name 'shipkeep-*' -printf '%f\n' | sort | tr '\n' ' '
+)
+[[ $(timers_written none 0 0) == 'shipkeep-registry-gc.service shipkeep-registry-gc.timer ' ]] || die "unexpected units without a backup or a heartbeat: $(timers_written none 0 0)"
+[[ $(timers_written backup 1 0) == 'shipkeep-backup.service shipkeep-backup.timer shipkeep-registry-gc.service shipkeep-registry-gc.timer ' ]] || die 'the backup units were not written'
+[[ $(timers_written watch 0 1) == 'shipkeep-registry-gc.service shipkeep-registry-gc.timer shipkeep-watch.service shipkeep-watch.timer ' ]] || die 'the host check units were not written'
+[[ $(timers_written both 1 1) == 'shipkeep-backup.service shipkeep-backup.timer shipkeep-registry-gc.service shipkeep-registry-gc.timer shipkeep-watch.service shipkeep-watch.timer ' ]] || die 'the units of both were not written'
+cmp -s "$work/units/both/shipkeep-watch.service" <(watch_service /opt/shipkeep) || die 'the host check unit is not the one shown'
+cmp -s "$work/units/both/shipkeep-backup.timer" <(backup_timer) || die 'the backup timer is not the one shown'
+grep -qxF 'enable --quiet --now shipkeep-watch.timer' "$work/units/both/systemctl" || die 'the host check timer was not started'
+grep -qxF 'enable --quiet --now shipkeep-backup.timer' "$work/units/both/systemctl" || die 'the backup timer was not started'
+! grep -q 'watch\|backup' "$work/units/none/systemctl" || die 'a timer was started without its setting'
+[[ $(stat -c %a "$work/units/both/shipkeep-watch.service") == 644 ]] || die 'the units are not written with mode 0644'
+# Without systemd, it says what to run instead, and writes nothing.
+(
+  # shellcheck disable=SC2034
+  unit_directory=$work/units/absent systemd_running=$work/no-systemd directory=/opt/shipkeep backup_s3=1 watch=1
+  install_timers
+) >"$work/output"
+grep -qF 'run /opt/shipkeep/watch.sh from that directory every 5 minutes' "$work/output" || die "no systemd: the host check was not explained: $(<"$work/output")"
+grep -qF 'run /opt/shipkeep/backup.sh create --s3 from that directory every night' "$work/output" || die 'no systemd: the backup was not explained'
+[[ ! -e $work/units/absent ]] || die 'units were written without systemd'
+
+# watch.sh, the host check (ADR 0037), with Docker, df and curl replaced: the heartbeat is called
+# once everything passed, and only then; its address never reaches the output.
+watch=$work/watch
+mkdir -p "$watch/opt" "$watch/bin"
+cp deploy/control-plane/watch.sh "$watch/opt/watch.sh"
+: >"$watch/opt/compose.yml"
+cat >"$watch/bin/docker" <<'FAKE'
+#!/usr/bin/env bash
+# The answers of an installation whose containers are fine; FAKE_* make one of them fail.
+printf '%s\n' "$*" >>"$FAKE_CALLS"
+case "$*" in
+  *' ps --all --quiet postgres') printf 'pg1\n' ;;
+  *config_files*) printf '%s/compose.yml\n' "$(cd "$FAKE_OPT" && pwd -P)" ;;
+  'info --format {{.DockerRootDir}}') printf '/var/lib/docker\n' ;;
+  *.Mounts*) printf '/var/lib/docker/volumes/shipkeep_postgres-data/_data\n' ;;
+  *' config --services') printf 'postgres\nkek\ncontrol-plane\n%s' "${FAKE_EXTRA_SERVICE:-}" ;;
+  *' ps --all --quiet') printf 'pg1\nkek1\ncp1\n' ;;
+  *' pg1') printf 'postgres running 0 %s unless-stopped\n' "${FAKE_PG_HEALTH:-healthy}" ;;
+  *' kek1') printf 'kek exited %s none no\n' "${FAKE_KEK_CODE:-0}" ;;
+  *' cp1') printf 'control-plane %s 0 healthy unless-stopped\n' "${FAKE_CP_STATUS:-running}" ;;
+  *) printf 'unexpected: %s\n' "$*" >&2; exit 1 ;;
+esac
+FAKE
+cat >"$watch/bin/df" <<'FAKE'
+#!/usr/bin/env bash
+case ${*: -1} in
+  /var/lib/docker) printf 'Use%%\n %s%%\n' "${FAKE_ROOT_USE:-41}" ;;
+  */shipkeep_postgres-data/_data) printf 'Use%%\n %s%%\n' "${FAKE_DATA_USE:-41}" ;;
+  *) exit 1 ;;
+esac
+FAKE
+cat >"$watch/bin/curl" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$FAKE_CURL"
+exit "${FAKE_CURL_STATUS:-0}"
+FAKE
+chmod +x "$watch/bin/docker" "$watch/bin/df" "$watch/bin/curl"
+watch_url='https://hc-ping.example.com/0a1b2c3d?status=up&msg=OK'
+backup_url='https://hc-ping.example.com/backup-4e5f'
+# The settings as the installer writes them: double quotes, and its escapes.
+{ env_line SHIPKEEP_HEARTBEAT_WATCH_URL "$watch_url"; env_line SHIPKEEP_HEARTBEAT_BACKUP_URL "$backup_url"; } >"$watch/opt/.env"
+run_watch() {
+  rm -f "$watch/curl"
+  FAKE_CALLS=$watch/calls FAKE_OPT=${fake_opt:-$watch/opt} FAKE_CURL=$watch/curl PATH="$watch/bin:$PATH" \
+    bash "$watch/opt/watch.sh" "$@" >"$watch/output" 2>&1
+}
+run_watch || die "a host check of a fine installation failed: $(<"$watch/output")"
+[[ $(tail -n 1 "$watch/curl") == "$watch_url" ]] || die 'the heartbeat was not called, or at another address'
+grep -qxF -- '=https' "$watch/curl" || die 'the heartbeat may leave HTTPS'
+grep -A1 -xF -- '--max-time' "$watch/curl" | grep -qxF 10 || die 'the heartbeat has no 10-second limit'
+grep -qxF -- '--max-redirs' "$watch/curl" || die 'the heartbeat may follow a redirect'
+! grep -qE -- '^(-d|--data.*|-F|--form.*|-X|--request|-H|--header)$' "$watch/curl" || die 'the heartbeat sends data'
+! grep -qF 'hc-ping' "$watch/output" || die 'the heartbeat address was printed'
+# Any failure: no heartbeat, an error, and the reason in the output.
+for case in FAKE_ROOT_USE=80 FAKE_DATA_USE=93 FAKE_PG_HEALTH=unhealthy FAKE_PG_HEALTH=starting FAKE_CP_STATUS=restarting FAKE_CP_STATUS=exited FAKE_KEK_CODE=1 FAKE_EXTRA_SERVICE=registry; do
+  if (export "${case?}"; run_watch); then die "a host check passed with $case"; fi
+  [[ ! -e $watch/curl ]] || die "the heartbeat was called with $case"
+  grep -q 'no heartbeat sent' "$watch/output" || die "the failure with $case was not said: $(<"$watch/output")"
+done
+grep -qF 'registry: no container.' "$watch/output" || die 'a service without its container was not named'
+(export FAKE_ROOT_USE=79; run_watch) || die 'a disk 79 % full failed the check'
+# Docker that does not answer: no heartbeat either.
+if fake_opt=/nonexistent run_watch; then die 'a host check passed without the installation'; fi
+[[ ! -e $watch/curl ]] || die 'the heartbeat was called without the installation'
+# A heartbeat that is not delivered fails the check, so that the journal says it.
+if (export FAKE_CURL_STATUS=28; run_watch); then die 'an undelivered heartbeat was reported as sent'; fi
+grep -q 'not delivered (curl exit status 28)' "$watch/output" || die "the undelivered heartbeat was not said: $(<"$watch/output")"
+# The backup's heartbeat, which shipkeep-backup.service calls once the backup worked.
+run_watch heartbeat backup || die "the backup heartbeat failed: $(<"$watch/output")"
+[[ $(tail -n 1 "$watch/curl") == "$backup_url" ]] || die 'the backup heartbeat was not called, or at another address'
+# Unset, nothing is called, and nothing fails: the timer exists only when the address was given,
+# and an operator who empties it turns the heartbeat off.
+printf 'SHIPKEEP_HEARTBEAT_WATCH_URL=""\nSMTP_HOST=""\n' >"$watch/opt/.env"
+run_watch || die "a host check without a heartbeat address failed: $(<"$watch/output")"
+[[ ! -e $watch/curl ]] || die 'a heartbeat was called without an address'
+run_watch heartbeat backup || die 'a backup heartbeat without an address failed'
+[[ ! -e $watch/curl ]] || die 'a backup heartbeat was called without an address'
+# The other forms Docker Compose reads, the last line winning; anything else is refused, never
+# read another way.
+for form in "SHIPKEEP_HEARTBEAT_WATCH_URL=$watch_url" "SHIPKEEP_HEARTBEAT_WATCH_URL='$watch_url'" "SHIPKEEP_HEARTBEAT_WATCH_URL=$watch_url  # the monitor" $'SHIPKEEP_HEARTBEAT_WATCH_URL=https://old.example.com/x\n'"SHIPKEEP_HEARTBEAT_WATCH_URL=$watch_url"; do
+  printf '%s\n' "$form" >"$watch/opt/.env"
+  run_watch || die "the form $form was not read: $(<"$watch/output")"
+  [[ $(tail -n 1 "$watch/curl") == "$watch_url" ]] || die "the form $form was read as another address: $(tail -n 1 "$watch/curl")"
+done
+# shellcheck disable=SC2016
+for form in 'SHIPKEEP_HEARTBEAT_WATCH_URL=http://hc-ping.example.com/x' 'SHIPKEEP_HEARTBEAT_WATCH_URL="https://hc-ping.example.com/$HOME"' 'SHIPKEEP_HEARTBEAT_WATCH_URL="https://hc-ping.example.com/\"x"' 'SHIPKEEP_HEARTBEAT_WATCH_URL=https://hc-ping.example.com/a b' 'SHIPKEEP_HEARTBEAT_WATCH_URL=hc-ping.example.com/x' 'SHIPKEEP_HEARTBEAT_WATCH_URL="https://hc-ping.example.com/x'; do
+  printf '%s\n' "$form" >"$watch/opt/.env"
+  if run_watch; then die "the form $form was accepted"; fi
+  [[ ! -e $watch/curl ]] || die "the heartbeat was called for $form"
+  grep -q 'is not an https:// address' "$watch/output" || die "the form $form was refused for another reason: $(<"$watch/output")"
+  ! grep -qF 'hc-ping' "$watch/output" || die "the refused address was printed: $form"
+done
+# Only these two commands.
+for arguments in 'heartbeat watch' 'heartbeat' 'heartbeat backup now' 'check'; do
+  # shellcheck disable=SC2086 # the arguments are words on purpose
+  if run_watch $arguments; then die "watch.sh accepted: $arguments"; fi
+  grep -q 'Usage' "$watch/output" || die "watch.sh refused $arguments for another reason"
+done
+
+# The secret of the S3 destination's access key: the next line of standard input, after the
+# passwords, shown nowhere, and refused empty or as anything but one line.
+backup_secret=''
+ask_backup_secret <<<"$secret" 2>"$work/output"
+[[ $backup_secret == "$secret" ]] || die 'the secret access key was not read from the pipe'
+! grep -q -- "$secret" "$work/output" || die 'the secret access key was shown'
+grep -q 'input hidden' "$work/output" || die 'the secret question does not say the input is hidden'
+refused ask_backup_secret </dev/null || die 'a missing secret access key was accepted'
+refused ask_backup_secret <<<'' || die 'an empty secret access key was accepted'
+refused ask_backup_secret < <(printf 'sec\0ret\n') || die 'a secret access key with a NUL byte was accepted'
+refused ask_backup_secret < <(printf 'sec\tret\n') || die 'a secret access key with a tab was accepted'
+backup_secret='' next=''
+{
+  ask_backup_secret 2>/dev/null
+  IFS= read -r next
+} < <(printf '%s\nthe next line\n' "$secret")
+[[ $backup_secret == "$secret" && $next == 'the next line' ]] || die 'the secret question read more than its line'
+
 # Room for the builds' filesystem, as the server installer will ask (#572), with df and mountpoint
 # replaced: $1 is the size of /var/lib in GiB, $2 what is free there, $3 --build-disk.
 room_for() (
@@ -469,6 +713,8 @@ resume_with() (
   local account_status=$2 server_state=$3 organization_status=$4
   # shellcheck disable=SC2034
   directory=$state here="$work/Release Files" single=0 compose_files='-f compose.yml' domain='' owner_email='' organization='' organization_id='' started=0 account_done=0 organization_done=0 server_done=0 sends_email=0 owner_password='' writing=0
+  # shellcheck disable=SC2034 # the timers say what to run instead of writing units
+  backup_s3=0 watch=0 systemd_running=$work/no-systemd
   printf '%b' "$1" >"$state/install-state"
   read_state "$state/install-state"
   : >"$work/resume-calls"
@@ -538,6 +784,12 @@ grep -q 'Remove its agent part' "$work/resume-output" || die "the separate machi
 resume_with "${separate_state}started\naccount\n" 0 1 0 >"$work/resume-output" 2>&1 || die "a separate resume without an agent failed: $(<"$work/resume-output")"
 [[ $(<"$work/resume-calls") == "compose up -d" ]] || die "a machine without an agent got one: $(<"$work/resume-calls")"
 ! grep -q 'runs an agent' "$work/resume-output" || die 'an agent was said on a machine without one'
+! grep -q 'watch.sh\|backup.sh' "$work/resume-output" || die 'a resumed run without a backup or a heartbeat set up their timers'
+# A resumed run writes the units of the backup and of the host check again (ADR 0037).
+resume_with "${separate_state}backup=s3\nwatch\nstarted\naccount\n" 0 1 0 >"$work/resume-output" 2>&1 || die "a resume with a backup and a host check failed: $(<"$work/resume-output")"
+grep -qF "run $state/backup.sh create --s3" "$work/resume-output" || die 'a resumed run forgot the nightly backup'
+grep -qF "run $state/watch.sh from that directory every 5 minutes" "$work/resume-output" || die 'a resumed run forgot the host check'
+grep -qF 'sudo ./backup.sh keygen backup-identity.txt' "$work/resume-output" || die 'the backup key to create was not said'
 
 # The single machine's migration (#569) runs the server installer of the image with --migrate yes,
 # the machine's role and the agent of the image, the builds' size when given, and no join token.
@@ -717,6 +969,8 @@ mkdir "$work/settings"
 image=$reference domain=shipkeep.example.com admin_password=$digest app_password=$digest
 # shellcheck disable=SC2034
 smtp_host=smtp.example.com smtp_port=465 smtp_from=shipkeep@example.com smtp_user=user@example.com smtp_password=$secret
+# shellcheck disable=SC2034 # no backup to S3 and no heartbeat: none of their lines
+backup_bucket='' heartbeat_backup='' heartbeat_watch=''
 write_env "$work/settings/.env"
 # It never writes through something that is already there.
 refused write_env "$work/settings/.env" || die 'an existing settings file was overwritten'
@@ -748,15 +1002,44 @@ done
 # The example file stands for that installation too.
 cp deploy/control-plane/.env.example "$work/no-email/.env.example"
 grep -Eq '^SMTP_HOST=$' "$work/no-email/.env.example" || die 'the example settings still require a mail server'
+# Without a monitoring token the control plane gets an empty one, and has no component health; its
+# containers' logs are rotated (ADR 0037).
+grep -q '"SHIPKEEP_MONITOR_TOKEN": ""' "$work/no-email/config.json" || die 'the control plane does not get the monitoring token setting'
+# Each service's but the pause container's, which writes none and must not change (#623), and the
+# two extension fields that give it to them.
+services=$(docker compose --project-directory "$work/no-email" config --services | grep -c '')
+[[ $(grep -c '"driver": "local"' "$work/no-email/config.json") == $((services - 1 + 2)) ]] || die "the containers' logs are not all rotated"
+for name in SHIPKEEP_MONITOR_TOKEN SHIPKEEP_HEARTBEAT_BACKUP_URL SHIPKEEP_HEARTBEAT_WATCH_URL SHIPKEEP_LOG_DRIVER; do
+  grep -q "^$name=" deploy/control-plane/.env.example || die "the example settings do not show $name"
+done
+# The nightly backup and the heartbeats, given to the installer, reach the settings file and, for
+# the backup, the container that moves archives; the secret of the access key only there.
+mkdir "$work/backups"
+# shellcheck disable=SC2034
+backup_bucket=shipkeep-backups backup_endpoint=https://s3.eu-central-003.backblazeb2.com backup_region=eu-central-003 backup_prefix='' backup_key_id=003a1b2c3d4e5f60000000001 backup_secret="$secret"
+# shellcheck disable=SC2034
+heartbeat_backup='https://hc-ping.example.com/backup-4e5f' heartbeat_watch='https://status.example.com/api/push/Ab12?status=up&msg=OK&ping='
+write_env "$work/backups/.env"
+cp deploy/control-plane/compose.yml deploy/control-plane/Caddyfile deploy/control-plane/registry.yml "$work/backups/"
+docker compose --project-directory "$work/backups" --profile backup config --format json >"$work/backups/config.json"
+for pair in SHIPKEEP_BACKUP_S3_BUCKET=shipkeep-backups SHIPKEEP_BACKUP_S3_PREFIX=shipkeep/ SHIPKEEP_BACKUP_S3_REGION=eu-central-003 \
+  SHIPKEEP_BACKUP_S3_ENDPOINT=https://s3.eu-central-003.backblazeb2.com SHIPKEEP_BACKUP_S3_ACCESS_KEY_ID=003a1b2c3d4e5f60000000001 "SHIPKEEP_BACKUP_S3_SECRET_ACCESS_KEY=$secret"; do
+  grep -qF "\"${pair%%=*}\": \"${pair#*=}\"" "$work/backups/config.json" || die "the container that moves archives does not get ${pair%%=*}"
+done
+[[ $(grep -c -- "$secret" "$work/backups/config.json") == 1 ]] || die 'the secret access key reaches another container than the one that moves archives'
+grep -qxF 'SHIPKEEP_HEARTBEAT_WATCH_URL="https://status.example.com/api/push/Ab12?status=up&msg=OK&ping="' "$work/backups/.env" || die 'the heartbeat of the host check was not written'
+grep -qxF 'SHIPKEEP_HEARTBEAT_BACKUP_URL="https://hc-ping.example.com/backup-4e5f"' "$work/backups/.env" || die 'the heartbeat of the backup was not written'
+[[ $(grep -c '' "$work/backups/.env") == 18 ]] || die 'unexpected settings file with a backup and heartbeats'
 
 # The bundle holds the installer as it is in the repository, and the reference it was given.
 archive=$(bash deploy/control-plane/build-bundle.sh 1.2.3 "$reference" "$work/bundle")
 [[ $archive == "$work/bundle/shipkeep-control-plane_1.2.3.tar.gz" ]] || die 'unexpected archive name'
 tar -tzf "$archive" | sort >"$work/listing"
-printf 'shipkeep-control-plane/%s\n' '' .env.example Caddyfile LICENSE NOTICE backup.sh compose.single-machine.yml compose.yml image install.sh registry-gc.sh registry.yml | cmp -s - "$work/listing" || die 'unexpected bundle content'
+printf 'shipkeep-control-plane/%s\n' '' .env.example Caddyfile LICENSE NOTICE backup.sh compose.single-machine.yml compose.yml image install.sh registry-gc.sh registry.yml watch.sh | cmp -s - "$work/listing" || die 'unexpected bundle content'
 tar -xzf "$archive" -C "$work"
 cmp -s "$installer" "$work/shipkeep-control-plane/install.sh" || die 'the bundled installer differs'
 [[ -x $work/shipkeep-control-plane/install.sh ]] || die 'the bundled installer is not executable'
+[[ -x $work/shipkeep-control-plane/watch.sh ]] || die 'the bundled host check is not executable'
 read_image "$work/shipkeep-control-plane/image"
 [[ $image == "$reference" ]] || die 'the bundle does not carry its image reference'
 bash deploy/control-plane/build-bundle.sh 1.2.3 "$reference" "$work/again" >/dev/null

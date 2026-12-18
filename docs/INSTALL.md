@@ -68,6 +68,7 @@ What the installer does, in order:
 | Docker   | On Ubuntu 24.04, installs Docker from Docker's own repository when it is absent, and gives apt the pinned signing key only. Volumes of an earlier installation that show again with Docker stop the run before anything is written.                                                                                   |
 | Settings | Writes `compose.yml`, `Caddyfile`, `registry.yml` and `.env` in `/opt/shipkeep` (`--dir` changes it), with two generated database passwords. `.env` is readable by root only.                                                                                                                                         |
 | Start    | Downloads the images and starts the stack (see the steps under [Install by hand](#install-by-hand)).                                                                                                                                                                                                                  |
+| Timers   | Adds the registry's daily garbage collection, and with the options below the nightly backup and the host check, as systemd timers.                                                                                                                                                                                    |
 | Account  | Creates the first account with the command line of the control plane. The password goes to it on standard input, never as an argument or a variable.                                                                                                                                                                  |
 | Agent    | On Ubuntu 24.04 with systemd, creates the first organization (asked, or `--organization`) and installs this machine's agent from the control plane image, enrolled over loopback (ADR 0028). It runs no application: no Caddy, no egress proxy, and placement never picks it. On another system this step is skipped. |
 | HTTPS    | Waits until `https://<name>` answers with a valid certificate.                                                                                                                                                                                                                                                        |
@@ -79,6 +80,8 @@ The questions are checked before anything is installed, with rules no wider than
 Without a terminal, give the answers as options: `--single-machine yes` or `no`, `--domain`, `--email`, and `--organization` on Ubuntu 24.04 with systemd, where the installer also sets up an agent. The password of the first account is read from standard input, its first line, never from an option. A missing option stops the installer before it changes anything.
 
 For an installation that sends email, add `--smtp-host`, and optionally `--smtp-port` (465 by default), `--smtp-from` and `--smtp-user` (empty when the server asks for no login). The installer then asks for what is missing; without a terminal, give `--smtp-from` and `--smtp-user` too. The SMTP password is read from standard input too, after the password of the first account.
+
+For [nightly backups](#nightly-backups) to an S3-compatible storage, add `--backup-s3-bucket` and `--backup-s3-access-key-id`, and optionally `--backup-s3-endpoint` (the storage's `https://` address, none for AWS), `--backup-s3-region` and `--backup-s3-prefix` (`shipkeep/` by default). The secret of the access key is read from standard input, after the passwords. For an external monitor ([Operating a public control plane](OPERATIONS.md)), `--heartbeat-backup-url` is called after each nightly backup that worked, and `--heartbeat-watch-url` adds a check of this machine every 5 minutes, which calls it when the check passes. Without these options, none of it is set up.
 
 ### Install by hand
 
@@ -224,11 +227,107 @@ sudo ./backup.sh create --s3    # streams straight to the storage; the archive i
 sudo ./backup.sh list
 ```
 
-The archive is encrypted before it leaves this server, and the container that uploads it never sees the key. An archive is never replaced. If a backup fails after its upload, the script deletes what it stored, or names it for you to delete when it cannot. Keep backups as long as you need with the storage's lifecycle rules. Whoever holds the access key can delete backups too: give it only the prefix, and turn on the bucket's versioning or object lock so that a deleted backup can be recovered. For a backup every night at 03:00, add a line to root's crontab (`sudo crontab -e`):
+The archive is encrypted before it leaves this server, and the container that uploads it never sees the key. An archive is never replaced. If a backup fails after its upload, the script deletes what it stored, or names it for you to delete when it cannot.
+
+### Nightly backups
+
+An installation given an S3 destination by the installer has `shipkeep-backup.timer`. Every night, between 02:00 and 02:30 UTC, or at boot when the machine was off then, it runs `backup.sh create --s3`. Once a backup worked, and only then, it calls `SHIPKEEP_HEARTBEAT_BACKUP_URL` when `.env` sets it, so that a monitor notices the nights without one. It needs the backup key: run `keygen` once, as above. `systemctl list-timers shipkeep-backup.timer` shows the next run, `journalctl -u shipkeep-backup` how the last ones went, and `systemctl start shipkeep-backup.service` runs one now.
+
+To add it to an installation, set the `SHIPKEEP_BACKUP_S3_*` settings in `.env`, check them with `./backup.sh check`, and copy `watch.sh` of the release bundle next to `backup.sh` if it is not there (`install -m 0755`): it sends the heartbeat. Then, as root, with `dir` set to the installation directory:
+
+```sh
+dir=/opt/shipkeep
+cat >/etc/systemd/system/shipkeep-backup.service <<EOF
+[Unit]
+Description=Shipkeep: back up the control plane to the S3 destination
+Requires=docker.service
+After=docker.service
+[Service]
+Type=oneshot
+WorkingDirectory=$dir
+ExecStart=$dir/backup.sh create --s3
+ExecStartPost=$dir/watch.sh heartbeat backup
+EOF
+cat >/etc/systemd/system/shipkeep-backup.timer <<'EOF'
+[Unit]
+Description=Shipkeep: the backup to the S3 destination, nightly
+[Timer]
+OnCalendar=*-*-* 02:00:00 UTC
+RandomizedDelaySec=30min
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now shipkeep-backup.timer
+```
+
+systemd runs `ExecStartPost` only once `ExecStart` succeeded. On a machine without systemd, a line in root's crontab (`sudo crontab -e`) does the same:
 
 ```text
-0 3 * * * cd /opt/shipkeep && ./backup.sh create --s3
+0 2 * * * cd /opt/shipkeep && ./backup.sh create --s3 && ./watch.sh heartbeat backup
 ```
+
+### The bucket
+
+Keep the archives at another provider than this machine's, so that one incident does not take both.
+
+- **The access key** can write, read, list and delete objects under the prefix, and nothing else. Whoever holds it can delete backups.
+- **Versioning or object lock** keeps a deleted archive recoverable for a while: turn one on. `backup.sh` never replaces an archive.
+- **A lifecycle rule** deletes archives once they are old enough, and the copies versioning keeps after them. With S3's lifecycle, for archives gone at most 30 days after they were made, and recoverable for 7 days after a deletion:
+
+  ```json
+  {
+    "Rules": [
+      {
+        "ID": "shipkeep-archives",
+        "Status": "Enabled",
+        "Filter": { "Prefix": "shipkeep/" },
+        "Expiration": { "Days": 23 },
+        "NoncurrentVersionExpiration": { "NoncurrentDays": 7 }
+      }
+    ]
+  }
+  ```
+
+  Backblaze B2 says the same with a lifecycle rule of the prefix: 23 days from uploading to hiding, 7 from hiding to deleting.
+
+- **A second key, which can only list and read,** serves [the drill](#the-restore-drill).
+
+### The restore drill
+
+A backup is known to work once it has been restored. `backup.sh drill` restores an archive into a throwaway PostgreSQL and checks it, and never touches an installation. Run it on a machine that holds the identity, which this server never does: a Linux machine with Docker, such as a workstation or a scratch VM. It refuses to run where it finds an installation's directory, its volumes or its containers.
+
+1. Unpack there the bundle of the release the installation runs, or a later one, as in [Install the control plane](#install-the-control-plane), steps 1 and 2.
+2. For archives in S3, write the settings of the destination in `shipkeep-control-plane/drill.env`, one `NAME=value` per line, without quotes, with a key that can list and read, and keep it to yourself (`chmod 600 drill.env`). Nothing but these settings is accepted:
+
+   ```text
+   SHIPKEEP_BACKUP_S3_ENDPOINT=https://s3.eu-central-003.backblazeb2.com
+   SHIPKEEP_BACKUP_S3_REGION=eu-central-003
+   SHIPKEEP_BACKUP_S3_BUCKET=example-shipkeep-backups
+   SHIPKEEP_BACKUP_S3_PREFIX=shipkeep/
+   SHIPKEEP_BACKUP_S3_ACCESS_KEY_ID=<a read-only key id>
+   SHIPKEEP_BACKUP_S3_SECRET_ACCESS_KEY=<its secret>
+   ```
+
+3. Run it as a user who can use Docker, with the newest archive of that destination, one of them, or a file:
+
+   ```sh
+   ./shipkeep-control-plane/backup.sh drill backup-identity.txt
+   ./shipkeep-control-plane/backup.sh drill backup-identity.txt s3:shipkeep-20261218-021403-3f9a1c2e.age
+   ./shipkeep-control-plane/backup.sh drill backup-identity.txt shipkeep-20261218-021403-3f9a1c2e.age
+   ```
+
+It:
+
+1. fetches the archive into a private temporary directory;
+2. checks it as a restore does: who made it, its name, every chunk;
+3. starts a PostgreSQL of the image the bundle pins, without a network, and restores the archive into it. Owners and grants are left out: they name the installation's roles, which a real restore has;
+4. runs the restore's checks: the archive's migration, at least one account, no audit event later than the archive;
+5. prints `The drill passed:` with the archive's time and migration, and the number of organizations, accounts, servers and applications it holds;
+6. removes the container, its volume and the archive, whatever happened, an interruption included.
+
+It stops at the first failure, with an error that names it. [Operating a public control plane](OPERATIONS.md#backups) says how often to run it.
 
 Restore into a fresh installation of the same version or a later one, on the same domain:
 
@@ -271,7 +370,7 @@ Store the output in a password manager or another place that is not this server.
 
 ## Upgrade
 
-The installer does not upgrade. In the installation directory, replace `compose.yml`, `Caddyfile`, `registry.yml`, `backup.sh` and `registry-gc.sh` with the ones of the new release's bundle, and `compose.single-machine.yml` too on a single machine. Copy the files an earlier release did not have, and keep both scripts executable (`install -m 0755`). The compose files pin the PostgreSQL, Caddy, registry, VictoriaMetrics, VictoriaLogs and pause images of that release and set their limits. On a single machine, pass both files to every command below (`docker compose -f compose.yml -f compose.single-machine.yml …`). Change `SHIPKEEP_IMAGE` in `.env` to the new release's tag and digest (the `image` file of the same bundle), then run `docker compose pull`. Nothing restarts yet: take a backup now, with the `backup.sh` of the same bundle ([Back up and restore](#back-up-and-restore)), since automatic snapshots before upgrades are not built yet. It runs from the new image and dumps the database that is still running, so it also works on an installation made before the script existed. Then run `docker compose up -d`. The `migrate` and `database-role` steps run again before the new control plane starts. A release does not change `net`, the pause container that holds the network of the control plane and Caddy, so the old control plane closes its PostgreSQL connections as it stops (#623). When `net` itself is recreated, after a new pause image or a change of its ports, the old control plane loses its network first, and PostgreSQL ends the sessions it leaves open within two minutes, through TCP keepalives and a timeout on unacknowledged data (#429). VictoriaMetrics keeps 30 days of metrics in its own volume, `victoriametrics-data`; it is not in a PostgreSQL backup, and losing it loses that history only (ADR 0024). VictoriaLogs keeps 30 days of application logs in `victorialogs-data`, likewise (ADR 0029). Once the disk is 80 % full it drops its oldest days, and below 1 GiB free it accepts no new line, so that logs never take the space PostgreSQL needs. The registry keeps the images builds push in `registry-data` (ADR 0030); they are not in the backup either, since each one can be built again from its commit.
+The installer does not upgrade. In the installation directory, replace `compose.yml`, `Caddyfile`, `registry.yml`, `backup.sh`, `registry-gc.sh` and `watch.sh` with the ones of the new release's bundle, and `compose.single-machine.yml` too on a single machine. Copy the files an earlier release did not have, and keep the scripts executable (`install -m 0755`). The compose files pin the PostgreSQL, Caddy, registry, VictoriaMetrics, VictoriaLogs and pause images of that release and set their limits. On a single machine, pass both files to every command below (`docker compose -f compose.yml -f compose.single-machine.yml …`). Change `SHIPKEEP_IMAGE` in `.env` to the new release's tag and digest (the `image` file of the same bundle), then run `docker compose pull`. Nothing restarts yet: take a backup now, with the `backup.sh` of the same bundle ([Back up and restore](#back-up-and-restore)), since automatic snapshots before upgrades are not built yet. It runs from the new image and dumps the database that is still running, so it also works on an installation made before the script existed. Then run `docker compose up -d`. The `migrate` and `database-role` steps run again before the new control plane starts. A release does not change `net`, the pause container that holds the network of the control plane and Caddy, so the old control plane closes its PostgreSQL connections as it stops (#623). When `net` itself is recreated, after a new pause image or a change of its ports, the old control plane loses its network first, and PostgreSQL ends the sessions it leaves open within two minutes, through TCP keepalives and a timeout on unacknowledged data (#429). VictoriaMetrics keeps 30 days of metrics in its own volume, `victoriametrics-data`; it is not in a PostgreSQL backup, and losing it loses that history only (ADR 0024). VictoriaLogs keeps 30 days of application logs in `victorialogs-data`, likewise (ADR 0029). Once the disk is 80 % full it drops its oldest days, and below 1 GiB free it accepts no new line, so that logs never take the space PostgreSQL needs. The registry keeps the images builds push in `registry-data` (ADR 0030); they are not in the backup either, since each one can be built again from its commit.
 
 Three minutes after it starts, the control plane looks for idle sessions of its database role that began before it did, idle in a transaction included (#626). Most likely a previous control plane left them: within those three minutes, a session drained normally has ended, and one that lost its network too, unless the keepalive settings of the `postgres` service are not in effect. It then logs `idle PostgreSQL sessions of this role began before the control plane started`, with their number and the age of the oldest, never their addresses. Each one holds a connection slot until it ends. To list them, with the time of the upgrade in UTC:
 
@@ -412,12 +511,13 @@ if systemctl is-active --quiet nftables; then systemctl restart nftables; fi
 
 ```sh
 dir=/opt/shipkeep
-# Stop the registry's collection first, a run in progress included, or it brings the registry back.
-systemctl disable --now shipkeep-registry-gc.timer 2>/dev/null || true
-systemctl stop shipkeep-registry-gc.service 2>/dev/null || true
+# Stop the timers first, a run in progress included: the registry's collection brings the registry back.
+systemctl disable --now shipkeep-registry-gc.timer shipkeep-backup.timer shipkeep-watch.timer 2>/dev/null || true
+systemctl stop shipkeep-registry-gc.service shipkeep-backup.service shipkeep-watch.service 2>/dev/null || true
 (cd "$dir" && docker compose -f compose.yml -f compose.single-machine.yml down --volumes)
 # ... the server part above (on a separate machine: -f compose.yml only, then the agent part) ...
-rm -f /etc/systemd/system/shipkeep-controlplane.slice /etc/systemd/system/shipkeep-registry-gc.service /etc/systemd/system/shipkeep-registry-gc.timer
+rm -f /etc/systemd/system/shipkeep-controlplane.slice /etc/systemd/system/shipkeep-registry-gc.service /etc/systemd/system/shipkeep-registry-gc.timer \
+  /etc/systemd/system/shipkeep-backup.service /etc/systemd/system/shipkeep-backup.timer /etc/systemd/system/shipkeep-watch.service /etc/systemd/system/shipkeep-watch.timer
 systemctl daemon-reload
 rm -rf -- "$dir"
 ```

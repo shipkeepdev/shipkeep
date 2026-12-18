@@ -175,6 +175,19 @@ export const configSchema = z
         .refine((value) => value.startsWith('/') && !value.includes(String.fromCharCode(0)))
         .optional(),
     ),
+    /**
+     * The token an external monitor sends to read GET /api/v1/health/components (ADR 0037).
+     * Unset or empty, that route does not exist. Hex, base64 or base64url, 32 to 256 characters:
+     * `openssl rand -hex 32` makes one.
+     */
+    SHIPKEEP_MONITOR_TOKEN: z.preprocess(
+      emptyAsUnset,
+      z
+        .string()
+        .regex(/^[A-Za-z0-9._~+/=-]{32,256}$/, 'must be 32 to 256 letters, digits or ._~+/=-')
+        .transform((value) => new Secret(value))
+        .optional(),
+    ),
     // Email is optional (ADR 0020). Without a host, accounts are created on the server.
     SMTP_HOST: z.preprocess(
       emptyAsUnset,

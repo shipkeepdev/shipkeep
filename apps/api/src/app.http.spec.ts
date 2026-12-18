@@ -106,6 +106,23 @@ describe('HTTP pipeline', () => {
     expect(res.body).toMatchObject({ status: 503, code: 'service_unavailable' });
   });
 
+  it('has no component health without a monitoring token (ADR 0037)', async () => {
+    // As an unknown route answers, with or without a token: nothing tells that the route exists.
+    const unknown = await http().get('/api/v1/health/nope').expect(404);
+    for (const authorization of [undefined, 'Bearer c0ffee15deadbeefc0ffee15deadbeef']) {
+      let call = http().get('/api/v1/health/components');
+      if (authorization) call = call.set('Authorization', authorization);
+      const response = await call.expect(404);
+      expect(response.headers['content-type']).toContain(PROBLEM_MEDIA_TYPE);
+      expect(response.headers['www-authenticate']).toBeUndefined();
+      const differing = { instance: undefined, requestId: undefined };
+      expect({ ...(response.body as object), ...differing }).toEqual({
+        ...(unknown.body as object),
+        ...differing,
+      });
+    }
+  });
+
   it('unknown routes answer with problem details', async () => {
     const res = await http().get('/api/v1/nope').expect(404);
     expect(res.headers['content-type']).toContain(PROBLEM_MEDIA_TYPE);
