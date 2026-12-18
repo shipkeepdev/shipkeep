@@ -64,6 +64,16 @@ GRANT SELECT,INSERT ON legal_acceptances TO shipkeep_runtime;
 -- with their organization or account by cascade. Expired quota windows are removed.
 GRANT SELECT,INSERT,UPDATE ON organization_quotas,organization_usage,account_limits TO shipkeep_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON quota_windows TO shipkeep_runtime;
+-- Purges (ADR 0037, section 8) go through one function, which changes audit rows on the runtime
+-- role's behalf and only for an account or organization whose purge is due. The role itself keeps
+-- no UPDATE or DELETE on audit_events.
+GRANT EXECUTE ON FUNCTION shipkeep_purge(text, uuid) TO shipkeep_runtime;
+-- Organizations are under row security: their due purges are listed by a function of their own,
+-- which answers ids and request times only.
+GRANT EXECUTE ON FUNCTION shipkeep_due_organizations(timestamptz, integer) TO shipkeep_runtime;
+-- The backups the control plane's command line records (ADR 0037, section 8): a purge waits for a
+-- backup that began after its request. Only the times of the runs are written.
+GRANT EXECUTE ON FUNCTION shipkeep_backup_started(), shipkeep_backup_succeeded() TO shipkeep_runtime;
 
 -- pg-boss administers only its dedicated schema. Transfer existing queue objects explicitly;
 -- never REASSIGN OWNED globally, which could transfer tenant tables to the runtime role.

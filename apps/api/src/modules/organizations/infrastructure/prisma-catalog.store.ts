@@ -23,7 +23,12 @@ export class PrismaCatalogStore implements CatalogStore {
   }
   organizations(userId: string, bounds: CatalogBounds): Promise<OrganizationRecord[]> {
     return this.database.client.organization.findMany({
-      where: { ...cursor(bounds), memberships: { some: member(userId) } },
+      where: {
+        ...cursor(bounds),
+        memberships: { some: member(userId) },
+        // An organization being deleted stays in its owners' list alone (ADR 0037, section 8).
+        OR: [{ purgeAt: null }, { memberships: { some: { ...member(userId), orgRole: 'owner' } } }],
+      },
       orderBy: { id: 'desc' },
       take: bounds.limit,
     });

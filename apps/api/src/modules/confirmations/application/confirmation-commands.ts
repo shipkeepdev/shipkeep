@@ -16,10 +16,12 @@ import { TenantAccess } from '../../organizations/application/tenant-access';
 import {
   CONFIRMABLE_ACTIONS,
   compactToken,
+  type ConfirmationClaims,
   confirmationClaims,
   confirmationNameMatches,
   type ConfirmationRequest,
-  isConfirmableAction,
+  isAccountAction,
+  isTenantAction,
   signingInput,
 } from '../domain/confirmation-token';
 
@@ -53,17 +55,14 @@ export class ConfirmationCommands {
     input: { organizationId: string; action: string; target: string; typedName: string },
     now = new Date(),
   ): Promise<{ id: string; token: Secret; expiresAt: Date }> {
-    if (!isConfirmableAction(input.action))
-      throw new InvalidInputError(
-        'unknown_confirmation_action',
-        'This action needs no confirmation.',
-      );
+    // An action on the account itself is confirmed on the account's route, never an organization's.
+    if (!isTenantAction(input.action)) throw unknownAction();
     const request: ConfirmationRequest = {
       organizationId: input.organizationId,
       action: input.action,
       target: input.target,
     };
-    const { permission, scope: level } = CONFIRMABLE_ACTIONS[request.action];
+    const { permission, scope: level } = CONFIRMABLE_ACTIONS[input.action];
     // An environment-scoped action is authorized where its target lives, so the target is read
     // first. Nothing is answered from this read: an unknown target and a target the requester
     // may not act on both end as the same missing resource.
@@ -112,11 +111,72 @@ export class ConfirmationCommands {
             occurredAt: now,
           }),
         ]);
-        const message = signingInput(claims);
-        const signature = await this.keys.signConfirmation(Buffer.from(message, 'utf8'));
-        return { id, token: new Secret(compactToken(message, signature)), expiresAt };
+        return { id, token: await this.sign(claims), expiresAt };
       },
       { permission, target: scope },
     );
   }
+
+  /**
+   * Issues a confirmation of an action on the requester's own account (ADR 0037, section 8), from
+   * a browser session: the target is the account's id, the name typed its address. It belongs to
+   * no organization; its claims carry the account's id as `org`. Audited as an account event.
+   */
+  async issueForAccount(
+    context: SecurityContext,
+    input: { action: string; target: string; typedName: string },
+    now = new Date(),
+  ): Promise<{ id: string; token: Secret; expiresAt: Date }> {
+    if (!isAccountAction(input.action)) throw unknownAction();
+    // Another account is as unknown as no account.
+    if (input.target !== context.userId || context.apiCredential)
+      throw new NotFoundError('resource');
+    const request: ConfirmationRequest = {
+      organizationId: context.userId,
+      action: input.action,
+      target: input.target,
+    };
+    return this.accounts.run(context, () =>
+      this.transaction.runAccountDiscovery(context.userId, async () => {
+        const resource = await this.targets.resolve(request);
+        if (!resource) throw new NotFoundError('resource');
+        if (!confirmationNameMatches(input.typedName, resource.name))
+          throw new InvalidInputError(
+            'confirmation_name_mismatch',
+            'Type the exact current name of the resource to confirm.',
+          );
+        const id = uuidv7();
+        const claims = confirmationClaims({ id, request, userId: context.userId, now });
+        const expiresAt = new Date(claims.exp * 1000);
+        await this.store.insert({
+          id,
+          ...request,
+          userId: context.userId,
+          issuedAt: new Date(claims.iat * 1000),
+          expiresAt,
+          usedAt: null,
+        });
+        await this.events.publish([
+          createEvent({
+            type: 'confirmation.issued',
+            actor: { kind: 'user', id: context.userId, ip: context.ip },
+            target: { type: 'confirmation', id },
+            payload: { action: request.action, target: request.target },
+            occurredAt: now,
+          }),
+        ]);
+        return { id, token: await this.sign(claims), expiresAt };
+      }),
+    );
+  }
+
+  private async sign(claims: ConfirmationClaims): Promise<Secret> {
+    const message = signingInput(claims);
+    const signature = await this.keys.signConfirmation(Buffer.from(message, 'utf8'));
+    return new Secret(compactToken(message, signature));
+  }
+}
+
+function unknownAction(): InvalidInputError {
+  return new InvalidInputError('unknown_confirmation_action', 'This action needs no confirmation.');
 }

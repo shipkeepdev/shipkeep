@@ -67,6 +67,7 @@
           @for (x of sections; track x.k) {
             <a
               class="sidenav-item max-md:whitespace-nowrap"
+              [class.danger]="x.k === 'danger'"
               [routerLink]="[]"
               [queryParams]="{ section: x.k }"
               [attr.aria-current]="x.k === section() ? 'page' : null"
@@ -152,6 +153,9 @@
               </div>
             </div>
           </div>
+          @if (section() === 'danger') {
+            <sk-account-danger />
+          }
         </div>
       </div>
     }

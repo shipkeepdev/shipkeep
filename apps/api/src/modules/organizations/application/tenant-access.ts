@@ -10,13 +10,27 @@ import {
 import { TENANT_ACCESS_STORE, type TenantAccessStore } from './tenant-access-store';
 
 const permissions: ReadonlySet<string> = new Set(PERMISSIONS);
+/**
+ * What an organization being deleted still allows (ADR 0037, section 8): its owners, from a
+ * browser session, read it and act on its deletion (cancel, export). Nothing else, and no API
+ * token at all.
+ */
+const WHILE_DELETING: ReadonlySet<string> = new Set(['organization.read', 'organization.delete']);
+
+/** How the requester authenticated: a browser session, or an API token. */
+export type TenantCredential = 'session' | 'api_token';
 
 /** Live authorization for sessions and API tokens; never accepts role/protection metadata. */
 @Injectable()
 export class TenantAccess {
   constructor(@Inject(TENANT_ACCESS_STORE) private readonly store: TenantAccessStore) {}
 
-  async allows(userId: string, permission: string, target: ResourceContext): Promise<boolean> {
+  async allows(
+    userId: string,
+    permission: string,
+    target: ResourceContext,
+    credential: TenantCredential = 'session',
+  ): Promise<boolean> {
     const organizationId = target.organizationId;
     if (
       !isTenantId(userId) ||
@@ -30,10 +44,15 @@ export class TenantAccess {
       return false;
     return this.store.transaction(organizationId, async () => {
       const current = await this.store.resolve(userId, organizationId, target);
-      return (
-        current !== undefined &&
-        allowsTenantAction(current.membership, permission, current.resource)
-      );
+      if (current === undefined) return false;
+      if (
+        current.deleting &&
+        (credential !== 'session' ||
+          current.membership.role !== 'owner' ||
+          !WHILE_DELETING.has(permission))
+      )
+        return false;
+      return allowsTenantAction(current.membership, permission, current.resource);
     });
   }
 

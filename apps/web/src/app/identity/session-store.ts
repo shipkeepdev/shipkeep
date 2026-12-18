@@ -81,6 +81,18 @@ export class SessionStore {
     // Whatever another account had to accept is not this one's: its first request says (#711).
     this.legal.clear();
   }
+  /** Keeps an account whose deletion was asked; like a login, it signs the account in. */
+  async keep(body: IdentitySchema<'LoginCredentialsDto'>, key: string): Promise<void> {
+    const revision = ++this.revision;
+    let profile: SessionProfile;
+    try {
+      profile = await this.api.keepAccount(body, key);
+    } catch (error: unknown) {
+      if (revision === this.revision && this.status() === 'loading') void this.refresh();
+      throw error;
+    }
+    if (revision === this.revision) this.accept(profile);
+  }
   async logout(key: string): Promise<void> {
     const revision = ++this.revision;
     try {

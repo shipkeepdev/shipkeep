@@ -30,6 +30,7 @@ services:
       - -retentionPeriod=30d
       - -defaultMsgValue=
       - -httpListenAddr=:9428
+      - -delete.enable
     ports:
       - '127.0.0.1:${SHIPKEEP_DEV_VICTORIALOGS_PORT:-9428}:9428'
     volumes:

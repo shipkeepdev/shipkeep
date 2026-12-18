@@ -19,14 +19,36 @@ export const CONFIRMABLE_ACTIONS = {
   'node.container.remove': { permission: 'node.manage', scope: 'organization' },
   // The target is the application id; the permission is checked on its environment.
   'application.delete': { permission: 'environment.update', scope: 'environment' },
+  // The organization itself (ADR 0037, section 8): the target is its id, the name typed its slug.
+  // Owners only; checked by the control plane only.
+  'organization.delete': { permission: 'organization.delete', scope: 'organization' },
+  // The requester's own account (ADR 0037, section 8): the target is its id, the name typed its
+  // address. It belongs to no organization: its claims carry the account's id as `org`, and only
+  // the control plane checks it.
+  'account.delete': { permission: null, scope: 'account' },
 } as const satisfies Record<
   string,
-  { permission: Permission; scope: 'organization' | 'environment' }
+  | { permission: Permission; scope: 'organization' | 'environment' }
+  | { permission: null; scope: 'account' }
 >;
 export type ConfirmableAction = keyof typeof CONFIRMABLE_ACTIONS;
+/** The actions on the requester's own account, confirmed outside any organization. */
+export type AccountAction = {
+  [K in ConfirmableAction]: (typeof CONFIRMABLE_ACTIONS)[K]['scope'] extends 'account' ? K : never;
+}[ConfirmableAction];
+/** The actions on an organization's resources. */
+export type TenantAction = Exclude<ConfirmableAction, AccountAction>;
 
 export function isConfirmableAction(value: unknown): value is ConfirmableAction {
   return typeof value === 'string' && Object.hasOwn(CONFIRMABLE_ACTIONS, value);
+}
+
+export function isAccountAction(value: unknown): value is AccountAction {
+  return isConfirmableAction(value) && CONFIRMABLE_ACTIONS[value].scope === 'account';
+}
+
+export function isTenantAction(value: unknown): value is TenantAction {
+  return isConfirmableAction(value) && CONFIRMABLE_ACTIONS[value].scope !== 'account';
 }
 
 /** JWT claims of a confirmation token; times are whole seconds since the epoch. */

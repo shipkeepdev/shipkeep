@@ -8,6 +8,7 @@ export type OrganizationRole = Member['orgRole'];
 export type ResourceRole = Binding['role'];
 export type Proof = Schema<'ReauthenticateMfaDto'>;
 export type ProjectToken = Schema<'ProjectApiTokenDto'>;
+export type OrganizationDeletion = Schema<'OrganizationDeletionDto'>;
 /** A project, or one of its environments when `environmentId` is set. */
 export interface BindingScope {
   readonly organizationId: string;
@@ -75,6 +76,60 @@ export class AccessApi extends WorkspaceApi {
         '/api/v1/organizations/{organizationId}/members/{membershipId}/transfer-ownership',
         { body, params: { ...this.mutation(key), path: { organizationId, membershipId } } },
       ),
+    );
+  }
+  /** Whether the organization is being deleted, and when it is purged (ADR 0037, section 8). */
+  organizationDeletion(organizationId: string): Promise<OrganizationDeletion> {
+    return this.required(() =>
+      this.client.GET('/api/v1/organizations/{organizationId}/deletion', {
+        params: { path: { organizationId } },
+      }),
+    );
+  }
+  /**
+   * Asks for the organization's deletion: a confirmation for the slug typed, issued and spent at
+   * once with the password and code. Answers when it is purged.
+   */
+  async deleteOrganization(organizationId: string, slug: string, proof: Proof): Promise<string> {
+    const header = { Origin: this.origin, 'X-Shipkeep-CSRF': '' };
+    const { token } = await this.required(() =>
+      this.client.POST('/api/v1/organizations/{organizationId}/confirmations', {
+        body: { action: 'organization.delete', target: organizationId, name: slug },
+        params: { path: { organizationId }, header },
+      }),
+    );
+    return (
+      await this.required(() =>
+        this.client.POST('/api/v1/organizations/{organizationId}/delete', {
+          body: { ...proof, confirmation: token },
+          params: { path: { organizationId }, header },
+        }),
+      )
+    ).purgeAt;
+  }
+  /** The organization's data as JSON Lines (#710): owners only, one export an hour. */
+  exportOrganization(organizationId: string, proof: Proof): Promise<string> {
+    return this.required(() =>
+      this.client.POST('/api/v1/organizations/{organizationId}/export', {
+        body: proof,
+        params: {
+          path: { organizationId },
+          header: { Origin: this.origin, 'X-Shipkeep-CSRF': '' },
+        },
+        parseAs: 'text',
+      }),
+    );
+  }
+  /** Cancels the organization's deletion before its purge is due. */
+  async cancelOrganizationDeletion(organizationId: string, proof: Proof): Promise<void> {
+    await this.execute(() =>
+      this.client.POST('/api/v1/organizations/{organizationId}/deletion/cancel', {
+        body: proof,
+        params: {
+          path: { organizationId },
+          header: { Origin: this.origin, 'X-Shipkeep-CSRF': '' },
+        },
+      }),
     );
   }
   projectTokens(

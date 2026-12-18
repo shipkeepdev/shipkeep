@@ -2,6 +2,10 @@ import { ModulesContainer, Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 
 import { AppModule } from './app.module';
+import {
+  CONFIRMABLE_ACTIONS,
+  isAccountAction,
+} from './modules/confirmations/domain/confirmation-token';
 import { type RouteRow, routeInventory } from './testing/route-inventory';
 
 /**
@@ -11,10 +15,22 @@ import { type RouteRow, routeInventory } from './testing/route-inventory';
  * DPA. A route added here widens what an account or an organization can do without the current
  * contract: review it against the ADR.
  */
-const OPEN_BEFORE_TERMS = ['POST /auth/legal/accept', 'GET /auth/session'];
+const OPEN_BEFORE_TERMS = [
+  // GDPR rights never wait for a new contract: deleting and exporting the account (#709), and
+  // the confirmation its deletion needs. Keeping it (`POST /auth/account/keep`) is anonymous.
+  'POST /auth/account/delete',
+  'POST /auth/account/export',
+  'POST /auth/confirmations',
+  'POST /auth/legal/accept',
+  'GET /auth/session',
+];
 const OPEN_BEFORE_DPA = [
   'POST /organizations/:organizationId/confirmations',
+  // Leaving: deleting the organization, changing one's mind, and exporting it first (#255, #710).
+  'POST /organizations/:organizationId/delete',
+  'POST /organizations/:organizationId/deletion/cancel',
   'POST /organizations/:organizationId/dpa/accept',
+  'POST /organizations/:organizationId/export',
   'POST /organizations/:organizationId/nodes/:nodeId/remove',
 ];
 
@@ -33,6 +49,12 @@ describe('routes open before the current legal documents are accepted', () => {
     expect(routes.filter((route) => route.legalExempt).map(key)).toEqual(OPEN_BEFORE_TERMS);
     // Anonymous routes are never asked: no account is known there.
     expect(routes.filter((route) => route.legalExempt && route.anonymous)).toEqual([]);
+  });
+
+  it('opens the account confirmations only because they confirm its deletion alone', () => {
+    // A new account action would pass through `POST /auth/confirmations` before the terms are
+    // accepted: review it against the ADR, then add it here.
+    expect(Object.keys(CONFIRMABLE_ACTIONS).filter(isAccountAction)).toEqual(['account.delete']);
   });
 
   it('keeps an organization without the current DPA to accepting it and leaving', () => {

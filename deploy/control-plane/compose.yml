@@ -240,6 +240,8 @@ services:
       # Searches are bounded so that memory stays within the single machine's limit.
       - -search.maxConcurrentRequests=4
       - -search.maxQueryDuration=10s
+      # An organization's purge deletes its lines (ADR 0037, section 8): only the API reaches it.
+      - -delete.enable
     volumes:
       - victorialogs-data:/victoria-logs-data
     networks:

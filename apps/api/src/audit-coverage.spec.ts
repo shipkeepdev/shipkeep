@@ -22,6 +22,10 @@ const READ_ONLY: readonly string[] = [
 const AUDITED: Readonly<Record<string, readonly string[]>> = {
   'POST /api-tokens': ['identity.api_token_created'],
   'POST /api-tokens/:id/revoke': ['identity.api_token_revoked'],
+  'POST /auth/account/delete': ['identity.deletion_requested'],
+  'POST /auth/account/export': ['identity.exported'],
+  'POST /auth/account/keep': ['identity.deletion_cancelled', 'identity.logged_in'],
+  'POST /auth/confirmations': ['confirmation.issued'],
   'POST /auth/legal/accept': ['identity.legal_accepted'],
   'POST /auth/login': ['identity.logged_in'],
   'POST /auth/logout': ['identity.logged_out'],
@@ -39,6 +43,12 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
   'POST /auth/verify': ['identity.email_verified'],
   'POST /organizations': ['organization.created', 'organization.dpa_accepted'],
   'POST /organizations/:organizationId/confirmations': ['confirmation.issued'],
+  'POST /organizations/:organizationId/delete': [
+    'organization.deletion_requested',
+    'deployment.cancelled',
+  ],
+  'POST /organizations/:organizationId/deletion/cancel': ['organization.deletion_cancelled'],
+  'POST /organizations/:organizationId/export': ['organization.exported'],
   'POST /organizations/:organizationId/dpa/accept': ['organization.dpa_accepted'],
   'POST /organizations/:organizationId/join-tokens': ['fleet.join_token.issued'],
   'POST /organizations/:organizationId/members': ['membership.added'],

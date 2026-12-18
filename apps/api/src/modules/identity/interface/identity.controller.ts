@@ -194,6 +194,33 @@ export class IdentityController {
     return sessionDto(grant);
   }
 
+  /**
+   * Keeps an account whose deletion was asked, and signs it in (ADR 0037, section 8): the same
+   * credentials as sign-in, the second factor included, under the same attempt limits.
+   */
+  @Post('account/keep')
+  @HttpCode(200)
+  @AllowAnonymous()
+  @IdentityAttemptLimit('login')
+  @ApiOkResponse({ type: SessionDto })
+  async keepAccount(
+    @Body() body: LoginCredentialsDto,
+    @Req() request: IdentityRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<SessionDto> {
+    const policy = cookiePolicy(this.config.get('API_PUBLIC_URL'));
+    const grant = await this.sessions.keep({
+      email: body.email,
+      password: new Secret(body.password),
+      secondFactor: factorInput(body),
+      ip: clientIp(request),
+      userAgent: request.headers['user-agent'] ?? '',
+    });
+    await this.throttle.succeeded(normalizeEmail(body.email), clientIp(request));
+    setSessionCookies(response, grant, policy);
+    return sessionDto(grant);
+  }
+
   /** Public: what the sign-in screens may offer. It says nothing about any account. */
   @Get('options')
   @AllowAnonymous()

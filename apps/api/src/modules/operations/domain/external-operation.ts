@@ -2,7 +2,13 @@
 // from the registry, recorded before it is made and audited once after, whatever fails between.
 
 /** The kinds of change an operation can make outside PostgreSQL (a closed list). */
-export type OperationKind = 'registry_tag_deletion' | 'repository_config_change';
+export type OperationKind =
+  | 'registry_tag_deletion'
+  | 'repository_config_change'
+  // The steps of an organization's purge outside PostgreSQL (ADR 0037, section 8).
+  | 'organization_registry_purge'
+  | 'organization_metrics_purge'
+  | 'organization_logs_purge';
 
 /**
  * Where an operation stands:

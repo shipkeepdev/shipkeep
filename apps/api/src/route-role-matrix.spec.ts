@@ -28,6 +28,8 @@ const projectAdmins: readonly TenantActor[] = ['owner', 'admin', 'projectAdmin',
 const SPEC_7: Readonly<Partial<Record<string, readonly TenantActor[]>>> = {
   'organization.read@organization': members,
   'organization.update@organization': ['owner', 'admin'],
+  // Deleting the organization, and exporting it (ADR 0037, section 8): owners only.
+  'organization.delete@organization': ['owner'],
   // Connecting a Git provider: owners only (SPEC 7, ADR 0031).
   'integration.manage@organization': ['owner'],
   // The organization's contract with the operator, its DPA included: owners only (ADR 0037).

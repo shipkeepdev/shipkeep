@@ -60,7 +60,7 @@ describe('confirmation tokens', () => {
       `${encode({ typ: 'JWT', alg: 'EdDSA' })}.${payload}.${sig}`,
       `${header}.${encode({ ...claims, admin: true })}.${sig}`,
       `${header}.${encode({ ...claims, exp: (claims['exp'] as number) + 3600 })}.${sig}`,
-      `${header}.${encode({ ...claims, action: 'organization.delete' })}.${sig}`,
+      `${header}.${encode({ ...claims, action: 'project.delete' })}.${sig}`,
       `${header}.${encode({ ...claims, target: '../../etc/passwd\n' })}.${sig}`,
       `${header}.${Buffer.from(` ${JSON.stringify(claims)}`).toString('base64url')}.${sig}`,
       `${header}.${payload}.${sig.slice(0, -2)}`,
