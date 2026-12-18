@@ -21,6 +21,9 @@ func (NetlinkLink) Conflicts(context.Context, netip.Prefix, netip.Prefix) (bool,
 	return false, errNoNetlink
 }
 
+// Networks lists nothing: the private network needs Linux.
+func (NetlinkLink) Networks(context.Context) ([]netip.Prefix, error) { return nil, errNoNetlink }
+
 // Up implements Link.
 func (NetlinkLink) Up(context.Context, netip.Prefix, netip.Prefix) error { return errNoNetlink }
 

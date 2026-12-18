@@ -62,10 +62,16 @@ export class MemoryJoinTokenStore implements JoinTokenStore {
 /** The WireGuard ranges in memory, and the addresses of a MemoryNodeStore's nodes (ADR 0033). */
 export class MemoryWireGuardStore implements WireGuardStore {
   readonly ranges_ = new Map<string, string>();
+  /** The organizations whose range was given `perOrganization` (ADR 0037). */
+  readonly perOrganization = new Set<string>();
   readonly locks: string[] = [];
   constructor(private readonly nodes: MemoryNodeStore) {}
   lockRanges(): Promise<void> {
     this.locks.push('ranges');
+    return Promise.resolve();
+  }
+  lockRangeOf(organizationId: string): Promise<void> {
+    this.locks.push(`range:${organizationId}`);
     return Promise.resolve();
   }
   ranges(): Promise<string[]> {
@@ -74,8 +80,9 @@ export class MemoryWireGuardStore implements WireGuardStore {
   rangeOf(organizationId: string): Promise<string | undefined> {
     return Promise.resolve(this.ranges_.get(organizationId));
   }
-  insertRange(organizationId: string, network: string): Promise<void> {
+  insertRange(organizationId: string, network: string, perOrganization: boolean): Promise<void> {
     this.ranges_.set(organizationId, network);
+    if (perOrganization) this.perOrganization.add(organizationId);
     return Promise.resolve();
   }
   lockAddresses(organizationId: string): Promise<void> {
