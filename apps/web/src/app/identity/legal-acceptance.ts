@@ -165,7 +165,7 @@ import { SessionStore } from './session-store';
               class="flex items-center justify-between gap-2 text-left text-[12.5px] text-silver hover:text-paper"
               aria-controls="legal-account-data"
               [attr.aria-expanded]="leaving()"
-              (click)="leaving.set(!leaving())"
+              (click)="toggleLeaving()"
             >
               {{ 'Not accepting? Download your data or delete your account' | t }}
               <sk-icon
@@ -174,8 +174,10 @@ import { SessionStore } from './session-store';
                 [class.rotate-180]="leaving()"
               />
             </button>
-            @if (leaving()) {
-              <div id="legal-account-data" class="flex flex-col gap-3">
+            <!-- Mounted at the first opening, then only hidden: a deletion under way when the
+                 section closes still signs the account out once it succeeds. -->
+            @if (leavingOpened()) {
+              <div id="legal-account-data" class="flex flex-col gap-3" [hidden]="!leaving()">
                 <p class="text-[12.5px] leading-normal text-[#B8B8BC]">
                   {{
                     'An organization you alone own must be deleted before your account. Either accept the terms and delete it from its page, or ask the operator to delete it, servers included, at the address in the privacy policy.'
@@ -219,6 +221,12 @@ export class LegalAcceptance {
   protected readonly signOutFailed = signal(false);
   /** The account's export and deletion, shown on demand: accepting stays the way forward. */
   protected readonly leaving = signal(false);
+  protected readonly leavingOpened = signal(false);
+
+  protected toggleLeaving(): void {
+    this.leaving.set(!this.leaving());
+    if (this.leaving()) this.leavingOpened.set(true);
+  }
 
   constructor() {
     void this.options.refresh();

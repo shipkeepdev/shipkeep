@@ -183,7 +183,35 @@ describe('acceptance of the current terms', () => {
     // Accepting stays where it was, and the terms are untouched.
     expect(button('Accept and continue')).toBeDefined();
     await leave();
-    expect(element.querySelector('sk-account-danger')).toBeNull();
+    // Closed again, the forms stay mounted and hidden, so a request under way keeps its outcome.
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(element.querySelector<HTMLElement>('#legal-account-data')?.hidden).toBe(true);
+  });
+
+  it('finishes a deletion that was under way when the section was closed', async () => {
+    const { element, button, type, submit, leave, settle } = await render();
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    api.confirmAccountDeletion.mockResolvedValue('confirmation-token');
+    let answer: (value: { purgeAt: string }) => void = () => undefined;
+    api.deleteAccount.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await leave();
+    button('Delete')?.click();
+    await settle();
+    await type('#confirm-name', session.email);
+    element.querySelector('sk-confirm-by-name form')?.dispatchEvent(new Event('submit'));
+    await settle();
+    await type('#account-delete-password', 'correct horse battery staple');
+    await submit();
+    expect(api.deleteAccount).toHaveBeenCalledTimes(1);
+    await leave();
+    answer({ purgeAt: '2030-01-08T00:00:00.000Z' });
+    await settle();
+    expect(TestBed.inject(AuthHandoff).deleted()).toBe('2030-01-08T00:00:00.000Z');
+    expect(TestBed.inject(SessionStore).state()).toBe('anonymous');
   });
 
   it('downloads the account’s data without accepting the terms', async () => {
