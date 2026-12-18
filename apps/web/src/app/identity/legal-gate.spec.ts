@@ -68,7 +68,7 @@ describe('legal documents the page links (#711)', () => {
       403,
     );
     // The answer itself goes on unchanged.
-    expect(await gate.observe(refused)).toBe(refused);
+    expect(await gate.observe(refused, gate.generation())).toBe(refused);
     expect(gate.pending()).toEqual([terms]);
     gate.clear();
     for (const response of [
@@ -77,12 +77,33 @@ describe('legal documents the page links (#711)', () => {
       json({ code: 'legal_acceptance_required', details: { documents: [terms] } }, 200),
       new Response('not json', { status: 403 }),
     ])
-      await gate.observe(response);
+      await gate.observe(response, gate.generation());
     expect(gate.pending()).toEqual([]);
     expect(gate.dpaRefused()).toBe(0);
-    await gate.observe(json({ code: 'dpa_acceptance_required', details: dpa }, 409));
-    await gate.observe(json({ code: 'dpa_acceptance_required', details: dpa }, 403));
+    await gate.observe(
+      json({ code: 'dpa_acceptance_required', details: dpa }, 409),
+      gate.generation(),
+    );
+    await gate.observe(
+      json({ code: 'dpa_acceptance_required', details: dpa }, 403),
+      gate.generation(),
+    );
     expect(gate.dpaRefused()).toBe(1);
     expect(gate.pending()).toEqual([]);
+  });
+
+  it('ignores a refusal of a request sent before the terms were accepted', async () => {
+    const gate = TestBed.inject(LegalGate);
+    const refusal = () =>
+      json({ code: 'legal_acceptance_required', details: { documents: [terms] } }, 403);
+    // Sent while the terms waited, answered once they are accepted.
+    const before = gate.generation();
+    gate.set([terms]);
+    gate.clear();
+    await gate.observe(refusal(), before);
+    expect(gate.pending()).toEqual([]);
+    // A request sent after it still raises the screen: a newer version came.
+    await gate.observe(refusal(), gate.generation());
+    expect(gate.pending()).toEqual([terms]);
   });
 });

@@ -33,14 +33,18 @@ export class WorkspaceApi {
   protected readonly origin = this.document.location.origin;
   protected readonly client = createShipkeepClient({
     baseUrl: this.origin,
-    fetch: async (input: Request) =>
-      this.legal.observe(
+    fetch: async (input: Request) => {
+      // Before it is sent: a refusal of a request older than the last acceptance raises nothing.
+      const generation = this.legal.generation();
+      return this.legal.observe(
         await this.shown.observe(
           await this.send(
             browserRequest(input, this.origin, this.document.cookie, undefined, this.shown.id()),
           ),
         ),
-      ),
+        generation,
+      );
+    },
   });
 
   /** Requests of the organization over the environments this account reads (ADR 0024). */

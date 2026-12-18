@@ -154,9 +154,15 @@ export class AuthFormStore {
     });
     this.configure('login');
     // The installation's answer can come after the screen: the box appears, and is required, then.
+    // A box ticked for one version accepts no other: when another one shows, it is ticked again.
+    let shown: string | null = null;
     effect(() => {
-      this.terms();
+      const version = this.terms()?.version ?? null;
       untracked(() => {
+        if (version !== shown) {
+          shown = version;
+          this.form.controls.terms.reset(false, { emitEvent: false });
+        }
         this.applyFields();
       });
     });

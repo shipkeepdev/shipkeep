@@ -109,7 +109,7 @@ import { SessionStore } from './session-store';
                   type="checkbox"
                   [checked]="accepted()"
                   [disabled]="runner.busy()"
-                  (change)="accepted.set(checkbox($event))"
+                  (change)="tick(checkbox($event))"
                 />
                 <label
                   for="legal-accept"
@@ -179,7 +179,12 @@ export class LegalAcceptance {
   );
   /** Information, linked beside the terms; never a box to tick. */
   protected readonly privacy = computed(() => this.options.legal().privacy);
-  protected readonly accepted = signal(false);
+  /** The version the box was ticked for: it accepts that one only, never one shown later. */
+  private readonly ticked = signal<string | null>(null);
+  protected readonly accepted = computed(() => {
+    const version = this.ticked();
+    return version !== null && version === this.terms()?.version;
+  });
   protected readonly signingOut = signal(false);
   protected readonly signOutFailed = signal(false);
 
@@ -195,14 +200,16 @@ export class LegalAcceptance {
     return (event.target as HTMLInputElement).checked;
   }
 
+  protected tick(checked: boolean): void {
+    this.ticked.set(checked ? (this.terms()?.version ?? null) : null);
+  }
+
   protected async accept(): Promise<void> {
-    const terms = this.terms();
-    if (!terms || !this.accepted()) return;
+    const version = this.ticked();
+    if (version === null || version !== this.terms()?.version) return;
     // Ticking the box again is a new attempt, after a refusal too.
     if (this.runner.restartRequired()) this.runner.reset();
-    const outcome = await this.runner.run({ version: terms.version }, () =>
-      this.api.acceptTerms(terms.version),
-    );
+    const outcome = await this.runner.run({ version }, () => this.api.acceptTerms(version));
     if (outcome.ok) {
       // The page the account was on comes back, and asks again what it needs.
       this.gate.clear();
@@ -210,7 +217,7 @@ export class LegalAcceptance {
     }
     if (this.runner.problemCode() === 'legal_version_changed') {
       // A newer version came meanwhile: show it, to be read and accepted.
-      this.accepted.set(false);
+      this.ticked.set(null);
       try {
         this.gate.set((await this.api.session()).pendingDocuments);
       } catch {

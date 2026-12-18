@@ -237,10 +237,17 @@ export class OrganizationsPage {
     recoverOnEdit(this.form, this.runner);
     void this.list.refresh();
     void this.options.refresh();
-    // Required only when the installation sets a DPA; its answer may come after the page.
+    // Required only when the installation sets a DPA; its answer may come after the page. A box
+    // ticked for one version accepts no other: when another one shows, it is ticked again.
+    let shown: string | null = null;
     effect(() => {
+      const dpa = this.dpa();
       const control = this.form.controls.dpa;
-      control.setValidators(this.dpa() ? [(box) => Validators.requiredTrue(box)] : []);
+      if ((dpa?.version ?? null) !== shown) {
+        shown = dpa?.version ?? null;
+        control.reset(false, { emitEvent: false });
+      }
+      control.setValidators(dpa ? [(box) => Validators.requiredTrue(box)] : []);
       // Not an edit by the person: a refusal on screen stays.
       control.updateValueAndValidity({ emitEvent: false });
     });

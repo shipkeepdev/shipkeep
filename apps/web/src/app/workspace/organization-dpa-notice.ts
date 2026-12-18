@@ -58,7 +58,7 @@ import { type OrganizationDpa, WorkspaceApi } from './workspace-api';
                 type="checkbox"
                 [checked]="accepted()"
                 [disabled]="runner.busy()"
-                (change)="accepted.set(checkbox($event))"
+                (change)="tick(checkbox($event))"
               />
               <label for="organization-dpa-accept" class="pt-0.5">{{
                 'I accept the data processing agreement, version {version}, for this organization.'
@@ -70,7 +70,7 @@ import { type OrganizationDpa, WorkspaceApi } from './workspace-api';
                 type="button"
                 class="btn btn-sm btn-primary"
                 [disabled]="!accepted() || runner.busy() || !!runner.cooldown()"
-                (click)="accept(status)"
+                (click)="accept()"
               >
                 {{ (runner.busy() ? 'Working…' : 'Accept for this organization') | t }}
               </button>
@@ -89,13 +89,22 @@ export class OrganizationDpaNotice {
   private readonly gate = inject(LegalGate);
   protected readonly runner = inject(MutationRunner);
   private readonly status = signal<{ id: string; dpa: OrganizationDpa } | null>(null);
-  protected readonly accepted = signal(false);
   /** The DPA to accept, for the organization shown: nothing when accepted or not asked. */
   protected readonly waiting = computed(() => {
     const current = this.status();
     if (current?.id !== this.organizationId()) return null;
     const { dpa, accepted, canAccept } = current.dpa;
     return dpa && !accepted ? { dpa, canAccept } : null;
+  });
+  /** What the box was ticked for: that organization and version only, never one shown later. */
+  private readonly ticked = signal<{ id: string; version: string } | null>(null);
+  protected readonly accepted = computed(() => {
+    const ticked = this.ticked();
+    return (
+      ticked !== null &&
+      ticked.id === this.organizationId() &&
+      ticked.version === this.waiting()?.dpa.version
+    );
   });
   #turn = 0;
 
@@ -114,18 +123,23 @@ export class OrganizationDpaNotice {
     return (event.target as HTMLInputElement).checked;
   }
 
-  protected async accept(status: { dpa: { version: string } }): Promise<void> {
-    const id = this.organizationId();
-    if (!id || !this.accepted()) return;
+  protected tick(checked: boolean): void {
+    const version = this.waiting()?.dpa.version;
+    this.ticked.set(checked && version ? { id: this.organizationId(), version } : null);
+  }
+
+  protected async accept(): Promise<void> {
+    const ticked = this.ticked();
+    if (!ticked || !this.accepted()) return;
+    const { id, version } = ticked;
     // Ticking the box again is a new attempt, after a refusal too.
     if (this.runner.restartRequired()) this.runner.reset();
-    const outcome = await this.runner.run({ id, version: status.dpa.version }, () =>
-      this.api.acceptDpa(id, status.dpa.version),
-    );
+    const outcome = await this.runner.run({ id, version }, () => this.api.acceptDpa(id, version));
     if (!outcome.ok && this.runner.problemCode() !== 'legal_version_changed') return;
-    // Accepted, or a newer version came meanwhile: either way, show what is current now.
-    this.accepted.set(false);
-    await this.load(id);
+    this.ticked.set(null);
+    // Accepted, or a newer version came meanwhile: show what is current now, for this
+    // organization only if it is still the one shown.
+    if (id === this.organizationId()) await this.load(id);
   }
 
   private async load(id: string): Promise<void> {

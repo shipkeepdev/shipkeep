@@ -259,14 +259,18 @@ export class IdentityApi {
   private readonly origin = this.document.location.origin;
   private readonly client = createShipkeepClient({
     baseUrl: this.origin,
-    fetch: async (input: Request) =>
-      this.legal.observe(
+    fetch: async (input: Request) => {
+      // Before it is sent: a refusal of a request older than the last acceptance raises nothing.
+      const generation = this.legal.generation();
+      return this.legal.observe(
         await this.shown.observe(
           await this.send(
             browserRequest(input, this.origin, this.document.cookie, undefined, this.shown.id()),
           ),
         ),
-      ),
+        generation,
+      );
+    },
   });
 
   /** Public: the control plane version, shown in the dashboard frame. */

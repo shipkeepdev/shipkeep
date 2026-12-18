@@ -82,23 +82,40 @@ export class LegalGate {
   readonly dpaRefused = signal(0);
   /** On an `http:` page, as in development, `http:` addresses of the documents pass too. */
   readonly #secure = inject(DOCUMENT).location.protocol !== 'http:';
+  #generation = 0;
+
+  /**
+   * Taken by a client before it sends a request, and given back with its answer: a refusal of a
+   * request sent before the terms were accepted, or before another sign-in, raises nothing.
+   */
+  generation(): number {
+    return this.#generation;
+  }
 
   set(value: unknown): void {
     this.documents.set(pendingLegalDocuments(value, this.#secure));
   }
 
   clear(): void {
+    this.#generation++;
     this.documents.set([]);
   }
 
-  /** Notes the refusals that concern the legal documents; the answer itself is unchanged. */
-  async observe(response: Response): Promise<Response> {
+  /**
+   * Notes the refusals that concern the legal documents, of a request sent at `sentAt` (its
+   * `generation()`); the answer itself is unchanged.
+   */
+  async observe(response: Response, sentAt: number): Promise<Response> {
     if (response.status !== 403 && response.status !== 409) return response;
     const problem = (await response
       .clone()
       .json()
       .catch(() => null)) as { code?: unknown; details?: { documents?: unknown } } | null;
-    if (response.status === 403 && problem?.code === 'legal_acceptance_required')
+    if (
+      response.status === 403 &&
+      problem?.code === 'legal_acceptance_required' &&
+      sentAt === this.#generation
+    )
       this.set(problem.details?.documents);
     if (response.status === 409 && problem?.code === 'dpa_acceptance_required')
       this.dpaRefused.update((count) => count + 1);

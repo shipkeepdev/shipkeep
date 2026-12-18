@@ -236,6 +236,29 @@ describe('account forms', () => {
       expect(api.options.mock.calls.length).toBe(calls + 1);
     });
 
+    it('accepts only the version the box was ticked for', async () => {
+      store.configure('register');
+      TestBed.tick();
+      store.form.patchValue({ email: 'person@example.com', password, terms: true });
+      // Another version arrives while the box is ticked: it accepted version 2, not this one.
+      api.options.mockResolvedValue({
+        email: true,
+        legal: { ...NO_LEGAL_DOCUMENTS, terms: { ...terms, version: '3' }, privacy },
+      });
+      await TestBed.inject(AuthOptions).refresh();
+      TestBed.tick();
+      expect(store.terms()?.version).toBe('3');
+      expect(store.form.controls.terms.value).toBe(false);
+      expect(await store.submit()).toBeNull();
+      expect(api.register).not.toHaveBeenCalled();
+      store.form.controls.terms.setValue(true);
+      await store.submit();
+      expect(api.register).toHaveBeenCalledWith(
+        { email: 'person@example.com', password, termsVersion: '3' },
+        expect.any(String),
+      );
+    });
+
     it('asks nothing of the other screens', async () => {
       store.configure('login');
       TestBed.tick();

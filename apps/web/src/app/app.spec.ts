@@ -51,10 +51,17 @@ describe('App', () => {
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('h1')?.textContent).toContain('Updated terms of service');
-    expect(compiled.querySelector('sk-auth-page')).toBeNull();
-    // Accepted: the page comes back, as it was.
+    // The page stays, hidden and inert, so that what it held (a draft) is still there after.
+    const page = compiled.querySelector('sk-auth-page');
+    expect(page?.closest('[hidden]')).not.toBeNull();
+    expect(page?.closest('[inert]')).not.toBeNull();
+    // Accepted: the same page comes back, as it was.
     TestBed.inject(LegalGate).clear();
     await fixture.whenStable();
+    expect(compiled.querySelector('sk-legal-acceptance')).toBeNull();
+    expect(compiled.querySelector('sk-auth-page')).toBe(page);
+    expect(page?.closest('[hidden]')).toBeNull();
+    expect(page?.closest('[inert]')).toBeNull();
     expect(compiled.querySelector('h1')?.textContent).toContain('Welcome back');
   });
 });

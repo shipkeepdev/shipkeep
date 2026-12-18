@@ -103,4 +103,64 @@ describe('the notice of a new data processing agreement', () => {
     await fixture.whenStable();
     expect(api.organizationDpa).toHaveBeenLastCalledWith(OTHER);
   });
+
+  it('accepts only for the organization and the version the box was ticked for', async () => {
+    const { fixture, box, button } = await render({ dpa, accepted: false, canAccept: true });
+    box()?.click();
+    await fixture.whenStable();
+    expect(button()?.disabled).toBe(false);
+    // Another organization, waiting for the same version: its box is not ticked.
+    fixture.componentRef.setInput('organizationId', OTHER);
+    await fixture.whenStable();
+    expect(box()?.checked).toBe(false);
+    expect(button()?.disabled).toBe(true);
+    // Back on the first one, a newer version: not ticked either.
+    const next = { ...dpa, url: 'https://legal.example.com/dpa/3', version: '3' };
+    api.organizationDpa.mockResolvedValue({ dpa: next, accepted: false, canAccept: true });
+    fixture.componentRef.setInput('organizationId', ORG);
+    await fixture.whenStable();
+    expect(box()?.checked).toBe(false);
+    const accept = button();
+    if (accept) accept.disabled = false;
+    accept?.click();
+    await fixture.whenStable();
+    expect(api.acceptDpa).not.toHaveBeenCalled();
+    box()?.click();
+    await fixture.whenStable();
+    api.acceptDpa.mockResolvedValue();
+    button()?.click();
+    await fixture.whenStable();
+    expect(api.acceptDpa).toHaveBeenCalledExactlyOnceWith(ORG, '3');
+  });
+
+  it('never lets an acceptance finished elsewhere replace the organization now shown', async () => {
+    const { fixture, element, box, button } = await render({
+      dpa,
+      accepted: false,
+      canAccept: true,
+    });
+    box()?.click();
+    await fixture.whenStable();
+    let finish: () => void = () => undefined;
+    api.acceptDpa.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    button()?.click();
+    expect(api.acceptDpa).toHaveBeenCalledExactlyOnceWith(ORG, '2');
+    // The person moves to another organization, whose DPA waits too, before the answer.
+    api.organizationDpa.mockResolvedValue({ dpa, accepted: false, canAccept: true });
+    fixture.componentRef.setInput('organizationId', OTHER);
+    await fixture.whenStable();
+    const loads = api.organizationDpa.mock.calls.length;
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await fixture.whenStable();
+    // Nothing more is read for the first one, and the second one's notice stays.
+    expect(api.organizationDpa.mock.calls.slice(loads)).toEqual([]);
+    expect(element.querySelector('h2')?.textContent).toContain(
+      'The data processing agreement changed',
+    );
+  });
 });

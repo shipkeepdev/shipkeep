@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 
+import { AuthOptions } from '../identity/auth-options';
 import { IdentityApi, IdentityRequestError } from '../identity/identity-api';
 import { NO_LEGAL_DOCUMENTS } from '../identity/legal-gate';
 import { ShellContext } from '../shell/shell-context';
@@ -116,5 +117,30 @@ describe('creating an organization', () => {
     expect(box()?.checked).toBe(false);
     expect(identity.options.mock.calls.length).toBe(calls + 1);
     expect(submit()?.disabled).toBe(true);
+  });
+
+  it('accepts only the version the box was ticked for', async () => {
+    identity.options.mockResolvedValue({ email: true, legal: { ...NO_LEGAL_DOCUMENTS, dpa } });
+    const { fixture, submit, box } = await render();
+    box()?.click();
+    await fixture.whenStable();
+    expect(submit()?.disabled).toBe(false);
+    // The page asks the installation again, and another version is now the current one.
+    identity.options.mockResolvedValue({
+      email: true,
+      legal: { ...NO_LEGAL_DOCUMENTS, dpa: { ...dpa, version: '2' } },
+    });
+    await TestBed.inject(AuthOptions).refresh();
+    await fixture.whenStable();
+    expect(box()?.checked).toBe(false);
+    expect(submit()?.disabled).toBe(true);
+    box()?.click();
+    await fixture.whenStable();
+    submit()?.click();
+    await fixture.whenStable();
+    expect(workspace.createOrganization).toHaveBeenCalledWith(
+      expect.objectContaining({ dpaVersion: '2' }),
+      expect.any(String),
+    );
   });
 });

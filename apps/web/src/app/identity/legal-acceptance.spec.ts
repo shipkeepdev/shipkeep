@@ -113,6 +113,30 @@ describe('acceptance of the current terms', () => {
     expect(gate.pending()).toEqual([]);
   });
 
+  it('accepts only the version the box was ticked for', async () => {
+    const { fixture, element, box, button } = await render();
+    box()?.click();
+    await fixture.whenStable();
+    expect(button('Accept and continue')?.disabled).toBe(false);
+    // Another request said that a newer version waits: the box was for version 2.
+    gate.set([{ ...terms, url: 'https://legal.example.com/terms/3', version: '3' }]);
+    await fixture.whenStable();
+    expect(element.textContent).toContain('Version 3');
+    expect(box()?.checked).toBe(false);
+    const accept = button('Accept and continue');
+    expect(accept?.disabled).toBe(true);
+    if (accept) accept.disabled = false;
+    accept?.click();
+    await fixture.whenStable();
+    expect(api.acceptTerms).not.toHaveBeenCalled();
+    api.acceptTerms.mockResolvedValue();
+    box()?.click();
+    await fixture.whenStable();
+    button('Accept and continue')?.click();
+    await fixture.whenStable();
+    expect(api.acceptTerms).toHaveBeenCalledExactlyOnceWith('3');
+  });
+
   it('lets the account sign out instead', async () => {
     const { fixture, button } = await render();
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
