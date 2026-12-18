@@ -75,7 +75,9 @@ The database is shared during this time, so both copies must agree on its schema
 ## 4. Switch the domain
 
 1. A day before, lower the TTL of your domain's DNS record, for example to 300 seconds.
-2. Add your domain to `domains`, save, and deploy.
+2. Add your domain to `domains`, and deploy that change:
+   - For an application that runs an image, save it, then select **Deploy**.
+   - For an application from GitHub, the change goes to the repository. By default, the web UI sends it as a pull request (**Open a pull request**): merge it, and wait until the deployment of that commit has succeeded before the next step. In a protected environment, an administrator deploys it with **Deploy**.
 3. Point your domain's record at the Shipkeep server. Caddy obtains its certificate as soon as the domain reaches it.
 4. Once the record has propagated and traffic reaches Shipkeep, stop the old application, and raise the TTL again.
 
