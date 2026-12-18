@@ -5,13 +5,12 @@ import { fromPrisma } from 'pg-boss';
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { JobQueue } from '../../../platform/jobs/job-queue';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
+import { REGISTRY_USAGE_QUEUE } from '../application/ports';
 import { RegistryUsage } from '../application/registry-usage';
-
-export const REGISTRY_USAGE_QUEUE = 'registry-usage';
 
 /**
  * What changes an organization's images in the registry: a build pushed, or image retention
- * removing tags (ADR 0030). The daily retention run measures every organization as well.
+ * removing tags (ADR 0030). The daily retention run asks for every organization as well.
  */
 export const REGISTRY_CHANGES = new Set(['release.image_built', 'application.images_pruned']);
 
@@ -57,6 +56,11 @@ export class RegistryUsageQueue implements OnModuleInit, OnModuleDestroy {
       async (jobs) => {
         for (const job of jobs) {
           const data = job.data as Record<string, unknown> | null;
+          if (data?.['all'] === true) {
+            const { organizations } = await this.usage.measureAll();
+            this.logger.log({ organizations }, 'registry usage measured');
+            continue;
+          }
           const organizationId = data?.['organizationId'];
           if (!isTenantId(organizationId)) continue;
           // A failure is retried by pg-boss; errors may carry the registry's details, never logged.

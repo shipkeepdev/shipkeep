@@ -7,6 +7,7 @@ import {
   type OrganizationQuota,
   overrideValue,
   QuotaExceededError,
+  type QuotaRefusal,
   reached,
 } from '../domain/quota';
 
@@ -66,6 +67,23 @@ export class OrganizationQuotas {
     );
     if (reached(used, limits.deployments))
       throw new QuotaExceededError('deployments', limits.deployments, used, { organizationId });
+  }
+
+  /**
+   * Whether a build of the organization may push now (ADR 0037): refused, as a refusal to audit,
+   * once its images as last measured fill its registry quota. Asked by the registry's token
+   * endpoint when a grant asks to push, so a build admitted below the quota pushes nothing more
+   * once another one's push filled it. Runs in a transaction of its own.
+   */
+  pushRefusal(organizationId: string): Promise<QuotaRefusal | undefined> {
+    return this.transaction.runTenant(organizationId, async () => {
+      const limit = (await this.limits.current(organizationId)).registry;
+      if (limit === null) return undefined;
+      const used = (await this.store.usage(organizationId))?.registryBytes ?? 0;
+      return reached(used, limit)
+        ? { quota: 'registry', limit, used, subject: { organizationId } }
+        : undefined;
+    });
   }
 
   /**

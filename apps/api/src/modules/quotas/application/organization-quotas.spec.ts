@@ -102,6 +102,44 @@ describe('deployments per organization', () => {
   });
 });
 
+describe('pushes to the registry', () => {
+  it('admits a push below the registry quota, refuses one at or above it, and any without one', async () => {
+    const { world, quotas: q } = quotas({ registry: 1000 });
+    const usage = (registryBytes: number) =>
+      world.usage.set(ORG, {
+        registryBytes,
+        registryMeasuredAt: NOW,
+        logDay: null,
+        logBytes: 0,
+        logVolumeReachedAt: null,
+      });
+    await expect(q.pushRefusal(ORG)).resolves.toBeUndefined();
+    usage(999);
+    await expect(q.pushRefusal(ORG)).resolves.toBeUndefined();
+    usage(1000);
+    await expect(q.pushRefusal(ORG)).resolves.toEqual({
+      quota: 'registry',
+      limit: 1000,
+      used: 1000,
+      subject: { organizationId: ORG },
+    });
+    usage(4000);
+    await expect(q.pushRefusal(ORG)).resolves.toMatchObject({ used: 4000 });
+    // Another organization, and one without a limit, push.
+    await expect(q.pushRefusal(OTHER_ORG)).resolves.toBeUndefined();
+    world.overrides.set(ORG, {});
+    const unlimited = quotas();
+    unlimited.world.usage.set(ORG, {
+      registryBytes: 1e12,
+      registryMeasuredAt: NOW,
+      logDay: null,
+      logBytes: 0,
+      logVolumeReachedAt: null,
+    });
+    await expect(unlimited.quotas.pushRefusal(ORG)).resolves.toBeUndefined();
+  });
+});
+
 describe('quota overrides', () => {
   it('set one quota of one organization, audited, and give the default back', async () => {
     const { world, limits, quotas: q } = quotas({ servers: 3 });

@@ -87,3 +87,9 @@ export interface AccountLimitStore {
   /** Sets or clears (null) it; answers the one it replaced. `account_not_found` for no account. */
   setOverride(userId: string, value: number | null, now: Date): Promise<number | null>;
 }
+
+/**
+ * The pg-boss queue of registry measures (ADR 0037): `{ organizationId }` measures one
+ * organization, after its push; `{ all: true }` every organization, after the daily retention run.
+ */
+export const REGISTRY_USAGE_QUEUE = 'registry-usage';

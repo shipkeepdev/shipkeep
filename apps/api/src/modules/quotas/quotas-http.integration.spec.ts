@@ -133,7 +133,7 @@ describe('quotas and abuse limits', () => {
       .expect(201);
     const application = `${fixture.environment}/applications/${(created.body as { id: string }).id}`;
     const finish = async (queued: Queued) => {
-      await sql('UPDATE releases SET image_digest=$2 WHERE id=$1', [
+      await sql('UPDATE releases SET image_digest=$2 WHERE id=$1 AND image_digest IS NULL', [
         queued.release.id,
         `sha256:${'a'.repeat(64)}`,
       ]);
@@ -161,10 +161,38 @@ describe('quotas and abuse limits', () => {
             });
           });
       // A rollback is how a team repairs: never counted, never refused.
-      await fixture
-        .post(`${application}/deployments/${first.deployment.id}/rollback`, 'owner', {})
-        .expect(201);
-      expect(await refusals({ organizationId: fixture.organizationId })).toEqual([
+      const rollback = (
+        await fixture
+          .post(`${application}/deployments/${first.deployment.id}/rollback`, 'owner', {})
+          .expect(201)
+      ).body as Queued;
+      await finish(rollback);
+      // Nor does the API quota hold it, nor the reads that find its target.
+      await override(fixture.organizationId, 'api_requests_per_minute', 1);
+      fixture.app.get(QuotaLimits).forget(fixture.organizationId);
+      try {
+        const seconds = new Date().getUTCSeconds();
+        if (seconds > 50)
+          await new Promise((resolve) => setTimeout(resolve, (61 - seconds) * 1000));
+        await fixture.get(fixture.root);
+        await fixture.get(fixture.root).expect(429);
+        await fixture.get(application).expect(200);
+        await fixture.get(`${application}/deployments`).expect(200);
+        await fixture.get(`${application}/deployments/${second.deployment.id}`).expect(200);
+        await fixture
+          .post(`${application}/deployments/${second.deployment.id}/rollback`, 'owner', {})
+          .expect(201);
+        await fixture.get(fixture.root).expect(429);
+      } finally {
+        await override(fixture.organizationId, 'api_requests_per_minute', null);
+        fixture.app.get(QuotaLimits).forget(fixture.organizationId);
+      }
+      expect(
+        await refusals({
+          organizationId: fixture.organizationId,
+          metadata: { path: ['quota'], equals: 'deployments' },
+        }),
+      ).toEqual([
         {
           organizationId: fixture.organizationId,
           actorKind: 'user',
@@ -180,13 +208,12 @@ describe('quotas and abuse limits', () => {
         limit: 2,
         remaining: 0,
       });
-      // Raised, the next deployment passes; the refused ones left no release behind.
-      await override(fixture.organizationId, 'deployments_per_hour', 3);
+      // The refused deployments left no release behind: two deployed, two rolled back.
       expect(
         await sql('SELECT count(*)::int AS releases FROM releases WHERE application_id=$1', [
           (created.body as { id: string }).id,
         ]),
-      ).toEqual([{ releases: 3 }]);
+      ).toEqual([{ releases: 4 }]);
     } finally {
       await override(fixture.organizationId, 'deployments_per_hour', null);
     }

@@ -10,6 +10,7 @@ import request from 'supertest';
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import { QuotaRefusals } from '../../quotas/application/quota-refusals';
 import { RequestRates } from '../../quotas/application/request-rates';
+import { ApiQuotaExempt } from '../../quotas/interface/api-quota-exempt';
 import { AppConfig } from '../../../platform/config/app-config';
 import { parseConfig, type ParsedConfig } from '../../../platform/config/config.schema';
 import { ProblemDetailsFilter } from '../../../platform/http/problem-details.filter';
@@ -43,6 +44,13 @@ class FixtureController {
   @RequireTenant('environment.read', 'environment')
   @AllowApiToken('environment.read')
   resourceRead() {
+    return { ok: true };
+  }
+  @Post('rollback/:organizationId/:projectId/:environmentId')
+  @RequireTenant('deploy.run', 'environment')
+  @AllowApiToken('deploy.run')
+  @ApiQuotaExempt()
+  rollbackWrite() {
     return { ok: true };
   }
   @Get('mismatch/:organizationId/:projectId')
@@ -266,6 +274,22 @@ describe('identity HTTP guards', () => {
       { quota: 'api_requests', limit: 1200, subject: { organizationId } },
       expect.objectContaining({ kind: 'user', id: 'user-id' }),
     );
+  });
+
+  it('never counts nor refuses a rollback, and the reads it needs, at the API quota (ADR 0037)', async () => {
+    admit.mockResolvedValue({ allowed: false, limit: 1200, retryAfterSeconds: 17 });
+    // Over the quota, an ordinary route is refused.
+    await http().get(resourcePath).set('Cookie', cookie).expect(429);
+    admit.mockClear();
+    await http()
+      .post(`/fixture/rollback/${organizationId}/${projectId}/${environmentId}`)
+      .set('Cookie', cookie)
+      .set('Origin', origin)
+      .set('X-Shipkeep-CSRF', csrf)
+      .expect(201);
+    expect(admit).not.toHaveBeenCalled();
+    // Its access is still checked.
+    expect(requireTenant).toHaveBeenLastCalledWith('user-id', 'deploy.run', target);
   });
 
   it('rejects malformed ancestry and account declarations on resource paths', async () => {
