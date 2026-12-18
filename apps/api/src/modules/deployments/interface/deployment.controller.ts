@@ -33,6 +33,7 @@ import {
   replicaDto,
   ReplicaListDto,
 } from './deployment.dto';
+import { ApiQuotaExempt } from '../../quotas/interface/api-quota-exempt';
 
 const APPLICATION =
   ':organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId';
@@ -63,7 +64,9 @@ export class DeploymentController {
     return { release: releaseDto(queued.release), deployment: deploymentDto(queued.deployment) };
   }
 
+  // A rollback, and the reads that find its target, are never held by a quota (ADR 0037).
   @Get(`${APPLICATION}/deployments`)
+  @ApiQuotaExempt()
   @RequireTenant('environment.read', 'environment')
   @AllowApiToken('environment.read')
   @ApiOkResponse({ type: DeploymentListDto })
@@ -80,6 +83,7 @@ export class DeploymentController {
   }
 
   @Get(`${APPLICATION}/deployments/:deploymentId`)
+  @ApiQuotaExempt()
   @RequireTenant('environment.read', 'environment')
   @AllowApiToken('environment.read')
   @ApiOkResponse({ type: DeploymentDto })
@@ -210,6 +214,7 @@ export class DeploymentController {
   }
 
   @Post(`${APPLICATION}/deployments/:deploymentId/rollback`)
+  @ApiQuotaExempt()
   @HttpCode(201)
   @RequireTenant('deploy.run', 'environment')
   @AllowApiToken('deploy.run')

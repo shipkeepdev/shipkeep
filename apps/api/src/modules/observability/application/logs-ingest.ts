@@ -6,6 +6,7 @@ import { type LogDelivery, LogBatches } from '../../fleet/application/log-batche
 import { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
 import { LogsBusyError } from '../../fleet/domain/logs-not-kept';
 import type { NodeIdentity } from '../../fleet/domain/node-identity';
+import { LogVolume } from '../../quotas/application/log-volume';
 import {
   batchBytes,
   ByteRate,
@@ -33,8 +34,9 @@ const SWEEP_MS = 60_000;
 /**
  * Writes the log batches agents send to VictoriaLogs (ADR 0029, SPEC 12), with labels from the
  * control plane's records of the node. Each node writes at most its rate, charged before anything
- * is looked up: past it, the batch waits, and so does the agent's acknowledgement. Logs change no
- * state, so nothing is audited.
+ * is looked up: past it, the batch waits, and so does the agent's acknowledgement. Each batch is
+ * then charged to its organization's volume of the day (ADR 0037): past it, the batch is
+ * acknowledged and dropped. Logs change no state; only the day's volume reached is audited.
  */
 @Injectable()
 export class LogsIngest implements OnModuleInit {
@@ -52,6 +54,7 @@ export class LogsIngest implements OnModuleInit {
     @Inject(METRICS_TARGETS) private readonly targets: MetricsTargets,
     @Inject(METRICS_TRANSACTION) private readonly transaction: MetricsTransaction,
     private readonly suspensions: OrganizationSuspensions,
+    private readonly volume: LogVolume,
     @Optional() @Inject(LOGS_STORE) private readonly store: LogsStore | null,
     @Optional()
     @Inject('LOGS_SLEEP')
@@ -113,6 +116,13 @@ export class LogsIngest implements OnModuleInit {
     }
     this.writes++;
     try {
+      // A suspended organization's batches are acknowledged and kept nowhere (ADR 0037, section
+      // 7), and charge nothing to its volume of the day: the agent moves on, and the lines stay
+      // in Docker's files on the server for a while.
+      if (await this.suspensions.isSuspended(identity.organizationId)) return;
+      // Past the organization's volume of the day, acknowledged and dropped: the agent moves on.
+      if (!(await this.volume.admit(identity.organizationId, bytes, now))) return;
+      signal.throwIfAborted();
       await this.write(store, identity, batch, signal, now);
     } finally {
       this.writes--;
@@ -146,29 +156,16 @@ export class LogsIngest implements OnModuleInit {
     const actions = [
       ...new Set(entries.filter((entry) => entry.actionId !== '').map((entry) => entry.actionId)),
     ];
-    const found = await this.transaction.runTenant(identity.organizationId, async () =>
-      // A suspended organization's batches are acknowledged and kept nowhere (ADR 0037, section
-      // 7): the agent moves on, and the lines stay in Docker's files on the server for a while.
-      (await this.suspensions.isSuspended(identity.organizationId))
-        ? undefined
-        : {
-            containers: containers.length
-              ? (
-                  await this.targets.onNode(
-                    identity.organizationId,
-                    identity.nodeId,
-                    containers,
-                    [],
-                  )
-                ).containers
-              : [],
-            // A build's or a release task's output (ADR 0032): only actions this node was given.
-            actions: actions.length
-              ? await this.targets.actionsOnNode(identity.organizationId, identity.nodeId, actions)
-              : [],
-          },
-    );
-    if (!found) return;
+    const found = await this.transaction.runTenant(identity.organizationId, async () => ({
+      containers: containers.length
+        ? (await this.targets.onNode(identity.organizationId, identity.nodeId, containers, []))
+            .containers
+        : [],
+      // A build's or a release task's output (ADR 0032): only actions this node was given.
+      actions: actions.length
+        ? await this.targets.actionsOnNode(identity.organizationId, identity.nodeId, actions)
+        : [],
+    }));
     signal.throwIfAborted();
     await store.write(
       logRecords(entries, found.containers, identity, now, this.keys, found.actions),

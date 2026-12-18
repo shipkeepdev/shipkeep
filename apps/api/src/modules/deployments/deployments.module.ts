@@ -55,12 +55,14 @@ import { ExecSessionController } from './interface/exec-session.controller';
 import { ExecSocket } from './interface/exec-socket';
 import { UntrackedContainers } from './application/untracked-containers';
 import { NodeReplicasController } from './interface/node-replicas.controller';
+import { QuotasModule } from '../quotas/quotas.module';
 
 /** Releases, deployments and their pipeline (SPEC 4, 5.1; PLAN M3.4b2, M3.4c). */
 @Module({
   imports: [
     IdentityModule,
     TenantAccessModule,
+    QuotasModule,
     AppsModule,
     // A Git application's configuration is read again when a push deploys it.
     GitModule,

@@ -25,10 +25,11 @@ import { VictoriaLogsStore } from './infrastructure/victoria-logs.store';
 import { VictoriaMetricsStore } from './infrastructure/victoria-metrics.store';
 import { LogsController } from './interface/logs.controller';
 import { MetricsController } from './interface/metrics.controller';
+import { QuotasModule } from '../quotas/quotas.module';
 
 /** Metrics of nodes, containers and routes (ADR 0024, PLAN M6.2). */
 @Module({
-  imports: [IdentityModule, TenantAccessModule, FleetModule, AppsModule],
+  imports: [IdentityModule, TenantAccessModule, FleetModule, AppsModule, QuotasModule],
   controllers: [MetricsController, LogsController],
   providers: [
     MetricsIngest,

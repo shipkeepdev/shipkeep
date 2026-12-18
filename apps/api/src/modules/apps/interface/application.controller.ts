@@ -36,6 +36,7 @@ import {
   UpdateApplicationConfigDto,
   WrittenConfigChangeDto,
 } from './application.dto';
+import { ApiQuotaExempt } from '../../quotas/interface/api-quota-exempt';
 
 const APPLICATIONS = ':organizationId/projects/:projectId/environments/:environmentId/applications';
 
@@ -125,6 +126,8 @@ export class ApplicationController {
   }
 
   @Get(`${APPLICATIONS}/:applicationId`)
+  // A rollback reads its application: no quota stands in its way (ADR 0037).
+  @ApiQuotaExempt()
   @RequireTenant('environment.read', 'environment')
   @AllowApiToken('environment.read')
   @ApiOkResponse({ type: ApplicationDto })

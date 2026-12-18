@@ -3,6 +3,7 @@ import { type Actor, Secret } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { OrganizationQuotas } from '../../quotas/application/organization-quotas';
 import { joinTokenIssued } from '../domain/events';
 import {
   generateJoinTokenValue,
@@ -30,7 +31,10 @@ export interface IssueJoinTokenResult extends IssuedJoinToken {
   caFingerprint: string;
 }
 
-/** Issues a single-use join token valid for 15 minutes (SPEC section 3.2). */
+/**
+ * Issues a single-use join token valid for 15 minutes (SPEC section 3.2), unless the organization
+ * has reached its quota of servers (ADR 0037, section 6): enrollment checks it again.
+ */
 @Injectable()
 export class IssueJoinToken {
   constructor(
@@ -38,6 +42,7 @@ export class IssueJoinToken {
     @Inject(CERTIFICATE_AUTHORITY) private readonly ca: CertificateAuthority,
     private readonly events: DomainEventBus,
     @Inject(FLEET_TRANSACTION) private readonly transaction: FleetTransaction,
+    private readonly quotas: OrganizationQuotas,
   ) {}
 
   async execute(command: IssueJoinTokenCommand, now = new Date()): Promise<IssueJoinTokenResult> {
@@ -46,6 +51,7 @@ export class IssueJoinToken {
     const expiresAt = new Date(now.getTime() + JOIN_TOKEN_TTL_MS);
     // The token row and its audit event commit together (rule 6): a failed audit leaves no token.
     await this.transaction.runTenant(command.organizationId, async () => {
+      await this.quotas.assertServer(command.organizationId, false);
       await this.tokens.insert({
         id,
         organizationId: command.organizationId,

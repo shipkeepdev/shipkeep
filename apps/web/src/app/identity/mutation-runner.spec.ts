@@ -138,6 +138,21 @@ describe('identity mutation runner', () => {
     expect(new Set(call.mock.calls.map(([key]) => key)).size).toBe(1);
   });
 
+  it('asks for no restart at a quota, says which one, and sends a new key after it (ADR 0037)', async () => {
+    const call = vi.fn<(key: string) => Promise<void>>();
+    call.mockRejectedValue(
+      new IdentityRequestError(409, 0, { code: 'quota_exceeded', quota: 'servers' }),
+    );
+    await runner.run({}, call);
+    expect(runner.restartRequired()).toBe(false);
+    expect(runner.problem()).toBe(
+      'This organization has reached its limit of servers. Remove a server before adding another.',
+    );
+    call.mockResolvedValue(undefined);
+    expect(await runner.run({}, call)).toEqual({ ok: true, value: undefined });
+    expect(new Set(call.mock.calls.map(([key]) => key)).size).toBe(2);
+  });
+
   it('bounds and enforces a retry delay, including a client restart', async () => {
     const call = vi.fn<(key: string) => Promise<void>>();
     call.mockRejectedValueOnce(new IdentityRequestError(429, 2));

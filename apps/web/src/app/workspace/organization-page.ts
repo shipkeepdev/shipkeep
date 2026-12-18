@@ -21,6 +21,7 @@ import { ShellContext } from '../shell/shell-context';
 import { Count, I18n, T } from '../ui/i18n';
 import { OrganizationDanger } from './organization-danger';
 import { OrganizationSettings } from './organization-settings';
+import { OrganizationUsage } from './organization-usage';
 import { RegistryCredentials } from './registry-credentials';
 import { type Organization, WorkspaceApi } from './workspace-api';
 
@@ -31,13 +32,14 @@ interface OrgSection {
 }
 const SECTIONS: readonly OrgSection[] = [
   { k: 'general', label: 'General', icon: 'building' },
+  { k: 'usage', label: 'Usage', icon: 'gauge' },
   { k: 'members', label: 'Members', icon: 'users' },
   { k: 'invites', label: 'Invitations', icon: 'mail-forward' },
   { k: 'registries', label: 'Registries', icon: 'packages' },
   { k: 'audit', label: 'Audit log', icon: 'history' },
   { k: 'danger', label: 'Danger zone', icon: 'alert-triangle' },
 ];
-/** 20 Organization: its name and identifier, members, and what can end it. */
+/** 20 Organization: its name and identifier, its usage of quotas, members, and what can end it. */
 @Component({
   selector: 'sk-organization-page',
   imports: [
@@ -45,6 +47,7 @@ const SECTIONS: readonly OrgSection[] = [
     Icon,
     OrganizationDanger,
     OrganizationSettings,
+    OrganizationUsage,
     RegistryCredentials,
     RouterLink,
     T,
@@ -95,6 +98,9 @@ const SECTIONS: readonly OrgSection[] = [
                   <sk-organization-settings [current]="org" (updated)="organization.set($event)" />
                 </div>
               }
+            }
+            @case ('usage') {
+              <sk-organization-usage [organizationId]="organizationId()" />
             }
             @case ('members') {
               <div class="note">

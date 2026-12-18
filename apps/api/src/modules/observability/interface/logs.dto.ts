@@ -131,8 +131,21 @@ export class LogCursorDto {
   key?: string;
 }
 
+/** Lines that were not kept (ADR 0037). */
+export class LogGapDto {
+  @ApiProperty({ format: 'date-time' }) from!: string;
+  @ApiProperty({ format: 'date-time' }) until!: string;
+}
+
 export class LogsDto {
   @ApiProperty({ description: 'False when this installation keeps no logs.' }) kept!: boolean;
+  @ApiProperty({
+    type: LogGapDto,
+    required: false,
+    description:
+      'Lines of the period searched that were not kept: the organization had reached its log volume of the day, from `from` until that UTC day ended (`until`).',
+  })
+  notKept?: LogGapDto;
   @ApiProperty({ type: [LogLineDto], description: 'Newest first.' }) lines!: LogLineDto[];
   @ApiProperty({
     type: LogCursorDto,
@@ -148,6 +161,14 @@ export function logsDto(answer: LogsAnswer): LogsDto {
     kept: answer.kept,
     lines: answer.lines.map((line) => ({ ...line })),
     ...(answer.next ? { next: { ...answer.next } } : {}),
+    ...(answer.notKept
+      ? {
+          notKept: {
+            from: answer.notKept.from.toISOString(),
+            until: answer.notKept.until.toISOString(),
+          },
+        }
+      : {}),
   };
 }
 

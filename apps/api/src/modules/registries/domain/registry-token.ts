@@ -43,6 +43,11 @@ export function retentionAccess(repository?: string): RegistryAccess[] {
     : [{ type: 'repository', name: repository, actions: ['pull', 'delete'] }];
 }
 
+/** What the measure of an organization's images may do (ADR 0037): read one repository only. */
+export function measureAccess(repository: string): RegistryAccess[] {
+  return [{ type: 'repository', name: repository, actions: ['pull'] }];
+}
+
 /** What a grant allows: its application's repository, and pushing to it or not. */
 export interface GrantedRepository {
   readonly organizationId: string;

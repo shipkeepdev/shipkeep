@@ -13,6 +13,8 @@ import { IdentityModule } from './modules/identity/identity.module';
 import { TenantAccessModule } from './modules/organizations/tenant-access.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { OperatorModule } from './modules/operator/operator.module';
+import { QuotasModule } from './modules/quotas/quotas.module';
+import { QuotaUsageModule } from './modules/quotas/usage.module';
 import { AppConfigModule } from './platform/config/config.module';
 import { CryptoModule } from './platform/crypto/crypto.module';
 import { EventsModule } from './platform/events/events.module';
@@ -45,6 +47,8 @@ import { PrismaModule } from './platform/prisma/prisma.module';
     TenantAccessModule,
     OrganizationsModule,
     OperatorModule,
+    QuotasModule,
+    QuotaUsageModule,
   ],
 })
 export class AppModule {}

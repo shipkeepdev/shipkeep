@@ -4,6 +4,7 @@ import { APP_GUARD, HttpAdapterHost } from '@nestjs/core';
 import { AppConfig } from '../../platform/config/app-config';
 import { JobsModule } from '../../platform/jobs/jobs.module';
 import { TenantAccessModule } from '../organizations/tenant-access.module';
+import { QuotasModule } from '../quotas/quotas.module';
 
 import { AccountCommands } from './application/account-commands';
 import { AccountMutationAuthority } from './application/account-mutation-authority';
@@ -52,7 +53,7 @@ import { IdentityGuard } from './interface/identity.guard';
 import { IdentityRateGuard } from './interface/identity-rate.guard';
 
 @Module({
-  imports: [JobsModule, TenantAccessModule],
+  imports: [JobsModule, TenantAccessModule, QuotasModule],
   controllers: [
     IdentityController,
     MfaController,
