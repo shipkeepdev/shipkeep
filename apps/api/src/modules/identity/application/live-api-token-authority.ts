@@ -18,6 +18,6 @@ export class LiveApiTokenAuthority implements ApiTokenAuthority {
   ): boolean | Promise<boolean> {
     return permission === 'profile.read'
       ? this.account.allows(userId, permission, target)
-      : this.tenants.allows(userId, permission, target);
+      : this.tenants.allows(userId, permission, target, 'api_token');
   }
 }

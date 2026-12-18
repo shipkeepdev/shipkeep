@@ -40,6 +40,10 @@ model Organization {
   id                  String               @id @db.Uuid
   name                String               @db.VarChar(80)
   slug                String               @unique @db.VarChar(40)
+  /// When its owners asked for its deletion (ADR 0037, section 8); null otherwise.
+  deletionRequestedAt DateTime?            @map("deletion_requested_at") @db.Timestamptz(6)
+  /// When a `deleting` organization is purged; set exactly when `deletionRequestedAt` is.
+  purgeAt             DateTime?            @map("purge_at") @db.Timestamptz(6)
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
   memberships         Membership[]

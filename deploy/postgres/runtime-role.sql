@@ -61,6 +61,9 @@ GRANT SELECT,INSERT ON wireguard_ranges TO shipkeep_runtime;
 -- role's behalf and only for an account or organization whose purge is due. The role itself keeps
 -- no UPDATE or DELETE on audit_events.
 GRANT EXECUTE ON FUNCTION shipkeep_purge(text, uuid) TO shipkeep_runtime;
+-- Organizations are under row security: their due purges are listed by a function of their own,
+-- which answers ids and request times only.
+GRANT EXECUTE ON FUNCTION shipkeep_due_organizations(timestamptz, integer) TO shipkeep_runtime;
 
 -- pg-boss administers only its dedicated schema. Transfer existing queue objects explicitly;
 -- never REASSIGN OWNED globally, which could transfer tenant tables to the runtime role.

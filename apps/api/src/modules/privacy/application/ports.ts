@@ -118,4 +118,43 @@ export interface PurgeStore {
   dueAccounts(now: Date, limit: number): Promise<string[]>;
   /** Calls the purge function for one account. */
   purgeAccount(userId: string): Promise<PurgeOutcome>;
+  /** Organizations whose purge is due at `now`, with when their deletion was asked. */
+  dueOrganizations(
+    now: Date,
+    limit: number,
+  ): Promise<{ readonly id: string; readonly deletionRequestedAt: Date }[]>;
+  /** Calls the purge function for one organization, once its steps outside completed. */
+  purgeOrganization(organizationId: string): Promise<PurgeOutcome>;
+}
+
+/** A queued deployment the deletion of its organization cancelled. */
+export interface CancelledDeployment {
+  readonly id: string;
+  readonly applicationId: string;
+  readonly projectId: string;
+  readonly environmentId: string;
+  readonly releaseId: string;
+}
+
+/** Where an organization's deletion stands: both null when it is not being deleted. */
+export interface OrganizationDeletionState {
+  readonly slug: string;
+  readonly deletionRequestedAt: Date | null;
+  readonly purgeAt: Date | null;
+}
+
+export const ORGANIZATION_DELETION_STORE = Symbol('OrganizationDeletionStore');
+/** The deletion of an organization (#255). Every method but `tenant` runs in its tenant scope. */
+export interface OrganizationDeletionStore {
+  tenant<T>(organizationId: string, work: () => Promise<T>): Promise<T>;
+  /** The organization's state, locked until the transaction ends; null when it does not exist. */
+  lock(organizationId: string): Promise<OrganizationDeletionState | null>;
+  /** Its state, unlocked. */
+  state(organizationId: string): Promise<OrganizationDeletionState | null>;
+  /** Its servers enrolled and not removed. */
+  enrolledServers(organizationId: string): Promise<number>;
+  /** Cancels its queued deployments, which have not started, and answers them. */
+  cancelQueuedDeployments(organizationId: string, now: Date): Promise<CancelledDeployment[]>;
+  markDeleting(organizationId: string, purgeAt: Date, now: Date): Promise<void>;
+  cancelDeletion(organizationId: string, now: Date): Promise<void>;
 }

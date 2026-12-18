@@ -38,8 +38,8 @@ export class PrismaAccountDeletionStore implements AccountDeletionStore, Account
     userId: string,
   ): Promise<{ otherOwner: boolean; deleting: boolean }> {
     // The lock serializes owners of the organization who ask at the same time.
-    await this.database.client
-      .$queryRaw`SELECT id FROM organizations WHERE id = ${organizationId}::uuid FOR UPDATE`;
+    const locked = await this.database.client.$queryRaw<{ purge_at: Date | null }[]>`
+      SELECT purge_at FROM organizations WHERE id = ${organizationId}::uuid FOR UPDATE`;
     const others = await this.database.client.membership.count({
       where: {
         organizationId,
@@ -48,7 +48,7 @@ export class PrismaAccountDeletionStore implements AccountDeletionStore, Account
         user: { status: { not: 'deleting' } },
       },
     });
-    return { otherOwner: others > 0, deleting: false };
+    return { otherOwner: others > 0, deleting: (locked.at(0)?.purge_at ?? null) !== null };
   }
 
   async markDeleting(userId: string, purgeAt: Date, now: Date): Promise<void> {

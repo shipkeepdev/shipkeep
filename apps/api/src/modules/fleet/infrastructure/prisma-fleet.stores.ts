@@ -27,12 +27,15 @@ export class PrismaJoinTokenStore implements JoinTokenStore {
   }
 
   async consume(id: string, nodeId: string, usedAt: Date): Promise<boolean> {
-    // The `usedAt: null` condition makes the update atomic: only one caller can flip it.
-    const result = await this.database.client.joinToken.updateMany({
-      where: { id, usedAt: null },
-      data: { usedAt, usedByNodeId: nodeId },
-    });
-    return result.count === 1;
+    // The `used_at IS NULL` condition makes the update atomic: only one caller can flip it. An
+    // organization being deleted enrolls nothing (ADR 0037, section 8); the shared lock on its row
+    // orders this with a deletion asked at the same time, which counts the servers under its lock.
+    const count = await this.database.client.$executeRaw`
+      UPDATE join_tokens AS t SET used_at = ${usedAt}, used_by_node_id = ${nodeId}::uuid
+      WHERE t.id = ${id}::uuid AND t.used_at IS NULL
+        AND EXISTS (SELECT 1 FROM organizations AS o
+          WHERE o.id = t.organization_id AND o.purge_at IS NULL FOR SHARE)`;
+    return count === 1;
   }
 }
 

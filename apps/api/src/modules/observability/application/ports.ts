@@ -91,3 +91,21 @@ export interface DatabaseSessions {
   /** All its role's idle sessions; the age is how long the oldest has been idle. */
   idle(): Promise<IdleSessions>;
 }
+
+export const OBSERVABILITY_ERASER = Symbol('ObservabilityEraser');
+/**
+ * Removes an organization's metrics and logs when it is purged (ADR 0037, section 8). Each call is
+ * idempotent: a purge that resumes calls it again. A store that is not configured holds nothing.
+ */
+export interface ObservabilityEraser {
+  /** Deletes the organization's series, by their `organization_id` label. */
+  deleteMetrics(organizationId: string, signal: AbortSignal): Promise<'deleted' | 'not_configured'>;
+  /**
+   * Deletes the organization's log lines, by their `org` field. VictoriaLogs deletes as a task of
+   * its own: `running` until it has, then `deleted` once no line of the organization is left.
+   */
+  deleteLogs(
+    organizationId: string,
+    signal: AbortSignal,
+  ): Promise<'deleted' | 'running' | 'not_configured'>;
+}

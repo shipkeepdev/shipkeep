@@ -19,6 +19,9 @@ export const CONFIRMABLE_ACTIONS = {
   'node.container.remove': { permission: 'node.manage', scope: 'organization' },
   // The target is the application id; the permission is checked on its environment.
   'application.delete': { permission: 'environment.update', scope: 'environment' },
+  // The organization itself (ADR 0037, section 8): the target is its id, the name typed its slug.
+  // Owners only; checked by the control plane only.
+  'organization.delete': { permission: 'organization.delete', scope: 'organization' },
   // The requester's own account (ADR 0037, section 8): the target is its id, the name typed its
   // address. It belongs to no organization: its claims carry the account's id as `org`, and only
   // the control plane checks it.

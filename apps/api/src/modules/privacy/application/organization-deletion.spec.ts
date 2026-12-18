@@ -1,0 +1,187 @@
+import { type DomainEvent, NotFoundError, Secret } from '@shipkeep/domain';
+
+import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import type { ConfirmationVerifier } from '../../confirmations/application/confirmation-verifier';
+import type { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
+import type { TenantAccess } from '../../organizations/application/tenant-access';
+
+import { OrganizationDeletion } from './organization-deletion';
+import type { OrganizationDeletionState, OrganizationDeletionStore } from './ports';
+
+const ORG = '01900000-0000-7000-8000-00000000000a';
+const USER = '01900000-0000-7000-8000-00000000000c';
+const NOW = new Date('2026-12-18T20:00:00Z');
+const context = { userId: USER, securityVersion: 2, ip: '203.0.113.9', userAgent: 'spec' };
+
+function setup(
+  options: { state?: OrganizationDeletionState | null; servers?: number; allowed?: boolean } = {},
+) {
+  const steps: string[] = [];
+  const state =
+    options.state === undefined
+      ? { slug: 'acme', deletionRequestedAt: null, purgeAt: null }
+      : options.state;
+  const store: OrganizationDeletionStore = {
+    tenant: (id, work) => {
+      steps.push(`tenant:${id}`);
+      return work();
+    },
+    lock: () => {
+      steps.push('lock');
+      return Promise.resolve(state);
+    },
+    state: () => Promise.resolve(state),
+    enrolledServers: () => Promise.resolve(options.servers ?? 0),
+    cancelQueuedDeployments: () => {
+      steps.push('cancel-queued');
+      return Promise.resolve([
+        { id: 'd1', applicationId: 'a1', projectId: 'p1', environmentId: 'e1', releaseId: 'r1' },
+      ]);
+    },
+    markDeleting: (_id, purgeAt) => {
+      steps.push(`deleting:${purgeAt.toISOString()}`);
+      return Promise.resolve();
+    },
+    cancelDeletion: () => {
+      steps.push('cancelled');
+      return Promise.resolve();
+    },
+  };
+  const authority = {
+    reauthenticated: <T>(
+      _context: unknown,
+      _password: Secret,
+      _factor: unknown,
+      operation: () => Promise<T>,
+    ) => {
+      steps.push('reauthenticated');
+      return operation();
+    },
+    run: <T>(_context: unknown, operation: () => Promise<T>) => operation(),
+  } as unknown as AccountMutationAuthority;
+  const access = {
+    require: (_user: string, permission: string) => {
+      steps.push(`require:${permission}`);
+      return options.allowed === false
+        ? Promise.reject(new NotFoundError('resource'))
+        : Promise.resolve();
+    },
+  } as unknown as TenantAccess;
+  const confirmations = {
+    consume: (_token: Secret, request: unknown) => {
+      steps.push(`confirmation:${JSON.stringify(request)}`);
+      return Promise.resolve('confirmation-id');
+    },
+  } as unknown as ConfirmationVerifier;
+  const bus = new DomainEventBus();
+  const events: DomainEvent[] = [];
+  bus.subscribe((event) => {
+    events.push(event);
+    return Promise.resolve();
+  });
+  return {
+    deletion: new OrganizationDeletion(store, authority, access, confirmations, bus),
+    steps,
+    events,
+  };
+}
+
+const request = (deletion: OrganizationDeletion, given: typeof context = context) =>
+  deletion.request(given, ORG, new Secret('password'), {}, new Secret('token'), NOW);
+
+describe('OrganizationDeletion.request', () => {
+  it('checks the owner, spends the confirmation, cancels what is queued, then schedules', async () => {
+    const { deletion, steps, events } = setup();
+    await expect(request(deletion)).resolves.toEqual({
+      purgeAt: new Date('2026-12-25T20:00:00Z'),
+    });
+    expect(steps).toEqual([
+      'reauthenticated',
+      `tenant:${ORG}`,
+      'require:organization.delete',
+      'lock',
+      `confirmation:${JSON.stringify({ organizationId: ORG, action: 'organization.delete', target: ORG })}`,
+      'cancel-queued',
+      'deleting:2026-12-25T20:00:00.000Z',
+    ]);
+    expect(events.map((event) => [event.type, event.organizationId, event.target.id])).toEqual([
+      ['deployment.cancelled', ORG, 'd1'],
+      ['organization.deletion_requested', ORG, ORG],
+    ]);
+    expect(events[1]?.payload).toEqual({
+      confirmationId: 'confirmation-id',
+      purgeAt: '2026-12-25T20:00:00.000Z',
+    });
+  });
+
+  it('refuses while a server is enrolled, before anything changes', async () => {
+    const { deletion, steps, events } = setup({ servers: 2 });
+    await expect(request(deletion)).rejects.toMatchObject({
+      code: 'organization_has_servers',
+      details: { servers: 2 },
+    });
+    expect(steps).not.toContain('cancel-queued');
+    expect(events).toEqual([]);
+  });
+
+  it('refuses a non-owner, an unknown organization, one being deleted and an API token', async () => {
+    await expect(request(setup({ allowed: false }).deletion)).rejects.toMatchObject({
+      kind: 'not_found',
+    });
+    await expect(request(setup({ state: null }).deletion)).rejects.toMatchObject({
+      kind: 'not_found',
+    });
+    const deleting = { slug: 'acme', deletionRequestedAt: NOW, purgeAt: new Date('2026-12-25') };
+    await expect(request(setup({ state: deleting }).deletion)).rejects.toMatchObject({
+      code: 'organization_deleting',
+    });
+    const { deletion, steps } = setup();
+    await expect(
+      request(deletion, {
+        ...context,
+        apiCredential: { id: USER, value: new Secret('t') },
+      } as typeof context),
+    ).rejects.toMatchObject({ name: 'AuthenticationError' });
+    expect(steps).toEqual([]);
+  });
+});
+
+describe('OrganizationDeletion.cancel', () => {
+  const cancel = (deletion: OrganizationDeletion) =>
+    deletion.cancel(context, ORG, new Secret('password'), {}, NOW);
+
+  it('cancels a deletion before its purge is due, audited', async () => {
+    const purgeAt = new Date('2026-12-25T20:00:00Z');
+    const { deletion, steps, events } = setup({
+      state: { slug: 'acme', deletionRequestedAt: NOW, purgeAt },
+    });
+    await cancel(deletion);
+    expect(steps).toContain('cancelled');
+    expect(events.map((event) => [event.type, event.payload])).toEqual([
+      ['organization.deletion_cancelled', { purgeAt: purgeAt.toISOString() }],
+    ]);
+  });
+
+  it('refuses one not being deleted, and one whose purge is due', async () => {
+    await expect(cancel(setup().deletion)).rejects.toMatchObject({
+      code: 'organization_not_deleting',
+    });
+    const { deletion, steps } = setup({
+      state: { slug: 'acme', deletionRequestedAt: NOW, purgeAt: NOW },
+    });
+    await expect(cancel(deletion)).rejects.toMatchObject({ code: 'organization_purge_started' });
+    expect(steps).not.toContain('cancelled');
+  });
+});
+
+describe('OrganizationDeletion.requestAsOperator', () => {
+  it('schedules the purge at once for --now, audited with the actor given', async () => {
+    const { deletion, steps, events } = setup();
+    const operator = { kind: 'system' as const };
+    await expect(
+      deletion.requestAsOperator(ORG, operator, { immediately: true }, NOW),
+    ).resolves.toEqual({ purgeAt: NOW });
+    expect(steps).toContain(`deleting:${NOW.toISOString()}`);
+    expect(events.at(-1)?.actor).toEqual(operator);
+  });
+});

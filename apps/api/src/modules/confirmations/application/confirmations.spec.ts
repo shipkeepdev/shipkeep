@@ -176,7 +176,7 @@ describe('confirmation tokens end to end', () => {
       setup({ name: null }).commands.issue(context, typed('edge-1'), now),
     ).rejects.toMatchObject({ kind: 'not_found' });
     await expect(
-      setup().commands.issue(context, { ...typed('edge-1'), action: 'organization.delete' }, now),
+      setup().commands.issue(context, { ...typed('edge-1'), action: 'project.delete' }, now),
     ).rejects.toMatchObject({ code: 'unknown_confirmation_action' });
     await expect(
       setup({ allowed: false }).commands.issue(context, typed('edge-1'), now),
