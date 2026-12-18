@@ -15,7 +15,8 @@ Stack: Go (agent and CLI), TypeScript with NestJS (API) and Angular (web UI), Po
 ## Project
 
 - [Source code on GitHub](https://github.com/shipkeepdev/shipkeep): README, issues and roadmap
-- [Installation guide](https://github.com/shipkeepdev/shipkeep/blob/main/docs/INSTALL.md): how to install the prerelease, and what was tested
+- [Documentation](https://docs.shipkeep.dev/): installation, first deployment, deploying from GitHub, concepts, the `shipkeep.yml` and CLI references
+- [Installation guide](https://docs.shipkeep.dev/start/install/): how to install the prerelease, and what was tested
 - [Releases](https://github.com/shipkeepdev/shipkeep/releases)
 - [Website (English)](https://shipkeep.dev/): features, comparison with Coolify, Dokploy and Kamal, pricing
 - [Website (French)](https://shipkeep.dev/fr)

@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://shipkeep.dev"><strong>Website</strong></a> ·
+  <a href="https://docs.shipkeep.dev"><strong>Documentation</strong></a> ·
   <a href="docs/PRODUCT.md"><strong>Product brief</strong></a> ·
   <a href="docs/ARCHITECTURE.md"><strong>Architecture</strong></a> ·
   <a href="docs/PLAN.md"><strong>Roadmap</strong></a> ·
@@ -216,6 +217,8 @@ To send real emails instead, change the `SMTP_*` lines in `.env`. To connect an 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the full rules, all the commands and the test setup.
 
 ## Documentation
+
+The user documentation is at [docs.shipkeep.dev](https://docs.shipkeep.dev): installation, a first deployment, deploying from GitHub, the concepts, and the `shipkeep.yml` and CLI references. It is built from [`apps/docs`](apps/docs) and from `docs/INSTALL.md`. The documents below are the project's own.
 
 - [Product brief](docs/PRODUCT.md)
 - [Architecture](docs/ARCHITECTURE.md)
