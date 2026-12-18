@@ -6106,71 +6106,6 @@
         ]
       }
     },
-    "/api/v1/organizations/{organizationId}/usage": {
-      "get": {
-        "operationId": "organizationUsage",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OrganizationUsageDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "apiToken": []
-          }
-        ],
-        "tags": [
-          "organizations"
-        ]
-      }
-    },
-    "/api/v1/account/organization-allowance": {
-      "get": {
-        "operationId": "allowance",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OrganizationAllowanceDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "organizations"
-        ]
-      }
-    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/metrics": {
       "get": {
         "operationId": "applicationMetrics",
@@ -6731,6 +6666,71 @@
         ],
         "tags": [
           "observability"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/usage": {
+      "get": {
+        "operationId": "organizationUsage",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationUsageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "tags": [
+          "organizations"
+        ]
+      }
+    },
+    "/api/v1/account/organization-allowance": {
+      "get": {
+        "operationId": "allowance",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationAllowanceDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "organizations"
         ]
       }
     }
@@ -10796,99 +10796,6 @@
           "websocketPath"
         ]
       },
-      "QuotaUsageDto": {
-        "type": "object",
-        "properties": {
-          "quota": {
-            "type": "string",
-            "enum": [
-              "servers",
-              "registry",
-              "logs",
-              "deployments",
-              "api_requests"
-            ],
-            "description": "`servers` enrolled; `registry`, bytes of images in the registry; `logs`, log bytes of the UTC day; `deployments` of the last hour, rollbacks not counted; `api_requests` of this minute."
-          },
-          "used": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "limit": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "Null: no limit. At the limit, new work is refused and nothing that runs stops."
-          },
-          "remaining": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "Null: no limit."
-          },
-          "measuredAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "The registry: when the organization's images were last measured."
-          },
-          "reachedAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "The logs: when today's volume was reached; logs after it are dropped until the UTC day ends."
-          }
-        },
-        "required": [
-          "quota",
-          "used",
-          "limit",
-          "remaining"
-        ]
-      },
-      "OrganizationUsageDto": {
-        "type": "object",
-        "properties": {
-          "quotas": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/QuotaUsageDto"
-            }
-          }
-        },
-        "required": [
-          "quotas"
-        ]
-      },
-      "OrganizationAllowanceDto": {
-        "type": "object",
-        "properties": {
-          "owned": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "Organizations the account owns."
-          },
-          "limit": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "How many it may own: its own limit or the installation’s; null for none."
-          },
-          "remaining": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "How many more it may create or receive; null for no limit."
-          }
-        },
-        "required": [
-          "owned",
-          "limit",
-          "remaining"
-        ]
-      },
       "MetricPointDto": {
         "type": "object",
         "properties": {
@@ -11311,6 +11218,99 @@
         "required": [
           "kept",
           "lines"
+        ]
+      },
+      "QuotaUsageDto": {
+        "type": "object",
+        "properties": {
+          "quota": {
+            "type": "string",
+            "enum": [
+              "servers",
+              "registry",
+              "logs",
+              "deployments",
+              "api_requests"
+            ],
+            "description": "`servers` enrolled; `registry`, bytes of images in the registry; `logs`, log bytes of the UTC day; `deployments` of the last hour, rollbacks not counted; `api_requests` of this minute."
+          },
+          "used": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Null: no limit. At the limit, new work is refused and nothing that runs stops."
+          },
+          "remaining": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Null: no limit."
+          },
+          "measuredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The registry: when the organization's images were last measured."
+          },
+          "reachedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The logs: when today's volume was reached; logs after it are dropped until the UTC day ends."
+          }
+        },
+        "required": [
+          "quota",
+          "used",
+          "limit",
+          "remaining"
+        ]
+      },
+      "OrganizationUsageDto": {
+        "type": "object",
+        "properties": {
+          "quotas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuotaUsageDto"
+            }
+          }
+        },
+        "required": [
+          "quotas"
+        ]
+      },
+      "OrganizationAllowanceDto": {
+        "type": "object",
+        "properties": {
+          "owned": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Organizations the account owns."
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many it may own: its own limit or the installation’s; null for none."
+          },
+          "remaining": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many more it may create or receive; null for no limit."
+          }
+        },
+        "required": [
+          "owned",
+          "limit",
+          "remaining"
         ]
       }
     }
