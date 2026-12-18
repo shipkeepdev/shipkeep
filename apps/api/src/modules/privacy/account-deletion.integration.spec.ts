@@ -358,6 +358,11 @@ describe('account deletion against PostgreSQL', () => {
       ],
     );
 
+    // Its own limit on the organizations it may own (#708).
+    await admin.query(
+      `INSERT INTO account_limits (user_id, owned_organizations, updated_at) VALUES ($1, 5, now())`,
+      [userId],
+    );
     const deletion = fixture.app.get(AccountDeletion);
     const developer = context(actor);
     await deletion.request(
@@ -387,6 +392,7 @@ describe('account deletion against PostgreSQL', () => {
       'user_mfa',
       'memberships',
       'confirmation_tokens',
+      'account_limits',
     ]) {
       const column = table === 'users' ? 'id' : 'user_id';
       const left = await admin.query(`SELECT 1 FROM ${table} WHERE ${column} = $1`, [userId]);

@@ -26,7 +26,7 @@ const PAGE = 1000;
  * the password and the second factor; one export an hour; audited as `organization.exported`
  * before anything is read. The export is JSON Lines, one record a line, streamed page by page
  * without holding a transaction across the response: the organization, its members, projects,
- * environments, role bindings, applications with their configuration, secrets and registry
+ * environments, role bindings, its quotas and usage, applications with their configuration, secrets and registry
  * credentials by name and version only, its GitHub App without its keys, releases, deployments,
  * domains, servers and its whole audit log. Never a secret value, a token, a hash or a key.
  */
@@ -90,10 +90,7 @@ export class OrganizationExport {
       version: 1,
       organizationId,
       exportedAt: now.toISOString(),
-      notIncluded: {
-        ...EXPORT_EXCLUSIONS,
-        quotas: 'Quotas and their usage are read on the organization’s page.',
-      },
+      notIncluded: EXPORT_EXCLUSIONS,
     });
     for (const kind of EXPORT_RECORDS) {
       let after: string | undefined;

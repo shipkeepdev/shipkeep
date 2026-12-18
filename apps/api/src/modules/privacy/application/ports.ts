@@ -179,6 +179,8 @@ export interface BackupRecordStore {
  */
 export const EXPORT_RECORDS = [
   'organization',
+  'quota',
+  'usage',
   'member',
   'project',
   'environment',

@@ -42,6 +42,36 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
           deletionRequestedAt: iso(row.deletionRequestedAt),
           purgeAt: iso(row.purgeAt),
         })),
+  // Its own limits, set by the operator; a null keeps the installation's default (ADR 0037).
+  quota: async (client, organizationId, after) =>
+    after.id
+      ? []
+      : (await client.organizationQuota.findMany({ where: { organizationId } })).map(
+          ({ organizationId: id, ...row }) => ({
+            id,
+            servers: row.servers,
+            registryBytes: row.registryBytes?.toString() ?? null,
+            logBytesPerDay: row.logBytesPerDay?.toString() ?? null,
+            deploymentsPerHour: row.deploymentsPerHour,
+            apiRequestsPerMinute: row.apiRequestsPerMinute,
+            updatedAt: iso(row.updatedAt),
+          }),
+        ),
+  // What the control plane measured of it: its images in the registry, its logs of one day.
+  usage: async (client, organizationId, after) =>
+    after.id
+      ? []
+      : (await client.organizationUsage.findMany({ where: { organizationId } })).map(
+          ({ organizationId: id, ...row }) => ({
+            id,
+            registryBytes: row.registryBytes.toString(),
+            registryMeasuredAt: iso(row.registryMeasuredAt),
+            logDay: row.logDay?.toISOString().slice(0, 10) ?? null,
+            logBytes: row.logBytes.toString(),
+            logVolumeReachedAt: iso(row.logVolumeReachedAt),
+            updatedAt: iso(row.updatedAt),
+          }),
+        ),
   member: async (client, organizationId, after, limit) =>
     (
       await client.membership.findMany({

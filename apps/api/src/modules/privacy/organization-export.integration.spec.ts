@@ -89,6 +89,17 @@ describe('organization export against PostgreSQL', () => {
        VALUES ($1, $2, $3, 'web.example.com', now())`,
       [uuidv7(), fixture.organizationId, applicationId],
     );
+    // Its own server limit, and what was measured of its registry.
+    await admin.query(
+      `INSERT INTO organization_quotas (organization_id, servers, updated_at) VALUES ($1, 3, now())`,
+      [fixture.organizationId],
+    );
+    await admin.query(
+      `INSERT INTO organization_usage (organization_id, registry_bytes, updated_at)
+       VALUES ($1, 1048576, now())
+       ON CONFLICT (organization_id) DO UPDATE SET registry_bytes = 1048576`,
+      [fixture.organizationId],
+    );
     // Every hash and ciphertext the organization and its members hold.
     const stored = await admin.query<{ value: string }>(
       `SELECT password_hash AS value FROM users
@@ -154,8 +165,13 @@ describe('organization export against PostgreSQL', () => {
       'images',
       'logs',
       'metrics',
-      'quotas',
       'secrets',
+    ]);
+    expect(byType('quota')).toEqual([
+      expect.objectContaining({ id: fixture.organizationId, servers: 3, registryBytes: null }),
+    ]);
+    expect(byType('usage')).toEqual([
+      expect.objectContaining({ id: fixture.organizationId, registryBytes: '1048576' }),
     ]);
     expect(byType('organization')).toEqual([
       expect.objectContaining({ id: fixture.organizationId, slug: 'tenant' }),
