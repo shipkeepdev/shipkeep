@@ -247,6 +247,8 @@ services:
     network_mode: service:net
     environment:
       SHIPKEEP_DOMAIN: ${SHIPKEEP_DOMAIN:?set SHIPKEEP_DOMAIN in .env}
+      # The most one request may push to the registry: one layer (ADR 0037). 0 caps nothing.
+      SHIPKEEP_REGISTRY_MAX_BLOB: ${SHIPKEEP_REGISTRY_MAX_BLOB:-0}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

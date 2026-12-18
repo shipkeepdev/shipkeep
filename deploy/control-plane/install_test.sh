@@ -903,7 +903,7 @@ documented_unit() {
 # The registry receives only nothing or one bounded bearer token (#543): the Caddyfile, run by the
 # Caddy that Compose pins. There is no registry or API behind it here, so what passes answers 502.
 caddy_test=shipkeep-caddyfile-test-$$
-docker run -d --rm --name "$caddy_test" -e SHIPKEEP_DOMAIN=http://localhost:8080 \
+docker run -d --rm --name "$caddy_test" -e SHIPKEEP_DOMAIN=http://localhost:8080 -e SHIPKEEP_REGISTRY_MAX_BLOB=2GiB \
   -v "$PWD/deploy/control-plane/Caddyfile:/etc/caddy/Caddyfile:ro" \
   --entrypoint timeout "$probe" 120 caddy run --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
 answer() {
@@ -923,6 +923,10 @@ ours="Bearer $(segment 110).$(segment 470).$(segment 86)"
 [[ $(answer /v2/ --header 'Authorization: Basic dXNlcjpwYXNz') == 401 ]] || die 'basic credentials reached the registry'
 [[ $(answer /v2/ --header "Authorization: $ours" --header "Authorization: $ours") == 401 ]] || die 'two tokens reached the registry'
 [[ $(answer /api/v1/ready --header "Authorization: Bearer $(segment 600).x.y") == 502 ]] || die 'the filter reaches beyond the registry'
+# A blob is one request (ADR 0037): appending to an upload is refused before the registry.
+appended=$(docker exec "$caddy_test" sh -c "printf 'PATCH /v2/acme/app/blobs/uploads/x HTTP/1.1\r\nHost: localhost:8080\r\nAuthorization: $ours\r\nContent-Length: 0\r\nConnection: close\r\n\r\n' | nc localhost 8080" | sed -n '1s/^HTTP\/1\.1 \([0-9]*\).*/\1/p')
+[[ $appended == 405 ]] || die 'an upload was appended to'
+[[ $(answer /v2/acme/app/blobs/uploads/x --header "Authorization: $ours") == 502 ]] || die 'an upload was not read'
 docker rm -f "$caddy_test" >/dev/null 2>&1 || true
 
 printf 'Control plane installer checks passed.\n'
