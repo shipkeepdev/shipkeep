@@ -12,6 +12,7 @@ import { SecretsModule } from './modules/secrets/secrets.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { TenantAccessModule } from './modules/organizations/tenant-access.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
+import { OperatorModule } from './modules/operator/operator.module';
 import { AppConfigModule } from './platform/config/config.module';
 import { CryptoModule } from './platform/crypto/crypto.module';
 import { EventsModule } from './platform/events/events.module';
@@ -43,6 +44,7 @@ import { PrismaModule } from './platform/prisma/prisma.module';
     IdentityModule,
     TenantAccessModule,
     OrganizationsModule,
+    OperatorModule,
   ],
 })
 export class AppModule {}

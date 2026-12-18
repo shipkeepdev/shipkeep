@@ -76,7 +76,7 @@ describe('accounts created on the server, against PostgreSQL', () => {
     expect(stored.passwordHash).toMatch(/^\$argon2id\$/);
     expect(sent).toEqual([]);
     expect(await prisma.identityToken.count()).toBe(0);
-    expect((await events(created.id))[0]).toEqual(['identity.created_by_operator', 'system']);
+    expect((await events(created.id))[0]).toEqual(['identity.created_by_operator', 'operator']);
   });
 
   it('refuses an address that already has an account, and leaves that account as it is', async () => {
@@ -119,10 +119,10 @@ describe('accounts created on the server, against PostgreSQL', () => {
       'Authentication failed.',
     );
     await expect(sessions.login(login(second))).resolves.toHaveProperty('userId', created.id);
-    // The operator's commands are the system's acts, never the account's own.
+    // The operator's commands are the operator's acts, never the account's own.
     const recorded = await events(created.id);
-    expect(recorded).toContainEqual(['identity.created_by_operator', 'system']);
-    expect(recorded).toContainEqual(['identity.password_reset_by_operator', 'system']);
+    expect(recorded).toContainEqual(['identity.created_by_operator', 'operator']);
+    expect(recorded).toContainEqual(['identity.password_reset_by_operator', 'operator']);
     expect(recorded.map(([action]) => action)).not.toContain('identity.activated_by_operator');
   });
 
@@ -135,8 +135,8 @@ describe('accounts created on the server, against PostgreSQL', () => {
     // changed. An account that was already active gets the reset event alone.
     expect(await events(grant.userId)).toEqual([
       ['identity.registered', 'system'],
-      ['identity.activated_by_operator', 'system'],
-      ['identity.password_reset_by_operator', 'system'],
+      ['identity.activated_by_operator', 'operator'],
+      ['identity.password_reset_by_operator', 'operator'],
       ['identity.logged_in', 'user'],
     ]);
     // The confirmation link that was sent no longer activates anything.

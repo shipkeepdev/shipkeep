@@ -33,7 +33,7 @@ describe('operator commands of the single-machine installer, against PostgreSQL'
     return Buffer.isBuffer(written) ? written.toString() : '';
   };
 
-  it('creates the organization owned by the account, then a join token for it, both audited as the system', async () => {
+  it('creates the organization owned by the account, then a join token for it, both audited as the operator', async () => {
     const account = await fixture.app
       .get(OperatorAccountCommands)
       .create('installer-owner@example.com', new Secret('first passphrase of the owner'));
@@ -58,7 +58,7 @@ describe('operator commands of the single-machine installer, against PostgreSQL'
           [organizationId, action],
         )
       ).rows.map((row) => row.actor_kind);
-    expect(await audit('organization.created')).toEqual(['system']);
+    expect(await audit('organization.created')).toEqual(['operator']);
 
     const token = (await run({ action: 'join-token', organizationId })).trim();
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -67,7 +67,7 @@ describe('operator commands of the single-machine installer, against PostgreSQL'
       [organizationId],
     );
     expect(stored.rows).toEqual([{ token_hash: hashJoinToken(token), created_by: null }]);
-    expect(await audit('fleet.join_token.issued')).toEqual(['system']);
+    expect(await audit('fleet.join_token.issued')).toEqual(['operator']);
 
     expect(await run({ action: 'ca-fingerprint' })).toMatch(/^sha256:[0-9a-f]{64}\n$/);
   });

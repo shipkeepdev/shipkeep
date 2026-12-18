@@ -1,7 +1,7 @@
 import { PassThrough, Writable } from 'node:stream';
 
 import type { INestApplicationContext } from '@nestjs/common';
-import { ConflictError, NotFoundError, Secret, SYSTEM_ACTOR } from '@shipkeep/domain';
+import { ConflictError, NotFoundError, OPERATOR_ACTOR, Secret } from '@shipkeep/domain';
 
 import { IssueJoinToken } from './modules/fleet/application/issue-join-token';
 import { CERTIFICATE_AUTHORITY } from './modules/fleet/application/ports';
@@ -206,7 +206,7 @@ describe('what those commands do', () => {
     expect(lines(output)).toBe(`Organization created: ${ORG}\n`);
   });
 
-  it('writes the join token alone, to a file or a pipe, issued by the system', async () => {
+  it('writes the join token alone, to a file or a pipe, issued by the operator', async () => {
     const execute = vi
       .fn()
       .mockResolvedValue({ value: new Secret(TOKEN), caFingerprint: 'sha256:x' });
@@ -219,7 +219,7 @@ describe('what those commands do', () => {
       output,
       errors,
     );
-    expect(execute).toHaveBeenCalledWith({ organizationId: ORG, actor: SYSTEM_ACTOR });
+    expect(execute).toHaveBeenCalledWith({ organizationId: ORG, actor: OPERATOR_ACTOR });
     expect(lines(output)).toBe(`${TOKEN}\n`);
     expect(lines(errors)).toBe('');
   });

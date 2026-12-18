@@ -4,7 +4,7 @@ import { AppConfig } from '../../../platform/config/app-config';
 import { parseConfig, type ParsedConfig } from '../../../platform/config/config.schema';
 
 import { issueToken } from './identity-secrets';
-import { SmtpIdentityDelivery } from './smtp-identity-delivery';
+import { noticeText, SmtpIdentityDelivery } from './smtp-identity-delivery';
 
 const transport = vi.hoisted(() => ({ send: vi.fn(), close: vi.fn() }));
 vi.mock('emailjs', () => ({
@@ -65,5 +65,56 @@ describe('SMTP delivery deadline and error boundary', () => {
     ).rejects.toThrow('Identity email delivery failed.');
     expect(transport.close).toHaveBeenCalledWith(true);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("sends an operator's notice with its reason code and slugs, and no link or code", async () => {
+    transport.send.mockResolvedValue({});
+    await new SmtpIdentityDelivery(config).deliver({
+      email: 'Owner@Example.com',
+      purpose: 'notice',
+      notice: { kind: 'account_suspended', reason: 'terms', organizations: ['atelier', 'nord'] },
+      expiresAt: new Date(Date.now() + 3600000),
+    });
+    expect(transport.send).toHaveBeenCalledTimes(1);
+    const sent = transport.send.mock.calls[0]?.[0] as Record<string, string>;
+    expect(sent['to']).toBe('owner@example.com');
+    expect(sent['subject']).toBe('Shipkeep: your account is suspended');
+    expect(sent['text']).toContain('Reason: terms.');
+    expect(sent['text']).toContain('atelier, nord');
+    expect(sent['text']).not.toMatch(/https?:/);
+    expect(transport.close).toHaveBeenCalledWith(true);
+  });
+
+  it('refuses a notice whose reason or slug is not one the schema allows, and sends nothing', async () => {
+    for (const notice of [
+      { kind: 'account_suspended', reason: 'because I said so', organizations: [] },
+      { kind: 'account_suspended', reason: 'abuse', organizations: ['Evil\nBcc: x@example.com'] },
+      { kind: 'organization_suspended', reason: 'abuse', organization: 'a b' },
+      { kind: 'organization_unsuspended', organization: 'x'.repeat(41) },
+      { kind: 'something_else' },
+    ]) {
+      expect(noticeText(notice as never), JSON.stringify(notice)).toBeUndefined();
+      await expect(
+        new SmtpIdentityDelivery(config).deliver({
+          email: 'owner@example.com',
+          purpose: 'notice',
+          notice: notice as never,
+          expiresAt: new Date(Date.now() + 3600000),
+        }),
+      ).rejects.toThrow('Identity email delivery failed.');
+    }
+    expect(transport.send).not.toHaveBeenCalled();
+  });
+
+  it('has words for each notice', () => {
+    expect(noticeText({ kind: 'account_unsuspended' })?.subject).toBe(
+      'your account is no longer suspended',
+    );
+    expect(
+      noticeText({ kind: 'organization_suspended', reason: 'legal', organization: 'nord' })?.text,
+    ).toContain('suspended the organization nord, which you own. Reason: legal.');
+    expect(noticeText({ kind: 'organization_unsuspended', organization: 'nord' })?.subject).toBe(
+      'the organization nord is no longer suspended',
+    );
   });
 });

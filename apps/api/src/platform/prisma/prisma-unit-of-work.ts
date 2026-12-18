@@ -7,12 +7,34 @@ import type { Prisma } from './generated/client';
 import { PrismaService } from './prisma.service';
 import { assertTenantDatabaseRole } from './tenant-database-role';
 
-type ScopeKind = 'tenant' | 'account' | 'enrollment';
+type ScopeKind = 'tenant' | 'account' | 'enrollment' | 'operator';
 interface TransactionContext {
   client: Prisma.TransactionClient;
   scope?: { kind: ScopeKind; id: string; lease: symbol };
 }
 const TOKEN_HASH = /^[a-f0-9]{64}$/;
+/** The one id of the operator's scope: it reads across organizations, never within one. */
+const OPERATOR_SCOPE = 'installation';
+
+/**
+ * Whether this process may read across organizations: set by the operator's command line only
+ * (`main.ts`), never by the control plane that serves requests. No route can then reach it, even
+ * through a bug.
+ */
+let operatorScopeAllowed = false;
+
+/** Called once by the operator's command line, before its application starts (ADR 0037). */
+export function allowOperatorScope(): void {
+  operatorScopeAllowed = true;
+}
+
+/** The scope refused outside the command line. A programming error, never a user's. */
+export class OperatorScopeRefused extends Error {
+  constructor() {
+    super('The operator scope is only for the command line of the control plane.');
+    this.name = 'OperatorScopeRefused';
+  }
+}
 
 /**
  * Repositories participating in a command use `client`, including the synchronous audit
@@ -61,6 +83,17 @@ export class PrismaUnitOfWork {
     return this.runScoped('account', userId, operation);
   }
 
+  /**
+   * Reads across organizations for the operator's command line (ADR 0037, section 5): the
+   * organizations, their memberships, and the audit events of no organization, through SELECT-only
+   * policies. Nothing can be written in it: each change runs in its organization's own scope, which
+   * may follow this one in the same transaction. Refused in any process but the command line.
+   */
+  runOperator<T>(operation: () => Promise<T>): Promise<T> {
+    if (!operatorScopeAllowed) return Promise.reject(new OperatorScopeRefused());
+    return this.runScoped('operator', OPERATOR_SCOPE, operation);
+  }
+
   /** Read the single join token whose SHA-256 hash is `tokenHash` (ADR 0015). The hash must be
    * computed from a presented token. No tenant or account context is active, so no other fleet
    * row is visible and nothing can be written; enrollment continues under `runTenant`.
@@ -70,7 +103,13 @@ export class PrismaUnitOfWork {
   }
 
   private async runScoped<T>(kind: ScopeKind, id: string, operation: () => Promise<T>): Promise<T> {
-    if (kind === 'enrollment' ? !TOKEN_HASH.test(id) : !isTenantId(id))
+    if (
+      kind === 'enrollment'
+        ? !TOKEN_HASH.test(id)
+        : kind === 'operator'
+          ? id !== OPERATOR_SCOPE
+          : !isTenantId(id)
+    )
       throw new InvalidInputError(`invalid_${kind}_context`, 'Invalid database context.');
     try {
       return await this.run(async () => {
@@ -96,7 +135,8 @@ export class PrismaUnitOfWork {
           await current.client.$queryRaw`SELECT
             pg_catalog.set_config('app.org_id', ${kind === 'tenant' ? id : ''}, true) AS organization_context,
             pg_catalog.set_config('app.user_id', ${kind === 'account' ? id : ''}, true) AS account_context,
-            pg_catalog.set_config('app.join_token_hash', ${kind === 'enrollment' ? id : ''}, true) AS enrollment_context`;
+            pg_catalog.set_config('app.join_token_hash', ${kind === 'enrollment' ? id : ''}, true) AS enrollment_context,
+            pg_catalog.set_config('app.operator', ${kind === 'operator' ? 'on' : ''}, true) AS operator_context`;
           result = await this.tenantLease.run(scope.lease, operation);
         } catch (error: unknown) {
           // An aborted SQL transaction also rejects cleanup. Preserve the original domain
@@ -125,5 +165,6 @@ async function clearScope(client: Prisma.TransactionClient): Promise<void> {
   await client.$queryRaw`SELECT
     pg_catalog.set_config('app.org_id', '', true) AS organization_context,
     pg_catalog.set_config('app.user_id', '', true) AS account_context,
-    pg_catalog.set_config('app.join_token_hash', '', true) AS enrollment_context`;
+    pg_catalog.set_config('app.join_token_hash', '', true) AS enrollment_context,
+    pg_catalog.set_config('app.operator', '', true) AS operator_context`;
 }
