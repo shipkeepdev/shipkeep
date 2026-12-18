@@ -24,16 +24,20 @@ const outPath = join(
 
 /** What a field does today, when the schema alone would say more than Shipkeep does. */
 const NOTES = {
+  name: 'It identifies the application: a configuration with another name is refused.',
   'build.type':
-    'Only `image` works today. `dockerfile`, `railpack` and `nixpacks` describe builds, which are planned: the control plane refuses them.',
-  'build.context': 'For builds, which are planned.',
-  'build.dockerfile': 'For builds, which are planned.',
-  'build.args': 'For builds, which are planned.',
+    "`image` runs an image that is already built. `dockerfile`, `railpack` and `nixpacks` build the image from the application's GitHub repository, at the commit deployed, on the server of its first replica, and push it to the installation's registry. They work only for an application created from its repository: one created from a pasted file or with the CLI runs an `image`.",
+  'build.dockerfile':
+    'Dockerfile builds only: Railpack and Nixpacks write their own, and the schema refuses this field with them.',
+  'build.args':
+    "Passed to the build. Railpack reads them as build secrets; Nixpacks also sets them in the image's environment, where the running container sees them. Names starting with `BUILDKIT_` are refused: they are BuildKit's own settings.",
   'run.healthcheck':
     'Each replica is probed on `run.port` until it is healthy. A replica that is not healthy before the deadline (the start period plus 2 minutes, at most 30 minutes) fails the deployment, and the previous release keeps serving.',
   'run.healthcheck.unhealthy_threshold': 'Accepted, not applied yet.',
   release:
     'Runs once per release, on the server of the first replica, before that replica starts. A non-zero exit fails the deployment. A rollback does not run it again.',
+  'scale.placement.labels':
+    'Servers have no labels yet, and nothing sets one: a label required here leaves no server for the replicas, and the deployment fails at placement.',
   'scale.placement.nodes': 'Server names. A replica goes only to one of them.',
   domains:
     'Each domain gets a certificate once its DNS record points to a server that runs the application. Wildcards are refused until DNS-01 exists.',
@@ -46,11 +50,13 @@ const NOTES = {
   'deploy.strategy':
     'Every deployment is `rolling`: the new replicas start, the traffic switches, then the previous ones stop. `recreate` is refused for now.',
   'deploy.keep_images': 'Refused for now: servers do not remove old images yet.',
-  compose: 'Compose applications are planned: the control plane refuses them for now.',
+  compose: 'Compose applications are planned: the control plane does not deploy them yet.',
 };
 
 /** Defaults the control plane applies to a field left out. */
 const DEFAULTS = {
+  'build.context': "the repository's root",
+  'build.dockerfile': '`Dockerfile`',
   'run.healthcheck.interval': '`5s`',
   'run.healthcheck.timeout': '`2s`',
   'run.healthcheck.start_period': '`0s`',
@@ -156,7 +162,9 @@ tableOfContents:
 
 ${schema.description}
 
-The file is checked against its [JSON Schema](https://github.com/shipkeepdev/shipkeep/blob/main/packages/config-schema/shipkeep.schema.json) when it is saved, by the web UI, the CLI and the control plane. Durations are written like \`30s\`, \`10m\` or \`1m30s\`, and sizes like \`512Mi\` or \`2Gi\`.
+An application created from a GitHub repository reads the file from the branch and the path chosen when it was created, \`shipkeep.yml\` at the root by default. One created from a pasted file or with the CLI keeps it in the control plane.
+
+The file is checked against its [JSON Schema](https://github.com/shipkeepdev/shipkeep/blob/main/packages/config-schema/shipkeep.schema.json) by the web UI, the CLI and the control plane, when it is saved or read from its repository. Durations are written like \`30s\`, \`10m\` or \`1m30s\`, and sizes like \`512Mi\` or \`2Gi\`.
 
 A minimal application:
 
