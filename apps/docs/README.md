@@ -12,4 +12,4 @@ pnpm nx run docs:serve    # http://localhost:4321, reloads on change
 pnpm nx run docs:build    # apps/docs/dist
 ```
 
-Publishing the site, and its domain, are the maintainer's step.
+The site's address is `https://docs.shipkeep.dev` (`site` in `astro.config.mjs`), which gives the pages their canonical URLs and the build its sitemap. Publishing the site, and its domain, are the maintainer's step.

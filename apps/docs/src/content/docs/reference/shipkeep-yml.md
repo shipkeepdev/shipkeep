@@ -9,7 +9,9 @@ tableOfContents:
 
 Configuration of one Shipkeep application, stored as shipkeep.yml at the root of its repository (SPEC section 2). Unknown keys are errors. Secrets are referenced by name only.
 
-The file is checked against its [JSON Schema](https://github.com/shipkeepdev/shipkeep/blob/main/packages/config-schema/shipkeep.schema.json) when it is saved, by the web UI, the CLI and the control plane. Durations are written like `30s`, `10m` or `1m30s`, and sizes like `512Mi` or `2Gi`.
+An application created from a GitHub repository reads the file from the branch and the path chosen when it was created, `shipkeep.yml` at the root by default. One created from a pasted file or with the CLI keeps it in the control plane.
+
+The file is checked against its [JSON Schema](https://github.com/shipkeepdev/shipkeep/blob/main/packages/config-schema/shipkeep.schema.json) by the web UI, the CLI and the control plane, when it is saved or read from its repository. Durations are written like `30s`, `10m` or `1m30s`, and sizes like `512Mi` or `2Gi`.
 
 A minimal application:
 
@@ -35,6 +37,8 @@ Schema version. Only 1 exists.
 
 Application name, unique inside its environment.
 
+> It identifies the application: a configuration with another name is refused.
+
 ## `build`
 
 **Type:** object.
@@ -45,23 +49,23 @@ Application name, unique inside its environment.
 
 How the image is produced.
 
-> Only `image` works today. `dockerfile`, `railpack` and `nixpacks` describe builds, which are planned: the control plane refuses them.
+> `image` runs an image that is already built. `dockerfile`, `railpack` and `nixpacks` build the image from the application's GitHub repository, at the commit deployed, on the server of its first replica, and push it to the installation's registry. They work only for an application created from its repository: one created from a pasted file or with the CLI runs an `image`.
 
 ### `build.context`
 
-**Type:** string, at most 1024 characters.
+**Type:** string, at most 1024 characters. **Default:** the repository's root.
 
 Path relative to the repository root. No parent directory segments.
 
-> For builds, which are planned.
+> The server's agent accepts less than the schema: at most 255 bytes, in segments of ASCII letters, digits, `_`, `@`, `+`, `-` and `.` that do not start with a dot. A path the schema accepts beyond that, such as `.docker` or one with a space, fails the build. Empty and `.` segments are dropped first, so `./api/` is `api`.
 
 ### `build.dockerfile`
 
-**Type:** string, at most 1024 characters.
+**Type:** string, at most 1024 characters. **Default:** `Dockerfile`.
 
-Path relative to the repository root. No parent directory segments.
+Path of the Dockerfile inside build.context. No parent directory segments.
 
-> For builds, which are planned.
+> Dockerfile builds only: Railpack and Nixpacks write their own, and the schema refuses this field with them. The agent limits this path as it does `build.context`: `.docker/Dockerfile` fails the build.
 
 ### `build.args`
 
@@ -69,7 +73,7 @@ Path relative to the repository root. No parent directory segments.
 
 Build arguments. Non-secret values only.
 
-> For builds, which are planned.
+> Passed to the build. Railpack reads them as build secrets; Nixpacks also sets them in the image's environment, where the running container sees them. Names starting with `BUILDKIT_` are refused: they are BuildKit's own settings.
 
 ### `build.image`
 
@@ -205,6 +209,8 @@ Kubernetes-style size, for example 512Mi or 2Gi. A bare number is bytes. Zero is
 
 Required node labels.
 
+> Servers have no labels yet, and nothing sets one: a label required here leaves no server for the replicas, and the deployment fails at placement.
+
 ### `scale.placement.nodes`
 
 **Type:** list of string, at most 100 items, no duplicates.
@@ -333,7 +339,7 @@ Go-style duration, for example 30s, 10m, 72h or 1m30s.
 
 **Type:** object.
 
-> Compose applications are planned: the control plane refuses them for now.
+> Compose applications are planned: the control plane does not deploy them yet.
 
 ### `compose.file`
 

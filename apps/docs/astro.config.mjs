@@ -5,6 +5,8 @@ import starlight from '@astrojs/starlight';
 import { defineConfig, passthroughImageService } from 'astro/config';
 
 export default defineConfig({
+  // The site's address, for canonical URLs and the sitemap, which Starlight adds when it is set.
+  site: 'https://docs.shipkeep.dev',
   // No image processing: the pages use SVG and the demo recording as they are.
   image: { service: passthroughImageService() },
   integrations: [

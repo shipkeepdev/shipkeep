@@ -3,7 +3,7 @@ title: First deployment
 description: Create a project and an environment, deploy a container image, give it a domain, and roll it back, from the web UI or the CLI.
 ---
 
-This page deploys a public container image, `nginx:1.27`, and gives it a domain with HTTPS. Shipkeep deploys container images today; building from a Git repository is planned.
+This page deploys a public container image, `nginx:1.27`, and gives it a domain with HTTPS. To build an application from a GitHub repository and deploy it on every push, see [Deploy from GitHub](/guides/deploy-from-github/): it starts from the project and the environment created below.
 
 ## Before you start
 
@@ -36,6 +36,8 @@ Applications live in an environment, inside a project. Shipkeep creates neither 
      port: 80
      healthcheck:
        path: /
+   # domains: [app.example.com]
+   # secrets: [DATABASE_URL]
    ```
 
    - `name` is the application's name in its environment: 3 to 40 lowercase letters, digits and dashes.
@@ -56,12 +58,14 @@ Open the application, then select **Deploy**. Each step shows as it happens. On 
 4. **Health check**: each replica answers on `run.healthcheck.path`.
 5. **Switchover**: the routes switch to the new replicas. Then **Draining** stops the previous ones, if any.
 
+A `release` command in the file adds a **Release command** step, which runs it once before the replicas start.
+
 The status turns **live** once it succeeded. If a step fails, the deployment says why, and the release before it keeps serving.
 
 ## 4. Give it a domain
 
 1. On a public DNS server, point the domain at the server's public address, with an `A` or `AAAA` record. The server must answer on ports 80 and 443.
-2. On **Servers**, an administrator records that address under **Public address**, with **Set**. The application's **Domains** section then tells whether the domain points at it.
+2. On **Servers**, an administrator records that address under **Public address**, with **Set**, then **Save addresses**. The **Domains** section of the application's **Configuration** tab then tells whether the domain points at a server that runs it.
 3. On the application's **Configuration** tab, select **Edit shipkeep.yml** and add the domain:
 
    ```yaml
@@ -91,14 +95,14 @@ Each name becomes an environment variable of the container. A deployment that na
 
 - **Roll back**: on the **Deployments** tab, **Roll back** deploys an earlier release that succeeded, the same way.
 - **Stop**: on the **Configuration** tab, the **Danger zone** has **Stop**, then **Stop it now**. It removes the application's routes and replicas, and frees their room on the servers. Its releases stay, and **Start** deploys the last one again.
-- **Maintenance**: in the same place, **Enable**, then **Enable it now**, shows visitors a maintenance page while the replicas keep running. Deploying waits until you **Disable** it.
+- **Maintenance**: in the same place, **Enable**, then **Enable it now**, shows visitors a maintenance page while the replicas keep running. Deploying is refused until you **Disable** it.
 
 ## With the CLI
 
 The `shipkeep` CLI does the same from a terminal or a CI job.
 
-1. **Create an API token.** On your account page, open **API tokens**, then **Create API token**.
-   - Choose the organization, the project and the environment.
+1. **Create an API token.** On the environment's page, under **Use from the CLI**, select **Create an API token for this environment**. It opens **API tokens** on your account page, with the environment chosen.
+   - Check the organization, the project and the environment.
    - Tick **Read environments, applications and deployments**, **Change applications and deploy them**, and **Set and remove secrets**.
    - The token is shown once. Copy it and keep it in a password manager.
 2. **Sign in.** The token is read from a prompt or from standard input, never from a flag:
@@ -114,16 +118,16 @@ The `shipkeep` CLI does the same from a terminal or a CI job.
    ```
 
 4. **Deploy.** The organization, project and environment are given as identifiers.
-   - The web UI does not show them yet. They are in the browser's address bar on the environment's page: `/orgs/<organization>/projects/<project>/environments/<environment>`.
-   - Instead of flags, you can set `SHIPKEEP_ORG`, `SHIPKEEP_PROJECT` and `SHIPKEEP_ENV`.
+   - The environment's page shows them under **Use from the CLI**.
+   - Instead of flags, you can set `SHIPKEEP_ORG`, `SHIPKEEP_PROJECT` and `SHIPKEEP_ENV`: **Copy export command** copies the line that sets all three, to paste in your shell.
 
    ```sh
    shipkeep deploy --org <organization> --project <project> --env <environment>
    ```
 
-   `deploy` creates the application the first time and saves its configuration after that, then deploys it and follows it until it succeeds or fails.
+   `deploy` creates the application the first time and saves its configuration after that, then deploys it and follows it until it succeeds or fails. It sends a file that runs an image: an application from GitHub takes its configuration from its repository instead.
 
-5. **Follow and roll back.** These commands need the same identifiers as `deploy`, which saves only the address and the token. Set the three variables once in your shell, for example `export SHIPKEEP_ORG=… SHIPKEEP_PROJECT=… SHIPKEEP_ENV=…`, or pass `--org`, `--project` and `--env` to each.
+5. **Follow and roll back.** These commands need the same identifiers as `deploy`, which saves only the address and the token: set the three variables once in your shell, or pass `--org`, `--project` and `--env` to each.
    - `shipkeep status` lists the applications of the environment, with their last deployment and their running replicas.
    - `shipkeep rollback` returns to the last good deployment of an earlier release.
    - `shipkeep secrets set DATABASE_URL` reads the value from a hidden prompt or a pipe.
