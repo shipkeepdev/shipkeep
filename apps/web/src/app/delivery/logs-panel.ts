@@ -10,7 +10,7 @@ import {
 } from '@angular/core';
 
 import { Icon } from '../shell/icon';
-import { T } from '../ui/i18n';
+import { LocalDate, T } from '../ui/i18n';
 
 import { DeliveryApi, type EnvironmentRef, type LogLine } from './delivery-api';
 import {
@@ -35,7 +35,7 @@ const LIMIT = 200;
  */
 @Component({
   selector: 'sk-application-logs',
-  imports: [Icon, T],
+  imports: [Icon, LocalDate, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-3' },
   template: `
@@ -44,6 +44,14 @@ const LIMIT = 200;
         <span>{{ 'The logs could not be loaded.' | t }}</span>
         <button class="btn btn-sm" type="button" (click)="reload()">{{ 'Retry' | t }}</button>
       </div>
+    }
+    @if (notKept(); as gap) {
+      <p class="note note-warn" role="status">
+        <sk-icon name="alert-triangle" class="text-amber" />{{
+          'This organization reached its log volume for today at {time}: newer lines are not kept until the day ends (UTC).'
+            | t: { time: (gap.from | localDate: 'shortTime') }
+        }}
+      </p>
     }
     @if (kept() === false) {
       <p class="note">
@@ -146,6 +154,10 @@ export class LogsPanel {
   protected readonly live = signal(true);
   protected readonly lines = signal<LogLine[]>([]);
   protected readonly kept = signal<boolean | null>(null);
+  /** Lines its organization's log volume of the day did not keep (ADR 0037), when shown. */
+  protected readonly notKept = signal<{ readonly from: string; readonly until: string } | null>(
+    null,
+  );
   protected readonly loading = signal(false);
   protected readonly failed = signal(false);
   protected readonly clock = clock;
@@ -218,6 +230,7 @@ export class LogsPanel {
     this.reading = read;
     try {
       let kept = true;
+      let notKept: { from: string; until: string } | undefined;
       // From a little before the newest line, a line another server sent late still shows.
       const read =
         !fresh && from
@@ -229,14 +242,18 @@ export class LogsPanel {
                 order: 'oldest',
               });
               kept = answer.kept;
+              notKept = answer.notKept ?? notKept;
               return answer;
             }, from)
           : await this.api.logs(this.environment(), this.applicationId(), query).then((answer) => {
               kept = answer.kept;
+              notKept = answer.notKept;
               return { lines: answer.lines, resume: undefined };
             });
       if (generation !== this.generation) return;
       this.kept.set(kept);
+      // A fresh read says whether its period has a gap; a live read only adds one.
+      if (fresh || notKept) this.notKept.set(notKept ?? null);
       this.lines.set(mergeLines(fresh ? [] : this.lines(), read.lines));
       this.shown = asking;
       this.resume = read.resume;

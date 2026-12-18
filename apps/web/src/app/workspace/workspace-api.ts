@@ -17,6 +17,8 @@ export type Environment = Schema<'EnvironmentDto'>;
 export type RegistryCredentials = Schema<'RegistryCredentialsDto'>;
 export type OrganizationMetrics = Schema<'OrganizationMetricsDto'>;
 export type OrganizationMetricsRange = '24h' | '7d' | '30d';
+export type QuotaUsage = Schema<'QuotaUsageDto'>;
+export type OrganizationAllowance = Schema<'OrganizationAllowanceDto'>;
 type Result<T> = { data?: T; error?: unknown; response: Response };
 
 /** Session-cookie client for organizations, projects and environments (same origin only). */
@@ -203,6 +205,21 @@ export class WorkspaceApi {
         params: { path: { organizationId, registryId } },
       }),
     );
+  }
+
+  /** What the organization uses of each quota, and its limits (ADR 0037). */
+  async usage(organizationId: string): Promise<readonly QuotaUsage[]> {
+    return (
+      await this.required(() =>
+        this.client.GET('/api/v1/organizations/{organizationId}/usage', {
+          params: { path: { organizationId } },
+        }),
+      )
+    ).quotas;
+  }
+  /** The organizations the signed-in account owns, and how many more it may create. */
+  organizationAllowance(): Promise<OrganizationAllowance> {
+    return this.required(() => this.client.GET('/api/v1/account/organization-allowance'));
   }
 
   /** Headers the generated types require; the browser request filter sets the real values. */

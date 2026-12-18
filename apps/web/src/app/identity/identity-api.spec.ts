@@ -228,4 +228,29 @@ describe('requestProblem', () => {
     for (const index of [-1, 1.5, 1000, '1'])
       expect(requestProblem({ code: 'a_b', details: { index } })).toEqual({ code: 'a_b' });
   });
+
+  it('keeps the quota a refusal names, and only a known one (ADR 0037)', () => {
+    expect(
+      requestProblem({ code: 'quota_exceeded', details: { quota: 'servers', limit: 3, used: 3 } }),
+    ).toEqual({ code: 'quota_exceeded', quota: 'servers' });
+    expect(
+      requestProblem({ code: 'rate_limited', details: { quota: 'organizations_per_network' } }),
+    ).toEqual({ code: 'rate_limited', quota: 'organizations_per_network' });
+    for (const quota of ['<b>', 'constructor', '__proto__', 7, 'Servers'])
+      expect(requestProblem({ code: 'quota_exceeded', details: { quota } })).toEqual({
+        code: 'quota_exceeded',
+      });
+    // Each refusal says what to do, never the server's text.
+    expect(
+      new IdentityRequestError(409, 0, { code: 'quota_exceeded', quota: 'organizations_owned' })
+        .message,
+    ).toMatch(/owns as many organizations/);
+    expect(
+      new IdentityRequestError(429, 60, { code: 'rate_limited', quota: 'api_requests' }).message,
+    ).toMatch(/too many requests this minute/);
+    // Without a known quota, the generic text of its status.
+    expect(new IdentityRequestError(409, 0, { code: 'quota_exceeded' }).message).toMatch(
+      /conflicts/,
+    );
+  });
 });
