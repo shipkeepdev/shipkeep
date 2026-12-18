@@ -172,7 +172,7 @@ export class IdentityReplayInterceptor implements NestInterceptor {
           );
         }
       }
-      if (result.replayed && route === 'auth/login') {
+      if (result.replayed && (route === 'auth/login' || route === 'auth/account/keep')) {
         // A later reset, logout, expiry or privilege change must invalidate cached grants too.
         const header = snapshot.cookies.map((cookie) => cookie.split(';')[0]).join('; ');
         try {

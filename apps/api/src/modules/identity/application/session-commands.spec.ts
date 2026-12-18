@@ -69,6 +69,7 @@ describe('SessionCommands.assertLive', () => {
     ['a session past its absolute lifetime', { session: { createdAt: new Date('2020-01-01') } }],
     ['a session of another user', { session: { userId: 'u2' } }],
     ['a disabled account', { user: { status: 'disabled' } }],
+    ['an account being deleted', { user: { status: 'deleting' } }],
     ['a password change since sign-in', { user: { securityVersion: 4 } }],
   ])('refuses %s', async (_, overrides) => {
     const { service } = commands(overrides);

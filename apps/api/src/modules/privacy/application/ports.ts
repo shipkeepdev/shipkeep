@@ -1,0 +1,121 @@
+import type { PurgeOutcome } from '../domain/privacy';
+
+/** An organization the account owns, as the sole-owner refusal names it. */
+export interface OwnedOrganization {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string;
+}
+
+export const ACCOUNT_DELETION_STORE = Symbol('AccountDeletionStore');
+/**
+ * Deletion and export of an account. Methods run inside the caller's transaction, in the scope
+ * each one names: the account's own (`account`), an organization's (`tenant`), or none.
+ */
+export interface AccountDeletionStore {
+  /** The account's own scope: its memberships and organizations, its confirmations. */
+  account<T>(userId: string, work: () => Promise<T>): Promise<T>;
+  /** An organization's tenant scope. */
+  tenant<T>(organizationId: string, work: () => Promise<T>): Promise<T>;
+  /** The organizations the account owns, in id order. Account scope. */
+  ownedOrganizations(userId: string): Promise<OwnedOrganization[]>;
+  /**
+   * Tenant scope. Locks the organization until the transaction ends, so that two owners asking at
+   * once cannot both leave it, and says whether it keeps an owner other than this account whose
+   * account is not being deleted, and whether the organization is being deleted itself.
+   */
+  ownership(
+    organizationId: string,
+    userId: string,
+  ): Promise<{ readonly otherOwner: boolean; readonly deleting: boolean }>;
+  /**
+   * The account becomes `deleting` until `purgeAt`. Its security version advances, and every
+   * session, API token and pending link ends. No scope.
+   */
+  markDeleting(userId: string, purgeAt: Date, now: Date): Promise<void>;
+  /**
+   * Takes the account's export slot: true and recorded when its last export is older than
+   * `since`, or none; false otherwise. No scope.
+   */
+  claimExport(userId: string, since: Date, now: Date): Promise<boolean>;
+  /** When the account last exported; null when never. No scope. */
+  lastExport(userId: string): Promise<Date | null>;
+  /** The address of an active account, the name its deletion is confirmed with; null otherwise. */
+  activeEmail(userId: string): Promise<string | null>;
+}
+
+/** The account as its export shows it: never a hash, a seed or a secret. */
+export interface AccountProfile {
+  readonly id: string;
+  readonly email: string;
+  readonly displayName: string | null;
+  readonly status: string;
+  readonly emailVerifiedAt: Date | null;
+  readonly createdAt: Date;
+  readonly secondFactor: { readonly enabled: boolean; readonly enabledAt: Date | null };
+  readonly recoveryCodesLeft: number;
+}
+
+export interface ExportedSession {
+  readonly id: string;
+  readonly ip: string;
+  readonly userAgent: string;
+  readonly createdAt: Date;
+  readonly lastSeenAt: Date;
+  readonly expiresAt: Date;
+  readonly revokedAt: Date | null;
+}
+
+export interface ExportedApiToken {
+  readonly id: string;
+  readonly name: string;
+  readonly scopes: unknown;
+  readonly organizationId: string | null;
+  readonly projectId: string | null;
+  readonly createdAt: Date;
+  readonly expiresAt: Date;
+  readonly revokedAt: Date | null;
+  readonly lastUsedAt: Date | null;
+}
+
+export interface ExportedMembership {
+  readonly organizationId: string;
+  readonly organizationName: string;
+  readonly organizationSlug: string;
+  readonly role: string;
+  readonly createdAt: Date;
+}
+
+export interface ExportedEvent {
+  readonly id: string;
+  readonly organizationId: string | null;
+  readonly actorKind: string;
+  readonly actorId: string | null;
+  readonly ip: string | null;
+  readonly action: string;
+  readonly targetType: string;
+  readonly targetId: string;
+  readonly metadata: unknown;
+  readonly createdAt: Date;
+}
+
+export const ACCOUNT_EXPORT_STORE = Symbol('AccountExportStore');
+/** Reads of an account's export. Each runs in a short transaction of its own. */
+export interface AccountExportStore {
+  profile(userId: string): Promise<AccountProfile | null>;
+  /** Sessions after `after` (an id), in id order, at most `limit`. */
+  sessions(userId: string, after: string | undefined, limit: number): Promise<ExportedSession[]>;
+  apiTokens(userId: string, after: string | undefined, limit: number): Promise<ExportedApiToken[]>;
+  memberships(userId: string): Promise<ExportedMembership[]>;
+  /** The account's own events (no organization), after `after`, in id order. */
+  events(userId: string, after: string | undefined, limit: number): Promise<ExportedEvent[]>;
+}
+
+export const PURGE_STORE = Symbol('PurgeStore');
+/** What the purge reads and calls; the purge function itself does the work (ADR 0037). */
+export interface PurgeStore {
+  /** Accounts whose purge is due at `now`, oldest due first, at most `limit`. */
+  dueAccounts(now: Date, limit: number): Promise<string[]>;
+  /** Calls the purge function for one account. */
+  purgeAccount(userId: string): Promise<PurgeOutcome>;
+}

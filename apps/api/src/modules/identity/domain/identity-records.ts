@@ -6,8 +6,10 @@ export interface UserRecord {
   /** Shown instead of the address; never used to sign in (issue #251). */
   readonly displayName?: string | null;
   readonly passwordHash: Secret;
-  readonly status: 'pending' | 'active' | 'disabled';
+  /** `deleting`: its deletion was asked; it is purged at `purgeAt` (ADR 0037, section 8). */
+  readonly status: 'pending' | 'active' | 'disabled' | 'deleting';
   readonly emailVerifiedAt: Date | null;
+  readonly purgeAt?: Date | null;
   readonly securityVersion: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;

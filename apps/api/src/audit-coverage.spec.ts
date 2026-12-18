@@ -22,6 +22,10 @@ const READ_ONLY: readonly string[] = [
 const AUDITED: Readonly<Record<string, readonly string[]>> = {
   'POST /api-tokens': ['identity.api_token_created'],
   'POST /api-tokens/:id/revoke': ['identity.api_token_revoked'],
+  'POST /auth/account/delete': ['identity.deletion_requested'],
+  'POST /auth/account/export': ['identity.exported'],
+  'POST /auth/account/keep': ['identity.deletion_cancelled', 'identity.logged_in'],
+  'POST /auth/confirmations': ['confirmation.issued'],
   'POST /auth/login': ['identity.logged_in'],
   'POST /auth/logout': ['identity.logged_out'],
   'POST /auth/mfa/disable': ['identity.mfa_disabled'],

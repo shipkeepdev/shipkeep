@@ -12,7 +12,11 @@ export interface ConfirmationRecord {
 }
 
 export const CONFIRMATION_STORE = Symbol('ConfirmationStore');
-/** Both methods run inside the caller's tenant transaction (`runTenant`). */
+/**
+ * Every method runs inside the caller's tenant transaction (`runTenant`), or, for an action on the
+ * account itself, in the account's own scope (`runAccountDiscovery`): such a row belongs to no
+ * organization.
+ */
 export interface ConfirmationStore {
   insert(record: ConfirmationRecord): Promise<void>;
   /** Marks the token used if it is unused, unexpired and bound to exactly this request and user. */
@@ -24,6 +28,8 @@ export interface ConfirmationStore {
 export const CONFIRMATION_TRANSACTION = Symbol('ConfirmationTransaction');
 export interface ConfirmationTransaction {
   runTenant<T>(organizationId: string, work: () => Promise<T>): Promise<T>;
+  /** The account's own scope: its confirmations of actions on itself. */
+  runAccountDiscovery<T>(userId: string, work: () => Promise<T>): Promise<T>;
 }
 
 /** The current name of a confirmable resource, typed back by the user. */
