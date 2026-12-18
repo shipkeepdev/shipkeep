@@ -68,7 +68,9 @@ describe('GET /api/v1/health/components', () => {
     vi.spyOn(prisma, 'onModuleInit').mockResolvedValue(undefined);
     vi.spyOn(prisma, 'onModuleDestroy').mockResolvedValue(undefined);
     await app.init();
-  });
+    // The modules are imported here, after the settings: under the load of the whole suite, that
+    // takes longer than a hook's default 10 seconds.
+  }, 60_000);
 
   beforeEach(() => {
     states = allOk();
