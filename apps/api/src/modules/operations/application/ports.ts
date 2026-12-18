@@ -76,9 +76,11 @@ export interface OperationHandler<Intent = unknown, Result = unknown> {
   result(value: unknown): Result | undefined;
   /**
    * Makes the change, idempotent by construction: a second attempt finds what the first did. It
-   * throws when it cannot tell yet; never when the outcome is known.
+   * throws when it cannot tell yet; never when the outcome is known. It starts no change outside
+   * once `inTime` answers false, and throws then: the attempt's claim is about to lapse, and
+   * another attempt may take over and find what this one did.
    */
-  apply(operation: ExternalOperation<Intent, Result>): Promise<Result>;
+  apply(operation: ExternalOperation<Intent, Result>, inTime: () => boolean): Promise<Result>;
   /** The events that audit the operation once its result is recorded. */
   completed(operation: ExternalOperation<Intent, Result>, result: Result, now: Date): DomainEvent[];
   /** The events that audit an operation whose outcome stayed unknowable. */

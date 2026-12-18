@@ -2,7 +2,7 @@ import { createEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
 import { describe, expect, it } from 'vitest';
 
 import { memoryOperations } from '../../../testing/memory-operations';
-import type { ExternalOperation } from '../domain/external-operation';
+import { CLAIM_MARGIN_MS, CLAIM_MS, type ExternalOperation } from '../domain/external-operation';
 
 import type { OperationHandler } from './ports';
 
@@ -18,8 +18,12 @@ function handler(answer: Result = { deleted: ['1'], kept: [], absent: [], failed
   let applied = 0;
   let hold: Promise<void> | undefined;
   const subject: OperationHandler<Intent, Result> = {
-    intent: (value) =>
-      value && typeof value === 'object' && 'repository' in value ? (value as Intent) : undefined,
+    // The fields it reads, and nothing else.
+    intent: (value) => {
+      if (!value || typeof value !== 'object' || !('repository' in value)) return undefined;
+      const { repository, candidates } = value as Intent;
+      return { repository, candidates };
+    },
     result: (value) =>
       value && typeof value === 'object' && 'deleted' in value ? (value as Result) : undefined,
     apply: async () => {
@@ -81,12 +85,27 @@ describe('external operations', () => {
     }).toThrow();
   });
 
+  it('stores only the intent its handler reads (CodeRabbit on #690)', async () => {
+    const memory = memoryOperations();
+    memory.operations.register('registry_tag_deletion', handler().subject);
+    const id = await memory.operations.begin(
+      {
+        organizationId: ORG,
+        kind: 'registry_tag_deletion',
+        applicationId: null,
+        intent: { ...intent, token: 'sk_test_fake_never_stored' },
+      },
+      NOW,
+    );
+    expect(memory.rows.get(id)?.intent).toEqual(intent);
+  });
+
   it('audits an operation once, whatever runs it again', async () => {
     const memory = memoryOperations();
     const h = handler();
     memory.operations.register('registry_tag_deletion', h.subject);
     const id = await begin(memory.operations);
-    for (let i = 0; i < 3; i++) await memory.operations.run(ORG, id, NOW);
+    for (let i = 0; i < 3; i++) await memory.operations.run(ORG, id, () => NOW);
     expect(h.applied()).toBe(1);
     expect(memory.events).toHaveLength(1);
     expect(memory.rows.get(id)?.state).toBe('completed');
@@ -100,8 +119,8 @@ describe('external operations', () => {
     let release: () => void = () => undefined;
     first.holdUntil(new Promise<void>((resolve) => (release = resolve)));
     // The first attempt applies and waits; recovery comes meanwhile and does not apply it.
-    const slow = memory.operations.run(ORG, id, NOW);
-    await expect(memory.operations.run(ORG, id, NOW)).rejects.toThrow(
+    const slow = memory.operations.run(ORG, id, () => NOW);
+    await expect(memory.operations.run(ORG, id, () => NOW)).rejects.toThrow(
       'external operation in progress',
     );
     release();
@@ -109,7 +128,7 @@ describe('external operations', () => {
     expect(first.applied()).toBe(1);
     expect(memory.events).toHaveLength(1);
     // Recovery, looking again, finds it ended.
-    expect((await memory.operations.run(ORG, id, NOW)).state).toBe('completed');
+    expect((await memory.operations.run(ORG, id, () => NOW)).state).toBe('completed');
   });
 
   it("lets another attempt take over once a claim lapsed, and drops the lost attempt's late result", async () => {
@@ -120,10 +139,10 @@ describe('external operations', () => {
     let release: () => void = () => undefined;
     const lost = handler({ deleted: ['1'], kept: [], absent: [], failed: [] });
     lost.holdUntil(new Promise<void>((resolve) => (release = resolve)));
-    const first = memory.operations.run(ORG, id, NOW, lost.subject);
+    const first = memory.operations.run(ORG, id, () => NOW, lost.subject);
     // Past the claim, the first attempt is taken for lost: recovery takes over and completes it.
     const later = new Date(NOW.getTime() + 31 * 60 * 1000);
-    expect((await memory.operations.run(ORG, id, later)).state).toBe('completed');
+    expect((await memory.operations.run(ORG, id, () => later)).state).toBe('completed');
     release();
     expect((await first).state).toBe('completed');
     expect(memory.events).toHaveLength(1);
@@ -145,9 +164,9 @@ describe('external operations', () => {
     lost.holdUntil(new Promise<void>((resolve) => (releaseLost = resolve)));
     let releaseTaker: () => void = () => undefined;
     taker.holdUntil(new Promise<void>((resolve) => (releaseTaker = resolve)));
-    const first = memory.operations.run(ORG, id, NOW, lost.subject);
+    const first = memory.operations.run(ORG, id, () => NOW, lost.subject);
     const later = new Date(NOW.getTime() + 31 * 60 * 1000);
-    const second = memory.operations.run(ORG, id, later);
+    const second = memory.operations.run(ORG, id, () => later);
     // The lost attempt answers while the one that took over still works: it records nothing.
     releaseLost();
     await expect(first).rejects.toThrow('external operation in progress');
@@ -163,16 +182,59 @@ describe('external operations', () => {
     expect(memory.events).toHaveLength(1);
   });
 
+  it('tells the handler to start nothing outside from a margin before its claim lapses (CodeRabbit on #690)', async () => {
+    const memory = memoryOperations();
+    const h = handler();
+    let time = NOW;
+    const seen: boolean[] = [];
+    memory.operations.register('registry_tag_deletion', {
+      ...h.subject,
+      apply: (_operation, inTime) => {
+        seen.push(inTime());
+        time = new Date(NOW.getTime() + CLAIM_MS - CLAIM_MARGIN_MS - 1);
+        seen.push(inTime());
+        time = new Date(NOW.getTime() + CLAIM_MS - CLAIM_MARGIN_MS);
+        seen.push(inTime());
+        return Promise.resolve({ deleted: [], kept: [], absent: [], failed: [] });
+      },
+    });
+    const id = await begin(memory.operations);
+    await memory.operations.run(ORG, id, () => time);
+    expect(seen).toEqual([true, true, false]);
+  });
+
+  it('claims each operation a sweep takes when it takes it, not when the sweep began (CodeRabbit on #690)', async () => {
+    const memory = memoryOperations();
+    const h = handler();
+    const start = new Date(NOW.getTime() + 3600_000);
+    let time = start;
+    // Each operation takes 40 minutes to apply.
+    memory.operations.register('registry_tag_deletion', {
+      ...h.subject,
+      apply: (operation, inTime) => {
+        time = new Date(time.getTime() + 40 * 60_000);
+        return h.subject.apply(operation, inTime);
+      },
+    });
+    const first = await begin(memory.operations);
+    const second = await begin(memory.operations);
+    expect(await memory.operations.sweep(ORG, () => time)).toEqual({ taken: 2, left: 0 });
+    expect(memory.rows.get(first)?.claimedUntil).toEqual(new Date(start.getTime() + CLAIM_MS));
+    expect(memory.rows.get(second)?.claimedUntil).toEqual(
+      new Date(start.getTime() + 40 * 60_000 + CLAIM_MS),
+    );
+  });
+
   it('leaves an operation applied when its audit fails, and completes it on the next run', async () => {
     let down = true;
     const memory = memoryOperations({ failingAudit: () => down });
     const h = handler();
     memory.operations.register('registry_tag_deletion', h.subject);
     const id = await begin(memory.operations);
-    await expect(memory.operations.run(ORG, id, NOW)).rejects.toThrow('audit store down');
+    await expect(memory.operations.run(ORG, id, () => NOW)).rejects.toThrow('audit store down');
     expect(memory.rows.get(id)?.state).toBe('applied');
     down = false;
-    await memory.operations.run(ORG, id, NOW);
+    await memory.operations.run(ORG, id, () => NOW);
     expect(h.applied()).toBe(1);
     expect(memory.events).toHaveLength(1);
   });
@@ -203,12 +265,14 @@ describe('external operations', () => {
     };
     const eightDays = new Date(NOW.getTime() + 8 * 24 * 3600 * 1000);
     // Eight days on, one attempt waits for an answer from the registry.
-    const first = memory.operations.run(ORG, id, eightDays, late);
+    const first = memory.operations.run(ORG, id, () => eightDays, late);
     // Past its claim, another takes over and records its result while the audit store is down:
     // the operation stays applied.
     down = true;
     const takeover = new Date(eightDays.getTime() + 31 * 60 * 1000);
-    await expect(memory.operations.run(ORG, id, takeover)).rejects.toThrow('audit store down');
+    await expect(memory.operations.run(ORG, id, () => takeover)).rejects.toThrow(
+      'audit store down',
+    );
     expect(memory.rows.get(id)?.state).toBe('applied');
     // The audit store is back, and the first attempt's answer is an error, past seven days.
     down = false;
@@ -223,18 +287,18 @@ describe('external operations', () => {
     const h = handler();
     memory.operations.register('registry_tag_deletion', h.subject);
     const id = await begin(memory.operations);
-    await expect(memory.operations.run(ORG, id, NOW)).rejects.toThrow('audit store down');
+    await expect(memory.operations.run(ORG, id, () => NOW)).rejects.toThrow('audit store down');
     // Its job gave up while the audit store was down; the store is back.
     down = false;
     // An operation touched a moment ago is left to the attempt at work on it.
     const soon = new Date(NOW.getTime() + 60_000);
-    expect(await memory.operations.sweep(ORG, soon)).toEqual({ taken: 0, left: 0 });
+    expect(await memory.operations.sweep(ORG, () => soon)).toEqual({ taken: 0, left: 0 });
     const hourLater = new Date(NOW.getTime() + 3600_000);
-    expect(await memory.operations.sweep(ORG, hourLater)).toEqual({ taken: 1, left: 0 });
+    expect(await memory.operations.sweep(ORG, () => hourLater)).toEqual({ taken: 1, left: 0 });
     expect(memory.rows.get(id)?.state).toBe('completed');
     expect(h.applied()).toBe(1);
     expect(memory.events).toHaveLength(1);
-    expect(await memory.operations.sweep(ORG, hourLater)).toEqual({ taken: 0, left: 0 });
+    expect(await memory.operations.sweep(ORG, () => hourLater)).toEqual({ taken: 0, left: 0 });
   });
 
   it('never lets a batch of lasting failures hold the other operations back (CodeRabbit on #690)', async () => {
@@ -252,19 +316,19 @@ describe('external operations', () => {
         { organizationId: ORG, kind: 'registry_tag_deletion', applicationId: null, intent },
         at,
       );
-      await expect(memory.operations.run(ORG, id, at)).rejects.toThrow('audit store down');
+      await expect(memory.operations.run(ORG, id, () => at)).rejects.toThrow('audit store down');
       ids.push(id);
     }
     for (const id of ids.slice(0, 51)) failing.add(id);
     down = false;
     const hour = 3600_000;
     // The first sweep takes the 50 oldest, which fail; the next takes the others.
-    expect(await memory.operations.sweep(ORG, new Date(NOW.getTime() + hour))).toEqual({
+    expect(await memory.operations.sweep(ORG, () => new Date(NOW.getTime() + hour))).toEqual({
       taken: 50,
       left: 50,
     });
     expect(
-      await memory.operations.sweep(ORG, new Date(NOW.getTime() + hour + 15 * 60_000)),
+      await memory.operations.sweep(ORG, () => new Date(NOW.getTime() + hour + 15 * 60_000)),
     ).toEqual({
       taken: 2,
       left: 1,
@@ -276,9 +340,9 @@ describe('external operations', () => {
     const memory = memoryOperations({ failingAudit: () => true });
     memory.operations.register('registry_tag_deletion', handler().subject);
     const id = await begin(memory.operations);
-    await expect(memory.operations.run(ORG, id, NOW)).rejects.toThrow('audit store down');
+    await expect(memory.operations.run(ORG, id, () => NOW)).rejects.toThrow('audit store down');
     const hourLater = new Date(NOW.getTime() + 3600_000);
-    expect(await memory.operations.sweep(ORG, hourLater)).toEqual({ taken: 1, left: 1 });
+    expect(await memory.operations.sweep(ORG, () => hourLater)).toEqual({ taken: 1, left: 1 });
     expect(memory.rows.get(id)?.state).toBe('applied');
   });
 
@@ -286,7 +350,7 @@ describe('external operations', () => {
     const memory = memoryOperations();
     memory.operations.register('registry_tag_deletion', handler().subject);
     const old = await begin(memory.operations);
-    await memory.operations.run(ORG, old, NOW);
+    await memory.operations.run(ORG, old, () => NOW);
     const later = new Date(NOW.getTime() + 31 * 24 * 3600 * 1000);
     await memory.operations.begin(
       { organizationId: ORG, kind: 'registry_tag_deletion', applicationId: null, intent },

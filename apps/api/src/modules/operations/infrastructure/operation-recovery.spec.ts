@@ -93,6 +93,44 @@ describe('external operation recovery (ADR 0036)', () => {
     const other = '0190f5a8-7b1c-7e2d-8f3a-0000000000ac';
     await expect(
       handler([{ data: { organizationId: other, operationId: OPERATION } }]),
-    ).rejects.toThrow('registry down');
+    ).rejects.toThrow('external operation not finished');
+  });
+
+  it("fails a job with a fixed error, never the outside world's text (CodeRabbit on #690)", async () => {
+    const handlers = new Map<string, (jobs: { data: unknown }[]) => Promise<void>>();
+    const jobs = {
+      work: (
+        queue: string,
+        _options: unknown,
+        work: (jobs: { data: unknown }[]) => Promise<void>,
+      ) => {
+        handlers.set(queue, work);
+        return Promise.resolve('worker');
+      },
+    } as unknown as JobQueue;
+    // A registry that answers a malformed body: the parser's error quotes it.
+    const marker = 'skfake42';
+    const parse = () => Promise.resolve().then((): unknown => JSON.parse(marker));
+    await expect(parse()).rejects.toThrow(marker);
+    await new ExternalOperationsWorker(jobs, {
+      run: parse,
+      sweep: parse,
+    } as unknown as ExternalOperations).start();
+    for (const [queue, data] of [
+      [EXTERNAL_OPERATIONS_QUEUE, { organizationId: ORG, operationId: OPERATION }],
+      [EXTERNAL_OPERATIONS_SWEEP_QUEUE, { organizationId: ORG }],
+    ] as const) {
+      const failure: unknown = await handlers
+        .get(queue)?.([{ data }])
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      // What pg-boss keeps of a failed job: the error, serialized.
+      expect(failure).toBeInstanceOf(Error);
+      const kept = JSON.stringify(failure, Object.getOwnPropertyNames(failure));
+      expect(kept).not.toContain(marker);
+      expect((failure as Error).cause).toBeUndefined();
+    }
   });
 });

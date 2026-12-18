@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { memoryOperations } from '../../../testing/memory-operations';
 import type { RegistryStorage } from '../../registries/application/ports';
-import { UNVERIFIED_AFTER_MS } from '../../operations/domain/external-operation';
+import { CLAIM_MS, UNVERIFIED_AFTER_MS } from '../../operations/domain/external-operation';
 
 import { ImageRetention } from './image-retention';
 import type { DeploymentTransaction, RetentionStore } from './ports';
@@ -23,8 +23,16 @@ function world(
     /** A tag whose deletion answers with an error although the registry deleted it. */
     silentTag?: string;
     failingAudit?: boolean;
+    /** How long reading the catalog's first page takes, and each deletion, on `clock`. */
+    catalogMinutes?: number;
+    deletionMinutes?: number;
   } = {},
 ) {
+  let time = at(30);
+  const clock = () => time;
+  const wait = (minutes = 0) => {
+    time = new Date(time.getTime() + minutes * 60_000);
+  };
   let auditDown = options.failingAudit ?? false;
   let registryDown = false;
   const repositories = [
@@ -46,6 +54,7 @@ function world(
   const registry: RegistryStorage = {
     // Pages shorter than asked for, as a registry may answer before the end.
     repositories: (last, limit) => {
+      if (last === undefined) wait(options.catalogMinutes);
       catalogCalls.push(last);
       const from = last === undefined ? 0 : repositories.indexOf(last) + 1;
       return Promise.resolve(
@@ -58,6 +67,7 @@ function world(
       return Promise.resolve([...(tags.get(repository) ?? [])]);
     },
     deleteTag: (repository, tag) => {
+      wait(options.deletionMinutes);
       if (tag === options.failingTag) return Promise.reject(new Error('internal detail'));
       const held = tags.get(repository) ?? [];
       if (!held.includes(tag)) return Promise.resolve(false);
@@ -122,6 +132,7 @@ function world(
   retention.onModuleInit();
   return {
     retention,
+    clock,
     operations: memory.operations,
     rows: memory.rows,
     scheduled: memory.scheduled,
@@ -145,7 +156,7 @@ function world(
 describe('image retention runs (ADR 0030)', () => {
   it('removes the tags no kept release runs, keeps the one a rollback runs, and audits it', async () => {
     const { retention, deleted, events } = world();
-    const result = await retention.run(at(30));
+    const result = await retention.run(() => at(30));
     // Releases 10 (release 2's image) and 4 to 8 are the six last deployed with success; release
     // 9 failed, release 3 is the seventh, and no release runs tag 10 or `latest`.
     expect(deleted.filter((entry) => entry.startsWith(`${ORG}/${APP}:`)).sort()).toEqual(
@@ -163,14 +174,14 @@ describe('image retention runs (ADR 0030)', () => {
 
   it('empties the repository of an application that no longer exists, without an audit event', async () => {
     const { retention, deleted, events } = world();
-    await retention.run(at(30));
+    await retention.run(() => at(30));
     expect(deleted).toContain(`${ORG}/${GONE}:1`);
     expect(events.every((event) => event.target.id !== GONE)).toBe(true);
   });
 
   it("leaves the registry's other repositories alone, and goes on after one that fails", async () => {
     const { retention, deleted, tenants } = world();
-    await retention.run(at(30));
+    await retention.run(() => at(30));
     expect(
       deleted.some((entry) => entry.startsWith('library/') || entry.includes('not-an-id')),
     ).toBe(false);
@@ -181,7 +192,7 @@ describe('image retention runs (ADR 0030)', () => {
 
   it('goes on after a tag it cannot remove, and audits the others', async () => {
     const { retention, deleted, events } = world({ failingTag: '3' });
-    await retention.run(at(30));
+    await retention.run(() => at(30));
     expect(deleted).not.toContain(`${ORG}/${APP}:3`);
     expect(deleted).toContain(`${ORG}/${APP}:9`);
     // Read again, the registry still holds it: a failure it can prove, not a deletion.
@@ -190,7 +201,7 @@ describe('image retention runs (ADR 0030)', () => {
 
   it('removes the tags even when the audit cannot be written, and goes on', async () => {
     const { retention, deleted } = world({ failingAudit: true });
-    const result = await retention.run(at(30));
+    const result = await retention.run(() => at(30));
     expect(deleted).toContain(`${ORG}/${APP}:1`);
     expect(deleted).toContain(`${ORG}/${GONE}:1`);
     expect(result.repositories).toBe(5);
@@ -198,7 +209,7 @@ describe('image retention runs (ADR 0030)', () => {
 
   it('reads the catalog past short pages, to the empty one', async () => {
     const { retention, deleted, catalogCalls } = world({ catalogPage: 2 });
-    const result = await retention.run(at(30));
+    const result = await retention.run(() => at(30));
     expect(result.repositories).toBe(5);
     expect(deleted).toContain(`${ORG}/${GONE}:1`);
     expect(catalogCalls).toEqual([
@@ -211,7 +222,7 @@ describe('image retention runs (ADR 0030)', () => {
 
   it('records the deletion before it, as an operation whose recovery is queued with it (ADR 0036)', async () => {
     const { retention, rows, scheduled } = world();
-    await retention.run(at(30));
+    await retention.run(() => at(30));
     const operation = [...rows.values()].at(0);
     expect(operation).toMatchObject({
       organizationId: ORG,
@@ -226,14 +237,14 @@ describe('image retention runs (ADR 0030)', () => {
 
   it('keeps the deletion when the audit fails, and audits it once on recovery', async () => {
     const w = world({ failingAudit: true });
-    await w.retention.run(at(30));
+    await w.retention.run(() => at(30));
     const operation = [...w.rows.values()].at(0);
     expect(operation?.state).toBe('applied');
     expect(w.events).toHaveLength(0);
     w.auditUp();
     if (!operation) throw new Error('no operation');
-    await w.operations.run(ORG, operation.id, at(40));
-    await w.operations.run(ORG, operation.id, at(41));
+    await w.operations.run(ORG, operation.id, () => at(40));
+    await w.operations.run(ORG, operation.id, () => at(41));
     expect(w.rows.get(operation.id)?.state).toBe('completed');
     expect(w.events).toHaveLength(1);
     expect(w.events[0]?.payload).toMatchObject({ tags: '1,10,3,9,latest', count: 5 });
@@ -260,14 +271,14 @@ describe('image retention runs (ADR 0030)', () => {
       `${ORG}/${APP}`,
       (w.tags.get(`${ORG}/${APP}`) ?? []).filter((tag) => tag !== '1'),
     );
-    await w.operations.run(ORG, id, at(31));
+    await w.operations.run(ORG, id, () => at(31));
     expect(w.rows.get(id)?.result).toEqual({ deleted: ['9'], kept: [], absent: ['1'], failed: [] });
     expect(w.events[0]?.payload).toMatchObject({ tags: '9', count: 1, absent: '1' });
   });
 
   it('calls absent, not failed, a tag whose deletion answered with an error yet happened', async () => {
     const { retention, events } = world({ silentTag: '3' });
-    await retention.run(at(30));
+    await retention.run(() => at(30));
     expect(events[0]?.payload).toMatchObject({ tags: '1,10,9,latest', count: 4, absent: '3' });
     expect(events[0]?.payload).not.toHaveProperty('failed');
   });
@@ -289,9 +300,78 @@ describe('image retention runs (ADR 0030)', () => {
       at(30),
     );
     w.rollBackTo3();
-    await w.operations.run(ORG, id, at(31));
+    await w.operations.run(ORG, id, () => at(31));
     expect(w.rows.get(id)?.result).toEqual({ deleted: ['1'], kept: ['3'], absent: [], failed: [] });
     expect(w.deleted).not.toContain(`${ORG}/${APP}:3`);
+  });
+
+  it('audits under its application an operation whose application was deleted meanwhile (CodeRabbit on #690)', async () => {
+    const w = world();
+    const begin = (candidates: string[]) =>
+      w.operations.begin(
+        {
+          organizationId: ORG,
+          kind: 'registry_tag_deletion',
+          applicationId: APP,
+          intent: {
+            repository: `${ORG}/${APP}`,
+            candidates,
+            projectId: PROJECT,
+            environmentId: ENVIRONMENT,
+          },
+        },
+        at(30),
+      );
+    const completed = await begin(['1']);
+    const unverified = await begin(['9']);
+    // The application is deleted: its operations stay, with no application.
+    for (const id of [completed, unverified]) {
+      const row = w.rows.get(id);
+      if (row) w.rows.set(id, { ...row, applicationId: null });
+    }
+    await w.operations.run(ORG, completed, () => at(31));
+    w.registry(false);
+    await w.operations.run(ORG, unverified, () => new Date(at(30).getTime() + UNVERIFIED_AFTER_MS));
+    expect(w.rows.get(completed)?.state).toBe('completed');
+    expect(w.rows.get(unverified)?.state).toBe('unverified');
+    expect(
+      w.events.map((event) => [event.type, event.target, event.payload['applicationId']]),
+    ).toEqual([
+      ['application.images_pruned', { type: 'application', id: APP }, APP],
+      ['application.images_prune_unverified', { type: 'application', id: APP }, APP],
+    ]);
+  });
+
+  it('claims an operation when the pass reaches its repository, not when the pass began (CodeRabbit on #690)', async () => {
+    const w = world({ catalogMinutes: 40 });
+    await w.retention.run(w.clock);
+    const operation = [...w.rows.values()].at(0);
+    expect(operation?.createdAt).toEqual(at(70));
+    expect(operation?.claimedUntil).toEqual(new Date(at(70).getTime() + CLAIM_MS));
+  });
+
+  it('stops deleting before its claim lapses, and leaves the rest to the attempt that takes over (CodeRabbit on #690)', async () => {
+    // Each deletion takes 10 minutes: the claim, taken at minute 30, lapses at minute 60.
+    const w = world({ deletionMinutes: 10 });
+    await w.retention.run(w.clock);
+    const operation = [...w.rows.values()].at(0);
+    if (!operation) throw new Error('no operation');
+    expect(operation.state).toBe('pending');
+    // Started at minutes 30, 40 and 50; none from minute 59 on.
+    expect(w.deleted.filter((entry) => entry.startsWith(`${ORG}/${APP}:`))).toEqual(
+      ['1', '10', '3'].map((tag) => `${ORG}/${APP}:${tag}`),
+    );
+    expect(w.events).toHaveLength(0);
+    await w.operations.run(ORG, operation.id, () => at(61));
+    expect(w.rows.get(operation.id)?.result).toEqual({
+      deleted: ['9', 'latest'],
+      kept: [],
+      absent: ['1', '10', '3'],
+      failed: [],
+    });
+    expect(w.events.map((event) => event.payload)).toMatchObject([
+      { tags: '9,latest', count: 2, absent: '1,10,3' },
+    ]);
   });
 
   it('stays pending while the registry cannot be read, then ends unverified after 7 days', async () => {
@@ -311,11 +391,11 @@ describe('image retention runs (ADR 0030)', () => {
       at(30),
     );
     w.registry(false);
-    await expect(w.operations.run(ORG, id, at(31))).rejects.toThrow();
+    await expect(w.operations.run(ORG, id, () => at(31))).rejects.toThrow();
     expect(w.rows.get(id)?.state).toBe('pending');
     expect(w.events).toHaveLength(0);
     const later = new Date(at(30).getTime() + UNVERIFIED_AFTER_MS);
-    await w.operations.run(ORG, id, later);
+    await w.operations.run(ORG, id, () => later);
     expect(w.rows.get(id)?.state).toBe('unverified');
     expect(w.events).toHaveLength(1);
     expect(w.events[0]).toMatchObject({

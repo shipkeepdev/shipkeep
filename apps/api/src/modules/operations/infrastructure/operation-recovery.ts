@@ -99,7 +99,18 @@ export class ExternalOperationsWorker {
           const data = job.data as Record<string, unknown> | null;
           const organizationId = data?.['organizationId'];
           if (!isTenantId(organizationId)) continue;
-          const { taken, left } = await this.operations.sweep(organizationId);
+          let swept: { taken: number; left: number };
+          try {
+            swept = await this.operations.sweep(organizationId);
+          } catch {
+            // pg-boss keeps a failed job's error: a fixed one, never what the database said.
+            this.logger.warn(
+              { organizationId },
+              'external operations sweep failed; retrying later',
+            );
+            throw new Error('external operations sweep failed');
+          }
+          const { taken, left } = swept;
           if (left)
             this.logger.warn(
               { organizationId, taken, left },
@@ -116,10 +127,11 @@ export class ExternalOperationsWorker {
         if (!isTenantId(organizationId) || !isTenantId(operationId)) continue;
         try {
           await this.operations.run(organizationId, operationId);
-        } catch (error: unknown) {
-          // The details may come from the outside world: a fixed message, and pg-boss retries.
+        } catch {
+          // The details may come from the outside world, and pg-boss keeps a failed job's error:
+          // a fixed one, logged and thrown, and pg-boss retries.
           this.logger.warn({ operationId }, 'external operation not finished; retrying later');
-          throw error;
+          throw new Error('external operation not finished');
         }
       }
     });

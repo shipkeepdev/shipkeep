@@ -3,6 +3,7 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import {
+  CLAIM_MARGIN_MS,
   CLAIM_MS,
   ENDED,
   type ExternalOperation,
@@ -52,7 +53,8 @@ export class ExternalOperations {
 
   /**
    * Records a pending operation and queues its recovery, in one tenant transaction, before
-   * anything changes outside. Operations that ended long ago go at the same time.
+   * anything changes outside. Only what the kind's handler reads of the intent is stored.
+   * Operations that ended long ago go at the same time.
    */
   async begin(
     input: {
@@ -64,10 +66,11 @@ export class ExternalOperations {
     now = new Date(),
   ): Promise<string> {
     const handler = this.handler(input.kind);
-    if (handler.intent(input.intent) === undefined) throw new Error('invalid operation intent');
+    const intent = handler.intent(input.intent);
+    if (intent === undefined) throw new Error('invalid operation intent');
     const id = uuidv7();
     await this.store.tenant(input.organizationId, async () => {
-      await this.store.insert({ id, ...input, now });
+      await this.store.insert({ ...input, id, intent, now });
       await this.recovery.schedule(input.organizationId, id);
       await this.recovery.watch(input.organizationId);
       await this.store.prune(input.organizationId, new Date(now.getTime() - KEPT_AFTER_END_MS));
@@ -81,11 +84,13 @@ export class ExternalOperations {
    * when it cannot finish yet: the change could not be made or checked, or the audit failed. The
    * recovery job then tries again, and ends it unverified once that has lasted long enough. The
    * attempt that began it may pass its own handler, the one registered for its kind otherwise.
+   * The clock is read at each step, the claim's included: an attempt may come long after the run
+   * that calls it began.
    */
   async run(
     organizationId: string,
     id: string,
-    now = new Date(),
+    clock: () => Date = () => new Date(),
     own?: OperationHandler,
   ): Promise<ExternalOperation> {
     let operation = await this.read(organizationId, id);
@@ -94,16 +99,21 @@ export class ExternalOperations {
     if (operation.state === 'pending') {
       // One attempt applies it at a time: another that came meanwhile could still change the
       // outside world after this one recorded what it saw.
-      const claim = new Date(now.getTime() + CLAIM_MS);
+      const taken = clock();
+      const claim = new Date(taken.getTime() + CLAIM_MS);
       const mine = await this.store.tenant(organizationId, () =>
-        this.store.claim(organizationId, id, now, claim),
+        this.store.claim(organizationId, id, taken, claim),
       );
       if (mine) {
+        // The handler starts nothing outside once this is false: no change of this attempt is
+        // still under way when another may take over.
+        const inTime = () => clock().getTime() < claim.getTime() - CLAIM_MARGIN_MS;
         let result: unknown;
         let made = true;
         try {
-          result = await handler.apply(operation);
+          result = await handler.apply(operation, inTime);
         } catch (error: unknown) {
+          const now = clock();
           if (!overdue(operation, now)) throw error;
           // Only a pending operation ends unverified: one that another attempt recorded meanwhile
           // completes below with that attempt's result.
@@ -113,7 +123,7 @@ export class ExternalOperations {
         // An attempt that took over past the claim records its own result: this one is dropped.
         if (made)
           await this.store.tenant(organizationId, () =>
-            this.store.applied(organizationId, id, result, now, claim),
+            this.store.applied(organizationId, id, result, clock(), claim),
           );
       }
       operation = await this.read(organizationId, id);
@@ -124,6 +134,7 @@ export class ExternalOperations {
     const result = handler.result(operation.result);
     if (result === undefined) throw new Error('invalid operation result');
     // The audit and the end in one transaction: an audit store that fails leaves it applied.
+    const now = clock();
     await this.store.tenant(organizationId, async () => {
       if (!(await this.store.end(organizationId, id, 'completed', now))) return;
       await this.events.publish(handler.completed(operation, result, now));
@@ -136,17 +147,21 @@ export class ExternalOperations {
    * for SWEEP_AFTER_MS: those whose own recovery job ran out or expired. Each runs as recovery
    * would run it. Returns how many were taken up and how many are still not finished.
    */
-  async sweep(organizationId: string, now = new Date()): Promise<{ taken: number; left: number }> {
+  async sweep(
+    organizationId: string,
+    clock: () => Date = () => new Date(),
+  ): Promise<{ taken: number; left: number }> {
+    const before = new Date(clock().getTime() - SWEEP_AFTER_MS);
     const ids = await this.store.tenant(organizationId, () =>
-      this.store.unfinished(organizationId, new Date(now.getTime() - SWEEP_AFTER_MS), SWEEP_BATCH),
+      this.store.unfinished(organizationId, before, SWEEP_BATCH),
     );
     let left = 0;
     for (const id of ids) {
       // Touched first, so that one that keeps failing goes behind the others: the next sweep
       // takes those, and a batch of lasting failures never holds the rest back.
-      await this.store.tenant(organizationId, () => this.store.touch(organizationId, id, now));
+      await this.store.tenant(organizationId, () => this.store.touch(organizationId, id, clock()));
       try {
-        const operation = await this.run(organizationId, id, now);
+        const operation = await this.run(organizationId, id, clock);
         if (!ENDED.has(operation.state)) left++;
       } catch {
         // The next sweep tries again: the error may carry the outside world's details.

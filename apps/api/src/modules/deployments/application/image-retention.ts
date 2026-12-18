@@ -26,8 +26,12 @@ const MAX_REPOSITORIES = 100_000;
 /** An application's repository: `<organization>/<application>` (ADR 0030). */
 const APPLICATION_REPOSITORY = /^([0-9a-f-]{36})\/([0-9a-f-]{36})$/;
 
-/** What a tag deletion records beyond the tags: where the application lives, for its audit. */
+/**
+ * What a tag deletion records beyond the tags: the application, read from its repository, and
+ * where it lives, for its audit, which names it even once it is deleted.
+ */
 type RetentionIntent = TagDeletionIntent & {
+  readonly applicationId: string;
   readonly projectId: string;
   readonly environmentId: string;
 };
@@ -57,8 +61,13 @@ export class ImageRetention
     this.operations.register('registry_tag_deletion', this);
   }
 
-  /** One pass over the registry; a repository that fails is left for the next one. */
-  async run(now = new Date()): Promise<{ repositories: number; deleted: number }> {
+  /**
+   * One pass over the registry; a repository that fails is left for the next one. The clock is
+   * read for each repository: a pass over a large registry may last.
+   */
+  async run(
+    clock: () => Date = () => new Date(),
+  ): Promise<{ repositories: number; deleted: number }> {
     let last: string | undefined;
     let repositories = 0;
     let deleted = 0;
@@ -70,7 +79,7 @@ export class ImageRetention
       for (const repository of page) {
         repositories++;
         try {
-          deleted += await this.prune(repository, now);
+          deleted += await this.prune(repository, clock);
         } catch {
           // Errors may carry the registry's or the driver's details: never log them.
           this.logger.warn({ repository }, 'image retention skipped a repository');
@@ -90,7 +99,7 @@ export class ImageRetention
    * its own, or a rollback to the release before the one that serves, which is kept; the operation
    * computes retention again just before it deletes.
    */
-  private async prune(repository: string, now: Date): Promise<number> {
+  private async prune(repository: string, clock: () => Date): Promise<number> {
     const named = APPLICATION_REPOSITORY.exec(repository);
     const organizationId = named?.[1];
     const applicationId = named?.[2];
@@ -113,15 +122,16 @@ export class ImageRetention
     const intent: RetentionIntent = {
       repository,
       candidates,
+      applicationId,
       projectId: application.projectId,
       environmentId: application.environmentId,
     };
     const id = await this.operations.begin(
       { organizationId, kind: 'registry_tag_deletion', applicationId, intent },
-      now,
+      clock(),
     );
     // Recovery finishes it if this attempt cannot: what it deleted is then audited later.
-    const operation = await this.operations.run(organizationId, id, now, this);
+    const operation = await this.operations.run(organizationId, id, clock, this);
     return tagDeletionResult(operation.result)?.deleted.length ?? 0;
   }
 
@@ -147,8 +157,10 @@ export class ImageRetention
     const intent = tagDeletionIntent(value);
     if (!intent) return undefined;
     const { projectId, environmentId } = value as Record<string, unknown>;
-    if (!isTenantId(projectId) || !isTenantId(environmentId)) return undefined;
-    return { ...intent, projectId, environmentId };
+    const applicationId = APPLICATION_REPOSITORY.exec(intent.repository)?.[2];
+    if (!isTenantId(projectId) || !isTenantId(environmentId) || !isTenantId(applicationId))
+      return undefined;
+    return { ...intent, applicationId, projectId, environmentId };
   }
 
   result(value: unknown): TagDeletionResult | undefined {
@@ -161,10 +173,12 @@ export class ImageRetention
    * reported deleted, kept, absent or failed. A deletion that answers with an error may still have
    * happened, so the registry is read again: a tag it still holds failed, one it no longer holds is
    * absent. A tag deleted by an attempt that crashed reads as absent too. When the registry cannot
-   * be read, this throws: the operation stays pending and is tried again.
+   * be read, or the attempt's claim is about to lapse, this throws: the operation stays pending,
+   * and the attempt that takes it up finds the tags this one deleted absent.
    */
   async apply(
     operation: ExternalOperation<RetentionIntent, TagDeletionResult>,
+    inTime: () => boolean,
   ): Promise<TagDeletionResult> {
     const { repository, candidates } = operation.intent;
     const present = new Set(await this.registry.tags(repository));
@@ -183,6 +197,8 @@ export class ImageRetention
       if (keep.has(tag)) kept.push(tag);
       else if (!present.has(tag)) absent.push(tag);
       else {
+        // No deletion starts that could still be under way once another attempt takes over.
+        if (!inTime()) throw new Error('the claim on this operation is about to lapse');
         try {
           if (await this.registry.deleteTag(repository, tag)) deleted.push(tag);
           else absent.push(tag);
@@ -233,7 +249,8 @@ export class ImageRetention
     now: Date,
     payload: Record<string, string | number>,
   ): DomainEvent {
-    const applicationId = operation.applicationId ?? '';
+    // From the intent: the operation's own reference is null once the application is deleted.
+    const { applicationId } = operation.intent;
     return createEvent({
       type,
       organizationId: operation.organizationId,

@@ -27,6 +27,13 @@ export const UNVERIFIED_AFTER_MS = 7 * 24 * 3600 * 1000;
  */
 export const CLAIM_MS = 30 * 60 * 1000;
 
+/**
+ * How long before its claim lapses an attempt stops starting changes outside: longer than any one
+ * request outside lasts (a registry request gives up after 10 seconds), so that none of its
+ * changes is still under way once another attempt may take over.
+ */
+export const CLAIM_MARGIN_MS = 60 * 1000;
+
 /** How long an ended operation is kept; the audit log keeps the history. */
 export const KEPT_AFTER_END_MS = 30 * 24 * 3600 * 1000;
 

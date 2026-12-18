@@ -2,10 +2,17 @@ import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
+import { auditLog } from '../../testing/audit-log';
 import { tenantHttpFixture } from '../../testing/tenant-http';
+import { ImageRetention } from '../deployments/application/image-retention';
 
 import { ExternalOperations } from './application/external-operations';
-import { EXTERNAL_OPERATION_STORE, type ExternalOperationStore } from './application/ports';
+import {
+  EXTERNAL_OPERATION_STORE,
+  type ExternalOperationStore,
+  type OperationHandler,
+} from './application/ports';
+import { UNVERIFIED_AFTER_MS } from './domain/external-operation';
 
 const intent = (organizationId: string) => ({
   repository: `${organizationId}/0190f5a8-7b1c-7e2d-8f3a-0000000000ab`,
@@ -167,6 +174,68 @@ describe('external operations with PostgreSQL', () => {
         id,
       ]),
     ).toEqual([{ application_id: null, organization_id: org }]);
+  });
+
+  it('audits under its application an operation finished after the application was deleted (CodeRabbit on #690)', async () => {
+    const org = fixture.organizationId;
+    const application = uuidv7();
+    await sql(
+      `INSERT INTO applications (id, organization_id, project_id, environment_id, name, source, config, config_sha, created_at, updated_at)
+       SELECT $1::uuid, organization_id, project_id, id, $3, 'image', '{}', repeat('0', 64), now(), now()
+       FROM environments WHERE id = $2`,
+      [application, fixture.environmentId, `gone-${application.slice(-8)}`],
+    );
+    const operations = fixture.app.get(ExternalOperations);
+    const begin = (now?: Date) =>
+      operations.begin(
+        {
+          organizationId: org,
+          kind: 'registry_tag_deletion',
+          applicationId: application,
+          intent: { ...intent(org), repository: `${org}/${application}` },
+        },
+        now,
+      );
+    const completed = await begin();
+    // Recorded eight days ago: its registry stays unreadable, so it ends unverified.
+    const unverified = await begin(new Date(Date.now() - UNVERIFIED_AFTER_MS - 86_400_000));
+    await sql('DELETE FROM applications WHERE id = $1', [application]);
+    // The app's own audit of tag deletions; the registry's answer is stubbed.
+    const retention = fixture.app.get(ImageRetention);
+    const handler = (apply: OperationHandler['apply']): OperationHandler => ({
+      intent: (value) => retention.intent(value),
+      result: (value) => retention.result(value),
+      apply,
+      completed: (operation, result, now) =>
+        retention.completed(operation as never, result as never, now),
+      unverified: (operation, now) => retention.unverified(operation as never, now),
+    });
+    const answered = handler(() =>
+      Promise.resolve({ deleted: ['1'], kept: [], absent: ['2'], failed: [] }),
+    );
+    const unreadable = handler(() => Promise.reject(new Error('registry down')));
+    expect((await operations.run(org, completed, undefined, answered)).state).toBe('completed');
+    expect((await operations.run(org, unverified, undefined, unreadable)).state).toBe('unverified');
+    const events = await auditLog().findMany({ where: { targetId: application } });
+    expect(
+      events
+        .map((event) => [event.action, event.targetType, event.organizationId])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'en')),
+    ).toEqual([
+      ['application.images_prune_unverified', 'application', org],
+      ['application.images_pruned', 'application', org],
+    ]);
+    expect(
+      await sql(
+        'SELECT application_id, state FROM external_operations WHERE id = ANY($1::uuid[])',
+        [[completed, unverified]],
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        { application_id: null, state: 'completed' },
+        { application_id: null, state: 'unverified' },
+      ]),
+    );
   });
 
   it('moves an operation only from the state each step expects', async () => {
