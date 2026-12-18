@@ -28,6 +28,7 @@ model User {
   memberships     Membership[]
   confirmations   ConfirmationToken[]
   githubAppFlows  GithubAppFlow[]
+  acceptances     LegalAcceptance[]
 
   @@map("users")
 }
@@ -56,6 +57,7 @@ model Organization {
   privateNetwork      PrivateNetwork?
   githubDeliveries    GithubDelivery[]
   githubInstallations GithubInstallation[]
+  acceptances         LegalAcceptance[]
 
   @@map("organizations")
 }
@@ -855,4 +857,24 @@ model ExternalOperation {
 
   @@index([organizationId, endedAt])
   @@map("external_operations")
+}
+
+/// A legal document accepted (ADR 0037, section 9): the terms by an account for itself (no
+/// organization), the DPA by an owner for an organization. Append-only: the runtime role may only
+/// read and insert. Recorded once per version: the migration adds the partial unique indexes
+/// (user_id, version) of terms and (organization_id, version) of DPAs. Row security: an
+/// organization's rows are read and written only in its tenant context.
+model LegalAcceptance {
+  id             String        @id @db.Uuid
+  userId         String        @map("user_id") @db.Uuid
+  organizationId String?       @map("organization_id") @db.Uuid
+  document       String        @db.VarChar(16)
+  version        String        @db.VarChar(64)
+  acceptedAt     DateTime      @map("accepted_at") @db.Timestamptz(6)
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([userId])
+  @@index([organizationId])
+  @@map("legal_acceptances")
 }

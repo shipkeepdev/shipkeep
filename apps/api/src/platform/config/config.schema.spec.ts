@@ -161,4 +161,64 @@ describe('parseConfig', () => {
       parseConfig({ ...minimal, ...smtp, SMTP_FROM: 'mail@example.com\r\nBcc: other@example.com' }),
     ).toThrow();
   });
+  it('asks for no legal document unless both its address and its version are set (#711)', () => {
+    const parsed = parseConfig(minimal);
+    expect(parsed.SHIPKEEP_TERMS_URL).toBeUndefined();
+    expect(parsed.SHIPKEEP_DPA_VERSION).toBeUndefined();
+    // A compose file leaves them empty: that is unset.
+    const empty = parseConfig({
+      ...minimal,
+      SHIPKEEP_TERMS_URL: '',
+      SHIPKEEP_TERMS_VERSION: '',
+      SHIPKEEP_PRIVACY_URL: '',
+      SHIPKEEP_PRIVACY_VERSION: '',
+      SHIPKEEP_DPA_URL: '',
+      SHIPKEEP_DPA_VERSION: '',
+    });
+    expect(empty.SHIPKEEP_PRIVACY_URL).toBeUndefined();
+    const legal = {
+      SHIPKEEP_TERMS_URL: 'https://shipkeep.dev/legal/terms/2026-12-18',
+      SHIPKEEP_TERMS_VERSION: '2026-12-18',
+      SHIPKEEP_PRIVACY_URL: 'https://shipkeep.dev/legal/privacy/2026-12-18',
+      SHIPKEEP_PRIVACY_VERSION: '2026-12-18',
+      SHIPKEEP_DPA_URL: 'https://shipkeep.dev/legal/dpa/1.0',
+      SHIPKEEP_DPA_VERSION: '1.0',
+    };
+    expect(parseConfig({ ...minimal, ...legal })).toMatchObject(legal);
+    expect(
+      parseConfig({ ...minimal, ...legal, NODE_ENV: 'production', API_PUBLIC_URL: 'https://x.io' }),
+    ).toMatchObject(legal);
+    // One half of a pair is refused, naming the missing half.
+    expect(() => parseConfig({ ...minimal, SHIPKEEP_TERMS_URL: legal.SHIPKEEP_TERMS_URL })).toThrow(
+      /SHIPKEEP_TERMS_VERSION/,
+    );
+    expect(() => parseConfig({ ...minimal, SHIPKEEP_DPA_VERSION: '1.0' })).toThrow(
+      /SHIPKEEP_DPA_URL/,
+    );
+    for (const SHIPKEEP_PRIVACY_VERSION of ['../2', '1 2', 'v1;', '-1', 'x'.repeat(65), 'é'])
+      expect(() => parseConfig({ ...minimal, ...legal, SHIPKEEP_PRIVACY_VERSION })).toThrow(
+        /SHIPKEEP_PRIVACY_VERSION/,
+      );
+    for (const SHIPKEEP_TERMS_URL of [
+      'javascript:alert(1)',
+      'ftp://shipkeep.dev/terms',
+      'https://user:secret@shipkeep.dev/terms',
+      'shipkeep.dev/terms',
+      `https://shipkeep.dev/${'x'.repeat(2048)}`,
+    ])
+      expect(
+        () => parseConfig({ ...minimal, ...legal, SHIPKEEP_TERMS_URL }),
+        SHIPKEEP_TERMS_URL,
+      ).toThrow(/SHIPKEEP_TERMS_URL/);
+    // The texts are public pages: HTTPS in production.
+    expect(() =>
+      parseConfig({
+        ...minimal,
+        ...legal,
+        SHIPKEEP_DPA_URL: 'http://shipkeep.dev/legal/dpa/1.0',
+        NODE_ENV: 'production',
+        API_PUBLIC_URL: 'https://x.io',
+      }),
+    ).toThrow(/SHIPKEEP_DPA_URL: must use HTTPS/);
+  });
 });

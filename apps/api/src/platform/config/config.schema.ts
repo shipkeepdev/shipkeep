@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 
-import { Secret } from '@shipkeep/domain';
+import { LEGAL_VERSION, Secret } from '@shipkeep/domain';
 import { z } from 'zod';
 
 const nodeEnv = z.enum(['development', 'test', 'production']).default('development');
@@ -24,6 +24,33 @@ const trustProxy = z.union([
  * only leave it empty (deploy/control-plane/compose.yml).
  */
 const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
+
+/**
+ * The address of a legal document's version (ADR 0037, section 9), on the operator's site: never
+ * the control plane's. Without credentials, so that it can be shown to anyone.
+ */
+const legalUrl = z.preprocess(
+  emptyAsUnset,
+  httpUrl
+    .max(2048)
+    .refine((value) => {
+      const url = URL.parse(value);
+      return url !== null && !url.username && !url.password;
+    }, 'must be an address without credentials')
+    .optional(),
+);
+const legalVersion = z.preprocess(
+  emptyAsUnset,
+  z
+    .string()
+    .regex(LEGAL_VERSION, '1 to 64 letters, digits, dots, dashes and underscores')
+    .optional(),
+);
+const LEGAL_SETTINGS = [
+  ['SHIPKEEP_TERMS_URL', 'SHIPKEEP_TERMS_VERSION'],
+  ['SHIPKEEP_PRIVACY_URL', 'SHIPKEEP_PRIVACY_VERSION'],
+  ['SHIPKEEP_DPA_URL', 'SHIPKEEP_DPA_VERSION'],
+] as const;
 
 const postgresUrl = z
   .string()
@@ -137,6 +164,16 @@ export const configSchema = z
         .optional(),
     ),
     SMTP_CA_FILE: z.string().min(1).optional(),
+    /**
+     * Legal documents (ADR 0037, section 9): each an address and a version, set together. Unset,
+     * nothing is asked: sign-up and organizations work as they always did.
+     */
+    SHIPKEEP_TERMS_URL: legalUrl,
+    SHIPKEEP_TERMS_VERSION: legalVersion,
+    SHIPKEEP_PRIVACY_URL: legalUrl,
+    SHIPKEEP_PRIVACY_VERSION: legalVersion,
+    SHIPKEEP_DPA_URL: legalUrl,
+    SHIPKEEP_DPA_VERSION: legalVersion,
   })
   .superRefine((value, context) => {
     if (value.NODE_ENV === 'production' && new URL(value.API_PUBLIC_URL).protocol !== 'https:') {
@@ -158,6 +195,17 @@ export const configSchema = z
         path: ['SMTP_PASSWORD'],
         message: 'SMTP_USER and SMTP_PASSWORD must be configured together',
       });
+    for (const [url, version] of LEGAL_SETTINGS) {
+      if (Boolean(value[url]) !== Boolean(value[version]))
+        context.addIssue({
+          code: 'custom',
+          path: [value[url] ? version : url],
+          message: `${url} and ${version} must be configured together`,
+        });
+      const address = value[url];
+      if (value.NODE_ENV === 'production' && address && URL.parse(address)?.protocol !== 'https:')
+        context.addIssue({ code: 'custom', path: [url], message: 'must use HTTPS in production' });
+    }
   });
 
 export type RawConfig = z.input<typeof configSchema>;
