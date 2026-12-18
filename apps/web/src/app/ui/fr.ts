@@ -104,8 +104,6 @@ export const FR: Readonly<Record<string, string>> = {
     'Les applications et leur configuration sont copiées, sans être déployées. Les domaines, les valeurs des secrets et les données restent ici : définissez les secrets dans le nouvel environnement avant de déployer.',
   'Clone {name}': 'Cloner {name}',
   'Cloning…': 'Clonage…',
-  'Deleting an organization is not available yet.':
-    "La suppression d'une organisation n'est pas encore disponible.",
   'Deployments of this organization pull private images with the credentials stored for the registry of the image. A password is encrypted and never shown again: it can only be replaced.':
     "Les déploiements de cette organisation récupèrent les images privées avec les identifiants enregistrés pour le registre de l'image. Un mot de passe est chiffré et n'est plus jamais affiché : il peut seulement être remplacé.",
   'Find a page, project, environment, application, server or member':
@@ -2171,4 +2169,25 @@ export const FR: Readonly<Record<string, string>> = {
   'Keep it to sign in again.': 'Gardez-le pour vous connecter de nouveau.',
   'Your account will be erased on {date}. Until then, signing in offers to keep it.':
     'Votre compte sera effacé le {date}. D’ici là, vous connecter propose de le garder.',
+  'This organization is being deleted': 'Cette organisation est en cours de suppression',
+  'It will be erased on {date}. Until then, an owner can cancel the deletion.':
+    'Elle sera effacée le {date}. D’ici là, un propriétaire peut annuler la suppression.',
+  'Delete its GitHub App on GitHub too, if it has one: the App belongs to your GitHub account, and Shipkeep only erases its key.':
+    'Supprimez aussi son App GitHub sur GitHub, si elle en a une : l’App appartient à votre compte GitHub, et Shipkeep n’efface que sa clé.',
+  'Cancel the deletion': 'Annuler la suppression',
+  'It is erased seven days after you ask; until then, an owner can cancel. Remove its servers first: their applications keep running.':
+    'Elle est effacée sept jours après votre demande ; d’ici là, un propriétaire peut annuler. Retirez d’abord ses serveurs : leurs applications continuent de tourner.',
+  'Only an owner can delete the organization.':
+    'Seul un propriétaire peut supprimer l’organisation.',
+  'Delete this organization?': 'Supprimer cette organisation ?',
+  'The organization’s slug': 'Le slug de l’organisation',
+  'Its projects, applications, secrets, images, logs, metrics and audit log are erased with it. Type its slug to confirm:':
+    'Ses projets, applications, secrets, images, logs, métriques et journal d’audit sont effacés avec elle. Saisissez son slug pour confirmer :',
+  'Remove its server first: its applications keep running on it.':
+    'Retirez d’abord son serveur : ses applications continuent d’y tourner.',
+  'Remove its {n} servers first: their applications keep running on them.':
+    'Retirez d’abord ses {n} serveurs : leurs applications continuent d’y tourner.',
+  'The organization will be erased in seven days. Until then, you can cancel.':
+    'L’organisation sera effacée dans sept jours. D’ici là, vous pouvez annuler.',
+  'The deletion is cancelled.': 'La suppression est annulée.',
 };

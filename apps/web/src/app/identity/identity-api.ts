@@ -28,6 +28,8 @@ export interface RequestProblem {
   readonly purgeAt?: string;
   /** The organizations an account alone owns, which keep it from being deleted. */
   readonly organizations?: readonly OwnedOrganization[];
+  /** The servers still enrolled, which keep an organization from being deleted. */
+  readonly servers?: number;
 }
 
 /** An organization named by a refusal: its id, name and slug, checked. */
@@ -73,15 +75,23 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
           appUrl?: unknown;
           purgeAt?: unknown;
           organizations?: unknown;
+          servers?: unknown;
         })
       : {};
   const index = fields.index;
   const appUrl = fields.appUrl;
   const purgeAt = fields.purgeAt;
+  const servers = fields.servers;
   const organizations = ownedOrganizations(fields.organizations);
   return {
     ...(typeof purgeAt === 'string' && ISO_TIME.test(purgeAt) ? { purgeAt } : {}),
     ...(organizations ? { organizations } : {}),
+    ...(typeof servers === 'number' &&
+    Number.isInteger(servers) &&
+    servers > 0 &&
+    servers <= 100_000
+      ? { servers }
+      : {}),
     code,
     ...(typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < 1000
       ? { index }

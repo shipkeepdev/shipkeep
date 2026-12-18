@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { AccessApi, type Member, type OrganizationRole } from '../access/access-api';
+import { IdentityRequestError } from '../identity/identity-api';
 import { ShellContext } from '../shell/shell-context';
 import { I18n } from '../ui/i18n';
 
@@ -22,15 +23,25 @@ const member = (id: string, email: string, orgRole: OrganizationRole): Member =>
 });
 
 describe('organization danger zone', () => {
-  async function render(role: OrganizationRole, people: Member[]) {
+  async function render(role: OrganizationRole, people: Member[], purgeAt: string | null = null) {
     const api = {
       members: vi.fn<AccessApi['members']>(() =>
         Promise.resolve({ items: people, nextCursor: null }),
       ),
       transferOwnership: vi.fn<AccessApi['transferOwnership']>(() => Promise.resolve()),
+      organizationDeletion: vi.fn<AccessApi['organizationDeletion']>(() =>
+        Promise.resolve({ requestedAt: purgeAt ? '2026-12-18T20:00:00.000Z' : null, purgeAt }),
+      ),
+      deleteOrganization: vi.fn<AccessApi['deleteOrganization']>(() =>
+        Promise.resolve('2026-12-25T20:00:00.000Z'),
+      ),
+      cancelOrganizationDeletion: vi.fn<AccessApi['cancelOrganizationDeletion']>(() =>
+        Promise.resolve(),
+      ),
     };
     const shell = {
       role: signal<OrganizationRole | null>(role),
+      organization: signal({ id: ORG, name: 'Acme', slug: 'acme' }),
       refresh: vi.fn(() => Promise.resolve()),
     };
     TestBed.configureTestingModule({
@@ -147,12 +158,93 @@ describe('organization danger zone', () => {
     );
   });
 
-  it('lets only an owner start a transfer, and keeps deletion unavailable', async () => {
+  it('lets only an owner start a transfer or a deletion', async () => {
     const { api, element, button } = await render('admin', []);
     expect(button('Transfer').disabled).toBe(true);
     expect(element.textContent).toContain('Only an owner can hand over ownership.');
     expect(button('Delete').disabled).toBe(true);
-    expect(element.textContent).toContain('Deleting an organization is not available yet.');
+    expect(element.textContent).toContain('Only an owner can delete the organization.');
     expect(api.members).not.toHaveBeenCalled();
+  });
+
+  it('deletes the organization after its slug typed and a fresh password', async () => {
+    const { api, element, button, settle } = await render('owner', []);
+    const type = async (selector: string, value: string) => {
+      const input = element.querySelector(selector) as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      await settle();
+    };
+    const submit = async () => {
+      (element.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await settle();
+    };
+    button('Delete').click();
+    await settle();
+    await type('#confirm-name', 'Acme');
+    expect(button('Continue').disabled).toBe(true);
+    await type('#confirm-name', 'acme');
+    await submit();
+    expect(element.textContent).toContain('Delete its GitHub App on GitHub too');
+    await type('#delete-organization-password', 'correct horse battery staple');
+    await submit();
+    expect(api.deleteOrganization).toHaveBeenCalledWith(ORG, 'acme', {
+      password: 'correct horse battery staple',
+    });
+    expect(element.textContent).toContain('This organization is being deleted');
+    expect(element.textContent).toContain('Cancel the deletion');
+    // Ownership cannot be handed over any more.
+    expect(button('Transfer')).toBeUndefined();
+  });
+
+  it('says how many servers keep the organization from being deleted', async () => {
+    const { api, element, button, settle } = await render('owner', []);
+    api.deleteOrganization.mockRejectedValue(
+      new IdentityRequestError(409, 0, { code: 'organization_has_servers', servers: 2 }),
+    );
+    button('Delete').click();
+    await settle();
+    const name = element.querySelector('#confirm-name') as HTMLInputElement;
+    name.value = 'acme';
+    name.dispatchEvent(new Event('input'));
+    await settle();
+    (element.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    await settle();
+    const password = element.querySelector('#delete-organization-password') as HTMLInputElement;
+    password.value = 'correct horse battery staple';
+    password.dispatchEvent(new Event('input'));
+    await settle();
+    (element.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settle();
+    expect(element.textContent).toContain('Remove its 2 servers first');
+    expect(element.textContent).not.toContain('This organization is being deleted');
+  });
+
+  it('shows an organization being deleted with its date, and cancels it', async () => {
+    const { api, shell, element, button, settle } = await render(
+      'owner',
+      [],
+      '2026-12-25T20:00:00.000Z',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settle();
+    expect(element.textContent).toContain('This organization is being deleted');
+    expect(element.textContent).toContain('2026');
+    button('Cancel the deletion').click();
+    await settle();
+    const password = element.querySelector('#cancel-deletion-password') as HTMLInputElement;
+    password.value = 'correct horse battery staple';
+    password.dispatchEvent(new Event('input'));
+    await settle();
+    (element.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settle();
+    expect(api.cancelOrganizationDeletion).toHaveBeenCalledWith(ORG, {
+      password: 'correct horse battery staple',
+    });
+    expect(element.textContent).toContain('The deletion is cancelled.');
+    expect(shell.refresh).toHaveBeenCalled();
   });
 });
