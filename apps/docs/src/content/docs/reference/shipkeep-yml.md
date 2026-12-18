@@ -57,13 +57,15 @@ How the image is produced.
 
 Path relative to the repository root. No parent directory segments.
 
+> The server's agent accepts less than the schema: at most 255 bytes, in segments of ASCII letters, digits, `_`, `@`, `+`, `-` and `.` that do not start with a dot. A path the schema accepts beyond that, such as `.docker` or one with a space, fails the build. Empty and `.` segments are dropped first, so `./api/` is `api`.
+
 ### `build.dockerfile`
 
 **Type:** string, at most 1024 characters. **Default:** `Dockerfile`.
 
 Path of the Dockerfile inside build.context. No parent directory segments.
 
-> Dockerfile builds only: Railpack and Nixpacks write their own, and the schema refuses this field with them.
+> Dockerfile builds only: Railpack and Nixpacks write their own, and the schema refuses this field with them. The agent limits this path as it does `build.context`: `.docker/Dockerfile` fails the build.
 
 ### `build.args`
 

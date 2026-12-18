@@ -27,8 +27,10 @@ const NOTES = {
   name: 'It identifies the application: a configuration with another name is refused.',
   'build.type':
     "`image` runs an image that is already built. `dockerfile`, `railpack` and `nixpacks` build the image from the application's GitHub repository, at the commit deployed, on the server of its first replica, and push it to the installation's registry. They work only for an application created from its repository: one created from a pasted file or with the CLI runs an `image`.",
+  'build.context':
+    "The server's agent accepts less than the schema: at most 255 bytes, in segments of ASCII letters, digits, `_`, `@`, `+`, `-` and `.` that do not start with a dot. A path the schema accepts beyond that, such as `.docker` or one with a space, fails the build. Empty and `.` segments are dropped first, so `./api/` is `api`.",
   'build.dockerfile':
-    'Dockerfile builds only: Railpack and Nixpacks write their own, and the schema refuses this field with them.',
+    'Dockerfile builds only: Railpack and Nixpacks write their own, and the schema refuses this field with them. The agent limits this path as it does `build.context`: `.docker/Dockerfile` fails the build.',
   'build.args':
     "Passed to the build. Railpack reads them as build secrets; Nixpacks also sets them in the image's environment, where the running container sees them. Names starting with `BUILDKIT_` are refused: they are BuildKit's own settings.",
   'run.healthcheck':
