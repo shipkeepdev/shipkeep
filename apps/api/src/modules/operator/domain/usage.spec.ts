@@ -1,4 +1,14 @@
-import { heaviestFirst, USAGE_HEADER, usageLine, type UsageRow } from './usage';
+import { UNLIMITED } from '../../quotas/domain/quota';
+
+import {
+  heaviestFirst,
+  logBytesOn,
+  quotasText,
+  registryBytesOf,
+  USAGE_HEADER,
+  usageLine,
+  type UsageRow,
+} from './usage';
 
 const row = (overrides: Partial<UsageRow>): UsageRow => ({
   id: '0190f5a8-7b1c-7e2d-8f3a-000000000001',
@@ -56,6 +66,34 @@ describe('the usage report (ADR 0037, section 5)', () => {
         }),
       ),
     ).toBe('0190f5a8-7b1c-7e2d-8f3a-000000000001\tatelier\tabuse\t1\t1234\t0\t0\tservers=3');
+  });
+
+  it('takes the images as last measured, and the logs of the UTC day only', () => {
+    const stored = {
+      registryBytes: 1234,
+      registryMeasuredAt: new Date('2026-12-18T03:30:00Z'),
+      logDay: '2026-12-18',
+      logBytes: 5678,
+    };
+    expect(registryBytesOf(stored)).toBe(1234);
+    // Never measured: no figure, rather than a zero that looks measured.
+    expect(registryBytesOf({ ...stored, registryMeasuredAt: null })).toBeNull();
+    expect(registryBytesOf(undefined)).toBeNull();
+    expect(logBytesOn(stored, new Date('2026-12-18T23:59:59.999Z'))).toBe(5678);
+    // The count of another day says nothing of today, which has none yet.
+    expect(logBytesOn(stored, new Date('2026-12-19T00:00:00Z'))).toBe(0);
+    expect(logBytesOn({ ...stored, logDay: null }, new Date('2026-12-18T12:00:00Z'))).toBe(0);
+    expect(logBytesOn(undefined, new Date('2026-12-18T12:00:00Z'))).toBe(0);
+  });
+
+  it('lists the limits in force, marking the organization’s own, and none when there are none', () => {
+    expect(quotasText(UNLIMITED, {})).toBeNull();
+    expect(
+      quotasText(
+        { servers: 3, registry: 5 * 2 ** 30, logs: null, deployments: 0, api_requests: 1200 },
+        { deployments: 0, api_requests: 1200 },
+      ),
+    ).toBe('servers=3,registry=5368709120,deployments=0*,api_requests=1200*');
   });
 
   it('never lets a value break its line or its columns', () => {

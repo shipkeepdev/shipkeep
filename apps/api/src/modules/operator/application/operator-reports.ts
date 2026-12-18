@@ -1,7 +1,22 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { organizationSuspensionReason } from '@shipkeep/domain';
 
-import { heaviestFirst, type UsageRow } from '../domain/usage';
+import {
+  QUOTA_DEFAULTS,
+  QUOTA_STORE,
+  QUOTA_TRANSACTION,
+  type QuotaDefaults,
+  type QuotaStore,
+  type QuotaTransaction,
+} from '../../quotas/application/ports';
+import { effectiveLimits } from '../../quotas/domain/quota';
+import {
+  heaviestFirst,
+  logBytesOn,
+  quotasText,
+  registryBytesOf,
+  type UsageRow,
+} from '../domain/usage';
 
 import { OPERATOR_REPORT_STORE, type OperatorReportStore, type SystemEvent } from './ports';
 
@@ -16,24 +31,37 @@ export const SYSTEM_EVENTS_PAGE = 500;
  */
 @Injectable()
 export class OperatorReports {
-  constructor(@Inject(OPERATOR_REPORT_STORE) private readonly store: OperatorReportStore) {}
+  constructor(
+    @Inject(OPERATOR_REPORT_STORE) private readonly store: OperatorReportStore,
+    @Inject(QUOTA_STORE) private readonly quotas: QuotaStore,
+    @Inject(QUOTA_DEFAULTS) private readonly defaults: QuotaDefaults,
+    @Inject(QUOTA_TRANSACTION) private readonly transaction: QuotaTransaction,
+  ) {}
 
-  /** Every organization, the heaviest first; the first `top` only when given. */
+  /**
+   * Every organization, the heaviest first; the first `top` only when given. Its images and the
+   * day's logs are what the quotas stored (#621), and its limits those in force: the report
+   * measures nothing itself. Each organization is read in one transaction of its own scope.
+   */
   async usage(top?: number, now = new Date()): Promise<UsageRow[]> {
     const since = new Date(now.getTime() - DAY_MS);
     const rows: UsageRow[] = [];
     for (const organization of await this.store.organizations()) {
-      const usage = await this.store.usage(organization.id, since, now);
+      const id = organization.id;
+      const { usage, stored, overrides } = await this.transaction.runTenant(id, async () => ({
+        usage: await this.store.usage(id, since, now),
+        stored: await this.quotas.usage(id),
+        overrides: await this.quotas.overrides(id),
+      }));
       rows.push({
-        id: organization.id,
+        id,
         slug: organization.slug,
         suspension: organizationSuspensionReason(organization.suspension),
         servers: usage.servers,
         deployments24h: usage.deployments,
-        // Measured with the quotas (#621).
-        registryBytes: null,
-        logBytesToday: null,
-        quotas: null,
+        registryBytes: registryBytesOf(stored),
+        logBytesToday: logBytesOn(stored, now),
+        quotas: quotasText(effectiveLimits(this.defaults.organization, overrides), overrides),
       });
     }
     rows.sort(heaviestFirst);

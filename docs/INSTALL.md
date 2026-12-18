@@ -212,7 +212,7 @@ run organization unsuspend --id <organization id>
 Two more commands read and change nothing:
 
 ```sh
-run usage report --top 20            # the heaviest organizations first: servers, deployments of the day
+run usage report --top 20            # the heaviest organizations first: images, logs, servers, deployments, quotas
 run audit system --since 2026-12-01  # the events of no organization, as JSON Lines
 ```
 
