@@ -107,6 +107,19 @@ export class AccessApi extends WorkspaceApi {
       )
     ).purgeAt;
   }
+  /** The organization's data as JSON Lines (#710): owners only, one export an hour. */
+  exportOrganization(organizationId: string, proof: Proof): Promise<string> {
+    return this.required(() =>
+      this.client.POST('/api/v1/organizations/{organizationId}/export', {
+        body: proof,
+        params: {
+          path: { organizationId },
+          header: { Origin: this.origin, 'X-Shipkeep-CSRF': '' },
+        },
+        parseAs: 'text',
+      }),
+    );
+  }
   /** Cancels the organization's deletion before its purge is due. */
   async cancelOrganizationDeletion(organizationId: string, proof: Proof): Promise<void> {
     await this.execute(() =>

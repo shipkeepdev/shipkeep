@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -42,8 +43,46 @@ type DeletionStep = 'idle' | 'confirm' | 'delete' | 'cancel';
       <p class="alert alert-ok" role="status">{{ text | t }}</p>
     }
     <div class="overflow-hidden rounded-2xl border border-[rgb(255_92_92/35%)] bg-black">
+      <div class="flex items-center justify-between gap-4 px-5 py-4 max-sm:flex-wrap">
+        <div>
+          <div class="text-[13.5px]">{{ 'Export this organization' | t }}</div>
+          <div class="mt-[3px] text-[12px] text-mute2">
+            {{
+              (owner() || purgeAt()
+                ? 'Its members, projects, applications, releases, deployments, servers and audit log, as JSON Lines. Never a secret value. One export an hour.'
+                : 'Only an owner can export the organization.'
+              ) | t
+            }}
+          </div>
+        </div>
+        @if (!exporting()) {
+          <button
+            class="btn"
+            type="button"
+            [disabled]="!owner() && !purgeAt()"
+            (click)="openExport()"
+          >
+            {{ 'Export' | t }}
+          </button>
+        }
+      </div>
+      @if (exporting()) {
+        <div class="border-t border-line2 bg-[#0a0a0b] px-5 py-4">
+          <sk-reauth-form
+            prefix="export-organization"
+            [label]="'Export' | t"
+            [form]="exportForm"
+            [send]="exportOrganization"
+            (done)="exported()"
+          >
+            <button secondary class="btn btn-sm" type="button" (click)="closeExport()">
+              {{ 'Cancel' | t }}
+            </button>
+          </sk-reauth-form>
+        </div>
+      }
       <div
-        class="flex items-center justify-between gap-4 px-5 py-4 max-sm:flex-wrap"
+        class="flex items-center justify-between gap-4 border-t border-line2 px-5 py-4 max-sm:flex-wrap"
         [hidden]="!!purgeAt()"
       >
         <div>
@@ -285,6 +324,9 @@ export class OrganizationDanger {
   protected readonly servers = signal<number | null>(null);
   protected readonly deleteForm = new FormGroup(reauthControls());
   protected readonly cancelForm = new FormGroup(reauthControls());
+  protected readonly exporting = signal(false);
+  protected readonly exportForm = new FormGroup(reauthControls());
+  private readonly document = inject(DOCUMENT);
   protected readonly slug = computed(() => this.shell.organization()?.slug ?? '');
   #typed = '';
   #revision = 0;
@@ -295,6 +337,7 @@ export class OrganizationDanger {
       untracked(() => {
         this.close();
         this.closeDeletion();
+        this.closeExport();
         this.notice.set(null);
         this.purgeAt.set(null);
         void this.readDeletion(organizationId);
@@ -303,6 +346,33 @@ export class OrganizationDanger {
     effect(() => {
       if (this.open()) void this.load();
     });
+  }
+
+  protected openExport(): void {
+    this.notice.set(null);
+    this.exportForm.reset();
+    this.exporting.set(true);
+  }
+
+  protected closeExport(): void {
+    // A cancelled password or code must not wait in the form for the next opening.
+    this.exportForm.reset();
+    this.exporting.set(false);
+  }
+
+  protected readonly exportOrganization = async (proof: Proof): Promise<void> => {
+    const text = await this.api.exportOrganization(this.organizationId(), proof);
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/x-ndjson' }));
+    const link = this.document.createElement('a');
+    link.href = url;
+    link.download = `shipkeep-${this.slug() || this.organizationId()}-${new Date().toISOString().slice(0, 10)}.jsonl`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  protected exported(): void {
+    this.closeExport();
+    this.notice.set('The organization is downloaded.');
   }
 
   /** Only owners read an organization being deleted: a refusal leaves it as not deleting. */

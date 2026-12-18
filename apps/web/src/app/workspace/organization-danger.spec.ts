@@ -38,6 +38,9 @@ describe('organization danger zone', () => {
       cancelOrganizationDeletion: vi.fn<AccessApi['cancelOrganizationDeletion']>(() =>
         Promise.resolve(),
       ),
+      exportOrganization: vi.fn<AccessApi['exportOrganization']>(() =>
+        Promise.resolve('{"type":"export"}\n'),
+      ),
     };
     const shell = {
       role: signal<OrganizationRole | null>(role),
@@ -246,5 +249,36 @@ describe('organization danger zone', () => {
     });
     expect(element.textContent).toContain('The deletion is cancelled.');
     expect(shell.refresh).toHaveBeenCalled();
+  });
+
+  it('exports the organization as a JSON Lines download, for owners only', async () => {
+    const admin = await render('admin', []);
+    expect(admin.button('Export').disabled).toBe(true);
+    expect(admin.element.textContent).toContain('Only an owner can export the organization.');
+    TestBed.resetTestingModule();
+    const { api, element, button, settle } = await render('owner', []);
+    const create = vi.fn(() => 'blob:export');
+    const revoke = vi.fn();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke }));
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    button('Export').click();
+    await settle();
+    const password = element.querySelector('#export-organization-password') as HTMLInputElement;
+    password.value = 'correct horse battery staple';
+    password.dispatchEvent(new Event('input'));
+    await settle();
+    (element.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settle();
+    expect(api.exportOrganization).toHaveBeenCalledWith(ORG, {
+      password: 'correct horse battery staple',
+    });
+    expect(click).toHaveBeenCalled();
+    expect(revoke).toHaveBeenCalledWith('blob:export');
+    expect(element.textContent).toContain('The organization is downloaded.');
+    vi.unstubAllGlobals();
+    click.mockRestore();
   });
 });

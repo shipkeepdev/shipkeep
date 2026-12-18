@@ -2190,4 +2190,10 @@ export const FR: Readonly<Record<string, string>> = {
   'The organization will be erased in seven days. Until then, you can cancel.':
     'L’organisation sera effacée dans sept jours. D’ici là, vous pouvez annuler.',
   'The deletion is cancelled.': 'La suppression est annulée.',
+  'Export this organization': 'Exporter cette organisation',
+  'Its members, projects, applications, releases, deployments, servers and audit log, as JSON Lines. Never a secret value. One export an hour.':
+    'Ses membres, projets, applications, releases, déploiements, serveurs et journal d’audit, en JSON Lines. Jamais la valeur d’un secret. Un export par heure.',
+  'Only an owner can export the organization.':
+    'Seul un propriétaire peut exporter l’organisation.',
+  'The organization is downloaded.': 'L’organisation est téléchargée.',
 };
