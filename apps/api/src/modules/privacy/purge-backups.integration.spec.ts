@@ -11,15 +11,26 @@ import { BackupRecords } from './application/backup-records';
 import { OrganizationDeletion } from './application/organization-deletion';
 import { PurgeRunner } from './application/purge-runner';
 
+/** What the purge asked of the stores outside PostgreSQL, in order. */
+const outside: string[] = [];
 const emptyRegistry: RegistryStorage = {
-  repositories: () => Promise.resolve([]),
+  repositories: () => {
+    outside.push('registry');
+    return Promise.resolve([]);
+  },
   tags: () => Promise.resolve([]),
   deleteTag: () => Promise.resolve(false),
   manifest: () => Promise.resolve(undefined),
 };
 const eraser: ObservabilityEraser = {
-  deleteMetrics: () => Promise.resolve('deleted'),
-  deleteLogs: () => Promise.resolve('deleted'),
+  deleteMetrics: (organizationId) => {
+    outside.push(`metrics:${organizationId}`);
+    return Promise.resolve('deleted');
+  },
+  deleteLogs: (organizationId) => {
+    outside.push(`logs:${organizationId}`);
+    return Promise.resolve('deleted');
+  },
 };
 
 /**
@@ -99,17 +110,30 @@ describe('purges and backups against PostgreSQL', () => {
     await fixture.app
       .get(OrganizationDeletion)
       .requestAsOperator(organizationId, SYSTEM, { immediately: true });
-    // Its steps outside PostgreSQL run; the database step waits for the backup.
+    outside.length = 0;
+    // Due, but no backup holds the request yet: nothing outside PostgreSQL is touched either. A
+    // restore of the newest archive would bring back its rows, and they would name registry tags,
+    // series and log lines already gone.
     expect((await fixture.app.get(PurgeRunner).run()).organizations).toEqual({
       purged: 0,
-      waiting: 1,
+      waiting: 0,
       failed: 0,
     });
+    expect(outside).toEqual([]);
+    expect(
+      (
+        await admin.query('SELECT 1 FROM external_operations WHERE organization_id = $1', [
+          organizationId,
+        ])
+      ).rowCount,
+    ).toBe(0);
     expect(await exists('organizations', organizationId)).toBe(true);
     const backups = fixture.app.get(BackupRecords);
     await backups.started(SYSTEM);
     await backups.succeeded(SYSTEM);
+    // Once such a backup succeeded, its steps outside PostgreSQL run, then PostgreSQL's.
     expect((await fixture.app.get(PurgeRunner).run()).organizations.purged).toBe(1);
+    expect(outside).toEqual(['registry', `metrics:${organizationId}`, `logs:${organizationId}`]);
     expect(await exists('organizations', organizationId)).toBe(false);
   });
 

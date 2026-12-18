@@ -406,9 +406,9 @@ describe('the operator exports, deletes and limits, against PostgreSQL', () => {
       }),
     ).rejects.toMatchObject({ code: 'organization_deleting' });
 
-    // Its purge waits for a backup taken after the request, then runs.
+    // Its purge waits for a backup taken after the request, touching nothing until then, then runs.
     const purges = fixture.app.get(PurgeRunner);
-    expect((await purges.run()).organizations).toEqual({ purged: 0, waiting: 1, failed: 0 });
+    expect((await purges.run()).organizations).toEqual({ purged: 0, waiting: 0, failed: 0 });
     await run({ action: 'backup-started' });
     await run({ action: 'backup-succeeded' });
     expect((await purges.run()).organizations.purged).toBe(1);
