@@ -137,9 +137,74 @@ Check a message from sign-up in a mailbox at two large providers before the open
 
   `docker compose logs` keeps working. With the default `local` driver, Docker keeps the newest 100 MB of each container's log instead, which a quiet installation can take longer than 14 days to fill.
 
+## Settings of a shared control plane
+
+What Shipkeep Cloud sets in `.env`, beyond the settings above. A self-hosted installation needs none of them. Each is described where it is defined.
+
+| Setting                                                                                              | Shipkeep Cloud                                                                                                                            | Defined in                                                               |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `SHIPKEEP_QUOTA_*`, `SHIPKEEP_MAX_OWNED_ORGANIZATIONS`, `SHIPKEEP_ORGANIZATIONS_PER_NETWORK_PER_DAY` | The cloud values of the table in SPEC 8.2                                                                                                 | [SPEC 8.2](SPEC.md#82-quotas-and-abuse-limits)                           |
+| `SHIPKEEP_REGISTRY_MAX_BLOB`                                                                         | `2GiB`: one layer pushed past the registry quota at most                                                                                  | SPEC 8.2                                                                 |
+| `SHIPKEEP_WIREGUARD_RANGES`                                                                          | `per-organization`, set before any organization but the operator's enrolls a server; it cannot go back to `unique` once two ranges repeat | ADR 0037, `.env.example`                                                 |
+| `SHIPKEEP_TERMS_*`, `SHIPKEEP_PRIVACY_*`, `SHIPKEEP_DPA_*`                                           | The published texts, below                                                                                                                | [Terms, privacy policy and DPA](INSTALL.md#terms-privacy-policy-and-dpa) |
+| `SMTP_*`                                                                                             | Written on the host, but left unset until the opening, below                                                                              | [Accounts without email](INSTALL.md#accounts-without-email)              |
+
+After a change, `sudo docker compose -f compose.yml up -d`. A malformed value stops the control plane at startup: check `sudo docker compose -f compose.yml ps` and the monitor right after.
+
+## Limits and outliers
+
+- **Once a week**, `usage report --top 20` ([Suspend an account or an organization](INSTALL.md#suspend-an-account-or-an-organization)) lists the heaviest organizations: servers, images, logs of the day, deployments and their limits. An organization near a limit is normal use; one far above its peers is worth a look, as an abuse report would be.
+- **A request for more** (more servers, a larger registry) is answered with `organization quota` or `account limit` ([Delete, export and limit](INSTALL.md#delete-export-and-limit)), while there are no plans. Write down who asked, what was given and why: the command's audit event records the change, not the reason.
+- **`default`** gives an organization or an account the installation's limit back.
+
+## Abuse reports
+
+Reports arrive at the abuse address the terms give. For each one:
+
+1. **Acknowledge it**, and keep the report with its evidence (links, headers, times), outside the control plane.
+2. **Find what it is about.** A report names a domain or an address, which leads to an application and its organization. The operator reads an organization's data only for that purpose.
+3. **Decide.** A clear breach of the terms (malware, phishing, spam, attacks on others) suspends the organization at once, with the reason `abuse` or `terms`. Its owners are told by mail, and their account too when the account itself is the problem. A doubtful case gets a message to the owners first, with a delay to answer. An order from an authority uses `legal`.
+4. **Never act on a customer's server.** A suspension stops new work; what runs keeps running, as ADR 0037 section 7 says. Content that a server serves is for that server's hosting provider to take down: send the reporter to that provider, whose address the server's IP gives (`whois`).
+5. **Answer the reporter**: what was done, without the customer's personal data.
+6. **Lift it** with `unsuspend` once the cause is gone, and write down why.
+
+A suspension and its end are audited with their reason code. The written notes say the rest: who reported, what was found, what was decided.
+
+## Requests about personal data
+
+A person may ask for their data, or for their account or organization to be deleted (GDPR articles 15, 17 and 20). The owners can do both themselves from the interface, and the answer should say so. When they write to the privacy address instead:
+
+1. **Check who is asking** before any export or deletion. The request must come from the account's own address. Otherwise, write to the account's address, never to the address the request came from, and act only on the answer from it. For an organization, it comes from one of its owners, as in the interface. Nobody else, family or employer included, gets an account's data without that account's consent or a court order.
+2. **Act** with the commands of [Delete, export and limit](INSTALL.md#delete-export-and-limit):
+   - An **export** goes to the account's address only, as an attachment or a link that expires. It is deleted from the operator's machine once sent.
+   - A **deletion** follows the request. Add `--now` when the person asks for it not to wait the 7 days; the purge then runs after the next nightly backup. An account that alone owns an organization with servers asks for that organization's deletion first; the operator's command removes the servers.
+3. **Answer** within one month, as the GDPR requires, and say when the data leaves the backups: within 30 days after the purge.
+4. **Keep a note** of the request, the check and the answer, without the exported data.
+
+## The legal documents
+
+The terms, the privacy policy and the DPA are published at one address per version, and their versions set in `.env` ([Terms, privacy policy and DPA](INSTALL.md#terms-privacy-policy-and-dpa)).
+
+- **A new version** is a new address. The previous version stays published, unchanged, since some accounts accepted it.
+- **Announce it** by mail to the accounts, and on the status page, with the notice the terms and the DPA give, except for a change the law requires sooner.
+- **Apply it** by setting its address and version in `.env`, then `docker compose up -d`. For the terms, every account accepts before doing anything else. For the DPA, each organization does nothing new until an owner accepts, and its running applications keep running.
+- **The privacy policy** is information: a new version is linked, not accepted.
+- **Sub-processors**, the host's provider, the bucket's, the email provider and the monitor, are listed in the DPA's annex. Adding or replacing one is announced to the organizations' owners with the notice the DPA gives, before the change.
+
+## Opening sign-up
+
+Sign-up stays closed while `.env` has no `SMTP_HOST` ([Accounts without email](INSTALL.md#accounts-without-email)): only accounts created on the machine exist. Open it once every item of [#715](https://github.com/shipkeepdev/shipkeep/issues/715) is done:
+
+1. Check `GET /api/v1/ready` and the monitor: everything green, the last backup and its drill recorded.
+2. Set the `SMTP_*` settings, then `docker compose up -d`. `GET /auth/options` now answers `"email": true`.
+3. Sign up with a new address at two large mailbox providers. The mail must arrive in the inbox, with SPF, DKIM and DMARC passing.
+4. Announce the opening on the status page and the landing page.
+
+To close it again, for example during an attack of sign-ups, remove `SMTP_HOST` and run `docker compose up -d`: existing accounts keep signing in, and nobody can sign up or reset a password by mail until it is set again.
+
 ## Procedures
 
 - **Upgrades**: released versions only, as [Upgrade](INSTALL.md#upgrade) says, with a backup first and a notice on the status page. Run the archive drill afterwards.
-- **A request about personal data**: export the account or the organization, or delete it, with the commands of [Delete, export and limit](INSTALL.md#delete-export-and-limit). Add `--now` to a deletion when the request asks for it: the purge then runs after the next nightly backup.
+- **A request about personal data**: [Requests about personal data](#requests-about-personal-data).
 - **An incident**: post on the status page what is affected, that running applications keep running, and when the next update comes; post again when it is resolved, with the cause.
 - **A disaster**: restore the newest archive onto a new machine ([Back up and restore](INSTALL.md#back-up-and-restore)), point the domain at it, and tell users that changes made since that archive are lost (up to a day of them), that images are built again at the next deployment, and that the history of logs and metrics starts over.
