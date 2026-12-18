@@ -149,6 +149,62 @@ describe('registry tokens over HTTP', () => {
     expect(claims((bare.body as { token: string }).token).body['access']).toEqual([]);
   });
 
+  it("grants no push while the organization's images fill its registry quota (ADR 0037)", async () => {
+    const grant = await issue(true);
+    const repository = `${fixture.organizationId}/${applicationId}`;
+    const scopes = [`repository:${repository}:pull,push`];
+    const access = async () =>
+      claims(
+        (
+          (await ask(basic(grant.username, grant.secret.expose()), scopes).expect(200)).body as {
+            token: string;
+          }
+        ).token,
+      ).body['access'];
+    await admin.query(
+      'INSERT INTO organization_quotas (organization_id, registry_bytes, updated_at) VALUES ($1, 1000, now())',
+      [fixture.organizationId],
+    );
+    try {
+      // Below the limit as measured, the build pushes.
+      await admin.query(
+        'INSERT INTO organization_usage (organization_id, registry_bytes, registry_measured_at, updated_at) VALUES ($1, 999, now(), now())',
+        [fixture.organizationId],
+      );
+      expect(await access()).toEqual([
+        { type: 'repository', name: repository, actions: ['pull', 'push'] },
+      ]);
+      // At it, the grant still pulls, and pushes nothing more; the refusal is audited once.
+      await admin.query(
+        'UPDATE organization_usage SET registry_bytes = 1000 WHERE organization_id = $1',
+        [fixture.organizationId],
+      );
+      for (let attempt = 0; attempt < 2; attempt++)
+        expect(await access()).toEqual([
+          { type: 'repository', name: repository, actions: ['pull'] },
+        ]);
+      expect(
+        await auditLog().findMany({
+          where: { organizationId: fixture.organizationId, action: 'quota.exceeded' },
+          select: { actorKind: true, metadata: true },
+        }),
+      ).toEqual([
+        { actorKind: 'system', metadata: { quota: 'registry', limit: 1000, used: 1000 } },
+      ]);
+    } finally {
+      await admin.query('DELETE FROM organization_quotas WHERE organization_id = $1', [
+        fixture.organizationId,
+      ]);
+      await admin.query('DELETE FROM organization_usage WHERE organization_id = $1', [
+        fixture.organizationId,
+      ]);
+    }
+    // Without a limit, it pushes again.
+    expect(await access()).toEqual([
+      { type: 'repository', name: repository, actions: ['pull', 'push'] },
+    ]);
+  });
+
   it('refuses everything else with one same answer', async () => {
     const grant = await issue(true);
     const expired = await issue(true, new Date(Date.now() + 1000));

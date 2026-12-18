@@ -34,6 +34,7 @@ import {
   type ResourceSecurityContext as SecurityContext,
 } from '../../identity/application/resource-security-context';
 import { TenantAccess } from '../../organizations/application/tenant-access';
+import { OrganizationQuotas } from '../../quotas/application/organization-quotas';
 import { REGISTRY_SERVICE } from '../../registries/application/ports';
 import { applicationRepository } from '../../registries/domain/registry-token';
 import { SECRET_STORE, type SecretStore } from '../../secrets/application/ports';
@@ -87,6 +88,11 @@ import {
 } from './ports';
 
 const CANCELLED_BY_USER = 'Cancelled by a user.';
+
+/** Whether deploying the application builds an image, which its registry quota bounds. */
+function builds(application: Application): boolean {
+  return application.source === 'git';
+}
 /** Replicas a server's page lists at most (#264). */
 export const NODE_REPLICAS = 200;
 
@@ -118,6 +124,7 @@ export class DeploymentCommands {
     @Inject(CONTROL_PLANE_HOST) private readonly controlPlaneHost: string,
     @Inject(ACTION_QUEUE) private readonly queue: ActionQueue,
     @Inject(REGISTRY_SERVICE) private readonly registryHost: string,
+    private readonly quotas: OrganizationQuotas,
   ) {}
 
   /**
@@ -159,6 +166,8 @@ export class DeploymentCommands {
         // A new release would start behind the page unseen: leaving maintenance comes first.
         if (inMaintenance(await this.store.serving(application.id)))
           throw applicationInMaintenance();
+        // The organization's deployments an hour, and its registry for a build (ADR 0037).
+        await this.quotas.assertDeployment(application.organizationId, builds(application), now);
         // A Git application's release names the commit its configuration was read at.
         const commitSha = application.repository?.commitSha;
         const release = await this.store.createRelease(
@@ -236,6 +245,8 @@ export class DeploymentCommands {
       set.map((secret) => secret.name),
     );
     if (await this.store.active(application.id)) return 'busy';
+    // Past a quota the push is refused like any request, and audited as such (ADR 0037).
+    await this.quotas.assertDeployment(application.organizationId, builds(application), now);
     const release = await this.store.createRelease(application, draft, null, now, push.commit);
     if (!release) return 'busy';
     const deployment = await this.store.queue(release, draft, 'webhook', null, now);
@@ -260,7 +271,10 @@ export class DeploymentCommands {
     return { release, deployment };
   }
 
-  /** Deploys a copy of the release an earlier deployment ran (SPEC 5.1, PLAN M3.5a). */
+  /**
+   * Deploys a copy of the release an earlier deployment ran (SPEC 5.1, PLAN M3.5a). No quota ever
+   * refuses it: a rollback is how a team repairs, and its image is one retention keeps (ADR 0037).
+   */
   rollback(
     context: SecurityContext,
     target: ApplicationTarget,

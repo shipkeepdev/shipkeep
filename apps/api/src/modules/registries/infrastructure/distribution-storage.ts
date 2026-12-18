@@ -7,6 +7,8 @@ import type { ClaimFence } from '../../operations/application/ports';
 import { MAX_REGISTRY_TAGS, REGISTRY_SERVICE, type RegistryStorage } from '../application/ports';
 import {
   compactToken,
+  measureAccess,
+  type RegistryAccess,
   REGISTRY_TOKEN_SECONDS,
   RETENTION_SUBJECT,
   retentionAccess,
@@ -17,6 +19,14 @@ import {
 /** A repository name as Distribution writes it: lower-case path components. */
 const REPOSITORY = /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*){0,4}$/;
 const TAG = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
+const DIGEST = /^sha256:[a-f0-9]{64}$/;
+/** The manifests a measure reads: OCI's and Docker's, images and indexes. */
+const MANIFEST_TYPES = [
+  'application/vnd.oci.image.index.v1+json',
+  'application/vnd.oci.image.manifest.v1+json',
+  'application/vnd.docker.distribution.manifest.list.v2+json',
+  'application/vnd.docker.distribution.manifest.v2+json',
+].join(', ');
 const TIMEOUT_MS = 10_000;
 /** The largest answer read: a page of names. */
 const MAX_ANSWER = 1 << 20;
@@ -89,6 +99,19 @@ export class DistributionStorage implements RegistryStorage {
     return answer.status !== 404;
   }
 
+  async manifest(repository: string, reference: string): Promise<unknown> {
+    named(repository);
+    if (!TAG.test(reference) && !DIGEST.test(reference)) throw new Error('not a reference');
+    const answer = await this.call(
+      'GET',
+      `/v2/${repository}/manifests/${reference}`,
+      repository,
+      undefined,
+      { accept: MANIFEST_TYPES, access: measureAccess(repository) },
+    );
+    return answer.status === 404 ? undefined : answer.body;
+  }
+
   /**
    * One call with a token for the catalog, or for one repository. 404 is an answer; any other
    * status outside 2xx throws, without the registry's text. Under a fence, the wait for the token
@@ -101,15 +124,20 @@ export class DistributionStorage implements RegistryStorage {
     path: string,
     repository: string | undefined,
     fence?: ClaimFence,
+    read?: { readonly accept: string; readonly access: RegistryAccess[] },
   ): Promise<{ status: number; body?: unknown }> {
+    const access = read?.access ?? retentionAccess(repository);
     const token = fence
-      ? await untilAborted(this.token(repository), fence.signal)
-      : await this.token(repository);
+      ? await untilAborted(this.token(access), fence.signal)
+      : await this.token(access);
     if (fence && !fence.inTime()) throw new Error(LAPSED);
     const response = await fetch(`${this.base}${path}`, {
       method,
       redirect: 'error',
-      headers: { authorization: `Bearer ${token}` },
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(read ? { accept: read.accept } : {}),
+      },
       signal: fence
         ? AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), fence.signal])
         : AbortSignal.timeout(TIMEOUT_MS),
@@ -138,13 +166,13 @@ export class DistributionStorage implements RegistryStorage {
   }
 
   /** A token of the control plane's own, for five minutes at most. */
-  private async token(repository: string | undefined): Promise<string> {
+  private async token(access: RegistryAccess[]): Promise<string> {
     const now = new Date();
     const key = await this.keys.registryKey();
     const claims = tokenClaims({
       service: this.service,
       subject: RETENTION_SUBJECT,
-      access: retentionAccess(repository),
+      access,
       id: uuidv7(),
       now,
       grantExpiresAt: new Date(now.getTime() + REGISTRY_TOKEN_SECONDS * 1000),

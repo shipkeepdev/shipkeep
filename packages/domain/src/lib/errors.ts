@@ -10,7 +10,9 @@ export type DomainErrorKind =
   | 'unauthorized'
   | 'precondition_failed'
   /** Nothing wrong with the request: the service is busy or down for now, ask again later. */
-  | 'unavailable';
+  | 'unavailable'
+  /** Too many requests of one kind for now: ask again once the limit's window ends. */
+  | 'rate_limited';
 
 /**
  * Base class for typed domain errors. `code` is a stable machine-readable identifier
@@ -66,5 +68,27 @@ export class ConflictError extends DomainError {
   constructor(code: string, message: string, details?: Readonly<Record<string, unknown>>) {
     super(message, details);
     this.code = code;
+  }
+}
+
+/**
+ * Raised when a rate limit refuses a request (code `rate_limited`). `retryAfterSeconds`, at least
+ * one, says when the caller may ask again; the interface layer sends it as `Retry-After`.
+ */
+export class RateLimitedError extends DomainError {
+  readonly kind = 'rate_limited' as const;
+  readonly code = 'rate_limited';
+  readonly retryAfterSeconds: number;
+
+  constructor(
+    message: string,
+    retryAfterSeconds: number,
+    details?: Readonly<Record<string, unknown>>,
+  ) {
+    const seconds = Number.isFinite(retryAfterSeconds)
+      ? Math.max(1, Math.ceil(retryAfterSeconds))
+      : 1;
+    super(message, { ...details, retryAfterSeconds: seconds });
+    this.retryAfterSeconds = seconds;
   }
 }

@@ -6,6 +6,8 @@ import type { AccountMutationAuthority } from '../../identity/application/accoun
 import type { ResourceSecurityContext } from '../../identity/application/resource-security-context';
 import type { TenantAccess } from '../../organizations/application/tenant-access';
 
+import type { LogVolume } from '../../quotas/application/log-volume';
+
 import { LogsQueries } from './logs-queries';
 import type { LogsStore, MetricsTargets, MetricsTransaction } from './ports';
 
@@ -20,6 +22,8 @@ const STARTED = new Date('2026-11-24T11:20:00Z');
 const targets = (started: Date | undefined) =>
   ({ deploymentStart: () => Promise.resolve(started) }) as unknown as MetricsTargets;
 const context = { userId: 'u', ip: '203.0.113.7' } as ResourceSecurityContext;
+/** The organization never reached its log volume of the day (ADR 0037). */
+const noGap = { gap: () => Promise.resolve(undefined) } as unknown as LogVolume;
 const search = {
   text: 'x',
   from: new Date('2026-11-24T11:00:00Z'),
@@ -49,6 +53,7 @@ function service(
     { runTenant: (_o: string, work: () => Promise<unknown>) => work() } as MetricsTransaction,
     options.store === undefined ? null : options.store,
     targets(options.deployment === false ? undefined : STARTED),
+    noGap,
   );
 }
 
@@ -79,6 +84,42 @@ describe('log searches', () => {
       ],
     });
     expect(asked[0]).toContain(`app="${APP}"`);
+  });
+
+  it("marks the lines its organization's log volume of the day did not keep, when the search covers them (ADR 0037)", async () => {
+    const store: LogsStore = { write: () => Promise.resolve(), query: () => Promise.resolve([]) };
+    const gapping = (from: string, until: string) =>
+      new LogsQueries(
+        {
+          run: (_c: unknown, work: () => Promise<unknown>) => work(),
+        } as unknown as AccountMutationAuthority,
+        { require: () => Promise.resolve() } as unknown as TenantAccess,
+        { find: () => Promise.resolve({ id: APP, ...target }) } as unknown as ApplicationStore,
+        { runTenant: (_o: string, work: () => Promise<unknown>) => work() } as MetricsTransaction,
+        store,
+        targets(STARTED),
+        {
+          gap: () => Promise.resolve({ from: new Date(from), until: new Date(until) }),
+        } as unknown as LogVolume,
+      );
+    // The search covers 11:00 to 12:00.
+    expect(
+      (
+        await gapping('2026-11-24T11:40:00Z', '2026-11-25T00:00:00Z').search(
+          context,
+          target,
+          APP,
+          search,
+        )
+      ).notKept,
+    ).toEqual({ from: new Date('2026-11-24T11:40:00Z'), until: new Date('2026-11-25T00:00:00Z') });
+    for (const [from, until] of [
+      ['2026-11-24T12:00:00Z', '2026-11-25T00:00:00Z'],
+      ['2026-11-23T20:00:00Z', '2026-11-24T00:00:00Z'],
+    ] as const)
+      expect(
+        (await gapping(from, until).search(context, target, APP, search)).notKept,
+      ).toBeUndefined();
   });
 
   it('says no logs are kept without a store, and refuses an unknown application or no permission', async () => {
@@ -132,6 +173,7 @@ describe('log searches', () => {
         },
       },
       targets(STARTED),
+      noGap,
     );
     await expect(queries.search(context, target, APP, search)).rejects.toBeInstanceOf(
       NotFoundError,
@@ -286,6 +328,7 @@ describe('action output reads (ADR 0032)', () => {
       { runTenant: (_o: string, work: () => Promise<unknown>) => work() } as MetricsTransaction,
       store,
       targets(STARTED),
+      noGap,
     );
     await expect(
       queries.actionOutput(context, target, APP, DEPLOYMENT, 'build', { to: now, limit: 500 }),

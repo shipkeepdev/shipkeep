@@ -51,6 +51,38 @@ const LEGAL_SETTINGS = [
   ['SHIPKEEP_PRIVACY_URL', 'SHIPKEEP_PRIVACY_VERSION'],
   ['SHIPKEEP_DPA_URL', 'SHIPKEEP_DPA_VERSION'],
 ] as const;
+/**
+ * A limit of the installation (ADR 0037): a whole number from `min`, unset or empty for none. Each
+ * is unlimited when unset, so an installation that sets none behaves as before.
+ */
+const limit = (min: number, max: number) =>
+  z.preprocess(emptyAsUnset, z.coerce.number().int().min(min).max(max).optional());
+
+const BYTE_UNITS: Readonly<Record<string, number>> = {
+  '': 1,
+  KiB: 1024,
+  MiB: 1024 ** 2,
+  GiB: 1024 ** 3,
+  TiB: 1024 ** 4,
+};
+
+/** A size in bytes, or with a binary unit (`512MiB`, `5GiB`), unset or empty for none. */
+const byteLimit = z.preprocess(
+  emptyAsUnset,
+  z
+    .string()
+    .regex(/^\d{1,16}(KiB|MiB|GiB|TiB)?$/, 'must be a size such as 512MiB or 5GiB')
+    .transform((value, context) => {
+      const unit = /[KMGT]iB$/.exec(value)?.[0] ?? '';
+      const bytes = Number(value.slice(0, value.length - unit.length)) * (BYTE_UNITS[unit] ?? 1);
+      if (!Number.isSafeInteger(bytes)) {
+        context.addIssue({ code: 'custom', message: 'is too large' });
+        return z.NEVER;
+      }
+      return bytes;
+    })
+    .optional(),
+);
 
 const postgresUrl = z
   .string()
@@ -138,6 +170,24 @@ export const configSchema = z
      */
     VICTORIAMETRICS_URL: z.preprocess(emptyAsUnset, httpUrl.optional()),
     REGISTRY_URL: httpUrl.default('http://localhost:5000'),
+    /**
+     * Quotas per organization (ADR 0037, section 6), each unlimited when unset; an organization's
+     * own override replaces it. Servers enrolled; images in the registry; log bytes a UTC day;
+     * deployments an hour, rollbacks not counted; API requests a minute.
+     */
+    SHIPKEEP_QUOTA_SERVERS: limit(0, 1_000_000),
+    SHIPKEEP_QUOTA_REGISTRY: byteLimit,
+    SHIPKEEP_QUOTA_LOGS_PER_DAY: byteLimit,
+    SHIPKEEP_QUOTA_DEPLOYMENTS_PER_HOUR: limit(0, 1_000_000),
+    // At least one: a setting never closes an organization's API to its own members.
+    SHIPKEEP_QUOTA_API_REQUESTS_PER_MINUTE: limit(1, 1_000_000),
+    /**
+     * Abuse limits (ADR 0037, section 7), unlimited when unset: the organizations an account may
+     * own, unless its own override says otherwise, and the organizations one client network (an
+     * IPv4 address or an IPv6 /64) may create in a day.
+     */
+    SHIPKEEP_MAX_OWNED_ORGANIZATIONS: limit(0, 1_000_000),
+    SHIPKEEP_ORGANIZATIONS_PER_NETWORK_PER_DAY: limit(1, 1_000_000),
     /**
      * Where the public key of the registry's tokens is written, for Distribution's
      * `auth.token.jwks` (ADR 0030). Unset, it is written nowhere.

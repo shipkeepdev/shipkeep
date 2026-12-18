@@ -6,7 +6,12 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { ConflictError, InvalidInputError, NotFoundError } from '@shipkeep/domain';
+import {
+  ConflictError,
+  InvalidInputError,
+  NotFoundError,
+  RateLimitedError,
+} from '@shipkeep/domain';
 import type { Request } from 'express';
 
 import { PROBLEM_TYPE_BASE } from './problem-details';
@@ -34,6 +39,29 @@ describe('ProblemDetailsFilter.toProblem', () => {
       409,
     );
     expect(filter.toProblem(new InvalidInputError('bad', 'bad value'), request).status).toBe(400);
+  });
+
+  it('answers a rate limit with 429 rate_limited and says when to ask again', () => {
+    const setHeader = vi.fn();
+    const send = vi.fn();
+    const response = { status: () => response, type: () => response, send, setHeader };
+    const host = {
+      switchToHttp: () => ({ getRequest: () => request, getResponse: () => response }),
+    } as unknown as ArgumentsHost;
+    filter.catch(new RateLimitedError('Too many requests.', 42, { quota: 'api_requests' }), host);
+    expect(setHeader).toHaveBeenCalledWith('Retry-After', '42');
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 429,
+        code: 'rate_limited',
+        title: 'Too Many Requests',
+        details: { quota: 'api_requests', retryAfterSeconds: 42 },
+      }),
+    );
+    // Any other error sends no such header.
+    setHeader.mockClear();
+    filter.catch(new ConflictError('quota_exceeded', 'over'), host);
+    expect(setHeader).not.toHaveBeenCalled();
   });
 
   it('maps validation problems with field errors', () => {

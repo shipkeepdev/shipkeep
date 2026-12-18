@@ -1,9 +1,12 @@
 import { timingSafeEqual } from 'node:crypto';
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { SYSTEM_ACTOR } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
 
 import { REGISTRY_TOKEN_KEY, type RegistryTokenKeyProvider } from '../../fleet/application/ports';
+import { OrganizationQuotas } from '../../quotas/application/organization-quotas';
+import { QuotaRefusals } from '../../quotas/application/quota-refusals';
 import {
   compactToken,
   grantedAccess,
@@ -40,7 +43,8 @@ export class RegistryTokenRefused extends Error {
 /**
  * The registry's token endpoint (ADR 0030). A grant's user name and secret, sent by the Docker
  * daemon or BuildKit, buy a token of five minutes for what was asked within the grant: its
- * application's repository, pull, and push when it allows it. Reads only; nothing is audited.
+ * application's repository, pull, and push when it allows it and the organization's images are
+ * under its registry quota (ADR 0037). Reads only; nothing is audited but a quota's refusal.
  */
 @Injectable()
 export class RegistryTokens {
@@ -51,6 +55,8 @@ export class RegistryTokens {
     @Inject(REGISTRY_TRANSACTION) private readonly transaction: RegistryTransaction,
     @Inject(REGISTRY_TOKEN_KEY) private readonly keys: RegistryTokenKeyProvider,
     @Inject(REGISTRY_SERVICE) private readonly service: string,
+    private readonly quotas: OrganizationQuotas,
+    private readonly refusals: QuotaRefusals,
   ) {}
 
   async token(
@@ -76,7 +82,18 @@ export class RegistryTokens {
       grant.expiresAt.getTime() <= now.getTime()
     )
       throw new RegistryTokenRefused();
-    const access = grantedAccess(grant, requestedScopes(request.scopes));
+    const scopes = requestedScopes(request.scopes);
+    // A push is admitted only while the organization's images are under its quota: one admitted
+    // below it can go over by its own image, never more once the measure reached it.
+    let push = grant.push;
+    if (push && scopes.some((scope) => scope.actions.includes('push'))) {
+      const refusal = await this.quotas.pushRefusal(grant.organizationId);
+      if (refusal) {
+        push = false;
+        await this.refusals.record(refusal, SYSTEM_ACTOR, now);
+      }
+    }
+    const access = grantedAccess({ ...grant, push }, scopes);
     const key = await this.keys.registryKey();
     const claims = tokenClaims({
       service: this.service,

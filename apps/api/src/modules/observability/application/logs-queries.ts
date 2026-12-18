@@ -6,6 +6,7 @@ import type { ApplicationTarget } from '../../apps/domain/application';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import { type ResourceSecurityContext as SecurityContext } from '../../identity/application/resource-security-context';
 import { TenantAccess } from '../../organizations/application/tenant-access';
+import { LogVolume } from '../../quotas/application/log-volume';
 import {
   type ActionOutput,
   distinctLines,
@@ -36,6 +37,11 @@ export interface LogsAnswer {
   readonly lines: readonly LogLine[];
   /** Reading forward: where the next read goes on, when this answer was full (#602, #666). */
   readonly next?: LogCursor | undefined;
+  /**
+   * Lines of the period searched that were not kept: the organization had reached its log volume
+   * of the day (ADR 0037), from then until that UTC day ended.
+   */
+  readonly notKept?: { readonly from: Date; readonly until: Date } | undefined;
 }
 
 /** How far behind the control plane an agent's clock may be when an action's output is read. */
@@ -51,6 +57,7 @@ export class LogsQueries {
     @Inject(METRICS_TRANSACTION) private readonly transaction: MetricsTransaction,
     @Optional() @Inject(LOGS_STORE) private readonly store: LogsStore | null,
     @Inject(METRICS_TARGETS) private readonly targets: MetricsTargets,
+    private readonly volume: LogVolume,
   ) {}
 
   async search(
@@ -82,17 +89,18 @@ export class LogsQueries {
         context,
         async () => {
           await this.access.require(context.userId, 'environment.read', scope);
-          const found = await this.transaction.runTenant(target.organizationId, () =>
-            this.applications.find(target, applicationId),
-          );
-          if (!found) throw new NotFoundError('application');
-          return found;
+          return this.transaction.runTenant(target.organizationId, async () => {
+            const found = await this.applications.find(target, applicationId);
+            if (!found) throw new NotFoundError('application');
+            return { found, gap: await this.volume.gap(target.organizationId) };
+          });
         },
         { permission: 'environment.read', target: scope },
       );
-    const found = await authorize();
+    const { found, gap } = await authorize();
     const store = this.store;
     if (!store) return { kept: false, lines: [] };
+    const notKept = gap && gap.from < search.to && gap.until > search.from ? gap : undefined;
     // A failure of the store is a 503 whose text never names the store's (the store says so).
     const records = await store.query(
       logsQuery({ organizationId: target.organizationId, applicationId: found.id, ...search }),
@@ -101,9 +109,9 @@ export class LogsQueries {
     await authorize();
     const linesOf = (kept: readonly unknown[]) =>
       distinctLines(kept.map(logLineOf).filter((line) => line !== undefined));
-    if (search.order !== 'oldest') return { kept: true, lines: linesOf(records) };
+    if (search.order !== 'oldest') return { kept: true, lines: linesOf(records), notKept };
     const page = forwardPage(records, search.limit);
-    return { kept: true, lines: linesOf(page.records), next: page.next };
+    return { kept: true, lines: linesOf(page.records), next: page.next, notKept };
   }
 
   /**

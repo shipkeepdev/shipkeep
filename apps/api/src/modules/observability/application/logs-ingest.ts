@@ -5,6 +5,7 @@ import { type LogBatch, LogStream } from '@shipkeep/proto-ts';
 import { type LogDelivery, LogBatches } from '../../fleet/application/log-batches';
 import { LogsBusyError } from '../../fleet/domain/logs-not-kept';
 import type { NodeIdentity } from '../../fleet/domain/node-identity';
+import { LogVolume } from '../../quotas/application/log-volume';
 import {
   batchBytes,
   ByteRate,
@@ -32,8 +33,9 @@ const SWEEP_MS = 60_000;
 /**
  * Writes the log batches agents send to VictoriaLogs (ADR 0029, SPEC 12), with labels from the
  * control plane's records of the node. Each node writes at most its rate, charged before anything
- * is looked up: past it, the batch waits, and so does the agent's acknowledgement. Logs change no
- * state, so nothing is audited.
+ * is looked up: past it, the batch waits, and so does the agent's acknowledgement. Each batch is
+ * then charged to its organization's volume of the day (ADR 0037): past it, the batch is
+ * acknowledged and dropped. Logs change no state; only the day's volume reached is audited.
  */
 @Injectable()
 export class LogsIngest implements OnModuleInit {
@@ -50,6 +52,7 @@ export class LogsIngest implements OnModuleInit {
     private readonly batches: LogBatches,
     @Inject(METRICS_TARGETS) private readonly targets: MetricsTargets,
     @Inject(METRICS_TRANSACTION) private readonly transaction: MetricsTransaction,
+    private readonly volume: LogVolume,
     @Optional() @Inject(LOGS_STORE) private readonly store: LogsStore | null,
     @Optional()
     @Inject('LOGS_SLEEP')
@@ -111,6 +114,9 @@ export class LogsIngest implements OnModuleInit {
     }
     this.writes++;
     try {
+      // Past the organization's volume of the day, acknowledged and dropped: the agent moves on.
+      if (!(await this.volume.admit(identity.organizationId, bytes, now))) return;
+      signal.throwIfAborted();
       await this.write(store, identity, batch, signal, now);
     } finally {
       this.writes--;

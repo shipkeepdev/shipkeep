@@ -196,6 +196,7 @@ describe('image retention with Distribution', () => {
         return tags;
       },
       deleteTag: (name, tag) => storage.deleteTag(name, tag),
+      manifest: (name, reference) => storage.manifest(name, reference),
     };
     const retention = new ImageRetention(
       racing,

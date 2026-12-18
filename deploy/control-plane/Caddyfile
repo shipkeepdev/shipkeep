@@ -15,8 +15,22 @@
 	handle @refusedToken {
 		respond 401
 	}
+	# A blob is pushed in one request: BuildKit's pusher starts an upload with POST, then sends the
+	# whole blob in one PUT. Appending to an upload (PATCH) is refused, so that the cap on a
+	# request's body below bounds each layer pushed (ADR 0037, SPEC 8.2).
+	@appended {
+		path /v2/*
+		method PATCH
+	}
+	handle @appended {
+		respond 405
+	}
 	@registry path /v2 /v2/*
 	handle @registry {
+		# SHIPKEEP_REGISTRY_MAX_BLOB, a size such as 2GiB; 0, the default, caps nothing.
+		request_body {
+			max_size {$SHIPKEEP_REGISTRY_MAX_BLOB:0}
+		}
 		reverse_proxy registry:5000
 	}
 	handle {

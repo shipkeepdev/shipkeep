@@ -1,6 +1,12 @@
 import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { ConflictError, type Permission, type ResourceContext, Secret } from '@shipkeep/domain';
+import {
+  type Actor,
+  ConflictError,
+  type Permission,
+  type ResourceContext,
+  Secret,
+} from '@shipkeep/domain';
 import type { Response } from 'express';
 
 import { AppConfig } from '../../../platform/config/app-config';
@@ -8,6 +14,10 @@ import { ANONYMOUS, SIGNED_BODY } from '../../../platform/http/allow-anonymous';
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import { LegalAcceptances } from '../../legal/application/legal-acceptances';
 import { LEGAL_ACCOUNT_EXEMPT, LEGAL_DPA_EXEMPT } from '../../legal/interface/legal-access';
+import { QuotaRefusals } from '../../quotas/application/quota-refusals';
+import { RequestRates } from '../../quotas/application/request-rates';
+import { QuotaRateLimitedError } from '../../quotas/domain/quota';
+import { API_QUOTA_EXEMPT } from '../../quotas/interface/api-quota-exempt';
 import { ApiTokenAuthentication } from '../application/api-token-authentication';
 import { IDENTITY_THROTTLE, type IdentityThrottle } from '../application/identity-throttle';
 import { SessionCommands } from '../application/session-commands';
@@ -51,6 +61,8 @@ export class IdentityGuard implements CanActivate {
     private readonly tenants: TenantAccess,
     @Inject(IDENTITY_THROTTLE) private readonly throttle: IdentityThrottle,
     private readonly legal: LegalAcceptances,
+    private readonly rates: RequestRates,
+    private readonly refusals: QuotaRefusals,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -108,7 +120,10 @@ export class IdentityGuard implements CanActivate {
     // Before the target is looked up too: an account that has terms to accept learns nothing of it.
     await this.requireAccountTerms(context, user.id);
     if (access.kind === 'tenant') await this.tenants.require(user.id, access.permission, target);
+    // Refused new work, like refused access, costs the organization none of its API quota.
     await this.requireOrganizationDpa(context, access, target, unsafe);
+    if (access.kind === 'tenant')
+      await this.admitOrganization(context, target, { kind: 'user', id: user.id, ip });
     request.identity = {
       kind: 'session',
       userId: user.id,
@@ -120,6 +135,39 @@ export class IdentityGuard implements CanActivate {
       token,
     };
     return true;
+  }
+
+  /**
+   * The organization's API requests a minute (ADR 0037, section 6), counted once the request is
+   * authenticated and authorized, before its route: a request refused for its credentials or its
+   * access costs the organization nothing. Past the limit, `429 rate_limited` with `Retry-After`;
+   * the first refusal of the hour is audited. A rollback, and the reads it needs, are never
+   * counted nor refused (`@ApiQuotaExempt()`).
+   */
+  private async admitOrganization(
+    context: ExecutionContext,
+    target: ResourceContext,
+    actor: Actor,
+  ): Promise<void> {
+    const organizationId = target.organizationId;
+    if (organizationId === undefined) return;
+    if (
+      this.reflector.getAllAndOverride<boolean>(API_QUOTA_EXEMPT, [
+        context.getHandler(),
+        context.getClass(),
+      ])
+    )
+      return;
+    const decision = await this.rates.admit(organizationId);
+    if (decision.allowed) return;
+    const refused = new QuotaRateLimitedError(
+      'api_requests',
+      decision.limit,
+      decision.retryAfterSeconds,
+      { organizationId },
+    );
+    await this.refusals.record(refused.refusal, actor);
+    throw refused;
   }
 
   private async bearer(
@@ -151,6 +199,12 @@ export class IdentityGuard implements CanActivate {
     const { user, token } = await this.tokens.authenticate(credential, permission, target);
     await this.requireAccountTerms(context, user.id);
     await this.requireOrganizationDpa(context, access, target, unsafe);
+    if (access.kind === 'tenant')
+      await this.admitOrganization(context, target, {
+        kind: 'api_token',
+        id: token.id,
+        ip: clientIp(request),
+      });
     request.identity = {
       kind: 'api_token',
       userId: user.id,

@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { JobQueue } from '../../../platform/jobs/job-queue';
+import { REGISTRY_USAGE_QUEUE } from '../../quotas/application/ports';
 import { ImageRetention } from '../application/image-retention';
 
 export const IMAGE_RETENTION_QUEUE = 'image-retention';
@@ -10,7 +11,10 @@ export const IMAGE_RETENTION_QUEUE = 'image-retention';
  */
 const IMAGE_RETENTION_CRON = '30 2 * * *';
 
-/** Schedules and runs image retention; started by `main.ts` with the deployment worker. */
+/**
+ * Schedules and runs image retention, then asks for every organization's images to be measured
+ * for its registry quota (ADR 0037); started by `main.ts` with the deployment worker.
+ */
 @Injectable()
 export class ImageRetentionWorker {
   private readonly logger = new Logger(ImageRetentionWorker.name);
@@ -31,6 +35,8 @@ export class ImageRetentionWorker {
     await this.jobs.work(IMAGE_RETENTION_QUEUE, { batchSize: 1 }, async () => {
       const { repositories, deleted } = await this.retention.run();
       this.logger.log({ repositories, deleted }, 'image retention done');
+      // Measured as a job of its own: one that fails never runs retention again.
+      await this.jobs.send(REGISTRY_USAGE_QUEUE, { all: true }, { singletonKey: 'all' });
     });
   }
 }

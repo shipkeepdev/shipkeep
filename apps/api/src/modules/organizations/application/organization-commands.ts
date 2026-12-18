@@ -16,6 +16,7 @@ import {
 } from '../../identity/application/resource-security-context';
 import type { MfaProofInput } from '../../identity/application/mfa-crypto';
 import type { SessionGrant } from '../../identity/application/session-commands';
+import { OwnershipLimits } from '../../quotas/application/ownership-limits';
 
 import {
   ORGANIZATION_STORE,
@@ -32,9 +33,15 @@ export class OrganizationCommands {
     private readonly access: TenantAccess,
     private readonly events: DomainEventBus,
     private readonly legal: LegalAcceptances,
+    private readonly limits: OwnershipLimits,
   ) {}
 
   /**
+   * Creates an organization owned by the caller. Refused past the organizations the account may
+   * own (`409 quota_exceeded`) and past the new organizations of its client network today (`429
+   * rate_limited`), ADR 0037, section 7: both under the account's lock, so two creations of one
+   * account cannot both pass, and a creation that fails counts nothing.
+   *
    * `accepted.dpaVersion`: the version of the data processing agreement the creator, its first
    * owner, accepted for it. Required, and only the current one, when the installation sets a DPA
    * (ADR 0037, section 9); ignored when it does not.
@@ -59,8 +66,10 @@ export class OrganizationCommands {
       context,
       password,
       factor,
-      () =>
-        this.store.transaction(organization.id, async () => {
+      async () => {
+        (await this.limits.check(context.userId)).assert();
+        await this.limits.countCreation(context.userId, context.ip, now);
+        return this.store.transaction(organization.id, async () => {
           await this.store.create(organization, context.userId);
           await this.audit('organization.created', context, organization, now);
           if (dpa)
@@ -73,7 +82,8 @@ export class OrganizationCommands {
             );
           const session = await this.authority.rotate(context, now);
           return { organization, session };
-        }),
+        });
+      },
       now,
     );
   }

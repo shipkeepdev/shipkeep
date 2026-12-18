@@ -5,6 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type LogDelivery, LogBatches } from '../../fleet/application/log-batches';
 import { LogsBusyError } from '../../fleet/domain/logs-not-kept';
+import { quotaWorld } from '../../../testing/memory-quotas';
+import { LogVolume } from '../../quotas/application/log-volume';
+import { QuotaLimits } from '../../quotas/application/quota-limits';
+import { UNLIMITED } from '../../quotas/domain/quota';
 import { LOG_RATE, type LogRecord, MAX_LOG_WAIT_MS } from '../domain/logs';
 
 import { LogsIngest } from './logs-ingest';
@@ -30,6 +34,8 @@ function world(
   store: LogsStore | null,
   sleep?: 'real',
   limits?: { readonly waits: number; readonly writes: number },
+  /** The organization's log volume a day (ADR 0037); none by default. */
+  logs: number | null = null,
 ) {
   const batches = new LogBatches();
   const asked: string[][] = [];
@@ -76,16 +82,25 @@ function world(
   const transaction = {
     runTenant: (_o: string, work: () => Promise<unknown>) => work(),
   } as MetricsTransaction;
+  const quotas = quotaWorld({ organization: { ...UNLIMITED, logs } });
+  const volume = new LogVolume(
+    new QuotaLimits(quotas.settings, quotas.store, quotas.transaction),
+    quotas.store,
+    quotas.transaction,
+    quotas.events,
+    3_600_000,
+  );
   const ingest = new LogsIngest(
     batches,
     targets,
     transaction,
+    volume,
     store,
     sleep === 'real' ? undefined : (ms) => (slept.push(ms), Promise.resolve()),
     limits,
   );
   ingest.onModuleInit();
-  return { batches, ingest, asked, actions, slept };
+  return { batches, ingest, asked, actions, slept, volume, quotas };
 }
 
 const BUILD = '0190f5a8-7b1c-7e2d-8f3a-0000000000b1';
@@ -104,6 +119,52 @@ const batchOf = (
       line: item.line,
     })),
   });
+
+describe("the organization's log volume a day (ADR 0037)", () => {
+  it('acknowledges and drops the batches past it, which nothing writes or looks up', async () => {
+    const written: LogRecord[][] = [];
+    const w = world(
+      {
+        write: (records) => (written.push([...records]), Promise.resolve()),
+        query: () => Promise.resolve([]),
+      },
+      undefined,
+      undefined,
+      // Two batches of the least charge, 16 KiB each.
+      32 * 1024,
+    );
+    const batch = batchOf({ container: 'sk-web-r1-0', line: 'hello' });
+    await w.ingest.record(node, batch, kept, NOW);
+    await w.ingest.record(node, batch, kept, NOW);
+    expect(written).toHaveLength(2);
+    // Resolved, so the agent's acknowledgement goes out, and nothing more is written.
+    await expect(w.ingest.record(node, batch, kept, NOW)).resolves.toBeUndefined();
+    await expect(w.ingest.record(node, batch, kept, NOW)).resolves.toBeUndefined();
+    expect(written).toHaveLength(2);
+    expect(w.asked).toHaveLength(2);
+    expect(await w.volume.usedToday('o1', NOW)).toBe(32 * 1024);
+    expect(w.quotas.published.map((event) => event.type)).toEqual([
+      'observability.log_volume_reached',
+    ]);
+    // Another organization still writes.
+    await w.ingest.record({ ...node, organizationId: 'o2' }, batch, kept, NOW);
+    expect(written).toHaveLength(3);
+  });
+
+  it('counts the volume without a limit and drops nothing', async () => {
+    const written: LogRecord[][] = [];
+    const w = world({
+      write: (records) => (written.push([...records]), Promise.resolve()),
+      query: () => Promise.resolve([]),
+    });
+    // Two lines of 10,000 bytes: 20,000, above the least charge of a batch.
+    const line = { container: 'sk-web-r1-0', line: 'x'.repeat(10_000) };
+    const batch = batchOf(line, line);
+    for (let i = 0; i < 5; i++) await w.ingest.record(node, batch, kept, NOW);
+    expect(written).toHaveLength(5);
+    expect(await w.volume.usedToday('o1', NOW)).toBe(5 * 20_000);
+  });
+});
 
 describe('log ingestion (ADR 0029)', () => {
   it('registers only with a store', () => {

@@ -27,21 +27,37 @@ export interface RequestProblem {
   readonly index?: number;
   /** A GitHub App's page, when GitHub created an App the control plane could not keep. */
   readonly appUrl?: string;
+  /** The quota a refusal names (ADR 0037): `quota_exceeded` or `rate_limited`. */
+  readonly quota?: QuotaName;
 }
+
+/** The quotas and limits a refusal may name (ADR 0037, sections 6 and 7). */
+export const QUOTA_NAMES = [
+  'servers',
+  'registry',
+  'logs',
+  'deployments',
+  'api_requests',
+  'organizations_owned',
+  'organizations_per_network',
+] as const;
+export type QuotaName = (typeof QUOTA_NAMES)[number];
+const QUOTAS: ReadonlySet<string> = new Set(QUOTA_NAMES);
 
 const GITHUB_APP_PAGE = /^https:\/\/github\.com\/apps\/[a-z0-9-]{1,64}$/;
 
-/** Reads `{ code, details: { index, appUrl } }` from an RFC 9457 body, or undefined. */
+/** Reads `{ code, details: { index, appUrl, quota } }` from an RFC 9457 body, or undefined. */
 export function requestProblem(body: unknown): RequestProblem | undefined {
   if (typeof body !== 'object' || body === null) return undefined;
   const { code, details } = body as { code?: unknown; details?: unknown };
   if (typeof code !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(code)) return undefined;
   const fields =
     typeof details === 'object' && details !== null
-      ? (details as { index?: unknown; appUrl?: unknown })
+      ? (details as { index?: unknown; appUrl?: unknown; quota?: unknown })
       : {};
   const index = fields.index;
   const appUrl = fields.appUrl;
+  const quota = fields.quota;
   return {
     code,
     ...(typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < 1000
@@ -49,8 +65,27 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
       : {}),
     // Only a GitHub App page is ever linked from a refusal.
     ...(typeof appUrl === 'string' && GITHUB_APP_PAGE.test(appUrl) ? { appUrl } : {}),
+    ...(typeof quota === 'string' && QUOTAS.has(quota) ? { quota: quota as QuotaName } : {}),
   };
 }
+
+/** A refusal at a quota (ADR 0037): nothing happened, and trying the same again changes nothing. */
+export const QUOTA_EXCEEDED = 'quota_exceeded';
+
+/** What each quota's refusal says, in words that tell what to do. */
+const QUOTA_REFUSALS: Readonly<Record<QuotaName, string>> = {
+  servers:
+    'This organization has reached its limit of servers. Remove a server before adding another.',
+  registry:
+    'The images of this organization fill its registry quota. Deployments that build wait until image retention frees space; rollbacks still work.',
+  logs: 'This organization has reached its log volume for today.',
+  deployments: 'This organization has reached its deployments for this hour. Rollbacks still work.',
+  api_requests: 'This organization made too many requests this minute. Wait before trying again.',
+  organizations_owned:
+    'This account already owns as many organizations as it may. Ask the operator of this installation for more.',
+  organizations_per_network:
+    'Too many organizations were created from your network today. Try again later.',
+};
 
 /** The refusal of an installation without SMTP (ADR 0020): starting again cannot change it. */
 export const EMAIL_NOT_CONFIGURED = 'email_not_configured';
@@ -69,6 +104,8 @@ function refusalText(status: number, problem?: RequestProblem): string {
     return 'This installation sends no email: its administrator creates accounts and resets passwords.';
   const legal = problem ? LEGAL_REFUSALS[problem.code] : undefined;
   if (legal) return legal;
+  if ((problem?.code === QUOTA_EXCEEDED || problem?.code === 'rate_limited') && problem.quota)
+    return QUOTA_REFUSALS[problem.quota];
   if (status === 0) return 'Connection lost. You can retry this request.';
   if (status === 401) return 'Your credentials could not be verified.';
   if (status === 403) return 'This action is not permitted for your account.';

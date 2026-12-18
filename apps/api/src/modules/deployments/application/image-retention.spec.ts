@@ -115,6 +115,8 @@ function world(
       if (tag === options.silentTag) return Promise.reject(new Error('internal detail'));
       return Promise.resolve(true);
     },
+    // Retention never reads a manifest: it deletes tags only.
+    manifest: () => Promise.reject(new Error('retention read a manifest')),
   };
   /** Releases deployed since the run read them: a rollback that now needs tag 3. */
   let rolledBackTo3 = false;

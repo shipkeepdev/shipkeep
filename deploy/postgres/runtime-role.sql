@@ -60,6 +60,10 @@ GRANT SELECT,INSERT ON wireguard_ranges TO shipkeep_runtime;
 -- Legal acceptances are a record (ADR 0037, section 9): appended, never changed by the API. Those
 -- of an account or an organization go with it, by cascade.
 GRANT SELECT,INSERT ON legal_acceptances TO shipkeep_runtime;
+-- Quota overrides and usage (ADR 0037): set, reset to the default and measured in place; they go
+-- with their organization or account by cascade. Expired quota windows are removed.
+GRANT SELECT,INSERT,UPDATE ON organization_quotas,organization_usage,account_limits TO shipkeep_runtime;
+GRANT SELECT,INSERT,UPDATE,DELETE ON quota_windows TO shipkeep_runtime;
 
 -- pg-boss administers only its dedicated schema. Transfer existing queue objects explicitly;
 -- never REASSIGN OWNED globally, which could transfer tenant tables to the runtime role.
