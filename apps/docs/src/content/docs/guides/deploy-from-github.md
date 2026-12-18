@@ -72,7 +72,7 @@ A build reaches public addresses only. When it fails, the deployment says why, a
 From then on, a push to the branch deploys it. Shipkeep asks GitHub for the head of the branch, reads its `shipkeep.yml`, and deploys that commit, so an older push that arrives late deploys nothing.
 
 - In a protected environment, a push deploys nothing by itself: an administrator deploys the commit with **Deploy**.
-- While the application is in maintenance, a push deploys nothing either.
+- While the application is in maintenance, a push deploys nothing either, even in an environment that is not protected. Leaving maintenance serves the same release again: select **Deploy** afterwards to deploy the pushed commit.
 - A **Roll back** returns to an earlier release with the image it built, without building again.
 
 ## 6. Change `shipkeep.yml` from the web UI
