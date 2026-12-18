@@ -165,6 +165,31 @@ Its sessions and API tokens stop working at once. A second factor stays as it is
 
 To turn email on later, set `SMTP_HOST` and `SMTP_FROM` in `.env`, and `SMTP_USER` and `SMTP_PASSWORD` if the server asks for a login, then run `sudo docker compose -f compose.yml up -d`. The same accounts keep working, and people can then sign up and reset their password by email.
 
+## Suspend an account or an organization
+
+The operator of an installation, whoever can run the control plane's commands on its machine, can suspend an account or an organization, for example after an abuse report (ADR 0037). No page of the web interface can. A suspension is reversible: it removes nothing, and never stops a container on anyone's server.
+
+```sh
+cd /opt/shipkeep
+run() { sudo docker compose -f compose.yml run --rm --no-deps control-plane node main.js "$@"; }
+run account suspend --email person@example.com --reason abuse
+run account unsuspend --email person@example.com
+run organization suspend --id <organization id> --reason terms
+run organization unsuspend --id <organization id>
+```
+
+- The reason is one of `abuse`, `terms`, `legal`, `request` and `security`. The account, or the organization's owners, see that code, and with email they are told by mail.
+- A suspended account cannot sign in, and its sessions and API tokens are refused. The organizations it alone owns are suspended with it. Once it ends, the same sessions and tokens work again.
+- A suspended organization can still be read, exported and deleted by its members, and nothing else: no deployment, build, server, token or change. Its queued deployments are cancelled; what runs keeps running.
+- Each command is audited with the actor `operator`: an organization's in its audit log, an account's as an event of no organization.
+
+Two more commands read and change nothing:
+
+```sh
+run usage report --top 20            # the heaviest organizations first: servers, deployments of the day
+run audit system --since 2026-12-01  # the events of no organization, as JSON Lines
+```
+
 ## Add a server
 
 Each server needs a fresh Ubuntu 24.04 (amd64 or arm64) with `curl` and `sudo`, free ports 80 and 443 (and 7480 on loopback), UDP port 51820 free for the private network between servers (ADR 0033), and outbound access to the control plane on ports 443 and 7443, and to `github.com` while it installs (the builder's BuildKit, below). The control plane never connects to it. An existing Docker must be Docker Engine 29 or later. If `/etc/docker/daemon.json` exists, it must not set a proxy (`proxies`, `http-proxy`, `https-proxy`, `no-proxy`): the installer refuses it. It must also be readable by everyone, in a directory everyone can search, and set `bridge-accept-fwmark` to nothing else than `0x1000000/0x1000000`; Docker must write its firewall rules (not `"iptables": false`) (below).
