@@ -15,6 +15,7 @@ import { Router } from '@angular/router';
 import { Icon } from '../shell/icon';
 import { Logo } from '../shell/logo';
 import { I18n, LANGUAGES, T } from '../ui/i18n';
+import { AccountDanger } from './account-danger';
 import { AuthOptions } from './auth-options';
 import { IdentityApi, newMutationKey } from './identity-api';
 import { LegalGate } from './legal-gate';
@@ -25,11 +26,13 @@ import { SessionStore } from './session-store';
  * Shown instead of any page while the signed-in account has the current terms to accept (ADR
  * 0037, section 9): after a new version, or at the first sign-in of an account created on the
  * server. Until then every other request of the account is refused, so nothing else is shown.
- * Signing out stays at hand: accepting is never the only way out.
+ * Signing out stays at hand: accepting is never the only way out. So do the account's export and
+ * deletion, the profile's own (ADR 0037, section 8), which the API serves without the terms: the
+ * rights over one's data never wait for a new contract.
  */
 @Component({
   selector: 'sk-legal-acceptance',
-  imports: [Icon, Logo, T],
+  imports: [AccountDanger, Icon, Logo, T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -76,7 +79,7 @@ import { SessionStore } from './session-store';
             </h1>
             <p class="max-w-[340px] text-[13.5px] leading-[1.55] text-balance text-[#B8B8BC]">
               {{
-                'Read the terms of service of this installation, then accept them to continue. Until then, your account can only sign out.'
+                'Read the terms of service of this installation, then accept them to continue. Until then, your account can only sign out, download its data or be deleted.'
                   | t
               }}
             </p>
@@ -156,6 +159,25 @@ import { SessionStore } from './session-store';
               </p>
             }
           </div>
+          <div class="flex flex-col gap-3 border-t border-white/8 pt-4">
+            <button
+              type="button"
+              class="flex items-center justify-between gap-2 text-left text-[12.5px] text-silver hover:text-paper"
+              aria-controls="legal-account-data"
+              [attr.aria-expanded]="leaving()"
+              (click)="leaving.set(!leaving())"
+            >
+              {{ 'Not accepting? Download your data or delete your account' | t }}
+              <sk-icon
+                name="chevron-down"
+                class="shrink-0 text-[16px] transition-transform"
+                [class.rotate-180]="leaving()"
+              />
+            </button>
+            @if (leaving()) {
+              <sk-account-danger id="legal-account-data" [organizationLinks]="false" />
+            }
+          </div>
         </div>
       </main>
     </div>
@@ -187,6 +209,8 @@ export class LegalAcceptance {
   });
   protected readonly signingOut = signal(false);
   protected readonly signOutFailed = signal(false);
+  /** The account's export and deletion, shown on demand: accepting stays the way forward. */
+  protected readonly leaving = signal(false);
 
   constructor() {
     void this.options.refresh();

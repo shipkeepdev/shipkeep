@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
 import { FormGroup } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 
@@ -109,12 +109,16 @@ type Step = 'idle' | 'export' | 'confirm' | 'delete';
                 <ul class="mt-2 flex flex-col gap-1">
                   @for (organization of organizations; track organization.id) {
                     <li>
-                      <a
-                        class="underline"
-                        [routerLink]="['/orgs', organization.id, 'organization']"
-                        [queryParams]="{ section: 'danger' }"
-                        >{{ organization.name }}</a
-                      >
+                      @if (organizationLinks()) {
+                        <a
+                          class="underline"
+                          [routerLink]="['/orgs', organization.id, 'organization']"
+                          [queryParams]="{ section: 'danger' }"
+                          >{{ organization.name }}</a
+                        >
+                      } @else {
+                        <span>{{ organization.name }}</span>
+                      }
                       <span class="font-mono text-mute2"> · {{ organization.slug }}</span>
                     </li>
                   }
@@ -141,6 +145,11 @@ type Step = 'idle' | 'export' | 'confirm' | 'delete';
   `,
 })
 export class AccountDanger {
+  /**
+   * Whether the organizations that hold a deletion back link to their pages: not where no other
+   * page can open, as on the acceptance of new terms.
+   */
+  readonly organizationLinks = input(true);
   protected readonly i18n = inject(I18n);
   private readonly api = inject(IdentityApi);
   private readonly session = inject(SessionStore);

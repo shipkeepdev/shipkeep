@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 
+import { AuthHandoff } from './auth-form-store';
 import { IdentityApi, IdentityRequestError } from './identity-api';
 import { LegalAcceptance } from './legal-acceptance';
 import { LegalGate, NO_LEGAL_DOCUMENTS } from './legal-gate';
@@ -30,6 +31,9 @@ describe('acceptance of the current terms', () => {
     session: vi.fn<IdentityApi['session']>(),
     options: vi.fn<IdentityApi['options']>(),
     logout: vi.fn<IdentityApi['logout']>(),
+    exportAccount: vi.fn<IdentityApi['exportAccount']>(),
+    confirmAccountDeletion: vi.fn<IdentityApi['confirmAccountDeletion']>(),
+    deleteAccount: vi.fn<IdentityApi['deleteAccount']>(),
   };
   let gate: LegalGate;
 
@@ -42,7 +46,28 @@ describe('acceptance of the current terms', () => {
       Array.from(element.querySelectorAll('button')).find((item) =>
         item.textContent.includes(text),
       );
-    return { fixture, element, box, button };
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    const type = async (selector: string, value: string) => {
+      const input = element.querySelector<HTMLInputElement>(selector);
+      if (!input) throw new Error(`no field ${selector}`);
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      await settle();
+    };
+    const submit = async () => {
+      element.querySelector('sk-account-danger form')?.dispatchEvent(new Event('submit'));
+      await settle();
+    };
+    /** Opens the account's own export and deletion, below the terms. */
+    const leave = async () => {
+      button('Not accepting?')?.click();
+      await settle();
+    };
+    return { fixture, element, box, button, settle, type, submit, leave };
   }
 
   beforeEach(() => {
@@ -135,6 +160,101 @@ describe('acceptance of the current terms', () => {
     button('Accept and continue')?.click();
     await fixture.whenStable();
     expect(api.acceptTerms).toHaveBeenCalledExactlyOnceWith('3');
+  });
+
+  it('offers the account’s export and deletion on demand, below the terms', async () => {
+    const { element, button, leave } = await render();
+    const toggle = button('Not accepting?');
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle?.getAttribute('aria-controls')).toBe('legal-account-data');
+    expect(element.querySelector('sk-account-danger')).toBeNull();
+    await leave();
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+    expect(element.querySelector('#legal-account-data')?.tagName).toBe('SK-ACCOUNT-DANGER');
+    expect(element.textContent).toContain('Export my data');
+    expect(element.textContent).toContain('Delete my account');
+    // Accepting stays where it was, and the terms are untouched.
+    expect(button('Accept and continue')).toBeDefined();
+    await leave();
+    expect(element.querySelector('sk-account-danger')).toBeNull();
+  });
+
+  it('downloads the account’s data without accepting the terms', async () => {
+    const { element, button, type, submit, leave, settle } = await render();
+    api.exportAccount.mockResolvedValue('{"account":{}}');
+    const create = vi.fn(() => 'blob:export');
+    const revoke = vi.fn();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke }));
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    try {
+      await leave();
+      button('Export')?.click();
+      await settle();
+      await type('#account-export-password', 'correct horse battery staple');
+      await submit();
+      expect(api.exportAccount).toHaveBeenCalledExactlyOnceWith({
+        password: 'correct horse battery staple',
+      });
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(element.textContent).toContain('Your data is downloaded.');
+      expect(api.acceptTerms).not.toHaveBeenCalled();
+      // Still on the terms: nothing else opened.
+      expect(gate.pending()).toEqual([terms]);
+    } finally {
+      vi.unstubAllGlobals();
+      click.mockRestore();
+    }
+  });
+
+  it('deletes the account without accepting the terms, then signs out', async () => {
+    const { element, button, type, submit, leave, settle } = await render();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    api.confirmAccountDeletion.mockResolvedValue('confirmation-token');
+    api.deleteAccount.mockResolvedValue({ purgeAt: '2030-01-08T00:00:00.000Z' });
+    await leave();
+    button('Delete')?.click();
+    await settle();
+    await type('#confirm-name', session.email);
+    element.querySelector('sk-confirm-by-name form')?.dispatchEvent(new Event('submit'));
+    await settle();
+    await type('#account-delete-password', 'correct horse battery staple');
+    await submit();
+    expect(api.confirmAccountDeletion).toHaveBeenCalledExactlyOnceWith('fixture', session.email);
+    expect(api.deleteAccount).toHaveBeenCalledExactlyOnceWith({
+      password: 'correct horse battery staple',
+      confirmation: 'confirmation-token',
+    });
+    expect(api.acceptTerms).not.toHaveBeenCalled();
+    // Sign-in says when it is erased; the terms are no longer asked of a signed-out page.
+    expect(TestBed.inject(AuthHandoff).deleted()).toBe('2030-01-08T00:00:00.000Z');
+    expect(TestBed.inject(SessionStore).state()).toBe('anonymous');
+    expect(gate.pending()).toEqual([]);
+    expect(navigate).toHaveBeenCalledWith('/auth/login');
+  });
+
+  it('names the organizations that hold a deletion back, without links no page here can open', async () => {
+    const { element, button, type, submit, leave, settle } = await render();
+    api.confirmAccountDeletion.mockResolvedValue('confirmation-token');
+    api.deleteAccount.mockRejectedValue(
+      new IdentityRequestError(409, 0, {
+        code: 'account_sole_owner',
+        organizations: [{ id: 'org-1', name: 'Acme', slug: 'acme' }],
+      }),
+    );
+    await leave();
+    button('Delete')?.click();
+    await settle();
+    await type('#confirm-name', session.email);
+    element.querySelector('sk-confirm-by-name form')?.dispatchEvent(new Event('submit'));
+    await settle();
+    await type('#account-delete-password', 'correct horse battery staple');
+    await submit();
+    expect(element.textContent).toContain('You alone own these organizations.');
+    expect(element.textContent).toContain('Acme');
+    expect(element.querySelector('sk-account-danger a')).toBeNull();
+    expect(TestBed.inject(SessionStore).state()).toBe('authenticated');
   });
 
   it('lets the account sign out instead', async () => {

@@ -2232,8 +2232,10 @@ export const FR: Readonly<Record<string, string>> = {
   'How we process your data: the privacy policy':
     'Comment nous traitons vos données : la politique de confidentialité',
   'Updated terms of service': 'Conditions d’utilisation mises à jour',
-  'Read the terms of service of this installation, then accept them to continue. Until then, your account can only sign out.':
-    'Lisez les conditions d’utilisation de cette installation, puis acceptez-les pour continuer. D’ici là, votre compte peut seulement se déconnecter.',
+  'Read the terms of service of this installation, then accept them to continue. Until then, your account can only sign out, download its data or be deleted.':
+    'Lisez les conditions d’utilisation de cette installation, puis acceptez-les pour continuer. D’ici là, votre compte peut seulement se déconnecter, télécharger ses données ou être supprimé.',
+  'Not accepting? Download your data or delete your account':
+    'Vous n’acceptez pas ? Téléchargez vos données ou supprimez votre compte',
   'Terms of service': 'Conditions d’utilisation',
   'Version {version}': 'Version {version}',
   'Accept and continue': 'Accepter et continuer',
