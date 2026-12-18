@@ -30,6 +30,7 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | POST | `/auth/verification/request` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/auth/verify` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/health` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
+| GET | `/health/components` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/organizations` | account | - |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/organizations` | account | - |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/organizations/:organizationId` | organization.read @ organization | organization.read | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |

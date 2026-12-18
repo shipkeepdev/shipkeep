@@ -340,6 +340,26 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/health/components": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * The state of each of the control plane's dependencies, for an external monitor
+         * @description Send `Authorization: Bearer` and the token of the `SHIPKEEP_MONITOR_TOKEN` setting. Without that setting, the route does not exist.
+         */
+        readonly get: operations["componentHealth"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations": {
         readonly parameters: {
             readonly query?: never;
@@ -1849,6 +1869,46 @@ export type components = {
             readonly code: string;
             /** @description The state GitHub sent back, as the flow received it. */
             readonly state: string;
+        };
+        readonly ComponentHealthDto: {
+            readonly components: components["schemas"]["ComponentStatesDto"];
+            /**
+             * @description `failing` when any component is.
+             * @enum {string}
+             */
+            readonly status: "ok" | "failing";
+        };
+        readonly ComponentStatesDto: {
+            /**
+             * @description The agent gateway accepts connections.
+             * @enum {string}
+             */
+            readonly agentGateway: "ok" | "failing";
+            /**
+             * @description PostgreSQL answers.
+             * @enum {string}
+             */
+            readonly database: "ok" | "failing";
+            /**
+             * @description No job has waited more than five minutes past its time.
+             * @enum {string}
+             */
+            readonly jobQueue: "ok" | "failing";
+            /**
+             * @description The registry's API answers.
+             * @enum {string}
+             */
+            readonly registry: "ok" | "failing";
+            /**
+             * @description VictoriaLogs answers.
+             * @enum {string}
+             */
+            readonly victoriaLogs: "ok" | "failing";
+            /**
+             * @description VictoriaMetrics answers.
+             * @enum {string}
+             */
+            readonly victoriaMetrics: "ok" | "failing";
         };
         readonly ConfirmationIssuedDto: {
             /** Format: date-time */
@@ -3376,6 +3436,49 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["HealthDto"];
+                };
+            };
+        };
+    };
+    readonly componentHealth: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Every component is ok. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ComponentHealthDto"];
+                };
+            };
+            /** @description No monitoring token, or another one (problem details). */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The installation sets no monitoring token. */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description At least one component is failing. */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ComponentHealthDto"];
                 };
             };
         };
