@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
+	"github.com/shipkeepdev/shipkeep/agent/internal/wireguard"
 	"github.com/shipkeepdev/shipkeep/lib/buildinfo"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 )
@@ -29,6 +30,9 @@ type Reservation struct {
 	// Role is what the machine is for, from the local configuration as well.
 	Role agentv1.NodeRole
 }
+
+// hostNetworks lists the server's networks, read from the kernel over netlink; tests replace it.
+var hostNetworks = wireguard.NetlinkLink{}.Networks
 
 // FactsHandler reports host facts (CollectFacts). It reads only kernel interfaces and the local
 // daemons; it never runs a command.
@@ -81,7 +85,21 @@ func Facts(ctx context.Context, stateDir string, versions Versions, reservation 
 			facts.DockerVersion = truncate(version, 64)
 		}
 	}
+	facts.PrivatePrefixes = privatePrefixes(ctx)
 	return facts
+}
+
+// privatePrefixes are the server's networks in private space, for the control plane to choose its
+// organization's WireGuard range around them (ADR 0037). None when the kernel cannot list them:
+// the organization then gets the lowest range, as from an agent before them.
+func privatePrefixes(ctx context.Context) []string {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	networks, err := hostNetworks(ctx)
+	if err != nil {
+		return nil
+	}
+	return wireguard.PrivatePrefixes(networks)
 }
 
 func memoryBytes() uint64 {

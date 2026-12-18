@@ -361,13 +361,15 @@ model Node {
 }
 
 /// An organization's /24 of the installation's WireGuard pool (ADR 0033). Installation-wide, without
-/// row security: allocating a range reads every organization's. An exclusion constraint keeps ranges
-/// from overlapping.
+/// row security: allocating a range reads every organization's. An exclusion constraint keeps the
+/// ranges given unique from overlapping; those given per organization repeat (ADR 0037).
 model WireguardRange {
-  network        String       @id @db.Inet
-  organizationId String       @unique @map("organization_id") @db.Uuid
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  organizationId  String       @id @map("organization_id") @db.Uuid
+  network         String       @db.Inet
+  /// Given with `SHIPKEEP_WIREGUARD_RANGES=per-organization`: it may repeat another organization's.
+  perOrganization Boolean      @default(false) @map("per_organization")
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@map("wireguard_ranges")
 }

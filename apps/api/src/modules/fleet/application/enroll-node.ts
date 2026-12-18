@@ -47,6 +47,11 @@ export interface EnrollNodeCommand {
   ip?: string;
   /** The public key of the node's WireGuard interface (ADR 0033); empty from agents before it. */
   wireguardPublicKey?: string;
+  /**
+   * The node's networks in private space, from its facts (ADR 0037): its organization's range,
+   * when this node gives it one, overlaps none of them if it can. None from agents before them.
+   */
+  privatePrefixes?: readonly string[];
 }
 
 export interface EnrollNodeResult {
@@ -151,7 +156,11 @@ export class EnrollNode {
       throw new ConflictError('node_name_taken', `a node named ${name} already exists`, { name });
     }
 
-    const wireguardIp = await this.wireguard.nextAddress(organizationId, nodeId);
+    const wireguardIp = await this.wireguard.nextAddress(
+      organizationId,
+      nodeId,
+      command.privatePrefixes,
+    );
     await this.nodes.insert({
       id: nodeId,
       organizationId,

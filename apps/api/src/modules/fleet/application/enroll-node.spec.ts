@@ -7,7 +7,11 @@ import { QuotaLimits } from '../../quotas/application/quota-limits';
 import { QuotaRefusals } from '../../quotas/application/quota-refusals';
 import { UNLIMITED } from '../../quotas/domain/quota';
 import { JoinTokenRejectedError } from '../domain/join-token';
-import { DEFAULT_WIREGUARD_POOL, parseWireGuardPool } from '../domain/wireguard';
+import {
+  DEFAULT_WIREGUARD_POOL,
+  parseWireGuardPool,
+  type WireGuardRangeMode,
+} from '../domain/wireguard';
 
 import { EnrollNode } from './enroll-node';
 import {
@@ -25,7 +29,7 @@ import { WireGuardAddresses } from './wireguard-addresses';
 const org = '0192f0c0-0000-7000-8000-0000000000aa';
 const actor = { kind: 'user' as const, id: 'usr_1', ip: '203.0.113.5' };
 
-function setup(servers: number | null = null) {
+function setup(servers: number | null = null, mode: WireGuardRangeMode = 'unique') {
   const bus = new DomainEventBus();
   const published: DomainEvent[] = [];
   bus.subscribe((e) => {
@@ -58,7 +62,7 @@ function setup(servers: number | null = null) {
   const wireguard = new MemoryWireGuardStore(nodes);
   const pool = parseWireGuardPool(DEFAULT_WIREGUARD_POOL);
   if (!pool) throw new Error('no pool');
-  const addresses = new WireGuardAddresses(wireguard, pool, bus);
+  const addresses = new WireGuardAddresses(wireguard, pool, bus, mode);
   const enroll = new EnrollNode(
     tokens,
     nodes,
@@ -201,6 +205,67 @@ describe('EnrollNode', () => {
     expect(enrolledEvents.map((event) => event.payload['wireguardIp'])).toEqual([
       '10.210.0.1',
       '10.210.0.2',
+    ]);
+  });
+
+  // ADR 0037: the first node's networks choose its organization's range, in both modes.
+  it('gives the organization a range apart from the networks its first node reports', async () => {
+    const { issue, enroll, wireguard, published } = setup();
+    const enrollWith = async (organizationId: string, privatePrefixes?: readonly string[]) => {
+      const token = await issue.execute({ organizationId, actor });
+      return enroll.execute({
+        joinToken: token.value,
+        csrPem: FAKE_CSR,
+        facts: { hostname: `node-${String(wireguard.ranges_.size)}` },
+        agentVersion: '0.1.0',
+        ...(privatePrefixes ? { privatePrefixes } : {}),
+      });
+    };
+    expect((await enrollWith(org, ['10.210.0.0/24', '192.168.1.0/24'])).wireguardIp).toBe(
+      '10.210.1.1',
+    );
+    // A later node's networks change nothing: the range never moves.
+    expect((await enrollWith(org, ['10.210.1.0/24'])).wireguardIp).toBe('10.210.1.2');
+    // Every free range overlaps: the lowest free one, and that node's mesh stays down.
+    const other = '0192f0c0-0000-7000-8000-0000000000bb';
+    expect((await enrollWith(other, ['10.210.0.0/16'])).wireguardIp).toBe('10.210.0.1');
+    // An agent before the field reports none.
+    const third = '0192f0c0-0000-7000-8000-0000000000cc';
+    expect((await enrollWith(third)).wireguardIp).toBe('10.210.2.1');
+    expect(wireguard.perOrganization.size).toBe(0);
+    expect(
+      published
+        .filter((event) => event.type === 'fleet.wireguard_range.assigned')
+        .map((event) => event.payload['network']),
+    ).toEqual(['10.210.1.0/24', '10.210.0.0/24', '10.210.2.0/24']);
+  });
+
+  // ADR 0037: with `per-organization` ranges, organizations do not wait for each other, and the
+  // pool's 256 ranges bound no number of them.
+  it('repeats ranges across organizations with per-organization ranges', async () => {
+    const { issue, enroll, wireguard } = setup(null, 'per-organization');
+    const organizations = Array.from(
+      { length: 300 },
+      (_, i) => `0192f0c0-0000-7000-8000-${i.toString(16).padStart(12, '0')}`,
+    );
+    for (const [index, organizationId] of organizations.entries()) {
+      const token = await issue.execute({ organizationId, actor });
+      const result = await enroll.execute({
+        joinToken: token.value,
+        csrPem: FAKE_CSR,
+        facts: { hostname: 'server' },
+        agentVersion: '0.1.0',
+        privatePrefixes: index === 7 ? ['10.210.0.0/24'] : [],
+      });
+      expect(result.wireguardIp).toBe(index === 7 ? '10.210.1.1' : '10.210.0.1');
+    }
+    expect(wireguard.ranges_.size).toBe(300);
+    expect(wireguard.perOrganization.size).toBe(300);
+    // Each organization's range under its own lock; never the installation's.
+    expect(wireguard.locks.filter((lock) => lock === 'ranges')).toEqual([]);
+    expect(wireguard.locks.slice(0, 2)).toEqual([
+      `range:${organizations[0] ?? ''}`,
+      `addresses:${organizations[0] ?? ''}`,
     ]);
   });
 

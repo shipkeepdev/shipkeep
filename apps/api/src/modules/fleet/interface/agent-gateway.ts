@@ -86,6 +86,7 @@ export class AgentGateway implements OnModuleDestroy {
             agentVersion: request.agentVersion,
             ip,
             wireguardPublicKey: request.wireguardPublicKey,
+            privatePrefixes: request.facts?.privatePrefixes ?? [],
           };
           this.enroll.validate(command);
           const result = await this.admission.run(

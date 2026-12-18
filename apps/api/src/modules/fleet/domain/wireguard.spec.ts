@@ -65,6 +65,61 @@ describe('the WireGuard address plan (ADR 0033)', () => {
     expect(nextWireGuardRange(pool, all)).toBeUndefined();
   });
 
+  // ADR 0037: the range suits the organization's first server, in both modes.
+  it('gives the lowest free /24 that overlaps none of the networks the first server reports', () => {
+    if (!pool) throw new Error('no pool');
+    expect(nextWireGuardRange(pool, [], ['10.210.0.0/24'])).toBe('10.210.1.0/24');
+    expect(nextWireGuardRange(pool, ['10.210.1.0/24'], ['10.210.0.0/24'])).toBe('10.210.2.0/24');
+    expect(nextWireGuardRange(pool, [], ['10.210.0.0/23', '10.210.2.128/25'])).toBe(
+      '10.210.3.0/24',
+    );
+    // A network around the pool, or none in it, as a LAN or a VPC elsewhere.
+    expect(nextWireGuardRange(pool, [], ['192.168.1.0/24', '10.0.0.0/16', '172.17.0.0/16'])).toBe(
+      '10.210.0.0/24',
+    );
+    expect(nextWireGuardRange(pool, [], ['10.210.0.7/32', '10.210.1.0/24'])).toBe('10.210.2.0/24');
+  });
+
+  it('gives the lowest free /24 when every one overlaps a network the server reports', () => {
+    if (!pool) throw new Error('no pool');
+    expect(nextWireGuardRange(pool, [], ['10.210.0.0/16'])).toBe('10.210.0.0/24');
+    expect(nextWireGuardRange(pool, [], ['10.0.0.0/8'])).toBe('10.210.0.0/24');
+    expect(nextWireGuardRange(pool, ['10.210.0.0/24'], ['0.0.0.0/0'])).toBe('10.210.1.0/24');
+    const all = Array.from({ length: 256 }, (_, i) => `10.210.${String(i)}.0/24`);
+    expect(nextWireGuardRange(pool, all, ['192.168.0.0/16'])).toBeUndefined();
+  });
+
+  // What an agent sends is read with care: an older one sends nothing, a broken or hostile one
+  // anything, and none of it may choose more than the organization's own range.
+  it('reads at most 64 reported networks, each an aligned IPv4 CIDR, and ignores the rest', () => {
+    if (!pool) throw new Error('no pool');
+    const first64 = Array.from({ length: 64 }, (_, i) => `10.210.${String(i)}.0/24`);
+    expect(nextWireGuardRange(pool, [], first64)).toBe('10.210.64.0/24');
+    // The 65th is not read: 10.210.64.0/24 stays free.
+    expect(nextWireGuardRange(pool, [], [...first64, '10.210.64.0/24'])).toBe('10.210.64.0/24');
+    for (const ignored of [
+      '10.210.0.1/24', // host bits set
+      '10.210.0.0/33',
+      '10.210.0.0',
+      ' 10.210.0.0/24',
+      '010.210.0.0/24',
+      '10.210.0.0/024',
+      '10.210.0.0/24\n',
+      'fd00::/8',
+      '::ffff:10.210.0.0/120',
+      '10.210.0.0/24'.repeat(1000),
+      '',
+    ])
+      expect(nextWireGuardRange(pool, [], [ignored]), JSON.stringify(ignored.slice(0, 40))).toBe(
+        '10.210.0.0/24',
+      );
+    const hostile: unknown[] = [42, null, { network: '10.210.0.0/24' }, ['10.210.0.0/24']];
+    expect(nextWireGuardRange(pool, [], hostile as string[])).toBe('10.210.0.0/24');
+    // Behind thousands of entries, a network is never read.
+    const flood = Array.from({ length: 100_000 }, () => '192.168.0.0/16');
+    expect(nextWireGuardRange(pool, [], [...flood, '10.210.0.0/24'])).toBe('10.210.0.0/24');
+  });
+
   it("gives a server the lowest free host of its organization's range, never .0 or .255", () => {
     expect(nextWireGuardAddress('10.210.3.0/24', [])).toBe('10.210.3.1');
     expect(nextWireGuardAddress('10.210.3.0/24', ['10.210.3.1', '10.210.3.2'])).toBe('10.210.3.3');

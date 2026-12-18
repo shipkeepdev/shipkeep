@@ -131,7 +131,11 @@ export class NodeStream {
           // The node's WireGuard key (ADR 0033). A node left out of the mesh, its range full for
           // example, still connects: nothing of it was recorded, and its next Hello tries again.
           try {
-            await this.membership.hello(identity, message.value.wireguardPublicKey);
+            await this.membership.hello(
+              identity,
+              message.value.wireguardPublicKey,
+              message.value.facts?.privatePrefixes ?? [],
+            );
             // The peer set it holds: an older one gets the current set, a higher one a new version.
             await this.meshPeers.hello(identity, message.value.peerListVersion);
           } catch (error) {
