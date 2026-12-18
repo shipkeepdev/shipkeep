@@ -68,7 +68,7 @@ export class OrganizationDeletion {
           );
           return this.schedule(
             organizationId,
-            purgeTime(now),
+            false,
             { kind: 'user', id: context.userId, ip: context.ip },
             now,
             { confirmationId },
@@ -153,19 +153,17 @@ export class OrganizationDeletion {
       const state = await this.store.lock(organizationId);
       if (!state) throw new NotFoundError('organization');
       if (state.purgeAt) throw alreadyDeleting(state.purgeAt);
-      return this.schedule(
-        organizationId,
-        options.immediately ? now : purgeTime(now),
-        actor,
-        now,
-        {},
-      );
+      return this.schedule(organizationId, options.immediately, actor, now, {});
     });
   }
 
+  /**
+   * Its purge after the grace period, or with `immediately` at once: both count from the request's
+   * time, read last, under the backup gate's lock (ADR 0037, section 8).
+   */
   private async schedule(
     organizationId: string,
-    purgeAt: Date,
+    immediately: boolean,
     actor: Actor,
     now: Date,
     payload: Record<string, unknown>,
@@ -179,7 +177,9 @@ export class OrganizationDeletion {
         { servers },
       );
     const cancelled = await this.store.cancelQueuedDeployments(organizationId, now);
-    await this.store.markDeleting(organizationId, purgeAt, now);
+    const requestedAt = await this.store.requestTime();
+    const purgeAt = immediately ? requestedAt : purgeTime(requestedAt);
+    await this.store.markDeleting(organizationId, purgeAt, requestedAt);
     await this.events.publish([
       ...cancelled.map((deployment) => cancelledEvent(organizationId, deployment, actor, now)),
       createEvent({

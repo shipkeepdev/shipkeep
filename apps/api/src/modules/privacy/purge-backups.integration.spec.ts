@@ -128,4 +128,92 @@ describe('purges and backups against PostgreSQL', () => {
     ).rejects.toThrow();
     await expect(fixture.prisma.$queryRaw`SELECT * FROM backup_runs`).rejects.toThrow();
   });
+
+  /**
+   * The gate compares a request's time with a run's start. A request whose transaction began
+   * before a run's start but committed after its dump's snapshot would be missing from that
+   * archive, yet look covered by it. A lock orders them: a deletion request holds it shared, a
+   * backup's start exclusively, and each reads its time once it holds it.
+   */
+  describe('a deletion request and a backup start, ordered by a lock', () => {
+    const connect = async () => {
+      const client = new Client({ connectionString: fixture.databaseUrl });
+      await client.connect();
+      return client;
+    };
+    /** Sessions waiting for an advisory lock, as PostgreSQL reports them. */
+    const waiting = async () =>
+      Number(
+        (
+          await admin.query<{ n: string }>(
+            "SELECT count(*) AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'",
+          )
+        ).rows.at(0)?.n,
+      );
+    const started = (client: Client) =>
+      client.query<{ started: Date }>('SELECT shipkeep_backup_started() AS started');
+    const requested = (client: Client) =>
+      client.query<{ at: Date }>('SELECT shipkeep_deletion_requested_at() AS at');
+
+    it('dates a request that held the lock first before the start, which waits for its commit', async () => {
+      const [request, backup] = [await connect(), await connect()];
+      try {
+        await request.query('BEGIN');
+        const at = (await requested(request)).rows.at(0)?.at;
+        const start = started(backup);
+        // The start waits for the request's transaction: its dump will hold the request.
+        await expect.poll(waiting, { timeout: 10_000 }).toBe(1);
+        await request.query('COMMIT');
+        const run = (await start).rows.at(0)?.started;
+        expect(at).toBeInstanceOf(Date);
+        expect(run?.getTime()).toBeGreaterThan(at?.getTime() ?? Infinity);
+      } finally {
+        await request.end();
+        await backup.end();
+      }
+    });
+
+    it('dates a request that waited for a start after it, so that run does not count it', async () => {
+      const [request, backup] = [await connect(), await connect()];
+      try {
+        await backup.query('BEGIN');
+        const run = (await started(backup)).rows.at(0)?.started;
+        const pending = requested(request);
+        await expect.poll(waiting, { timeout: 10_000 }).toBe(1);
+        await backup.query('COMMIT');
+        const at = (await pending).rows.at(0)?.at;
+        expect(at?.getTime()).toBeGreaterThan(run?.getTime() ?? Infinity);
+      } finally {
+        await request.end();
+        await backup.end();
+      }
+    });
+
+    it('takes the lock for every deletion request, and dates it with the database clock', async () => {
+      const backup = await connect();
+      const id = fixture.actors.outsider.id;
+      try {
+        await backup.query('BEGIN');
+        const run = (await started(backup)).rows.at(0)?.started;
+        const request = fixture.app
+          .get(AccountDeletion)
+          .requestAsOperator(id, SYSTEM, { immediately: true });
+        await expect.poll(waiting, { timeout: 10_000 }).toBe(1);
+        await backup.query('COMMIT');
+        const { purgeAt } = await request;
+        const row = (
+          await admin.query<{ deletion_requested_at: Date; purge_at: Date }>(
+            'SELECT deletion_requested_at, purge_at FROM users WHERE id = $1',
+            [id],
+          )
+        ).rows.at(0);
+        expect(row?.deletion_requested_at.getTime()).toBeGreaterThan(run?.getTime() ?? Infinity);
+        // `--now`: due at the request's own time, which the answer says.
+        expect(row?.purge_at).toEqual(row?.deletion_requested_at);
+        expect(purgeAt).toEqual(row?.purge_at);
+      } finally {
+        await backup.end();
+      }
+    });
+  });
 });

@@ -8,6 +8,11 @@ import { AccountDeletion, ExportTooSoon } from './account-deletion';
 import type { AccountDeletionStore, OwnedOrganization } from './ports';
 
 const NOW = new Date('2026-12-18T20:00:00Z');
+/**
+ * The request's time as the database reads it, once the backup gate's lock is held (ADR 0037,
+ * section 8): later than the command's clock, and the one every time of the request derives from.
+ */
+const REQUESTED = new Date('2026-12-18T20:00:01.500Z');
 const user = '019d0000-0000-7000-8000-00000000000c';
 const context = { userId: user, securityVersion: 3, ip: '203.0.113.9', userAgent: 'spec' };
 const organization = (id: string): OwnedOrganization => ({ id, name: `Org ${id}`, slug: id });
@@ -38,8 +43,12 @@ function setup(
       steps.push(`ownership:${id}`);
       return Promise.resolve(owned[id] ?? { otherOwner: false, deleting: false });
     },
-    markDeleting: (id, purgeAt) => {
-      steps.push(`deleting:${id}:${purgeAt.toISOString()}`);
+    requestTime: () => {
+      steps.push('request-time');
+      return Promise.resolve(REQUESTED);
+    },
+    markDeleting: (id, purgeAt, requestedAt) => {
+      steps.push(`deleting:${id}:${purgeAt.toISOString()}:${requestedAt.toISOString()}`);
       return Promise.resolve();
     },
     claimExport: () => {
@@ -84,8 +93,9 @@ describe('AccountDeletion.request', () => {
     const { deletion, steps, events } = setup({
       owned: { a: { otherOwner: true, deleting: false }, b: { otherOwner: false, deleting: true } },
     });
+    // Seven days from the request's time as the database read it, after the backup gate's lock.
     await expect(request(deletion)).resolves.toEqual({
-      purgeAt: new Date('2026-12-25T20:00:00Z'),
+      purgeAt: new Date('2026-12-25T20:00:01.500Z'),
     });
     expect(steps).toEqual([
       'reauthenticated',
@@ -96,10 +106,11 @@ describe('AccountDeletion.request', () => {
       'ownership:a',
       'tenant:b',
       'ownership:b',
-      `deleting:${user}:2026-12-25T20:00:00.000Z`,
+      'request-time',
+      `deleting:${user}:2026-12-25T20:00:01.500Z:2026-12-18T20:00:01.500Z`,
     ]);
     expect(events.map((event) => [event.type, event.organizationId, event.payload])).toEqual([
-      ['identity.deletion_requested', undefined, { purgeAt: '2026-12-25T20:00:00.000Z' }],
+      ['identity.deletion_requested', undefined, { purgeAt: '2026-12-25T20:00:01.500Z' }],
     ]);
     expect(events[0]?.actor).toEqual({ kind: 'user', id: user, ip: '203.0.113.9' });
   });
@@ -169,10 +180,14 @@ describe('AccountDeletion.requestAsOperator', () => {
 
   it('schedules an active account at the next backup with --now, audited with the actor', async () => {
     const { deletion, steps, events } = setup();
+    // Due at the request's own time, which is when the backup gate counts it from.
     await expect(
       deletion.requestAsOperator(user, operator, { immediately: true }, NOW),
-    ).resolves.toEqual({ purgeAt: NOW });
-    expect(steps).toContain(`deleting:${user}:${NOW.toISOString()}`);
+    ).resolves.toEqual({ purgeAt: REQUESTED });
+    expect(steps.slice(-2)).toEqual([
+      'request-time',
+      `deleting:${user}:${REQUESTED.toISOString()}:${REQUESTED.toISOString()}`,
+    ]);
     expect(events.map((event) => [event.type, event.actor])).toEqual([
       ['identity.deletion_requested', operator],
     ]);

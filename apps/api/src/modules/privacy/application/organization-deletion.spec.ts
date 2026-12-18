@@ -11,6 +11,8 @@ import type { OrganizationDeletionState, OrganizationDeletionStore } from './por
 const ORG = '01900000-0000-7000-8000-00000000000a';
 const USER = '01900000-0000-7000-8000-00000000000c';
 const NOW = new Date('2026-12-18T20:00:00Z');
+/** The request's time as the database reads it, once the backup gate's lock is held. */
+const REQUESTED = new Date('2026-12-18T20:00:01.500Z');
 const context = { userId: USER, securityVersion: 2, ip: '203.0.113.9', userAgent: 'spec' };
 
 function setup(
@@ -38,8 +40,12 @@ function setup(
         { id: 'd1', applicationId: 'a1', projectId: 'p1', environmentId: 'e1', releaseId: 'r1' },
       ]);
     },
-    markDeleting: (_id, purgeAt) => {
-      steps.push(`deleting:${purgeAt.toISOString()}`);
+    requestTime: () => {
+      steps.push('request-time');
+      return Promise.resolve(REQUESTED);
+    },
+    markDeleting: (_id, purgeAt, requestedAt) => {
+      steps.push(`deleting:${purgeAt.toISOString()}:${requestedAt.toISOString()}`);
       return Promise.resolve();
     },
     cancelDeletion: () => {
@@ -93,7 +99,7 @@ describe('OrganizationDeletion.request', () => {
   it('checks the owner, spends the confirmation, cancels what is queued, then schedules', async () => {
     const { deletion, steps, events } = setup();
     await expect(request(deletion)).resolves.toEqual({
-      purgeAt: new Date('2026-12-25T20:00:00Z'),
+      purgeAt: new Date('2026-12-25T20:00:01.500Z'),
     });
     expect(steps).toEqual([
       'reauthenticated',
@@ -102,7 +108,8 @@ describe('OrganizationDeletion.request', () => {
       'lock',
       `confirmation:${JSON.stringify({ organizationId: ORG, action: 'organization.delete', target: ORG })}`,
       'cancel-queued',
-      'deleting:2026-12-25T20:00:00.000Z',
+      'request-time',
+      'deleting:2026-12-25T20:00:01.500Z:2026-12-18T20:00:01.500Z',
     ]);
     expect(events.map((event) => [event.type, event.organizationId, event.target.id])).toEqual([
       ['deployment.cancelled', ORG, 'd1'],
@@ -110,7 +117,7 @@ describe('OrganizationDeletion.request', () => {
     ]);
     expect(events[1]?.payload).toEqual({
       confirmationId: 'confirmation-id',
-      purgeAt: '2026-12-25T20:00:00.000Z',
+      purgeAt: '2026-12-25T20:00:01.500Z',
     });
   });
 
@@ -180,8 +187,11 @@ describe('OrganizationDeletion.requestAsOperator', () => {
     const operator = { kind: 'system' as const };
     await expect(
       deletion.requestAsOperator(ORG, operator, { immediately: true }, NOW),
-    ).resolves.toEqual({ purgeAt: NOW });
-    expect(steps).toContain(`deleting:${NOW.toISOString()}`);
+    ).resolves.toEqual({ purgeAt: REQUESTED });
+    expect(steps.slice(-2)).toEqual([
+      'request-time',
+      `deleting:${REQUESTED.toISOString()}:${REQUESTED.toISOString()}`,
+    ]);
     expect(events.at(-1)?.actor).toEqual(operator);
   });
 });

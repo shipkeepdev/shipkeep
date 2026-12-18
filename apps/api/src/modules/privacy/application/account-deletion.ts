@@ -67,8 +67,10 @@ export class AccountDeletion {
           ),
         );
         await this.assertNotSoleOwner(userId);
-        const purgeAt = purgeTime(now);
-        await this.store.markDeleting(userId, purgeAt, now);
+        // Last, under the backup gate's lock: the request is dated once it holds it.
+        const requestedAt = await this.store.requestTime();
+        const purgeAt = purgeTime(requestedAt);
+        await this.store.markDeleting(userId, purgeAt, requestedAt);
         await this.events.publish([
           deletionRequested(userId, { kind: 'user', id: userId, ip: context.ip }, purgeAt, now),
         ]);
@@ -160,8 +162,9 @@ export class AccountDeletion {
           'Only an active account can be deleted. A suspended one is unsuspended first.',
         );
       await this.assertNotSoleOwner(userId);
-      const purgeAt = options.immediately ? now : purgeTime(now);
-      await this.store.markDeleting(userId, purgeAt, now);
+      const requestedAt = await this.store.requestTime();
+      const purgeAt = options.immediately ? requestedAt : purgeTime(requestedAt);
+      await this.store.markDeleting(userId, purgeAt, requestedAt);
       await this.events.publish([deletionRequested(userId, actor, purgeAt, now)]);
       return { purgeAt };
     });

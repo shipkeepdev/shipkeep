@@ -13,6 +13,8 @@ import type {
   OwnedOrganization,
 } from '../application/ports';
 
+import { deletionRequestTime } from './deletion-request-time';
+
 @Injectable()
 export class PrismaAccountDeletionStore implements AccountDeletionStore, AccountExportStore {
   constructor(private readonly database: PrismaUnitOfWork) {}
@@ -62,29 +64,33 @@ export class PrismaAccountDeletionStore implements AccountDeletionStore, Account
     return { otherOwner: others > 0, deleting: (locked.at(0)?.purge_at ?? null) !== null };
   }
 
-  async markDeleting(userId: string, purgeAt: Date, now: Date): Promise<void> {
+  requestTime(): Promise<Date> {
+    return deletionRequestTime(this.database.client);
+  }
+
+  async markDeleting(userId: string, purgeAt: Date, requestedAt: Date): Promise<void> {
     const client = this.database.client;
     await client.user.update({
       where: { id: userId },
       data: {
         status: 'deleting',
-        deletionRequestedAt: now,
+        deletionRequestedAt: requestedAt,
         purgeAt,
         securityVersion: { increment: 1 },
-        updatedAt: now,
+        updatedAt: requestedAt,
       },
     });
     await client.userSession.updateMany({
       where: { userId, revokedAt: null },
-      data: { revokedAt: now, updatedAt: now },
+      data: { revokedAt: requestedAt, updatedAt: requestedAt },
     });
     await client.identityToken.updateMany({
       where: { userId, usedAt: null },
-      data: { usedAt: now, updatedAt: now },
+      data: { usedAt: requestedAt, updatedAt: requestedAt },
     });
     await client.apiToken.updateMany({
       where: { userId, revokedAt: null },
-      data: { revokedAt: now },
+      data: { revokedAt: requestedAt },
     });
   }
 

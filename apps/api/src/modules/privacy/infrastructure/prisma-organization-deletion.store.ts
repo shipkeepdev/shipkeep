@@ -7,6 +7,8 @@ import type {
   OrganizationDeletionStore,
 } from '../application/ports';
 
+import { deletionRequestTime } from './deletion-request-time';
+
 /** A deletion cancels the deployments that have not started; one under way finishes. */
 const CANCELLED_ERROR = 'organization_deleting';
 
@@ -53,10 +55,14 @@ export class PrismaOrganizationDeletionStore implements OrganizationDeletionStor
         a.environment_id AS "environmentId", d.release_id AS "releaseId"`;
   }
 
-  async markDeleting(organizationId: string, purgeAt: Date, now: Date): Promise<void> {
+  requestTime(): Promise<Date> {
+    return deletionRequestTime(this.database.client);
+  }
+
+  async markDeleting(organizationId: string, purgeAt: Date, requestedAt: Date): Promise<void> {
     await this.database.client.organization.update({
       where: { id: organizationId },
-      data: { deletionRequestedAt: now, purgeAt, updatedAt: now },
+      data: { deletionRequestedAt: requestedAt, purgeAt, updatedAt: requestedAt },
     });
   }
 
