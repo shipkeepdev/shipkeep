@@ -28,6 +28,7 @@ import {
   readCredential,
   resourceContext,
 } from './session-http';
+import { DURABLE_IDEMPOTENCY } from './durable-idempotency';
 import { ROUTE_ACCESS, type RouteAccess, routeTarget } from './route-access';
 
 /** Bodies larger than this are matched by their digest. */
@@ -63,7 +64,12 @@ export class IdentityReplayInterceptor implements NestInterceptor {
       context.getHandler(),
       context.getClass(),
     ]);
-    return from(this.execute(request, response, key, next, access));
+    const durable =
+      this.reflector.getAllAndOverride<boolean | undefined>(DURABLE_IDEMPOTENCY, [
+        context.getHandler(),
+        context.getClass(),
+      ]) === true;
+    return from(this.execute(request, response, key, next, access, durable));
   }
 
   private async execute(
@@ -72,6 +78,7 @@ export class IdentityReplayInterceptor implements NestInterceptor {
     key: string,
     next: CallHandler<unknown>,
     access: RouteAccess | undefined,
+    durable: boolean,
   ): Promise<unknown> {
     const route = request.path.slice(`${API_PREFIX}/`.length);
     const resource = route === 'organizations' || route.startsWith('organizations/');
@@ -113,6 +120,15 @@ export class IdentityReplayInterceptor implements NestInterceptor {
       }),
     );
     try {
+      if (durable) {
+        // ADR 0036: no transaction around the command. It authorizes the request itself, binds the
+        // key to the operation it records, and answers a retry with that operation's result.
+        const replay = this.retries.durable(route, key, input);
+        request.durableReplay = replay;
+        const value = await firstValueFrom(next.handle());
+        response.setHeader('Idempotency-Replayed', replay.replayed ? 'true' : 'false');
+        return value;
+      }
       const result = await this.retries.execute(route, key, input, async () => {
         const value = await firstValueFrom(next.handle());
         const cookies = response.getHeader('set-cookie') ?? [];

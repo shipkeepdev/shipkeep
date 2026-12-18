@@ -17,9 +17,10 @@ export function configFileChanged(): ConflictError {
 }
 
 /**
- * A change written to its repository whose audit event could not be recorded: the command fails,
- * as any whose audit fails. Sent again, the change is found where it was written, not written
- * twice, and recorded then (#214).
+ * A change that was written to its repository, or may have been, and is not recorded yet: GitHub's
+ * answer was lost, GitHub or the audit store was unavailable, or another attempt holds it. Its
+ * operation stays, and recovery finishes it without the user (ADR 0036, #600). Sent again with the
+ * same key, it answers what was written, and is never written twice.
  */
 export class ConfigWrittenUnrecordedError extends DomainError {
   readonly kind = 'unavailable' as const;
@@ -27,7 +28,7 @@ export class ConfigWrittenUnrecordedError extends DomainError {
 
   constructor() {
     super(
-      'The change was written to the repository, but could not be recorded: send it again, it is not written twice.',
+      'The change may have been written to the repository, and is not recorded yet: it will be. Send it again for its answer; it is not written twice.',
     );
   }
 }

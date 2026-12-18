@@ -6,10 +6,12 @@ import { ConfirmationsModule } from '../confirmations/confirmations.module';
 import { FleetModule } from '../fleet/fleet.module';
 import { GitModule } from '../git/git.module';
 import { IdentityModule } from '../identity/identity.module';
+import { OperationsModule } from '../operations/operations.module';
 import { OrganizationsModule } from '../organizations/organizations.module';
 import { TenantAccessModule } from '../organizations/tenant-access.module';
 
 import { ApplicationCommands } from './application/application-commands';
+import { ConfigChangeOperation } from './application/config-change-operation';
 import { RepositoryConfigs } from './application/repository-configs';
 import { ApplicationConfirmationTarget } from './application/application-confirmation-target';
 import { DomainCertificates } from './application/domain-certificates';
@@ -36,11 +38,14 @@ import { ApplicationController } from './interface/application.controller';
     OrganizationsModule,
     // A Git application's configuration is read from its repository.
     GitModule,
+    // A change written to it is a durable external operation (ADR 0036, #600).
+    OperationsModule,
   ],
   controllers: [ApplicationController],
   providers: [
     ApplicationCommands,
     RepositoryConfigs,
+    ConfigChangeOperation,
     EnvironmentClone,
     ApplicationConfirmationTarget,
     DomainCertificates,

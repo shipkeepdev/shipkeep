@@ -9,6 +9,7 @@ import {
 } from '@nestjs/swagger';
 
 import { AllowApiToken } from '../../identity/interface/api-token-access';
+import { DurableIdempotency } from '../../identity/interface/durable-idempotency';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
 import { RequireTenant } from '../../identity/interface/route-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
@@ -199,17 +200,19 @@ export class ApplicationController {
 
   /**
    * Writes a change of that file to the repository, as a pull request or a commit (#214). A
-   * browser session only: it writes to GitHub with the organization's App.
+   * browser session only: it writes to GitHub with the organization's App. The change is a durable
+   * operation (ADR 0036, #600): no transaction is held while GitHub is asked.
    */
   @Post(`${APPLICATIONS}/:applicationId/repository-config/changes`)
   @HttpCode(201)
   @RequireTenant('deploy.run', 'environment')
   @UseInterceptors(ApplicationReplayInterceptor)
+  @DurableIdempotency()
   @ApiHeader({
     name: 'Idempotency-Key',
     required: false,
     description:
-      'Lowercase UUIDv4/v7. A retry with the same key and body is answered with the first answer, kept encrypted for five minutes, and writes nothing again.',
+      'Lowercase UUIDv4/v7, bound to the change it records. A retry with the same key and body is answered with what that change wrote, once recorded, and writes nothing again; the same key with another body is refused.',
   })
   @ApiCreatedResponse({ type: WrittenConfigChangeDto })
   async changeRepositoryConfig(
@@ -223,6 +226,7 @@ export class ApplicationController {
       path.applicationId,
       body.config,
       body.blobSha,
+      request.durableReplay,
     );
   }
 

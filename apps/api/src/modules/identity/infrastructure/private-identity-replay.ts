@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
+import type { DurableReplay } from '../application/durable-replay';
 import { resourceReplayRoute } from './resource-replay-route';
 
 import { BoundedConcurrency } from './bounded-concurrency';
@@ -26,7 +27,11 @@ const MAX_QUEUED_REPLAYS = 32;
 const TOKEN_ROUTE =
   /^api-tokens(?:\/[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\/revoke)?$/;
 
-/** The command, audit and encrypted retry result commit together across API instances. */
+/**
+ * The command, audit and encrypted retry result commit together across API instances. A command
+ * whose change outside PostgreSQL is a durable operation runs outside any transaction instead
+ * (`durable`): its key is bound to its operation, whose result is the answer (ADR 0036).
+ */
 @Injectable()
 export class PrivateIdentityReplay {
   readonly #limit = new BoundedConcurrency(
@@ -47,19 +52,8 @@ export class PrivateIdentityReplay {
     operation: () => Promise<Secret>,
     now = new Date(),
   ): Promise<{ response: Secret; replayed: boolean }> {
-    if (
-      !IDEMPOTENCY_KEY_PATTERN.test(key) ||
-      (!/^auth\/[a-z/-]{1,64}$/.test(route) &&
-        !TOKEN_ROUTE.test(route) &&
-        !resourceReplayRoute(route)) ||
-      request.expose().length > 32768
-    )
-      throw new InvalidInputError(
-        'invalid_idempotency_key',
-        'A lowercase UUIDv4 or UUIDv7 idempotency key is required.',
-      );
-    const keyHash = createHash('sha256').update(`shipkeep:replay:${route}:${key}`).digest('hex');
-    const lock = BigInt.asIntN(64, BigInt(`0x${keyHash.slice(0, 16)}`));
+    const keyHash = replayKey(route, key, request);
+    const lock = keyLock(keyHash);
     try {
       return await this.#limit.run(() =>
         this.database.run(async () => {
@@ -129,4 +123,38 @@ export class PrivateIdentityReplay {
       throw new ServiceUnavailableException('Request retry storage temporarily unavailable.');
     }
   }
+
+  /**
+   * A durable command's key (ADR 0036): no transaction, nothing stored here. The command binds the
+   * key's digest, with the request's, to the operation it records; a retry finds that operation,
+   * and its result once completed.
+   */
+  durable(route: string, key: string, request: Secret): DurableReplay {
+    return {
+      key: replayKey(route, key, request),
+      request: createHash('sha256').update(request.expose()).digest('hex'),
+      replayed: false,
+    };
+  }
+}
+
+/** The key's digest, once the key, the route and the request's size are checked. */
+function replayKey(route: string, key: string, request: Secret): string {
+  if (
+    !IDEMPOTENCY_KEY_PATTERN.test(key) ||
+    (!/^auth\/[a-z/-]{1,64}$/.test(route) &&
+      !TOKEN_ROUTE.test(route) &&
+      !resourceReplayRoute(route)) ||
+    request.expose().length > 32768
+  )
+    throw new InvalidInputError(
+      'invalid_idempotency_key',
+      'A lowercase UUIDv4 or UUIDv7 idempotency key is required.',
+    );
+  return createHash('sha256').update(`shipkeep:replay:${route}:${key}`).digest('hex');
+}
+
+/** A hash collision only serializes independent requests; the full hash identifies rows. */
+function keyLock(keyHash: string): bigint {
+  return BigInt.asIntN(64, BigInt(`0x${keyHash.slice(0, 16)}`));
 }

@@ -95,7 +95,11 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/config':
     ['application.updated'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/changes':
-    ['application.config_written'],
+    [
+      'application.config_written',
+      'application.config_write_failed',
+      'application.config_write_unverified',
+    ],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/exec-sessions':
     ['exec.session.opened'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/deployments':

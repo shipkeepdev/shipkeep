@@ -5,6 +5,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { Secret } from '@shipkeep/domain';
 import type { Request, Response } from 'express';
 
+import type { DurableReplay } from '../application/durable-replay';
 import type { SessionGrant } from '../application/session-commands';
 import type { ResourceSecurityContext } from '../application/resource-security-context';
 import { AuthenticationError, TOKEN_PATTERN } from '../domain/identity-policy';
@@ -37,6 +38,8 @@ export interface ApiTokenPrincipal {
 export type IdentityPrincipal = SessionPrincipal | ApiTokenPrincipal;
 export type IdentityRequest = Request<Record<string, string>, unknown, unknown> & {
   identity?: IdentityPrincipal;
+  /** A durable command's `Idempotency-Key`, set by the replay interceptor (ADR 0036). */
+  durableReplay?: DurableReplay;
 };
 
 export function cookiePolicy(publicUrl: string): CookiePolicy {

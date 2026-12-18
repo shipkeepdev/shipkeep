@@ -1,21 +1,23 @@
 import { createHash } from 'node:crypto';
 
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { MAX_CONFIG_BYTES, parseShipkeepConfig } from '@shipkeep/config-schema';
 import {
   ConflictError,
-  createEvent,
   InvalidInputError,
+  isDomainError,
   NotFoundError,
   type Permission,
 } from '@shipkeep/domain';
 
-import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
-import {
-  resourceActor,
-  type ResourceSecurityContext as SecurityContext,
-} from '../../identity/application/resource-security-context';
+import type { DurableReplay } from '../../identity/application/durable-replay';
+import type { ResourceSecurityContext as SecurityContext } from '../../identity/application/resource-security-context';
+import { ExternalOperations } from '../../operations/application/external-operations';
+import { OperationInProgress } from '../../operations/application/ports';
+import type { ExternalOperation } from '../../operations/domain/external-operation';
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import {
   type Application,
@@ -26,6 +28,7 @@ import {
   assertSameName,
   canonicalJson,
 } from '../domain/application';
+import { configChangeResult, type ConfigChangeIntent } from '../domain/config-change';
 import {
   configFileChanged,
   ConfigWrittenUnrecordedError,
@@ -33,6 +36,8 @@ import {
   lineDiff,
   rewriteConfigFile,
 } from '../domain/config-file';
+
+import { ConfigChangeOperation, sameFile } from './config-change-operation';
 
 import {
   APPLICATION_STORE,
@@ -70,11 +75,15 @@ export interface RepositoryConfigPreview extends RepositoryConfigFile {
   readonly writeMode: GitWriteMode;
 }
 
+/** How long a request waits for the attempt another request has under way on its change. */
+const WAIT_MS = 15_000;
+
 /**
  * The shipkeep.yml of a Git application, read in its repository and changed from the interface
  * (#214, ADR 0031): the file is the source of truth, so a change is a pull request or a commit,
  * never an edit of the stored configuration. Reading needs `environment.read`; a change needs
- * `deploy.run`, like an image application's. GitHub is asked outside any transaction.
+ * `deploy.run`, like an image application's. GitHub is asked outside any transaction, and a change
+ * is a durable external operation (ADR 0036): recorded, written, then audited once.
  */
 @Injectable()
 export class RepositoryConfigs {
@@ -87,7 +96,8 @@ export class RepositoryConfigs {
     private readonly access: TenantAccess,
     @Inject(CONTROL_PLANE_HOST) private readonly controlPlaneHost: string,
     @Inject(REPOSITORY_SOURCE) private readonly repositories: RepositorySource,
-    private readonly events: DomainEventBus,
+    private readonly operations: ExternalOperations,
+    private readonly changes: ConfigChangeOperation,
   ) {}
 
   /** The file at the branch's head, and whether the application runs what it holds. */
@@ -162,9 +172,16 @@ export class RepositoryConfigs {
   /**
    * Writes a change of the file (#214): a pull request, or a commit when the project says so
    * (`gitWriteMode`); a commit a protected branch refuses becomes a pull request. Nothing changes
-   * in Shipkeep until the branch receives it: the push applies it, like any other. Audited as
-   * `application.config_written`, with where it went. A change that leaves the file as it is
-   * answers `config_unchanged`, one made against another text `config_file_changed`.
+   * in Shipkeep until the branch receives it: the push applies it, like any other. A change that
+   * leaves the file as it is answers `config_unchanged`, one made against another text
+   * `config_file_changed`.
+   *
+   * The change is a durable operation (ADR 0036, #600): recorded with who asked in one short
+   * transaction, written to GitHub outside any, then audited as `application.config_written` in
+   * the transaction that completes it. If that cannot happen now, the answer is
+   * `config_written_unrecorded`, and recovery finishes it without the user. With an
+   * `Idempotency-Key`, the key is bound to the operation: a retry answers its result, and writes
+   * nothing again.
    */
   async change(
     context: SecurityContext,
@@ -172,86 +189,135 @@ export class RepositoryConfigs {
     applicationId: string,
     document: Record<string, unknown>,
     blobSha: string,
+    replay?: DurableReplay,
     now = new Date(),
   ): Promise<WrittenConfigChange> {
     const config = applicationConfig(document, 'git');
     assertDomainsAvailable(config.config, [this.controlPlaneHost]);
     const application = await this.gitApplication(context, 'deploy.run', target, applicationId);
     assertSameName(application, config);
-    const mode = await this.transaction.runTenant(target.organizationId, () =>
+    const organizationId = target.organizationId;
+    const key = replay ? { key: replay.key, request: replay.request } : undefined;
+    // A retry finds what the first request recorded: GitHub is neither read nor written again.
+    const earlier = key ? await this.operations.keyed(organizationId, key) : undefined;
+    if (earlier && replay) {
+      replay.replayed = true;
+      return this.finish(context, organizationId, earlier);
+    }
+    const mode = await this.transaction.runTenant(organizationId, () =>
       this.store.writeMode(target),
     );
     const { repository } = application;
     const where = location(repository);
     const changeId = configChangeId(where, blobSha, document);
-    const file = await this.repositories.readForChange(target.organizationId, where);
-    let written: WrittenConfigChange;
-    let taken = false;
+    const file = await this.repositories.readForChange(organizationId, where);
     if (file.blobSha !== blobSha) {
       // The branch moved on since the change was made: by this very change, when an earlier
-      // attempt wrote it and could not answer, or by anything else. Only the first goes on.
-      const earlier = await this.repositories.writtenChange(target.organizationId, where, changeId);
-      if (!earlier) throw configFileChanged();
-      written = earlier;
-      taken = true;
-    } else {
-      const text = writableText(file.text, document);
-      if (text === file.text)
-        throw new InvalidInputError('config_unchanged', 'This change leaves the file as it is.');
-      // No person in the commit or the pull request: the repository may be public. The audit
-      // log keeps who asked for it.
-      written = await this.repositories.writeConfig(target.organizationId, where, {
-        changeId,
-        blobSha,
-        text,
-        title: `Change the configuration of ${application.name}`,
-        body: `Made in Shipkeep, in ${repository.configPath}. Once on ${repository.branch}, it deploys like any other push, unless the environment is protected.`,
-        mode,
-      });
+      // request wrote it, or by anything else. Only the first is answered, with what was written;
+      // the operation that wrote it records it, so nothing is recorded again here.
+      const written = await this.repositories.writtenChange(organizationId, where, changeId);
+      if (!written) throw configFileChanged();
+      return written;
     }
-    const event = createEvent({
-      type: 'application.config_written',
-      organizationId: application.organizationId,
-      actor: resourceActor(context),
-      target: { type: 'application', id: application.id },
-      payload: {
-        projectId: application.projectId,
-        environmentId: application.environmentId,
-        name: application.name,
-        repository: file.fullName,
-        branch: repository.branch,
-        configPath: repository.configPath,
-        // Taken up again, the change was made against a commit the branch has moved on from.
-        ...(taken ? {} : { fromCommit: file.commitSha }),
-        via: written.via,
-        commitSha: written.commitSha,
-        url: written.url,
-        ...(written.via === 'pull_request'
-          ? { pullRequest: written.number, pullRequestBranch: written.branch }
-          : {}),
+    const text = writableText(file.text, document);
+    if (text === file.text)
+      throw new InvalidInputError('config_unchanged', 'This change leaves the file as it is.');
+    const intent: ConfigChangeIntent = {
+      applicationId: application.id,
+      projectId: application.projectId,
+      environmentId: application.environmentId,
+      name: application.name,
+      // Who asked, never how they proved it: no credential is recorded.
+      actor: { userId: context.userId, securityVersion: context.securityVersion, ip: context.ip },
+      location: where,
+      fullName: file.fullName,
+      base: file.commitSha,
+      changeId,
+      blobSha,
+      text,
+      mode,
+    };
+    const scope = {
+      organizationId,
+      projectId: target.projectId,
+      environmentId: target.environmentId,
+    };
+    // One short transaction authorizes again (GitHub was read since), and records the operation
+    // with its recovery, bound to the request's key.
+    const recorded = await this.accounts.run(
+      context,
+      async () => {
+        await this.access.require(context.userId, 'deploy.run', scope);
+        return this.transaction.runTenant(organizationId, async () => {
+          const current = await this.store.find(target, applicationId);
+          if (!current?.repository) throw new NotFoundError('application');
+          if (!sameFile(current.repository, where)) throw configFileChanged();
+          const input = {
+            organizationId,
+            kind: 'repository_config_change' as const,
+            applicationId: application.id,
+            intent,
+          };
+          return key
+            ? this.operations.beginOnce(input, key, now)
+            : { id: await this.operations.begin(input, now), earlier: false };
+        });
       },
-      occurredAt: now,
-    });
-    try {
-      await this.transaction.runTenant(target.organizationId, () => this.events.publish([event]));
-    } catch {
-      // GitHub has the change and cannot take it back. The command fails, as any whose audit
-      // fails: sent again, the change is found where it was written, not written twice, and
-      // recorded then. The log says what happened meanwhile, without the store's error, which
-      // may hold details.
-      this.logger.error(
-        {
-          action: event.type,
-          organizationId: event.organizationId,
-          applicationId: application.id,
-          actor: event.actor,
-          payload: event.payload,
-        },
-        'a configuration change written to its repository could not be audited',
-      );
-      throw new ConfigWrittenUnrecordedError();
+      { permission: 'deploy.run', target: scope },
+    );
+    if (recorded.earlier && replay) replay.replayed = true;
+    return this.finish(context, organizationId, recorded.id);
+  }
+
+  /**
+   * Applies the change if no attempt has, and answers what it wrote once audited. While another
+   * attempt holds it, this asks again for a while: that attempt's answer, or the change itself
+   * once that attempt lets go. A refusal known to have left GitHub as it was is the answer; any
+   * other failure leaves the change to recovery, and answers `config_written_unrecorded`.
+   */
+  private async finish(
+    context: SecurityContext,
+    organizationId: string,
+    id: string,
+  ): Promise<WrittenConfigChange> {
+    const handler = this.changes.handler(context);
+    const until = Date.now() + WAIT_MS;
+    let operation: ExternalOperation | undefined;
+    for (let delay = 50; !operation; delay = Math.min(delay * 2, 1000)) {
+      try {
+        operation = await this.operations.run(organizationId, id, undefined, handler);
+      } catch (error: unknown) {
+        if (error instanceof OperationInProgress && Date.now() < until) {
+          await sleep(delay);
+          continue;
+        }
+        if (isDomainError(error) && (await this.stateOf(organizationId, id)) === 'abandoned')
+          throw error;
+        // The audit or GitHub failed, or the outcome is not known yet: recovery finishes it. The
+        // error stays out of the log: it may carry the store's or GitHub's details.
+        this.logger.warn(
+          { organizationId, operationId: id },
+          'a configuration change is left to recovery',
+        );
+        throw new ConfigWrittenUnrecordedError();
+      }
     }
-    return written;
+    const written = configChangeResult(operation.result);
+    if (operation.state === 'completed' && written) return written;
+    if (operation.state === 'abandoned')
+      throw new ConflictError(
+        'config_change_not_written',
+        'This change was not written: review it against the file as it is now.',
+      );
+    throw new ConfigWrittenUnrecordedError();
+  }
+
+  private async stateOf(organizationId: string, id: string): Promise<string | undefined> {
+    try {
+      return (await this.operations.find(organizationId, id)).state;
+    } catch {
+      return undefined;
+    }
   }
 
   /** A Git application, once the caller's access is checked. */

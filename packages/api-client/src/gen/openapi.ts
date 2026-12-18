@@ -5066,7 +5066,7 @@ export interface operations {
         readonly parameters: {
             readonly query?: never;
             readonly header?: {
-                /** @description Lowercase UUIDv4/v7. A retry with the same key and body is answered with the first answer, kept encrypted for five minutes, and writes nothing again. */
+                /** @description Lowercase UUIDv4/v7, bound to the change it records. A retry with the same key and body is answered with what that change wrote, once recorded, and writes nothing again; the same key with another body is refused. */
                 readonly "Idempotency-Key"?: string;
             };
             readonly path: {
