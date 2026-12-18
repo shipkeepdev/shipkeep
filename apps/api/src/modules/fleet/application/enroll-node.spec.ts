@@ -1,6 +1,7 @@
-import { ConflictError, type DomainEvent, Secret } from '@shipkeep/domain';
+import { ConflictError, type DomainEvent, dpaAcceptanceRequired, Secret } from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import type { LegalAcceptances } from '../../legal/application/legal-acceptances';
 import { quotaWorld } from '../../../testing/memory-quotas';
 import { OrganizationQuotas } from '../../quotas/application/organization-quotas';
 import { QuotaLimits } from '../../quotas/application/quota-limits';
@@ -29,7 +30,13 @@ import { WireGuardAddresses } from './wireguard-addresses';
 const org = '0192f0c0-0000-7000-8000-0000000000aa';
 const actor = { kind: 'user' as const, id: 'usr_1', ip: '203.0.113.5' };
 
-function setup(servers: number | null = null, mode: WireGuardRangeMode = 'unique') {
+function setup(
+  servers: number | null = null,
+  mode: WireGuardRangeMode = 'unique',
+  legal: Pick<LegalAcceptances, 'requireOrganization'> = {
+    requireOrganization: () => Promise.resolve(),
+  },
+) {
   const bus = new DomainEventBus();
   const published: DomainEvent[] = [];
   bus.subscribe((e) => {
@@ -73,6 +80,7 @@ function setup(servers: number | null = null, mode: WireGuardRangeMode = 'unique
     addresses,
     quotas,
     refusals,
+    legal as LegalAcceptances,
   );
   return { bus, published, tokens, nodes, ca, issue, enroll, transaction, wireguard, world };
 }
@@ -92,6 +100,36 @@ describe('IssueJoinToken', () => {
     expect(published.map((e) => e.type)).toEqual(['fleet.join_token.issued']);
     expect(published[0]?.target).toEqual({ type: 'join_token', id: result.id });
     expect(JSON.stringify(published)).not.toContain(result.value.expose());
+  });
+});
+
+describe('the DPA of the organization (ADR 0037, section 9, #711)', () => {
+  it('enrolls no server while its DPA waits, from a token issued before, and leaves it unused', async () => {
+    const dpa = { document: 'dpa', url: 'https://legal.example.com/dpa/2', version: '2' } as const;
+    let waiting = true;
+    const asked: string[] = [];
+    const { issue, enroll, nodes, tokens } = setup(null, 'unique', {
+      requireOrganization: (organizationId) => {
+        asked.push(organizationId);
+        return waiting ? Promise.reject(dpaAcceptanceRequired(dpa)) : Promise.resolve();
+      },
+    });
+    const token = await issue.execute({ organizationId: org, actor });
+    const attempt = () =>
+      enroll.execute({
+        joinToken: token.value,
+        csrPem: FAKE_CSR,
+        facts: { hostname: 'held' },
+        agentVersion: '0.1.0',
+      });
+    await expect(attempt()).rejects.toMatchObject({ code: 'dpa_acceptance_required' });
+    expect(asked).toEqual([org]);
+    expect(nodes.nodes).toEqual([]);
+    expect([...tokens.records.values()].every((row) => row.usedAt === null)).toBe(true);
+    // Accepted: the same token enrolls.
+    waiting = false;
+    await expect(attempt()).resolves.toHaveProperty('nodeId');
+    expect(nodes.nodes).toHaveLength(1);
   });
 });
 

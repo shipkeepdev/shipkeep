@@ -82,6 +82,7 @@ import { LogBatches } from './application/log-batches';
 import { MetricsReports } from './application/metrics-reports';
 import { StateReports } from './application/state-reports';
 import { QuotasModule } from '../quotas/quotas.module';
+import { LegalModule } from '../legal/legal.module';
 
 /**
  * Fleet: nodes, enrollment, certificates (SPEC section 3.2). Agents use the gRPC gateway;
@@ -96,6 +97,7 @@ import { QuotasModule } from '../quotas/quotas.module';
     JobsModule,
     AuditModule,
     QuotasModule,
+    LegalModule,
   ],
   controllers: [FleetAdministrationController],
   providers: [

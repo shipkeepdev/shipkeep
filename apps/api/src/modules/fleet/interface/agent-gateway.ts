@@ -12,7 +12,7 @@ import {
 } from '@connectrpc/connect';
 import { connectNodeAdapter } from '@connectrpc/connect-node';
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
-import { isDomainError, Secret } from '@shipkeep/domain';
+import { type DomainError, isDomainError, Secret } from '@shipkeep/domain';
 import { AgentGatewayService } from '@shipkeep/proto-ts';
 
 import { NodeStream } from './node-stream';
@@ -235,20 +235,7 @@ export class AgentGateway implements OnModuleDestroy {
         if (error instanceof ConnectError) throw error;
         if (error instanceof CsrError)
           throw new ConnectError('invalid certificate request', Code.InvalidArgument);
-        if (isDomainError(error))
-          throw new ConnectError(
-            error.message,
-            error.kind === 'unauthorized'
-              ? Code.Unauthenticated
-              : // A quota of the organization (ADR 0037): the installer says so plainly.
-                error.code === 'quota_exceeded' || error.kind === 'rate_limited'
-                ? Code.ResourceExhausted
-                : error.kind === 'conflict'
-                  ? Code.AlreadyExists
-                  : error.kind === 'unavailable'
-                    ? Code.Unavailable
-                    : Code.InvalidArgument,
-          );
+        if (isDomainError(error)) throw new ConnectError(error.message, connectCode(error));
         throw new ConnectError('agent gateway request failed', Code.Internal);
       }
     };
@@ -294,4 +281,17 @@ export class AgentGateway implements OnModuleDestroy {
         });
       });
   }
+}
+
+/** The Connect code of a domain refusal, which the agent and the installer show as it is. */
+export function connectCode(error: DomainError): Code {
+  if (error.kind === 'unauthorized') return Code.Unauthenticated;
+  // A quota of the organization (ADR 0037): the installer says so plainly.
+  if (error.code === 'quota_exceeded' || error.kind === 'rate_limited')
+    return Code.ResourceExhausted;
+  // Its DPA waits for an owner (ADR 0037, section 9): a state to change, nothing that exists.
+  if (error.code === 'dpa_acceptance_required') return Code.FailedPrecondition;
+  if (error.kind === 'conflict') return Code.AlreadyExists;
+  if (error.kind === 'unavailable') return Code.Unavailable;
+  return Code.InvalidArgument;
 }

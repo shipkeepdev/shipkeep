@@ -3,6 +3,7 @@ import { ConflictError, InvalidInputError, type Secret, SYSTEM_ACTOR } from '@sh
 import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { LegalAcceptances } from '../../legal/application/legal-acceptances';
 import { OrganizationQuotas } from '../../quotas/application/organization-quotas';
 import { QuotaRefusals } from '../../quotas/application/quota-refusals';
 import { QuotaExceededError } from '../../quotas/domain/quota';
@@ -73,7 +74,8 @@ const MAX_CSR_BYTES = 8 * 1024;
 /**
  * Enrolls a node: validates the join token, signs its CSR, records the node and its certificate,
  * consumes the token and emits the audit event (SPEC section 3.2, ARCHITECTURE flow 1). A node past
- * its organization's quota of servers is refused, its token left unused (ADR 0037, section 6).
+ * its organization's quota of servers, or of an organization whose DPA waits for an owner, is
+ * refused, its token left unused (ADR 0037, sections 6 and 9).
  */
 @Injectable()
 export class EnrollNode {
@@ -87,6 +89,7 @@ export class EnrollNode {
     private readonly wireguard: WireGuardAddresses,
     private readonly quotas: OrganizationQuotas,
     private readonly refusals: QuotaRefusals,
+    private readonly legal: LegalAcceptances,
   ) {}
 
   async execute(command: EnrollNodeCommand, now = new Date()): Promise<EnrollNodeResult> {
@@ -149,6 +152,9 @@ export class EnrollNode {
     const organizationId = token.organizationId;
     // Enrollments of one organization pass this one at a time: two cannot take its last place.
     await this.quotas.assertServer(organizationId, true);
+    // A new server is new work: refused while the organization's DPA waits for an owner, from a
+    // token issued before the hold too, which stays unused (ADR 0037, section 9).
+    await this.legal.requireOrganization(organizationId);
 
     const facts = sanitizeFacts(command.facts);
     const name = this.resolveName(command.name, facts);

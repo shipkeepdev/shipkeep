@@ -4,6 +4,7 @@ import { isTenantId } from '@shipkeep/domain';
 import { JobQueue } from '../../../platform/jobs/job-queue';
 import { validBranch } from '../../git/domain/github-api';
 import { GITHUB_PUSH_QUEUE, type PushEvent } from '../../git/domain/github-webhook';
+import { LegalAcceptances } from '../../legal/application/legal-acceptances';
 import { PushDeployments } from '../application/push-deployments';
 
 /** A push whose applications are busy is tried again after this long, this many times at most. */
@@ -34,6 +35,7 @@ export class PushWorker {
   constructor(
     private readonly jobs: JobQueue,
     private readonly pushes: PushDeployments,
+    private readonly legal: LegalAcceptances,
   ) {}
 
   async start(): Promise<void> {
@@ -49,6 +51,10 @@ export class PushWorker {
   async handle(data: unknown): Promise<void> {
     const job = pushJob(data);
     if (!job) return;
+    // A deployment is new work: an organization whose DPA waits for an owner gets none, from a
+    // push queued before the hold or retried during it either (ADR 0037, section 9). Dropped, not
+    // kept: the next push after the acceptance deploys.
+    if (!(await this.legal.organizationAccepted(job.organizationId))) return;
     const { only, after, attempt: tried, ...push } = job;
     const { again, next } = await this.pushes.handle(
       push,
