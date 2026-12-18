@@ -1,16 +1,12 @@
 import { ServiceUnavailableException } from '@nestjs/common';
-import { NotFoundError, Secret } from '@shipkeep/domain';
+import { ConflictError, NotFoundError, Secret } from '@shipkeep/domain';
 import { describe, expect, it } from 'vitest';
 
 import { memoryOperations } from '../../../testing/memory-operations';
 import type { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import type { DurableReplay } from '../../identity/application/durable-replay';
 import { AuthenticationError } from '../../identity/domain/identity-policy';
-import {
-  ChangeBranchLeft,
-  ChangeLookupIncomplete,
-  ChangePartlyWritten,
-} from '../../git/domain/github-api';
+import { ChangeLookupIncomplete, ChangePartlyWritten } from '../../git/domain/github-api';
 import type { TenantAccess } from '../../organizations/application/tenant-access';
 import { configFileChanged } from '../domain/config-file';
 
@@ -85,6 +81,7 @@ function world(
   const writes: { changeId: string; text: string; fence: boolean }[] = [];
   const reads: string[] = [];
   const lookups: (string | undefined)[] = [];
+  const sinces: (Date | undefined)[] = [];
   const sessions: number[] = [];
   let checks = 0;
   let found = 0;
@@ -133,8 +130,15 @@ function world(
       writes.push({ changeId: change.changeId, text: change.text, fence: fence !== undefined });
       return options.write ? options.write(fence) : PULL;
     },
-    writtenChange: (_org: string, _location: unknown, _changeId: string, base?: string) => {
+    writtenChange: (
+      _org: string,
+      _location: unknown,
+      _changeId: string,
+      base?: string,
+      since?: Date,
+    ) => {
       lookups.push(base);
+      sinces.push(since);
       return options.lookup ? options.lookup() : Promise.resolve(options.earlier);
     },
   } as unknown as RepositorySource;
@@ -188,6 +192,7 @@ function world(
     writes,
     reads,
     lookups,
+    sinces,
     sessions,
     only: () => {
       expect(memory.rows.size).toBe(1);
@@ -427,8 +432,9 @@ describe('authorization checked again before GitHub is written (#600)', () => {
     await expect(w.memory.operations.run(ORG, id)).rejects.toBeInstanceOf(NotFoundError);
     expect(w.only()).toMatchObject({ state: 'pending', attempts: 2 });
     expect(w.writes).toHaveLength(1);
-    // Recovery never checks a session it does not have.
-    expect(w.sessions).toHaveLength(1);
+    // Recovery never checks a session it does not have: the request checked it twice, before
+    // writing and before answering.
+    expect(w.sessions).toHaveLength(2);
     // Nor does it ask GitHub to write before it looked for the earlier write: none there.
     expect(w.lookups).toEqual([HEAD]);
     const weekLater = new Date(Date.now() + 8 * 24 * 3600 * 1000);
@@ -613,14 +619,121 @@ describe('a change found, waited for or repeated (#600)', () => {
     expect(w.only().state).toBe('unverified');
   });
 
-  it('never abandons a change that left something on GitHub: a commit without its pull request, or a branch', async () => {
-    for (const left of [() => new ChangePartlyWritten(), () => new ChangeBranchLeft()]) {
-      const w = world({ write: () => Promise.reject(left()) });
+  it('never abandons a change whose pull request GitHub refused after its commit', async () => {
+    const w = world({ write: () => Promise.reject(new ChangePartlyWritten()) });
+    await expect(
+      w.configs.change(context, target, APPLICATION, document(), BLOB),
+    ).rejects.toMatchObject({ code: 'config_written_unrecorded' });
+    expect(w.only()).toMatchObject({ state: 'pending', claimedUntil: null });
+    expect(w.memory.events).toEqual([]);
+  });
+
+  // CodeRabbit on #704: GitHub deletes a ref unconditionally, so the branch stays, and is recorded.
+  it('records the branch a refused commit left, holding nothing of the change, in its abandonment', async () => {
+    const left = { branch: 'shipkeep/config-0123456789abcdef', branchHead: HEAD };
+    const w = world({
+      write: () => Promise.reject(new ConflictError('repository_refused_change', 'Refused.', left)),
+    });
+    await expect(
+      w.configs.change(context, target, APPLICATION, document(), BLOB),
+    ).rejects.toMatchObject({ code: 'repository_refused_change' });
+    expect(w.only().state).toBe('abandoned');
+    expect(w.memory.events[0]?.payload).toMatchObject({
+      code: 'repository_refused_change',
+      leftBranch: left.branch,
+      leftBranchHead: HEAD,
+    });
+    // Details it could not have written name nothing.
+    for (const details of [
+      { branch: 'main', branchHead: HEAD },
+      { branch: left.branch, branchHead: 'HEAD' },
+      { branch: `${left.branch}\nX: 1`, branchHead: HEAD },
+    ]) {
+      const odd = world({
+        write: () => Promise.reject(new ConflictError('repository_refused_change', 'x', details)),
+      });
+      await expect(
+        odd.configs.change(context, target, APPLICATION, document(), BLOB),
+      ).rejects.toMatchObject({ code: 'repository_refused_change' });
+      expect(odd.memory.events[0]?.payload).not.toHaveProperty('leftBranch');
+    }
+  });
+
+  it('looks for what this operation wrote only since it began, so a resend can open its own pull request', async () => {
+    let calls = 0;
+    const w = world({
+      write: () => {
+        calls++;
+        return calls === 1
+          ? Promise.reject(new ServiceUnavailableException('GitHub could not be reached.'))
+          : Promise.resolve(PULL);
+      },
+    });
+    await expect(
+      w.configs.change(context, target, APPLICATION, document(), BLOB),
+    ).rejects.toMatchObject({ code: 'config_written_unrecorded' });
+    expect((await w.memory.operations.run(ORG, w.only().id)).state).toBe('completed');
+    expect(w.sinces).toEqual([w.only().createdAt]);
+  });
+
+  it('checks the caller again before every answer, a failure included (CodeRabbit on #704)', async () => {
+    const exits = {
+      // GitHub refused it: abandoned.
+      abandoned: () => Promise.reject(configFileChanged()),
+      // GitHub unreachable: left to recovery.
+      unrecorded: () =>
+        Promise.reject(new ServiceUnavailableException('GitHub could not be reached.')),
+    };
+    for (const [name, write] of Object.entries(exits)) {
+      let withdrawn = false;
+      const w = world({
+        write: () => {
+          withdrawn = true;
+          return write();
+        },
+        deny: () => withdrawn,
+      });
       await expect(
         w.configs.change(context, target, APPLICATION, document(), BLOB),
-      ).rejects.toMatchObject({ code: 'config_written_unrecorded' });
-      expect(w.only()).toMatchObject({ state: 'pending', claimedUntil: null });
-      expect(w.memory.events).toEqual([]);
+        name,
+      ).rejects.toBeInstanceOf(NotFoundError);
     }
+    // Ended unverified: the same.
+    let withdrawn = false;
+    const w = world({
+      write: () => {
+        withdrawn = true;
+        return Promise.reject(new ServiceUnavailableException('GitHub could not be reached.'));
+      },
+      deny: () => withdrawn,
+    });
+    const old = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+    await expect(
+      w.configs.change(context, target, APPLICATION, document(), BLOB, replay(), old),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(w.only().state).toBe('unverified');
+    // Its wait over, another attempt still under way: the same.
+    let gone = false;
+    const held = world({
+      write: () => new Promise<WrittenConfigChange>(() => undefined),
+      deny: () => gone,
+    });
+    void held.configs
+      .change(context, target, APPLICATION, document(), BLOB, replay())
+      .catch(() => undefined);
+    while (held.writes.length === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+    let clock = 0;
+    held.configs['waiting'] = {
+      ms: 1000,
+      now: () => clock,
+      sleep: (ms: number) => {
+        gone = true;
+        clock += ms;
+        return Promise.resolve();
+      },
+    };
+    await expect(
+      held.configs.change(context, target, APPLICATION, document(), BLOB, replay()),
+    ).rejects.toBeInstanceOf(NotFoundError);
   });
 });

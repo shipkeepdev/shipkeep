@@ -12,7 +12,6 @@ import type {
 } from '../../apps/application/ports';
 import { configFileChanged } from '../../apps/domain/config-file';
 import {
-  ChangeBranchLeft,
   ChangeLookupIncomplete,
   ChangePartlyWritten,
   type OpenedPullRequest,
@@ -221,12 +220,11 @@ export class GithubSources implements RepositorySource {
         // A new branch, or one an earlier attempt made but did not write to yet.
         inTime();
         const written = await this.github.writeFile(token, fullName, { ...file, branch });
-        if (written === 'refused') {
-          // Nothing of the change is on its branch: it goes, so that a refusal leaves GitHub as
-          // it was. Until it is gone, the change is not refused but kept to try again.
-          await this.dropEmptyBranch(token, fullName, branch, head, inTime);
-          throw refusedChange();
-        }
+        // Nothing of the change is on its branch, which stays at the head: GitHub deletes a ref
+        // unconditionally, so it is left rather than risk deleting what another writer put there,
+        // and named in the refusal so that whoever records it says so (CodeRabbit on #704). A
+        // later attempt takes it up again.
+        if (written === 'refused') throw refusedChange({ branch, branchHead: head });
         commitSha = written.commitSha;
       } else if (at) {
         // An earlier attempt committed the change there meanwhile.
@@ -238,29 +236,6 @@ export class GithubSources implements RepositorySource {
       return await this.pullRequest(token, fullName, branch, commitSha, location, change, inTime);
     } finally {
       await this.github.revoke(token);
-    }
-  }
-
-  /**
-   * Deletes the change's branch while it still holds nothing beyond `head`, within the fence. A
-   * branch that cannot be removed now, or that moved, keeps the change to try again.
-   */
-  private async dropEmptyBranch(
-    token: Secret,
-    fullName: string,
-    branch: string,
-    head: string,
-    inTime: () => void,
-  ): Promise<void> {
-    try {
-      inTime();
-      const at = await this.github.branchHead(token, fullName, branch);
-      if (at === undefined) return;
-      if (at !== head) throw new ChangeBranchLeft();
-      if (!(await this.github.deleteBranch(token, fullName, branch))) throw new ChangeBranchLeft();
-    } catch (error: unknown) {
-      if (error instanceof ChangeBranchLeft) throw error;
-      throw new ChangeBranchLeft();
     }
   }
 
@@ -301,6 +276,7 @@ export class GithubSources implements RepositorySource {
     location: RepositoryLocation,
     changeId: string,
     base?: string,
+    since?: Date,
   ): Promise<WrittenConfigChange | undefined> {
     if (
       !validBranch(location.branch) ||
@@ -323,8 +299,16 @@ export class GithubSources implements RepositorySource {
       // whole name, not only the 16 hex its branch keeps (CodeRabbit on #703).
       const branch = changeBranch(changeId);
       const pull = await this.github.pullRequestFrom(token, fullName, branch, location.branch);
+      // One closed without being merged before the operation began was an earlier, deliberate
+      // write its author closed: sent again, the change opens another (CodeRabbit on #704).
+      const earlier =
+        since !== undefined &&
+        pull?.state === 'closed' &&
+        !pull.merged &&
+        pull.createdAt.getTime() < since.getTime();
       if (
         pull &&
+        !earlier &&
         (await this.github.commitMessage(token, fullName, pull.headSha))?.includes(marker)
       )
         return {
@@ -474,10 +458,11 @@ const WRITE: TokenScope['permissions'] = {
 };
 
 /** GitHub took the branch but not the change: a rule of the repository refuses it. */
-function refusedChange(): ConflictError {
+function refusedChange(left?: { branch: string; branchHead: string }): ConflictError {
   return new ConflictError(
     'repository_refused_change',
     'GitHub refused the change: a rule of the repository may forbid it. Change the file in the repository.',
+    left,
   );
 }
 

@@ -218,18 +218,37 @@ export function openedPullRequestOf(raw: unknown): OpenedPullRequest | undefined
     : undefined;
 }
 
-/** A pull request whatever its state, with the commit at its head, which outlives its branch. */
+/**
+ * A pull request whatever its state, with the commit at its head, which outlives its branch, and
+ * whether it was closed without being merged, and when it was opened (#704).
+ */
 export interface ListedPullRequest extends OpenedPullRequest {
   readonly headSha: string;
+  readonly state: 'open' | 'closed';
+  readonly merged: boolean;
+  readonly createdAt: Date;
 }
 
-/** A pull request GitHub listed, or undefined when it is not one with a head commit (#703). */
+/** A pull request GitHub listed, or undefined when it is not one with all of that (#703). */
 export function listedPullRequestOf(raw: unknown): ListedPullRequest | undefined {
   const opened = openedPullRequestOf(raw);
-  const headSha = record(record(raw)?.['head'])?.['sha'];
-  return opened && typeof headSha === 'string' && SHA.test(headSha)
-    ? { ...opened, headSha }
-    : undefined;
+  const value = record(raw);
+  const headSha = record(value?.['head'])?.['sha'];
+  const state = value?.['state'];
+  const mergedAt = value?.['merged_at'];
+  const createdAt =
+    typeof value?.['created_at'] === 'string' ? new Date(value['created_at']) : null;
+  if (
+    !opened ||
+    typeof headSha !== 'string' ||
+    !SHA.test(headSha) ||
+    (state !== 'open' && state !== 'closed') ||
+    (mergedAt !== null && mergedAt !== undefined && typeof mergedAt !== 'string') ||
+    !createdAt ||
+    !Number.isFinite(createdAt.getTime())
+  )
+    return undefined;
+  return { ...opened, headSha, state, merged: typeof mergedAt === 'string', createdAt };
 }
 
 /** The message of a commit, as the Git data API describes it; undefined when it has none. */
@@ -262,20 +281,6 @@ export class ChangePartlyWritten extends DomainError {
 
   constructor() {
     super('The change is committed on its own branch, but GitHub refused its pull request.');
-  }
-}
-
-/**
- * GitHub refused the change's commit on its branch, and the branch, which holds nothing of the
- * change, could not be removed (#600): GitHub is not as it was, so this is never a refusal. A later
- * attempt reuses that branch, or removes it.
- */
-export class ChangeBranchLeft extends DomainError {
-  readonly kind = 'unavailable' as const;
-  readonly code = 'config_change_branch_left';
-
-  constructor() {
-    super('GitHub refused the change, and its branch could not be removed yet.');
   }
 }
 

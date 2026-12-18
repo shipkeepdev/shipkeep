@@ -370,6 +370,9 @@ describe('the writes of a configuration change (#214)', () => {
               number: 8,
               html_url: 'https://github.com/acme-corp/web/pull/8',
               head: { sha: commit },
+              state: 'closed',
+              merged_at: null,
+              created_at: '2026-12-18T11:00:00Z',
             },
           ]),
     );
@@ -383,7 +386,14 @@ describe('the writes of a configuration change (#214)', () => {
     // Whatever became of it, its branch deleted included: its head commit comes with it.
     expect(
       await client.pullRequestFrom(token, 'acme-corp/web', 'shipkeep/config-1', 'main'),
-    ).toEqual({ number: 8, url: 'https://github.com/acme-corp/web/pull/8', headSha: commit });
+    ).toEqual({
+      number: 8,
+      url: 'https://github.com/acme-corp/web/pull/8',
+      headSha: commit,
+      state: 'closed',
+      merged: false,
+      createdAt: new Date('2026-12-18T11:00:00Z'),
+    });
     expect(calls[1]?.url).toBe(
       'https://api.github.com/repos/acme-corp/web/pulls?state=all&head=acme-corp%3Ashipkeep%2Fconfig-1&base=main&per_page=1',
     );
@@ -395,12 +405,47 @@ describe('the writes of a configuration change (#214)', () => {
         'main',
       ),
     ).toBeUndefined();
-    // One without a head commit it could have is GitHub unavailable, not a pull request.
-    for (const head of [undefined, { sha: 'HEAD' }, { sha: 7 }])
+    // Merged, its merge time is all it says of it.
+    expect(
+      await github(() =>
+        json(200, [
+          {
+            number: 8,
+            html_url: 'https://github.com/acme-corp/web/pull/8',
+            head: { sha: commit },
+            state: 'closed',
+            merged_at: '2026-12-18T11:30:00Z',
+            created_at: '2026-12-18T11:00:00Z',
+          },
+        ]),
+      ).client.pullRequestFrom(token, 'acme-corp/web', 'shipkeep/config-1', 'main'),
+    ).toMatchObject({ state: 'closed', merged: true });
+    // One without a head commit, a state or a creation time it could have is GitHub unavailable,
+    // not a pull request.
+    const listed = {
+      number: 8,
+      html_url: 'https://github.com/acme-corp/web/pull/8',
+      head: { sha: commit },
+      state: 'open',
+      merged_at: null,
+      created_at: '2026-12-18T11:00:00Z',
+    };
+    for (const pull of [
+      { ...listed, head: undefined },
+      { ...listed, head: { sha: 'HEAD' } },
+      { ...listed, head: { sha: 7 } },
+      { ...listed, state: 'draft' },
+      { ...listed, created_at: 'yesterday' },
+      { ...listed, created_at: undefined },
+      { ...listed, merged_at: 7 },
+    ])
       await expect(
-        github(() =>
-          json(200, [{ number: 8, html_url: 'https://github.com/acme-corp/web/pull/8', head }]),
-        ).client.pullRequestFrom(token, 'acme-corp/web', 'shipkeep/config-1', 'main'),
+        github(() => json(200, [pull])).client.pullRequestFrom(
+          token,
+          'acme-corp/web',
+          'shipkeep/config-1',
+          'main',
+        ),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
     // A head GitHub does not know.
     expect(
@@ -423,28 +468,17 @@ describe('the writes of a configuration change (#214)', () => {
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
-  // CodeRabbit on #704: a change branch that holds no change is removed, or moved up to the head.
-  it('deletes a branch, gone already included, and moves one only as a fast-forward', async () => {
-    const { client, calls } = github((_url, init) =>
-      init.method === 'DELETE' ? new Response(null, { status: 204 }) : json(200, { ref: 'x' }),
-    );
-    expect(await client.deleteBranch(token, 'acme-corp/web', 'shipkeep/config-1')).toBe(true);
-    expect(calls[0]?.url).toBe(
-      'https://api.github.com/repos/acme-corp/web/git/refs/heads/shipkeep/config-1',
-    );
+  // CodeRabbit on #704: a change branch left behind the head without the change is moved up to it.
+  it('moves a branch only as a fast-forward, never forced', async () => {
+    const { client, calls } = github(() => json(200, { ref: 'x' }));
     expect(
       await client.fastForwardBranch(token, 'acme-corp/web', 'shipkeep/config-1', commit),
     ).toBe(true);
-    expect(calls[1]?.init.method).toBe('PATCH');
-    expect(sent(calls[1])).toEqual({ sha: commit, force: false });
-    for (const status of [404, 422])
-      expect(
-        await github(() => new Response(null, { status })).client.deleteBranch(
-          token,
-          'acme-corp/web',
-          'shipkeep/config-1',
-        ),
-      ).toBe(true);
+    expect(calls[0]?.url).toBe(
+      'https://api.github.com/repos/acme-corp/web/git/refs/heads/shipkeep/config-1',
+    );
+    expect(calls[0]?.init.method).toBe('PATCH');
+    expect(sent(calls[0])).toEqual({ sha: commit, force: false });
     // No fast-forward, or no branch: GitHub refuses, and nothing moves.
     for (const status of [404, 422])
       expect(
@@ -455,14 +489,14 @@ describe('the writes of a configuration change (#214)', () => {
           commit,
         ),
       ).toBe(false);
-    for (const attempt of [
-      (client: GithubApiClient) => client.deleteBranch(token, 'acme-corp/web', 'shipkeep/config-1'),
-      (client: GithubApiClient) =>
-        client.fastForwardBranch(token, 'acme-corp/web', 'shipkeep/config-1', commit),
-    ])
-      await expect(
-        attempt(github(() => new Response(null, { status: 500 })).client),
-      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(
+      github(() => new Response(null, { status: 500 })).client.fastForwardBranch(
+        token,
+        'acme-corp/web',
+        'shipkeep/config-1',
+        commit,
+      ),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
   it('commits one file over the blob it read, and says when GitHub refuses it', async () => {
@@ -572,8 +606,6 @@ describe('the writes of a configuration change (#214)', () => {
       () => client.pullRequestFrom(token, 'acme-corp/web', 'a..b', 'main'),
       () => client.pullRequestFrom(token, '../etc', 'shipkeep/config-1', 'main'),
       () => client.pullRequestFrom(token, 'acme-corp/web', 'shipkeep/config-1', 'main~1'),
-      () => client.deleteBranch(token, 'acme-corp/web', 'a..b'),
-      () => client.deleteBranch(token, '../etc', 'shipkeep/config-1'),
       () => client.fastForwardBranch(token, 'acme-corp/web', 'shipkeep/x', 'HEAD'),
       () => client.fastForwardBranch(token, 'acme-corp/web', 'refs/../main', commit),
     ])

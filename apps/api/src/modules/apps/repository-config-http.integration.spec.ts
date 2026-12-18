@@ -68,7 +68,15 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
   let history = [HEAD];
   /** Each change's own branch, at its head, and the pull request open from it. */
   const changeBranches = new Map<string, string>();
-  const openPulls = new Map<string, { number: number; url: string }>();
+  const openPulls = new Map<
+    string,
+    { number: number; url: string; state: 'open' | 'closed'; createdAt: Date }
+  >();
+  /** The number of the next pull request, refusals of commits on change branches, failures. */
+  let nextPull = 7;
+  let refuseBranchCommits = false;
+  let failOpens = 0;
+  const forwarded: string[] = [];
   /** GitHub slow on each file read and write, within its client's 10 seconds a request. */
   let slowMs = 0;
   /** Whether each GitHub call ran inside an SQL transaction, and whether the account was free. */
@@ -129,11 +137,22 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
       return Promise.resolve(true);
     },
     commitMessage: (_token, _fullName, commit) => Promise.resolve(messages.get(commit)),
-    openPullRequestFrom: (_token, _fullName, head) => Promise.resolve(openPulls.get(head)),
+    openPullRequestFrom: (_token, _fullName, head) => {
+      const pull = openPulls.get(head);
+      return Promise.resolve(
+        pull?.state === 'open' ? { number: pull.number, url: pull.url } : undefined,
+      );
+    },
     pullRequestFrom: (_token, _fullName, head) => {
       const pull = openPulls.get(head);
       const headSha = changeBranches.get(head);
-      return Promise.resolve(pull && headSha ? { ...pull, headSha } : undefined);
+      return Promise.resolve(pull && headSha ? { ...pull, headSha, merged: false } : undefined);
+    },
+    fastForwardBranch: (_token, _fullName, branch, commit) => {
+      if (!changeBranches.has(branch)) return Promise.resolve(false);
+      forwarded.push(branch);
+      changeBranches.set(branch, commit);
+      return Promise.resolve(true);
     },
     commits: (_token, _fullName, head, page) =>
       Promise.resolve(
@@ -162,6 +181,7 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
         throw new ServiceUnavailableException('GitHub could not be reached.');
       }
       if (protectedBranches.has(change.branch)) return 'refused';
+      if (refuseBranchCommits && change.branch !== 'main') return 'refused';
       written.push({ branch: change.branch, text: change.text });
       // Each commit its own hash, as GitHub gives.
       const sha = commitOf(written.length);
@@ -183,9 +203,16 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
     },
     openPullRequest: async (_token, _fullName, request) => {
       await probe();
+      if (failOpens > 0) {
+        failOpens--;
+        throw new ServiceUnavailableException('GitHub could not be reached.');
+      }
       pulls.push({ ...request });
-      const opened = { number: 7, url: 'https://github.com/acme-corp/storefront/pull/7' };
-      openPulls.set(request.head, opened);
+      const opened = {
+        number: nextPull,
+        url: `https://github.com/acme-corp/storefront/pull/${String(nextPull)}`,
+      };
+      openPulls.set(request.head, { ...opened, state: 'open', createdAt: new Date() });
       return opened;
     },
     revoke: (token) => {
@@ -736,6 +763,93 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
       expect(of(repeater)).toEqual([
         ['application.config_write_repeated', fixture.actors.environmentAdmin.id],
       ]);
+    });
+
+    // CodeRabbit on #704.
+    it('leaves the branch of a commit GitHub refused, records it, and takes it up when the change is sent again', async () => {
+      const key = uuidv7();
+      refuseBranchCommits = true;
+      let refused: { body: { details?: { branch?: string; branchHead?: string } } };
+      try {
+        refused = await fixture
+          .post(changes(), 'owner', change(21))
+          .set('Idempotency-Key', key)
+          .expect(409);
+      } finally {
+        refuseBranchCommits = false;
+      }
+      const { id } = await latest();
+      const branch = refused.body.details?.branch ?? '';
+      expect(refused.body).toMatchObject({
+        code: 'repository_refused_change',
+        details: {
+          branch: expect.stringMatching(/^shipkeep\/config-[0-9a-f]{16}$/) as string,
+          branchHead: HEAD,
+        },
+      });
+      // Left on GitHub, at the head, holding nothing of the change, and recorded as such.
+      expect(changeBranches.get(branch)).toBe(HEAD);
+      const failed = await auditLog().findMany({
+        where: { action: 'application.config_write_failed', targetId: applicationId },
+      });
+      expect(
+        failed.find((event) => (event.metadata as Record<string, unknown>)['operationId'] === id)
+          ?.metadata,
+      ).toMatchObject({
+        code: 'repository_refused_change',
+        leftBranch: branch,
+        leftBranchHead: HEAD,
+      });
+      // Someone pushes to main; the change, sent again, moves its branch up and is written.
+      messages.set('b'.repeat(40), 'Bump the README');
+      mainHead = 'b'.repeat(40);
+      history = [mainHead, ...history];
+      try {
+        const again = await fixture
+          .post(changes(), 'owner', change(21))
+          .set('Idempotency-Key', key)
+          .expect(201);
+        expect(again.body).toMatchObject({ via: 'pull_request', branch });
+        expect(forwarded).toEqual([branch]);
+      } finally {
+        mainHead = HEAD;
+        history = [HEAD];
+      }
+    });
+
+    it('opens a new pull request for a change sent again after its first was closed, even after a failed attempt', async () => {
+      const first = await fixture
+        .post(changes(), 'owner', change(22))
+        .set('Idempotency-Key', uuidv7())
+        .expect(201);
+      const { branch } = first.body as { branch: string };
+      // Its author closes it, without merging.
+      const closed = openPulls.get(branch);
+      if (!closed) throw new Error('no pull request');
+      openPulls.set(branch, {
+        ...closed,
+        state: 'closed',
+        createdAt: new Date(Date.now() - 60_000),
+      });
+      // Sent again: opening its new pull request fails once.
+      nextPull = 8;
+      failOpens = 1;
+      try {
+        await fixture
+          .post(changes(), 'owner', change(22))
+          .set('Idempotency-Key', uuidv7())
+          .expect(503);
+        const { id } = await latest();
+        // Recovery takes the closed one for no result of this operation: it opens its own.
+        const ended = await fixture.app.get(ExternalOperations).run(fixture.organizationId, id);
+        expect(ended).toMatchObject({ state: 'completed', result: { number: 8 } });
+        expect((await audited(id)).map((event) => event.action)).toEqual([
+          'application.config_written',
+        ]);
+      } finally {
+        nextPull = 7;
+        failOpens = 0;
+      }
     });
 
     it('records the commit GitHub took for someone whose role went before recovery came', async () => {

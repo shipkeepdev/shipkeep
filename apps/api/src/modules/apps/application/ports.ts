@@ -109,14 +109,17 @@ export interface RepositorySource {
    * branch named after it, whatever became of it since (its branch deleted included), whose head
    * commit carries the change's whole name; or its commit, which carries its name, among
    * the branch's commits since `base` (at most 250; past them, it throws, since nobody can tell
-   * yet), or the branch's head alone without `base`. Read with a token that reads that repository's
-   * contents and pull requests only.
+   * yet), or the branch's head alone without `base`. With `since`, when the operation looking
+   * began, a pull request closed without being merged and opened before then is not one: it was an
+   * earlier, deliberate write. Read with a token that reads that repository's contents and pull
+   * requests only.
    */
   writtenChange(
     organizationId: string,
     location: RepositoryLocation,
     changeId: string,
     base?: string,
+    since?: Date,
   ): Promise<WrittenConfigChange | undefined>;
   /**
    * What a build fetches the repository with (ADR 0030): its HTTPS URL, under its current name,

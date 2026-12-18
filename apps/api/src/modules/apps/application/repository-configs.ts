@@ -314,23 +314,25 @@ export class RepositoryConfigs {
             if (now() < until) continue;
           }
         }
-        if (isDomainError(error) && (await this.stateOf(organizationId, id)) === 'abandoned')
+        if (isDomainError(error) && (await this.stateOf(organizationId, id)) === 'abandoned') {
+          await this.recheck(context, target);
           throw error;
+        }
         // The audit or GitHub failed, or the outcome is not known yet: recovery finishes it. The
         // error stays out of the log: it may carry the store's or GitHub's details.
         this.logger.warn(
           { organizationId, operationId: id },
           'a configuration change is left to recovery',
         );
+        await this.recheck(context, target);
         throw new ConfigWrittenUnrecordedError();
       }
     }
+    // Whatever it waited for, or whoever made it, and whatever its outcome: the caller may still
+    // know of it now. Recovery and the audit go on regardless (CodeRabbit on #704).
+    await this.recheck(context, target);
     const written = configChangeResult(operation.result);
-    if (operation.state === 'completed' && written) {
-      // Whatever it waited for, or whoever made it: the caller may still see it now.
-      await this.recheck(context, target);
-      return written;
-    }
+    if (operation.state === 'completed' && written) return written;
     if (operation.state === 'abandoned')
       throw new ConflictError(
         'config_change_not_written',

@@ -99,7 +99,11 @@ export class ConfigChangeOperation implements OnModuleInit {
         }),
       ],
       abandoned: (operation, refusal, now) => [
-        event('application.config_write_failed', operation, now, { code: refusal.code }),
+        event('application.config_write_failed', operation, now, {
+          code: refusal.code,
+          // A branch the refused change left on GitHub, holding nothing of it, is recorded.
+          ...leftBranch(refusal),
+        }),
       ],
       unverified: (operation, now) => [
         event('application.config_write_unverified', operation, now, {
@@ -117,12 +121,15 @@ export class ConfigChangeOperation implements OnModuleInit {
     const { intent, organizationId } = operation;
     // Nothing was sent outside before a first attempt: a refusal then is known.
     const first = operation.attempts === 1;
+    // What this operation wrote: since it began, so that a pull request an earlier request opened
+    // and its author closed is not taken for this one's (CodeRabbit on #704).
     const earlier = () =>
       this.repositories.writtenChange(
         organizationId,
         intent.location,
         intent.changeId,
         intent.base,
+        operation.createdAt,
       );
     // An earlier attempt may have written it before it could say so. Looking is read only, within
     // the operation's organization and repository: found, it is recorded as who asked then, and
@@ -219,6 +226,18 @@ export function sameFile(
     repository.branch === location.branch &&
     repository.configPath === location.configPath
   );
+}
+
+/** The change's branch a refusal names as left on GitHub, when it is one this code makes. */
+function leftBranch(refusal: DomainError): Record<string, string> {
+  const branch = refusal.details?.['branch'];
+  const head = refusal.details?.['branchHead'];
+  return typeof branch === 'string' &&
+    /^shipkeep\/config-[0-9a-f]{16}$/.test(branch) &&
+    typeof head === 'string' &&
+    /^[0-9a-f]{40}$/.test(head)
+    ? { leftBranch: branch, leftBranchHead: head }
+    : {};
 }
 
 /** A refusal is known: an answer that never came, or GitHub unavailable, never is one. */

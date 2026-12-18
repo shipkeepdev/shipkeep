@@ -216,20 +216,6 @@ export class GithubApiClient implements GithubApi {
     throw githubUnavailable();
   }
 
-  async deleteBranch(token: Secret, fullName: string, branch: string): Promise<boolean> {
-    if (!validRepository(fullName, branch)) throw githubUnavailable();
-    // 422: the reference does not exist, which is what was asked.
-    const { status } = await this.call(
-      'DELETE',
-      `/repos/${repositoryPath(fullName)}/git/refs/${refPath(branch)}`,
-      token,
-      undefined,
-      'json',
-      [422],
-    );
-    return status === 204 || status === 404 || status === 422;
-  }
-
   async fastForwardBranch(
     token: Secret,
     fullName: string,
