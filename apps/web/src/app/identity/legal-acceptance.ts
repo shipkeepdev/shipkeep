@@ -178,7 +178,7 @@ import { SessionStore } from './session-store';
               <div id="legal-account-data" class="flex flex-col gap-3">
                 <p class="text-[12.5px] leading-normal text-[#B8B8BC]">
                   {{
-                    'An organization you alone own is deleted before your account. If it still has servers, ask the operator to delete it, at the address in the privacy policy.'
+                    'An organization you alone own must be deleted before your account. Either accept the terms and delete it from its page, or ask the operator to delete it, servers included, at the address in the privacy policy.'
                       | t
                   }}
                 </p>
