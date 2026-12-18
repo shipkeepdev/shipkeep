@@ -1,5 +1,5 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { isDomainError, Secret } from '@shipkeep/domain';
+import { isDomainError, isSuspensionReason, Secret } from '@shipkeep/domain';
 
 import type { User } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
@@ -214,9 +214,18 @@ function userRecord(row: User | null): UserRecord | null {
   if (
     row.status !== 'pending' &&
     row.status !== 'active' &&
+    row.status !== 'suspended' &&
     row.status !== 'disabled' &&
     row.status !== 'deleting'
   )
     throw new AuthenticationError();
-  return { ...row, status: row.status, passwordHash: new Secret(row.passwordHash) };
+  const suspensionReason = isSuspensionReason(row.suspensionReason) ? row.suspensionReason : null;
+  // The schema holds a reason for every suspended account: one without is no account to sign in.
+  if (row.status === 'suspended' && !suspensionReason) throw new AuthenticationError();
+  return {
+    ...row,
+    status: row.status,
+    suspensionReason,
+    passwordHash: new Secret(row.passwordHash),
+  };
 }

@@ -5,12 +5,32 @@ import type { Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { CatalogBounds, CatalogStore } from '../application/catalog-store';
 import type { OrganizationRecord } from '../application/organization-store';
+
+import { organizationSuspension } from './prisma-organization-suspension.store';
 import type {
   EnvironmentRecord,
   EnvironmentTarget,
   ProjectRecord,
   ProjectTarget,
 } from '../application/resource-store';
+
+/** What an organization's suspension reads: its own reason, and its owner's account's. */
+const SUSPENSION = {
+  suspendedWith: { select: { id: true, suspensionReason: true } },
+} as const satisfies Prisma.OrganizationInclude;
+
+function organizationRecord(
+  row: Prisma.OrganizationGetPayload<{ include: typeof SUSPENSION }>,
+): OrganizationRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    suspension: organizationSuspension(row),
+  };
+}
 
 @Injectable()
 export class PrismaCatalogStore implements CatalogStore {
@@ -21,17 +41,19 @@ export class PrismaCatalogStore implements CatalogStore {
   tenant<T>(organizationId: string, operation: () => Promise<T>): Promise<T> {
     return this.database.runTenant(organizationId, operation);
   }
-  organizations(userId: string, bounds: CatalogBounds): Promise<OrganizationRecord[]> {
-    return this.database.client.organization.findMany({
+  async organizations(userId: string, bounds: CatalogBounds): Promise<OrganizationRecord[]> {
+    const rows = await this.database.client.organization.findMany({
       where: {
         ...cursor(bounds),
         memberships: { some: member(userId) },
         // An organization being deleted stays in its owners' list alone (ADR 0037, section 8).
         OR: [{ purgeAt: null }, { memberships: { some: { ...member(userId), orgRole: 'owner' } } }],
       },
+      include: SUSPENSION,
       orderBy: { id: 'desc' },
       take: bounds.limit,
     });
+    return rows.map(organizationRecord);
   }
   async projects(
     userId: string,
@@ -94,8 +116,12 @@ export class PrismaCatalogStore implements CatalogStore {
     });
     return rows.map((row) => ({ ...row, ...environmentSettings(row) }));
   }
-  organization(id: string): Promise<OrganizationRecord | null> {
-    return this.database.client.organization.findFirst({ where: { id } });
+  async organization(id: string): Promise<OrganizationRecord | null> {
+    const row = await this.database.client.organization.findFirst({
+      where: { id },
+      include: SUSPENSION,
+    });
+    return row && organizationRecord(row);
   }
   async project(target: ProjectTarget): Promise<ProjectRecord | null> {
     const row = await this.database.client.project.findFirst({

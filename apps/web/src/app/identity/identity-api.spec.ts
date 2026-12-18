@@ -257,6 +257,31 @@ describe('requestProblem', () => {
       expect(requestProblem({ code: 'a_b', details: { index } })).toEqual({ code: 'a_b' });
   });
 
+  it('keeps a suspension reason only when it is one of the closed list (ADR 0037)', () => {
+    expect(requestProblem({ code: 'account_suspended', details: { reason: 'security' } })).toEqual({
+      code: 'account_suspended',
+      reason: 'security',
+    });
+    for (const reason of ['Abuse', 'spam', '<b>abuse</b>', 1, null, 'abuse '])
+      expect(requestProblem({ code: 'account_suspended', details: { reason } })).toEqual({
+        code: 'account_suspended',
+      });
+  });
+
+  it('says why an account or an organization is suspended, in fixed words', () => {
+    expect(
+      new IdentityRequestError(403, 0, { code: 'account_suspended', reason: 'terms' }).message,
+    ).toBe('This account is suspended by the operator of this installation. Reason: terms.');
+    expect(new IdentityRequestError(403, 0, { code: 'account_suspended' }).message).toBe(
+      'This account is suspended by the operator of this installation.',
+    );
+    expect(
+      new IdentityRequestError(409, 0, { code: 'organization_suspended', reason: 'legal' }).message,
+    ).toBe(
+      'This organization is suspended by the operator of this installation. Reason: legal. Its applications keep running; it can be read, exported and deleted, and nothing else.',
+    );
+  });
+
   it('keeps the quota a refusal names, and only a known one (ADR 0037)', () => {
     expect(
       requestProblem({ code: 'quota_exceeded', details: { quota: 'servers', limit: 3, used: 3 } }),

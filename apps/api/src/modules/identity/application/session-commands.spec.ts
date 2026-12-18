@@ -69,6 +69,7 @@ describe('SessionCommands.assertLive', () => {
     ['a session past its absolute lifetime', { session: { createdAt: new Date('2020-01-01') } }],
     ['a session of another user', { session: { userId: 'u2' } }],
     ['a disabled account', { user: { status: 'disabled' } }],
+    ['a suspended account', { user: { status: 'suspended', suspensionReason: 'abuse' } }],
     ['an account being deleted', { user: { status: 'deleting' } }],
     ['a password change since sign-in', { user: { securityVersion: 4 } }],
   ])('refuses %s', async (_, overrides) => {
@@ -82,5 +83,48 @@ describe('SessionCommands.assertLive', () => {
       AuthenticationError,
     );
     expect(lookups).toEqual([]);
+  });
+});
+
+describe('SessionCommands.login of a suspended account (ADR 0037, section 7)', () => {
+  const PASSWORD = new Secret('the right passphrase');
+  function signIn(user: object, matched: boolean) {
+    const locked: string[] = [];
+    const store = {
+      findUserByEmail: () => Promise.resolve({ id: 'u1', securityVersion: 3, ...user }),
+      withUserLock: (id: string) => {
+        locked.push(id);
+        return Promise.reject(new Error('no session may be issued'));
+      },
+    };
+    const passwords = { verify: () => Promise.resolve(matched) };
+    const service = new SessionCommands(
+      store as never,
+      passwords as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const attempt = service.login(
+      { email: 'owner@example.com', password: PASSWORD, ip: '203.0.113.5', userAgent: 'test' },
+      NOW,
+    );
+    return { attempt, locked };
+  }
+
+  it('says that it is suspended, and why, only after the right password', async () => {
+    const { attempt, locked } = signIn({ status: 'suspended', suspensionReason: 'terms' }, true);
+    await expect(attempt).rejects.toMatchObject({
+      kind: 'forbidden',
+      code: 'account_suspended',
+      details: { reason: 'terms' },
+    });
+    // No session is issued, and nothing is locked or written.
+    expect(locked).toEqual([]);
+  });
+
+  it('answers a wrong password as for any account', async () => {
+    const { attempt } = signIn({ status: 'suspended', suspensionReason: 'terms' }, false);
+    await expect(attempt).rejects.toBeInstanceOf(AuthenticationError);
   });
 });

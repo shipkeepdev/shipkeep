@@ -320,6 +320,7 @@ export class AuditPage {
   }
   protected actor(event: AuditEvent): string {
     if (event.actorKind === 'system') return this.i18n.t('system');
+    if (event.actorKind === 'operator') return this.i18n.t('operator');
     if (event.actorKind === 'node') return this.i18n.t('agent');
     if (event.actorKind === 'api_token') return this.i18n.t('API token');
     return (event.actorId && this.shell.names().get(event.actorId)) || this.i18n.t('user');

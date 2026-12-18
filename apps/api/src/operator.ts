@@ -1,19 +1,38 @@
-// The command line of the control plane, for whoever operates the server (ADR 0020):
+// The command line of the control plane, for whoever operates the server (ADR 0020, ADR 0037):
 //
 //   node main.js account create --email <address>
 //   node main.js account reset-password --email <address>
+//   node main.js account suspend --email <address> --reason <code>
+//   node main.js account unsuspend --email <address>
 //   node main.js organization create --name <name> --slug <slug> --owner <address> [--id <uuidv7>]
+//   node main.js organization suspend --id <id> --reason <code>
+//   node main.js organization unsuspend --id <id>
 //   node main.js server join-token --organization <id>
 //   node main.js server ca-fingerprint
+//   node main.js usage report [--top <n>]
+//   node main.js audit system [--since <time>]
+//
+// No route reaches these commands: whoever can run them already holds the database and the
+// key-encryption key. The list is closed (COMMANDS below): a command is its two words and its
+// flags, in order, each with a value; anything else is refused with the usage, never repeated.
 //
 // The password never comes as an argument or a variable, where other processes could read it: it
-// is typed without echo on a terminal, or is the first line of a pipe. The last three are for the
-// single-machine installer (ADR 0021); a join token is a secret and is never written to a terminal.
+// is typed without echo on a terminal, or is the first line of a pipe. A join token is a secret
+// and is never written to a terminal. Each command that changes state is audited with the actor
+// `operator`, and a failed audit fails it (ADR 0037, section 5).
 
 import type { Readable, Writable } from 'node:stream';
 
 import type { INestApplicationContext } from '@nestjs/common';
-import { isDomainError, isTenantId, Secret, SYSTEM_ACTOR } from '@shipkeep/domain';
+import {
+  isDomainError,
+  isSuspensionReason,
+  isTenantId,
+  OPERATOR_ACTOR,
+  Secret,
+  SUSPENSION_REASONS,
+  type SuspensionReason,
+} from '@shipkeep/domain';
 
 import { IssueJoinToken } from './modules/fleet/application/issue-join-token';
 import {
@@ -21,18 +40,10 @@ import {
   type CertificateAuthority,
 } from './modules/fleet/application/ports';
 import { OperatorAccountCommands } from './modules/identity/application/operator-account-commands';
+import { OperatorReports, systemEventLine } from './modules/operator/application/operator-reports';
+import { OperatorSuspensions } from './modules/operator/application/operator-suspensions';
+import { USAGE_HEADER, usageLine } from './modules/operator/domain/usage';
 import { OperatorOrganizationCommands } from './modules/organizations/application/operator-organization-commands';
-
-export const USAGE = [
-  'Usage, on the server that runs the control plane:',
-  '  node main.js account create --email <address>',
-  '  node main.js account reset-password --email <address>',
-  '  node main.js organization create --name <name> --slug <slug> --owner <address> [--id <uuidv7>]',
-  '  node main.js server join-token --organization <id>',
-  '  node main.js server ca-fingerprint',
-  'The password is read from standard input: typed without echo on a terminal, or the first line of a pipe.',
-  "A join token is written to standard output only when it is not a terminal, such as the agent's token file.",
-].join('\n');
 
 /** A command that cannot be read. Its message is the usage, never what was typed. */
 export class OperatorUsageError extends Error {
@@ -43,7 +54,14 @@ export class OperatorUsageError extends Error {
 }
 
 export type OperatorCommand =
-  | { readonly action: 'create' | 'reset-password'; readonly email: string }
+  | { readonly action: 'create'; readonly email: string }
+  | { readonly action: 'reset-password'; readonly email: string }
+  | {
+      readonly action: 'account-suspend';
+      readonly email: string;
+      readonly reason: SuspensionReason;
+    }
+  | { readonly action: 'account-unsuspend'; readonly email: string }
   | {
       readonly action: 'organization-create';
       readonly name: string;
@@ -51,8 +69,172 @@ export type OperatorCommand =
       readonly owner: string;
       readonly id?: string;
     }
+  | {
+      readonly action: 'organization-suspend';
+      readonly id: string;
+      readonly reason: SuspensionReason;
+    }
+  | { readonly action: 'organization-unsuspend'; readonly id: string }
   | { readonly action: 'join-token'; readonly organizationId: string }
-  | { readonly action: 'ca-fingerprint' };
+  | { readonly action: 'ca-fingerprint' }
+  | { readonly action: 'usage-report'; readonly top?: number }
+  | { readonly action: 'audit-system'; readonly since?: Date };
+
+/** A flag of a command: `--<name> <value>`, its value shown as `placeholder` in the usage. */
+interface Flag {
+  readonly name: string;
+  readonly placeholder: string;
+  /** The longest value accepted, in UTF-16 units. */
+  readonly max: number;
+  /** Optional flags come last, and are shown in brackets. */
+  readonly optional?: true;
+}
+
+/**
+ * One command of the closed list: its two words, its flags in the order they must come, and how
+ * its values become the command. `read` sees only values that are present, bounded and free of
+ * control characters; it returns undefined, or throws an `OperatorUsageError` with words of its
+ * own, for a value it refuses. Never echo a value in that message.
+ */
+interface CommandSyntax {
+  readonly words: readonly [string, string];
+  readonly flags: readonly Flag[];
+  readonly read: (values: Readonly<Partial<Record<string, string>>>) => OperatorCommand | undefined;
+}
+
+const EMAIL: Flag = { name: 'email', placeholder: '<address>', max: 256 };
+const REASON: Flag = { name: 'reason', placeholder: '<code>', max: 16 };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/**
+ * RFC 3339: a date, or a date and a time with its offset. Hours 00 to 23, no leap second, and at
+ * most three digits of a second: audit times are kept to the millisecond, and a finer cutoff
+ * would be rounded silently.
+ */
+const TIME =
+  /^(\d{4})-(\d{2})-(\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?$/;
+/** The most organizations `usage report --top` lists. */
+const MAX_TOP = 100_000;
+
+/** The reason, or a refusal that lists the codes. */
+function reasonOf(value: string | undefined): SuspensionReason {
+  if (isSuspensionReason(value)) return value;
+  throw new OperatorUsageError(`The reason is one of: ${SUSPENSION_REASONS.join(', ')}.`);
+}
+
+/** A time given as RFC 3339; a date alone is its midnight UTC. Undefined for any other text. */
+function timeOf(value: string): Date | undefined {
+  const match = TIME.exec(value);
+  if (!match) return undefined;
+  const time = new Date(value.length === 10 ? `${value}T00:00:00Z` : value);
+  // A day the calendar does not have (February 30) would roll into the next month.
+  const [, year, month, day] = match;
+  return Number.isNaN(time.getTime()) ||
+    new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).getUTCDate() !== Number(day)
+    ? undefined
+    : time;
+}
+
+/**
+ * The closed list of commands. Another command is one more entry here, a member of
+ * `OperatorCommand`, and its runner in RUNNERS, which the compiler then requires.
+ *
+ * TODO(integration PR, ADR 0037 section 5): `account export|delete|limit`, `organization
+ * export|delete|quota` and the purge runner, over the services of #721 and #722.
+ */
+const COMMANDS: readonly CommandSyntax[] = [
+  {
+    words: ['account', 'create'],
+    flags: [EMAIL],
+    read: ({ email = '' }) => ({ action: 'create', email }),
+  },
+  {
+    words: ['account', 'reset-password'],
+    flags: [EMAIL],
+    read: ({ email = '' }) => ({ action: 'reset-password', email }),
+  },
+  {
+    words: ['account', 'suspend'],
+    flags: [EMAIL, REASON],
+    read: ({ email = '', reason }) => ({
+      action: 'account-suspend',
+      email,
+      reason: reasonOf(reason),
+    }),
+  },
+  {
+    words: ['account', 'unsuspend'],
+    flags: [EMAIL],
+    read: ({ email = '' }) => ({ action: 'account-unsuspend', email }),
+  },
+  {
+    words: ['organization', 'create'],
+    flags: [
+      { name: 'name', placeholder: '<name>', max: 128 },
+      { name: 'slug', placeholder: '<slug>', max: 64 },
+      { name: 'owner', placeholder: '<address>', max: 256 },
+      // An id chosen by the installer, so that a resumed run finds the organization again. A
+      // tenant id, as every organization's: a UUIDv7.
+      { name: 'id', placeholder: '<uuidv7>', max: 36, optional: true },
+    ],
+    read: ({ name = '', slug = '', owner = '', id }) =>
+      id === undefined
+        ? { action: 'organization-create', name, slug, owner }
+        : isTenantId(id)
+          ? { action: 'organization-create', name, slug, owner, id }
+          : undefined,
+  },
+  {
+    words: ['organization', 'suspend'],
+    flags: [{ name: 'id', placeholder: '<id>', max: 36 }, REASON],
+    read: ({ id = '', reason }) =>
+      isTenantId(id) ? { action: 'organization-suspend', id, reason: reasonOf(reason) } : undefined,
+  },
+  {
+    words: ['organization', 'unsuspend'],
+    flags: [{ name: 'id', placeholder: '<id>', max: 36 }],
+    read: ({ id = '' }) => (isTenantId(id) ? { action: 'organization-unsuspend', id } : undefined),
+  },
+  {
+    words: ['server', 'join-token'],
+    flags: [{ name: 'organization', placeholder: '<id>', max: 36 }],
+    read: ({ organization = '' }) =>
+      UUID.test(organization) ? { action: 'join-token', organizationId: organization } : undefined,
+  },
+  { words: ['server', 'ca-fingerprint'], flags: [], read: () => ({ action: 'ca-fingerprint' }) },
+  {
+    words: ['usage', 'report'],
+    flags: [{ name: 'top', placeholder: '<n>', max: 6, optional: true }],
+    read: ({ top }) => {
+      if (top === undefined) return { action: 'usage-report' };
+      const count = /^[1-9][0-9]*$/.test(top) ? Number(top) : 0;
+      return count >= 1 && count <= MAX_TOP ? { action: 'usage-report', top: count } : undefined;
+    },
+  },
+  {
+    words: ['audit', 'system'],
+    flags: [{ name: 'since', placeholder: '<time>', max: 35, optional: true }],
+    read: ({ since }) => {
+      if (since === undefined) return { action: 'audit-system' };
+      const time = timeOf(since);
+      return time ? { action: 'audit-system', since: time } : undefined;
+    },
+  },
+];
+
+function usageOf(command: CommandSyntax): string {
+  const flags = command.flags.map((flag) =>
+    flag.optional ? `[--${flag.name} ${flag.placeholder}]` : `--${flag.name} ${flag.placeholder}`,
+  );
+  return ['  node main.js', ...command.words, ...flags].join(' ');
+}
+
+export const USAGE = [
+  'Usage, on the server that runs the control plane:',
+  ...COMMANDS.map(usageOf),
+  'The password is read from standard input: typed without echo on a terminal, or the first line of a pipe.',
+  "A join token is written to standard output only when it is not a terminal, such as the agent's token file.",
+  `A reason is one of: ${SUSPENSION_REASONS.join(', ')}. A time is RFC 3339 to the millisecond, such as 2026-12-18T20:00:00Z, or a date.`,
+].join('\n');
 
 /**
  * The exit status of a failed command: 2 for a command that cannot be read, 3 when the account to
@@ -64,12 +246,10 @@ export function operatorExitCode(error: unknown): number {
   return 1;
 }
 
-/** Only the account commands read a password. */
+/** Only the account commands that set a password read one. */
 export function needsPassword(command: OperatorCommand): boolean {
   return command.action === 'create' || command.action === 'reset-password';
 }
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Longest password line accepted: the policy allows 128 characters, of four bytes at most. */
 const MAX_PASSWORD_BYTES = 1024;
@@ -81,50 +261,40 @@ const isControl = (character: string): boolean =>
 const plain = (value: string | undefined, max: number): value is string =>
   !!value && value.length <= max && !Array.from(value).some(isControl);
 
+/**
+ * The values of `rest`, read as the flags in their order, each followed by its value. Undefined
+ * when anything else is there: a flag missing, repeated, out of order or unknown (`--password`),
+ * a value missing or not plain, or a word left over.
+ */
+function readFlags(
+  rest: readonly string[],
+  flags: readonly Flag[],
+): Record<string, string> | undefined {
+  const values: Record<string, string> = {};
+  let at = 0;
+  for (const flag of flags) {
+    if (rest[at] !== `--${flag.name}`) {
+      if (flag.optional) continue;
+      return undefined;
+    }
+    const value = rest[at + 1];
+    if (!plain(value, flag.max)) return undefined;
+    values[flag.name] = value;
+    at += 2;
+  }
+  return at === rest.length ? values : undefined;
+}
+
 /** Reads the arguments after `node main.js`. The list of commands is closed. */
 export function parseOperatorCommand(argv: readonly string[]): OperatorCommand {
-  const [group, action] = argv;
-  if (group === 'account') {
-    const [, , flag, email, ...rest] = argv;
-    if (
-      (action === 'create' || action === 'reset-password') &&
-      flag === '--email' &&
-      plain(email, 256) &&
-      rest.length === 0
-    )
-      return { action, email };
-  }
-  if (group === 'organization' && action === 'create') {
-    const [, , nameFlag, name, slugFlag, slug, ownerFlag, owner, ...extra] = argv;
-    if (
-      nameFlag === '--name' &&
-      plain(name, 128) &&
-      slugFlag === '--slug' &&
-      plain(slug, 64) &&
-      ownerFlag === '--owner' &&
-      plain(owner, 256)
-    ) {
-      if (extra.length === 0) return { action: 'organization-create', name, slug, owner };
-      // An id chosen by the installer, so that a resumed run finds the organization again. A
-      // tenant id, as every organization's: a UUIDv7.
-      const [idFlag, id] = extra;
-      if (extra.length === 2 && idFlag === '--id' && isTenantId(id))
-        return { action: 'organization-create', name, slug, owner, id };
-    }
-  }
-  if (group === 'server' && action === 'join-token') {
-    const [, , flag, organizationId, ...rest] = argv;
-    if (
-      flag === '--organization' &&
-      // A missing value reads as the text "undefined", which is no id.
-      UUID.test(organizationId) &&
-      rest.length === 0
-    )
-      return { action: 'join-token', organizationId };
-  }
-  if (group === 'server' && action === 'ca-fingerprint' && argv.length === 2)
-    return { action: 'ca-fingerprint' };
-  throw new OperatorUsageError();
+  const [group, verb, ...rest] = argv;
+  const syntax = COMMANDS.find(
+    (command) => command.words[0] === group && command.words[1] === verb,
+  );
+  const values = syntax && readFlags(rest, syntax.flags);
+  const command = values && syntax.read(values);
+  if (!command) throw new OperatorUsageError();
+  return command;
 }
 
 type Input = Readable & { isTTY?: boolean; setRawMode?: (raw: boolean) => unknown };
@@ -307,9 +477,123 @@ export async function runThenClose(
   await app.close().catch(() => warn(fallback, UNCLEAN_CLOSE));
 }
 
+/** What a runner may write to: its output, and the other stream when the output fails. */
+interface OperatorIo {
+  readonly password: Secret | undefined;
+  readonly output: Writable;
+  readonly fallback: Writable;
+}
+type Runner<A extends OperatorCommand['action']> = (
+  app: INestApplicationContext,
+  command: Extract<OperatorCommand, { action: A }>,
+  io: OperatorIo,
+) => Promise<void>;
+
+/** The password read for a command that sets one; refused when none was. */
+function passwordOf(io: OperatorIo): Secret {
+  if (!io.password) throw new OperatorUsageError('A password is required on standard input.');
+  return io.password;
+}
+
+const listed = (organizations: readonly { id: string; slug: string }[]): string =>
+  organizations.map((organization) => `${organization.slug} (${organization.id})`).join(', ');
+
+/** What each command does, and the one line, or the lines, it writes. Never the password. */
+const RUNNERS: { readonly [A in OperatorCommand['action']]: Runner<A> } = {
+  create: async (app, command, io) => {
+    // Refused before anything starts.
+    const password = passwordOf(io);
+    const created = await app.get(OperatorAccountCommands).create(command.email, password);
+    await confirm(io.output, io.fallback, `Account created: ${created.email}`);
+  },
+  'reset-password': async (app, command, io) => {
+    const password = passwordOf(io);
+    const email = await app.get(OperatorAccountCommands).resetPassword(command.email, password);
+    await confirm(
+      io.output,
+      io.fallback,
+      `Password reset: ${email}. Its sessions and API tokens no longer work.`,
+    );
+  },
+  'account-suspend': async (app, command, io) => {
+    const done = await app.get(OperatorSuspensions).suspendAccount(command.email, command.reason);
+    await confirm(
+      io.output,
+      io.fallback,
+      `Account suspended: ${done.email} (${command.reason}). Its sessions and API tokens are refused until it is unsuspended.` +
+        (done.organizations.length
+          ? ` Organizations suspended with it: ${listed(done.organizations)}.`
+          : ''),
+    );
+  },
+  'account-unsuspend': async (app, command, io) => {
+    const done = await app.get(OperatorSuspensions).unsuspendAccount(command.email);
+    const still = done.organizations.filter((organization) => organization.suspended);
+    const ended = done.organizations.filter((organization) => !organization.suspended);
+    await confirm(
+      io.output,
+      io.fallback,
+      `Account unsuspended: ${done.email}. Its sessions and API tokens work again.` +
+        (ended.length ? ` Organizations unsuspended with it: ${listed(ended)}.` : '') +
+        (still.length ? ` Still suspended on their own: ${listed(still)}.` : ''),
+    );
+  },
+  'organization-create': async (app, command, io) => {
+    const owner = await app.get(OperatorAccountCommands).activeAccountId(command.owner);
+    const organization = await app
+      .get(OperatorOrganizationCommands)
+      .create({ name: command.name, slug: command.slug }, owner, new Date(), command.id);
+    await confirm(io.output, io.fallback, `Organization created: ${organization.id}`);
+  },
+  'organization-suspend': async (app, command, io) => {
+    const done = await app.get(OperatorSuspensions).suspendOrganization(command.id, command.reason);
+    await confirm(
+      io.output,
+      io.fallback,
+      `Organization suspended: ${listed([done])} (${command.reason}). Its queued deployments are cancelled; what runs keeps running.`,
+    );
+  },
+  'organization-unsuspend': async (app, command, io) => {
+    const done = await app.get(OperatorSuspensions).unsuspendOrganization(command.id);
+    await confirm(
+      io.output,
+      io.fallback,
+      done.suspended
+        ? `Organization ${listed([done])}: its own suspension ended. It stays suspended with the account that alone owns it.`
+        : `Organization unsuspended: ${listed([done])}.`,
+    );
+  },
+  'join-token': async (app, command, io) => {
+    // Refused before a token exists: a secret on a terminal stays on the screen and in scrollback.
+    if ((io.output as Writable & { isTTY?: boolean }).isTTY === true)
+      throw new OperatorUsageError(
+        "The join token is a secret: send it to a file, such as the agent's token file, not to a terminal.",
+      );
+    const issued = await app
+      .get(IssueJoinToken)
+      .execute({ organizationId: command.organizationId, actor: OPERATOR_ACTOR });
+    // Never to the other stream, which may be a terminal: an unwritten token expires unused.
+    await writeLine(io.output, issued.value.expose());
+  },
+  'ca-fingerprint': async (app, _command, io) => {
+    const ca = app.get<CertificateAuthority>(CERTIFICATE_AUTHORITY);
+    await confirm(io.output, io.fallback, await ca.caFingerprint());
+  },
+  // The reports change nothing: their lines go to the output alone, and a failed write fails them.
+  'usage-report': async (app, command, io) => {
+    const rows = await app.get(OperatorReports).usage(command.top);
+    await writeLine(io.output, USAGE_HEADER);
+    for (const row of rows) await writeLine(io.output, usageLine(row));
+  },
+  'audit-system': async (app, command, io) => {
+    for await (const event of app.get(OperatorReports).systemEvents(command.since))
+      await writeLine(io.output, systemEventLine(event));
+  },
+};
+
 /**
- * Runs one command and writes one line that says what was done, on `output`, or on `fallback`
- * when `output` cannot take it. Never the password.
+ * Runs one command and writes what it did on `output`, or on `fallback` when `output` cannot
+ * take a change's line. Never the password.
  */
 export async function runOperatorCommand(
   app: INestApplicationContext,
@@ -318,43 +602,11 @@ export async function runOperatorCommand(
   output: Writable,
   fallback: Writable,
 ): Promise<void> {
-  if (command.action === 'organization-create') {
-    const owner = await app.get(OperatorAccountCommands).activeAccountId(command.owner);
-    const organization = await app
-      .get(OperatorOrganizationCommands)
-      .create({ name: command.name, slug: command.slug }, owner, new Date(), command.id);
-    await confirm(output, fallback, `Organization created: ${organization.id}`);
-    return;
-  }
-  if (command.action === 'join-token') {
-    // Refused before a token exists: a secret on a terminal stays on the screen and in scrollback.
-    if ((output as Writable & { isTTY?: boolean }).isTTY === true)
-      throw new OperatorUsageError(
-        "The join token is a secret: send it to a file, such as the agent's token file, not to a terminal.",
-      );
-    const issued = await app
-      .get(IssueJoinToken)
-      .execute({ organizationId: command.organizationId, actor: SYSTEM_ACTOR });
-    // Never to the other stream, which may be a terminal: an unwritten token expires unused.
-    await writeLine(output, issued.value.expose());
-    return;
-  }
-  if (command.action === 'ca-fingerprint') {
-    const ca = app.get<CertificateAuthority>(CERTIFICATE_AUTHORITY);
-    await confirm(output, fallback, await ca.caFingerprint());
-    return;
-  }
-  if (!password) throw new OperatorUsageError('A password is required on standard input.');
-  const accounts = app.get(OperatorAccountCommands);
-  if (command.action === 'create') {
-    const created = await accounts.create(command.email, password);
-    await confirm(output, fallback, `Account created: ${created.email}`);
-    return;
-  }
-  const email = await accounts.resetPassword(command.email, password);
-  await confirm(
-    output,
-    fallback,
-    `Password reset: ${email}. Its sessions and API tokens no longer work.`,
-  );
+  // Each runner takes its own command: the table is keyed by the action it reads.
+  const run = RUNNERS[command.action] as (
+    app: INestApplicationContext,
+    command: OperatorCommand,
+    io: OperatorIo,
+  ) => Promise<void>;
+  await run(app, command, { password, output, fallback });
 }

@@ -9,3 +9,4 @@ export * from './lib/tenant-settings.js';
 export * from './lib/scheduler.js';
 export * from './lib/deployment.js';
 export * from './lib/legal-documents.js';
+export * from './lib/suspension.js';

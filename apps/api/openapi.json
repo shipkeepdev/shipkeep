@@ -7493,7 +7493,8 @@
               "user",
               "api_token",
               "system",
-              "node"
+              "node",
+              "operator"
             ]
           },
           "actorId": {
@@ -9860,6 +9861,21 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 40
+          },
+          "suspensionReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "abuse",
+              "terms",
+              "legal",
+              "request",
+              "security",
+              null
+            ],
+            "description": "Why the operator suspended the organization (ADR 0037): it can then be read, exported and deleted, and nothing else. Null when it is not suspended."
           }
         },
         "required": [
@@ -9867,7 +9883,8 @@
           "createdAt",
           "updatedAt",
           "name",
-          "slug"
+          "slug",
+          "suspensionReason"
         ]
       },
       "OrganizationPageDto": {

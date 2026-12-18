@@ -139,6 +139,41 @@ describe('resource settings', () => {
     expect(element().textContent).not.toContain('Settings saved.');
   });
 
+  it('says that the operator suspended the organization, why, and that a change is refused (ADR 0037)', async () => {
+    routes[`GET ${ORG_PATH}`] = () => json({ ...organization, suspensionReason: 'terms' });
+    routes[`POST ${ORG_PATH}/settings`] = () =>
+      json(
+        {
+          code: 'organization_suspended',
+          detail: 'text written by the server',
+          details: { reason: 'terms' },
+          status: 409,
+        },
+        409,
+      );
+    await harness.navigateByUrl(`/orgs/${ORG}/organization`);
+    await settle();
+    const notice = element().querySelector('.note-warn[role="status"]')?.textContent ?? '';
+    expect(notice).toContain('suspended by the operator of this installation. Reason: terms.');
+    expect(notice).toContain('it can be read, exported and deleted, and nothing else');
+    fill('organization-settings-name', 'Acme Corp');
+    await save();
+    const refusal = element().querySelector('[role="alert"]')?.textContent ?? '';
+    expect(refusal).toContain(
+      'This organization is suspended by the operator of this installation. Reason: terms.',
+    );
+    expect(refusal).not.toContain('written by the server');
+    // Starting again cannot change it: no restart is offered.
+    expect(element().textContent).not.toContain('Start again');
+  });
+
+  it('shows no suspension notice for an organization that is not suspended', async () => {
+    routes[`GET ${ORG_PATH}`] = () => json({ ...organization, suspensionReason: null });
+    await harness.navigateByUrl(`/orgs/${ORG}/organization`);
+    await settle();
+    expect(element().querySelector('.note-warn')).toBeNull();
+  });
+
   it('refuses names and slugs the API would refuse', async () => {
     await harness.navigateByUrl(`/orgs/${ORG}/organization`);
     await settle();

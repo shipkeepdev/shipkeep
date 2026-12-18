@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs
 import { type LogBatch, LogStream } from '@shipkeep/proto-ts';
 
 import { type LogDelivery, LogBatches } from '../../fleet/application/log-batches';
+import { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
 import { LogsBusyError } from '../../fleet/domain/logs-not-kept';
 import type { NodeIdentity } from '../../fleet/domain/node-identity';
 import { LogVolume } from '../../quotas/application/log-volume';
@@ -52,6 +53,7 @@ export class LogsIngest implements OnModuleInit {
     private readonly batches: LogBatches,
     @Inject(METRICS_TARGETS) private readonly targets: MetricsTargets,
     @Inject(METRICS_TRANSACTION) private readonly transaction: MetricsTransaction,
+    private readonly suspensions: OrganizationSuspensions,
     private readonly volume: LogVolume,
     @Optional() @Inject(LOGS_STORE) private readonly store: LogsStore | null,
     @Optional()
@@ -90,11 +92,11 @@ export class LogsIngest implements OnModuleInit {
     const bytes = batchBytes(batch.entries.map((e) => e.line));
     const rate = this.rate(identity.nodeId);
     const delay = rate.reserve(bytes, MAX_LOG_WAIT_MS);
-    if (delay === undefined) throw new LogsBusyError();
+    if (delay === undefined) return this.busy(identity);
     if (delay > 0) {
       if (this.waits >= this.limits.waits) {
         rate.refund(bytes);
-        throw new LogsBusyError();
+        return this.busy(identity);
       }
       // The check of the node after the wait holds its place too: a slow store cannot let
       // delayed batches pile up past the bound.
@@ -110,10 +112,14 @@ export class LogsIngest implements OnModuleInit {
     }
     if (this.writes >= this.limits.writes) {
       rate.refund(bytes);
-      throw new LogsBusyError();
+      return this.busy(identity);
     }
     this.writes++;
     try {
+      // A suspended organization's batches are acknowledged and kept nowhere (ADR 0037, section
+      // 7), and charge nothing to its volume of the day: the agent moves on, and the lines stay
+      // in Docker's files on the server for a while.
+      if (await this.suspensions.isSuspended(identity.organizationId)) return;
       // Past the organization's volume of the day, acknowledged and dropped: the agent moves on.
       if (!(await this.volume.admit(identity.organizationId, bytes, now))) return;
       signal.throwIfAborted();
@@ -121,6 +127,16 @@ export class LogsIngest implements OnModuleInit {
     } finally {
       this.writes--;
     }
+  }
+
+  /**
+   * A batch refused for the store's or the node's limits is sent again by the agent, unless its
+   * organization is suspended (ADR 0037, section 7): that batch is acknowledged and kept nowhere,
+   * as one that passed the limits would be. Read only on a refusal, after every limit applied.
+   */
+  private async busy(identity: NodeIdentity): Promise<void> {
+    if (await this.suspensions.isSuspended(identity.organizationId)) return;
+    throw new LogsBusyError();
   }
 
   private async write(

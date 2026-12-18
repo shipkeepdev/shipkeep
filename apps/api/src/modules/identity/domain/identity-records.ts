@@ -1,4 +1,4 @@
-import type { Secret } from '@shipkeep/domain';
+import type { Secret, SuspensionReason } from '@shipkeep/domain';
 
 export interface UserRecord {
   readonly id: string;
@@ -7,7 +7,9 @@ export interface UserRecord {
   readonly displayName?: string | null;
   readonly passwordHash: Secret;
   /** `deleting`: its deletion was asked; it is purged at `purgeAt` (ADR 0037, section 8). */
-  readonly status: 'pending' | 'active' | 'disabled' | 'deleting';
+  readonly status: 'pending' | 'active' | 'suspended' | 'disabled' | 'deleting';
+  /** The operator's reason while the account is suspended (ADR 0037, section 7). */
+  readonly suspensionReason?: SuspensionReason | null;
   readonly emailVerifiedAt: Date | null;
   readonly purgeAt?: Date | null;
   readonly securityVersion: number;

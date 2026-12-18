@@ -124,12 +124,15 @@ describe('tenant catalog HTTP with restricted PostgreSQL', () => {
       'id',
       'name',
       'slug',
+      'suspensionReason',
       'updatedAt',
     ]);
     expect(detail.body).toMatchObject({
       id: organizationId,
       name: 'Catalog',
       createdAt: expect.stringMatching(/Z$/),
+      // ADR 0037: null unless the operator suspended it.
+      suspensionReason: null,
     });
     // Responses are explicit allowlists: a new column must never leak without a DTO change.
     const projectBody = (await get(project()).expect(200)).body as object;

@@ -19,7 +19,12 @@ import { API_TOKEN_AUTHORITY } from './application/api-token-authority';
 import { LiveApiTokenAuthority } from './application/live-api-token-authority';
 import { API_TOKEN_STORE } from './application/api-token-store';
 import { PrismaApiTokenStore } from './infrastructure/prisma-api-token.store';
-import { IDENTITY_MAILER, IDENTITY_SECRETS, PASSWORD_HASHER } from './application/identity-ports';
+import {
+  IDENTITY_MAILER,
+  IDENTITY_SECRETS,
+  OPERATOR_NOTICES,
+  PASSWORD_HASHER,
+} from './application/identity-ports';
 import { IDENTITY_STORE } from './application/identity-store';
 import { IDENTITY_THROTTLE } from './application/identity-throttle';
 import { OperatorAccountCommands } from './application/operator-account-commands';
@@ -90,12 +95,19 @@ import { IdentityRateGuard } from './interface/identity-rate.guard';
       useValue: { issue: issueToken, hash: hashToken, matches: matchesTokenHash },
     },
     { provide: IDENTITY_MAILER, useExisting: PrivateIdentityMail },
+    { provide: OPERATOR_NOTICES, useExisting: PrivateIdentityMail },
     { provide: IDENTITY_DELIVERY, useClass: SmtpIdentityDelivery },
     { provide: IDENTITY_THROTTLE, useClass: PrismaIdentityThrottle },
     { provide: APP_GUARD, useClass: IdentityGuard },
     { provide: APP_GUARD, useClass: IdentityRateGuard },
   ],
-  exports: [AccountMutationAuthority, IdentityReplayInterceptor, SessionCommands],
+  exports: [
+    AccountMutationAuthority,
+    IdentityReplayInterceptor,
+    SessionCommands,
+    // The operator's suspension notices (ADR 0037), through the same encrypted mail queue.
+    OPERATOR_NOTICES,
+  ],
 })
 export class IdentityModule implements OnModuleInit {
   constructor(

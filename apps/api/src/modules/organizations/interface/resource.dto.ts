@@ -1,4 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  type OrganizationSuspension,
+  organizationSuspensionReason,
+  SUSPENSION_REASONS,
+  type SuspensionReason,
+} from '@shipkeep/domain';
 import { Type } from 'class-transformer';
 import { IsInt, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 
@@ -30,11 +36,21 @@ export class ResourceDto {
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
-export class OrganizationDto extends ResourceDto {
+export class NamedResourceDto extends ResourceDto {
   @ApiProperty({ minLength: 1, maxLength: 80 }) name!: string;
   @ApiProperty({ minLength: 1, maxLength: 40 }) slug!: string;
 }
-export class ProjectDto extends OrganizationDto {
+export class OrganizationDto extends NamedResourceDto {
+  @ApiProperty({
+    type: String,
+    enum: SUSPENSION_REASONS,
+    nullable: true,
+    description:
+      'Why the operator suspended the organization (ADR 0037): it can then be read, exported and deleted, and nothing else. Null when it is not suspended.',
+  })
+  suspensionReason!: SuspensionReason | null;
+}
+export class ProjectDto extends NamedResourceDto {
   @ApiProperty({ format: 'uuid' }) organizationId!: string;
   @ApiProperty({ enum: ['commit', 'pull_request'] }) gitWriteMode!: 'commit' | 'pull_request';
 }
@@ -72,9 +88,20 @@ function timestamps(record: Timestamps): { createdAt: string; updatedAt: string 
   return { createdAt: record.createdAt.toISOString(), updatedAt: record.updatedAt.toISOString() };
 }
 export function organizationDto(
-  record: Timestamps & { readonly id: string; readonly name: string; readonly slug: string },
+  record: Timestamps & {
+    readonly id: string;
+    readonly name: string;
+    readonly slug: string;
+    readonly suspension?: OrganizationSuspension;
+  },
 ): OrganizationDto {
-  return { id: record.id, name: record.name, slug: record.slug, ...timestamps(record) };
+  return {
+    id: record.id,
+    name: record.name,
+    slug: record.slug,
+    suspensionReason: record.suspension ? organizationSuspensionReason(record.suspension) : null,
+    ...timestamps(record),
+  };
 }
 export function projectDto(
   record: Timestamps & {

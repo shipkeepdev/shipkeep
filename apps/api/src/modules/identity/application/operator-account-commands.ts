@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { ConflictError, NotFoundError, type Secret, SYSTEM_ACTOR } from '@shipkeep/domain';
+import { ConflictError, NotFoundError, OPERATOR_ACTOR, type Secret } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
@@ -13,7 +13,7 @@ import { IDENTITY_STORE, type IdentityStore } from './identity-store';
  * Accounts created and recovered on the server that runs the control plane (ADR 0020), for an
  * installation that sends no email. No route reaches these commands: they run from the command
  * line of the control plane (`operator.ts`), by someone who already holds the database and the
- * key-encryption key.
+ * key-encryption key. They are audited as the operator's (ADR 0037, section 5).
  */
 @Injectable()
 export class OperatorAccountCommands {
@@ -48,7 +48,7 @@ export class OperatorAccountCommands {
         updatedAt: now,
       });
       if (!inserted) return false;
-      await this.events.publish([identityEvent('created_by_operator', id, SYSTEM_ACTOR, now)]);
+      await this.events.publish([identityEvent('created_by_operator', id, OPERATOR_ACTOR, now)]);
       return true;
     });
     // Unlike the public sign-up, this says so: the operator must know nothing was changed.
@@ -84,12 +84,12 @@ export class OperatorAccountCommands {
     await this.store.withUserLock(found.id, async (user) => {
       if (user.status === 'disabled')
         throw new ConflictError('account_disabled', 'This account is disabled.');
-      const events = [identityEvent('password_reset_by_operator', user.id, SYSTEM_ACTOR, now)];
+      const events = [identityEvent('password_reset_by_operator', user.id, OPERATOR_ACTOR, now)];
       if (user.status === 'pending') {
         await this.store.activateUser(user.id, now);
         await this.store.invalidateTokens(user.id, 'verify', now);
         // Its own event: the audit log must show that the operator made this account usable.
-        events.unshift(identityEvent('activated_by_operator', user.id, SYSTEM_ACTOR, now));
+        events.unshift(identityEvent('activated_by_operator', user.id, OPERATOR_ACTOR, now));
       }
       // Advances the security version: what was issued before the reset stops working.
       await this.store.changePassword(user.id, passwordHash, now);

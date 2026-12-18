@@ -4,6 +4,12 @@ import { type components, createShipkeepClient } from '@shipkeep/api-client';
 
 import { LegalGate } from './legal-gate';
 import { SHOWN_ACCOUNT_HEADER, ShownAccount } from './shown-account';
+import {
+  accountSuspendedText,
+  isSuspensionReason,
+  organizationSuspendedText,
+  type SuspensionReason,
+} from './suspension';
 
 export type IdentitySchema<T extends keyof components['schemas']> = components['schemas'][T];
 export type SessionProfile = IdentitySchema<'SessionDto'>;
@@ -27,6 +33,8 @@ export interface RequestProblem {
   readonly index?: number;
   /** A GitHub App's page, when GitHub created an App the control plane could not keep. */
   readonly appUrl?: string;
+  /** Why the operator suspended the account or the organization, one of a closed list. */
+  readonly reason?: SuspensionReason;
   /** When an account or organization being deleted is purged (ADR 0037, section 8). */
   readonly purgeAt?: string;
   /** The organizations an account alone owns, which keep it from being deleted. */
@@ -81,7 +89,7 @@ const QUOTAS: ReadonlySet<string> = new Set(QUOTA_NAMES);
 
 const GITHUB_APP_PAGE = /^https:\/\/github\.com\/apps\/[a-z0-9-]{1,64}$/;
 
-/** Reads `{ code, details: { index, appUrl, quota } }` from an RFC 9457 body, or undefined. */
+/** Reads `{ code, details: { index, appUrl, reason, quota } }` from an RFC 9457 body, or undefined. */
 export function requestProblem(body: unknown): RequestProblem | undefined {
   if (typeof body !== 'object' || body === null) return undefined;
   const { code, details } = body as { code?: unknown; details?: unknown };
@@ -91,6 +99,7 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
       ? (details as {
           index?: unknown;
           appUrl?: unknown;
+          reason?: unknown;
           quota?: unknown;
           purgeAt?: unknown;
           organizations?: unknown;
@@ -99,6 +108,7 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
       : {};
   const index = fields.index;
   const appUrl = fields.appUrl;
+  const reason = fields.reason;
   const quota = fields.quota;
   const purgeAt = fields.purgeAt;
   const servers = fields.servers;
@@ -118,6 +128,7 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
       : {}),
     // Only a GitHub App page is ever linked from a refusal.
     ...(typeof appUrl === 'string' && GITHUB_APP_PAGE.test(appUrl) ? { appUrl } : {}),
+    ...(isSuspensionReason(reason) ? { reason } : {}),
     ...(typeof quota === 'string' && QUOTAS.has(quota) ? { quota: quota as QuotaName } : {}),
   };
 }
@@ -140,6 +151,10 @@ const QUOTA_REFUSALS: Readonly<Record<QuotaName, string>> = {
     'Too many organizations were created from your network today. Try again later.',
 };
 
+/** The refusals of a suspension (ADR 0037): starting again cannot change them. */
+export const ACCOUNT_SUSPENDED = 'account_suspended';
+export const ORGANIZATION_SUSPENDED = 'organization_suspended';
+
 /** The refusal of an installation without SMTP (ADR 0020): starting again cannot change it. */
 export const EMAIL_NOT_CONFIGURED = 'email_not_configured';
 
@@ -155,6 +170,8 @@ const LEGAL_REFUSALS: Readonly<Record<string, string>> = {
 function refusalText(status: number, problem?: RequestProblem): string {
   if (problem?.code === EMAIL_NOT_CONFIGURED)
     return 'This installation sends no email: its administrator creates accounts and resets passwords.';
+  if (problem?.code === ACCOUNT_SUSPENDED) return accountSuspendedText(problem.reason);
+  if (problem?.code === ORGANIZATION_SUSPENDED) return organizationSuspendedText(problem.reason);
   const legal = problem ? LEGAL_REFUSALS[problem.code] : undefined;
   if (legal) return legal;
   if ((problem?.code === QUOTA_EXCEEDED || problem?.code === 'rate_limited') && problem.quota)

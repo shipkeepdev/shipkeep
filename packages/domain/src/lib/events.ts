@@ -1,15 +1,22 @@
 /** Who caused a state change (SPEC section 4, `AuditEvent.actor`). */
-export type ActorKind = 'user' | 'api_token' | 'system' | 'node';
+export type ActorKind = 'user' | 'api_token' | 'system' | 'node' | 'operator';
 
 export interface Actor {
   readonly kind: ActorKind;
-  /** Identifier of the user, token or node. Absent for `system`. */
+  /** Identifier of the user, token or node. Absent for `system` and `operator`. */
   readonly id?: string;
   /** Client IP address when the change came through the API. */
   readonly ip?: string;
 }
 
+/** What Shipkeep did on its own. */
 export const SYSTEM_ACTOR: Actor = { kind: 'system' };
+
+/**
+ * What the operator did, on the server, through the control plane's command line (ADR 0020,
+ * ADR 0037 section 5). No route acts as the operator.
+ */
+export const OPERATOR_ACTOR: Actor = { kind: 'operator' };
 
 /** The resource a change applies to. */
 export interface EventTarget {

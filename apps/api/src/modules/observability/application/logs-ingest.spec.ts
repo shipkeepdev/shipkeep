@@ -11,6 +11,8 @@ import { QuotaLimits } from '../../quotas/application/quota-limits';
 import { UNLIMITED } from '../../quotas/domain/quota';
 import { LOG_RATE, type LogRecord, MAX_LOG_WAIT_MS } from '../domain/logs';
 
+import type { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
+
 import { LogsIngest } from './logs-ingest';
 import type { LogsStore, MetricsTargets, MetricsTransaction } from './ports';
 
@@ -36,6 +38,7 @@ function world(
   limits?: { readonly waits: number; readonly writes: number },
   /** The organization's log volume a day (ADR 0037); none by default. */
   logs: number | null = null,
+  suspended = false,
 ) {
   const batches = new LogBatches();
   const asked: string[][] = [];
@@ -82,6 +85,9 @@ function world(
   const transaction = {
     runTenant: (_o: string, work: () => Promise<unknown>) => work(),
   } as MetricsTransaction;
+  const suspensions = {
+    isSuspended: () => Promise.resolve(suspended),
+  } as unknown as OrganizationSuspensions;
   const quotas = quotaWorld({ organization: { ...UNLIMITED, logs } });
   const volume = new LogVolume(
     new QuotaLimits(quotas.settings, quotas.store, quotas.transaction),
@@ -94,6 +100,7 @@ function world(
     batches,
     targets,
     transaction,
+    suspensions,
     volume,
     store,
     sleep === 'real' ? undefined : (ms) => (slept.push(ms), Promise.resolve()),
@@ -172,6 +179,43 @@ describe('log ingestion (ADR 0029)', () => {
     expect(
       world({ write: () => Promise.resolve(), query: () => Promise.resolve([]) }).batches.accepting,
     ).toBe(true);
+  });
+
+  it("acknowledges a suspended organization's batches and keeps none (ADR 0037, section 7)", async () => {
+    const written: LogRecord[][] = [];
+    const w = world(
+      {
+        write: (records) => (written.push([...records]), Promise.resolve()),
+        query: () => Promise.resolve([]),
+      },
+      undefined,
+      undefined,
+      null,
+      true,
+    );
+    await expect(
+      w.ingest.record(node, batchOf({ container: 'sk-web-r1-0', line: 'ready' }), kept, NOW),
+    ).resolves.toBeUndefined();
+    expect(written).toEqual([]);
+    expect(w.asked).toEqual([]);
+  });
+
+  it("acknowledges a suspended organization's batch even while the store is busy", async () => {
+    const written: LogRecord[][] = [];
+    const store: LogsStore = {
+      write: (records) => (written.push([...records]), Promise.resolve()),
+      query: () => Promise.resolve([]),
+    };
+    const batch = batchOf({ container: 'sk-web-r1-0', line: 'ready' });
+    // No write and no wait may start: an active organization's batch is refused and retried.
+    const full = { waits: 0, writes: 0 };
+    await expect(
+      world(store, undefined, full).ingest.record(node, batch, kept, NOW),
+    ).rejects.toThrow(LogsBusyError);
+    await expect(
+      world(store, undefined, full, null, true).ingest.record(node, batch, kept, NOW),
+    ).resolves.toBeUndefined();
+    expect(written).toEqual([]);
   });
 
   it('writes the node lines with the allocation labels, and drops the others', async () => {

@@ -4,7 +4,11 @@ import { MetadataScanner, type ModulesContainer, type Reflector } from '@nestjs/
 import type { Permission } from '@shipkeep/domain';
 
 import { API_TOKEN_ACCESS } from '../modules/identity/interface/api-token-access';
-import { ROUTE_ACCESS, type RouteAccess } from '../modules/identity/interface/route-access';
+import {
+  ALLOW_WHILE_SUSPENDED,
+  ROUTE_ACCESS,
+  type RouteAccess,
+} from '../modules/identity/interface/route-access';
 import { LEGAL_ACCOUNT_EXEMPT, LEGAL_DPA_EXEMPT } from '../modules/legal/interface/legal-access';
 import { ANONYMOUS } from '../platform/http/allow-anonymous';
 
@@ -19,6 +23,8 @@ export interface RouteRow {
   readonly legalExempt: boolean;
   /** A change open to an organization that has not accepted the current DPA. */
   readonly dpaExempt: boolean;
+  /** Declared open while its organization is suspended (ADR 0037). */
+  readonly openWhileSuspended: boolean;
 }
 
 /** Every registered controller route with its declared access, sorted by path then method. */
@@ -50,6 +56,9 @@ export function routeInventory(modules: ModulesContainer, reflector: Reflector):
             true,
           dpaExempt:
             reflector.getAllAndOverride<boolean | undefined>(LEGAL_DPA_EXEMPT, targets) === true,
+          openWhileSuspended:
+            reflector.getAllAndOverride<boolean | undefined>(ALLOW_WHILE_SUSPENDED, targets) ===
+            true,
         });
       }
     }

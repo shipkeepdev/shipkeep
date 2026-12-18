@@ -1,4 +1,4 @@
-import type { Secret } from '@shipkeep/domain';
+import type { Secret, SuspensionReason } from '@shipkeep/domain';
 
 export const PASSWORD_HASHER = Symbol('PasswordHasher');
 export interface PasswordHashing {
@@ -34,4 +34,31 @@ export interface IdentityMailer {
     token: Secret;
     expiresAt: Date;
   }): Promise<void>;
+}
+
+/**
+ * What the operator's suspensions tell the people they concern (ADR 0037, section 7): the reason
+ * code and slugs, never anything the operator typed.
+ */
+export type OperatorNotice =
+  | {
+      readonly kind: 'account_suspended';
+      readonly reason: SuspensionReason;
+      /** The slugs of the organizations suspended with it. */
+      readonly organizations: readonly string[];
+    }
+  | { readonly kind: 'account_unsuspended' }
+  | {
+      readonly kind: 'organization_suspended';
+      readonly reason: SuspensionReason;
+      readonly organization: string;
+    }
+  | { readonly kind: 'organization_unsuspended'; readonly organization: string };
+
+export const OPERATOR_NOTICES = Symbol('OperatorNotices');
+export interface OperatorNotices {
+  /** False when the installation sends no email (ADR 0020): nothing is then sent. */
+  readonly enabled: boolean;
+  /** Enqueues encrypted delivery in the current command transaction; never contacts SMTP here. */
+  notify(email: string, notice: OperatorNotice): Promise<void>;
 }

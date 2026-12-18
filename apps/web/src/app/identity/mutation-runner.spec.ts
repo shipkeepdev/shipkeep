@@ -117,6 +117,27 @@ describe('identity mutation runner', () => {
     expect(new Set(call.mock.calls.map(([key]) => key)).size).toBe(2);
   });
 
+  it("keeps an uncertain attempt's key through a suspension, and asks for no restart (ADR 0037)", async () => {
+    const suspended = new IdentityRequestError(409, 0, {
+      code: 'organization_suspended',
+      reason: 'terms',
+    });
+    const call = vi
+      .fn<(key: string) => Promise<void>>()
+      .mockRejectedValueOnce(new IdentityRequestError(0))
+      .mockRejectedValueOnce(suspended)
+      .mockResolvedValue(undefined);
+    const body = { name: 'fixture project' };
+    await runner.run(body, call);
+    await runner.run(body, call);
+    expect(runner.restartRequired()).toBe(false);
+    expect(runner.problem()).toContain('Reason: terms.');
+    // The refusal came before the server looked up that key: the first attempt may have
+    // committed, and only its key replays it once the suspension ends.
+    expect(await runner.run(body, call)).toEqual({ ok: true, value: undefined });
+    expect(new Set(call.mock.calls.map(([key]) => key)).size).toBe(1);
+  });
+
   it('asks for no restart at a quota, says which one, and sends a new key after it (ADR 0037)', async () => {
     const call = vi.fn<(key: string) => Promise<void>>();
     call.mockRejectedValue(

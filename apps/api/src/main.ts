@@ -30,6 +30,7 @@ import { API_VERSION } from './platform/health/health.controller';
 import { API_PREFIX } from './platform/http/constants';
 import { installWebApp } from './platform/http/web-app';
 import { buildOpenApiDocument, OPENAPI_JSON_PATH } from './platform/openapi/openapi';
+import { allowOperatorScope } from './platform/prisma/prisma-unit-of-work';
 import {
   needsPassword,
   OperatorUsageError,
@@ -85,13 +86,15 @@ async function main(): Promise<void> {
 }
 
 /**
- * `node main.js account|organization|server ...`: one command of the operator, then exit (ADR 0020,
- * ADR 0021). Nothing listens:
- * no HTTP port, no agent gateway, no deployment worker.
+ * `node main.js account|organization|server|usage|audit ...`: one command of the operator, then
+ * exit (ADR 0020, ADR 0021, ADR 0037). Nothing listens: no HTTP port, no agent gateway, no
+ * deployment worker.
  */
 async function operate(argv: readonly string[]): Promise<void> {
   // Read before anything starts: a mistyped command opens no database connection.
   const command = parseOperatorCommand(argv);
+  // This process alone may read across organizations; the one that serves requests never can.
+  allowOperatorScope();
   const password = needsPassword(command)
     ? await readPassword(process.stdin, process.stderr)
     : undefined;

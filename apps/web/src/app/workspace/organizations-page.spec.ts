@@ -44,7 +44,7 @@ describe('creating an organization', () => {
     vi.resetAllMocks();
     workspace.organizations.mockResolvedValue([]);
     workspace.createOrganization.mockResolvedValue({
-      organization: { id: ORG, name: 'Acme', slug: 'acme', ...stamp },
+      organization: { id: ORG, name: 'Acme', slug: 'acme', suspensionReason: null, ...stamp },
       session: {
         userId: 'fixture',
         email: 'person@example.com',

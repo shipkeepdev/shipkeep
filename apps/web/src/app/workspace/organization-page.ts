@@ -14,6 +14,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 
 import { IdentityRequestError } from '../identity/identity-api';
+import { organizationSuspendedText } from '../identity/suspension';
 import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
 import { ShellContext } from '../shell/shell-context';
@@ -64,6 +65,12 @@ const SECTIONS: readonly OrgSection[] = [
       </div>
       @if (missing()) {
         <div class="alert" role="alert">{{ missing() | t }}</div>
+      }
+      @if (suspended(); as notice) {
+        <div class="note note-warn" role="status">
+          <sk-icon name="alert-triangle" class="text-amber" />
+          <span>{{ notice | t }}</span>
+        </div>
       }
       <div class="grid items-start gap-7 md:grid-cols-[210px_minmax(0,1fr)]">
         <nav
@@ -160,6 +167,11 @@ export class OrganizationPage {
   protected readonly sections = SECTIONS;
   protected readonly organization = signal<Organization | null>(null);
   protected readonly missing = signal<string | null>(null);
+  /** The operator's suspension (ADR 0037): what the organization can still do, and why. */
+  protected readonly suspended = computed(() => {
+    const reason = this.organization()?.suspensionReason;
+    return reason ? organizationSuspendedText(reason) : null;
+  });
   private readonly query = toSignal(
     inject(ActivatedRoute).queryParamMap.pipe(map((q) => q.get('section'))),
   );

@@ -4,6 +4,8 @@ import { MetricsReportSchema } from '@shipkeep/proto-ts';
 
 import { MetricsReports } from '../../fleet/application/metrics-reports';
 
+import type { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
+
 import { MetricsIngest } from './metrics-ingest';
 import type { MetricsStore, MetricsTargets } from './ports';
 
@@ -20,6 +22,10 @@ const targets: MetricsTargets = {
   environments: () => Promise.resolve([]),
 };
 const transaction = { runTenant: <T>(_id: string, work: () => Promise<T>) => work() };
+/** Whether the organization is suspended: no, unless a test says so. */
+const suspensions = (suspended: boolean) =>
+  ({ isSuspended: () => Promise.resolve(suspended) }) as unknown as OrganizationSuspensions;
+const active = suspensions(false);
 const report = (sampledAt?: Date) =>
   create(MetricsReportSchema, {
     leaseEpoch: 1n,
@@ -30,7 +36,7 @@ const report = (sampledAt?: Date) =>
 describe('MetricsIngest', () => {
   it('registers with the stream only when a metrics store is configured', () => {
     const without = new MetricsReports();
-    new MetricsIngest(without, targets, transaction, null).onModuleInit();
+    new MetricsIngest(without, targets, transaction, active, null).onModuleInit();
     expect(without.accepting).toBe(false);
     const withStore = new MetricsReports();
     const store: MetricsStore = {
@@ -38,7 +44,7 @@ describe('MetricsIngest', () => {
       queryRange: () => Promise.resolve([]),
       queryInstant: () => Promise.resolve([]),
     };
-    new MetricsIngest(withStore, targets, transaction, store).onModuleInit();
+    new MetricsIngest(withStore, targets, transaction, active, store).onModuleInit();
     expect(withStore.accepting).toBe(true);
   });
 
@@ -52,7 +58,7 @@ describe('MetricsIngest', () => {
       queryRange: () => Promise.resolve([]),
       queryInstant: () => Promise.resolve([]),
     };
-    const ingest = new MetricsIngest(new MetricsReports(), targets, transaction, store);
+    const ingest = new MetricsIngest(new MetricsReports(), targets, transaction, active, store);
     for (let index = 0; index < 20; index++) ingest.accept(identity, report());
     return new Promise<void>((done) => {
       setTimeout(() => {
@@ -72,7 +78,7 @@ describe('MetricsIngest', () => {
       queryRange: () => Promise.resolve([]),
       queryInstant: () => Promise.resolve([]),
     };
-    const ingest = new MetricsIngest(new MetricsReports(), targets, transaction, store);
+    const ingest = new MetricsIngest(new MetricsReports(), targets, transaction, active, store);
     const now = new Date('2026-11-20T12:00:00Z');
     await ingest.record(
       identity,
@@ -84,5 +90,33 @@ describe('MetricsIngest', () => {
     await ingest.record(identity, report(new Date('2030-01-01T00:00:00Z')), now);
     const times = written.map((text) => text.trim().split('\n')[0]?.split(' ').at(-1));
     expect(times).toEqual([String(now.getTime() - 20_000), String(now.getTime())]);
+  });
+
+  it('accepts no report of a suspended organization (ADR 0037, section 7)', async () => {
+    const written: string[] = [];
+    const store: MetricsStore = {
+      write: (text) => {
+        written.push(text);
+        return Promise.resolve();
+      },
+      queryRange: () => Promise.resolve([]),
+      queryInstant: () => Promise.resolve([]),
+    };
+    const now = new Date('2026-11-20T12:00:00Z');
+    const suspended = new MetricsIngest(
+      new MetricsReports(),
+      targets,
+      transaction,
+      suspensions(true),
+      store,
+    );
+    await suspended.record(identity, report(now), now);
+    expect(written).toEqual([]);
+    await new MetricsIngest(new MetricsReports(), targets, transaction, active, store).record(
+      identity,
+      report(now),
+      now,
+    );
+    expect(written).toHaveLength(1);
   });
 });

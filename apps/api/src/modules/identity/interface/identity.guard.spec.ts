@@ -8,10 +8,12 @@ import {
   dpaAcceptanceRequired,
   LegalAcceptanceRequiredError,
   NotFoundError,
+  organizationSuspendedError,
   Secret,
 } from '@shipkeep/domain';
 import request from 'supertest';
 
+import { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import { LegalAcceptances } from '../../legal/application/legal-acceptances';
 import { DpaAcceptanceExempt, LegalAcceptanceExempt } from '../../legal/interface/legal-access';
@@ -32,7 +34,7 @@ import { AllowSignedBody } from '../../../platform/http/allow-anonymous';
 
 import { AllowAnonymous, IdentityGuard } from './identity.guard';
 import { AllowApiToken } from './api-token-access';
-import { AllowAccount, RequireTenant } from './route-access';
+import { AllowAccount, AllowWhileSuspended, RequireTenant } from './route-access';
 import { IdentityAttemptLimit, IdentityRateGuard } from './identity-rate.guard';
 import { authenticatedPrincipal, type IdentityRequest, principal } from './session-http';
 
@@ -71,6 +73,12 @@ class FixtureController {
   @AllowApiToken('profile.read')
   @LegalAcceptanceExempt()
   session() {
+    return { ok: true };
+  }
+  @Post('exports/:organizationId')
+  @RequireTenant('organization.read', 'organization')
+  @AllowWhileSuspended()
+  organizationExport() {
     return { ok: true };
   }
   @Post('rollback/:organizationId/:projectId/:environmentId')
@@ -132,6 +140,7 @@ describe('identity HTTP guards', () => {
   const requireTenant = vi.fn<TenantAccess['require']>();
   const requireAccount = vi.fn<LegalAcceptances['requireAccount']>();
   const requireOrganization = vi.fn<LegalAcceptances['requireOrganization']>();
+  const assertNotSuspended = vi.fn<OrganizationSuspensions['assertNotSuspended']>();
   const acquire = vi.fn<IdentityThrottle['acquire']>();
   const admit = vi.fn<RequestRates['admit']>();
   const record = vi.fn<QuotaRefusals['record']>();
@@ -146,6 +155,7 @@ describe('identity HTTP guards', () => {
         { provide: AppConfig, useValue: config },
         { provide: TenantAccess, useValue: { require: requireTenant } },
         { provide: LegalAcceptances, useValue: { requireAccount, requireOrganization } },
+        { provide: OrganizationSuspensions, useValue: { assertNotSuspended } },
         { provide: SessionCommands, useValue: { authenticate } },
         { provide: ApiTokenAuthentication, useValue: { authenticate: authenticateToken } },
         { provide: IDENTITY_THROTTLE, useValue: { acquire } },
@@ -169,6 +179,7 @@ describe('identity HTTP guards', () => {
     requireTenant.mockResolvedValue(undefined);
     requireAccount.mockResolvedValue(undefined);
     requireOrganization.mockResolvedValue(undefined);
+    assertNotSuspended.mockResolvedValue(undefined);
     admit.mockResolvedValue({ allowed: true });
     record.mockResolvedValue(true);
     authenticate.mockImplementation((token, supplied) => {
@@ -554,6 +565,58 @@ describe('identity HTTP guards', () => {
     );
     expect(acquire).toHaveBeenCalledTimes(1);
     await http().post('/fixture/token').set('Cookie', cookie).expect(403);
+  });
+
+  describe('a suspended organization (ADR 0037, section 7)', () => {
+    const write = () =>
+      http()
+        .post(resourcePath)
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .set('X-Shipkeep-CSRF', csrf);
+    beforeEach(() => {
+      assertNotSuspended.mockRejectedValue(organizationSuspendedError('abuse'));
+    });
+
+    it('refuses every change with its code and reason, for a session and an API token', async () => {
+      const refused = await write().expect(409);
+      expect(refused.body).toMatchObject({
+        code: 'organization_suspended',
+        details: { reason: 'abuse' },
+      });
+      expect(assertNotSuspended).toHaveBeenCalledWith(organizationId);
+      authenticateToken.mockResolvedValue({
+        user: { id: 'token-user', email: 'token@example.com', securityVersion: 1 },
+        token: { id: 'token-id', expiresAt: new Date(Date.now() + 60000) },
+      } as unknown as Awaited<ReturnType<ApiTokenAuthentication['authenticate']>>);
+      const bearer = await http()
+        .post(resourcePath)
+        .set('Authorization', `Bearer ${value}`)
+        .expect(409);
+      expect(bearer.body).toMatchObject({ code: 'organization_suspended' });
+    });
+
+    it('still answers reads, and the routes declared open while it lasts', async () => {
+      await http().get(resourcePath).set('Cookie', cookie).expect(200);
+      await http()
+        .post(`/fixture/exports/${organizationId}`)
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .set('X-Shipkeep-CSRF', csrf)
+        .expect(201);
+      expect(assertNotSuspended).not.toHaveBeenCalled();
+    });
+
+    it('tells nothing to whoever may not act on the organization', async () => {
+      requireTenant.mockRejectedValue(new NotFoundError('resource'));
+      await write().expect(404);
+      expect(assertNotSuspended).not.toHaveBeenCalled();
+    });
+
+    it('lets a change through once it ends', async () => {
+      assertNotSuspended.mockResolvedValue(undefined);
+      await write().expect(201);
+    });
   });
 
   it('rejects ambiguous cookies and never falls back from a bearer header to a session', async () => {

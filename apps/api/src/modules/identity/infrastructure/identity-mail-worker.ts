@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Secret } from '@shipkeep/domain';
+import { Secret, SUSPENSION_REASONS } from '@shipkeep/domain';
 import { z } from 'zod';
 
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
@@ -14,7 +14,7 @@ import {
 } from './private-identity-mail';
 
 const jobSchema = z.object({ id: z.uuid(), ciphertext: z.string().min(1).max(8192) }).strict();
-const messageSchema = z
+const tokenSchema = z
   .object({
     email: z.string().max(254),
     purpose: z.enum(['verify', 'reset']),
@@ -22,6 +22,29 @@ const messageSchema = z
     expiresAt: z.iso.datetime(),
   })
   .strict();
+/** An organization's slug as SPEC 4 allows it: nothing else reaches a notice. */
+const slug = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
+const reason = z.enum(SUSPENSION_REASONS);
+const noticeSchema = z
+  .object({
+    email: z.string().max(254),
+    purpose: z.literal('notice'),
+    notice: z.discriminatedUnion('kind', [
+      z
+        .object({
+          kind: z.literal('account_suspended'),
+          reason,
+          organizations: z.array(slug).max(1000),
+        })
+        .strict(),
+      z.object({ kind: z.literal('account_unsuspended') }).strict(),
+      z.object({ kind: z.literal('organization_suspended'), reason, organization: slug }).strict(),
+      z.object({ kind: z.literal('organization_unsuspended'), organization: slug }).strict(),
+    ]),
+    expiresAt: z.iso.datetime(),
+  })
+  .strict();
+const messageSchema = z.union([tokenSchema, noticeSchema]);
 
 @Injectable()
 export class IdentityMailWorker {
@@ -51,12 +74,16 @@ export class IdentityMailWorker {
               const input = messageSchema.parse(JSON.parse(plaintext.toString('utf8')) as unknown);
               const expiresAt = new Date(input.expiresAt);
               if (expiresAt.getTime() <= Date.now()) continue;
-              await this.delivery.deliver({
-                email: normalizeEmail(input.email),
-                purpose: input.purpose,
-                token: new Secret(input.token),
-                expiresAt,
-              });
+              await this.delivery.deliver(
+                input.purpose === 'notice'
+                  ? { ...input, email: normalizeEmail(input.email), expiresAt }
+                  : {
+                      email: normalizeEmail(input.email),
+                      purpose: input.purpose,
+                      token: new Secret(input.token),
+                      expiresAt,
+                    },
+              );
             } finally {
               plaintext.fill(0);
             }

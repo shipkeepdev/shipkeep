@@ -8,7 +8,11 @@ import { integrationApp } from '../../testing/integration-app';
 import type { IdentityMailer } from './application/identity-ports';
 import { IdentityMailWorker } from './infrastructure/identity-mail-worker';
 import { issueToken } from './infrastructure/identity-secrets';
-import { IDENTITY_MAIL_QUEUE, PrivateIdentityMail } from './infrastructure/private-identity-mail';
+import {
+  IDENTITY_MAIL_QUEUE,
+  type IdentityMessage,
+  PrivateIdentityMail,
+} from './infrastructure/private-identity-mail';
 
 describe('private identity email jobs against PostgreSQL', () => {
   let fixture: Awaited<ReturnType<typeof integrationApp>>;
@@ -71,7 +75,7 @@ describe('private identity email jobs against PostgreSQL', () => {
     jobs = new JobQueue(fixture.app.get(AppConfig));
     await jobs.onModuleInit();
     mail = new PrivateIdentityMail(jobs, database, envelope, fixture.app.get(AppConfig));
-    const received: Parameters<IdentityMailer['send']>[0][] = [];
+    const received: IdentityMessage[] = [];
     const worker = new IdentityMailWorker(jobs, mail, envelope, {
       deliver: (input) => {
         received.push(input);
@@ -85,13 +89,49 @@ describe('private identity email jobs against PostgreSQL', () => {
       },
       { timeout: 5000 },
     );
-    expect(received[0]?.token.expose()).toBe(message.token.expose());
+    const first = received.at(0);
+    expect(first?.purpose === 'notice' ? undefined : first?.token.expose()).toBe(
+      message.token.expose(),
+    );
     await vi.waitFor(
       async () => {
         expect((await jobs.findJobs(IDENTITY_MAIL_QUEUE))[0]?.state).toBe('completed');
       },
       { timeout: 5000 },
     );
+  });
+
+  it("queues an operator's notice as ciphertext, with its change, and delivers it (ADR 0037)", async () => {
+    const notice = {
+      kind: 'account_suspended',
+      reason: 'abuse',
+      organizations: ['tenant'],
+    } as const;
+    await expect(
+      database.run(async () => {
+        await mail.notify('owner@example.com', notice);
+        throw new Error('injected rollback');
+      }),
+    ).rejects.toThrow('injected rollback');
+    expect(await jobs.findJobs(IDENTITY_MAIL_QUEUE)).toHaveLength(0);
+    await database.run(() => mail.notify('owner@example.com', notice));
+    const stored = JSON.stringify(await jobs.findJobs(IDENTITY_MAIL_QUEUE));
+    expect(stored).not.toContain('owner@example.com');
+    expect(stored).not.toContain('abuse');
+    const received: IdentityMessage[] = [];
+    await new IdentityMailWorker(jobs, mail, envelope, {
+      deliver: (input) => {
+        received.push(input);
+        return Promise.resolve();
+      },
+    }).start();
+    await vi.waitFor(
+      () => {
+        expect(received).toHaveLength(1);
+      },
+      { timeout: 5000 },
+    );
+    expect(received[0]).toMatchObject({ email: 'owner@example.com', purpose: 'notice', notice });
   });
 
   it('retries failed delivery without storing a transport error or its credentials', async () => {

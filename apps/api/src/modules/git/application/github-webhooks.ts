@@ -5,6 +5,7 @@ import { createEvent, InvalidInputError, isTenantId, SYSTEM_ACTOR } from '@shipk
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { LegalAcceptances } from '../../legal/application/legal-acceptances';
+import { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
 import {
   deliveryHeaders,
   installationChange,
@@ -50,6 +51,7 @@ export class GithubWebhooks {
     @Inject(GITHUB_PUSHES) private readonly pushes: GithubPushes,
     private readonly events: DomainEventBus,
     private readonly legal: LegalAcceptances,
+    private readonly suspensions: OrganizationSuspensions,
   ) {}
 
   async receive(
@@ -81,6 +83,9 @@ export class GithubWebhooks {
     // the same delivery.
     const bodySha256 = new Uint8Array(createHash('sha256').update(body).digest());
     return this.transaction.runTenant(organizationId, async () => {
+      // A suspended organization's deliveries are ignored, and not recorded (ADR 0037, section
+      // 7): GitHub's redelivery once the suspension ends is applied. The answer is the same.
+      if (await this.suspensions.isSuspended(organizationId)) return 'ignored';
       if (!(await this.store.recordDelivery(organizationId, delivery, bodySha256, now)))
         return 'duplicate';
       switch (delivery.event) {

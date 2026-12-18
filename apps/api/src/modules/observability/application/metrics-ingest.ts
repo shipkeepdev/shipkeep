@@ -4,6 +4,7 @@ import type { MetricsReport } from '@shipkeep/proto-ts';
 
 import { MetricsReports } from '../../fleet/application/metrics-reports';
 import type { NodeIdentity } from '../../fleet/domain/node-identity';
+import { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
 import { exposition, type Measures, samples, validMeasures } from '../domain/metrics';
 
 import {
@@ -69,6 +70,7 @@ export class MetricsIngest implements OnModuleInit {
     private readonly reports: MetricsReports,
     @Inject(METRICS_TARGETS) private readonly targets: MetricsTargets,
     @Inject(METRICS_TRANSACTION) private readonly transaction: MetricsTransaction,
+    private readonly suspensions: OrganizationSuspensions,
     @Optional() @Inject(METRICS_STORE) private readonly store: MetricsStore | null,
   ) {}
 
@@ -110,14 +112,18 @@ export class MetricsIngest implements OnModuleInit {
       this.logger.warn({ nodeId: identity.nodeId }, 'invalid metrics report ignored');
       return;
     }
-    const found = await this.transaction.runTenant(identity.organizationId, () =>
-      this.targets.onNode(
-        identity.organizationId,
-        identity.nodeId,
-        measures.containers.map((container) => container.name),
-        measures.hosts.map((host) => host.host),
-      ),
+    const found = await this.transaction.runTenant(identity.organizationId, async () =>
+      // A suspended organization's reports are no longer accepted (ADR 0037, section 7).
+      (await this.suspensions.isSuspended(identity.organizationId))
+        ? undefined
+        : this.targets.onNode(
+            identity.organizationId,
+            identity.nodeId,
+            measures.containers.map((container) => container.name),
+            measures.hosts.map((host) => host.host),
+          ),
     );
+    if (!found) return;
     const sampled = report.sampledAt ? timestampDate(report.sampledAt) : now;
     const at = Math.abs(sampled.getTime() - now.getTime()) <= MAX_SKEW_MS ? sampled : now;
     await store.write(exposition(samples(measures, identity, found.containers, found.hosts), at));

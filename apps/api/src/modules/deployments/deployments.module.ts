@@ -16,6 +16,7 @@ import { SecretsModule } from '../secrets/secrets.module';
 import { AllocationObservations } from './application/allocation-observations';
 import { DeploymentCommands } from './application/deployment-commands';
 import { PushDeployments } from './application/push-deployments';
+import { SuspendedDeployments } from './application/suspended-deployments';
 import { DeploymentPipeline } from './application/deployment-pipeline';
 import { ExecSessions } from './application/exec-sessions';
 import {
@@ -96,6 +97,7 @@ import { LegalModule } from '../legal/legal.module';
     DeploymentQueue,
     { provide: DEPLOYMENT_WAKER, useExisting: DeploymentQueue },
     DeploymentPipeline,
+    SuspendedDeployments,
     { provide: OBSERVATION_STORE, useClass: PrismaObservationStore },
     AllocationObservations,
     DeploymentWorker,
