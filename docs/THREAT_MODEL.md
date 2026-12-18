@@ -20,6 +20,7 @@ Git providers ──webhooks──> Control plane API
 Agents ──mTLS gRPC (outbound)──> Control plane agent gateway
 Nodes <──WireGuard──> Nodes
 Build containers (untrusted code) inside rootless BuildKit
+Operator (root on the control plane's host) ──> everything the control plane holds and sends
 ```
 
 ## Lessons from Coolify's 2025-2026 CVEs
@@ -73,6 +74,37 @@ Build containers (untrusted code) inside rootless BuildKit
 | E3  | Developer escalates to protected environment                                                                                           | RBAC checks on deploy, exec, secrets                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | RBAC matrix tests                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | E5  | A server of the mesh (ADR 0033) reaches SSH, the Docker API or another service of another server, or is forwarded through it           | The agent's own nftables table, `inet shipkeep_mesh`, accepts on `shipkeep0` only replies to connections the server opened and ICMP echo, drops everything else, and drops what would be forwarded from or to `shipkeep0`. The agent writes it at start, again as soon as nftables' notifications report it removed or changed, and checks it every 30 seconds, each time in one transaction, so a removed or changed table comes back whole within one netlink round trip, and it never depends on the installer or a migration (#604). The interface comes up only after a write that succeeded.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Unit tests of the rules and of the keeper (logged once, recovers). Real tests as root in a throwaway network namespace (CI): the table is written whole, once, and put back by its notifications alone, within 2 seconds, after a deletion, an added accept rule, a dormant flag and `flush ruleset`, with no further write once it is intact; between two namespaces, a peer reaches the server's service only while the table is missing, and the next check puts it back |
 | E6  | A container reaches another environment, or a host service of another server, through the mesh (ADR 0034)                              | Built in the agent and the installer (ADR 0034). The installer sets the mark in `daemon.json` and refuses to overwrite another value, and after Docker restarts it checks that Docker's forwarding rules hold the mark. Docker drops forwarded traffic to unpublished ports, and accepts only packets marked by the agent's table, which marks the first packet of a connection between subnets of one environment, or from a peer's mesh address to a local upstream (address and port) that a route of that peer names. A compromised server reaches on the others only the environments it holds and those upstreams.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+
+## The operator of a shared control plane
+
+Shipkeep Cloud (ADR 0037) runs one control plane for many organizations. Its operator, root on the control plane's host, and the hosting provider below it, which controls the VM, are trusted by every organization at once.
+
+**What they can technically do:**
+
+- Read every secret. The key-encryption key is a file on the host, and it opens every data key (SPEC 9): application secrets, registry credentials, the private keys of the organizations' GitHub Apps (and through them the repositories they reach), and second-factor seeds.
+- Read everything else the control plane stores: configuration, the audit log, images built from the customers' code, and logs, which may hold personal data of the customers' own users.
+- Send any action of the closed list to every connected server. They can run any container the container spec allows and open exec sessions in the customers' containers, so they can read and change the data those applications reach.
+- Rewrite the database, the audit log included.
+
+**What they cannot do:**
+
+- Get a shell on a customer's host. The control plane holds no SSH key, and the container spec cannot express privileged mode, host namespaces, devices or bind mounts.
+- Keep control of a server whose owner stops its agent. The owner's applications keep running (CLAUDE.md rule 10).
+
+**Mitigations:**
+
+- **No web role above organizations.** Operator actions run only as commands on the host, and are audited in the affected organizations' logs with the actor `operator`. There is no impersonation and no support access to customer data through the product; adding either needs an ADR.
+- **Host access.** SSH keys only, from known addresses, held by the maintainer alone at first. A second factor on the provider's console. Automatic security updates. Only ports 80, 443 and 7443 are open to everyone. The key-encryption key and the backup keys are readable by root and the control plane's container only.
+- **Backups.** Archives are encrypted to a key kept off the host (ADR 0026), so the backup provider reads nothing.
+- **Customer controls.** Removing a server revokes its certificate, and stopping the agent cuts all control at once.
+- **Disclosure.** The privacy policy and the DPA name the hosting partner and the backup provider as sub-processors.
+
+**Residual risks:**
+
+- A compromise of the control plane or of its host reaches every organization at once. Dedicated control planes (#619) and self-hosting stay the answer for those who cannot accept it.
+- The hosting provider has the same power as root. Disk encryption inside the VM does not change that.
+- The audit log protects against mistakes and against misuse through the product, not against root, which can rewrite the database. A copy of audit events appended off the host would make a silent change detectable; it is left for later.
+- Between tenants, quotas (ADR 0037, #621) keep one organization from exhausting the shared disk, the log store or the API, not from slowing the others within its quotas.
 
 ## Security engineering requirements
 
