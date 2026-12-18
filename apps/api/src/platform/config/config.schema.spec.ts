@@ -73,6 +73,74 @@ describe('parseConfig', () => {
     ).toThrow(/SMTP_PASSWORD/);
   });
 
+  it('leaves every quota and abuse limit unlimited when unset or empty (ADR 0037)', () => {
+    const names = [
+      'SHIPKEEP_QUOTA_SERVERS',
+      'SHIPKEEP_QUOTA_REGISTRY',
+      'SHIPKEEP_QUOTA_LOGS_PER_DAY',
+      'SHIPKEEP_QUOTA_DEPLOYMENTS_PER_HOUR',
+      'SHIPKEEP_QUOTA_API_REQUESTS_PER_MINUTE',
+      'SHIPKEEP_MAX_OWNED_ORGANIZATIONS',
+      'SHIPKEEP_ORGANIZATIONS_PER_NETWORK_PER_DAY',
+    ] as const;
+    const unset = parseConfig(minimal);
+    const empty = parseConfig({ ...minimal, ...Object.fromEntries(names.map((n) => [n, ''])) });
+    for (const name of names) {
+      expect(unset[name], name).toBeUndefined();
+      expect(empty[name], name).toBeUndefined();
+    }
+  });
+
+  it('reads the cloud quotas, sizes with their binary unit (ADR 0037)', () => {
+    const cfg = parseConfig({
+      ...minimal,
+      SHIPKEEP_QUOTA_SERVERS: '3',
+      SHIPKEEP_QUOTA_REGISTRY: '5GiB',
+      SHIPKEEP_QUOTA_LOGS_PER_DAY: '512MiB',
+      SHIPKEEP_QUOTA_DEPLOYMENTS_PER_HOUR: '30',
+      SHIPKEEP_QUOTA_API_REQUESTS_PER_MINUTE: '1200',
+      SHIPKEEP_MAX_OWNED_ORGANIZATIONS: '3',
+      SHIPKEEP_ORGANIZATIONS_PER_NETWORK_PER_DAY: '10',
+    });
+    expect(cfg.SHIPKEEP_QUOTA_SERVERS).toBe(3);
+    expect(cfg.SHIPKEEP_QUOTA_REGISTRY).toBe(5 * 1024 ** 3);
+    expect(cfg.SHIPKEEP_QUOTA_LOGS_PER_DAY).toBe(512 * 1024 ** 2);
+    expect(cfg.SHIPKEEP_QUOTA_DEPLOYMENTS_PER_HOUR).toBe(30);
+    expect(cfg.SHIPKEEP_QUOTA_API_REQUESTS_PER_MINUTE).toBe(1200);
+    expect(cfg.SHIPKEEP_MAX_OWNED_ORGANIZATIONS).toBe(3);
+    expect(cfg.SHIPKEEP_ORGANIZATIONS_PER_NETWORK_PER_DAY).toBe(10);
+    // A size in bytes, or in KiB, MiB, GiB or TiB; zero is a limit too.
+    expect(
+      parseConfig({ ...minimal, SHIPKEEP_QUOTA_REGISTRY: '1000' }).SHIPKEEP_QUOTA_REGISTRY,
+    ).toBe(1000);
+    expect(
+      parseConfig({ ...minimal, SHIPKEEP_QUOTA_LOGS_PER_DAY: '1TiB' }).SHIPKEEP_QUOTA_LOGS_PER_DAY,
+    ).toBe(1024 ** 4);
+    expect(parseConfig({ ...minimal, SHIPKEEP_QUOTA_SERVERS: '0' }).SHIPKEEP_QUOTA_SERVERS).toBe(0);
+  });
+
+  it('refuses a malformed, negative, fractional or oversized quota', () => {
+    for (const [name, value] of [
+      ['SHIPKEEP_QUOTA_SERVERS', '-1'],
+      ['SHIPKEEP_QUOTA_SERVERS', '2.5'],
+      ['SHIPKEEP_QUOTA_SERVERS', 'three'],
+      ['SHIPKEEP_QUOTA_SERVERS', '1000001'],
+      ['SHIPKEEP_QUOTA_REGISTRY', '5 GiB'],
+      ['SHIPKEEP_QUOTA_REGISTRY', '5GB'],
+      ['SHIPKEEP_QUOTA_REGISTRY', '5gib'],
+      ['SHIPKEEP_QUOTA_REGISTRY', '-5GiB'],
+      ['SHIPKEEP_QUOTA_REGISTRY', '0x10'],
+      ['SHIPKEEP_QUOTA_REGISTRY', '99999999TiB'],
+      ['SHIPKEEP_QUOTA_LOGS_PER_DAY', '1e9'],
+      ['SHIPKEEP_QUOTA_DEPLOYMENTS_PER_HOUR', '-3'],
+      // The API of an organization cannot be closed to its own members by a setting.
+      ['SHIPKEEP_QUOTA_API_REQUESTS_PER_MINUTE', '0'],
+      ['SHIPKEEP_MAX_OWNED_ORGANIZATIONS', '-1'],
+      ['SHIPKEEP_ORGANIZATIONS_PER_NETWORK_PER_DAY', '0'],
+    ] as const)
+      expect(() => parseConfig({ ...minimal, [name]: value }), `${name}=${value}`).toThrow(name);
+  });
+
   it('coerces and bounds numbers', () => {
     expect(parseConfig({ ...minimal, API_PORT: '8080' }).API_PORT).toBe(8080);
     expect(() => parseConfig({ ...minimal, API_PORT: '70000' })).toThrow(/API_PORT/);

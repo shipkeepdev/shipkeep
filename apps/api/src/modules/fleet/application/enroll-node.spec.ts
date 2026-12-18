@@ -1,6 +1,11 @@
 import { ConflictError, type DomainEvent, Secret } from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { quotaWorld } from '../../../testing/memory-quotas';
+import { OrganizationQuotas } from '../../quotas/application/organization-quotas';
+import { QuotaLimits } from '../../quotas/application/quota-limits';
+import { QuotaRefusals } from '../../quotas/application/quota-refusals';
+import { UNLIMITED } from '../../quotas/domain/quota';
 import { JoinTokenRejectedError } from '../domain/join-token';
 import { DEFAULT_WIREGUARD_POOL, parseWireGuardPool } from '../domain/wireguard';
 
@@ -20,7 +25,7 @@ import { WireGuardAddresses } from './wireguard-addresses';
 const org = '0192f0c0-0000-7000-8000-0000000000aa';
 const actor = { kind: 'user' as const, id: 'usr_1', ip: '203.0.113.5' };
 
-function setup() {
+function setup(servers: number | null = null) {
   const bus = new DomainEventBus();
   const published: DomainEvent[] = [];
   bus.subscribe((e) => {
@@ -31,7 +36,25 @@ function setup() {
   const nodes = new MemoryNodeStore();
   const ca = new FakeCertificateAuthority();
   const transaction = new RecordingTransaction();
-  const issue = new IssueJoinToken(tokens, ca, bus, transaction);
+  // The organization's quota of servers (ADR 0037), counted on the nodes enrolled here.
+  const world = quotaWorld({ organization: { ...UNLIMITED, servers } });
+  const quotaStore = {
+    ...world.store,
+    serversInUse: (organizationId: string) =>
+      Promise.resolve(
+        nodes.nodes.filter(
+          (node) => node.organizationId === organizationId && node.status !== 'removed',
+        ).length,
+      ),
+  };
+  const quotas = new OrganizationQuotas(
+    new QuotaLimits(world.settings, quotaStore, world.transaction),
+    quotaStore,
+    world.transaction,
+    bus,
+  );
+  const refusals = new QuotaRefusals(world.windows, world.transaction, bus);
+  const issue = new IssueJoinToken(tokens, ca, bus, transaction, quotas);
   const wireguard = new MemoryWireGuardStore(nodes);
   const pool = parseWireGuardPool(DEFAULT_WIREGUARD_POOL);
   if (!pool) throw new Error('no pool');
@@ -44,8 +67,10 @@ function setup() {
     bus,
     transaction,
     addresses,
+    quotas,
+    refusals,
   );
-  return { bus, published, tokens, nodes, ca, issue, enroll, transaction, wireguard };
+  return { bus, published, tokens, nodes, ca, issue, enroll, transaction, wireguard, world };
 }
 
 describe('IssueJoinToken', () => {
@@ -63,6 +88,81 @@ describe('IssueJoinToken', () => {
     expect(published.map((e) => e.type)).toEqual(['fleet.join_token.issued']);
     expect(published[0]?.target).toEqual({ type: 'join_token', id: result.id });
     expect(JSON.stringify(published)).not.toContain(result.value.expose());
+  });
+});
+
+describe('the servers quota (ADR 0037)', () => {
+  const enrollWith = (
+    enroll: EnrollNode,
+    token: { value: Secret },
+    hostname: string,
+  ): ReturnType<EnrollNode['execute']> =>
+    enroll.execute({
+      joinToken: token.value,
+      csrPem: FAKE_CSR,
+      facts: { hostname },
+      agentVersion: '0.1.0',
+    });
+
+  it('issues join tokens and enrolls below the limit, and refuses both at it', async () => {
+    const { issue, enroll, nodes, published } = setup(2);
+    const first = await issue.execute({ organizationId: org, actor });
+    // Tokens are not servers: three may wait for two places.
+    const second = await issue.execute({ organizationId: org, actor });
+    const third = await issue.execute({ organizationId: org, actor });
+    await enrollWith(enroll, first, 'one');
+    await enrollWith(enroll, second, 'two');
+    await expect(enrollWith(enroll, third, 'three')).rejects.toMatchObject({
+      code: 'quota_exceeded',
+      details: { quota: 'servers', limit: 2, used: 2 },
+    });
+    await expect(issue.execute({ organizationId: org, actor })).rejects.toMatchObject({
+      code: 'quota_exceeded',
+      details: { quota: 'servers', limit: 2, used: 2 },
+    });
+    expect(nodes.nodes).toHaveLength(2);
+    // The enrollment's refusal is audited once in the hour, as the system's.
+    await expect(enrollWith(enroll, third, 'three')).rejects.toMatchObject({
+      code: 'quota_exceeded',
+    });
+    const refusals = published.filter((event) => event.type === 'quota.exceeded');
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]).toMatchObject({
+      organizationId: org,
+      actor: { kind: 'system' },
+      payload: { quota: 'servers', limit: 2, used: 2 },
+    });
+  });
+
+  it('counts no removed server, and never touches one that runs', async () => {
+    const { issue, enroll, nodes } = setup(1);
+    await enrollWith(enroll, await issue.execute({ organizationId: org, actor }), 'one');
+    await expect(issue.execute({ organizationId: org, actor })).rejects.toMatchObject({
+      code: 'quota_exceeded',
+    });
+    expect(nodes.nodes.map((node) => node.status)).toEqual(['enrolling']);
+    const removed = nodes.nodes.at(0);
+    if (!removed) throw new Error('no node');
+    nodes.nodes[0] = { ...removed, status: 'removed' };
+    await enrollWith(enroll, await issue.execute({ organizationId: org, actor }), 'two');
+  });
+
+  it('serializes the enrollments of one organization on the quota, and checks nothing unlimited', async () => {
+    const limited = setup(5);
+    await enrollWith(
+      limited.enroll,
+      await limited.issue.execute({ organizationId: org, actor }),
+      'one',
+    );
+    expect(limited.world.locks).toEqual([`${org}:servers`]);
+    const unlimited = setup();
+    for (const name of ['a', 'b', 'c'])
+      await enrollWith(
+        unlimited.enroll,
+        await unlimited.issue.execute({ organizationId: org, actor }),
+        name,
+      );
+    expect(unlimited.world.locks).toEqual([]);
   });
 });
 

@@ -127,6 +127,15 @@ services:
       REGISTRY_JWKS_FILE: /var/lib/shipkeep-registry/jwks.json
       # The registry's API on the Compose network, for image retention (ADR 0030).
       REGISTRY_URL: http://registry:5000
+      # Quotas per organization and abuse limits (ADR 0037, SPEC 8.2), each unlimited when empty;
+      # set them in .env for a shared control plane.
+      SHIPKEEP_QUOTA_SERVERS: ${SHIPKEEP_QUOTA_SERVERS:-}
+      SHIPKEEP_QUOTA_REGISTRY: ${SHIPKEEP_QUOTA_REGISTRY:-}
+      SHIPKEEP_QUOTA_LOGS_PER_DAY: ${SHIPKEEP_QUOTA_LOGS_PER_DAY:-}
+      SHIPKEEP_QUOTA_DEPLOYMENTS_PER_HOUR: ${SHIPKEEP_QUOTA_DEPLOYMENTS_PER_HOUR:-}
+      SHIPKEEP_QUOTA_API_REQUESTS_PER_MINUTE: ${SHIPKEEP_QUOTA_API_REQUESTS_PER_MINUTE:-}
+      SHIPKEEP_MAX_OWNED_ORGANIZATIONS: ${SHIPKEEP_MAX_OWNED_ORGANIZATIONS:-}
+      SHIPKEEP_ORGANIZATIONS_PER_NETWORK_PER_DAY: ${SHIPKEEP_ORGANIZATIONS_PER_NETWORK_PER_DAY:-}
     volumes:
       - keys:/var/lib/shipkeep:ro
       - registry-auth:/var/lib/shipkeep-registry

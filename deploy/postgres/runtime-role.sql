@@ -57,6 +57,10 @@ GRANT SELECT,INSERT,DELETE ON registry_grants TO shipkeep_runtime;
 GRANT SELECT,INSERT ON audit_events,data_encryption_keys,installation_keys TO shipkeep_runtime;
 -- WireGuard ranges are given, never moved; an organization's goes with it (ADR 0033).
 GRANT SELECT,INSERT ON wireguard_ranges TO shipkeep_runtime;
+-- Quota overrides and usage (ADR 0037): set, reset to the default and measured in place; they go
+-- with their organization or account by cascade. Expired quota windows are removed.
+GRANT SELECT,INSERT,UPDATE ON organization_quotas,organization_usage,account_limits TO shipkeep_runtime;
+GRANT SELECT,INSERT,UPDATE,DELETE ON quota_windows TO shipkeep_runtime;
 
 -- pg-boss administers only its dedicated schema. Transfer existing queue objects explicitly;
 -- never REASSIGN OWNED globally, which could transfer tenant tables to the runtime role.

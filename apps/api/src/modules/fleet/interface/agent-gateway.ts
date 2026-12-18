@@ -239,11 +239,14 @@ export class AgentGateway implements OnModuleDestroy {
             error.message,
             error.kind === 'unauthorized'
               ? Code.Unauthenticated
-              : error.kind === 'conflict'
-                ? Code.AlreadyExists
-                : error.kind === 'unavailable'
-                  ? Code.Unavailable
-                  : Code.InvalidArgument,
+              : // A quota of the organization (ADR 0037): the installer says so plainly.
+                error.code === 'quota_exceeded' || error.kind === 'rate_limited'
+                ? Code.ResourceExhausted
+                : error.kind === 'conflict'
+                  ? Code.AlreadyExists
+                  : error.kind === 'unavailable'
+                    ? Code.Unavailable
+                    : Code.InvalidArgument,
           );
         throw new ConnectError('agent gateway request failed', Code.Internal);
       }

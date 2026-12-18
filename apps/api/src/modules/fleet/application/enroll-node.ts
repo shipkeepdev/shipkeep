@@ -1,8 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { ConflictError, InvalidInputError, type Secret } from '@shipkeep/domain';
+import { ConflictError, InvalidInputError, type Secret, SYSTEM_ACTOR } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { OrganizationQuotas } from '../../quotas/application/organization-quotas';
+import { QuotaRefusals } from '../../quotas/application/quota-refusals';
+import { QuotaExceededError } from '../../quotas/domain/quota';
 import { nodeEnrolled } from '../domain/events';
 import {
   evaluateJoinToken,
@@ -64,7 +67,8 @@ const MAX_CSR_BYTES = 8 * 1024;
 
 /**
  * Enrolls a node: validates the join token, signs its CSR, records the node and its certificate,
- * consumes the token and emits the audit event (SPEC section 3.2, ARCHITECTURE flow 1).
+ * consumes the token and emits the audit event (SPEC section 3.2, ARCHITECTURE flow 1). A node past
+ * its organization's quota of servers is refused, its token left unused (ADR 0037, section 6).
  */
 @Injectable()
 export class EnrollNode {
@@ -76,12 +80,21 @@ export class EnrollNode {
     private readonly events: DomainEventBus,
     @Inject(FLEET_TRANSACTION) private readonly transaction: FleetTransaction,
     private readonly wireguard: WireGuardAddresses,
+    private readonly quotas: OrganizationQuotas,
+    private readonly refusals: QuotaRefusals,
   ) {}
 
   async execute(command: EnrollNodeCommand, now = new Date()): Promise<EnrollNodeResult> {
     // Before any transaction: a malformed request costs no database work (#346).
     this.validate(command);
-    return this.transaction.run(() => this.enroll(command, now));
+    try {
+      return await this.transaction.run(() => this.enroll(command, now));
+    } catch (error: unknown) {
+      // The enrollment rolled back; its refusal is audited on its own, once an hour.
+      if (error instanceof QuotaExceededError)
+        await this.refusals.record(error.refusal, SYSTEM_ACTOR, now);
+      throw error;
+    }
   }
 
   /** Refuses a request that cannot enroll whatever the database holds. Touches nothing. */
@@ -129,6 +142,8 @@ export class EnrollNode {
     now: Date,
   ): Promise<EnrollNodeResult> {
     const organizationId = token.organizationId;
+    // Enrollments of one organization pass this one at a time: two cannot take its last place.
+    await this.quotas.assertServer(organizationId, true);
 
     const facts = sanitizeFacts(command.facts);
     const name = this.resolveName(command.name, facts);

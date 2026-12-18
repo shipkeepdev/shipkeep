@@ -80,6 +80,7 @@ import { NodeLiveness } from './application/node-liveness';
 import { LogBatches } from './application/log-batches';
 import { MetricsReports } from './application/metrics-reports';
 import { StateReports } from './application/state-reports';
+import { QuotasModule } from '../quotas/quotas.module';
 
 /**
  * Fleet: nodes, enrollment, certificates (SPEC section 3.2). Agents use the gRPC gateway;
@@ -93,6 +94,7 @@ import { StateReports } from './application/state-reports';
     ConfirmationsModule,
     JobsModule,
     AuditModule,
+    QuotasModule,
   ],
   controllers: [FleetAdministrationController],
   providers: [

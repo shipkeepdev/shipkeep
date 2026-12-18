@@ -1,11 +1,20 @@
 import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { ConflictError, type Permission, type ResourceContext, Secret } from '@shipkeep/domain';
+import {
+  type Actor,
+  ConflictError,
+  type Permission,
+  type ResourceContext,
+  Secret,
+} from '@shipkeep/domain';
 import type { Response } from 'express';
 
 import { AppConfig } from '../../../platform/config/app-config';
 import { ANONYMOUS, SIGNED_BODY } from '../../../platform/http/allow-anonymous';
 import { TenantAccess } from '../../organizations/application/tenant-access';
+import { QuotaRefusals } from '../../quotas/application/quota-refusals';
+import { RequestRates } from '../../quotas/application/request-rates';
+import { QuotaRateLimitedError } from '../../quotas/domain/quota';
 import { ApiTokenAuthentication } from '../application/api-token-authentication';
 import { IDENTITY_THROTTLE, type IdentityThrottle } from '../application/identity-throttle';
 import { SessionCommands } from '../application/session-commands';
@@ -48,6 +57,8 @@ export class IdentityGuard implements CanActivate {
     private readonly tokens: ApiTokenAuthentication,
     private readonly tenants: TenantAccess,
     @Inject(IDENTITY_THROTTLE) private readonly throttle: IdentityThrottle,
+    private readonly rates: RequestRates,
+    private readonly refusals: QuotaRefusals,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -102,7 +113,10 @@ export class IdentityGuard implements CanActivate {
     // check (routeTarget, above) runs earlier, and its refusal is the same for everyone.
     const shown = request.headers[SHOWN_ACCOUNT];
     if (shown !== undefined && shown !== user.id) throw sessionAccountChanged();
-    if (access.kind === 'tenant') await this.tenants.require(user.id, access.permission, target);
+    if (access.kind === 'tenant') {
+      await this.tenants.require(user.id, access.permission, target);
+      await this.admitOrganization(target, { kind: 'user', id: user.id, ip });
+    }
     request.identity = {
       kind: 'session',
       userId: user.id,
@@ -114,6 +128,27 @@ export class IdentityGuard implements CanActivate {
       token,
     };
     return true;
+  }
+
+  /**
+   * The organization's API requests a minute (ADR 0037, section 6), counted once the request is
+   * authenticated and authorized, before its route: a request refused for its credentials or its
+   * access costs the organization nothing. Past the limit, `429 rate_limited` with `Retry-After`;
+   * the first refusal of the hour is audited.
+   */
+  private async admitOrganization(target: ResourceContext, actor: Actor): Promise<void> {
+    const organizationId = target.organizationId;
+    if (organizationId === undefined) return;
+    const decision = await this.rates.admit(organizationId);
+    if (decision.allowed) return;
+    const refused = new QuotaRateLimitedError(
+      'api_requests',
+      decision.limit,
+      decision.retryAfterSeconds,
+      { organizationId },
+    );
+    await this.refusals.record(refused.refusal, actor);
+    throw refused;
   }
 
   private async bearer(
@@ -142,6 +177,12 @@ export class IdentityGuard implements CanActivate {
     if (!value || permission !== expected) throw new AuthenticationError();
     const credential = new Secret(value);
     const { user, token } = await this.tokens.authenticate(credential, permission, target);
+    if (access.kind === 'tenant')
+      await this.admitOrganization(target, {
+        kind: 'api_token',
+        id: token.id,
+        ip: clientIp(request),
+      });
     request.identity = {
       kind: 'api_token',
       userId: user.id,

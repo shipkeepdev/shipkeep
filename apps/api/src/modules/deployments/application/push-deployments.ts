@@ -2,6 +2,8 @@ import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs
 import { createEvent, isDomainError, SYSTEM_ACTOR } from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { QuotaRefusals } from '../../quotas/application/quota-refusals';
+import { isQuotaRefusal } from '../../quotas/domain/quota';
 import { ApplicationCommands } from '../../apps/application/application-commands';
 import {
   type FollowerPage,
@@ -33,6 +35,7 @@ export class PushDeployments {
     private readonly applications: ApplicationCommands,
     private readonly deployments: DeploymentCommands,
     private readonly events: DomainEventBus,
+    private readonly refusals: QuotaRefusals,
   ) {}
 
   /**
@@ -120,6 +123,8 @@ export class PushDeployments {
   ): Promise<void> {
     if (!isDomainError(error)) throw error;
     this.logger.warn({ applicationId: application.id, code: error.code }, 'push not deployed');
+    // A quota's refusal is audited once an hour as well (ADR 0037).
+    if (isQuotaRefusal(error)) await this.refusals.record(error.refusal, SYSTEM_ACTOR, now);
     await this.transaction.runTenant(push.organizationId, () =>
       this.events.publish([
         createEvent({
