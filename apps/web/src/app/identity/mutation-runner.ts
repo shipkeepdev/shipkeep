@@ -7,7 +7,7 @@ import {
   ORGANIZATION_SUSPENDED,
 } from './identity-api';
 
-/** Conflicts that no retry and no fresh start can change: the refusal is certain. */
+/** Conflicts that no fresh start can change: the form offers none. */
 const SETTLED: ReadonlySet<string | undefined> = new Set([
   EMAIL_NOT_CONFIGURED,
   ORGANIZATION_SUSPENDED,
@@ -97,14 +97,16 @@ export class MutationRunner {
       } else if (error instanceof IdentityRequestError) {
         this.lastStatus.set(error.status);
         this.failure.set(error.message);
-        // A conflict is settled by starting again, except those no retry can change.
-        const settled = SETTLED.has(error.problem?.code);
-        this.restart.set(error.status === 409 && !settled);
+        // A conflict is settled by starting again, except those no fresh start can change.
+        this.restart.set(error.status === 409 && !SETTLED.has(error.problem?.code));
         // A timeout may follow a commit, and a later retry can be throttled before replay lookup.
         // Keep the original key through 429 too, or the next retry could duplicate that commit.
         // An installation without email refuses before anything happens: that outcome is certain.
+        // A suspended organization's refusal also comes before the stored result is looked up,
+        // like a rate limit: an earlier uncertain attempt may still have committed, and only its
+        // key replays it once the suspension ends (ADR 0037), so that key is kept.
         if (
-          settled ||
+          error.problem?.code === EMAIL_NOT_CONFIGURED ||
           (error.status >= 400 && error.status < 500 && ![408, 409, 429].includes(error.status))
         )
           this.#attempt.reset();
