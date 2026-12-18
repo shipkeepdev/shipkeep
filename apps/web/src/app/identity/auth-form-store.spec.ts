@@ -15,7 +15,11 @@ describe('account forms', () => {
     requestPasswordReset: vi.fn<IdentityApi['requestPasswordReset']>(),
     resetPassword: vi.fn<IdentityApi['resetPassword']>(),
   };
-  const session = { login: vi.fn<SessionStore['login']>(), clear: vi.fn() };
+  const session = {
+    login: vi.fn<SessionStore['login']>(),
+    keep: vi.fn<SessionStore['keep']>(),
+    clear: vi.fn(),
+  };
   let store: AuthFormStore;
   beforeEach(() => {
     vi.resetAllMocks();
@@ -176,5 +180,64 @@ describe('account forms', () => {
     store.form.controls.password.setValue(password);
     TestBed.resetTestingModule();
     expect(store.form.controls.password.value).toBe('');
+  });
+
+  it('offers to keep an account being deleted, then keeps it with the same credentials', async () => {
+    store.configure('login');
+    session.login.mockRejectedValue(
+      new IdentityRequestError(409, 0, {
+        code: 'account_deleting',
+        purgeAt: '2026-12-25T20:00:00.000Z',
+      }),
+    );
+    store.form.patchValue({ email: 'person@example.com', password });
+    expect(await store.submit()).toBeNull();
+    expect(store.deletion()).toBe('2026-12-25T20:00:00.000Z');
+    // Nothing is cleared: the same credentials keep the account.
+    expect(store.form.controls.password.value).toBe(password);
+    expect(store.submission.problem()).toBeNull();
+    expect(await store.submit()).toBe('/home');
+    expect(session.keep).toHaveBeenCalledWith(
+      { email: 'person@example.com', password },
+      expect.any(String),
+    );
+    expect(session.login).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for the second factor before keeping an account that has one', async () => {
+    store.configure('login');
+    session.login.mockRejectedValue(
+      new IdentityRequestError(409, 0, {
+        code: 'account_deleting',
+        purgeAt: '2026-12-25T20:00:00.000Z',
+      }),
+    );
+    session.keep.mockRejectedValueOnce(new IdentityRequestError(401));
+    store.form.patchValue({ email: 'person@example.com', password });
+    await store.submit();
+    expect(await store.submit()).toBe('step');
+    expect(store.step()).toBe('totp');
+    store.form.patchValue({ factor: '123456' });
+    expect(await store.submit()).toBe('/home');
+    expect(session.keep).toHaveBeenLastCalledWith(
+      { email: 'person@example.com', password, totp: '123456' },
+      expect.any(String),
+    );
+  });
+
+  it('forgets the offer when the screen starts again', async () => {
+    store.configure('login');
+    session.login.mockRejectedValue(new IdentityRequestError(409, 0, { code: 'account_deleting' }));
+    store.form.patchValue({ email: 'person@example.com', password });
+    await store.submit();
+    expect(store.deletion()).toBe('');
+    store.restart();
+    expect(store.deletion()).toBeNull();
+    // Another conflict is no offer to keep anything.
+    session.login.mockRejectedValue(new IdentityRequestError(409, 0, { code: 'other' }));
+    store.form.patchValue({ email: 'person@example.com', password });
+    await store.submit();
+    expect(store.deletion()).toBeNull();
+    expect(store.submission.restartRequired()).toBe(true);
   });
 });

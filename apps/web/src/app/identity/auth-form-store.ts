@@ -1,7 +1,7 @@
 import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
 import { FormControl, FormGroup, Validators, type ValidatorFn } from '@angular/forms';
 
-import { IdentityApi } from './identity-api';
+import { IdentityApi, IdentityRequestError } from './identity-api';
 import { MutationRunner } from './mutation-runner';
 import { SessionStore } from './session-store';
 
@@ -65,6 +65,20 @@ export function passwordScore(password: string): number {
 @Injectable({ providedIn: 'root' })
 export class AuthHandoff {
   readonly email = signal('');
+  /** When the account just asked to be deleted is purged, said once on the sign-in screen. */
+  readonly deleted = signal<string | null>(null);
+}
+
+/** Sign-in found an account being deleted: the screen offers to keep it instead. */
+const KEEP_OFFERED = Symbol('keep offered');
+
+/** The purge date of an account being deleted, from a refused sign-in; undefined otherwise. */
+function deletionOf(error: unknown): string | undefined {
+  return error instanceof IdentityRequestError &&
+    error.status === 409 &&
+    error.problem?.code === 'account_deleting'
+    ? (error.problem.purgeAt ?? '')
+    : undefined;
 }
 
 /** The route provides this store and its runner; no password or code survives that route. */
@@ -93,6 +107,13 @@ export class AuthFormStore {
   readonly hasFactor = computed(() => this.mode() === 'login' && this.step() !== 'password');
   /** The address the last code was sent to, when this browser asked for it. */
   readonly sentTo = computed(() => this.handoff.email());
+  /**
+   * Set when sign-in found the account being deleted: when its purge runs (empty when the server
+   * did not say). The next submission keeps the account instead of signing in.
+   */
+  readonly deletion = signal<string | null>(null);
+  /** When the account just deleted from this browser is purged. */
+  readonly deleted = computed(() => this.handoff.deleted());
   private readonly message = signal<string | null>(null);
   private readonly invalid = signal<string | null>(null);
   readonly success = this.message.asReadonly();
@@ -129,6 +150,7 @@ export class AuthFormStore {
     this.factor.set('');
     this.currentMode.set(mode);
     this.currentStep.set('password');
+    this.deletion.set(null);
     this.message.set(null);
     this.invalid.set(null);
     if (
@@ -202,10 +224,10 @@ export class AuthFormStore {
           : mode === 'reset-password' || mode === 'verify-email'
             ? { token, password }
             : { email };
-    const result = await this.submission.run(body, (key) => {
+    const result = await this.submission.run<unknown>(body, (key) => {
       switch (mode) {
         case 'login':
-          return this.session.login({ email, password, ...proof }, key);
+          return this.signIn({ email, password, ...proof }, key);
         case 'register':
           return this.api.register({ email, password, ...named }, key);
         case 'verify-email':
@@ -228,6 +250,9 @@ export class AuthFormStore {
       }
       return null;
     }
+    // The account is being deleted: its credentials stay for the choice of keeping it.
+    if (result.value === KEEP_OFFERED) return null;
+    this.handoff.deleted.set(null);
     for (const name of ['password', 'code', 'factor'] as const)
       controls[name].reset('', { emitEvent: false });
     this.password.set('');
@@ -251,6 +276,29 @@ export class AuthFormStore {
           : 'If this address can receive email, a verification code is on its way. Check your inbox and spam folder.',
     );
     return null;
+  }
+
+  /**
+   * Signs in, or keeps the account once sign-in found it being deleted (ADR 0037, section 8):
+   * `KEEP_OFFERED` when it just found that.
+   */
+  private async signIn(
+    body: Parameters<SessionStore['login']>[0],
+    key: string,
+  ): Promise<typeof KEEP_OFFERED | undefined> {
+    if (this.deletion() !== null) {
+      await this.session.keep(body, key);
+      return undefined;
+    }
+    try {
+      await this.session.login(body, key);
+      return undefined;
+    } catch (error: unknown) {
+      const purgeAt = deletionOf(error);
+      if (purgeAt === undefined) throw error;
+      this.deletion.set(purgeAt);
+      return KEEP_OFFERED;
+    }
   }
 
   private applyFields(): void {

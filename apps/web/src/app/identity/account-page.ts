@@ -17,6 +17,7 @@ import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
 import { I18n, T } from '../ui/i18n';
 
+import { AccountDanger } from './account-danger';
 import { AccountStore } from './account-store';
 import { MfaPanel } from './mfa-panel';
 import { accountName } from './account-name';
@@ -27,7 +28,16 @@ import { TokenPanel } from './token-panel';
 
 @Component({
   selector: 'sk-account-page',
-  imports: [DisplayNameField, Icon, MfaPanel, RouterLink, SessionsPanel, T, TokenPanel],
+  imports: [
+    AccountDanger,
+    DisplayNameField,
+    Icon,
+    MfaPanel,
+    RouterLink,
+    SessionsPanel,
+    T,
+    TokenPanel,
+  ],
   providers: [AccountStore, MutationRunner],
   templateUrl: './account-page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -41,6 +51,7 @@ export class AccountPage {
     { k: 'sessions', label: 'Sessions', icon: 'devices' },
     { k: 'tokens', label: 'API tokens', icon: 'key' },
     { k: 'appearance', label: 'Appearance', icon: 'palette' },
+    { k: 'danger', label: 'Danger zone', icon: 'alert-triangle' },
   ];
   private readonly query = toSignal(
     inject(ActivatedRoute).queryParamMap.pipe(map((q) => q.get('section'))),

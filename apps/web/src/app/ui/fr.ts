@@ -2150,4 +2150,25 @@ export const FR: Readonly<Record<string, string>> = {
   'CLI environment variables': 'Variables d’environnement CLI',
   'Copy export command': 'Copier la commande export',
   'The linked environment is no longer available.': 'L’environnement lié n’est plus disponible.',
+  Export: 'Exporter',
+  'Export my data': 'Exporter mes données',
+  'Your account, its sessions, API tokens, memberships and account events, as JSON. Never a secret. One export an hour.':
+    'Votre compte, ses sessions, jetons d’API, adhésions et événements de compte, en JSON. Jamais un secret. Un export par heure.',
+  'Your data is downloaded.': 'Vos données sont téléchargées.',
+  'Delete my account': 'Supprimer mon compte',
+  'It is erased seven days after you ask. Until then, signing in lets you keep it.':
+    'Il est effacé sept jours après votre demande. D’ici là, vous connecter vous permet de le garder.',
+  'Delete your account?': 'Supprimer votre compte ?',
+  'Your email address': 'Votre adresse e-mail',
+  'Keep my account': 'Garder mon compte',
+  'Your sessions and API tokens end at once, and your memberships go with the account. Type your address to confirm:':
+    'Vos sessions et jetons d’API prennent fin aussitôt, et vos adhésions partent avec le compte. Saisissez votre adresse pour confirmer :',
+  'You alone own these organizations. Hand each one over to another owner, or delete it, first:':
+    'Vous êtes seul propriétaire de ces organisations. Transférez chacune à un autre propriétaire, ou supprimez-la, d’abord :',
+  'This account is being deleted. It will be erased on {date}.':
+    'Ce compte est en cours de suppression. Il sera effacé le {date}.',
+  'This account is being deleted.': 'Ce compte est en cours de suppression.',
+  'Keep it to sign in again.': 'Gardez-le pour vous connecter de nouveau.',
+  'Your account will be erased on {date}. Until then, signing in offers to keep it.':
+    'Votre compte sera effacé le {date}. D’ici là, vous connecter propose de le garder.',
 };

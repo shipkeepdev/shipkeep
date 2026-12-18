@@ -73,6 +73,18 @@ export class SessionStore {
     }
     if (revision === this.revision) this.accept(profile);
   }
+  /** Keeps an account whose deletion was asked; like a login, it signs the account in. */
+  async keep(body: IdentitySchema<'LoginCredentialsDto'>, key: string): Promise<void> {
+    const revision = ++this.revision;
+    let profile: SessionProfile;
+    try {
+      profile = await this.api.keepAccount(body, key);
+    } catch (error: unknown) {
+      if (revision === this.revision && this.status() === 'loading') void this.refresh();
+      throw error;
+    }
+    if (revision === this.revision) this.accept(profile);
+  }
   async logout(key: string): Promise<void> {
     const revision = ++this.revision;
     try {
