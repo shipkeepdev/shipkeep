@@ -7,11 +7,12 @@ import { BACKUP_RECORD_STORE, type BackupRecordStore, type BackupRun } from './p
 
 /**
  * The backups the control plane knows of (ADR 0037, section 8): a purge waits until a backup that
- * began after its request succeeded, so that a restore of any archive that predates the purge
- * brings back the request with the data, and the purge runs again. The operator's command line
- * records them, around each backup (ADR 0026): `backup started` before its dump, which answers the
- * run's id, and `backup succeeded --run <id>` once that run's archive is stored. A success marks
- * its own run only. Each is audited as a system event.
+ * began after its request succeeded. That archive still holds the data and its request: a restore
+ * of it brings the request back, and the purge runs again. Older archives keep the data until
+ * retention removes them. The operator's command line records the backups, around each one (ADR
+ * 0026): `backup started` before its dump, which answers the run's id, and `backup succeeded --run
+ * <id>` once that run's archive is stored. A success marks its own run only. Each is audited as a
+ * system event.
  */
 @Injectable()
 export class BackupRecords {

@@ -298,7 +298,7 @@ Proposed. This is what GDPR asks for: an account and an organization can be expo
 - The runtime role keeps no UPDATE or DELETE on audit events (SPEC 4).
 - Both purges run through one database function, owned by the migration role (`SECURITY DEFINER`, fixed search path).
 - The runtime role may call it only for an account or an organization in state `deleting` whose grace period has passed, or whose purge the operator asked with `--now`.
-- **`--now` skips the grace period, never the backup.** The purge waits until a backup taken after the request has succeeded, so every archive that predates the purge holds the `deleting` state. Without a backup destination, as on a self-hosted installation that keeps none, `--now` purges at once, and the runbook says what that means.
+- **`--now` skips the grace period, never the backup.** The purge waits until a backup taken after the request has succeeded, so the newest archive that predates the purge holds the `deleting` state; older archives keep the data until they age out. Without a backup destination, as on a self-hosted installation that keeps none, `--now` purges at once, and the runbook says what that means.
 - No other code changes an audit row.
 
 **Why 7 days:**
