@@ -323,6 +323,29 @@ h1{max-width:820px;font-size:clamp(40px,6.4vw,84px);font-weight:400;letter-spaci
 .keyart img{left:11.63%;top:0;width:88.18%;height:100%}
 .marks{position:absolute;left:0;top:0;width:251.5px;height:449.1px;pointer-events:none}
 @media (max-width:900px){.keyart,.marks{display:none}}
+/* It appears as it scrolls into view: the content rises, the hand brings the key in, its lines
+   draw themselves and the dotted marks unroll. site.js adds .reveal only when motion is allowed. */
+@keyframes skRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes skHand{from{opacity:0;transform:translate(36px,64px) rotate(5deg)}to{opacity:1;transform:none}}
+@keyframes skDraw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes skPop{from{transform:scale(0)}to{transform:none}}
+@keyframes skWipe{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0)}}
+.reveal .cb>*,.reveal .keyart img{opacity:0}
+.reveal .keyart path{stroke-dasharray:1;stroke-dashoffset:1}
+.reveal .keyart circle,.reveal .marks circle{transform:scale(0);transform-box:fill-box;transform-origin:center}
+.reveal .marks{clip-path:inset(0 0 100% 0)}
+.reveal.shown .cb>*{animation:skRise 700ms cubic-bezier(.2,.7,.2,1) both}
+.reveal.shown .cb>:nth-child(2){animation-delay:80ms}
+.reveal.shown .cb>:nth-child(3){animation-delay:160ms}
+.reveal.shown .cb>:nth-child(4){animation-delay:240ms}
+.reveal.shown .keyart img{transform-origin:100% 100%;animation:skHand 1100ms cubic-bezier(.2,.7,.2,1) 150ms both}
+.reveal.shown .keyart path{animation:skDraw 1400ms cubic-bezier(.4,0,.2,1) 450ms both}
+.reveal.shown .keyart path:nth-of-type(2){animation-delay:600ms}
+.reveal.shown .keyart path:nth-of-type(3){animation-delay:750ms}
+.reveal.shown .keyart path:nth-of-type(4){animation-delay:900ms}
+.reveal.shown .keyart circle{animation:skPop 500ms cubic-bezier(.3,1.6,.5,1) 1000ms both}
+.reveal.shown .marks{animation:skWipe 1400ms cubic-bezier(.4,0,.2,1) 300ms both}
+.reveal.shown .marks circle{animation:skPop 500ms cubic-bezier(.3,1.6,.5,1) 700ms both}
 
 /* Footer, laid out after the midnight maritime artwork */
 .ft{position:relative;z-index:1;max-width:1192px;margin:0 auto;padding:96px 32px 104px;display:flex;flex-wrap:wrap;gap:40px;justify-content:space-between}
