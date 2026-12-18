@@ -28,8 +28,17 @@ function world(
     deletionMinutes?: number;
     /** How long making a deletion's token takes, on `clock`, before the fence is checked. */
     tokenMinutes?: number;
+    /**
+     * A tag whose first deletion the registry receives but carries out only when the test says,
+     * its client giving up meanwhile; another deletion of it is refused until then.
+     */
+    lateTag?: string;
   } = {},
 ) {
+  let late: { carryOut: () => void; giveUp: () => void } | undefined;
+  let carried = false;
+  let received: () => void = () => undefined;
+  const receivedLate = new Promise<void>((resolve) => (received = resolve));
   let time = at(30);
   const clock = () => time;
   const wait = (minutes = 0) => {
@@ -77,6 +86,25 @@ function world(
       if (fence && !fence.inTime()) return Promise.reject(new Error('lapsed'));
       wait(options.deletionMinutes);
       if (tag === options.failingTag) return Promise.reject(new Error('internal detail'));
+      if (tag === options.lateTag && !carried) {
+        if (late) return Promise.reject(new Error('internal detail'));
+        return new Promise<boolean>((_, reject) => {
+          late = {
+            carryOut: () => {
+              carried = true;
+              tags.set(
+                repository,
+                (tags.get(repository) ?? []).filter((other) => other !== tag),
+              );
+              deleted.push(`${repository}:${tag}`);
+            },
+            giveUp: () => {
+              reject(new Error('timed out'));
+            },
+          };
+          received();
+        });
+      }
       const held = tags.get(repository) ?? [];
       if (!held.includes(tag)) return Promise.resolve(false);
       tags.set(
@@ -158,6 +186,12 @@ function world(
     },
     rollBackTo3: () => {
       rolledBackTo3 = true;
+    },
+    /** The late deletion: once received, carried out by the registry, given up by its client. */
+    late: {
+      received: receivedLate,
+      carryOut: () => late?.carryOut(),
+      giveUp: () => late?.giveUp(),
     },
   };
 }
@@ -443,5 +477,76 @@ describe('image retention runs (ADR 0030)', () => {
       type: 'application.images_prune_unverified',
       payload: { candidates: '1', operationId: id },
     });
+  });
+});
+
+/**
+ * NOT A GUARANTEE: the known limit ADR 0036 documents. No client can fence a deletion the registry
+ * received and carries out after the client gave up on it. When that happens after another attempt
+ * took over, the record that attempt made is wrong, and nothing corrects it. These tests pin down
+ * that outcome so a change to it is seen; they do not describe a behaviour to rely on.
+ */
+describe('residual risk (ADR 0036): a deletion the registry carries out after takeover', () => {
+  const lateRun = async (tag: string, beforeTakeover: (w: ReturnType<typeof world>) => void) => {
+    const w = world({ lateTag: tag });
+    const id = await w.operations.begin(
+      {
+        organizationId: ORG,
+        kind: 'registry_tag_deletion',
+        applicationId: APP,
+        intent: {
+          repository: `${ORG}/${APP}`,
+          candidates: [tag],
+          projectId: PROJECT,
+          environmentId: ENVIRONMENT,
+        },
+      },
+      at(30),
+    );
+    // The first attempt sends its deletion in time; the registry receives it and holds it.
+    const lost = w.operations.run(ORG, id, () => at(30));
+    await w.late.received;
+    beforeTakeover(w);
+    // Its claim lapses; another attempt takes over and records what it sees.
+    expect((await w.operations.run(ORG, id, () => at(61))).state).toBe('completed');
+    const recorded = w.rows.get(id)?.result;
+    // Only then does the registry carry out the first deletion; that client gave up long ago.
+    w.late.carryOut();
+    w.late.giveUp();
+    expect((await lost).state).toBe('completed');
+    return { w, id, recorded };
+  };
+
+  /** Nothing corrects it: the next daily run and a sweep leave the record as it is. */
+  const uncorrected = async (w: ReturnType<typeof world>, id: string, tag: string) => {
+    const before = structuredClone(w.rows.get(id)?.result);
+    await w.retention.run(() => at(24 * 60));
+    expect(await w.operations.sweep(ORG, () => at(48 * 60))).toEqual({ taken: 0, left: 0 });
+    expect(w.rows.get(id)?.result).toEqual(before);
+    // The next run proposed no deletion of the tag: the registry no longer lists it.
+    expect(
+      [...w.rows.values()].filter(
+        (row) => row.id !== id && (row.intent as { candidates: string[] }).candidates.includes(tag),
+      ),
+    ).toEqual([]);
+  };
+
+  it('leaves the tag recorded failed while it is gone, and nothing corrects that', async () => {
+    const { w, id, recorded } = await lateRun('9', () => undefined);
+    // The attempt that took over saw its own deletion refused and the tag still there.
+    expect(recorded).toEqual({ deleted: [], kept: [], absent: [], failed: ['9'] });
+    expect(w.tags.get(`${ORG}/${APP}`)).not.toContain('9');
+    expect(w.events.map((event) => event.payload['failed'])).toEqual(['9']);
+    await uncorrected(w, id, '9');
+  });
+
+  it('leaves the tag recorded kept while it is gone, and nothing corrects that', async () => {
+    // A deployment comes to need tag 3 between the two attempts.
+    const { w, id, recorded } = await lateRun('3', (current) => {
+      current.rollBackTo3();
+    });
+    expect(recorded).toEqual({ deleted: [], kept: ['3'], absent: [], failed: [] });
+    expect(w.tags.get(`${ORG}/${APP}`)).not.toContain('3');
+    await uncorrected(w, id, '3');
   });
 });

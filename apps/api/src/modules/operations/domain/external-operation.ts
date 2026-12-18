@@ -29,8 +29,9 @@ export const CLAIM_MS = 30 * 60 * 1000;
 
 /**
  * How long before its claim lapses an attempt stops starting changes outside: longer than any one
- * request outside lasts (a registry request gives up after 10 seconds), so that none of its
- * changes is still under way once another attempt may take over.
+ * request outside lasts (a registry request gives up after 10 seconds), so that its client has
+ * given up on each of its changes once another attempt may take over. A change the outside system
+ * received and carries out later still is not fenced: ADR 0036 documents that limit.
  */
 export const CLAIM_MARGIN_MS = 60 * 1000;
 

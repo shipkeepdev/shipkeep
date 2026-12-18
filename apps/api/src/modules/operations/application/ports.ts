@@ -72,7 +72,8 @@ export interface OperationRecovery {
  * What an attempt may still do outside while it holds its claim (ADR 0036): a change starts only
  * while `inTime()` answers true, checked right before the change is sent, and a wait before a
  * change (for a token, say) stops when `signal` aborts, at the same moment. Past it, another
- * attempt may take over: none of this one's changes may still be under way by then.
+ * attempt may take over, and this one's client has given up on every change it sent; a change
+ * the outside system received and carries out late is the limit ADR 0036 documents.
  */
 export interface ClaimFence {
   inTime(): boolean;

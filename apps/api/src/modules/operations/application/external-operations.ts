@@ -106,9 +106,11 @@ export class ExternalOperations {
         this.store.claim(organizationId, id, taken, claim),
       );
       if (mine) {
-        // The handler starts nothing outside past this deadline: no change of this attempt is
-        // still under way when another may take over. The signal aborts then too, by the clock's
-        // time, which is the wall clock outside tests.
+        // The handler starts nothing outside past this deadline, so that by the time another
+        // attempt may take over, this one's client has given up on every change it sent. A
+        // registry may still carry out late a request it received: that limit no client can fence
+        // is documented in ADR 0036 and pinned by the residual-risk tests of image retention. The
+        // signal aborts at the deadline too, by the clock's time, the wall clock outside tests.
         const deadline = claim.getTime() - CLAIM_MARGIN_MS;
         const stop = new AbortController();
         const timer = setTimeout(() => {
