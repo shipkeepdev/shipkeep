@@ -394,6 +394,8 @@ rm -rf /etc/shipkeep /var/lib/shipkeep /var/lib/shipkeep-caddy /run/shipkeep \
   /etc/shipkeep-build /var/lib/shipkeep-build /var/lib/shipkeep-build.img /usr/local/libexec/shipkeep-build \
   /etc/systemd/system/shipkeep-build.service /etc/systemd/system/shipkeep-build.slice \
   '/etc/systemd/system/var-lib-shipkeep\x2dbuild.mount'
+# The kernel keeps the edge's setting until the next boot: put its default back.
+sysctl -q -w net.ipv4.tcp_migrate_req=0
 apt-get purge -y caddy
 rm -f /etc/apt/sources.list.d/shipkeep-caddy.sources /etc/apt/keyrings/shipkeep-caddy.gpg /etc/apt/keyrings/shipkeep-caddy.asc
 userdel shipkeep-build; userdel shipkeep-egress; userdel shipkeep-caddy; userdel shipkeep
