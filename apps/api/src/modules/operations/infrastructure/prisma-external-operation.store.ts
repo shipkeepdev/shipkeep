@@ -157,6 +157,27 @@ export class PrismaExternalOperationStore implements ExternalOperationStore {
     return updated.count === 1;
   }
 
+  async completedWith(
+    organizationId: string,
+    kind: OperationKind,
+    result: unknown,
+    except: string,
+  ): Promise<string | undefined> {
+    const row = await this.database.client.externalOperation.findFirst({
+      where: {
+        organizationId,
+        kind,
+        state: 'completed',
+        id: { not: except },
+        // jsonb equality: the same keys and values, whatever their order.
+        result: { equals: result as Prisma.InputJsonValue },
+      },
+      orderBy: [{ endedAt: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+    });
+    return row?.id;
+  }
+
   async unfinished(organizationId: string, before: Date, limit: number): Promise<string[]> {
     const rows = await this.database.client.externalOperation.findMany({
       where: { organizationId, endedAt: null, updatedAt: { lt: before } },

@@ -145,6 +145,21 @@ export function memoryOperations(
       rows.set(id, { ...row, state, endedAt: now, updatedAt: now });
       return Promise.resolve(true);
     },
+    completedWith: (organizationId, kind, result, except) =>
+      Promise.resolve(
+        [...rows.values()]
+          .filter(
+            (row) =>
+              row.organizationId === organizationId &&
+              row.kind === kind &&
+              row.state === 'completed' &&
+              row.id !== except &&
+              // As jsonb compares them: the same keys and values, whatever their order.
+              sorted(row.result) === sorted(result),
+          )
+          .sort((a, b) => (a.endedAt?.getTime() ?? 0) - (b.endedAt?.getTime() ?? 0))
+          .at(0)?.id,
+      ),
     unfinished: (organizationId, before, limit) =>
       Promise.resolve(
         [...rows.values()]
@@ -196,4 +211,15 @@ export function memoryOperations(
     events,
     store,
   };
+}
+
+/** A value as JSON with its keys sorted. */
+function sorted(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    inner && typeof inner === 'object' && !Array.isArray(inner)
+      ? Object.fromEntries(
+          Object.entries(inner as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)),
+        )
+      : inner,
+  );
 }

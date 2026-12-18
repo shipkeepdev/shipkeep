@@ -3,9 +3,11 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { createEvent, type DomainEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
 import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
+import { DomainEventBus } from '../../platform/events/domain-event-bus';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { auditLog } from '../../testing/audit-log';
 import { tenantHttpFixture } from '../../testing/tenant-http';
@@ -15,7 +17,9 @@ import { ExternalOperations } from './application/external-operations';
 import {
   EXTERNAL_OPERATION_STORE,
   type ExternalOperationStore,
+  OPERATION_RECOVERY,
   type OperationHandler,
+  type OperationRecovery,
 } from './application/ports';
 import { UNVERIFIED_AFTER_MS } from './domain/external-operation';
 import { ExternalOperationsWorker } from './infrastructure/operation-recovery';
@@ -447,6 +451,129 @@ describe('external operations with PostgreSQL', () => {
       [id],
     );
     expect(await operations.keyed(org, replay)).toBeUndefined();
+  });
+
+  // CodeRabbit on #704: the operation that completed first with a result, in its organization.
+  it('finds the earlier operation completed with the same result, whatever its keys order, in its organization only', async () => {
+    const completed = async (
+      org: string,
+      kind: 'registry_tag_deletion' | 'repository_config_change',
+      result: object,
+      at: Date,
+    ) => {
+      const id = uuidv7();
+      await tenant(org, async () => {
+        await store().insert({
+          id,
+          organizationId: org,
+          kind,
+          applicationId: null,
+          intent: {},
+          now: at,
+        });
+        await store().claim(org, id, at, new Date(at.getTime() + 60_000));
+        await store().applied(org, id, result, at, new Date(at.getTime() + 60_000));
+        await store().end(org, id, 'completed', at);
+      });
+      return id;
+    };
+    const org = fixture.organizationId;
+    const pull = {
+      via: 'pull_request',
+      commitSha: 'c'.repeat(40),
+      number: 7,
+      url: `u-${uuidv7()}`,
+    };
+    const first = await completed(
+      org,
+      'repository_config_change',
+      pull,
+      new Date(Date.now() - 2000),
+    );
+    const reordered = { url: pull.url, number: 7, commitSha: pull.commitSha, via: pull.via };
+    const second = await completed(org, 'repository_config_change', reordered, new Date());
+    const find = (
+      organizationId: string,
+      kind: 'registry_tag_deletion' | 'repository_config_change',
+      except: string,
+    ) => tenant(organizationId, () => store().completedWith(organizationId, kind, pull, except));
+    expect(await find(org, 'repository_config_change', second)).toBe(first);
+    expect(await find(org, 'repository_config_change', first)).toBe(second);
+    // Of several, the one that completed first.
+    const third = await completed(
+      org,
+      'repository_config_change',
+      pull,
+      new Date(Date.now() + 1000),
+    );
+    expect(await find(org, 'repository_config_change', third)).toBe(first);
+    // Another kind, another organization, or another result: none.
+    expect(await find(org, 'registry_tag_deletion', second)).toBeUndefined();
+    await completed(fixture.foreignId, 'repository_config_change', pull, new Date());
+    expect(await find(fixture.foreignId, 'repository_config_change', uuidv7())).toBeDefined();
+    expect(
+      await tenant(org, () =>
+        store().completedWith(org, 'repository_config_change', { ...pull, number: 8 }, second),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('audits one write when two operations with one result complete at once (CodeRabbit on #704)', async () => {
+    const org = fixture.organizationId;
+    const result = { deleted: [uuidv7()], kept: [], absent: [], failed: [] };
+    // Each completion compares its result only once the other has come, or half a second later:
+    // without the result's lock, both compare before either has committed.
+    let arrived = 0;
+    let meet: () => void = () => undefined;
+    const met = new Promise<void>((resolve) => (meet = resolve));
+    const real = store();
+    const compared = new Proxy(real, {
+      get(target, property, receiver) {
+        if (property === 'completedWith')
+          return async (...args: Parameters<ExternalOperationStore['completedWith']>) => {
+            if (++arrived === 2) meet();
+            await Promise.race([met, sleep(500)]);
+            return target.completedWith(...args);
+          };
+        const value: unknown = Reflect.get(target, property, receiver);
+        return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
+      },
+    });
+    const operations = new ExternalOperations(
+      compared,
+      fixture.app.get<OperationRecovery>(OPERATION_RECOVERY),
+      fixture.app.get(DomainEventBus),
+    );
+    const audit = (type: string, operation: { id: string }): DomainEvent =>
+      createEvent({
+        type,
+        organizationId: org,
+        actor: SYSTEM_ACTOR,
+        target: { type: 'operation', id: operation.id },
+        payload: { marker: result.deleted[0] ?? '' },
+        occurredAt: new Date(),
+      });
+    operations.register('registry_tag_deletion', {
+      intent: (value) => value,
+      result: (value) => value ?? undefined,
+      apply: () => Promise.resolve(result),
+      completed: (operation) => [audit('test.written', operation)],
+      repeated: (operation) => [audit('test.repeated', operation)],
+      unverified: () => [],
+    });
+    const input = {
+      organizationId: org,
+      kind: 'registry_tag_deletion' as const,
+      applicationId: null,
+      intent: intent(org),
+    };
+    const ids = [await operations.begin(input), await operations.begin(input)];
+    await Promise.all(ids.map((id) => operations.run(org, id)));
+    const rows = await sql(
+      "SELECT action FROM audit_events WHERE metadata->>'marker' = $1 ORDER BY action",
+      [result.deleted[0]],
+    );
+    expect(rows.map((row) => row['action'])).toEqual(['test.repeated', 'test.written']);
   });
 
   it("keeps a fixed error in a recovery job the registry's malformed answer failed, never its text (CodeRabbit on #690)", async () => {

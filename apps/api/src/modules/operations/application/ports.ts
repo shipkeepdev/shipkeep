@@ -63,6 +63,16 @@ export interface ExternalOperationStore {
     now: Date,
     claim?: Date,
   ): Promise<boolean>;
+  /**
+   * The earliest operation of the organization and kind, other than `except`, completed with this
+   * very result; undefined when there is none.
+   */
+  completedWith(
+    organizationId: string,
+    kind: OperationKind,
+    result: unknown,
+    except: string,
+  ): Promise<string | undefined>;
   /** The organization's operations not ended and untouched since `before`, oldest first. */
   unfinished(organizationId: string, before: Date, limit: number): Promise<string[]>;
   /** Marks a not-ended operation as touched at `now`: a sweep then takes the others first. */
@@ -138,6 +148,18 @@ export interface OperationHandler<Intent = unknown, Result = unknown> {
   completed(operation: ExternalOperation<Intent, Result>, result: Result, now: Date): DomainEvent[];
   /** The events that audit an operation whose outcome stayed unknowable. */
   unverified(operation: ExternalOperation<Intent, Result>, now: Date): DomainEvent[];
+  /**
+   * For a kind whose result names the change outside itself (a commit, a pull request): the events
+   * that audit an operation completed with the very result an earlier one of the organization
+   * completed with, `earlier`. Both found one change outside: it is audited as written once, and
+   * this one as repeated. A kind without it audits each operation as `completed` does.
+   */
+  repeated?(
+    operation: ExternalOperation<Intent, Result>,
+    result: Result,
+    earlier: string,
+    now: Date,
+  ): DomainEvent[];
   /**
    * The events that audit an operation known not to have happened, which its `apply` abandoned
    * (`OperationAbandoned`). A kind without it never abandons: such an attempt only fails.

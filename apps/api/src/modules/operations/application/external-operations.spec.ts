@@ -793,4 +793,96 @@ describe('external operations', () => {
       expect(memory.rows.size).toBe(0);
     });
   });
+
+  // CodeRabbit on #704: two requests whose operations made one change outside audit one write.
+  describe("an operation whose result is an earlier one's change (#600)", () => {
+    const repeating = (answer: Result) => {
+      const h = handler(answer);
+      const subject: OperationHandler<Intent, Result> = {
+        ...h.subject,
+        repeated: (operation, result, earlier) => [
+          createEvent({
+            type: 'test.repeated',
+            organizationId: operation.organizationId,
+            actor: SYSTEM_ACTOR,
+            target: { type: 'operation', id: operation.id },
+            payload: { earlier, deleted: result.deleted.join(',') },
+            occurredAt: NOW,
+          }),
+        ],
+      };
+      return subject;
+    };
+
+    it('audits the write once: a later operation with the same result is audited as repeated', async () => {
+      const memory = memoryOperations();
+      const same = { deleted: ['1'], kept: [], absent: [], failed: [] };
+      memory.operations.register('registry_tag_deletion', repeating(same));
+      const first = await begin(memory.operations);
+      const second = await begin(memory.operations);
+      await memory.operations.run(ORG, first, () => NOW);
+      await memory.operations.run(ORG, second, () => NOW);
+      expect(memory.events.map((event) => [event.type, event.payload])).toEqual([
+        ['test.applied', { deleted: '1' }],
+        ['test.repeated', { earlier: first, deleted: '1' }],
+      ]);
+      expect([memory.rows.get(first)?.state, memory.rows.get(second)?.state]).toEqual([
+        'completed',
+        'completed',
+      ]);
+      // Another change outside is its own write.
+      const third = await begin(memory.operations);
+      await memory.operations.run(ORG, third, () => NOW, {
+        ...repeating({ deleted: ['2'], kept: [], absent: [], failed: [] }),
+      });
+      expect(memory.events.at(-1)?.type).toBe('test.applied');
+    });
+
+    it('records what its kind reads of a result, nothing more, so one change compares as one', async () => {
+      const memory = memoryOperations();
+      memory.operations.register('registry_tag_deletion', {
+        ...repeating({ deleted: ['1'], kept: [], absent: [], failed: [] }),
+        result: (value) => {
+          if (!value || typeof value !== 'object' || !('deleted' in value)) return undefined;
+          const { deleted, kept, absent, failed } = value as Result;
+          return { deleted, kept, absent, failed };
+        },
+        apply: () =>
+          Promise.resolve({
+            deleted: ['1'],
+            kept: [],
+            absent: [],
+            failed: [],
+            answeredAt: String(Math.random()),
+          }),
+      });
+      const ids = [await begin(memory.operations), await begin(memory.operations)];
+      for (const id of ids) await memory.operations.run(ORG, id, () => NOW);
+      expect(memory.rows.get(ids[0] ?? '')?.result).toEqual({
+        deleted: ['1'],
+        kept: [],
+        absent: [],
+        failed: [],
+      });
+      expect(memory.events.map((event) => event.type)).toEqual(['test.applied', 'test.repeated']);
+    });
+
+    it('tells which completed first when two complete at once, and a kind without it never compares', async () => {
+      const memory = memoryOperations();
+      const same = { deleted: ['1'], kept: [], absent: [], failed: [] };
+      memory.operations.register('registry_tag_deletion', repeating(same));
+      const ids = [await begin(memory.operations), await begin(memory.operations)];
+      await Promise.all(ids.map((id) => memory.operations.run(ORG, id, () => NOW)));
+      expect(memory.events.map((event) => event.type).sort()).toEqual([
+        'test.applied',
+        'test.repeated',
+      ]);
+      // Image retention, say: each operation is its own, whatever its result.
+      const plain = memoryOperations();
+      plain.operations.register('registry_tag_deletion', handler(same).subject);
+      for (const id of [await begin(plain.operations), await begin(plain.operations)])
+        await plain.operations.run(ORG, id, () => NOW);
+      expect(plain.events.map((event) => event.type)).toEqual(['test.applied', 'test.applied']);
+    });
+  });
 });

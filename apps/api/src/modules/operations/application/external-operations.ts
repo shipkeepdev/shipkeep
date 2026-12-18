@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { Inject, Injectable } from '@nestjs/common';
 import { ConflictError, type DomainError } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
@@ -172,8 +174,23 @@ export class ExternalOperations {
     // The audit and the end in one transaction: an audit store that fails leaves it applied.
     const now = clock();
     await this.store.tenant(organizationId, async () => {
+      // One completion at a time per result, for a kind that compares them: of two operations
+      // that found one change outside, the first audits it written, the other repeated.
+      const compared = handler.repeated ? JSON.stringify(result) : undefined;
+      if (compared !== undefined)
+        await this.store.lockKey(
+          createHash('sha256').update(`result:${operation.kind}:${compared}`).digest('hex'),
+        );
       if (!(await this.store.end(organizationId, id, 'completed', now))) return;
-      await this.events.publish(handler.completed(operation, result, now));
+      const earlier =
+        compared !== undefined
+          ? await this.store.completedWith(organizationId, operation.kind, result, id)
+          : undefined;
+      await this.events.publish(
+        earlier && handler.repeated
+          ? handler.repeated(operation, result, earlier, now)
+          : handler.completed(operation, result, now),
+      );
     });
     return this.read(organizationId, id);
   }
@@ -239,9 +256,11 @@ export class ExternalOperations {
     } finally {
       clearTimeout(timer);
     }
-    // An attempt that took over past the claim records its own result: this one is dropped.
+    // An attempt that took over past the claim records its own result: this one is dropped. What
+    // is recorded is what the kind's handler reads of it, as for an intent: two operations that
+    // found one change outside hold the same result (CodeRabbit on #704).
     await this.store.tenant(organizationId, () =>
-      this.store.applied(organizationId, id, result, clock(), claim),
+      this.store.applied(organizationId, id, handler.result(result) ?? result, clock(), claim),
     );
   }
 
