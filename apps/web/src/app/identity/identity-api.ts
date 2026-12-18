@@ -3,6 +3,12 @@ import { inject, Injectable, InjectionToken } from '@angular/core';
 import { type components, createShipkeepClient } from '@shipkeep/api-client';
 
 import { SHOWN_ACCOUNT_HEADER, ShownAccount } from './shown-account';
+import {
+  accountSuspendedText,
+  isSuspensionReason,
+  organizationSuspendedText,
+  type SuspensionReason,
+} from './suspension';
 
 export type IdentitySchema<T extends keyof components['schemas']> = components['schemas'][T];
 export type SessionProfile = IdentitySchema<'SessionDto'>;
@@ -24,6 +30,8 @@ export interface RequestProblem {
   readonly index?: number;
   /** A GitHub App's page, when GitHub created an App the control plane could not keep. */
   readonly appUrl?: string;
+  /** Why the operator suspended the account or the organization, one of a closed list. */
+  readonly reason?: SuspensionReason;
 }
 
 const GITHUB_APP_PAGE = /^https:\/\/github\.com\/apps\/[a-z0-9-]{1,64}$/;
@@ -35,10 +43,11 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
   if (typeof code !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(code)) return undefined;
   const fields =
     typeof details === 'object' && details !== null
-      ? (details as { index?: unknown; appUrl?: unknown })
+      ? (details as { index?: unknown; appUrl?: unknown; reason?: unknown })
       : {};
   const index = fields.index;
   const appUrl = fields.appUrl;
+  const reason = fields.reason;
   return {
     code,
     ...(typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < 1000
@@ -46,8 +55,13 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
       : {}),
     // Only a GitHub App page is ever linked from a refusal.
     ...(typeof appUrl === 'string' && GITHUB_APP_PAGE.test(appUrl) ? { appUrl } : {}),
+    ...(isSuspensionReason(reason) ? { reason } : {}),
   };
 }
+
+/** The refusals of a suspension (ADR 0037): starting again cannot change them. */
+export const ACCOUNT_SUSPENDED = 'account_suspended';
+export const ORGANIZATION_SUSPENDED = 'organization_suspended';
 
 /** The refusal of an installation without SMTP (ADR 0020): starting again cannot change it. */
 export const EMAIL_NOT_CONFIGURED = 'email_not_configured';
@@ -55,6 +69,8 @@ export const EMAIL_NOT_CONFIGURED = 'email_not_configured';
 function refusalText(status: number, problem?: RequestProblem): string {
   if (problem?.code === EMAIL_NOT_CONFIGURED)
     return 'This installation sends no email: its administrator creates accounts and resets passwords.';
+  if (problem?.code === ACCOUNT_SUSPENDED) return accountSuspendedText(problem.reason);
+  if (problem?.code === ORGANIZATION_SUSPENDED) return organizationSuspendedText(problem.reason);
   if (status === 0) return 'Connection lost. You can retry this request.';
   if (status === 401) return 'Your credentials could not be verified.';
   if (status === 403) return 'This action is not permitted for your account.';

@@ -1378,6 +1378,18 @@ export const FR: Readonly<Record<string, string>> = {
   'They lose access here.': "La personne perd l'accès ici.",
   'They must already be a member of the organization.':
     "La personne doit déjà être membre de l'organisation.",
+  'This account is suspended by the operator of this installation. Reason: abuse.':
+    "Ce compte est suspendu par l'opérateur de cette installation. Raison : abuse.",
+  'This account is suspended by the operator of this installation. Reason: legal.':
+    "Ce compte est suspendu par l'opérateur de cette installation. Raison : legal.",
+  'This account is suspended by the operator of this installation. Reason: request.':
+    "Ce compte est suspendu par l'opérateur de cette installation. Raison : request.",
+  'This account is suspended by the operator of this installation. Reason: security.':
+    "Ce compte est suspendu par l'opérateur de cette installation. Raison : security.",
+  'This account is suspended by the operator of this installation. Reason: terms.':
+    "Ce compte est suspendu par l'opérateur de cette installation. Raison : terms.",
+  'This account is suspended by the operator of this installation.':
+    "Ce compte est suspendu par l'opérateur de cette installation.",
   'This action is not permitted for your account.':
     "Cette action n'est pas autorisée pour votre compte.",
   'This application could not be loaded.': "Cette application n'a pas pu être chargée.",
@@ -1405,6 +1417,18 @@ export const FR: Readonly<Record<string, string>> = {
   'This organization could not be loaded.': "Cette organisation n'a pas pu être chargée.",
   'This organization is not available to your account, or it no longer exists.':
     "Cette organisation n'est pas accessible à votre compte, ou n'existe plus.",
+  'This organization is suspended by the operator of this installation. Its applications keep running; it can be read, exported and deleted, and nothing else.':
+    "Cette organisation est suspendue par l'opérateur de cette installation. Ses applications continuent de tourner ; on peut la consulter, l'exporter et la supprimer, rien d'autre.",
+  'This organization is suspended by the operator of this installation. Reason: abuse. Its applications keep running; it can be read, exported and deleted, and nothing else.':
+    "Cette organisation est suspendue par l'opérateur de cette installation. Raison : abuse. Ses applications continuent de tourner ; on peut la consulter, l'exporter et la supprimer, rien d'autre.",
+  'This organization is suspended by the operator of this installation. Reason: legal. Its applications keep running; it can be read, exported and deleted, and nothing else.':
+    "Cette organisation est suspendue par l'opérateur de cette installation. Raison : legal. Ses applications continuent de tourner ; on peut la consulter, l'exporter et la supprimer, rien d'autre.",
+  'This organization is suspended by the operator of this installation. Reason: request. Its applications keep running; it can be read, exported and deleted, and nothing else.':
+    "Cette organisation est suspendue par l'opérateur de cette installation. Raison : request. Ses applications continuent de tourner ; on peut la consulter, l'exporter et la supprimer, rien d'autre.",
+  'This organization is suspended by the operator of this installation. Reason: security. Its applications keep running; it can be read, exported and deleted, and nothing else.':
+    "Cette organisation est suspendue par l'opérateur de cette installation. Raison : security. Ses applications continuent de tourner ; on peut la consulter, l'exporter et la supprimer, rien d'autre.",
+  'This organization is suspended by the operator of this installation. Reason: terms. Its applications keep running; it can be read, exported and deleted, and nothing else.':
+    "Cette organisation est suspendue par l'opérateur de cette installation. Raison : terms. Ses applications continuent de tourner ; on peut la consulter, l'exporter et la supprimer, rien d'autre.",
   'This project could not be loaded.': "Ce projet n'a pas pu être chargé.",
   'This request conflicts with the current account state. Reload the page before trying again.':
     "Cette demande entre en conflit avec l'état du compte. Rechargez la page avant de réessayer.",
@@ -1714,6 +1738,7 @@ export const FR: Readonly<Record<string, string>> = {
   'one copy per pull request': 'une copie par pull request',
   'one environment': 'un environnement',
   'one project': 'un projet',
+  operator: 'opérateur',
   or: 'ou',
   'out {rate}': 'sortie {rate}',
   owner: 'propriétaire',

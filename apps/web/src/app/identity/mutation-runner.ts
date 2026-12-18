@@ -1,6 +1,17 @@
 import { DestroyRef, inject, Injectable, signal } from '@angular/core';
 
-import { EMAIL_NOT_CONFIGURED, IdentityRequestError, newMutationKey } from './identity-api';
+import {
+  EMAIL_NOT_CONFIGURED,
+  IdentityRequestError,
+  newMutationKey,
+  ORGANIZATION_SUSPENDED,
+} from './identity-api';
+
+/** Conflicts that no retry and no fresh start can change: the refusal is certain. */
+const SETTLED: ReadonlySet<string | undefined> = new Set([
+  EMAIL_NOT_CONFIGURED,
+  ORGANIZATION_SUSPENDED,
+]);
 
 class ExpiredAttemptError extends Error {
   constructor() {
@@ -86,13 +97,14 @@ export class MutationRunner {
       } else if (error instanceof IdentityRequestError) {
         this.lastStatus.set(error.status);
         this.failure.set(error.message);
-        // A conflict is settled by starting again, except the one no retry can change.
-        this.restart.set(error.status === 409 && error.problem?.code !== EMAIL_NOT_CONFIGURED);
+        // A conflict is settled by starting again, except those no retry can change.
+        const settled = SETTLED.has(error.problem?.code);
+        this.restart.set(error.status === 409 && !settled);
         // A timeout may follow a commit, and a later retry can be throttled before replay lookup.
         // Keep the original key through 429 too, or the next retry could duplicate that commit.
         // An installation without email refuses before anything happens: that outcome is certain.
         if (
-          error.problem?.code === EMAIL_NOT_CONFIGURED ||
+          settled ||
           (error.status >= 400 && error.status < 500 && ![408, 409, 429].includes(error.status))
         )
           this.#attempt.reset();
