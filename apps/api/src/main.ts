@@ -24,6 +24,7 @@ import { AgentUpgradeWorker } from './modules/fleet/infrastructure/agent-upgrade
 import { MeshPeersQueue } from './modules/fleet/infrastructure/mesh-peers-queue';
 import { PrivateNetworkSetsQueue } from './modules/deployments/infrastructure/private-network-sets-queue';
 import { RegistryUsageQueue } from './modules/quotas/infrastructure/registry-usage-queue';
+import { PurgeWorker } from './modules/privacy/infrastructure/purge-worker';
 import { AppConfig } from './platform/config/app-config';
 import { API_VERSION } from './platform/health/health.controller';
 import { API_PREFIX } from './platform/http/constants';
@@ -70,6 +71,8 @@ async function main(): Promise<void> {
     await app.get(MeshPeersQueue).start();
     await app.get(PrivateNetworkSetsQueue).start();
     await app.get(RegistryUsageQueue).start();
+    // Runs the purges that are due once at start too: after a restore, before anything reads them.
+    await app.get(PurgeWorker).start();
     // Before the API listens: no exec session of this process exists yet (issue #489).
     await app.get(ExecSessionChecks).start();
     await app.listen(port);

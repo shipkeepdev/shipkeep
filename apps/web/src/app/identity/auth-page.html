@@ -91,6 +91,30 @@
               </div>
             </div>
           }
+          @if (store.deletion(); as purgeAt) {
+            <div class="alert" role="status">
+              <sk-icon name="alert-triangle" class="text-[16px] text-rose" />
+              <div class="flex-1">
+                <p>
+                  {{
+                    (purgeAt
+                      ? 'This account is being deleted. It will be erased on {date}.'
+                      : 'This account is being deleted.'
+                    ) | t: { date: date(purgeAt) }
+                  }}
+                </p>
+                <p class="mt-1">{{ 'Keep it to sign in again.' | t }}</p>
+              </div>
+            </div>
+          } @else if (store.deleted(); as purgeAt) {
+            <p class="note text-[12px]" role="status">
+              <sk-icon name="info-circle" class="text-[16px] text-mute" />
+              <span>{{
+                'Your account will be erased on {date}. Until then, signing in offers to keep it.'
+                  | t: { date: date(purgeAt) }
+              }}</span>
+            </p>
+          }
           @if (screen() === 'totp' && !store.submission.problem()) {
             <p class="note text-[12px]" role="status">
               <sk-icon name="info-circle" class="text-[16px] text-mute" />
@@ -256,7 +280,14 @@
                 store.submission.restartRequired()
               "
             >
-              {{ (store.submission.busy() ? 'Working…' : copy().cta) | t }}
+              {{
+                (store.submission.busy()
+                  ? 'Working…'
+                  : store.deletion() !== null
+                    ? 'Keep my account'
+                    : copy().cta
+                ) | t
+              }}
               <sk-icon name="arrow-narrow-right" class="text-[20px]" />
             </button>
             @if (store.submission.cooldown()) {

@@ -18,16 +18,21 @@ import {
   METRICS_STORE,
   METRICS_TARGETS,
   METRICS_TRANSACTION,
+  OBSERVABILITY_ERASER,
 } from './application/ports';
 import { PrismaDatabaseSessions } from './infrastructure/prisma-database-sessions';
 import { PrismaMetricsTargets } from './infrastructure/prisma-metrics-targets.store';
+import { VictoriaEraser } from './infrastructure/victoria-eraser';
 import { VictoriaLogsStore } from './infrastructure/victoria-logs.store';
 import { VictoriaMetricsStore } from './infrastructure/victoria-metrics.store';
 import { LogsController } from './interface/logs.controller';
 import { MetricsController } from './interface/metrics.controller';
 import { QuotasModule } from '../quotas/quotas.module';
 
-/** Metrics of nodes, containers and routes (ADR 0024, PLAN M6.2). */
+/**
+ * Metrics of nodes, containers and routes (ADR 0024, PLAN M6.2), and logs (ADR 0029). Exports the
+ * eraser an organization's purge uses (ADR 0037, section 8).
+ */
 @Module({
   imports: [IdentityModule, TenantAccessModule, FleetModule, AppsModule, QuotasModule],
   controllers: [MetricsController, LogsController],
@@ -56,6 +61,13 @@ import { QuotasModule } from '../quotas/quotas.module';
       },
       inject: [AppConfig],
     },
+    {
+      provide: OBSERVABILITY_ERASER,
+      useFactory: (config: AppConfig) =>
+        new VictoriaEraser(config.get('VICTORIAMETRICS_URL'), config.get('VICTORIALOGS_URL')),
+      inject: [AppConfig],
+    },
   ],
+  exports: [OBSERVABILITY_ERASER],
 })
 export class ObservabilityModule {}

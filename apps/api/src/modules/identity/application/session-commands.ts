@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Secret } from '@shipkeep/domain';
+import { ConflictError, Secret } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
@@ -64,6 +64,8 @@ export class SessionCommands {
     const matched = await this.passwords.verify(user?.passwordHash, input.password);
     if (!user || !matched) throw new AuthenticationError();
     suspended(user);
+    // Only after the right password: the account's deletion was asked, and it may still be kept.
+    if (user.status === 'deleting') throw accountDeleting(user.purgeAt);
     if (user.status !== 'active') throw new AuthenticationError();
     return this.store.withUserLock(user.id, async (current) => {
       // A password reset between verification and this lock must invalidate the proof.
@@ -81,6 +83,38 @@ export class SessionCommands {
       await this.events.publish([
         identityEvent('logged_in', current.id, { kind: 'user', id: current.id, ip: input.ip }, now),
       ]);
+      return grant;
+    });
+  }
+
+  /**
+   * Keeps an account whose deletion was asked (ADR 0037, section 8): with its password and its
+   * second factor, before its purge, it becomes active again and signs in. Audited as
+   * `identity.deletion_cancelled`, then `identity.logged_in`. Once purged there is nothing to keep.
+   */
+  async keep(
+    input: {
+      email: string;
+      password: Secret;
+      ip: string;
+      userAgent: string;
+      secondFactor?: MfaProofInput;
+    },
+    now = new Date(),
+  ): Promise<SessionGrant> {
+    const user = await this.store.findUserByEmail(normalizeEmail(input.email));
+    const matched = await this.passwords.verify(user?.passwordHash, input.password);
+    if (!user || !matched || user.status !== 'deleting') throw new AuthenticationError();
+    return this.store.withUserLock(user.id, async (current) => {
+      // A purge, or another keep, between verification and this lock leaves nothing to keep.
+      if (current.securityVersion !== user.securityVersion || current.status !== 'deleting')
+        throw new AuthenticationError();
+      await this.mfa.verify(current.id, input.secondFactor, now);
+      await this.store.keepAccount(current.id, now);
+      const actor = { kind: 'user' as const, id: current.id, ip: input.ip };
+      await this.events.publish([identityEvent('deletion_cancelled', current.id, actor, now)]);
+      const grant = await this.issue({ ...current, status: 'active', purgeAt: null }, input, now);
+      await this.events.publish([identityEvent('logged_in', current.id, actor, now)]);
       return grant;
     });
   }
@@ -184,4 +218,16 @@ export class SessionCommands {
       }
     });
   }
+}
+
+/**
+ * Sign-in of an account whose deletion was asked, with the right password: the date of its purge,
+ * and the choice of keeping it (`POST /auth/account/keep`).
+ */
+export function accountDeleting(purgeAt: Date | null | undefined): ConflictError {
+  return new ConflictError(
+    'account_deleting',
+    'This account is being deleted. Keep it to sign in again.',
+    purgeAt ? { purgeAt: purgeAt.toISOString() } : {},
+  );
 }

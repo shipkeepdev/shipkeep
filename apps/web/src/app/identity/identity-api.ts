@@ -32,8 +32,43 @@ export interface RequestProblem {
   readonly appUrl?: string;
   /** Why the operator suspended the account or the organization, one of a closed list. */
   readonly reason?: SuspensionReason;
+  /** When an account or organization being deleted is purged (ADR 0037, section 8). */
+  readonly purgeAt?: string;
+  /** The organizations an account alone owns, which keep it from being deleted. */
+  readonly organizations?: readonly OwnedOrganization[];
+  /** The servers still enrolled, which keep an organization from being deleted. */
+  readonly servers?: number;
   /** The quota a refusal names (ADR 0037): `quota_exceeded` or `rate_limited`. */
   readonly quota?: QuotaName;
+}
+
+/** An organization named by a refusal: its id, name and slug, checked. */
+export interface OwnedOrganization {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string;
+}
+
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SLUG = /^[a-z][a-z0-9-]{0,39}$/;
+
+function ownedOrganizations(value: unknown): OwnedOrganization[] | undefined {
+  if (!Array.isArray(value) || value.length > 100) return undefined;
+  const organizations = value.flatMap((item: unknown) => {
+    if (typeof item !== 'object' || item === null) return [];
+    const { id, name, slug } = item as { id?: unknown; name?: unknown; slug?: unknown };
+    return typeof id === 'string' &&
+      UUID.test(id) &&
+      typeof name === 'string' &&
+      name.length > 0 &&
+      name.length <= 80 &&
+      typeof slug === 'string' &&
+      SLUG.test(slug)
+      ? [{ id, name, slug }]
+      : [];
+  });
+  return organizations.length === value.length ? organizations : undefined;
 }
 
 /** The quotas and limits a refusal may name (ADR 0037, sections 6 and 7). */
@@ -58,13 +93,32 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
   if (typeof code !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(code)) return undefined;
   const fields =
     typeof details === 'object' && details !== null
-      ? (details as { index?: unknown; appUrl?: unknown; reason?: unknown; quota?: unknown })
+      ? (details as {
+          index?: unknown;
+          appUrl?: unknown;
+          reason?: unknown;
+          quota?: unknown;
+          purgeAt?: unknown;
+          organizations?: unknown;
+          servers?: unknown;
+        })
       : {};
   const index = fields.index;
   const appUrl = fields.appUrl;
   const reason = fields.reason;
   const quota = fields.quota;
+  const purgeAt = fields.purgeAt;
+  const servers = fields.servers;
+  const organizations = ownedOrganizations(fields.organizations);
   return {
+    ...(typeof purgeAt === 'string' && ISO_TIME.test(purgeAt) ? { purgeAt } : {}),
+    ...(organizations ? { organizations } : {}),
+    ...(typeof servers === 'number' &&
+    Number.isInteger(servers) &&
+    servers > 0 &&
+    servers <= 100_000
+      ? { servers }
+      : {}),
     code,
     ...(typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < 1000
       ? { index }
@@ -144,6 +198,7 @@ export function newMutationKey(): string {
 const SIGNING_IN: ReadonlySet<string> = new Set(
   [
     'login',
+    'account/keep',
     'logout',
     'register',
     'verification/request',
@@ -228,6 +283,45 @@ export class IdentityApi {
   login(body: IdentitySchema<'LoginCredentialsDto'>, key: string): Promise<SessionProfile> {
     return this.required(() =>
       this.client.POST('/api/v1/auth/login', { body, params: this.params(key) }),
+    );
+  }
+  /** Keeps an account whose deletion was asked, and signs it in (ADR 0037, section 8). */
+  keepAccount(body: IdentitySchema<'LoginCredentialsDto'>, key: string): Promise<SessionProfile> {
+    return this.required(() =>
+      this.client.POST('/api/v1/auth/account/keep', { body, params: this.params(key) }),
+    );
+  }
+  /**
+   * A single-use confirmation of the account's deletion, for the address typed (SPEC 3.6). The
+   * server issues it only when the address is the account's own, exactly.
+   */
+  async confirmAccountDeletion(userId: string, typed: string): Promise<string> {
+    return (
+      await this.required(() =>
+        this.client.POST('/api/v1/auth/confirmations', {
+          body: { action: 'account.delete', target: userId, name: typed },
+          params: { header: { Origin: this.origin, 'X-Shipkeep-CSRF': '' } },
+        }),
+      )
+    ).token;
+  }
+  /** Asks for the account's deletion; answers when it will be purged. Its sessions end. */
+  deleteAccount(body: IdentitySchema<'DeletionRequestDto'>): Promise<{ purgeAt: string }> {
+    return this.required(() =>
+      this.client.POST('/api/v1/auth/account/delete', {
+        body,
+        params: { header: { Origin: this.origin, 'X-Shipkeep-CSRF': '' } },
+      }),
+    );
+  }
+  /** The account's own data, as the JSON document the server streams (one an hour). */
+  exportAccount(body: IdentitySchema<'ExportRequestDto'>): Promise<string> {
+    return this.required(() =>
+      this.client.POST('/api/v1/auth/account/export', {
+        body,
+        params: { header: { Origin: this.origin, 'X-Shipkeep-CSRF': '' } },
+        parseAs: 'text',
+      }),
     );
   }
   async register(body: IdentitySchema<'RegisterDto'>, key: string): Promise<void> {

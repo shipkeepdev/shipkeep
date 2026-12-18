@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -6,25 +7,35 @@ import {
   inject,
   input,
   signal,
+  untracked,
 } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { AccessApi, type Member, type Proof } from '../access/access-api';
+import { IdentityRequestError } from '../identity/identity-api';
 import { ReauthForm, reauthControls } from '../access/reauth-form';
 import { type TransferTargetPage, TransferTargets } from '../access/transfer-targets';
-import { T } from '../ui/i18n';
+import { I18n, T } from '../ui/i18n';
 
 import { ShellContext } from '../shell/shell-context';
 
+import { ConfirmByName } from './confirm-by-name';
+
+const GITHUB_APP =
+  'Delete its GitHub App on GitHub too, if it has one: the App belongs to your GitHub account, and Shipkeep only erases its key.';
+
+type DeletionStep = 'idle' | 'confirm' | 'delete' | 'cancel';
+
 /**
  * The organization's danger zone (issue #255). An owner hands ownership to another admin under a
- * fresh password and second factor: the admin becomes an owner and the caller an admin. Deleting
- * the organization is not built yet and says so.
+ * fresh password and second factor: the admin becomes an owner and the caller an admin. An owner
+ * deletes the organization with its slug typed, the password and the code (ADR 0037, section 8):
+ * it is erased seven days later, and until then an owner sees the date and can cancel.
  */
 @Component({
   selector: 'sk-organization-danger',
-  imports: [ReactiveFormsModule, ReauthForm, RouterLink, T],
+  imports: [ConfirmByName, ReactiveFormsModule, ReauthForm, RouterLink, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-3.5' },
   template: `
@@ -33,6 +44,47 @@ import { ShellContext } from '../shell/shell-context';
     }
     <div class="overflow-hidden rounded-2xl border border-[rgb(255_92_92/35%)] bg-black">
       <div class="flex items-center justify-between gap-4 px-5 py-4 max-sm:flex-wrap">
+        <div>
+          <div class="text-[13.5px]">{{ 'Export this organization' | t }}</div>
+          <div class="mt-[3px] text-[12px] text-mute2">
+            {{
+              (owner() || purgeAt()
+                ? 'Its members, projects, applications, releases, deployments, servers and audit log, as JSON Lines. Never a secret value. One export an hour.'
+                : 'Only an owner can export the organization.'
+              ) | t
+            }}
+          </div>
+        </div>
+        @if (!exporting()) {
+          <button
+            class="btn"
+            type="button"
+            [disabled]="!owner() && !purgeAt()"
+            (click)="openExport()"
+          >
+            {{ 'Export' | t }}
+          </button>
+        }
+      </div>
+      @if (exporting()) {
+        <div class="border-t border-line2 bg-[#0a0a0b] px-5 py-4">
+          <sk-reauth-form
+            prefix="export-organization"
+            [label]="'Export' | t"
+            [form]="exportForm"
+            [send]="exportOrganization"
+            (done)="exported()"
+          >
+            <button secondary class="btn btn-sm" type="button" (click)="closeExport()">
+              {{ 'Cancel' | t }}
+            </button>
+          </sk-reauth-form>
+        </div>
+      }
+      <div
+        class="flex items-center justify-between gap-4 border-t border-line2 px-5 py-4 max-sm:flex-wrap"
+        [hidden]="!!purgeAt()"
+      >
         <div>
           <div class="text-[13.5px]">{{ 'Transfer ownership' | t }}</div>
           <div class="mt-[3px] text-[12px] text-mute2">
@@ -44,7 +96,7 @@ import { ShellContext } from '../shell/shell-context';
             }}
           </div>
         </div>
-        @if (!open()) {
+        @if (!open() && !purgeAt()) {
           <button
             class="btn btn-danger"
             type="button"
@@ -130,21 +182,122 @@ import { ShellContext } from '../shell/shell-context';
           }
         </div>
       }
-      <div
-        class="flex items-center justify-between gap-4 border-t border-line2 px-5 py-4 max-sm:flex-wrap"
-      >
-        <div>
-          <div class="text-[13.5px]">{{ 'Delete the organization' | t }}</div>
+      @if (purgeAt(); as purge) {
+        <div class="border-t border-line2 px-5 py-4" role="status">
+          <div class="text-[13.5px] text-rose">{{ 'This organization is being deleted' | t }}</div>
           <div class="mt-[3px] text-[12px] text-mute2">
-            {{ 'Deleting an organization is not available yet.' | t }}
+            {{
+              'It will be erased on {date}. Until then, an owner can cancel the deletion.'
+                | t: { date: i18n.date(purge) }
+            }}
           </div>
+          <p class="mt-2 text-[12px] text-mute2">{{ githubApp | t }}</p>
+          @if (deletionStep() !== 'cancel') {
+            <button class="btn mt-3" type="button" (click)="openDeletion('cancel')">
+              {{ 'Cancel the deletion' | t }}
+            </button>
+          } @else {
+            <div class="mt-3">
+              <sk-reauth-form
+                prefix="cancel-deletion"
+                [label]="'Cancel the deletion' | t"
+                [form]="cancelForm"
+                [send]="cancelDeletion"
+                (done)="deletionCancelled()"
+              >
+                <button secondary class="btn btn-sm" type="button" (click)="closeDeletion()">
+                  {{ 'Close' | t }}
+                </button>
+              </sk-reauth-form>
+            </div>
+          }
         </div>
-        <button class="btn btn-danger" type="button" disabled>{{ 'Delete' | t }}</button>
-      </div>
+      } @else {
+        <div
+          class="flex items-center justify-between gap-4 border-t border-line2 px-5 py-4 max-sm:flex-wrap"
+        >
+          <div>
+            <div class="text-[13.5px]">{{ 'Delete the organization' | t }}</div>
+            <div class="mt-[3px] text-[12px] text-mute2">
+              {{
+                (owner()
+                  ? 'It is erased seven days after you ask; until then, an owner can cancel. Remove its servers first: their applications keep running.'
+                  : 'Only an owner can delete the organization.'
+                ) | t
+              }}
+            </div>
+          </div>
+          @if (deletionStep() === 'idle') {
+            <button
+              class="btn btn-danger"
+              type="button"
+              [disabled]="!owner()"
+              (click)="openDeletion('confirm')"
+            >
+              {{ 'Delete' | t }}
+            </button>
+          }
+        </div>
+        @if (deletionStep() === 'confirm') {
+          <div class="border-t border-line2 bg-[#0a0a0b] px-5 py-4">
+            <sk-confirm-by-name
+              [heading]="i18n.t('Delete this organization?')"
+              [resourceName]="slug()"
+              [fieldLabel]="i18n.t('The organization’s slug')"
+              [actionLabel]="i18n.t('Continue')"
+              [busyLabel]="i18n.t('Working…')"
+              [typeLabel]="
+                i18n.t(
+                  'Its projects, applications, secrets, images, logs, metrics and audit log are erased with it. Type its slug to confirm:'
+                )
+              "
+              (confirmed)="deletionConfirmed($event)"
+              (cancelled)="closeDeletion()"
+            />
+          </div>
+        }
+        @if (deletionStep() === 'delete') {
+          <div class="border-t border-line2 bg-[#0a0a0b] px-5 py-4">
+            @if (servers(); as count) {
+              <div class="alert mb-3" role="alert">
+                {{
+                  (count === 1
+                    ? 'Remove its server first: its applications keep running on it.'
+                    : 'Remove its {n} servers first: their applications keep running on them.'
+                  ) | t: { n: count }
+                }}
+              </div>
+              <div class="flex flex-wrap gap-2.5">
+                <a class="btn btn-sm" [routerLink]="['/orgs', organizationId(), 'servers']">{{
+                  'Servers' | t
+                }}</a>
+                <button class="btn btn-sm" type="button" (click)="closeDeletion()">
+                  {{ 'Close' | t }}
+                </button>
+              </div>
+            } @else {
+              <sk-reauth-form
+                prefix="delete-organization"
+                [label]="'Delete the organization' | t"
+                [form]="deleteForm"
+                [send]="deleteOrganization"
+                (done)="deletionRequested()"
+              >
+                <p class="text-[12px] text-mute2">{{ githubApp | t }}</p>
+                <button secondary class="btn btn-sm" type="button" (click)="closeDeletion()">
+                  {{ 'Keep it' | t }}
+                </button>
+              </sk-reauth-form>
+            }
+          </div>
+        }
+      }
     </div>
   `,
 })
 export class OrganizationDanger {
+  protected readonly githubApp = GITHUB_APP;
+  protected readonly i18n = inject(I18n);
   private readonly targets = inject(TransferTargets);
   private readonly api = inject(AccessApi);
   private readonly shell = inject(ShellContext);
@@ -164,17 +317,122 @@ export class OrganizationDanger {
     }),
     ...reauthControls(),
   });
+  /** When the organization is purged, while it is being deleted; null otherwise. */
+  protected readonly purgeAt = signal<string | null>(null);
+  protected readonly deletionStep = signal<DeletionStep>('idle');
+  /** The servers still enrolled, when the server refused the deletion for them. */
+  protected readonly servers = signal<number | null>(null);
+  protected readonly deleteForm = new FormGroup(reauthControls());
+  protected readonly cancelForm = new FormGroup(reauthControls());
+  protected readonly exporting = signal(false);
+  protected readonly exportForm = new FormGroup(reauthControls());
+  private readonly document = inject(DOCUMENT);
+  protected readonly slug = computed(() => this.shell.organization()?.slug ?? '');
+  #typed = '';
   #revision = 0;
 
   constructor() {
     effect(() => {
-      this.organizationId();
-      this.close();
-      this.notice.set(null);
+      const organizationId = this.organizationId();
+      untracked(() => {
+        this.close();
+        this.closeDeletion();
+        this.closeExport();
+        this.notice.set(null);
+        this.purgeAt.set(null);
+        void this.readDeletion(organizationId);
+      });
     });
     effect(() => {
       if (this.open()) void this.load();
     });
+  }
+
+  protected openExport(): void {
+    this.notice.set(null);
+    this.exportForm.reset();
+    this.exporting.set(true);
+  }
+
+  protected closeExport(): void {
+    // A cancelled password or code must not wait in the form for the next opening.
+    this.exportForm.reset();
+    this.exporting.set(false);
+  }
+
+  protected readonly exportOrganization = async (proof: Proof): Promise<void> => {
+    const text = await this.api.exportOrganization(this.organizationId(), proof);
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/x-ndjson' }));
+    const link = this.document.createElement('a');
+    link.href = url;
+    link.download = `shipkeep-${this.slug() || this.organizationId()}-${new Date().toISOString().slice(0, 10)}.jsonl`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  protected exported(): void {
+    this.closeExport();
+    this.notice.set('The organization is downloaded.');
+  }
+
+  /** Only owners read an organization being deleted: a refusal leaves it as not deleting. */
+  private async readDeletion(organizationId: string): Promise<void> {
+    try {
+      const state = await this.api.organizationDeletion(organizationId);
+      if (organizationId === this.organizationId()) this.purgeAt.set(state.purgeAt);
+    } catch {
+      // The rows stay as for an organization that is not being deleted.
+    }
+  }
+
+  protected openDeletion(step: DeletionStep): void {
+    this.closeDeletion();
+    this.notice.set(null);
+    this.deletionStep.set(step);
+  }
+
+  protected closeDeletion(): void {
+    // A cancelled password or code must not wait in the form for the next opening.
+    for (const form of [this.deleteForm, this.cancelForm]) form.reset();
+    this.#typed = '';
+    this.servers.set(null);
+    this.deletionStep.set('idle');
+  }
+
+  protected deletionConfirmed(typed: string): void {
+    this.#typed = typed;
+    this.deletionStep.set('delete');
+  }
+
+  protected readonly deleteOrganization = async (proof: Proof): Promise<void> => {
+    try {
+      this.purgeAt.set(
+        await this.api.deleteOrganization(this.organizationId(), this.#typed, proof),
+      );
+    } catch (error: unknown) {
+      const servers =
+        error instanceof IdentityRequestError && error.problem?.code === 'organization_has_servers'
+          ? error.problem.servers
+          : undefined;
+      if (servers === undefined) throw error;
+      this.servers.set(servers);
+    }
+  };
+
+  protected deletionRequested(): void {
+    if (this.servers()) return;
+    this.closeDeletion();
+    this.notice.set('The organization will be erased in seven days. Until then, you can cancel.');
+  }
+
+  protected readonly cancelDeletion = (proof: Proof): Promise<void> =>
+    this.api.cancelOrganizationDeletion(this.organizationId(), proof);
+
+  protected deletionCancelled(): void {
+    this.closeDeletion();
+    this.purgeAt.set(null);
+    this.notice.set('The deletion is cancelled.');
+    void this.shell.refresh();
   }
 
   protected readonly transfer = (proof: Proof, key: string): Promise<void> =>

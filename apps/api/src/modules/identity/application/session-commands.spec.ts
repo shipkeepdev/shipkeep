@@ -70,6 +70,7 @@ describe('SessionCommands.assertLive', () => {
     ['a session of another user', { session: { userId: 'u2' } }],
     ['a disabled account', { user: { status: 'disabled' } }],
     ['a suspended account', { user: { status: 'suspended', suspensionReason: 'abuse' } }],
+    ['an account being deleted', { user: { status: 'deleting' } }],
     ['a password change since sign-in', { user: { securityVersion: 4 } }],
   ])('refuses %s', async (_, overrides) => {
     const { service } = commands(overrides);

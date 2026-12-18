@@ -108,7 +108,7 @@ export class MembershipCommands {
       factor,
       async (current, subject, ownership) => {
         if (!current || !subject.active) throw new NotFoundError('resource');
-        await this.authorize(context, organizationId, current.orgRole, role);
+        await this.authorize(context, organizationId, current.orgRole, role, current.id);
         if (current.orgRole === role) return { value: current, changed: false };
         ownership.assert();
         const member = await this.store.setRole(organizationId, membershipId, role, now);
@@ -179,7 +179,7 @@ export class MembershipCommands {
       factor,
       async (current) => {
         if (!current) return { value: null, changed: false };
-        await this.authorize(context, organizationId, current.orgRole, undefined);
+        await this.authorize(context, organizationId, current.orgRole, undefined, current.id);
         await this.store.remove(organizationId, membershipId);
         await this.audit('removed', context, current, now);
         return { value: null, changed: true };
@@ -256,15 +256,24 @@ export class MembershipCommands {
     organizationId: string,
     current: OrganizationRole,
     next: OrganizationRole | undefined,
+    membershipId?: string,
   ): Promise<void> {
     const actor = await this.store.forUser(organizationId, context.userId);
     const owners = await this.store.ownerCount(organizationId);
-    if (canChangeMembership(actor?.orgRole ?? '', current, next, owners)) return;
+    if (canChangeMembership(actor?.orgRole ?? '', current, next, owners)) {
+      // An owner whose account is being deleted holds nothing once purged: the last other owner
+      // stays (ADR 0037, section 8).
+      if (
+        current === 'owner' &&
+        next !== 'owner' &&
+        membershipId !== undefined &&
+        (await this.store.liveOwnersExcept(organizationId, membershipId)) === 0
+      )
+        throw lastOwner();
+      return;
+    }
     if (actor?.orgRole === 'owner' && current === 'owner' && next !== 'owner' && owners === 1)
-      throw new ConflictError(
-        'last_organization_owner',
-        'Add another owner before removing this ownership.',
-      );
+      throw lastOwner();
     throw new NotFoundError('resource');
   }
   private audit(
@@ -290,4 +299,11 @@ export class MembershipCommands {
       }),
     ]);
   }
+}
+
+function lastOwner(): ConflictError {
+  return new ConflictError(
+    'last_organization_owner',
+    'Add another owner before removing this ownership.',
+  );
 }

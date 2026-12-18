@@ -65,6 +65,8 @@ function setup(
   options: {
     allowed?: boolean;
     name?: string | null;
+    /** An account resolver that names any account it is asked for. */
+    anyAccount?: boolean;
     /** Where the application's resolver says it lives; null when it does not say. */
     located?: { projectId: string; environmentId: string } | null;
   } = {},
@@ -125,10 +127,28 @@ function setup(
         : Promise.resolve();
     },
   } as unknown as TenantAccess;
-  const inline = { runTenant: <T>(_org: string, work: () => Promise<T>) => work() };
+  targets.register('account.delete', {
+    resolve: (wanted) =>
+      Promise.resolve(
+        options.anyAccount || (wanted.target === user && wanted.organizationId === user)
+          ? { name: 'owner@example.com' }
+          : null,
+      ),
+  });
+  const scopes: string[] = [];
+  const inline = {
+    runTenant: <T>(org: string, work: () => Promise<T>) => {
+      scopes.push(`tenant:${org}`);
+      return work();
+    },
+    runAccountDiscovery: <T>(account: string, work: () => Promise<T>) => {
+      scopes.push(`account:${account}`);
+      return work();
+    },
+  };
   const commands = new ConfirmationCommands(store, inline, keys, targets, accounts, access, bus);
   const verifier = new ConfirmationVerifier(store, keys);
-  return { commands, verifier, store, events, asked };
+  return { commands, verifier, store, events, asked, scopes };
 }
 const typed = (typedName: string) => ({ ...request, typedName });
 
@@ -158,7 +178,7 @@ describe('confirmation tokens end to end', () => {
       setup({ name: null }).commands.issue(context, typed('edge-1'), now),
     ).rejects.toMatchObject({ kind: 'not_found' });
     await expect(
-      setup().commands.issue(context, { ...typed('edge-1'), action: 'organization.delete' }, now),
+      setup().commands.issue(context, { ...typed('edge-1'), action: 'project.delete' }, now),
     ).rejects.toMatchObject({ code: 'unknown_confirmation_action' });
     await expect(
       setup({ allowed: false }).commands.issue(context, typed('edge-1'), now),
@@ -254,5 +274,80 @@ describe('confirmation tokens end to end', () => {
         ['member', authority],
       ]);
     });
+  });
+});
+
+describe('confirmations of actions on the account itself (account.delete)', () => {
+  const wanted = { action: 'account.delete', target: user, typedName: 'owner@example.com' };
+  const accountRequest: ConfirmationRequest = {
+    organizationId: user,
+    action: 'account.delete',
+    target: user,
+  };
+
+  it('issues one for the address typed, in the account scope, outside any organization', async () => {
+    const { commands, verifier, store, events, asked, scopes } = setup();
+    const issued = await commands.issueForAccount(context, wanted, now);
+    expect(scopes).toEqual([`account:${user}`]);
+    // No tenant permission is asked: the account acts on itself.
+    expect(asked).toEqual([['token', undefined]]);
+    expect(store.records.get(issued.id)).toMatchObject({
+      organizationId: user,
+      action: 'account.delete',
+      target: user,
+      userId: user,
+    });
+    expect(events.map((event) => [event.type, event.organizationId, event.actor.kind])).toEqual([
+      ['confirmation.issued', undefined, 'user'],
+    ]);
+    // Its claims name the account in place of an organization.
+    const payload = JSON.parse(
+      Buffer.from(issued.token.expose().split('.')[1] ?? '', 'base64url').toString('utf8'),
+    ) as Record<string, unknown>;
+    expect(payload).toMatchObject({ org: user, sub: user, action: 'account.delete', target: user });
+    await expect(verifier.consume(issued.token, accountRequest, user, now)).resolves.toBe(
+      issued.id,
+    );
+  });
+
+  it('refuses another account, an API token, a wrong address and tenant actions', async () => {
+    // Even where a resolver would name any account, the command confirms the requester's own.
+    for (const options of [{}, { anyAccount: true }])
+      await expect(
+        setup(options).commands.issueForAccount(context, { ...wanted, target: other }, now),
+      ).rejects.toMatchObject({ kind: 'not_found' });
+    const token = { ...context, apiCredential: { id: other, value: new Secret('x'.repeat(43)) } };
+    await expect(setup().commands.issueForAccount(token, wanted, now)).rejects.toMatchObject({
+      kind: 'not_found',
+    });
+    for (const typedName of ['OWNER@example.com', 'owner@example.com ', 'other@example.com', ''])
+      await expect(
+        setup().commands.issueForAccount(context, { ...wanted, typedName }, now),
+      ).rejects.toMatchObject({ code: 'confirmation_name_mismatch' });
+    await expect(
+      setup().commands.issueForAccount(context, { ...wanted, action: 'node.remove' }, now),
+    ).rejects.toMatchObject({ code: 'unknown_confirmation_action' });
+  });
+
+  it('never issues an account action on an organization route', async () => {
+    await expect(
+      setup().commands.issue(
+        context,
+        { organizationId: org, action: 'account.delete', target: user, typedName: 'x' },
+        now,
+      ),
+    ).rejects.toMatchObject({ code: 'unknown_confirmation_action' });
+  });
+
+  it('keeps an account token off every organization request, and the reverse', async () => {
+    const { commands, verifier } = setup();
+    const account = await commands.issueForAccount(context, wanted, now);
+    await expect(
+      verifier.consume(account.token, { ...accountRequest, organizationId: org }, user, now),
+    ).rejects.toMatchObject({ code: 'confirmation_rejected' });
+    const tenant = await commands.issue(context, typed('edge-1'), now);
+    await expect(
+      verifier.consume(tenant.token, { ...accountRequest, target: node }, user, now),
+    ).rejects.toMatchObject({ code: 'confirmation_rejected' });
   });
 });

@@ -245,6 +245,11 @@ export class AuthPage {
     this.focusHeading();
   }
 
+  /** A purge date in the interface language. */
+  protected date(value: string): string {
+    return this.i18n.date(value);
+  }
+
   protected skip(event: Event): void {
     event.preventDefault();
     const main = (event.target as HTMLElement).ownerDocument.getElementById('main-content');

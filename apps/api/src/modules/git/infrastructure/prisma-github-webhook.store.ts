@@ -25,8 +25,9 @@ export class PrismaGithubWebhookStore implements GithubWebhookStore {
   async webhookSecret(
     organizationId: string,
   ): Promise<{ appId: number; secret: Secret } | undefined> {
-    const row = await this.database.client.githubApp.findUnique({
-      where: { organizationId },
+    // An organization being deleted takes no webhook (ADR 0037, section 8).
+    const row = await this.database.client.githubApp.findFirst({
+      where: { organizationId, organization: { purgeAt: null } },
       select: { appId: true, webhookSecretEnc: true },
     });
     if (!row) return undefined;

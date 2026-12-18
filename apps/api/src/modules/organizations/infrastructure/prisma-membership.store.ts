@@ -43,6 +43,16 @@ export class PrismaMembershipStore implements MembershipStore {
   ownerCount(organizationId: string): Promise<number> {
     return this.database.client.membership.count({ where: { organizationId, orgRole: 'owner' } });
   }
+  liveOwnersExcept(organizationId: string, except: string): Promise<number> {
+    return this.database.client.membership.count({
+      where: {
+        organizationId,
+        orgRole: 'owner',
+        id: { not: except },
+        user: { status: { not: 'deleting' } },
+      },
+    });
+  }
   async insert(member: MembershipRecord): Promise<void> {
     await this.database.client.membership.create({ data: member });
   }

@@ -6,9 +6,12 @@
 ALTER TABLE users
   ADD COLUMN suspension_reason varchar(16),
   ADD COLUMN suspended_at timestamptz(6);
+-- Every status the accounts know, `deleting` (#722, 20261218200000_account_deletion, which sorts
+-- and runs first) included: this rewrite must never drop one a row may already hold.
 ALTER TABLE users DROP CONSTRAINT users_status;
 ALTER TABLE users
-  ADD CONSTRAINT users_status CHECK (status IN ('pending', 'active', 'suspended', 'disabled')),
+  ADD CONSTRAINT users_status
+    CHECK (status IN ('pending', 'active', 'suspended', 'disabled', 'deleting')),
   ADD CONSTRAINT users_suspension_reason
     CHECK (suspension_reason IN ('abuse', 'terms', 'legal', 'request', 'security')),
   ADD CONSTRAINT users_suspension CHECK (

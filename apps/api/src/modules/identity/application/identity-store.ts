@@ -16,6 +16,8 @@ export interface IdentityStore {
   /** Sets or removes (null) the name the account shows. */
   setDisplayName(id: string, name: string | null, now: Date): Promise<void>;
   advanceSecurityVersion(id: string, now: Date): Promise<number>;
+  /** A `deleting` account becomes active again, its purge no longer due (ADR 0037, section 8). */
+  keepAccount(id: string, now: Date): Promise<void>;
   insertToken(token: IdentityTokenRecord): Promise<void>;
   findToken(hash: string): Promise<IdentityTokenRecord | null>;
   consumeToken(id: string, now: Date): Promise<boolean>;

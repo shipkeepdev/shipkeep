@@ -20,7 +20,7 @@ export class PrismaTenantAccessStore implements TenantAccessStore {
     const client = this.database.client;
     const member = await client.membership.findFirst({
       where: { organizationId, userId, user: { status: 'active', emailVerifiedAt: { not: null } } },
-      select: { id: true, orgRole: true },
+      select: { id: true, orgRole: true, organization: { select: { purgeAt: true } } },
     });
     if (!member) return undefined;
     if (
@@ -55,6 +55,7 @@ export class PrismaTenantAccessStore implements TenantAccessStore {
         })
       : [];
     return {
+      deleting: member.organization.purgeAt !== null,
       membership: {
         organizationId,
         role: member.orgRole,

@@ -10,12 +10,13 @@ import { ConfirmationTargets } from './application/confirmation-targets';
 import { ConfirmationVerifier } from './application/confirmation-verifier';
 import { CONFIRMATION_STORE, CONFIRMATION_TRANSACTION } from './application/ports';
 import { PrismaConfirmationStore } from './infrastructure/prisma-confirmation.store';
+import { AccountConfirmationController } from './interface/account-confirmation.controller';
 import { ConfirmationController } from './interface/confirmation.controller';
 
 /** Confirmation tokens for destructive actions (SPEC 3.6, CLAUDE.md rule 7). */
 @Module({
   imports: [IdentityModule, TenantAccessModule, InstallationKeysModule],
-  controllers: [ConfirmationController],
+  controllers: [ConfirmationController, AccountConfirmationController],
   providers: [
     ConfirmationCommands,
     ConfirmationTargets,

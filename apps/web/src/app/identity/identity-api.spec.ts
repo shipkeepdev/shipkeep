@@ -209,6 +209,34 @@ describe('browser identity transport', () => {
 });
 
 describe('requestProblem', () => {
+  it('keeps a purge date and the organizations of a deletion refusal, checked', () => {
+    const organization = { id: '01900000-0000-7000-8000-000000000001', name: 'Acme', slug: 'acme' };
+    expect(
+      requestProblem({
+        code: 'account_sole_owner',
+        details: { organizations: [organization], purgeAt: '2026-12-25T20:00:00.000Z' },
+      }),
+    ).toEqual({
+      code: 'account_sole_owner',
+      organizations: [organization],
+      purgeAt: '2026-12-25T20:00:00.000Z',
+    });
+    for (const organizations of [
+      [{ ...organization, slug: 'Not A Slug' }],
+      [{ ...organization, id: 'x' }],
+      [{ ...organization, name: '' }],
+      'acme',
+      Array.from({ length: 101 }, () => organization),
+    ])
+      expect(requestProblem({ code: 'account_sole_owner', details: { organizations } })).toEqual({
+        code: 'account_sole_owner',
+      });
+    for (const purgeAt of ['tomorrow', '2026-12-25', 42])
+      expect(requestProblem({ code: 'account_deleting', details: { purgeAt } })).toEqual({
+        code: 'account_deleting',
+      });
+  });
+
   it('keeps only a well-formed code and a small index', () => {
     expect(
       requestProblem({ code: 'node_public_address_invalid', details: { index: 2 }, title: 'x' }),

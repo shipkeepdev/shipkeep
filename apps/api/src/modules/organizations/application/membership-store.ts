@@ -19,6 +19,11 @@ export interface MembershipStore {
   forUser(organizationId: string, userId: string): Promise<MembershipRecord | null>;
   forEmail(organizationId: string, email: string): Promise<MembershipCandidate | null>;
   ownerCount(organizationId: string): Promise<number>;
+  /**
+   * The owners other than the membership `except` whose account is not being deleted: those who
+   * still hold the organization once a deleting account is purged (ADR 0037, section 8).
+   */
+  liveOwnersExcept(organizationId: string, except: string): Promise<number>;
   insert(record: MembershipRecord): Promise<void>;
   setRole(
     organizationId: string,

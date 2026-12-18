@@ -113,8 +113,17 @@ describe('confirmations over HTTP', () => {
         name: 'edge-confirm',
       })
       .expect(404);
+    // `organization.delete` names the organization itself: another target is no organization.
+    await fixture
+      .post(path(), 'owner', {
+        action: 'organization.delete',
+        target: nodeId,
+        name: 'edge-confirm',
+      })
+      .expect(404);
     for (const body of [
-      { action: 'organization.delete', target: nodeId, name: 'edge-confirm' },
+      { action: 'project.delete', target: nodeId, name: 'edge-confirm' },
+      { action: 'account.delete', target: nodeId, name: 'edge-confirm' },
       { action: 'node.remove', target: '../etc/passwd\n', name: 'edge-confirm' },
       { action: 'node.remove', target: nodeId, name: '' },
       { action: 'node.remove', target: nodeId },

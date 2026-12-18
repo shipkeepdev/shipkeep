@@ -72,6 +72,13 @@ export class PrismaIdentityStore implements IdentityStore {
     await this.advanceSecurityVersion(id, now);
   }
 
+  async keepAccount(id: string, now: Date): Promise<void> {
+    await this.database.client.user.updateMany({
+      where: { id, status: 'deleting' },
+      data: { status: 'active', deletionRequestedAt: null, purgeAt: null, updatedAt: now },
+    });
+  }
+
   async advanceSecurityVersion(id: string, now: Date): Promise<number> {
     const user = await this.database.client.user.update({
       where: { id },
@@ -208,7 +215,8 @@ function userRecord(row: User | null): UserRecord | null {
     row.status !== 'pending' &&
     row.status !== 'active' &&
     row.status !== 'suspended' &&
-    row.status !== 'disabled'
+    row.status !== 'disabled' &&
+    row.status !== 'deleting'
   )
     throw new AuthenticationError();
   const suspensionReason = isSuspensionReason(row.suspensionReason) ? row.suspensionReason : null;
