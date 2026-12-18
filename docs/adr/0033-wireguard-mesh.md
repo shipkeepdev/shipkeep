@@ -1,6 +1,6 @@
 # ADR 0033: A WireGuard mesh per organization
 
-- Status: Accepted, amended by ADR 0034 (container traffic on the mesh, a peer's allowed IPs)
+- Status: Accepted, amended by ADR 0034 (container traffic on the mesh, a peer's allowed IPs) and ADR 0037 (ranges that repeat across organizations, and a range chosen around the first server's networks)
 - Date: 2026-12-02
 - Issues: #224 (M4.1), #604 (firewall readiness, address reuse)
 
@@ -31,6 +31,8 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
   - Until then no other server gets the address. A server that still holds the old set, offline for example, never sends a new server's traffic to the removed server's key.
   - A server that stays offline delays the reuse until it reconnects or is removed itself.
 - The pool and the ranges are validated as CIDRs. A range never overlaps another range, and a server's address never falls outside its own range.
+
+> **Amended by [ADR 0037](0037-shipkeep-cloud-shared-control-plane.md), section 10 (#620).** The organization's `/24` is the lowest free one that overlaps none of the private networks its first server reports in its facts (`NodeFacts.private_prefixes`, at most 64), or the lowest free one when each overlaps one. `SHIPKEEP_WIREGUARD_RANGES=per-organization` lets ranges repeat across organizations, so the pool no longer bounds their number, and the control plane of such an installation never joins a mesh. The default, `unique`, keeps the rule above: a range never overlaps another `unique` range.
 
 **Keys.**
 
