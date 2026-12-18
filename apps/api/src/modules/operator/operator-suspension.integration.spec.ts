@@ -397,23 +397,31 @@ describe('the operator suspends and reports, against PostgreSQL', () => {
     // measured, it sent no log today, and nothing limits it on this installation.
     expect(report[1]).toBe(`${fixture.organizationId}\ttenant\t-\t1\t-\t0\t1\t-`);
 
-    // What the quotas stored (#621): read as they are, never measured for the report.
-    const today = new Date().toISOString().slice(0, 10);
-    await admin.query(
-      `INSERT INTO organization_usage (organization_id, registry_bytes, registry_measured_at, log_day, log_bytes, updated_at)
+    // What the quotas stored (#621): read as they are, never measured for the report. The clock
+    // stops at this instant for the stored day and the report, so that midnight UTC cannot fall
+    // between them; only Date is faked, and the database keeps its own time.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date());
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      await admin.query(
+        `INSERT INTO organization_usage (organization_id, registry_bytes, registry_measured_at, log_day, log_bytes, updated_at)
        VALUES ($1, 4096, now(), $3, 2048, now()), ($2, 8192, now(), '2000-01-01', 999, now())`,
-      [fixture.organizationId, fixture.foreignId, today],
-    );
-    await admin.query(
-      'INSERT INTO organization_quotas (organization_id, servers, registry_bytes, updated_at) VALUES ($1, 5, 1073741824, now())',
-      [fixture.foreignId],
-    );
-    report = (await run({ action: 'usage-report' })).trim().split('\n');
-    // The heaviest images first; a log count of another day is none today; its own limits marked.
-    expect(report.slice(1, 3)).toEqual([
-      `${fixture.foreignId}\tforeign\t-\t0\t8192\t0\t0\tservers=5*,registry=1073741824*`,
-      `${fixture.organizationId}\ttenant\t-\t1\t4096\t2048\t1\t-`,
-    ]);
+        [fixture.organizationId, fixture.foreignId, today],
+      );
+      await admin.query(
+        'INSERT INTO organization_quotas (organization_id, servers, registry_bytes, updated_at) VALUES ($1, 5, 1073741824, now())',
+        [fixture.foreignId],
+      );
+      report = (await run({ action: 'usage-report' })).trim().split('\n');
+      // The heaviest images first; a log count of another day is none today; its own limits marked.
+      expect(report.slice(1, 3)).toEqual([
+        `${fixture.foreignId}\tforeign\t-\t0\t8192\t0\t0\tservers=5*,registry=1073741824*`,
+        `${fixture.organizationId}\ttenant\t-\t1\t4096\t2048\t1\t-`,
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('lets the owners of a suspended organization export it and ask for its deletion (ADR 0037)', async () => {
