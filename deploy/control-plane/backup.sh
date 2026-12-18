@@ -7,6 +7,10 @@
 #                                               to ARCHIVE with the time and a random part added
 #   ./backup.sh create --s3                     the same, straight to the S3 destination of .env
 #   ./backup.sh list | check                    the archives in that destination | test its settings
+#   ./backup.sh record started | succeeded      tells the control plane that a backup begins, before
+#                                               its dump, or that its archive is stored (ADR 0037):
+#                                               a purge waits for such a backup. The nightly timer
+#                                               runs them around create --s3
 #   ./backup.sh restore ARCHIVE IDENTITY_FILE   into a fresh installation, same version or later;
 #                                               ARCHIVE is a file, or s3:NAME from the destination
 #   ./backup.sh drill IDENTITY_FILE [ARCHIVE]   the restore drill (ADR 0037), on a machine that holds
@@ -46,7 +50,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 usage() {
-  fail 'Usage: ./backup.sh keygen IDENTITY_FILE | create ARCHIVE | create --s3 | list | check | restore ARCHIVE|s3:NAME IDENTITY_FILE [--replace-this-installation] | drill IDENTITY_FILE [ARCHIVE|s3:NAME]'
+  fail 'Usage: ./backup.sh keygen IDENTITY_FILE | create ARCHIVE | create --s3 | list | check | record started|succeeded | restore ARCHIVE|s3:NAME IDENTITY_FILE [--replace-this-installation] | drill IDENTITY_FILE [ARCHIVE|s3:NAME]'
 }
 
 directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -237,6 +241,16 @@ case ${1:-} in
     (($# == 1)) || usage
     read_compose_files
     compose run --rm -T backup-transfer "$1"
+    ;;
+  record)
+    # The control plane learns of each backup from its own command line (ADR 0020, ADR 0037,
+    # section 8), in a container of its service with the installation's settings, as the operator
+    # runs it: `backup started` before the dump, so that the run's start comes before the dump's
+    # snapshot, and `backup succeeded` once the archive is stored. Each is audited. Nothing else
+    # starts with it (--no-deps): PostgreSQL runs already, or nothing here can.
+    (($# == 2)) && [[ $2 == started || $2 == succeeded ]] || usage
+    read_compose_files
+    compose run --rm --no-deps -T control-plane node main.js backup "$2"
     ;;
   restore)
     (($# == 3 || $# == 4)) || usage

@@ -300,6 +300,8 @@ The archive is encrypted before it leaves this server, and the container that up
 
 An installation given an S3 destination by the installer has `shipkeep-backup.timer`. Every night, between 02:00 and 02:30 UTC, or at boot when the machine was off then, it runs `backup.sh create --s3`. Once a backup worked, and only then, it calls `SHIPKEEP_HEARTBEAT_BACKUP_URL` when `.env` sets it, so that a monitor notices the nights without one. It needs the backup key: run `keygen` once, as above. `systemctl list-timers shipkeep-backup.timer` shows the next run, `journalctl -u shipkeep-backup` how the last ones went, and `systemctl start shipkeep-backup.service` runs one now.
 
+Around each backup, the timer tells the control plane about it: `backup.sh record started` before the dump, and `backup.sh record succeeded` once the archive is stored. Each runs `node main.js backup started` or `succeeded` in a container of the control plane, and is audited. A purge waits for a backup recorded this way that began after its request ([Delete, export and limit](#delete-export-and-limit)), so that no archive a restore may use holds what it erased. A start that cannot be recorded does not stop the backup: its success then claims an earlier start of the day, which the archive covers too, or finds none and fails the unit, without the heartbeat.
+
 To add it to an installation, set the `SHIPKEEP_BACKUP_S3_*` settings in `.env`, check them with `./backup.sh check`, and copy `watch.sh` of the release bundle next to `backup.sh` if it is not there (`install -m 0755`): it sends the heartbeat. Then, as root, with `dir` set to the installation directory:
 
 ```sh
@@ -312,7 +314,9 @@ After=docker.service
 [Service]
 Type=oneshot
 WorkingDirectory=$dir
+ExecStartPre=-$dir/backup.sh record started
 ExecStart=$dir/backup.sh create --s3
+ExecStartPost=$dir/backup.sh record succeeded
 ExecStartPost=$dir/watch.sh heartbeat backup
 EOF
 cat >/etc/systemd/system/shipkeep-backup.timer <<'EOF'
@@ -329,10 +333,10 @@ systemctl daemon-reload
 systemctl enable --now shipkeep-backup.timer
 ```
 
-systemd runs `ExecStartPost` only once `ExecStart` succeeded. On a machine without systemd, a line in root's crontab (`sudo crontab -e`) does the same:
+systemd runs `ExecStartPre` first, and goes on when it fails (`-`); it runs each `ExecStartPost` in its order only once `ExecStart` succeeded, and stops at the first that fails. A unit written before `backup.sh record` existed backs up without telling the control plane: write it again as above, then run `systemctl daemon-reload`. On a machine without systemd, a line in root's crontab (`sudo crontab -e`) does the same:
 
 ```text
-0 2 * * * cd /opt/shipkeep && ./backup.sh create --s3 && ./watch.sh heartbeat backup
+0 2 * * * cd /opt/shipkeep && { ./backup.sh record started; ./backup.sh create --s3 && ./backup.sh record succeeded && ./watch.sh heartbeat backup; }
 ```
 
 ### The bucket
@@ -446,6 +450,8 @@ docker compose exec postgres psql -U shipkeep_admin -d shipkeep -c "SELECT pid, 
 ```
 
 `SELECT pg_terminate_backend(pid)` with the same condition ends them. The running control plane's own sessions are named `shipkeep-control-plane-` followed by 12 hexadecimal characters, new at each start, and began after the upgrade. Only one control plane runs per installation; if you started another process with the same role yourself, make sure it is not among them first. The control plane also writes, every minute, `shipkeep_postgres_idle_sessions` and `shipkeep_postgres_oldest_idle_seconds` (label `role`) to VictoriaMetrics, so an alert can catch slots leaking at any other time.
+
+**Nightly backups.** If `/etc/systemd/system/shipkeep-backup.service` has no `backup.sh record` lines, write it again as [Nightly backups](#nightly-backups) shows, after `docker compose up -d`: until then the control plane learns of no backup, and a purge waits for none.
 
 **From `v0.1.0-alpha.7` or earlier**, also add the timer of the registry's nightly garbage collection (ADR 0030), which only the installer writes. Run this once as root, after `docker compose up -d`, with `dir` set to the installation directory:
 

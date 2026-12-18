@@ -469,13 +469,19 @@ for bad in 'backup=yes' 'backup' 'backup=s3;id' 'watch=yes' 'watch=https://hc-pi
 done
 
 # The units of the nightly backup and of the host check: as root, from the installation's
-# directory, after Docker. The heartbeat of a backup runs only once the backup succeeded: systemd
-# runs ExecStartPost of a oneshot service after ExecStart exits 0, and a failure ends the unit.
+# directory, after Docker. systemd runs ExecStartPre before ExecStart, and ExecStartPost of a
+# oneshot service after ExecStart exits 0, each in its order, a failure ending the unit; `-` lets
+# the unit go on after that command fails. So the control plane records a backup's start before
+# the dump (ADR 0037, section 8), and a start it cannot record does not stop the backup; its
+# success only once the archive is stored; the heartbeat only once both the backup and its
+# success worked.
 service=$(backup_service /opt/shipkeep)
 grep -qxF 'Type=oneshot' <<<"$service" || die 'the backup is not a oneshot service'
 grep -qxF 'WorkingDirectory=/opt/shipkeep' <<<"$service" || die 'the backup runs elsewhere'
 grep -qxF 'After=docker.service' <<<"$service" || die 'the backup may run before Docker'
-[[ $(grep '^Exec' <<<"$service") == $'ExecStart=/opt/shipkeep/backup.sh create --s3\nExecStartPost=/opt/shipkeep/watch.sh heartbeat backup' ]] || die "the backup runs something else: $service"
+[[ $(grep '^Exec' <<<"$service") == $'ExecStartPre=-/opt/shipkeep/backup.sh record started\nExecStart=/opt/shipkeep/backup.sh create --s3\nExecStartPost=/opt/shipkeep/backup.sh record succeeded\nExecStartPost=/opt/shipkeep/watch.sh heartbeat backup' ]] || die "the backup runs something else, or in another order: $service"
+# Each runs a script of the installation with fixed words: no shell, nothing from .env.
+! grep -q '^Exec.*[;&|$`]' <<<"$service" || die "the backup unit holds shell syntax: $service"
 timer=$(backup_timer)
 for line in 'OnCalendar=*-*-* 02:00:00 UTC' 'RandomizedDelaySec=30min' 'Persistent=true' 'WantedBy=timers.target'; do
   grep -qxF -- "$line" <<<"$timer" || die "the backup timer lacks $line"
@@ -494,8 +500,9 @@ documented() {
 [[ $(documented docs/INSTALL.md shipkeep-backup.timer "'EOF'") == "$(backup_timer)" ]] || die 'INSTALL.md writes another backup timer than the installer'
 [[ $(documented docs/OPERATIONS.md shipkeep-watch.service EOF) == "$(watch_service /opt/shipkeep)" ]] || die 'OPERATIONS.md writes another host check service than the installer'
 [[ $(documented docs/OPERATIONS.md shipkeep-watch.timer "'EOF'") == "$(watch_timer)" ]] || die 'OPERATIONS.md writes another host check timer than the installer'
-# Without systemd, the backup's heartbeat follows a backup that worked there too.
-grep -qxF '0 2 * * * cd /opt/shipkeep && ./backup.sh create --s3 && ./watch.sh heartbeat backup' docs/INSTALL.md || die 'INSTALL.md shows no crontab line for the nightly backup'
+# Without systemd, the same order: the start recorded whatever happens to it, then the backup, its
+# success and its heartbeat, each only once the one before worked.
+grep -qxF '0 2 * * * cd /opt/shipkeep && { ./backup.sh record started; ./backup.sh create --s3 && ./backup.sh record succeeded && ./watch.sh heartbeat backup; }' docs/INSTALL.md || die 'INSTALL.md shows no crontab line for the nightly backup'
 # Written where systemd reads them, and started: the registry's collection always, the backup with
 # an S3 destination, the host check with its heartbeat. Absent without them.
 timers_written() (
@@ -513,6 +520,13 @@ timers_written() (
 [[ $(timers_written both 1 1) == 'shipkeep-backup.service shipkeep-backup.timer shipkeep-registry-gc.service shipkeep-registry-gc.timer shipkeep-watch.service shipkeep-watch.timer ' ]] || die 'the units of both were not written'
 cmp -s "$work/units/both/shipkeep-watch.service" <(watch_service /opt/shipkeep) || die 'the host check unit is not the one shown'
 cmp -s "$work/units/both/shipkeep-backup.timer" <(backup_timer) || die 'the backup timer is not the one shown'
+cmp -s "$work/units/both/shipkeep-backup.service" <(backup_service /opt/shipkeep) || die 'the backup unit is not the one shown'
+# A unit written before, such as one that recorded no run, is replaced whole when the units are
+# written again (--resume yes).
+mkdir -p "$work/units/older"
+printf '[Service]\nExecStart=/opt/shipkeep/backup.sh create --s3\n' >"$work/units/older/shipkeep-backup.service"
+timers_written older 1 0 >/dev/null
+cmp -s "$work/units/older/shipkeep-backup.service" <(backup_service /opt/shipkeep) || die 'an older backup unit was not replaced'
 grep -qxF 'enable --quiet --now shipkeep-watch.timer' "$work/units/both/systemctl" || die 'the host check timer was not started'
 grep -qxF 'enable --quiet --now shipkeep-backup.timer' "$work/units/both/systemctl" || die 'the backup timer was not started'
 ! grep -q 'watch\|backup' "$work/units/none/systemctl" || die 'a timer was started without its setting'
@@ -524,7 +538,7 @@ grep -qxF 'enable --quiet --now shipkeep-backup.timer' "$work/units/both/systemc
   install_timers
 ) >"$work/output"
 grep -qF 'run /opt/shipkeep/watch.sh from that directory every 5 minutes' "$work/output" || die "no systemd: the host check was not explained: $(<"$work/output")"
-grep -qF 'run /opt/shipkeep/backup.sh create --s3 from that directory every night' "$work/output" || die 'no systemd: the backup was not explained'
+grep -qF 'run /opt/shipkeep/backup.sh record started, then /opt/shipkeep/backup.sh create --s3, from that directory every night; when it succeeded, /opt/shipkeep/backup.sh record succeeded, then /opt/shipkeep/watch.sh heartbeat backup.' "$work/output" || die "no systemd: the backup was not explained: $(<"$work/output")"
 [[ ! -e $work/units/absent ]] || die 'units were written without systemd'
 
 # watch.sh, the host check (ADR 0037), with Docker, df and curl replaced: the heartbeat is called
@@ -787,7 +801,7 @@ resume_with "${separate_state}started\naccount\n" 0 1 0 >"$work/resume-output" 2
 ! grep -q 'watch.sh\|backup.sh' "$work/resume-output" || die 'a resumed run without a backup or a heartbeat set up their timers'
 # A resumed run writes the units of the backup and of the host check again (ADR 0037).
 resume_with "${separate_state}backup=s3\nwatch\nstarted\naccount\n" 0 1 0 >"$work/resume-output" 2>&1 || die "a resume with a backup and a host check failed: $(<"$work/resume-output")"
-grep -qF "run $state/backup.sh create --s3" "$work/resume-output" || die 'a resumed run forgot the nightly backup'
+grep -qF "run $state/backup.sh record started, then $state/backup.sh create --s3" "$work/resume-output" || die 'a resumed run forgot the nightly backup'
 grep -qF "run $state/watch.sh from that directory every 5 minutes" "$work/resume-output" || die 'a resumed run forgot the host check'
 grep -qF 'sudo ./backup.sh keygen backup-identity.txt' "$work/resume-output" || die 'the backup key to create was not said'
 

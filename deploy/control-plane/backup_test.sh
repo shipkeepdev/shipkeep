@@ -29,6 +29,9 @@ case "$*" in
     cat >/dev/null
     [[ -z ${FAKE_UPLOAD_FAIL:-} ]] || exit 1 ;;
   *' backup-transfer discard '*) ;;
+  *' run --rm --no-deps -T control-plane node main.js backup '*)
+    [[ -z ${FAKE_RECORD_FAIL:-} ]] || exit 1
+    printf 'Backup run %s.\n' "${*: -1}" ;;
   *) exit 1 ;;
 esac
 FAKE
@@ -68,15 +71,37 @@ grep -q 'nothing was written' "$work/err" || die "unexpected failure: $(<"$work/
 [[ -z $(find "$work/backups" -name 'failed*' -print -quit) ]] || die 'a failed backup left a file'
 printf 'Backup naming checks passed.\n'
 
+# The runs the control plane records around a backup (ADR 0037, section 8): its own command line,
+# in a container of its service, with the compose files the installation runs with, and fixed words.
+record() { PATH="$work/bin:$PATH" bash "$work/opt/backup.sh" record "$@"; }
+for word in started succeeded; do
+  : >"$work/calls"
+  [[ $(record "$word" 2>"$work/err") == "Backup run $word." ]] || die "record $word did not say what the control plane said: $(<"$work/err")"
+  [[ $(tail -n 1 "$work/calls") == "compose --file $(cd "$work/opt" && pwd -P)/compose.yml run --rm --no-deps -T control-plane node main.js backup $word" ]] ||
+    die "record $word ran something else: $(<"$work/calls")"
+done
+# What the control plane refuses, the script fails with: systemd then stops the unit there.
+if FAKE_RECORD_FAIL=1 record succeeded >/dev/null 2>&1; then die 'a refused record succeeded'; fi
+# shellcheck disable=SC2016 # $(id) is the input under test
+for arguments in '' 'failed' 'started succeeded' 'started; id' '$(id)' '--now' 'Started'; do
+  : >"$work/calls"
+  # shellcheck disable=SC2086 # the words are the input under test
+  if record $arguments >/dev/null 2>"$work/err"; then die "record accepted: $arguments"; fi
+  grep -q '^Usage: ' "$work/err" || die "record refused $arguments for another reason: $(<"$work/err")"
+  ! grep -q 'main.js' "$work/calls" || die "record ran the control plane for: $arguments"
+done
+if record 'started; id' >/dev/null 2>&1; then die 'record accepted a word with shell syntax'; fi
+
 # The nightly backup (ADR 0037): the units the installer writes when it is given an S3 destination,
-# and none without one. Its heartbeat is ExecStartPost of a oneshot service, which systemd runs only
-# once ExecStart exited 0: a failure ends the unit before it.
+# and none without one. The run's start is recorded before the dump (ExecStartPre), even when that
+# fails (`-`); its success, then the heartbeat, are ExecStartPost of a oneshot service, which
+# systemd runs in their order only once ExecStart exited 0, a failure ending the unit there.
 (
   # shellcheck source=/dev/null
   . deploy/control-plane/install.sh
   service=$(backup_service /opt/shipkeep)
-  [[ $(grep '^Exec\|^Type' <<<"$service") == $'Type=oneshot\nExecStart=/opt/shipkeep/backup.sh create --s3\nExecStartPost=/opt/shipkeep/watch.sh heartbeat backup' ]] ||
-    die "the backup service runs something else, or its heartbeat whatever happened: $service"
+  [[ $(grep '^Exec\|^Type' <<<"$service") == $'Type=oneshot\nExecStartPre=-/opt/shipkeep/backup.sh record started\nExecStart=/opt/shipkeep/backup.sh create --s3\nExecStartPost=/opt/shipkeep/backup.sh record succeeded\nExecStartPost=/opt/shipkeep/watch.sh heartbeat backup' ]] ||
+    die "the backup service runs something else, or in another order, or its heartbeat whatever happened: $service"
   timer=$(backup_timer)
   grep -qxF 'OnCalendar=*-*-* 02:00:00 UTC' <<<"$timer" || die 'the backup does not run every night'
   grep -qxF 'RandomizedDelaySec=30min' <<<"$timer" || die 'the backups of several installations start at the same second'
