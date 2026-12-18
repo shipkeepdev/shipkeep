@@ -7,6 +7,7 @@ import {
 
 import { AuthOptions, authOptions } from './auth-options';
 import { IdentityApi, IdentityRequestError } from './identity-api';
+import { NO_LEGAL_DOCUMENTS } from './legal-gate';
 
 describe('what the sign-in screens may offer', () => {
   const api = { options: vi.fn<IdentityApi['options']>() };
@@ -19,7 +20,7 @@ describe('what the sign-in screens may offer', () => {
       () =>
         new Promise((resolve, reject) => {
           answer = (email) => {
-            resolve({ email });
+            resolve({ email, legal: NO_LEGAL_DOCUMENTS });
           };
           fail = () => {
             reject(new IdentityRequestError(0));
@@ -51,7 +52,7 @@ describe('what the sign-in screens may offer', () => {
 
   it('offers everything until the server says that it sends no email', async () => {
     expect(options.email()).toBe(true);
-    api.options.mockResolvedValueOnce({ email: false });
+    api.options.mockResolvedValueOnce({ email: false, legal: NO_LEGAL_DOCUMENTS });
     await options.refresh();
     expect(options.email()).toBe(false);
   });
@@ -83,7 +84,7 @@ describe('what the sign-in screens may offer', () => {
     api.options.mockRejectedValueOnce(new IdentityRequestError(0));
     await options.refresh();
     expect(options.email()).toBe(true);
-    api.options.mockResolvedValueOnce({ email: false });
+    api.options.mockResolvedValueOnce({ email: false, legal: NO_LEGAL_DOCUMENTS });
     await options.refresh();
     expect(options.email()).toBe(false);
     api.options.mockRejectedValueOnce(new IdentityRequestError(503));
@@ -153,7 +154,7 @@ describe('what the sign-in screens may offer', () => {
 
   it('holds a screen for the answer, but never longer than two seconds', async () => {
     vi.useFakeTimers();
-    api.options.mockResolvedValueOnce({ email: false });
+    api.options.mockResolvedValueOnce({ email: false, legal: NO_LEGAL_DOCUMENTS });
     await resolve(authOptions);
     expect(options.email()).toBe(false);
     // An answer in time leaves no timer behind.

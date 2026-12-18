@@ -7,6 +7,7 @@ import { appRoutes } from '../app.routes';
 import { AuthFormStore } from './auth-form-store';
 import { AuthOptions } from './auth-options';
 import { IdentityApi, IdentityRequestError } from './identity-api';
+import { NO_LEGAL_DOCUMENTS } from './legal-gate';
 import { SessionStore } from './session-store';
 
 describe('account route presentation', () => {
@@ -28,7 +29,7 @@ describe('account route presentation', () => {
   beforeEach(async () => {
     vi.resetAllMocks();
     api.listTokens.mockResolvedValue({ items: [], nextCursor: null });
-    api.options.mockResolvedValue({ email: true });
+    api.options.mockResolvedValue({ email: true, legal: NO_LEGAL_DOCUMENTS });
     api.mfaStatus.mockResolvedValue({
       enabled: false,
       pendingExpiresAt: null,
@@ -153,7 +154,7 @@ describe('account route presentation', () => {
     const text = () => element().textContent.replace(/\s+/g, ' ');
 
     it('signs in as usual, and says who creates accounts and resets passwords', async () => {
-      api.options.mockResolvedValue({ email: false });
+      api.options.mockResolvedValue({ email: false, legal: NO_LEGAL_DOCUMENTS });
       await harness.navigateByUrl('/auth/login');
       await harness.fixture.whenStable();
       expect(element().querySelector('form')).not.toBeNull();
@@ -168,7 +169,7 @@ describe('account route presentation', () => {
     });
 
     it('explains, instead of a form that cannot work, on every screen that sends a message', async () => {
-      api.options.mockResolvedValue({ email: false });
+      api.options.mockResolvedValue({ email: false, legal: NO_LEGAL_DOCUMENTS });
       for (const path of ['register', 'forgot-password', 'request-verification']) {
         await harness.navigateByUrl(`/auth/${path}`);
         await harness.fixture.whenStable();
@@ -185,7 +186,7 @@ describe('account route presentation', () => {
     });
 
     it('keeps the screens that redeem a code: a code sent before still works', async () => {
-      api.options.mockResolvedValue({ email: false });
+      api.options.mockResolvedValue({ email: false, legal: NO_LEGAL_DOCUMENTS });
       for (const path of ['verify-email', 'reset-password']) {
         await harness.navigateByUrl(`/auth/${path}`);
         await harness.fixture.whenStable();
@@ -212,7 +213,7 @@ describe('account route presentation', () => {
     }
 
     it('offers everything when the installation sends email', async () => {
-      api.options.mockResolvedValue({ email: true });
+      api.options.mockResolvedValue({ email: true, legal: NO_LEGAL_DOCUMENTS });
       await offersEverything();
     });
 
@@ -223,14 +224,14 @@ describe('account route presentation', () => {
     });
 
     it('moves focus to the explanation when a late answer removes the form in use', async () => {
-      api.options.mockResolvedValue({ email: true });
+      api.options.mockResolvedValue({ email: true, legal: NO_LEGAL_DOCUMENTS });
       await harness.navigateByUrl('/auth/register');
       await harness.fixture.whenStable();
       const field = element().querySelector<HTMLInputElement>('#email');
       if (!field) throw new Error('missing field');
       field.focus();
       expect(document.activeElement).toBe(field);
-      api.options.mockResolvedValue({ email: false });
+      api.options.mockResolvedValue({ email: false, legal: NO_LEGAL_DOCUMENTS });
       await TestBed.inject(AuthOptions).refresh();
       await vi.waitFor(async () => {
         await harness.fixture.whenStable();
@@ -240,14 +241,14 @@ describe('account route presentation', () => {
     });
 
     it('moves focus to the heading when a late answer removes the link in use on sign-in', async () => {
-      api.options.mockResolvedValue({ email: true });
+      api.options.mockResolvedValue({ email: true, legal: NO_LEGAL_DOCUMENTS });
       await harness.navigateByUrl('/auth/login');
       await harness.fixture.whenStable();
       const link = element().querySelector<HTMLAnchorElement>('a[href="/auth/forgot-password"]');
       if (!link) throw new Error('missing reset link');
       link.focus();
       expect(document.activeElement).toBe(link);
-      api.options.mockResolvedValue({ email: false });
+      api.options.mockResolvedValue({ email: false, legal: NO_LEGAL_DOCUMENTS });
       await TestBed.inject(AuthOptions).refresh();
       await vi.waitFor(async () => {
         await harness.fixture.whenStable();
@@ -257,7 +258,7 @@ describe('account route presentation', () => {
     });
 
     it('leaves focus alone when it was not in the form that went away', async () => {
-      api.options.mockResolvedValue({ email: true });
+      api.options.mockResolvedValue({ email: true, legal: NO_LEGAL_DOCUMENTS });
       await harness.navigateByUrl('/auth/register');
       await harness.fixture.whenStable();
       const language = [...element().querySelectorAll('button')].find(
@@ -265,7 +266,7 @@ describe('account route presentation', () => {
       );
       if (!language) throw new Error('missing language button');
       language.focus();
-      api.options.mockResolvedValue({ email: false });
+      api.options.mockResolvedValue({ email: false, legal: NO_LEGAL_DOCUMENTS });
       await TestBed.inject(AuthOptions).refresh();
       await vi.waitFor(async () => {
         await harness.fixture.whenStable();

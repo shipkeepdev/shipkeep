@@ -1,2 +1,6 @@
-<router-outlet />
+@if (accepting()) {
+  <sk-legal-acceptance />
+} @else {
+  <router-outlet />
+}
 <sk-notice />

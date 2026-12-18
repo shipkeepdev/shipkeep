@@ -48,8 +48,11 @@ export class MutationRunner {
   private readonly remaining = signal(0);
   private readonly restart = signal(false);
   private readonly lastStatus = signal<number | null>(null);
+  private readonly lastCode = signal<string | null>(null);
   /** HTTP status of the last refusal, or null. */
   readonly status = this.lastStatus.asReadonly();
+  /** The problem code of the last refusal (`legal_version_changed`…), or null. */
+  readonly problemCode = this.lastCode.asReadonly();
   readonly busy = this.pending.asReadonly();
   readonly problem = this.failure.asReadonly();
   readonly cooldown = this.remaining.asReadonly();
@@ -73,6 +76,7 @@ export class MutationRunner {
     this.pending.set(true);
     this.failure.set(null);
     this.lastStatus.set(null);
+    this.lastCode.set(null);
     try {
       const value = await operation(this.#attempt.keyFor(body), () => revision === this.#revision);
       if (revision !== this.#revision) return { ok: false };
@@ -85,6 +89,7 @@ export class MutationRunner {
         this.restart.set(true);
       } else if (error instanceof IdentityRequestError) {
         this.lastStatus.set(error.status);
+        this.lastCode.set(error.problem?.code ?? null);
         this.failure.set(error.message);
         // A conflict is settled by starting again, except the one no retry can change.
         this.restart.set(error.status === 409 && error.problem?.code !== EMAIL_NOT_CONFIGURED);
@@ -112,6 +117,7 @@ export class MutationRunner {
     this.pending.set(false);
     this.failure.set(null);
     this.lastStatus.set(null);
+    this.lastCode.set(null);
     this.restart.set(false);
     // Starting over never bypasses an outstanding server-requested wait.
   }

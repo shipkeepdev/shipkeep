@@ -2,10 +2,13 @@ import { DOCUMENT } from '@angular/common';
 import { inject, Injectable, InjectionToken } from '@angular/core';
 import { type components, createShipkeepClient } from '@shipkeep/api-client';
 
+import { LegalGate } from './legal-gate';
 import { SHOWN_ACCOUNT_HEADER, ShownAccount } from './shown-account';
 
 export type IdentitySchema<T extends keyof components['schemas']> = components['schemas'][T];
 export type SessionProfile = IdentitySchema<'SessionDto'>;
+/** The session with what the account must accept before anything else (ADR 0037, section 9). */
+export type CurrentSession = IdentitySchema<'CurrentSessionDto'>;
 export const IDENTITY_FETCH = new InjectionToken<(input: Request) => Promise<Response>>(
   'IdentityFetch',
   {
@@ -52,9 +55,20 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
 /** The refusal of an installation without SMTP (ADR 0020): starting again cannot change it. */
 export const EMAIL_NOT_CONFIGURED = 'email_not_configured';
 
+/** The refusals about legal documents (ADR 0037, section 9), each with its own explanation. */
+const LEGAL_REFUSALS: Readonly<Record<string, string>> = {
+  legal_version_changed:
+    'The document changed since this page loaded. Read its current version, then accept it again.',
+  legal_acceptance_required: 'Accept the updated terms of service to continue.',
+  dpa_acceptance_required:
+    'This organization does nothing new until an owner accepts the updated data processing agreement.',
+};
+
 function refusalText(status: number, problem?: RequestProblem): string {
   if (problem?.code === EMAIL_NOT_CONFIGURED)
     return 'This installation sends no email: its administrator creates accounts and resets passwords.';
+  const legal = problem ? LEGAL_REFUSALS[problem.code] : undefined;
+  if (legal) return legal;
   if (status === 0) return 'Connection lost. You can retry this request.';
   if (status === 401) return 'Your credentials could not be verified.';
   if (status === 403) return 'This action is not permitted for your account.';
@@ -150,13 +164,16 @@ export class IdentityApi {
   private readonly document = inject(DOCUMENT);
   private readonly send = inject(IDENTITY_FETCH);
   private readonly shown = inject(ShownAccount);
+  private readonly legal = inject(LegalGate);
   private readonly origin = this.document.location.origin;
   private readonly client = createShipkeepClient({
     baseUrl: this.origin,
     fetch: async (input: Request) =>
-      this.shown.observe(
-        await this.send(
-          browserRequest(input, this.origin, this.document.cookie, undefined, this.shown.id()),
+      this.legal.observe(
+        await this.shown.observe(
+          await this.send(
+            browserRequest(input, this.origin, this.document.cookie, undefined, this.shown.id()),
+          ),
         ),
       ),
   });
@@ -169,8 +186,17 @@ export class IdentityApi {
   options(): Promise<IdentitySchema<'AuthOptionsDto'>> {
     return this.required(() => this.client.GET('/api/v1/auth/options'));
   }
-  session(): Promise<SessionProfile> {
+  session(): Promise<CurrentSession> {
     return this.required(() => this.client.GET('/api/v1/auth/session'));
+  }
+  /** Accepts the current version of the terms, as `options()` gave it (ADR 0037, section 9). */
+  async acceptTerms(version: string): Promise<void> {
+    await this.execute(() =>
+      this.client.POST('/api/v1/auth/legal/accept', {
+        body: { document: 'terms', version },
+        params: { header: { Origin: this.origin, 'X-Shipkeep-CSRF': '' } },
+      }),
+    );
   }
   login(body: IdentitySchema<'LoginCredentialsDto'>, key: string): Promise<SessionProfile> {
     return this.required(() =>

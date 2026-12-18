@@ -1,7 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 
 import { AuthFormStore, AuthHandoff, passwordScore } from './auth-form-store';
+import { AuthOptions } from './auth-options';
 import { IdentityApi, IdentityRequestError } from './identity-api';
+import { NO_LEGAL_DOCUMENTS } from './legal-gate';
 import { MutationRunner } from './mutation-runner';
 import { SessionStore } from './session-store';
 
@@ -14,6 +16,7 @@ describe('account forms', () => {
     requestVerification: vi.fn<IdentityApi['requestVerification']>(),
     requestPasswordReset: vi.fn<IdentityApi['requestPasswordReset']>(),
     resetPassword: vi.fn<IdentityApi['resetPassword']>(),
+    options: vi.fn<IdentityApi['options']>(),
   };
   const session = { login: vi.fn<SessionStore['login']>(), clear: vi.fn() };
   let store: AuthFormStore;
@@ -176,5 +179,79 @@ describe('account forms', () => {
     store.form.controls.password.setValue(password);
     TestBed.resetTestingModule();
     expect(store.form.controls.password.value).toBe('');
+  });
+  describe('with terms of service set (#711)', () => {
+    const terms = {
+      document: 'terms',
+      url: 'https://legal.example.com/terms/2',
+      version: '2',
+    } as const;
+    const privacy = {
+      document: 'privacy',
+      url: 'https://legal.example.com/privacy/5',
+      version: '5',
+    } as const;
+    beforeEach(async () => {
+      api.options.mockResolvedValue({
+        email: true,
+        legal: { ...NO_LEGAL_DOCUMENTS, terms, privacy },
+      });
+      await TestBed.inject(AuthOptions).refresh();
+      TestBed.tick();
+    });
+
+    it('signs up only once the terms are accepted, naming the version accepted', async () => {
+      store.configure('register');
+      TestBed.tick();
+      expect(store.terms()).toEqual(terms);
+      expect(store.privacy()).toEqual(privacy);
+      store.form.patchValue({ email: 'person@example.com', password });
+      expect(await store.submit()).toBeNull();
+      expect(store.errorFor('terms')).toContain('Accept the terms');
+      expect(api.register).not.toHaveBeenCalled();
+      store.form.controls.terms.setValue(true);
+      await store.submit();
+      expect(api.register).toHaveBeenCalledWith(
+        { email: 'person@example.com', password, termsVersion: '2' },
+        expect.any(String),
+      );
+    });
+
+    it('asks again when new terms came while the form was open', async () => {
+      store.configure('register');
+      TestBed.tick();
+      store.form.patchValue({ email: 'person@example.com', password, terms: true });
+      api.register.mockRejectedValueOnce(
+        new IdentityRequestError(409, 0, { code: 'legal_version_changed' }),
+      );
+      const calls = api.options.mock.calls.length;
+      await store.submit();
+      expect(store.submission.problem()).toContain('document changed');
+      expect(store.form.controls.terms.value).toBe(false);
+      // The new version is fetched, to be shown and accepted.
+      expect(api.options.mock.calls.length).toBe(calls + 1);
+    });
+
+    it('asks nothing of the other screens', async () => {
+      store.configure('login');
+      TestBed.tick();
+      expect(store.terms()).toBeNull();
+      expect(store.form.controls.terms.enabled).toBe(false);
+      session.login.mockResolvedValue();
+      store.form.patchValue({ email: 'person@example.com', password });
+      expect(await store.submit()).toBe('/home');
+    });
+  });
+
+  it('sends no version when the installation sets no terms', async () => {
+    store.configure('register');
+    TestBed.tick();
+    expect(store.terms()).toBeNull();
+    store.form.patchValue({ email: 'person@example.com', password });
+    await store.submit();
+    expect(api.register).toHaveBeenCalledWith(
+      { email: 'person@example.com', password },
+      expect.any(String),
+    );
   });
 });

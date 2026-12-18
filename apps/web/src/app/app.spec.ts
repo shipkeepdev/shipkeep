@@ -4,6 +4,7 @@ import { provideRouter, Router } from '@angular/router';
 import { App } from './app';
 import { appRoutes } from './app.routes';
 import { IdentityApi, IdentityRequestError } from './identity/identity-api';
+import { LegalGate, NO_LEGAL_DOCUMENTS } from './identity/legal-gate';
 
 describe('App', () => {
   beforeEach(async () => {
@@ -29,5 +30,31 @@ describe('App', () => {
     expect(compiled.querySelector('header a')?.textContent).toContain('Shipkeep');
     expect(compiled.querySelector('h1')?.textContent).toContain('Welcome back');
     expect(compiled.querySelector('main')?.id).toBe('main-content');
+  });
+
+  it('shows the acceptance of the current terms instead of any page until they are accepted (#711)', async () => {
+    const terms = { document: 'terms', url: 'https://legal.example.com/terms/2', version: '2' };
+    TestBed.overrideProvider(IdentityApi, {
+      useValue: {
+        session: vi.fn().mockResolvedValue({
+          userId: 'fixture',
+          email: 'person@example.com',
+          displayName: null,
+          expiresAt: '2030-01-01T00:00:00Z',
+          pendingDocuments: [terms],
+        }),
+        options: vi.fn().mockResolvedValue({ email: true, legal: NO_LEGAL_DOCUMENTS }),
+      },
+    });
+    const fixture = TestBed.createComponent(App);
+    await TestBed.inject(Router).navigateByUrl('/auth/login');
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('h1')?.textContent).toContain('Updated terms of service');
+    expect(compiled.querySelector('sk-auth-page')).toBeNull();
+    // Accepted: the page comes back, as it was.
+    TestBed.inject(LegalGate).clear();
+    await fixture.whenStable();
+    expect(compiled.querySelector('h1')?.textContent).toContain('Welcome back');
   });
 });

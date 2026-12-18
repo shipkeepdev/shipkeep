@@ -13,6 +13,8 @@ describe('session state', () => {
     displayName: null,
     expiresAt: '2030-01-01T00:00:00Z',
   };
+  /** The session as `GET /auth/session` answers it: with what the account must accept. */
+  const current = { ...profile, pendingDocuments: [] };
   const api = {
     session: vi.fn<IdentityApi['session']>(),
     login: vi.fn<IdentityApi['login']>(),
@@ -65,7 +67,7 @@ describe('session state', () => {
   });
 
   it('accepts a server-confirmed session and preserves it when a new login fails', async () => {
-    api.session.mockResolvedValue(profile);
+    api.session.mockResolvedValue(current);
     await store.refresh();
     expect(store.state()).toBe('authenticated');
     const credentials = { email: profile.email, password: 'correct horse browser fixture' };
@@ -77,7 +79,7 @@ describe('session state', () => {
     expect(store.profile()?.expiresAt).toBe('2030-01-02T00:00:00Z');
   });
   it('prevents a late session check from restoring a signed-out session', async () => {
-    let resolve: ((value: typeof profile) => void) | undefined;
+    let resolve: ((value: typeof current) => void) | undefined;
     api.session.mockReturnValue(
       new Promise((done) => {
         resolve = done;
@@ -86,7 +88,7 @@ describe('session state', () => {
     const loading = store.refresh();
     api.logout.mockResolvedValue();
     await store.logout('request-key');
-    resolve?.(profile);
+    resolve?.(current);
     await loading;
     expect(store.state()).toBe('anonymous');
     expect(store.profile()).toBeNull();
@@ -156,7 +158,7 @@ describe('session state', () => {
   });
 
   it('settles a pending session check when a superseding login fails', async () => {
-    let resolve: ((value: typeof profile) => void) | undefined;
+    let resolve: ((value: typeof current) => void) | undefined;
     api.session.mockReturnValueOnce(
       new Promise((done) => {
         resolve = done;
@@ -168,7 +170,7 @@ describe('session state', () => {
     await expect(
       store.login({ email: profile.email, password: 'correct horse browser fixture' }, 'key'),
     ).rejects.toThrow('could not be verified');
-    resolve?.(profile);
+    resolve?.(current);
     await loading;
     await vi.waitFor(() => {
       expect(store.state()).toBe('anonymous');

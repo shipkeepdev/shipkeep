@@ -1,7 +1,9 @@
+import { DOCUMENT } from '@angular/common';
 import { inject, Injectable, signal } from '@angular/core';
 import { type ResolveFn } from '@angular/router';
 
 import { IdentityApi } from './identity-api';
+import { legalDocumentLinks, type LegalDocumentLinks, NO_LEGAL_DOCUMENTS } from './legal-gate';
 
 /** The first sign-in screen waits this long for the answer, then shows as if email were sent. */
 const PATIENCE_MS = 2000;
@@ -13,11 +15,19 @@ const PATIENCE_MS = 2000;
 @Injectable({ providedIn: 'root' })
 export class AuthOptions {
   private readonly api = inject(IdentityApi);
+  /** On an `http:` page, as in development, `http:` addresses of the documents pass too. */
+  private readonly secure = inject(DOCUMENT).location.protocol !== 'http:';
   private readonly sendsEmail = signal(true);
+  private readonly documents = signal<LegalDocumentLinks>(NO_LEGAL_DOCUMENTS);
   #shown = false;
   #turn = 0;
   /** False only when the server said that this installation sends no email. */
   readonly email = this.sendsEmail.asReadonly();
+  /**
+   * The legal documents of this installation (ADR 0037, section 9): sign-up links the terms to
+   * accept and the privacy policy to read, and creating an organization the DPA to accept.
+   */
+  readonly legal = this.documents.asReadonly();
 
   /**
    * Asks on every sign-in screen, so that email turned on later shows without a reload. Until a
@@ -40,9 +50,10 @@ export class AuthOptions {
   private async ask(): Promise<void> {
     const turn = ++this.#turn;
     try {
-      const { email } = await this.api.options();
+      const { email, legal } = await this.api.options();
       if (turn !== this.#turn) return;
       this.sendsEmail.set(email);
+      this.documents.set(legalDocumentLinks(legal, this.secure));
     } catch {
       // No answer: the screens keep what they show.
     }

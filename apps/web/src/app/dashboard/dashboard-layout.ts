@@ -21,6 +21,7 @@ import { Logo } from '../shell/logo';
 import { ShellContext } from '../shell/shell-context';
 import { Count, I18n, LANGUAGES, T } from '../ui/i18n';
 import { Notice } from '../ui/notice';
+import { OrganizationDpaNotice } from '../workspace/organization-dpa-notice';
 import { CommandPalette, type PaletteEntry } from './command-palette';
 import { PaletteIndex } from './palette-index';
 import { type Crumb, PageCrumbs, RouteCrumbs } from './page-crumbs';
@@ -45,7 +46,7 @@ const initials = (text: string) =>
 /** The dashboard frame from the design: sidebar, top bar and the current page. */
 @Component({
   selector: 'sk-dashboard-layout',
-  imports: [CommandPalette, Count, Icon, Logo, RouterLink, RouterOutlet, T],
+  imports: [CommandPalette, Count, Icon, Logo, OrganizationDpaNotice, RouterLink, RouterOutlet, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './dashboard-layout.html',
   host: { '(document:keydown)': 'shortcut($event)' },

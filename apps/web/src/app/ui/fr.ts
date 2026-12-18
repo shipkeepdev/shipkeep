@@ -2150,4 +2150,36 @@ export const FR: Readonly<Record<string, string>> = {
   'CLI environment variables': 'Variables d’environnement CLI',
   'Copy export command': 'Copier la commande export',
   'The linked environment is no longer available.': 'L’environnement lié n’est plus disponible.',
+  // Terms, privacy policy and data processing agreement (#711).
+  'Accept the terms of service to create an account.':
+    'Acceptez les conditions d’utilisation pour créer un compte.',
+  'I accept the terms of service, version {version}.':
+    'J’accepte les conditions d’utilisation, version {version}.',
+  'Read the terms of service': 'Lire les conditions d’utilisation',
+  'How we process your data: the privacy policy':
+    'Comment nous traitons vos données : la politique de confidentialité',
+  'Updated terms of service': 'Conditions d’utilisation mises à jour',
+  'Read the terms of service of this installation, then accept them to continue. Until then, your account can only sign out.':
+    'Lisez les conditions d’utilisation de cette installation, puis acceptez-les pour continuer. D’ici là, votre compte peut seulement se déconnecter.',
+  'Terms of service': 'Conditions d’utilisation',
+  'Version {version}': 'Version {version}',
+  'Accept and continue': 'Accepter et continuer',
+  'Signing out did not complete. Try again.': 'La déconnexion n’a pas abouti. Réessayez.',
+  'I accept the data processing agreement, version {version}, for this organization.':
+    'J’accepte l’accord de traitement des données, version {version}, pour cette organisation.',
+  'It covers the personal data your applications send through this service, such as their logs.':
+    'Il couvre les données personnelles que vos applications font passer par ce service, comme leurs journaux.',
+  'Read the data processing agreement': 'Lire l’accord de traitement des données',
+  'The data processing agreement changed': 'L’accord de traitement des données a changé',
+  'Until an owner accepts version {version}, this organization does nothing new: no deployment, no new server, no change of settings. What runs keeps running, and everything can still be read.':
+    'Tant qu’un propriétaire n’a pas accepté la version {version}, cette organisation ne fait rien de nouveau : aucun déploiement, aucun nouveau serveur, aucun changement de réglages. Ce qui tourne continue de tourner, et tout reste lisible.',
+  'Accept for this organization': 'Accepter pour cette organisation',
+  'Only an owner of this organization can accept it.':
+    'Seul un propriétaire de cette organisation peut l’accepter.',
+  'The document changed since this page loaded. Read its current version, then accept it again.':
+    'Le document a changé depuis le chargement de cette page. Lisez sa version actuelle, puis acceptez-la de nouveau.',
+  'Accept the updated terms of service to continue.':
+    'Acceptez les conditions d’utilisation mises à jour pour continuer.',
+  'This organization does nothing new until an owner accepts the updated data processing agreement.':
+    'Cette organisation ne fait rien de nouveau tant qu’un propriétaire n’a pas accepté l’accord de traitement des données mis à jour.',
 };
