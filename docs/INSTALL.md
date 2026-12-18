@@ -165,6 +165,29 @@ Its sessions and API tokens stop working at once. A second factor stays as it is
 
 To turn email on later, set `SMTP_HOST` and `SMTP_FROM` in `.env`, and `SMTP_USER` and `SMTP_PASSWORD` if the server asks for a login, then run `sudo docker compose -f compose.yml up -d`. The same accounts keep working, and people can then sign up and reset their password by email.
 
+## Terms, privacy policy and DPA
+
+Only for an installation that offers its service to other people, as Shipkeep Cloud does (ADR 0037). An installation for yourself or your team leaves these settings empty, and nothing is asked.
+
+Publish each text on your own site, one address per version, so that what someone accepted can always be read again. Then set its address and version in `.env`, both together:
+
+```sh
+SHIPKEEP_TERMS_URL=https://example.com/legal/terms/2026-12-18
+SHIPKEEP_TERMS_VERSION=2026-12-18
+SHIPKEEP_PRIVACY_URL=https://example.com/legal/privacy/2026-12-18
+SHIPKEEP_PRIVACY_VERSION=2026-12-18
+SHIPKEEP_DPA_URL=https://example.com/legal/dpa/1.0
+SHIPKEEP_DPA_VERSION=1.0
+```
+
+and run `sudo docker compose -f compose.yml up -d`.
+
+- **Terms of service.** Sign-up requires accepting them. After a new version, every account accepts it before anything else, existing accounts and accounts created on the server included. Signing out stays possible.
+- **Privacy policy.** Linked at sign-up and on the acceptance screen. It is information: nobody is asked to accept it.
+- **Data processing agreement.** The owner who creates an organization accepts it for the organization. After a new version, the organization does nothing new (no deployment, no new server, no change of settings) until one of its owners accepts it. What runs keeps running.
+
+A new version is a new address and a new version together. Each acceptance is recorded once per version and audited.
+
 ## Add a server
 
 Each server needs a fresh Ubuntu 24.04 (amd64 or arm64) with `curl` and `sudo`, free ports 80 and 443 (and 7480 on loopback), UDP port 51820 free for the private network between servers (ADR 0033), and outbound access to the control plane on ports 443 and 7443, and to `github.com` while it installs (the builder's BuildKit, below). The control plane never connects to it. An existing Docker must be Docker Engine 29 or later. If `/etc/docker/daemon.json` exists, it must not set a proxy (`proxies`, `http-proxy`, `https-proxy`, `no-proxy`): the installer refuses it. It must also be readable by everyone, in a directory everyone can search, and set `bridge-accept-fwmark` to nothing else than `0x1000000/0x1000000`; Docker must write its firewall rules (not `"iptables": false`) (below).

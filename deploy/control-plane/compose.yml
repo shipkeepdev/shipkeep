@@ -121,6 +121,14 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      # Legal documents, for an installation that serves others (ADR 0037, section 9). Left
+      # empty, nothing is asked.
+      SHIPKEEP_TERMS_URL: ${SHIPKEEP_TERMS_URL:-}
+      SHIPKEEP_TERMS_VERSION: ${SHIPKEEP_TERMS_VERSION:-}
+      SHIPKEEP_PRIVACY_URL: ${SHIPKEEP_PRIVACY_URL:-}
+      SHIPKEEP_PRIVACY_VERSION: ${SHIPKEEP_PRIVACY_VERSION:-}
+      SHIPKEEP_DPA_URL: ${SHIPKEEP_DPA_URL:-}
+      SHIPKEEP_DPA_VERSION: ${SHIPKEEP_DPA_VERSION:-}
       VICTORIAMETRICS_URL: http://victoriametrics:8428
       VICTORIALOGS_URL: http://victorialogs:9428
       # The public key of the registry's tokens, written at start for the registry (ADR 0030).
