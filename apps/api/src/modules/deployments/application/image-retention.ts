@@ -3,7 +3,7 @@ import { createEvent, type DomainEvent, isTenantId, SYSTEM_ACTOR } from '@shipke
 
 import { REGISTRY_STORAGE, type RegistryStorage } from '../../registries/application/ports';
 import { ExternalOperations } from '../../operations/application/external-operations';
-import type { OperationHandler } from '../../operations/application/ports';
+import type { ClaimFence, OperationHandler } from '../../operations/application/ports';
 import {
   type ExternalOperation,
   tagDeletionIntent,
@@ -174,11 +174,12 @@ export class ImageRetention
    * happened, so the registry is read again: a tag it still holds failed, one it no longer holds is
    * absent. A tag deleted by an attempt that crashed reads as absent too. When the registry cannot
    * be read, or the attempt's claim is about to lapse, this throws: the operation stays pending,
-   * and the attempt that takes it up finds the tags this one deleted absent.
+   * and the attempt that takes it up finds the tags this one deleted absent. Each deletion goes
+   * to the registry under the claim's fence, checked again just before its request is sent.
    */
   async apply(
     operation: ExternalOperation<RetentionIntent, TagDeletionResult>,
-    inTime: () => boolean,
+    fence: ClaimFence,
   ): Promise<TagDeletionResult> {
     const { repository, candidates } = operation.intent;
     const present = new Set(await this.registry.tags(repository));
@@ -198,12 +199,14 @@ export class ImageRetention
       else if (!present.has(tag)) absent.push(tag);
       else {
         // No deletion starts that could still be under way once another attempt takes over.
-        if (!inTime()) throw new Error('the claim on this operation is about to lapse');
+        if (!fence.inTime()) throw new Error('the claim on this operation is about to lapse');
         try {
-          if (await this.registry.deleteTag(repository, tag)) deleted.push(tag);
+          if (await this.registry.deleteTag(repository, tag, fence)) deleted.push(tag);
           else absent.push(tag);
         } catch {
-          // One tag that fails does not stop the others.
+          // A deletion its fence stopped was never sent: the attempt stops there, and the one that
+          // takes over decides. One tag that fails otherwise does not stop the others.
+          if (!fence.inTime()) throw new Error('the claim on this operation is about to lapse');
           uncertain.push(tag);
         }
       }

@@ -1,10 +1,10 @@
 import { createEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { memoryOperations } from '../../../testing/memory-operations';
 import { CLAIM_MARGIN_MS, CLAIM_MS, type ExternalOperation } from '../domain/external-operation';
 
-import type { OperationHandler } from './ports';
+import type { ClaimFence, OperationHandler } from './ports';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const REPOSITORY = `${ORG}/0190f5a8-7b1c-7e2d-8f3a-0000000000ab`;
@@ -189,18 +189,62 @@ describe('external operations', () => {
     const seen: boolean[] = [];
     memory.operations.register('registry_tag_deletion', {
       ...h.subject,
-      apply: (_operation, inTime) => {
-        seen.push(inTime());
+      apply: (_operation, fence) => {
+        seen.push(fence.inTime());
         time = new Date(NOW.getTime() + CLAIM_MS - CLAIM_MARGIN_MS - 1);
-        seen.push(inTime());
+        seen.push(fence.inTime());
         time = new Date(NOW.getTime() + CLAIM_MS - CLAIM_MARGIN_MS);
-        seen.push(inTime());
+        seen.push(fence.inTime());
         return Promise.resolve({ deleted: [], kept: [], absent: [], failed: [] });
       },
     });
     const id = await begin(memory.operations);
     await memory.operations.run(ORG, id, () => time);
     expect(seen).toEqual([true, true, false]);
+  });
+
+  it('aborts the fence at the same moment, so that a wait outside stops there (CodeRabbit on #690)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const memory = memoryOperations();
+      const h = handler();
+      let fence: ClaimFence | undefined;
+      let release: () => void = () => undefined;
+      memory.operations.register('registry_tag_deletion', {
+        ...h.subject,
+        apply: (operation, given) => {
+          fence = given;
+          return new Promise((resolve) => {
+            release = () => {
+              resolve(h.subject.apply(operation, given));
+            };
+          });
+        },
+      });
+      const id = await begin(memory.operations);
+      const running = memory.operations.run(ORG, id, () => NOW);
+      await vi.advanceTimersByTimeAsync(CLAIM_MS - CLAIM_MARGIN_MS - 1);
+      expect(fence?.signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fence?.signal.aborted).toBe(true);
+      release();
+      expect((await running).state).toBe('completed');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves no timer behind an attempt that ends before its deadline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const memory = memoryOperations();
+      memory.operations.register('registry_tag_deletion', handler().subject);
+      const id = await begin(memory.operations);
+      expect((await memory.operations.run(ORG, id, () => NOW)).state).toBe('completed');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('claims each operation a sweep takes when it takes it, not when the sweep began (CodeRabbit on #690)', async () => {
@@ -211,9 +255,9 @@ describe('external operations', () => {
     // Each operation takes 40 minutes to apply.
     memory.operations.register('registry_tag_deletion', {
       ...h.subject,
-      apply: (operation, inTime) => {
+      apply: (operation, fence) => {
         time = new Date(time.getTime() + 40 * 60_000);
-        return h.subject.apply(operation, inTime);
+        return h.subject.apply(operation, fence);
       },
     });
     const first = await begin(memory.operations);

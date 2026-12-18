@@ -3,6 +3,7 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { AppConfig } from '../../../platform/config/app-config';
 import { REGISTRY_TOKEN_KEY, type RegistryTokenKeyProvider } from '../../fleet/application/ports';
+import type { ClaimFence } from '../../operations/application/ports';
 import { MAX_REGISTRY_TAGS, REGISTRY_SERVICE, type RegistryStorage } from '../application/ports';
 import {
   compactToken,
@@ -75,26 +76,38 @@ export class DistributionStorage implements RegistryStorage {
     return tags;
   }
 
-  async deleteTag(repository: string, tag: string): Promise<boolean> {
+  async deleteTag(repository: string, tag: string, fence?: ClaimFence): Promise<boolean> {
     named(repository);
     if (!TAG.test(tag)) throw new Error('not a tag');
-    const answer = await this.call('DELETE', `/v2/${repository}/manifests/${tag}`, repository);
+    const answer = await this.call(
+      'DELETE',
+      `/v2/${repository}/manifests/${tag}`,
+      repository,
+      fence,
+    );
     return answer.status !== 404;
   }
 
   /**
    * One call with a token for the catalog, or for one repository. 404 is an answer; any other
-   * status outside 2xx throws, without the registry's text.
+   * status outside 2xx throws, without the registry's text. Under a fence, the wait for the token
+   * stops when it aborts, and the request is sent only if it is still in time once the token is
+   * made: nothing is checked between that and the request's start.
    */
   private async call(
     method: 'GET' | 'DELETE',
     path: string,
     repository: string | undefined,
+    fence?: ClaimFence,
   ): Promise<{ status: number; body?: unknown }> {
+    const token = fence
+      ? await untilAborted(this.token(repository), fence.signal)
+      : await this.token(repository);
+    if (fence && !fence.inTime()) throw new Error(LAPSED);
     const response = await fetch(`${this.base}${path}`, {
       method,
       redirect: 'error',
-      headers: { authorization: `Bearer ${await this.token(repository)}` },
+      headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const status = response.status;
@@ -136,6 +149,29 @@ export class DistributionStorage implements RegistryStorage {
     const signature = await this.keys.signRegistryToken(Buffer.from(input, 'utf8'));
     return compactToken(input, signature);
   }
+}
+
+const LAPSED = 'the claim on this operation is about to lapse';
+
+/** The work's value, or a rejection as soon as the signal aborts, whichever comes first. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new Error(LAPSED));
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => {
+      reject(new Error(LAPSED));
+    };
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener('abort', stop);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', stop);
+        reject(error instanceof Error ? error : new Error('the registry token could not be made'));
+      },
+    );
+  });
 }
 
 function named(repository: string): void {

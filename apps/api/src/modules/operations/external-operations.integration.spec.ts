@@ -1,3 +1,7 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
@@ -13,6 +17,10 @@ import {
   type OperationHandler,
 } from './application/ports';
 import { UNVERIFIED_AFTER_MS } from './domain/external-operation';
+import { ExternalOperationsWorker } from './infrastructure/operation-recovery';
+
+/** What the registry below answers: a body no parser reads, which its error quotes. */
+const MARKER = 'skfake42';
 
 const intent = (organizationId: string) => ({
   repository: `${organizationId}/0190f5a8-7b1c-7e2d-8f3a-0000000000ab`,
@@ -40,7 +48,19 @@ describe('external operations with PostgreSQL', () => {
       ).at(0)?.['n'],
     );
 
+  // A registry that answers every request with a malformed body (CodeRabbit on #690).
+  const asked: string[] = [];
+  let registry: Server | undefined;
+  const registryUrl = process.env['REGISTRY_URL'];
+
   beforeAll(async () => {
+    registry = createServer((request, response) => {
+      asked.push(`${request.method ?? ''} ${request.url ?? ''}`);
+      response.writeHead(200, { 'content-type': 'application/json' }).end(MARKER);
+    });
+    await new Promise<void>((resolve) => registry?.listen(0, '127.0.0.1', resolve));
+    const { port } = registry.address() as AddressInfo;
+    process.env['REGISTRY_URL'] = `http://127.0.0.1:${String(port)}`;
     fixture = await tenantHttpFixture();
     admin = new Client({ connectionString: fixture.databaseUrl });
     await admin.connect();
@@ -48,6 +68,9 @@ describe('external operations with PostgreSQL', () => {
   afterAll(async () => {
     await admin.end();
     await fixture.close();
+    await new Promise((resolve) => registry?.close(resolve));
+    if (registryUrl === undefined) Reflect.deleteProperty(process.env, 'REGISTRY_URL');
+    else process.env['REGISTRY_URL'] = registryUrl;
   });
 
   it('records an operation with its recovery job in one transaction, or neither', async () => {
@@ -339,5 +362,44 @@ describe('external operations with PostgreSQL', () => {
     await expect(insert('registry_tag_deletion', 'applied', null, false)).rejects.toThrow(
       /result_check/,
     );
+  });
+
+  it("keeps a fixed error in a recovery job the registry's malformed answer failed, never its text (CodeRabbit on #690)", async () => {
+    const org = fixture.organizationId;
+    const id = await fixture.app.get(ExternalOperations).begin({
+      organizationId: org,
+      kind: 'registry_tag_deletion',
+      applicationId: null,
+      intent: intent(org),
+    });
+    // Its recovery job is due now rather than in two minutes; the app's worker takes it.
+    await sql(
+      "UPDATE shipkeep_jobs.job SET start_after = now() WHERE name = 'external-operations' AND data->>'operationId' = $1",
+      [id],
+    );
+    await fixture.app.get(ExternalOperationsWorker).start();
+    let job: Record<string, unknown> | undefined;
+    for (let wait = 0; wait < 150; wait++) {
+      job = (
+        await sql(
+          "SELECT state, output FROM shipkeep_jobs.job WHERE name = 'external-operations' AND data->>'operationId' = $1",
+          [id],
+        )
+      ).at(0);
+      if (job?.['state'] === 'retry' || job?.['state'] === 'failed') break;
+      await sleep(200);
+    }
+    // The registry was asked for the tags, answered its malformed body, and the job failed:
+    // pg-boss retries it, with the worker's fixed error and nothing of the answer.
+    expect(
+      asked.some((request) => request.startsWith(`GET /v2/${intent(org).repository}/tags/list`)),
+    ).toBe(true);
+    expect(job).toMatchObject({ state: 'retry' });
+    expect(job?.['output']).toMatchObject({ message: 'external operation not finished' });
+    expect(JSON.stringify(job?.['output'])).not.toContain(MARKER);
+    expect(await tenant(org, () => store().find(org, id))).toMatchObject({
+      state: 'pending',
+      attempts: 1,
+    });
   });
 });

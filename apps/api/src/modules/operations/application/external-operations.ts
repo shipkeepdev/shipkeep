@@ -16,6 +16,7 @@ import {
   EXTERNAL_OPERATION_STORE,
   type ExternalOperationStore,
   OPERATION_RECOVERY,
+  type ClaimFence,
   type OperationHandler,
   type OperationRecovery,
 } from './ports';
@@ -105,13 +106,22 @@ export class ExternalOperations {
         this.store.claim(organizationId, id, taken, claim),
       );
       if (mine) {
-        // The handler starts nothing outside once this is false: no change of this attempt is
-        // still under way when another may take over.
-        const inTime = () => clock().getTime() < claim.getTime() - CLAIM_MARGIN_MS;
+        // The handler starts nothing outside past this deadline: no change of this attempt is
+        // still under way when another may take over. The signal aborts then too, by the clock's
+        // time, which is the wall clock outside tests.
+        const deadline = claim.getTime() - CLAIM_MARGIN_MS;
+        const stop = new AbortController();
+        const timer = setTimeout(() => {
+          stop.abort();
+        }, deadline - taken.getTime());
+        const fence: ClaimFence = {
+          inTime: () => clock().getTime() < deadline,
+          signal: stop.signal,
+        };
         let result: unknown;
         let made = true;
         try {
-          result = await handler.apply(operation, inTime);
+          result = await handler.apply(operation, fence);
         } catch (error: unknown) {
           const now = clock();
           if (!overdue(operation, now)) throw error;
@@ -119,6 +129,8 @@ export class ExternalOperations {
           // completes below with that attempt's result.
           await this.endUnverified(operation, handler, now, claim);
           made = false;
+        } finally {
+          clearTimeout(timer);
         }
         // An attempt that took over past the claim records its own result: this one is dropped.
         if (made)

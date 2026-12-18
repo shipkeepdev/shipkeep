@@ -68,6 +68,17 @@ export interface OperationRecovery {
   watch(organizationId: string): Promise<void>;
 }
 
+/**
+ * What an attempt may still do outside while it holds its claim (ADR 0036): a change starts only
+ * while `inTime()` answers true, checked right before the change is sent, and a wait before a
+ * change (for a token, say) stops when `signal` aborts, at the same moment. Past it, another
+ * attempt may take over: none of this one's changes may still be under way by then.
+ */
+export interface ClaimFence {
+  inTime(): boolean;
+  readonly signal: AbortSignal;
+}
+
 /** What one kind of operation does outside PostgreSQL, and how it is audited (ADR 0036). */
 export interface OperationHandler<Intent = unknown, Result = unknown> {
   /** A stored intent, or undefined when it is not one this kind writes. */
@@ -77,10 +88,10 @@ export interface OperationHandler<Intent = unknown, Result = unknown> {
   /**
    * Makes the change, idempotent by construction: a second attempt finds what the first did. It
    * throws when it cannot tell yet; never when the outcome is known. It starts no change outside
-   * once `inTime` answers false, and throws then: the attempt's claim is about to lapse, and
-   * another attempt may take over and find what this one did.
+   * past its fence, and throws then: the attempt's claim is about to lapse, and another attempt
+   * may take over and find what this one did.
    */
-  apply(operation: ExternalOperation<Intent, Result>, inTime: () => boolean): Promise<Result>;
+  apply(operation: ExternalOperation<Intent, Result>, fence: ClaimFence): Promise<Result>;
   /** The events that audit the operation once its result is recorded. */
   completed(operation: ExternalOperation<Intent, Result>, result: Result, now: Date): DomainEvent[];
   /** The events that audit an operation whose outcome stayed unknowable. */

@@ -14,7 +14,7 @@ const keys: RegistryTokenKeyProvider = {
 const config = { get: () => 'http://registry:5000/' } as unknown as AppConfig;
 
 /** The calls made, and their tokens' access claims. */
-function fake(answer: (url: URL, init: RequestInit) => Response) {
+function fake(answer: (url: URL, init: RequestInit) => Response, signing = keys) {
   const calls: { method: string; url: URL; access: unknown }[] = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init = {}) => {
     const url = new URL(input instanceof Request ? input.url : input);
@@ -29,7 +29,7 @@ function fake(answer: (url: URL, init: RequestInit) => Response) {
     expect(claims.aud).toBe('cp.example.com');
     return Promise.resolve(answer(url, init));
   });
-  return { storage: new DistributionStorage(config, keys, 'cp.example.com'), calls };
+  return { storage: new DistributionStorage(config, signing, 'cp.example.com'), calls };
 }
 
 const json = (body: unknown, status = 200) =>
@@ -104,6 +104,54 @@ describe('the registry as retention reads it (ADR 0030)', () => {
     expect(calls[0]?.access).toEqual([
       { type: 'repository', name: REPOSITORY, actions: ['pull', 'delete'] },
     ]);
+  });
+
+  it('sends no deletion once the claim it runs under ran out while its token was made (CodeRabbit on #690)', async () => {
+    let open = true;
+    const { storage, calls } = fake(() => new Response(null, { status: 202 }), {
+      ...keys,
+      // Signing takes until past the deadline.
+      signRegistryToken: () => {
+        open = false;
+        return Promise.resolve(new Uint8Array(64));
+      },
+    });
+    const fence = { inTime: () => open, signal: new AbortController().signal };
+    await expect(storage.deleteTag(REPOSITORY, '7', fence)).rejects.toThrow();
+    expect(calls).toEqual([]);
+  });
+
+  it('stops waiting for its token at the deadline, and sends nothing (CodeRabbit on #690)', async () => {
+    const { storage, calls } = fake(() => new Response(null, { status: 202 }), {
+      ...keys,
+      signRegistryToken: () => new Promise<Uint8Array>(() => undefined),
+    });
+    const deadline = new AbortController();
+    const pending = storage.deleteTag(REPOSITORY, '7', {
+      inTime: () => true,
+      signal: deadline.signal,
+    });
+    deadline.abort();
+    const outcome = await Promise.race([
+      pending.then(
+        () => 'sent',
+        () => 'stopped',
+      ),
+      new Promise((resolve) => {
+        setTimeout(() => {
+          resolve('still waiting');
+        }, 100);
+      }),
+    ]);
+    expect(outcome).toBe('stopped');
+    expect(calls).toEqual([]);
+  });
+
+  it('deletes under a claim whose token came in time', async () => {
+    const { storage, calls } = fake(() => new Response(null, { status: 202 }));
+    const fence = { inTime: () => true, signal: new AbortController().signal };
+    expect(await storage.deleteTag(REPOSITORY, '7', fence)).toBe(true);
+    expect(calls.map((call) => call.method)).toEqual(['DELETE']);
   });
 
   it('refuses a name or tag it could not have read, before any call', async () => {

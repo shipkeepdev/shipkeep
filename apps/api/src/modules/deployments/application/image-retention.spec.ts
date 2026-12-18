@@ -26,6 +26,8 @@ function world(
     /** How long reading the catalog's first page takes, and each deletion, on `clock`. */
     catalogMinutes?: number;
     deletionMinutes?: number;
+    /** How long making a deletion's token takes, on `clock`, before the fence is checked. */
+    tokenMinutes?: number;
   } = {},
 ) {
   let time = at(30);
@@ -50,6 +52,8 @@ function world(
     ['library/nginx', ['1']],
   ]);
   const deleted: string[] = [];
+  /** The deletions made under an operation's claim. */
+  const fenced: string[] = [];
   const catalogCalls: (string | undefined)[] = [];
   const registry: RegistryStorage = {
     // Pages shorter than asked for, as a registry may answer before the end.
@@ -66,7 +70,11 @@ function world(
         return Promise.reject(new Error('internal detail'));
       return Promise.resolve([...(tags.get(repository) ?? [])]);
     },
-    deleteTag: (repository, tag) => {
+    deleteTag: (repository, tag, fence) => {
+      if (fence) fenced.push(`${repository}:${tag}`);
+      // As the registry client does: the token first, then the fence, then the request.
+      wait(options.tokenMinutes);
+      if (fence && !fence.inTime()) return Promise.reject(new Error('lapsed'));
       wait(options.deletionMinutes);
       if (tag === options.failingTag) return Promise.reject(new Error('internal detail'));
       const held = tags.get(repository) ?? [];
@@ -137,6 +145,7 @@ function world(
     rows: memory.rows,
     scheduled: memory.scheduled,
     deleted,
+    fenced,
     events: memory.events,
     tenants,
     catalogCalls,
@@ -348,6 +357,38 @@ describe('image retention runs (ADR 0030)', () => {
     const operation = [...w.rows.values()].at(0);
     expect(operation?.createdAt).toEqual(at(70));
     expect(operation?.claimedUntil).toEqual(new Date(at(70).getTime() + CLAIM_MS));
+  });
+
+  it("deletes an application's tags under the operation's claim, those of a deleted one without (CodeRabbit on #690)", async () => {
+    const w = world();
+    await w.retention.run(w.clock);
+    expect(w.fenced.sort()).toEqual(
+      ['1', '10', '3', '9', 'latest'].map((tag) => `${ORG}/${APP}:${tag}`),
+    );
+    expect(w.deleted).toContain(`${ORG}/${GONE}:1`);
+  });
+
+  it('records nothing for a deletion its fence stopped, even the last one (CodeRabbit on #690)', async () => {
+    // The token takes 29 minutes: the deletion is never sent.
+    const w = world({ tokenMinutes: 29 });
+    const id = await w.operations.begin(
+      {
+        organizationId: ORG,
+        kind: 'registry_tag_deletion',
+        applicationId: APP,
+        intent: {
+          repository: `${ORG}/${APP}`,
+          candidates: ['9'],
+          projectId: PROJECT,
+          environmentId: ENVIRONMENT,
+        },
+      },
+      at(30),
+    );
+    await expect(w.operations.run(ORG, id, w.clock)).rejects.toThrow();
+    expect(w.rows.get(id)?.state).toBe('pending');
+    expect(w.deleted).toEqual([]);
+    expect(w.events).toHaveLength(0);
   });
 
   it('stops deleting before its claim lapses, and leaves the rest to the attempt that takes over (CodeRabbit on #690)', async () => {
