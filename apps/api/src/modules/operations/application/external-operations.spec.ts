@@ -1,10 +1,10 @@
-import { createEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
+import { ConflictError, createEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { memoryOperations } from '../../../testing/memory-operations';
 import { CLAIM_MARGIN_MS, CLAIM_MS, type ExternalOperation } from '../domain/external-operation';
 
-import type { ClaimFence, OperationHandler } from './ports';
+import { type ClaimFence, OperationAbandoned, type OperationHandler } from './ports';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const REPOSITORY = `${ORG}/0190f5a8-7b1c-7e2d-8f3a-0000000000ab`;
@@ -522,5 +522,189 @@ describe('external operations', () => {
       later,
     );
     expect(memory.rows.has(old)).toBe(false);
+  });
+
+  describe('an operation known not to have happened, and an attempt that lets go (#600)', () => {
+    const refusal = new ConflictError('config_file_changed', 'The file changed.');
+    const abandoning = (h: ReturnType<typeof handler>) => {
+      const seen: number[] = [];
+      const subject: OperationHandler<Intent, Result> = {
+        ...h.subject,
+        apply: (operation) => {
+          seen.push(operation.attempts);
+          return Promise.reject(new OperationAbandoned(refusal));
+        },
+        abandoned: (operation, error) => [
+          createEvent({
+            type: 'test.abandoned',
+            organizationId: operation.organizationId,
+            actor: SYSTEM_ACTOR,
+            target: { type: 'operation', id: operation.id },
+            payload: { code: error.code },
+            occurredAt: NOW,
+          }),
+        ],
+      };
+      return { subject, seen };
+    };
+
+    it('ends it abandoned, audited once with its refusal, and answers with that refusal', async () => {
+      const memory = memoryOperations();
+      const { subject, seen } = abandoning(handler());
+      memory.operations.register('registry_tag_deletion', subject);
+      const id = await begin(memory.operations);
+      await expect(memory.operations.run(ORG, id, () => NOW)).rejects.toBe(refusal);
+      expect(memory.rows.get(id)?.state).toBe('abandoned');
+      expect(memory.events.map((event) => [event.type, event.payload])).toEqual([
+        ['test.abandoned', { code: 'config_file_changed' }],
+      ]);
+      // Ended: nothing applies it again, nothing audits it again.
+      expect((await memory.operations.run(ORG, id, () => NOW)).state).toBe('abandoned');
+      expect(seen).toEqual([1]);
+      expect(memory.events).toHaveLength(1);
+    });
+
+    it('abandons nothing another attempt took over meanwhile', async () => {
+      const memory = memoryOperations();
+      const h = handler();
+      const { subject } = abandoning(h);
+      memory.operations.register('registry_tag_deletion', h.subject);
+      const id = await begin(memory.operations);
+      const lost: OperationHandler<Intent, Result> = {
+        ...subject,
+        apply: () => {
+          // Past its claim, another attempt took the operation over.
+          const row = memory.rows.get(id);
+          if (row) memory.rows.set(id, { ...row, claimedUntil: new Date(NOW.getTime() + 1) });
+          return Promise.reject(new OperationAbandoned(refusal));
+        },
+      };
+      await expect(memory.operations.run(ORG, id, () => NOW, lost)).rejects.toBe(refusal);
+      expect(memory.rows.get(id)?.state).toBe('pending');
+      expect(memory.events).toEqual([]);
+    });
+
+    it('hands the handler the operation as claimed: its attempts count this one', async () => {
+      const memory = memoryOperations();
+      const seen: number[] = [];
+      const h = handler();
+      memory.operations.register('registry_tag_deletion', {
+        ...h.subject,
+        releaseOnFailure: true,
+        apply: (operation) => {
+          seen.push(operation.attempts);
+          return seen.length === 1
+            ? Promise.reject(new Error('GitHub could not be reached'))
+            : Promise.resolve({ deleted: ['1'], kept: [], absent: [], failed: [] });
+        },
+      });
+      const id = await begin(memory.operations);
+      await expect(memory.operations.run(ORG, id, () => NOW)).rejects.toThrow('GitHub');
+      expect((await memory.operations.run(ORG, id, () => NOW)).state).toBe('completed');
+      expect(seen).toEqual([1, 2]);
+    });
+
+    it('lets the next attempt take over at once when its kind refuses a change made twice', async () => {
+      const memory = memoryOperations();
+      let down = true;
+      const h = handler();
+      memory.operations.register('registry_tag_deletion', {
+        ...h.subject,
+        releaseOnFailure: true,
+        apply: () =>
+          down
+            ? Promise.reject(new Error('GitHub could not be reached'))
+            : Promise.resolve({ deleted: ['1'], kept: [], absent: [], failed: [] }),
+      });
+      const id = await begin(memory.operations);
+      await expect(memory.operations.run(ORG, id, () => NOW)).rejects.toThrow('GitHub');
+      expect(memory.rows.get(id)).toMatchObject({ state: 'pending', claimedUntil: null });
+      down = false;
+      expect((await memory.operations.run(ORG, id, () => NOW)).state).toBe('completed');
+      // Any other kind keeps its claim until it lapses.
+      const other = memoryOperations();
+      other.operations.register('registry_tag_deletion', {
+        ...h.subject,
+        apply: () => Promise.reject(new Error('the registry could not be reached')),
+      });
+      const kept = await begin(other.operations);
+      await expect(other.operations.run(ORG, kept, () => NOW)).rejects.toThrow('registry');
+      await expect(other.operations.run(ORG, kept, () => NOW)).rejects.toThrow(
+        'external operation in progress',
+      );
+    });
+  });
+
+  describe('an idempotency key bound to the operation its request recorded (#600)', () => {
+    const replay = { key: 'a'.repeat(64), request: 'b'.repeat(64) };
+    const input = {
+      organizationId: ORG,
+      kind: 'registry_tag_deletion' as const,
+      applicationId: null,
+      intent,
+    };
+
+    it('records one operation per key: the same request finds it, another is refused', async () => {
+      const memory = memoryOperations();
+      memory.operations.register('registry_tag_deletion', handler().subject);
+      expect(await memory.operations.keyed(ORG, replay)).toBeUndefined();
+      const first = await memory.operations.beginOnce(input, replay, NOW);
+      expect(first.earlier).toBe(false);
+      expect(await memory.operations.beginOnce(input, replay, NOW)).toEqual({
+        id: first.id,
+        earlier: true,
+      });
+      expect(await memory.operations.keyed(ORG, replay)).toBe(first.id);
+      expect(memory.rows.size).toBe(1);
+      // The key's digest and the request's are stored, with the intent its handler reads.
+      expect(memory.rows.get(first.id)?.intent).toEqual({ ...intent, replay });
+      expect((await memory.operations.find(ORG, first.id)).intent).toEqual(intent);
+      const other = { ...replay, request: 'c'.repeat(64) };
+      for (const attempt of [
+        () => memory.operations.keyed(ORG, other),
+        () => memory.operations.beginOnce(input, other, NOW),
+      ])
+        await expect(attempt()).rejects.toMatchObject({ code: 'idempotency_key_reused' });
+      expect(memory.rows.size).toBe(1);
+      // Another organization's key is its own.
+      expect(await memory.operations.keyed('0190f5a8-7b1c-7e2d-8f3a-0000000000ff', replay)).toBe(
+        undefined,
+      );
+    });
+
+    it('frees a key whose operation ended abandoned or unverified: a retry is a new request', async () => {
+      const memory = memoryOperations();
+      memory.operations.register('registry_tag_deletion', {
+        ...handler().subject,
+        apply: () =>
+          Promise.reject(
+            new OperationAbandoned(new ConflictError('config_file_changed', 'The file changed.')),
+          ),
+        abandoned: () => [],
+      });
+      const { id } = await memory.operations.beginOnce(input, replay, NOW);
+      await expect(memory.operations.run(ORG, id, () => NOW)).rejects.toMatchObject({
+        code: 'config_file_changed',
+      });
+      expect(await memory.operations.keyed(ORG, replay)).toBeUndefined();
+      const again = await memory.operations.beginOnce(input, replay, NOW);
+      expect(again.earlier).toBe(false);
+      expect(again.id).not.toBe(id);
+    });
+
+    it('refuses a key or a request that is no digest', async () => {
+      const memory = memoryOperations();
+      memory.operations.register('registry_tag_deletion', handler().subject);
+      for (const bad of [
+        { key: 'A'.repeat(64), request: replay.request },
+        { key: replay.key, request: 'b'.repeat(63) },
+        { key: `${'a'.repeat(63)}'`, request: replay.request },
+        { key: replay.key } as never,
+      ])
+        await expect(memory.operations.beginOnce(input, bad, NOW)).rejects.toThrow(
+          'invalid idempotency key',
+        );
+      expect(memory.rows.size).toBe(0);
+    });
   });
 });

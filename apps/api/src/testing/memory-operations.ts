@@ -6,9 +6,10 @@ import type {
   ExternalOperationStore,
   OperationRecovery,
 } from '../modules/operations/application/ports';
-import type {
-  ExternalOperation,
-  OperationState,
+import {
+  type ExternalOperation,
+  operationReplay,
+  type OperationState,
 } from '../modules/operations/domain/external-operation';
 
 const LEAVES: Record<'completed' | 'abandoned' | 'unverified', OperationState[]> = {
@@ -47,12 +48,15 @@ export function memoryOperations(
       // A transaction: the row changes it made apply only if it ends without an error.
       pending = [];
       const snapshot = new Map([...rows].map(([id, row]) => [id, { ...row }]));
+      const published = events.length;
       try {
         const value = await work();
         return value;
       } catch (error: unknown) {
         rows.clear();
         for (const [id, row] of snapshot) rows.set(id, row);
+        // The audit rows go with the transaction too.
+        events.length = published;
         throw error;
       } finally {
         pending = undefined;
@@ -79,6 +83,24 @@ export function memoryOperations(
       const row = rows.get(id);
       return Promise.resolve(row && row.organizationId === organizationId ? { ...row } : undefined);
     },
+    lockKey: () => Promise.resolve(),
+    keyed: (organizationId, key) => {
+      const found = [...rows.values()]
+        .filter(
+          (row) =>
+            row.organizationId === organizationId &&
+            row.state !== 'abandoned' &&
+            row.state !== 'unverified' &&
+            operationReplay((row.intent as Record<string, unknown>)['replay'])?.key === key,
+        )
+        .at(-1);
+      const replay = operationReplay(
+        (found?.intent as Record<string, unknown> | undefined)?.['replay'],
+      );
+      return Promise.resolve(
+        found && replay ? { id: found.id, request: replay.request } : undefined,
+      );
+    },
     claim: (_organizationId, id, now, until) => {
       const row = rows.get(id);
       if (row?.state !== 'pending' || (row.claimedUntil && row.claimedUntil > now))
@@ -92,6 +114,12 @@ export function memoryOperations(
         return Promise.resolve(false);
       rows.set(id, { ...row, state: 'applied', result: structuredClone(result), updatedAt: now });
       return Promise.resolve(true);
+    },
+    release: (_organizationId, id, claim) => {
+      const row = rows.get(id);
+      if (row?.state === 'pending' && row.claimedUntil?.getTime() === claim.getTime())
+        rows.set(id, { ...row, claimedUntil: null });
+      return Promise.resolve();
     },
     end: (_organizationId, id, state, now, claim) => {
       const row = rows.get(id);

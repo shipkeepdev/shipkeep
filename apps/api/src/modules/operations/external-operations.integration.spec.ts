@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -317,9 +318,22 @@ describe('external operations with PostgreSQL', () => {
     const lapsed = new Date(claim.getTime() + 1);
     const taken = new Date(lapsed.getTime() + 60_000);
     expect(await tenant(org, () => store().claim(org, id, lapsed, taken))).toBe(true);
+    // A lost attempt cannot let go of the claim another holds now (#600).
+    await tenant(org, () => store().release(org, id, claim));
+    expect(await tenant(org, () => store().claim(org, id, lapsed, claim))).toBe(false);
     expect(await tenant(org, () => store().applied(org, id, result, now, claim))).toBe(false);
     expect(await tenant(org, () => store().end(org, id, 'unverified', now, claim))).toBe(false);
+    // The attempt holding it lets go: the next takes it up at once, before the claim lapses.
+    await tenant(org, () => store().release(org, id, taken));
+    expect(await tenant(org, () => store().claim(org, id, lapsed, taken))).toBe(true);
     expect(await tenant(org, () => store().applied(org, id, result, now, taken))).toBe(true);
+    // Applied, it keeps its claim: only a pending operation is let go.
+    await tenant(org, () => store().release(org, id, taken));
+    expect(
+      (await sql('SELECT claimed_until FROM external_operations WHERE id = $1', [id]))[0]?.[
+        'claimed_until'
+      ],
+    ).toEqual(taken);
     // Applied, it holds its result: it can only complete, never end unverified (CodeRabbit on #690).
     expect(await tenant(org, () => store().end(org, id, 'unverified', now))).toBe(false);
     // A second attempt never records over the first.
@@ -379,6 +393,8 @@ describe('external operations with PostgreSQL', () => {
         [uuidv7(), org, kind, state, result],
       );
     await expect(insert('shell_command', 'pending', null, false)).rejects.toThrow(/kind_check/);
+    // A repository configuration change is one (#600).
+    await insert('repository_config_change', 'pending', null, false);
     await expect(insert('registry_tag_deletion', 'done', null, false)).rejects.toThrow(
       /state_check/,
     );
@@ -391,6 +407,46 @@ describe('external operations with PostgreSQL', () => {
     await expect(insert('registry_tag_deletion', 'applied', null, false)).rejects.toThrow(
       /result_check/,
     );
+  });
+
+  // #600: the Idempotency-Key of a request that records an operation is bound to it.
+  it('binds an idempotency key to one operation of its organization, even for requests at once', async () => {
+    const operations = fixture.app.get(ExternalOperations);
+    const org = fixture.organizationId;
+    const replay = {
+      key: createHash('sha256').update(uuidv7()).digest('hex'),
+      request: 'b'.repeat(64),
+    };
+    const input = {
+      organizationId: org,
+      kind: 'registry_tag_deletion' as const,
+      applicationId: null,
+      intent: intent(org),
+    };
+    // Two requests at once, each in its own transaction: the key's lock lets one record it.
+    const bound = await Promise.all([
+      operations.beginOnce(input, replay),
+      operations.beginOnce(input, replay),
+    ]);
+    expect(new Set(bound.map((one) => one.id)).size).toBe(1);
+    expect(bound.filter((one) => one.earlier)).toHaveLength(1);
+    const [{ id }] = bound;
+    expect(await operations.keyed(org, replay)).toBe(id);
+    expect(await jobs(id)).toBe(1);
+    await expect(
+      operations.keyed(org, { ...replay, request: 'c'.repeat(64) }),
+    ).rejects.toMatchObject({ code: 'idempotency_key_reused' });
+    // Stored as digests beside the intent; another organization never finds it.
+    expect(
+      (await sql('SELECT intent FROM external_operations WHERE id = $1', [id]))[0]?.['intent'],
+    ).toMatchObject({ replay });
+    expect(await operations.keyed(fixture.foreignId, replay)).toBeUndefined();
+    // Ended unverified, it frees the key.
+    await sql(
+      "UPDATE external_operations SET state = 'unverified', ended_at = now() WHERE id = $1",
+      [id],
+    );
+    expect(await operations.keyed(org, replay)).toBeUndefined();
   });
 
   it("keeps a fixed error in a recovery job the registry's malformed answer failed, never its text (CodeRabbit on #690)", async () => {

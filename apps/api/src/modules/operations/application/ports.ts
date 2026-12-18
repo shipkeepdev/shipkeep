@@ -1,4 +1,4 @@
-import type { DomainEvent } from '@shipkeep/domain';
+import type { DomainError, DomainEvent } from '@shipkeep/domain';
 
 import type { ExternalOperation, OperationKind } from '../domain/external-operation';
 
@@ -20,6 +20,16 @@ export interface ExternalOperationStore {
     readonly now: Date;
   }): Promise<void>;
   find(organizationId: string, id: string): Promise<ExternalOperation | undefined>;
+  /** Locks an idempotency key's digest until the transaction ends: one request binds it. */
+  lockKey(key: string): Promise<void>;
+  /**
+   * The latest operation recorded with the idempotency key's digest `key` that did not end
+   * abandoned or unverified, with its request's digest.
+   */
+  keyed(
+    organizationId: string,
+    key: string,
+  ): Promise<{ readonly id: string; readonly request: string } | undefined>;
   /**
    * Claims a pending operation until `until`, counting the attempt; false when it is no longer
    * pending or another attempt's claim has not lapsed at `now`.
@@ -36,6 +46,11 @@ export interface ExternalOperationStore {
     now: Date,
     claim: Date,
   ): Promise<boolean>;
+  /**
+   * Lets go of a claim the attempt holding it no longer needs: the next attempt takes the
+   * operation up at once. Nothing when the row is no longer pending, or another attempt claimed it.
+   */
+  release(organizationId: string, id: string, claim: Date): Promise<void>;
   /**
    * applied → completed, or pending → abandoned or unverified, under the row's lock until the
    * transaction ends; false when the row was not in a state it can leave that way. With `claim`,
@@ -80,8 +95,34 @@ export interface ClaimFence {
   readonly signal: AbortSignal;
 }
 
+/**
+ * Thrown by a handler's `apply` when its change is known not to have happened and cannot: the
+ * operation ends abandoned, audited by the handler's `abandoned`, and the attempt throws `refusal`,
+ * which a request answers with (ADR 0036).
+ */
+export class OperationAbandoned extends Error {
+  constructor(readonly refusal: DomainError) {
+    super('external operation abandoned');
+    this.name = 'OperationAbandoned';
+  }
+}
+
+/** Another attempt holds the operation, and has not recorded what it did yet. */
+export class OperationInProgress extends Error {
+  constructor() {
+    super('external operation in progress');
+    this.name = 'OperationInProgress';
+  }
+}
+
 /** What one kind of operation does outside PostgreSQL, and how it is audited (ADR 0036). */
 export interface OperationHandler<Intent = unknown, Result = unknown> {
+  /**
+   * The outside system refuses a change made twice by itself (a compare-and-swap, a name of the
+   * change's own): an attempt that fails lets the next one take over at once, rather than once its
+   * claim lapses. Without it, the claim holds until it lapses.
+   */
+  readonly releaseOnFailure?: boolean;
   /** A stored intent, or undefined when it is not one this kind writes. */
   intent(value: unknown): Intent | undefined;
   /** A stored result, or undefined when it is not one this kind writes. */
@@ -97,4 +138,13 @@ export interface OperationHandler<Intent = unknown, Result = unknown> {
   completed(operation: ExternalOperation<Intent, Result>, result: Result, now: Date): DomainEvent[];
   /** The events that audit an operation whose outcome stayed unknowable. */
   unverified(operation: ExternalOperation<Intent, Result>, now: Date): DomainEvent[];
+  /**
+   * The events that audit an operation known not to have happened, which its `apply` abandoned
+   * (`OperationAbandoned`). A kind without it never abandons: such an attempt only fails.
+   */
+  abandoned?(
+    operation: ExternalOperation<Intent, Result>,
+    refusal: DomainError,
+    now: Date,
+  ): DomainEvent[];
 }

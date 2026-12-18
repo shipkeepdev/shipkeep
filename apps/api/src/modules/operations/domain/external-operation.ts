@@ -2,7 +2,7 @@
 // from the registry, recorded before it is made and audited once after, whatever fails between.
 
 /** The kinds of change an operation can make outside PostgreSQL (a closed list). */
-export type OperationKind = 'registry_tag_deletion';
+export type OperationKind = 'registry_tag_deletion' | 'repository_config_change';
 
 /**
  * Where an operation stands:
@@ -51,6 +51,28 @@ export interface ExternalOperation<Intent = unknown, Result = unknown> {
   readonly result: Result | null;
   readonly attempts: number;
   readonly createdAt: Date;
+}
+
+/**
+ * The `Idempotency-Key` of the request that recorded an operation (ADR 0036, #600): the key's
+ * digest, bound to its route, and the request's digest, never the key itself. Stored in the
+ * intent as `replay`. The same key finds the operation; the same key with another request is
+ * refused.
+ */
+export interface OperationReplay {
+  readonly key: string;
+  readonly request: string;
+}
+
+const DIGEST = /^[0-9a-f]{64}$/;
+
+/** A stored or given replay, or undefined when it is not two SHA-256 digests in hex. */
+export function operationReplay(value: unknown): OperationReplay | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { key, request } = value as Record<string, unknown>;
+  if (typeof key !== 'string' || !DIGEST.test(key)) return undefined;
+  if (typeof request !== 'string' || !DIGEST.test(request)) return undefined;
+  return { key, request };
 }
 
 /** What a tag deletion is asked to do: the candidates are an upper bound (ADR 0036). */

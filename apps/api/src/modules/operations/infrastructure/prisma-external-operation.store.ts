@@ -1,12 +1,15 @@
+import { createHash } from 'node:crypto';
+
 import { Injectable } from '@nestjs/common';
 
 import type { Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { ExternalOperationStore } from '../application/ports';
-import type {
-  ExternalOperation,
-  OperationKind,
-  OperationState,
+import {
+  type ExternalOperation,
+  type OperationKind,
+  operationReplay,
+  type OperationState,
 } from '../domain/external-operation';
 
 /** The state each end leaves from: an operation never moves back, nor ends twice. */
@@ -65,6 +68,39 @@ export class PrismaExternalOperationStore implements ExternalOperationStore {
     };
   }
 
+  async lockKey(key: string): Promise<void> {
+    // Until the transaction ends: a second request with the key waits, then finds the operation.
+    const lock = BigInt.asIntN(
+      64,
+      BigInt(
+        `0x${createHash('sha256').update(`shipkeep:operation-key:${key}`).digest('hex').slice(0, 16)}`,
+      ),
+    );
+    await this.database.client.$queryRaw`SELECT pg_advisory_xact_lock(${lock})::text`;
+  }
+
+  async keyed(
+    organizationId: string,
+    key: string,
+  ): Promise<{ id: string; request: string } | undefined> {
+    // An abandoned or unverified operation frees its key: a retry is then a new request.
+    const row = await this.database.client.externalOperation.findFirst({
+      where: {
+        organizationId,
+        state: { notIn: ['abandoned', 'unverified'] },
+        intent: { path: ['replay', 'key'], equals: key },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, intent: true },
+    });
+    const intent = row?.intent;
+    const replay =
+      intent && typeof intent === 'object' && !Array.isArray(intent)
+        ? operationReplay(intent['replay'])
+        : undefined;
+    return row && replay?.key === key ? { id: row.id, request: replay.request } : undefined;
+  }
+
   async claim(organizationId: string, id: string, now: Date, until: Date): Promise<boolean> {
     const updated = await this.database.client.externalOperation.updateMany({
       where: {
@@ -90,6 +126,14 @@ export class PrismaExternalOperationStore implements ExternalOperationStore {
       data: { state: 'applied', result: result as Prisma.InputJsonValue, updatedAt: now },
     });
     return updated.count === 1;
+  }
+
+  async release(organizationId: string, id: string, claim: Date): Promise<void> {
+    // Only the attempt that holds the claim, and only while the change is not recorded.
+    await this.database.client.externalOperation.updateMany({
+      where: { organizationId, id, state: 'pending', claimedUntil: claim },
+      data: { claimedUntil: null },
+    });
   }
 
   async end(
