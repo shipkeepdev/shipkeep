@@ -246,7 +246,11 @@ describe('organizations and roles in Chromium', () => {
       first.waitForResponse((response) => response.status() === 409),
       first.getByRole('link', { name: 'Applications', exact: true }).first().click(),
     ]);
-    expect(((await refused.json()) as { code?: string }).code).toBe('session_account_changed');
+    // The page reloads at once and Chromium drops that response's body: the same request, sent
+    // again with the browser's cookies and the header it carried, shows why it was refused.
+    const replay = await context.request.fetch(refused.request());
+    expect(replay.status()).toBe(409);
+    expect(((await replay.json()) as { code?: string }).code).toBe('session_account_changed');
     // The tab reloads under the account now signed in, which sees only its own organization.
     await first.waitForFunction(
       () => (globalThis as unknown as { sameTab?: boolean }).sameTab === undefined,
