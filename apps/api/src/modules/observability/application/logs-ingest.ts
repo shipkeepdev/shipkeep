@@ -89,11 +89,11 @@ export class LogsIngest implements OnModuleInit {
     const bytes = batchBytes(batch.entries.map((e) => e.line));
     const rate = this.rate(identity.nodeId);
     const delay = rate.reserve(bytes, MAX_LOG_WAIT_MS);
-    if (delay === undefined) throw new LogsBusyError();
+    if (delay === undefined) return this.busy(identity);
     if (delay > 0) {
       if (this.waits >= this.limits.waits) {
         rate.refund(bytes);
-        throw new LogsBusyError();
+        return this.busy(identity);
       }
       // The check of the node after the wait holds its place too: a slow store cannot let
       // delayed batches pile up past the bound.
@@ -109,7 +109,7 @@ export class LogsIngest implements OnModuleInit {
     }
     if (this.writes >= this.limits.writes) {
       rate.refund(bytes);
-      throw new LogsBusyError();
+      return this.busy(identity);
     }
     this.writes++;
     try {
@@ -117,6 +117,16 @@ export class LogsIngest implements OnModuleInit {
     } finally {
       this.writes--;
     }
+  }
+
+  /**
+   * A batch refused for the store's or the node's limits is sent again by the agent, unless its
+   * organization is suspended (ADR 0037, section 7): that batch is acknowledged and kept nowhere,
+   * as one that passed the limits would be. Read only on a refusal, after every limit applied.
+   */
+  private async busy(identity: NodeIdentity): Promise<void> {
+    if (await this.suspensions.isSuspended(identity.organizationId)) return;
+    throw new LogsBusyError();
   }
 
   private async write(

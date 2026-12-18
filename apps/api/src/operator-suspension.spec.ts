@@ -52,6 +52,10 @@ describe('the operator commands of ADR 0037, section 5', () => {
         ['audit', 'system', '--since', '2026-12-18T21:30:00+01:00'],
         { action: 'audit-system', since: new Date('2026-12-18T20:30:00Z') },
       ],
+      [
+        ['audit', 'system', '--since', '2026-12-18T23:59:59.123Z'],
+        { action: 'audit-system', since: new Date('2026-12-18T23:59:59.123Z') },
+      ],
     ] as const;
     for (const [argv, command] of commands) {
       const parsed = parseOperatorCommand(argv);
@@ -147,6 +151,14 @@ describe('the operator commands of ADR 0037, section 5', () => {
       ['audit', 'system', '--since', '2026-02-30'],
       ['audit', 'system', '--since', '2026-13-01'],
       ['audit', 'system', '--since', '2026-12-18T25:00:00Z'],
+      ['audit', 'system', '--since', '2026-12-18T24:00:00Z'],
+      ['audit', 'system', '--since', '2026-12-18T23:60:00Z'],
+      ['audit', 'system', '--since', '2026-12-18T23:59:60Z'],
+      ['audit', 'system', '--since', '2026-12-18T20:00:00+24:00'],
+      ['audit', 'system', '--since', '2026-12-18T20:00:00+01:60'],
+      // Audit times are kept to the millisecond: a finer cutoff would be rounded, so it is refused.
+      ['audit', 'system', '--since', '2026-12-18T20:00:00.1239Z'],
+      ['audit', 'system', '--since', '2026-12-18T20:00:00.123999Z'],
       ['audit', 'system', '--since', '2026-12-18T20:00:00'],
       ['audit', 'system', '--since', '2026-12-18 20:00:00Z'],
       ['audit', 'system', '--since', '1734550000'],

@@ -138,6 +138,24 @@ describe('log ingestion (ADR 0029)', () => {
     expect(w.asked).toEqual([]);
   });
 
+  it("acknowledges a suspended organization's batch even while the store is busy", async () => {
+    const written: LogRecord[][] = [];
+    const store: LogsStore = {
+      write: (records) => (written.push([...records]), Promise.resolve()),
+      query: () => Promise.resolve([]),
+    };
+    const batch = batchOf({ container: 'sk-web-r1-0', line: 'ready' });
+    // No write and no wait may start: an active organization's batch is refused and retried.
+    const full = { waits: 0, writes: 0 };
+    await expect(
+      world(store, undefined, full).ingest.record(node, batch, kept, NOW),
+    ).rejects.toThrow(LogsBusyError);
+    await expect(
+      world(store, undefined, full, true).ingest.record(node, batch, kept, NOW),
+    ).resolves.toBeUndefined();
+    expect(written).toEqual([]);
+  });
+
   it('writes the node lines with the allocation labels, and drops the others', async () => {
     const written: LogRecord[][] = [];
     const w = world({

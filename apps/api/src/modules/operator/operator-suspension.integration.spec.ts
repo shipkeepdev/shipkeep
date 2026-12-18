@@ -365,6 +365,28 @@ describe('the operator suspends and reports, against PostgreSQL', () => {
     expect(await count()).toEqual(before);
   });
 
+  it('prints the system audit in time order, whatever order the ids were drawn in', async () => {
+    // A command that waited for a lock records an earlier event under a later id.
+    const drawnFirst = uuidv7();
+    const drawnSecond = uuidv7();
+    for (const [id, at] of [
+      [drawnFirst, '2030-01-01T10:00:00.000Z'],
+      [drawnSecond, '2030-01-01T09:00:00.000Z'],
+    ])
+      await admin.query(
+        `INSERT INTO audit_events (id, organization_id, actor_kind, action, target_type, target_id, metadata, created_at)
+         VALUES ($1::uuid, NULL, 'system', 'fixture.ordered', 'fixture', $1::text, '{}', $2)`,
+        [id, at],
+      );
+    const printed = (
+      await run({ action: 'audit-system', since: new Date('2030-01-01T09:00:00.000Z') })
+    )
+      .trim()
+      .split('\n')
+      .map((line) => (JSON.parse(line) as { id: string }).id);
+    expect(printed).toEqual([drawnSecond, drawnFirst]);
+  });
+
   it('reports the usage of each organization, the heaviest first', async () => {
     const report = (await run({ action: 'usage-report', top: 2 })).trim().split('\n');
     expect(report[0]).toBe(

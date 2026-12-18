@@ -183,7 +183,7 @@ run organization unsuspend --id <organization id>
 
 - The reason is one of `abuse`, `terms`, `legal`, `request` and `security`. The account, or the organization's owners, see that code, and with email they are told by mail.
 - A suspended account cannot sign in, and its sessions and API tokens are refused. The organizations it alone owns are suspended with it. Once it ends, the same sessions and tokens work again.
-- A suspended organization can still be read, exported and deleted by its members, and nothing else: no deployment, build, server, token or change. Its queued deployments are cancelled; what runs keeps running.
+- A suspended organization can still be read by its members, and nothing else: no deployment, build, server, token or change. Its queued deployments are cancelled; what runs keeps running.
 - Each command is audited with the actor `operator`: an organization's in its audit log, an account's as an event of no organization.
 
 Two more commands read and change nothing:

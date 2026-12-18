@@ -11,7 +11,7 @@ import {
 import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { DurableIdempotency } from '../../identity/interface/durable-idempotency';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
-import { RequireTenant } from '../../identity/interface/route-access';
+import { AllowWhileSuspended, RequireTenant } from '../../identity/interface/route-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { ApplicationCommands } from '../application/application-commands';
 import { ApplicationReplayInterceptor } from './application-replay.interceptor';
@@ -181,6 +181,8 @@ export class ApplicationController {
   @Post(`${APPLICATIONS}/:applicationId/repository-config/preview`)
   @HttpCode(200)
   @RequireTenant('deploy.run', 'environment')
+  // A read: it writes nothing, so a suspended organization may still see a change (ADR 0037).
+  @AllowWhileSuspended()
   @AllowApiToken('deploy.run')
   @ApiOkResponse({ type: RepositoryConfigPreviewDto })
   async previewRepositoryConfig(

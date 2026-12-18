@@ -22,6 +22,9 @@ import { normalizeEmail } from '../../identity/domain/identity-policy';
 
 import { OPERATOR_STORE, type OperatorStore } from './ports';
 
+/** Organizations one suspension notice lists at most (a slug is at most 40 characters). */
+export const NOTICE_ORGANIZATIONS = 50;
+
 export interface SuspendedOrganization {
   readonly id: string;
   readonly slug: string;
@@ -81,11 +84,16 @@ export class OperatorSuspensions {
           organizations: organizations.map((organization) => organization.id),
         }),
       ]);
-      await this.notify([account.email], {
-        kind: 'account_suspended',
-        reason,
-        organizations: organizations.map((organization) => organization.slug),
-      });
+      // One notice per bounded list of organizations: each job stays well below the mail
+      // queue's bound on its size, however many the account alone owned; one with none at all
+      // gets its notice too.
+      const slugs = organizations.map((organization) => organization.slug);
+      for (let start = 0; start === 0 || start < slugs.length; start += NOTICE_ORGANIZATIONS)
+        await this.notify([account.email], {
+          kind: 'account_suspended',
+          reason,
+          organizations: slugs.slice(start, start + NOTICE_ORGANIZATIONS),
+        });
       return { email: account.email, organizations };
     });
   }

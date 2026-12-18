@@ -115,6 +115,18 @@ describe('route and role matrix', () => {
     }
   });
 
+  it('keeps open while an organization is suspended only the routes reviewed for it (ADR 0037)', () => {
+    // Each one changes nothing, or is the organization's export or deletion (#709, #710).
+    const reviewed = [
+      'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/preview',
+    ];
+    expect(
+      routes
+        .filter((route) => route.openWhileSuspended)
+        .map((route) => `${route.method} ${route.path}`),
+    ).toEqual(reviewed);
+  });
+
   it('lets a token be granted exactly what bearer routes accept, at their level (#208)', () => {
     const offered = new Map<string, string>(
       BEARER_GRANTS.map((grant) => [grant.permission, grant.level]),

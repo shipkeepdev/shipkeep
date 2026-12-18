@@ -72,12 +72,22 @@ export interface OperatorReportStore {
   organizations(): Promise<
     { readonly id: string; readonly slug: string; readonly suspension: OrganizationSuspension }[]
   >;
-  /** In the organization's own scope: its servers, and its deployments started since `since`. */
-  usage(organizationId: string, since: Date): Promise<{ servers: number; deployments: number }>;
-  /** Events of no organization, oldest first, after the `afterId` cursor and from `since`. */
+  /**
+   * In the organization's own scope: its servers, and its deployments started from `since` to
+   * `until`, both included, so that every organization of one report has the same window.
+   */
+  usage(
+    organizationId: string,
+    since: Date,
+    until: Date,
+  ): Promise<{ servers: number; deployments: number }>;
+  /**
+   * Events of no organization from `since`, oldest first by time then id, after the `after`
+   * cursor: the time and id of the last event read.
+   */
   systemEvents(
     since: Date | undefined,
-    afterId: string | undefined,
+    after: { readonly createdAt: Date; readonly id: string } | undefined,
     limit: number,
   ): Promise<SystemEvent[]>;
 }

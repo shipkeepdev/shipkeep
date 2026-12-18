@@ -300,6 +300,33 @@ describe('the operator suspends an account (ADR 0037, section 7)', () => {
     expect(store.organizations).toEqual(organizations);
   });
 
+  it('splits the notice of an account that alone owns many organizations into bounded mails', async () => {
+    const { store, service, sent } = fixture();
+    const slugs = Array.from(
+      { length: 120 },
+      (_, index) => `org-${String(index).padStart(3, '0')}`,
+    );
+    for (const [index, slug] of slugs.entries()) {
+      const id = `0190f5a8-7b1c-7e2d-8f3a-${String(index).padStart(12, '0')}`;
+      store.organizations.set(id, {
+        id,
+        slug,
+        owners: [OWNER],
+        reason: null,
+        at: null,
+        withAccount: null,
+      });
+    }
+    await service.suspendAccount('owner@example.com', 'abuse', NOW);
+    const listed = sent.flatMap(({ notice }) =>
+      notice.kind === 'account_suspended' ? [notice.organizations] : [],
+    );
+    expect(sent.every(({ email }) => email === 'owner@example.com')).toBe(true);
+    expect(listed.length).toBe(3);
+    expect(listed.every((chunk) => chunk.length <= 50)).toBe(true);
+    expect(listed.flat().sort()).toEqual([...slugs, 'alone'].sort());
+  });
+
   it('sends nothing without email', async () => {
     const { service, sent } = fixture({ mail: false });
     await service.suspendAccount('owner@example.com', 'abuse', NOW);

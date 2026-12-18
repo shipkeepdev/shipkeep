@@ -4,7 +4,11 @@ import { MetadataScanner, type ModulesContainer, type Reflector } from '@nestjs/
 import type { Permission } from '@shipkeep/domain';
 
 import { API_TOKEN_ACCESS } from '../modules/identity/interface/api-token-access';
-import { ROUTE_ACCESS, type RouteAccess } from '../modules/identity/interface/route-access';
+import {
+  ALLOW_WHILE_SUSPENDED,
+  ROUTE_ACCESS,
+  type RouteAccess,
+} from '../modules/identity/interface/route-access';
 import { ANONYMOUS } from '../platform/http/allow-anonymous';
 
 export interface RouteRow {
@@ -14,6 +18,8 @@ export interface RouteRow {
   readonly anonymous: boolean;
   readonly access: RouteAccess | undefined;
   readonly bearer: Permission | undefined;
+  /** Declared open while its organization is suspended (ADR 0037). */
+  readonly openWhileSuspended: boolean;
 }
 
 /** Every registered controller route with its declared access, sorted by path then method. */
@@ -40,6 +46,9 @@ export function routeInventory(modules: ModulesContainer, reflector: Reflector):
           anonymous: reflector.getAllAndOverride<boolean | undefined>(ANONYMOUS, targets) === true,
           access: reflector.getAllAndOverride<RouteAccess | undefined>(ROUTE_ACCESS, targets),
           bearer: reflector.getAllAndOverride<Permission | undefined>(API_TOKEN_ACCESS, targets),
+          openWhileSuspended:
+            reflector.getAllAndOverride<boolean | undefined>(ALLOW_WHILE_SUSPENDED, targets) ===
+            true,
         });
       }
     }

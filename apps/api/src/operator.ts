@@ -105,8 +105,13 @@ interface CommandSyntax {
 const EMAIL: Flag = { name: 'email', placeholder: '<address>', max: 256 };
 const REASON: Flag = { name: 'reason', placeholder: '<code>', max: 16 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** RFC 3339: a date, or a date and a time with its offset. */
-const TIME = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2}))?$/;
+/**
+ * RFC 3339: a date, or a date and a time with its offset. Hours 00 to 23, no leap second, and at
+ * most three digits of a second: audit times are kept to the millisecond, and a finer cutoff
+ * would be rounded silently.
+ */
+const TIME =
+  /^(\d{4})-(\d{2})-(\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?$/;
 /** The most organizations `usage report --top` lists. */
 const MAX_TOP = 100_000;
 
@@ -225,7 +230,7 @@ export const USAGE = [
   ...COMMANDS.map(usageOf),
   'The password is read from standard input: typed without echo on a terminal, or the first line of a pipe.',
   "A join token is written to standard output only when it is not a terminal, such as the agent's token file.",
-  `A reason is one of: ${SUSPENSION_REASONS.join(', ')}. A time is RFC 3339, such as 2026-12-18T20:00:00Z, or a date.`,
+  `A reason is one of: ${SUSPENSION_REASONS.join(', ')}. A time is RFC 3339 to the millisecond, such as 2026-12-18T20:00:00Z, or a date.`,
 ].join('\n');
 
 /**

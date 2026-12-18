@@ -23,7 +23,7 @@ export class OperatorReports {
     const since = new Date(now.getTime() - DAY_MS);
     const rows: UsageRow[] = [];
     for (const organization of await this.store.organizations()) {
-      const usage = await this.store.usage(organization.id, since);
+      const usage = await this.store.usage(organization.id, since, now);
       rows.push({
         id: organization.id,
         slug: organization.slug,
@@ -40,15 +40,19 @@ export class OperatorReports {
     return top === undefined ? rows : rows.slice(0, top);
   }
 
-  /** The events of no organization from `since`, oldest first, page by page. */
+  /**
+   * The events of no organization from `since`, oldest first, page by page. They are ordered by
+   * their time, then their id: an id is drawn when an event is recorded, which may come after an
+   * event that happened later, for a command that waited for a lock.
+   */
   async *systemEvents(since?: Date): AsyncGenerator<SystemEvent> {
-    let after: string | undefined;
+    let after: { createdAt: Date; id: string } | undefined;
     for (;;) {
       const page = await this.store.systemEvents(since, after, SYSTEM_EVENTS_PAGE);
       yield* page;
       const last = page.at(-1);
       if (!last || page.length < SYSTEM_EVENTS_PAGE) return;
-      after = last.id;
+      after = { createdAt: last.createdAt, id: last.id };
     }
   }
 }

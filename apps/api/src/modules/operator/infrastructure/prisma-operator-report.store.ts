@@ -26,20 +26,24 @@ export class PrismaOperatorReportStore implements OperatorReportStore {
     );
   }
 
-  usage(organizationId: string, since: Date): Promise<{ servers: number; deployments: number }> {
+  usage(
+    organizationId: string,
+    since: Date,
+    until: Date,
+  ): Promise<{ servers: number; deployments: number }> {
     return this.database.runTenant(organizationId, async () => ({
       servers: await this.database.client.node.count({
         where: { organizationId, status: { not: 'removed' } },
       }),
       deployments: await this.database.client.deployment.count({
-        where: { organizationId, startedAt: { gte: since } },
+        where: { organizationId, startedAt: { gte: since, lte: until } },
       }),
     }));
   }
 
   systemEvents(
     since: Date | undefined,
-    afterId: string | undefined,
+    after: { readonly createdAt: Date; readonly id: string } | undefined,
     limit: number,
   ): Promise<SystemEvent[]> {
     return this.database.runOperator(async () =>
@@ -48,9 +52,17 @@ export class PrismaOperatorReportStore implements OperatorReportStore {
           where: {
             organizationId: null,
             ...(since ? { createdAt: { gte: since } } : {}),
-            ...(afterId ? { id: { gt: afterId } } : {}),
+            // After the last event read: a later time, or the same time and a greater id.
+            ...(after
+              ? {
+                  OR: [
+                    { createdAt: { gt: after.createdAt } },
+                    { createdAt: after.createdAt, id: { gt: after.id } },
+                  ],
+                }
+              : {}),
           },
-          orderBy: { id: 'asc' },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           take: limit,
         })
       ).map((row) => ({
