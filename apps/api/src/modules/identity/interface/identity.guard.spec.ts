@@ -81,6 +81,12 @@ class FixtureController {
   organizationExport() {
     return { ok: true };
   }
+  @Post('leave/:organizationId')
+  @RequireTenant('organization.delete', 'organization')
+  @LegalAcceptanceExempt()
+  leaveOrganization() {
+    return { ok: true };
+  }
   @Post('rollback/:organizationId/:projectId/:environmentId')
   @RequireTenant('deploy.run', 'environment')
   @AllowApiToken('deploy.run')
@@ -444,6 +450,23 @@ describe('identity HTTP guards', () => {
     // Once accepted, everything goes through again.
     requireAccount.mockResolvedValue(undefined);
     await http().get('/fixture/private').set('Cookie', cookie).expect(200);
+  });
+
+  it('lets an account with terms to accept leave an organization, never past its access to it (#711)', async () => {
+    requireAccount.mockRejectedValue(new LegalAcceptanceRequiredError([terms]));
+    // An organization route marked exempt, as deleting one is: the terms are not asked...
+    await write(`/fixture/leave/${organizationId}`).expect(201);
+    expect(requireAccount).not.toHaveBeenCalled();
+    // ...but the caller's access to the organization is, as for any tenant route.
+    expect(requireTenant).toHaveBeenCalledWith('user-id', 'organization.delete', {
+      organizationId,
+    });
+    requireTenant.mockRejectedValue(new NotFoundError('resource'));
+    await write(`/fixture/leave/${organizationId}`).expect(404);
+    // Every other change of the organization stays held.
+    requireTenant.mockResolvedValue(undefined);
+    await write(resourcePath).expect(403);
+    expect(requireAccount).toHaveBeenCalledWith('user-id');
   });
 
   it("checks the terms of a token's account before its access to the target (#711)", async () => {

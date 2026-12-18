@@ -2236,6 +2236,8 @@ export const FR: Readonly<Record<string, string>> = {
     'Lisez les conditions d’utilisation de cette installation, puis acceptez-les pour continuer. D’ici là, votre compte peut seulement se déconnecter, télécharger ses données ou être supprimé.',
   'Not accepting? Download your data or delete your account':
     'Vous n’acceptez pas ? Téléchargez vos données ou supprimez votre compte',
+  'An organization you alone own is deleted before your account. If it still has servers, ask the operator to delete it, at the address in the privacy policy.':
+    'Une organisation dont vous êtes seul propriétaire est supprimée avant votre compte. Si elle a encore des serveurs, demandez à l’opérateur de la supprimer, à l’adresse indiquée dans la politique de confidentialité.',
   'Terms of service': 'Conditions d’utilisation',
   'Version {version}': 'Version {version}',
   'Accept and continue': 'Accepter et continuer',

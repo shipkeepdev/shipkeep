@@ -175,7 +175,15 @@ import { SessionStore } from './session-store';
               />
             </button>
             @if (leaving()) {
-              <sk-account-danger id="legal-account-data" [organizationLinks]="false" />
+              <div id="legal-account-data" class="flex flex-col gap-3">
+                <p class="text-[12.5px] leading-normal text-[#B8B8BC]">
+                  {{
+                    'An organization you alone own is deleted before your account. If it still has servers, ask the operator to delete it, at the address in the privacy policy.'
+                      | t
+                  }}
+                </p>
+                <sk-account-danger [organizationLinks]="false" />
+              </div>
             }
           </div>
         </div>

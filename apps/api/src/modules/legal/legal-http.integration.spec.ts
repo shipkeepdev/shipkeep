@@ -373,6 +373,88 @@ describe('legal acceptance over HTTP', () => {
     expect((await read().expect(403)).body).toMatchObject({ code: 'legal_acceptance_required' });
   });
 
+  it('lets an account with terms to accept delete the organization it alone owns, then itself', async () => {
+    const owner = await account();
+    const organizationId = await createOrganization(owner);
+    const slug = (
+      await admin.query<{ slug: string }>('SELECT slug FROM organizations WHERE id = $1', [
+        organizationId,
+      ])
+    ).rows[0]?.slug;
+    settings = { terms: terms('7') };
+    const organization = `/organizations/${organizationId}`;
+    // Held, as every request of the account: its organization's other changes too.
+    await get('/organizations', owner).expect(403);
+    await get(organization, owner).expect(403);
+    await post(`${organization}/projects`, owner, { name: 'Held', slug: 'held' }).expect(403);
+    // Its confirmations serve the organization's deletion alone while the terms wait.
+    const held = await post(`${organization}/confirmations`, owner, {
+      action: 'node.remove',
+      target: uuidv7(),
+      name: 'edge-1',
+    }).expect(403);
+    expect(held.body).toMatchObject({ code: 'legal_acceptance_required' });
+    const confirm = async () =>
+      (
+        (
+          await post(`${organization}/confirmations`, owner, {
+            action: 'organization.delete',
+            target: organizationId,
+            name: slug,
+          }).expect(201)
+        ).body as { token: string }
+      ).token;
+    // Its export, its deletion, and changing its mind, with the password each time.
+    // Each is a credential proof, throttled per account.
+    await post(`${organization}/export`, owner, { password: password.expose() }).expect(200);
+    await resetLimits();
+    await post(`${organization}/delete`, owner, {
+      password: password.expose(),
+      confirmation: await confirm(),
+    }).expect(202);
+    await resetLimits();
+    await post(`${organization}/deletion/cancel`, owner, { password: password.expose() }).expect(
+      204,
+    );
+    await resetLimits();
+    await post(`${organization}/delete`, owner, {
+      password: password.expose(),
+      confirmation: await confirm(),
+    }).expect(202);
+    // Then the account itself, which no longer alone owns an organization that stays.
+    await resetLimits();
+    const confirmation = (
+      (
+        await post('/auth/confirmations', owner, {
+          action: 'account.delete',
+          target: owner.userId,
+          name: owner.email,
+        }).expect(201)
+      ).body as { token: string }
+    ).token;
+    await post('/auth/account/delete', owner, {
+      password: password.expose(),
+      confirmation,
+    }).expect(202);
+    expect(
+      (
+        await admin.query<{ status: string }>('SELECT status FROM users WHERE id = $1', [
+          owner.userId,
+        ])
+      ).rows,
+    ).toEqual([{ status: 'deleting' }]);
+    expect(
+      (
+        await admin.query<{ deleting: boolean }>(
+          'SELECT purge_at IS NOT NULL AS deleting FROM organizations WHERE id = $1',
+          [organizationId],
+        )
+      ).rows,
+    ).toEqual([{ deleting: true }]);
+    // Nothing was accepted on the way.
+    expect(await rows('user_id', owner.userId)).toEqual([]);
+  });
+
   it('records an acceptance only for the live account that asked, as it was', async () => {
     settings = { terms: terms('1') };
     const commands = fixture.app.get(TermsAcceptanceCommands);

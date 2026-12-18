@@ -23,6 +23,14 @@ const OPEN_BEFORE_TERMS = [
   'POST /auth/confirmations',
   'POST /auth/legal/accept',
   'GET /auth/session',
+  // An account that alone owns an organization deletes it before it deletes itself: exporting
+  // it, asking for its deletion, changing its mind, and the confirmation that deletion needs,
+  // which refuses every other action while the terms wait. Never handing it over, changing its
+  // members or removing its servers: the operator removes those with the organization.
+  'POST /organizations/:organizationId/confirmations',
+  'POST /organizations/:organizationId/delete',
+  'POST /organizations/:organizationId/deletion/cancel',
+  'POST /organizations/:organizationId/export',
 ];
 const OPEN_BEFORE_DPA = [
   'POST /organizations/:organizationId/confirmations',
@@ -49,6 +57,16 @@ describe('routes open before the current legal documents are accepted', () => {
     expect(routes.filter((route) => route.legalExempt).map(key)).toEqual(OPEN_BEFORE_TERMS);
     // Anonymous routes are never asked: no account is known there.
     expect(routes.filter((route) => route.legalExempt && route.anonymous)).toEqual([]);
+  });
+
+  it('opens an organization to an account with terms to accept only for leaving it', () => {
+    const open = routes.filter((route) => route.legalExempt && route.access?.kind === 'tenant');
+    // Each is also open before the DPA and while the organization is suspended: leaving.
+    for (const route of open) {
+      expect(route.method, key(route)).toBe('POST');
+      expect(route.dpaExempt, key(route)).toBe(true);
+    }
+    expect(open.map(key)).not.toContain('POST /organizations/:organizationId/nodes/:nodeId/remove');
   });
 
   it('opens the account confirmations only because they confirm its deletion alone', () => {

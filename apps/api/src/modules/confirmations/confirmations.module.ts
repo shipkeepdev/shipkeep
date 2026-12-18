@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { InstallationKeysModule } from '../fleet/installation-keys.module';
 import { IdentityModule } from '../identity/identity.module';
+import { LegalModule } from '../legal/legal.module';
 import { TenantAccessModule } from '../organizations/tenant-access.module';
 
 import { ConfirmationCommands } from './application/confirmation-commands';
@@ -15,7 +16,7 @@ import { ConfirmationController } from './interface/confirmation.controller';
 
 /** Confirmation tokens for destructive actions (SPEC 3.6, CLAUDE.md rule 7). */
 @Module({
-  imports: [IdentityModule, TenantAccessModule, InstallationKeysModule],
+  imports: [IdentityModule, TenantAccessModule, InstallationKeysModule, LegalModule],
   controllers: [ConfirmationController, AccountConfirmationController],
   providers: [
     ConfirmationCommands,

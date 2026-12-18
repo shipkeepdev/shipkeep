@@ -170,7 +170,11 @@ describe('acceptance of the current terms', () => {
     expect(element.querySelector('sk-account-danger')).toBeNull();
     await leave();
     expect(toggle?.getAttribute('aria-expanded')).toBe('true');
-    expect(element.querySelector('#legal-account-data')?.tagName).toBe('SK-ACCOUNT-DANGER');
+    expect(element.querySelector('#legal-account-data sk-account-danger')).not.toBeNull();
+    // An organization with servers, which a sole owner cannot remove here, goes to the operator.
+    expect(element.querySelector('#legal-account-data')?.textContent).toContain(
+      'If it still has servers, ask the operator to delete it, at the address in the privacy policy.',
+    );
     expect(element.textContent).toContain('Export my data');
     expect(element.textContent).toContain('Delete my account');
     // Accepting stays where it was, and the terms are untouched.

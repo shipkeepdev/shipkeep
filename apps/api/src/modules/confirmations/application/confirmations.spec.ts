@@ -2,6 +2,7 @@ import { generateKeyPairSync, sign, verify } from 'node:crypto';
 
 import {
   type DomainEvent,
+  LegalAcceptanceRequiredError,
   NotFoundError,
   organizationSuspendedError,
   Secret,
@@ -10,6 +11,7 @@ import {
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import type { ConfirmationKeyProvider } from '../../fleet/application/ports';
 import type { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
+import type { LegalAcceptances } from '../../legal/application/legal-acceptances';
 import type { TenantAccess } from '../../organizations/application/tenant-access';
 import type { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
 import type { ConfirmationRequest } from '../domain/confirmation-token';
@@ -77,6 +79,8 @@ function setup(
     located?: { projectId: string; environmentId: string } | null;
     /** The organization is suspended (ADR 0037). */
     suspended?: boolean;
+    /** The requester has new terms to accept (ADR 0037, section 9). */
+    termsPending?: boolean;
   } = {},
 ) {
   const pair = generateKeyPairSync('ed25519');
@@ -95,6 +99,9 @@ function setup(
     return Promise.resolve();
   });
   const targets = new ConfirmationTargets();
+  targets.register('organization.delete', {
+    resolve: (wanted) => Promise.resolve(wanted.target === org ? { name: 'acme' } : null),
+  });
   targets.register('node.remove', {
     resolve: (wanted) =>
       Promise.resolve(
@@ -158,6 +165,19 @@ function setup(
     assertNotSuspended: () =>
       options.suspended ? Promise.reject(organizationSuspendedError('terms')) : Promise.resolve(),
   } as unknown as OrganizationSuspensions;
+  const termsAsked: string[] = [];
+  const legal = {
+    requireAccount: (userId: string) => {
+      termsAsked.push(userId);
+      return options.termsPending
+        ? Promise.reject(
+            new LegalAcceptanceRequiredError([
+              { document: 'terms', url: 'https://legal.example.com/terms/2', version: '2' },
+            ]),
+          )
+        : Promise.resolve();
+    },
+  } as unknown as LegalAcceptances;
   const commands = new ConfirmationCommands(
     store,
     inline,
@@ -167,9 +187,10 @@ function setup(
     access,
     bus,
     suspensions,
+    legal,
   );
   const verifier = new ConfirmationVerifier(store, keys);
-  return { commands, verifier, store, events, asked, scopes };
+  return { commands, verifier, store, events, asked, scopes, termsAsked };
 }
 const typed = (typedName: string) => ({ ...request, typedName });
 
@@ -198,6 +219,22 @@ describe('confirmation tokens end to end', () => {
     // Refused before its target is even read, and nothing is stored.
     expect(scopes).toEqual([]);
     expect(store.records.size).toBe(0);
+  });
+
+  it("issues an organization's deletion only while its owner has new terms to accept (ADR 0037)", async () => {
+    const { commands, store, scopes, termsAsked } = setup({ termsPending: true });
+    await expect(commands.issue(context, typed('edge-1'), now)).rejects.toMatchObject({
+      code: 'legal_acceptance_required',
+    });
+    // Refused before its target is even read, for the account that asked, and nothing is stored.
+    expect(termsAsked).toEqual([user]);
+    expect(scopes).toEqual([]);
+    expect(store.records.size).toBe(0);
+    // Its deletion is how a sole owner leaves before it deletes its account: never held.
+    const deletion = { action: 'organization.delete', target: org, typedName: 'acme' };
+    const issued = await commands.issue(context, { organizationId: org, ...deletion }, now);
+    expect(store.records.get(issued.id)).toMatchObject({ action: 'organization.delete' });
+    expect(termsAsked).toEqual([user]);
   });
 
   it('refuses wrong names, unknown targets, actions and missing permission', async () => {
