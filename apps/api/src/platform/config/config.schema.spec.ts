@@ -243,4 +243,34 @@ describe('parseConfig', () => {
       }),
     ).toThrow(/SHIPKEEP_DPA_URL: must use HTTPS/);
   });
+
+  it('keeps the monitoring token secret, off when empty, and long enough (ADR 0037)', () => {
+    expect(parseConfig(minimal).SHIPKEEP_MONITOR_TOKEN).toBeUndefined();
+    // Compose passes it empty when .env does not set it.
+    expect(parseConfig({ ...minimal, SHIPKEEP_MONITOR_TOKEN: '' }).SHIPKEEP_MONITOR_TOKEN).toBe(
+      undefined,
+    );
+    const token = 'f3a9c2e1'.repeat(8);
+    const parsed = parseConfig({ ...minimal, SHIPKEEP_MONITOR_TOKEN: token });
+    expect(parsed.SHIPKEEP_MONITOR_TOKEN?.expose()).toBe(token);
+    expect(JSON.stringify(parsed)).not.toContain(token);
+    for (const value of [
+      'short-token',
+      'a'.repeat(31),
+      'a'.repeat(257),
+      `${'a'.repeat(40)} b`,
+      `${'a'.repeat(40)}\n`,
+      `${'a'.repeat(40)}"`,
+      'é'.repeat(40),
+    ]) {
+      let message = '';
+      try {
+        parseConfig({ ...minimal, SHIPKEEP_MONITOR_TOKEN: value });
+      } catch (error: unknown) {
+        message = error instanceof Error ? error.message : '';
+      }
+      expect(message, value).toContain('SHIPKEEP_MONITOR_TOKEN');
+      expect(message).not.toContain(value.trim());
+    }
+  });
 });

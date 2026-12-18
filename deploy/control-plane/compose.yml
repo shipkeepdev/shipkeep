@@ -9,10 +9,19 @@
 # Images are pinned to digests (THREAT_MODEL, supply chain); Renovate keeps them current.
 name: shipkeep
 
+# The containers' own logs, request paths and client addresses among them (ADR 0037): Docker's
+# `local` driver keeps the newest 100 MB of each container, in five compressed files of 20 MB, and
+# drops the oldest. SHIPKEEP_LOG_DRIVER=journald hands them to the host's journal instead, whose
+# retention then applies (docs/OPERATIONS.md keeps them 14 days at most on Shipkeep Cloud). `net`
+# writes no log, and keeps its settings: a release never recreates it (#623).
+x-logging: &logging
+  driver: ${SHIPKEEP_LOG_DRIVER:-local}
+
 # SHIPKEEP_IMAGE names the release by tag and digest. A tag alone can be repointed in the registry;
 # the digest cannot, and these containers hold the database administrator URL and the key file.
 x-shipkeep: &shipkeep
   image: ${SHIPKEEP_IMAGE:?set SHIPKEEP_IMAGE in .env}
+  logging: *logging
 
 x-admin-url: &admin-url postgresql://shipkeep_admin:${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD in .env}@postgres:5432/shipkeep
 x-app-url: &app-url postgresql://shipkeep_app:${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD in .env}@postgres:5432/shipkeep
@@ -49,6 +58,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+    logging: *logging
     restart: unless-stopped
 
   kek:
@@ -137,6 +147,9 @@ services:
       REGISTRY_JWKS_FILE: /var/lib/shipkeep-registry/jwks.json
       # The registry's API on the Compose network, for image retention (ADR 0030).
       REGISTRY_URL: http://registry:5000
+      # The token an external monitor sends to read /api/v1/health/components (ADR 0037). Empty,
+      # that route does not exist.
+      SHIPKEEP_MONITOR_TOKEN: ${SHIPKEEP_MONITOR_TOKEN:-}
     volumes:
       - keys:/var/lib/shipkeep:ro
       - registry-auth:/var/lib/shipkeep-registry
@@ -195,6 +208,7 @@ services:
       - -memory.allowedBytes=256MiB
     volumes:
       - victoriametrics-data:/victoria-metrics-data
+    logging: *logging
     restart: unless-stopped
 
   # Container logs (ADR 0029): agents send them to the API, which writes them here with labels it
@@ -221,6 +235,7 @@ services:
       - victorialogs-data:/victoria-logs-data
     networks:
       - logs
+    logging: *logging
     restart: unless-stopped
 
   # The installation's registry (ADR 0030): the images builds push, served under /v2/ on the control
@@ -241,6 +256,7 @@ services:
     depends_on:
       control-plane:
         condition: service_healthy
+    logging: *logging
     restart: unless-stopped
 
   caddy:
@@ -255,6 +271,7 @@ services:
     depends_on:
       control-plane:
         condition: service_healthy
+    logging: *logging
     restart: unless-stopped
 
 networks:

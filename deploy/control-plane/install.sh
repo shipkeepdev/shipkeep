@@ -33,6 +33,28 @@ valid_address() {
 valid_credential() {
   ((${#1} <= $2)) && [[ $1 != *[[:cntrl:]]* ]]
 }
+# The S3 destination of the nightly backup (ADR 0026), by the rules of backup.js, which reads it.
+valid_bucket() {
+  [[ $1 =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]
+}
+valid_s3_prefix() {
+  [[ $1 =~ ^([A-Za-z0-9._-]+/){0,8}$ && ! $1 =~ (^|/)\.\.?/ ]]
+}
+valid_s3_region() {
+  [[ $1 =~ ^[a-z0-9-]{1,32}$ ]]
+}
+# HTTPS only, without credentials, query or fragment: the requests carry the access key id.
+valid_s3_endpoint() {
+  ((${#1} <= 2048)) && [[ $1 =~ ^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$ ]]
+}
+valid_access_key_id() {
+  [[ $1 =~ ^[A-Za-z0-9+/=._-]{1,256}$ ]]
+}
+# A heartbeat address (ADR 0037): https, a host, then a path and query of URL characters only.
+# watch.sh, which calls it, checks the same.
+valid_heartbeat_url() {
+  ((${#1} <= 2048)) && [[ $1 =~ ^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~%/+=\&?:@!,\;-]*)?$ ]]
+}
 # Well-formed UTF-8 (RFC 3629): no overlong form, no surrogate, nothing above U+10FFFF, no
 # sequence cut short. This script runs in the C locale, where these brackets match bytes.
 valid_utf8() {
@@ -58,8 +80,10 @@ valid_owner_password() {
 # names. And Docker Compose prefers a variable of the environment to the settings file and to the
 # bundled compose file, which alone must decide what the installation runs with.
 own_variables() {
-  unset -v owner_password smtp_password admin_password app_password
+  unset -v owner_password smtp_password admin_password app_password backup_secret
   unset -v SHIPKEEP_IMAGE SHIPKEEP_DOMAIN POSTGRES_ADMIN_PASSWORD POSTGRES_APP_PASSWORD
+  # Every SHIPKEEP_* setting: the backup's, the monitoring token, the heartbeats, and those to come.
+  unset -v "${!SHIPKEEP_@}"
   unset -v SMTP_HOST SMTP_PORT SMTP_FROM SMTP_USER SMTP_PASSWORD
   # Every COMPOSE_* setting: COMPOSE_DISABLE_ENV_FILE alone would make Compose ignore .env.
   unset -v "${!COMPOSE_@}"
@@ -89,6 +113,18 @@ write_env() {
     env_line SMTP_FROM "$smtp_from"
     env_line SMTP_USER "$smtp_user"
     env_line SMTP_PASSWORD "$smtp_password"
+    # The nightly backup and the heartbeats (ADR 0037), only when given: without them, the
+    # installation is what it was before them.
+    if [[ -n $backup_bucket ]]; then
+      env_line SHIPKEEP_BACKUP_S3_ENDPOINT "$backup_endpoint"
+      env_line SHIPKEEP_BACKUP_S3_REGION "$backup_region"
+      env_line SHIPKEEP_BACKUP_S3_BUCKET "$backup_bucket"
+      env_line SHIPKEEP_BACKUP_S3_PREFIX "${backup_prefix:-shipkeep/}"
+      env_line SHIPKEEP_BACKUP_S3_ACCESS_KEY_ID "$backup_key_id"
+      env_line SHIPKEEP_BACKUP_S3_SECRET_ACCESS_KEY "$backup_secret"
+    fi
+    [[ -z $heartbeat_backup ]] || env_line SHIPKEEP_HEARTBEAT_BACKUP_URL "$heartbeat_backup"
+    [[ -z $heartbeat_watch ]] || env_line SHIPKEEP_HEARTBEAT_WATCH_URL "$heartbeat_watch"
   } >"$1" || fail "Cannot create $1."
   set +o noclobber
 }
@@ -328,6 +364,16 @@ ask_owner_password() {
   done
 }
 
+# Sets backup_secret, the secret of the S3 destination's access key, from stdin, never shown: typed
+# on a terminal, or the next line of a pipe, after the passwords.
+ask_backup_secret() {
+  printf 'Secret access key of the S3 destination (input hidden): ' >&2
+  read_hidden backup_secret || fail 'Invalid secret access key: a single line of text is required.'
+  printf '\n' >&2
+  [[ -n $backup_secret ]] || fail 'The S3 destination needs the secret of its access key.'
+  valid_credential "$backup_secret" 4096 || fail 'Invalid secret access key: a single line is required.'
+}
+
 # Ubuntu 24.04, the system the server installer supports, read from the os-release file $1.
 ubuntu_noble() {
   local ID='' VERSION_ID=''
@@ -416,6 +462,11 @@ read_state() {
         account_done=1 ;;
       server) [[ $line == server ]] || fail "$1 is not the installer's."
         server_done=1 ;;
+      # The nightly backup to S3 and the host check (ADR 0037): their units are written again.
+      backup) [[ $value == s3 ]] || fail "$1 is not the installer's."
+        backup_s3=1 ;;
+      watch) [[ $line == watch ]] || fail "$1 is not the installer's."
+        watch=1 ;;
       # The size of the builds' filesystem a single machine was given, the last one recorded.
       build_disk) [[ $mode == single && -n $value ]] || fail "$1 is not the installer's."
         build_disk_gib 0 "$value" >/dev/null || fail "$1 is not the installer's."
@@ -657,9 +708,6 @@ migrate_this_server() {
   return "$status"
 }
 
-# PostgreSQL and the API run in this slice, protected up to the reservation (ADR 0021). Its parent,
-# shipkeep.slice, gets the same protection from the server installer. Written once .env exists, so
-# that a run stopped before leaves nothing a new run refuses, and again on resume.
 # The units that run registry-gc.sh every day at 03:30 UTC, an hour after the control plane's image
 # retention (ADR 0030). $1 is the installation's directory.
 registry_gc_service() {
@@ -668,21 +716,56 @@ registry_gc_service() {
 registry_gc_timer() {
   printf '[Unit]\nDescription=Shipkeep: the registry garbage collection, daily\n[Timer]\nOnCalendar=*-*-* 03:30:00 UTC\nPersistent=true\n[Install]\nWantedBy=timers.target\n'
 }
-install_registry_gc() {
-  local unit=/etc/systemd/system/shipkeep-registry-gc
-  if [[ ! -d /run/systemd/system ]]; then
-    printf 'No systemd here: run %s/registry-gc.sh from that directory every day to free the registry'"'"'s unused layers.\n' "$directory"
+# The nightly backup to the S3 destination of .env (ADR 0026, ADR 0037): backup.sh create --s3,
+# started between 02:00 and 02:30 UTC, or at the next boot when the machine was off then. systemd
+# runs ExecStartPost only once ExecStart succeeded: the heartbeat says that the backup worked.
+backup_service() {
+  printf '[Unit]\nDescription=Shipkeep: back up the control plane to the S3 destination\nRequires=docker.service\nAfter=docker.service\n[Service]\nType=oneshot\nWorkingDirectory=%s\nExecStart=%s/backup.sh create --s3\nExecStartPost=%s/watch.sh heartbeat backup\n' "$1" "$1" "$1"
+}
+backup_timer() {
+  printf '[Unit]\nDescription=Shipkeep: the backup to the S3 destination, nightly\n[Timer]\nOnCalendar=*-*-* 02:00:00 UTC\nRandomizedDelaySec=30min\nPersistent=true\n[Install]\nWantedBy=timers.target\n'
+}
+# The host check every 5 minutes (ADR 0037): watch.sh checks the disk and the containers, then
+# calls the heartbeat of .env.
+watch_service() {
+  printf '[Unit]\nDescription=Shipkeep: check the disk and the control plane, then send the heartbeat\nRequires=docker.service\nAfter=docker.service\n[Service]\nType=oneshot\nWorkingDirectory=%s\nExecStart=%s/watch.sh\n' "$1" "$1"
+}
+watch_timer() {
+  printf '[Unit]\nDescription=Shipkeep: the host check, every 5 minutes\n[Timer]\nOnCalendar=*:0/5\n[Install]\nWantedBy=timers.target\n'
+}
+# Where the units go, and where systemd says it runs: the checks point them elsewhere.
+unit_directory=/etc/systemd/system systemd_running=/run/systemd/system
+# Writes the units shipkeep-$1.service and .timer from the functions $2 and $3, and starts the
+# timer. Without systemd, says what to run instead ($4).
+install_timer() {
+  local unit=$unit_directory/shipkeep-$1
+  if [[ ! -d $systemd_running ]]; then
+    printf 'No systemd here: %s\n' "$4"
     return 0
   fi
-  registry_gc_service "$directory" >"$unit.service.new"
-  registry_gc_timer >"$unit.timer.new"
+  "$2" "$directory" >"$unit.service.new"
+  "$3" >"$unit.timer.new"
   chmod 0644 "$unit.service.new" "$unit.timer.new"
   mv -- "$unit.service.new" "$unit.service"
   mv -- "$unit.timer.new" "$unit.timer"
   systemctl daemon-reload
-  systemctl enable --quiet --now shipkeep-registry-gc.timer
+  systemctl enable --quiet --now "shipkeep-$1.timer"
+}
+# The timers of the installation: the registry's collection always; the nightly backup when the
+# installation has an S3 destination, and the host check when it has a heartbeat for it. Written
+# once .env exists, and again on resume.
+install_timers() {
+  install_timer registry-gc registry_gc_service registry_gc_timer \
+    "run $directory/registry-gc.sh from that directory every day to free the registry's unused layers."
+  ((!backup_s3)) || install_timer backup backup_service backup_timer \
+    "run $directory/backup.sh create --s3 from that directory every night, then $directory/watch.sh heartbeat backup when it succeeded."
+  ((!watch)) || install_timer watch watch_service watch_timer \
+    "run $directory/watch.sh from that directory every 5 minutes."
 }
 
+# PostgreSQL and the API run in this slice, protected up to the reservation (ADR 0021). Its parent,
+# shipkeep.slice, gets the same protection from the server installer. Written once .env exists, so
+# that a run stopped before leaves nothing a new run refuses, and again on resume.
 controlplane_slice() {
   local unit=/etc/systemd/system/shipkeep-controlplane.slice
   printf '[Unit]\nDescription=Shipkeep: the control plane on the machine that also runs applications\nBefore=slices.target\n[Slice]\nMemoryLow=%d\n' "$reserved_memory_bytes" >"$unit.new"
@@ -705,7 +788,7 @@ finish() {
   printf 'Starting the control plane...\n'
   compose up -d
   ((started)) || record started
-  install_registry_gc
+  install_timers
   if ((!account_done)); then
     [[ -n $owner_password ]] || ask_owner_password
     printf 'Creating the account %s...\n' "$owner_email"
@@ -783,6 +866,9 @@ finish() {
     printf 'The compose file and its settings are in %s. Keep .env private: it holds the database passwords.\n' "$directory"
   fi
   printf 'Back up the key-encryption key now: https://github.com/shipkeepdev/shipkeep/blob/main/docs/INSTALL.md#back-up-the-key-encryption-key\n'
+  if ((backup_s3)); then
+    printf 'Backups go to the S3 destination every night once this installation has its backup key. Create it now, then copy the identity off this machine:\n  cd %s && sudo ./backup.sh keygen backup-identity.txt && sudo ./backup.sh check\n' "$directory"
+  fi
 }
 
 
@@ -797,6 +883,8 @@ main() {
   single_answer='' single=0 agent=0 organization='' compose_files='-f compose.yml'
   resume='' migrate='' started=0 account_done=0 organization_done=0 server_done=0 organization_id='' sends_email=0
   build_disk='' recorded_build_disk=''
+  backup_bucket='' backup_endpoint='' backup_region='' backup_prefix='' backup_key_id='' backup_secret='' backup_given=0
+  heartbeat_backup='' heartbeat_watch='' backup_s3=0 watch=0
   while (($#)); do
     (($# >= 2)) || fail 'Missing option value.'
     case "$1" in
@@ -812,7 +900,14 @@ main() {
       --smtp-port) smtp_port=$2 ;;
       --smtp-from) smtp_from=$2 ;;
       --smtp-user) smtp_user=$2 user_given=1 ;;
-      *) fail 'Unknown option. Options: --dir, --domain, --email, --single-machine yes|no, --organization, --build-disk, --resume yes, --migrate yes, and for an installation that sends email --smtp-host, --smtp-port, --smtp-from, --smtp-user.' ;;
+      --backup-s3-bucket) backup_bucket=$2 ;;
+      --backup-s3-endpoint) backup_endpoint=$2 backup_given=1 ;;
+      --backup-s3-region) backup_region=$2 backup_given=1 ;;
+      --backup-s3-prefix) backup_prefix=$2 backup_given=1 ;;
+      --backup-s3-access-key-id) backup_key_id=$2 backup_given=1 ;;
+      --heartbeat-backup-url) heartbeat_backup=$2 ;;
+      --heartbeat-watch-url) heartbeat_watch=$2 ;;
+      *) fail 'Unknown option. Options: --dir, --domain, --email, --single-machine yes|no, --organization, --build-disk, --resume yes, --migrate yes; for an installation that sends email --smtp-host, --smtp-port, --smtp-from, --smtp-user; for nightly backups to S3 --backup-s3-bucket, --backup-s3-access-key-id, --backup-s3-endpoint, --backup-s3-region, --backup-s3-prefix; for an external monitor --heartbeat-backup-url, --heartbeat-watch-url.' ;;
     esac
     shift 2
   done
@@ -822,13 +917,15 @@ main() {
   [[ -z $single_answer ]] || valid_yes_no "$single_answer" || fail 'Invalid --single-machine: yes or no.'
   [[ -z $resume || $resume == yes ]] || fail 'Invalid --resume: yes.'
   [[ -z $migrate || $migrate == yes ]] || fail 'Invalid --migrate: yes.'
+  # The settings of the nightly backup and the heartbeats (ADR 0037), all given together.
+  local operations=$backup_bucket$backup_endpoint$backup_region$backup_prefix$backup_key_id$heartbeat_backup$heartbeat_watch
   # A migration takes its settings from the installation; options would contradict them (#569).
-  [[ -z $migrate || (-z $resume$domain$owner_email$single_answer$organization$smtp_host$smtp_port$smtp_from && $user_given == 0) ]] || fail 'Give --migrate yes with --dir only, and --build-disk for the size of the builds.'
+  [[ -z $migrate || (-z $resume$domain$owner_email$single_answer$organization$smtp_host$smtp_port$smtp_from$operations && $user_given == 0 && $backup_given == 0) ]] || fail 'Give --migrate yes with --dir only, and --build-disk for the size of the builds.'
   [[ -z $build_disk ]] || build_disk_gib 0 "$build_disk" >/dev/null || fail 'Invalid --build-disk: a size in GiB, from 5 to 4096.'
   [[ -z $build_disk || ! $single_answer =~ ^no?$ ]] || fail 'The builds run on a server: give --build-disk with --single-machine yes, or to the installer of a separate server.'
   # The settings of an interrupted run come from its directory; options would contradict them. The
   # builds' size is the exception: a run refused for it changes it on resuming (#572).
-  [[ -z $resume || (-z $domain$owner_email$single_answer$organization$smtp_host$smtp_port$smtp_from && $user_given == 0) ]] || fail 'Give --resume yes with --dir only, and --build-disk to change the size of the builds: the other settings are those of the interrupted run.'
+  [[ -z $resume || (-z $domain$owner_email$single_answer$organization$smtp_host$smtp_port$smtp_from$operations && $user_given == 0 && $backup_given == 0) ]] || fail 'Give --resume yes with --dir only, and --build-disk to change the size of the builds: the other settings are those of the interrupted run.'
   [[ -z $organization ]] || valid_organization "$organization" || fail 'Invalid organization name: 1 to 80 printable characters.'
   [[ -z $smtp_host ]] || valid_smtp_host "$smtp_host" || fail 'Invalid SMTP host.'
   [[ -z $smtp_port ]] || valid_port "$smtp_port" || fail 'Invalid SMTP port.'
@@ -836,6 +933,18 @@ main() {
   valid_credential "$smtp_user" 254 || fail 'Invalid SMTP user.'
   # Email is optional (ADR 0020): its other settings mean nothing without the host.
   [[ -n $smtp_host || (-z $smtp_port && -z $smtp_from && $user_given == 0) ]] || fail 'Give --smtp-host with the other SMTP options, or none of them.'
+  # So are the nightly backup and the heartbeats (ADR 0037). The backup's settings mean nothing
+  # without its bucket, nor its heartbeat without the backup. The secret of the access key is read
+  # from standard input, like the passwords.
+  [[ -z $backup_bucket ]] || valid_bucket "$backup_bucket" || fail 'Invalid --backup-s3-bucket: 3 to 63 lowercase letters, digits, dots and dashes.'
+  [[ -z $backup_endpoint ]] || valid_s3_endpoint "$backup_endpoint" || fail 'Invalid --backup-s3-endpoint: an https:// URL without credentials, query or fragment, for example https://s3.eu-central-003.backblazeb2.com.'
+  [[ -z $backup_region ]] || valid_s3_region "$backup_region" || fail 'Invalid --backup-s3-region: lowercase letters, digits and dashes.'
+  [[ -z $backup_prefix ]] || valid_s3_prefix "$backup_prefix" || fail 'Invalid --backup-s3-prefix: a folder path ending with /, such as shipkeep/.'
+  [[ -z $backup_key_id ]] || valid_access_key_id "$backup_key_id" || fail 'Invalid --backup-s3-access-key-id.'
+  [[ -z $heartbeat_backup ]] || valid_heartbeat_url "$heartbeat_backup" || fail 'Invalid --heartbeat-backup-url: an https:// address.'
+  [[ -z $heartbeat_watch ]] || valid_heartbeat_url "$heartbeat_watch" || fail 'Invalid --heartbeat-watch-url: an https:// address.'
+  [[ -n $backup_bucket || ($backup_given == 0 && -z $heartbeat_backup) ]] || fail 'Give --backup-s3-bucket with the other backup options, and with --heartbeat-backup-url.'
+  [[ -z $backup_bucket || -n $backup_key_id ]] || fail 'Give --backup-s3-access-key-id with --backup-s3-bucket: the secret of that key is read from standard input.'
   # The answers every installation needs, refused before anything else when they cannot be asked.
   [[ -n $resume$migrate || (-n $single_answer && -n $domain && -n $owner_email) ]] || on_terminal '--single-machine yes or no, --domain and --email'
 
@@ -865,7 +974,7 @@ main() {
     return 0
   fi
   read_image "$here/image"
-  for file in compose.yml compose.single-machine.yml Caddyfile registry.yml backup.sh registry-gc.sh; do
+  for file in compose.yml compose.single-machine.yml Caddyfile registry.yml backup.sh registry-gc.sh watch.sh; do
     [[ -f $here/$file && ! -L $here/$file ]] || fail "Run this installer from a release bundle: $file is missing."
   done
   assert_root_directory "$directory"
@@ -954,6 +1063,7 @@ main() {
       valid_credential "$smtp_password" 4096 || fail 'Invalid SMTP password: a single line is required.'
     fi
   fi
+  [[ -z $backup_bucket ]] || ask_backup_secret
 
   if ! command -v docker >/dev/null; then
     install_docker
@@ -976,8 +1086,9 @@ main() {
   assert_root_directory "$directory"
   writing=1
   install -m 0644 "$here/compose.yml" "$here/compose.single-machine.yml" "$here/Caddyfile" "$here/registry.yml" "$directory/"
-  # Instance backup and restore (ADR 0026), and the registry's garbage collection (ADR 0030).
-  install -m 0755 "$here/backup.sh" "$here/registry-gc.sh" "$directory/"
+  # Instance backup and restore (ADR 0026), the registry's garbage collection (ADR 0030), and the
+  # host check with its heartbeats (ADR 0037).
+  install -m 0755 "$here/backup.sh" "$here/registry-gc.sh" "$here/watch.sh" "$directory/"
   # What a run stopped before .env left behind: never used, since nothing started without .env.
   rm -f -- "$directory/.env.new" "$directory/install-state.new"
   # What --resume yes needs to finish, nothing secret, in place before .env: whoever finds .env
@@ -989,12 +1100,16 @@ main() {
     printf 'domain=%s\nemail=%s\nemail_mode=%s\n' "$domain" "$owner_email" "$( ((sends_email)) && printf smtp || printf none)"
     ((!agent)) || printf 'organization=%s\n' "$organization"
     [[ -z $build_disk ]] || printf 'build_disk=%s\n' "$build_disk"
+    [[ -z $backup_bucket ]] || printf 'backup=s3\n'
+    [[ -z $heartbeat_watch ]] || printf 'watch\n'
   } >"$directory/install-state.new" || fail "Cannot create $directory/install-state.new."
   set +o noclobber
   mv -- "$directory/install-state.new" "$directory/install-state"
   write_env "$directory/.env.new"
   mv -- "$directory/.env.new" "$directory/.env"
-  unset smtp_password admin_password app_password
+  unset smtp_password admin_password app_password backup_secret
+  [[ -z $backup_bucket ]] || backup_s3=1
+  [[ -z $heartbeat_watch ]] || watch=1
   cd -- "$directory"
   finish
 }
