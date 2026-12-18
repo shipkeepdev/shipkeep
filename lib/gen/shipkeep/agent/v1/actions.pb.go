@@ -3387,9 +3387,15 @@ type NodeFacts struct {
 	ReservedMemoryBytes uint64 `protobuf:"varint,15,opt,name=reserved_memory_bytes,json=reservedMemoryBytes,proto3" json:"reserved_memory_bytes,omitempty"`
 	// What the machine is for, from the agent's local configuration, which the installer writes
 	// (ADR 0028). Unspecified from an agent that predates roles: a server.
-	Role          NodeRole `protobuf:"varint,16,opt,name=role,proto3,enum=shipkeep.agent.v1.NodeRole" json:"role,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Role NodeRole `protobuf:"varint,16,opt,name=role,proto3,enum=shipkeep.agent.v1.NodeRole" json:"role,omitempty"`
+	// The machine's networks in private or shared IPv4 space (RFC 1918, `100.64.0.0/10`), from the
+	// addresses and routes of its interfaces, shipkeep0's left out: the control plane gives an
+	// organization a WireGuard range that none of its first server's overlaps (ADR 0037). Each is a
+	// CIDR with its host part at zero, none inside another, in address order; at most 64, the lowest
+	// kept. Empty from an agent that predates them.
+	PrivatePrefixes []string `protobuf:"bytes,17,rep,name=private_prefixes,json=privatePrefixes,proto3" json:"private_prefixes,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *NodeFacts) Reset() {
@@ -3532,6 +3538,13 @@ func (x *NodeFacts) GetRole() NodeRole {
 		return x.Role
 	}
 	return NodeRole_NODE_ROLE_UNSPECIFIED
+}
+
+func (x *NodeFacts) GetPrivatePrefixes() []string {
+	if x != nil {
+		return x.PrivatePrefixes
+	}
+	return nil
 }
 
 // Result of a health probe.
@@ -4323,7 +4336,7 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\rcosign_bundle\x18\x03 \x01(\v2\x1f.shipkeep.agent.v1.CosignBundleR\fcosignBundle\x1a<\n" +
 	"\x0eImageRefsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xdb\x04\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x86\x05\n" +
 	"\tNodeFacts\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12\x1d\n" +
@@ -4343,7 +4356,8 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\ragent_version\x18\r \x01(\tR\fagentVersion\x12.\n" +
 	"\x13reserved_cpu_millis\x18\x0e \x01(\rR\x11reservedCpuMillis\x122\n" +
 	"\x15reserved_memory_bytes\x18\x0f \x01(\x04R\x13reservedMemoryBytes\x12/\n" +
-	"\x04role\x18\x10 \x01(\x0e2\x1b.shipkeep.agent.v1.NodeRoleR\x04role\"\xb4\x01\n" +
+	"\x04role\x18\x10 \x01(\x0e2\x1b.shipkeep.agent.v1.NodeRoleR\x04role\x12)\n" +
+	"\x10private_prefixes\x18\x11 \x03(\tR\x0fprivatePrefixes\"\xb4\x01\n" +
 	"\x11HealthCheckResult\x12\x18\n" +
 	"\ahealthy\x18\x01 \x01(\bR\ahealthy\x123\n" +
 	"\x15consecutive_successes\x18\x02 \x01(\rR\x14consecutiveSuccesses\x121\n" +

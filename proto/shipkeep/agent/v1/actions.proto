@@ -553,6 +553,12 @@ message NodeFacts {
   // What the machine is for, from the agent's local configuration, which the installer writes
   // (ADR 0028). Unspecified from an agent that predates roles: a server.
   NodeRole role = 16;
+  // The machine's networks in private or shared IPv4 space (RFC 1918, `100.64.0.0/10`), from the
+  // addresses and routes of its interfaces, shipkeep0's left out: the control plane gives an
+  // organization a WireGuard range that none of its first server's overlaps (ADR 0037). Each is a
+  // CIDR with its host part at zero, none inside another, in address order; at most 64, the lowest
+  // kept. Empty from an agent that predates them.
+  repeated string private_prefixes = 17;
 }
 
 // What a machine is for (ADR 0028). The installer sets it in the agent's local configuration;
