@@ -1,4 +1,5 @@
 import { Client } from 'pg';
+import { v7 as uuidv7 } from 'uuid';
 
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import { ConfirmationCommands } from '../confirmations/application/confirmation-commands';
@@ -75,9 +76,12 @@ describe('purges and backups against PostgreSQL', () => {
     return context.userId;
   };
 
+  /** A run that began first, and whose archive is stored later on. */
+  let earlier: { id: string; startedAt: Date };
+
   it('purges at once on an installation where no backup ever succeeded', async () => {
     // A run that began and never succeeded holds no archive.
-    await fixture.app.get(BackupRecords).started(SYSTEM);
+    earlier = await fixture.app.get(BackupRecords).started(SYSTEM);
     const id = await deleteAccountNow('member');
     expect((await fixture.app.get(PurgeRunner).run()).purged).toBe(1);
     expect(await exists('users', id)).toBe(false);
@@ -86,21 +90,21 @@ describe('purges and backups against PostgreSQL', () => {
   it('waits for a backup that began after the request, and purges once it succeeded', async () => {
     const backups = fixture.app.get(BackupRecords);
     // That earlier run succeeds now: the installation has an archive.
-    expect(await backups.succeeded(SYSTEM)).toBeInstanceOf(Date);
+    expect(await backups.succeeded(earlier.id, SYSTEM)).toEqual(earlier.startedAt);
     // A backup began before the request, and succeeds after it: it does not hold the request.
-    await backups.started(SYSTEM);
+    const before = await backups.started(SYSTEM);
     const id = await deleteAccountNow('admin');
-    expect(await backups.succeeded(SYSTEM)).toBeInstanceOf(Date);
+    expect(await backups.succeeded(before.id, SYSTEM)).toEqual(before.startedAt);
     const waiting = await fixture.prisma.$queryRaw<{ outcome: unknown }[]>`
       SELECT shipkeep_purge('account', ${id}::uuid) AS outcome`;
     expect(waiting[0]?.outcome).toMatchObject({ purged: false, reason: 'awaiting_backup' });
     expect((await fixture.app.get(PurgeRunner).run()).waiting).toBe(1);
     expect(await exists('users', id)).toBe(true);
     // One that begins after it, but has not succeeded yet, does not either.
-    await backups.started(SYSTEM);
+    const after = await backups.started(SYSTEM);
     expect((await fixture.app.get(PurgeRunner).run()).purged).toBe(0);
     // Once it succeeded, the purge runs.
-    expect(await backups.succeeded(SYSTEM)).toBeInstanceOf(Date);
+    expect(await backups.succeeded(after.id, SYSTEM)).toEqual(after.startedAt);
     expect((await fixture.app.get(PurgeRunner).run()).purged).toBe(1);
     expect(await exists('users', id)).toBe(false);
   });
@@ -129,17 +133,49 @@ describe('purges and backups against PostgreSQL', () => {
     ).toBe(0);
     expect(await exists('organizations', organizationId)).toBe(true);
     const backups = fixture.app.get(BackupRecords);
-    await backups.started(SYSTEM);
-    await backups.succeeded(SYSTEM);
+    await backups.succeeded((await backups.started(SYSTEM)).id, SYSTEM);
     // Once such a backup succeeded, its steps outside PostgreSQL run, then PostgreSQL's.
     expect((await fixture.app.get(PurgeRunner).run()).organizations.purged).toBe(1);
     expect(outside).toEqual(['registry', `metrics:${organizationId}`, `logs:${organizationId}`]);
     expect(await exists('organizations', organizationId)).toBe(false);
   });
 
-  it('records the runs audited, and nothing when no run began', async () => {
+  it('marks the run that names itself, and only it', async () => {
+    const backups = fixture.app.get(BackupRecords);
+    const first = await backups.started(SYSTEM);
+    const second = await backups.started(SYSTEM);
+    const state = async () =>
+      (
+        await admin.query<{ id: string; succeeded: boolean }>(
+          'SELECT id, succeeded_at IS NOT NULL AS succeeded FROM backup_runs WHERE id = ANY($1) ORDER BY started_at',
+          [[first.id, second.id]],
+        )
+      ).rows;
+    // The second's archive is stored first: the first, which began earlier, stays waiting. A
+    // success never takes another run's start, so an archive vouches only for its own.
+    expect(await backups.succeeded(second.id, SYSTEM)).toEqual(second.startedAt);
+    expect(await state()).toEqual([
+      { id: first.id, succeeded: false },
+      { id: second.id, succeeded: true },
+    ]);
+    // Marked once; an unknown run marks nothing.
+    expect(await backups.succeeded(second.id, SYSTEM)).toBeNull();
+    expect(await backups.succeeded(uuidv7(), SYSTEM)).toBeNull();
+    // Nor does a run that began more than a day ago: its archive is not the one being stored.
+    await admin.query(
+      "UPDATE backup_runs SET started_at = started_at - interval '2 days' WHERE id = $1",
+      [first.id],
+    );
+    expect(await backups.succeeded(first.id, SYSTEM)).toBeNull();
+    expect(await state()).toEqual([
+      { id: first.id, succeeded: false },
+      { id: second.id, succeeded: true },
+    ]);
+  });
+
+  it('records the runs audited, and nothing for a run it does not know', async () => {
     await admin.query('DELETE FROM backup_runs WHERE succeeded_at IS NULL');
-    expect(await fixture.app.get(BackupRecords).succeeded(SYSTEM)).toBeNull();
+    expect(await fixture.app.get(BackupRecords).succeeded(uuidv7(), SYSTEM)).toBeNull();
     const events = await auditLog().findMany({
       where: { action: { in: ['backup.started', 'backup.succeeded'] } },
     });
@@ -175,7 +211,7 @@ describe('purges and backups against PostgreSQL', () => {
         ).rows.at(0)?.n,
       );
     const started = (client: Client) =>
-      client.query<{ started: Date }>('SELECT shipkeep_backup_started() AS started');
+      client.query<{ started: Date }>('SELECT started FROM shipkeep_backup_started()');
     const requested = (client: Client) =>
       client.query<{ at: Date }>('SELECT shipkeep_deletion_requested_at() AS at');
 

@@ -5,12 +5,12 @@
 #   ./backup.sh keygen IDENTITY_FILE            once: a key pair; keep IDENTITY_FILE off this server
 #   ./backup.sh create ARCHIVE                  the database and the key-encryption key, encrypted,
 #                                               to ARCHIVE with the time and a random part added
-#   ./backup.sh create --s3                     the same, straight to the S3 destination of .env
+#   ./backup.sh create --s3 [--record]          the same, straight to the S3 destination of .env;
+#                                               with --record, the control plane records the run
+#                                               (ADR 0037): its start before the dump, its success
+#                                               once the archive is stored. A purge waits for such
+#                                               a backup. The nightly timer uses it
 #   ./backup.sh list | check                    the archives in that destination | test its settings
-#   ./backup.sh record started | succeeded      tells the control plane that a backup begins, before
-#                                               its dump, or that its archive is stored (ADR 0037):
-#                                               a purge waits for such a backup. The nightly timer
-#                                               runs them around create --s3
 #   ./backup.sh restore ARCHIVE IDENTITY_FILE   into a fresh installation, same version or later;
 #                                               ARCHIVE is a file, or s3:NAME from the destination
 #   ./backup.sh drill IDENTITY_FILE [ARCHIVE]   the restore drill (ADR 0037), on a machine that holds
@@ -50,7 +50,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 usage() {
-  fail 'Usage: ./backup.sh keygen IDENTITY_FILE | create ARCHIVE | create --s3 | list | check | record started|succeeded | restore ARCHIVE|s3:NAME IDENTITY_FILE [--replace-this-installation] | drill IDENTITY_FILE [ARCHIVE|s3:NAME]'
+  fail 'Usage: ./backup.sh keygen IDENTITY_FILE | create ARCHIVE | create --s3 [--record] | list | check | restore ARCHIVE|s3:NAME IDENTITY_FILE [--replace-this-installation] | drill IDENTITY_FILE [ARCHIVE|s3:NAME]'
 }
 
 directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -180,8 +180,30 @@ case ${1:-} in
     printf 'Identity written to %s. Copy it off this server, then delete it here: restoring needs it.\n' "$2" >&2
     ;;
   create)
-    (($# == 2)) || usage
+    record=0
+    if (($# == 3)) && [[ $2 == --s3 && $3 == --record ]]; then
+      record=1
+    else
+      (($# == 2)) || usage
+    fi
     read_compose_files
+    # With --record, the control plane records the run (ADR 0037, section 8), in this process, so
+    # that its success names this run and no other: its start first, before the dump's snapshot,
+    # whose answer gives the run's id. A start that cannot be recorded does not hold the backup
+    # back: the archive is still made, but no success is recorded for it and the command fails at
+    # the end, so no heartbeat says that the night is covered.
+    run=''
+    if ((record)); then
+      said=$(compose run --rm --no-deps -T control-plane node main.js backup started) || said=''
+      while IFS= read -r line; do
+        if [[ $line =~ ^Backup\ run\ ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\ started\ at\  ]]; then
+          run=${BASH_REMATCH[1]}
+          printf '%s\n' "$line" >&2
+          break
+        fi
+      done <<<"$said"
+      [[ -n $run ]] || printf 'The start of this backup could not be recorded: it is made, but no purge will count on it.\n' >&2
+    fi
     dump() {
       compose exec -T postgres pg_dump --username=shipkeep_admin --dbname=shipkeep --format=custom
     }
@@ -216,6 +238,11 @@ case ${1:-} in
         fail 'The backup was not stored.'
       fi
       printf 'Backup stored as %s.\n' "$name" >&2
+      if ((record)); then
+        [[ -n $run ]] || fail "The backup is stored as $name, but its start could not be recorded: no purge counts on it. Look for the cause above, then run the backup again."
+        compose run --rm --no-deps -T control-plane node main.js backup succeeded --run "$run" >&2 ||
+          fail "The backup is stored as $name, but its success could not be recorded: no purge counts on it. Look for the cause above, then run the backup again."
+      fi
     else
       # The file given, with the time and the random part before .age: a rotation such as
       # daily-Mon.age writes daily-Mon-20261201-030000-3f9a1c2e.age, never the name of an earlier
@@ -241,16 +268,6 @@ case ${1:-} in
     (($# == 1)) || usage
     read_compose_files
     compose run --rm -T backup-transfer "$1"
-    ;;
-  record)
-    # The control plane learns of each backup from its own command line (ADR 0020, ADR 0037,
-    # section 8), in a container of its service with the installation's settings, as the operator
-    # runs it: `backup started` before the dump, so that the run's start comes before the dump's
-    # snapshot, and `backup succeeded` once the archive is stored. Each is audited. Nothing else
-    # starts with it (--no-deps): PostgreSQL runs already, or nothing here can.
-    (($# == 2)) && [[ $2 == started || $2 == succeeded ]] || usage
-    read_compose_files
-    compose run --rm --no-deps -T control-plane node main.js backup "$2"
     ;;
   restore)
     (($# == 3 || $# == 4)) || usage

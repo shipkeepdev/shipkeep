@@ -717,15 +717,14 @@ registry_gc_timer() {
   printf '[Unit]\nDescription=Shipkeep: the registry garbage collection, daily\n[Timer]\nOnCalendar=*-*-* 03:30:00 UTC\nPersistent=true\n[Install]\nWantedBy=timers.target\n'
 }
 # The nightly backup to the S3 destination of .env (ADR 0026, ADR 0037): backup.sh create --s3,
-# started between 02:00 and 02:30 UTC, or at the next boot when the machine was off then. Around
-# it, the control plane records the run (ADR 0037, section 8), which a purge waits for: its start
-# before the dump, its success once the archive is stored. A start that cannot be recorded does not
-# hold the backup back (`-`): its success then claims an earlier start of the day, which the archive
-# covers too, or finds none and fails the unit. systemd runs ExecStartPost only once ExecStart
-# succeeded, one after the other, and stops at the first that fails: the heartbeat says that the
-# backup worked and was recorded.
+# started between 02:00 and 02:30 UTC, or at the next boot when the machine was off then. With
+# --record, the control plane records the run around the dump, in that one process (ADR 0037,
+# section 8): its start before, its success, of that run alone, once the archive is stored. A start
+# that cannot be recorded does not stop the backup, but fails the command at the end. systemd runs
+# ExecStartPost only once ExecStart succeeded: the heartbeat says that the backup worked and was
+# recorded.
 backup_service() {
-  printf '[Unit]\nDescription=Shipkeep: back up the control plane to the S3 destination\nRequires=docker.service\nAfter=docker.service\n[Service]\nType=oneshot\nWorkingDirectory=%s\nExecStartPre=-%s/backup.sh record started\nExecStart=%s/backup.sh create --s3\nExecStartPost=%s/backup.sh record succeeded\nExecStartPost=%s/watch.sh heartbeat backup\n' "$1" "$1" "$1" "$1" "$1"
+  printf '[Unit]\nDescription=Shipkeep: back up the control plane to the S3 destination\nRequires=docker.service\nAfter=docker.service\n[Service]\nType=oneshot\nWorkingDirectory=%s\nExecStart=%s/backup.sh create --s3 --record\nExecStartPost=%s/watch.sh heartbeat backup\n' "$1" "$1" "$1"
 }
 backup_timer() {
   printf '[Unit]\nDescription=Shipkeep: the backup to the S3 destination, nightly\n[Timer]\nOnCalendar=*-*-* 02:00:00 UTC\nRandomizedDelaySec=30min\nPersistent=true\n[Install]\nWantedBy=timers.target\n'
@@ -763,7 +762,7 @@ install_timers() {
   install_timer registry-gc registry_gc_service registry_gc_timer \
     "run $directory/registry-gc.sh from that directory every day to free the registry's unused layers."
   ((!backup_s3)) || install_timer backup backup_service backup_timer \
-    "run $directory/backup.sh record started, then $directory/backup.sh create --s3, from that directory every night; when it succeeded, $directory/backup.sh record succeeded, then $directory/watch.sh heartbeat backup."
+    "run $directory/backup.sh create --s3 --record from that directory every night, then $directory/watch.sh heartbeat backup when it succeeded."
   ((!watch)) || install_timer watch watch_service watch_timer \
     "run $directory/watch.sh from that directory every 5 minutes."
 }

@@ -37,6 +37,13 @@ describe('the operator exports, deletes and limits, against PostgreSQL', () => {
     const written: unknown = output.read();
     return Buffer.isBuffer(written) ? written.toString() : '';
   };
+  /** Records a backup's start, as backup.sh does: the run's id, from what the command said. */
+  const backup = async (): Promise<string> => {
+    const said = await run({ action: 'backup-started' });
+    const id = /^Backup run ([0-9a-f-]{36}) started at \S+Z\.\n$/.exec(said)?.at(1);
+    if (!id) throw new Error(`unexpected answer: ${said}`);
+    return id;
+  };
   const rows = async <T extends object>(sql: string, values: unknown[] = []) =>
     (await admin.query<T & Record<string, unknown>>(sql, values)).rows;
   const audited = (organizationId: string | null, action: string) =>
@@ -257,9 +264,9 @@ describe('the operator exports, deletes and limits, against PostgreSQL', () => {
   it('deletes an account, refused while it alone owns an organization, and purges it at the next backup with --now', async () => {
     const purges = fixture.app.get(PurgeRunner);
     // A backup this installation already has: a purge now waits for one taken after its request.
-    expect(await run({ action: 'backup-started' })).toMatch(/^Backup run started at \S+Z\.\n$/);
-    expect(await run({ action: 'backup-succeeded' })).toMatch(
-      /^Backup run succeeded: the one started at \S+Z\.\n$/,
+    const first = await backup();
+    expect(await run({ action: 'backup-succeeded', run: first })).toMatch(
+      new RegExp(`^Backup run ${first} succeeded; it started at \\S+Z\\.\\n$`),
     );
 
     const owner = fixture.actors.owner;
@@ -304,15 +311,15 @@ describe('the operator exports, deletes and limits, against PostgreSQL', () => {
 
     // Due, it waits for a backup that began after the request, and succeeded.
     expect(await purges.run()).toMatchObject({ purged: 0, waiting: 1 });
-    await run({ action: 'backup-started' });
+    const after = await backup();
     expect(await purges.run()).toMatchObject({ purged: 0, waiting: 1 });
-    await run({ action: 'backup-succeeded' });
+    await run({ action: 'backup-succeeded', run: after });
     expect(await purges.run()).toMatchObject({ purged: 1 });
     expect(await rows('SELECT id FROM users WHERE id = $1', [outsider.id])).toEqual([]);
 
-    // Each run is an event of no organization, by the operator; a success without a start is refused.
-    await expect(run({ action: 'backup-succeeded' })).rejects.toMatchObject({
-      code: 'backup_not_started',
+    // Each run is an event of no organization, by the operator; a run marks its success once.
+    await expect(run({ action: 'backup-succeeded', run: after })).rejects.toMatchObject({
+      code: 'backup_run_unknown',
     });
     for (const action of ['backup.started', 'backup.succeeded'])
       expect((await audited(null, action)).map((event) => event.actor_kind)).toEqual([
@@ -409,8 +416,7 @@ describe('the operator exports, deletes and limits, against PostgreSQL', () => {
     // Its purge waits for a backup taken after the request, touching nothing until then, then runs.
     const purges = fixture.app.get(PurgeRunner);
     expect((await purges.run()).organizations).toEqual({ purged: 0, waiting: 0, failed: 0 });
-    await run({ action: 'backup-started' });
-    await run({ action: 'backup-succeeded' });
+    await run({ action: 'backup-succeeded', run: await backup() });
     expect((await purges.run()).organizations.purged).toBe(1);
     expect(await rows('SELECT id FROM organizations WHERE id = $1', [organizationId])).toEqual([]);
     // The other organization goes on.

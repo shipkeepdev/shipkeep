@@ -72,8 +72,8 @@ GRANT EXECUTE ON FUNCTION shipkeep_purge(text, uuid) TO shipkeep_runtime;
 -- which answers ids and request times only.
 GRANT EXECUTE ON FUNCTION shipkeep_due_organizations(timestamptz, integer) TO shipkeep_runtime;
 -- The backups the control plane's command line records (ADR 0037, section 8): a purge waits for a
--- backup that began after its request. Only the times of the runs are written.
-GRANT EXECUTE ON FUNCTION shipkeep_backup_started(), shipkeep_backup_succeeded() TO shipkeep_runtime;
+-- backup that began after its request. A run's start answers its id; its success names it.
+GRANT EXECUTE ON FUNCTION shipkeep_backup_started(), shipkeep_backup_succeeded(uuid) TO shipkeep_runtime;
 -- Every deletion request reads its time through this function, which holds the lock that orders
 -- it with a backup's start for the rest of its transaction.
 GRANT EXECUTE ON FUNCTION shipkeep_deletion_requested_at() TO shipkeep_runtime;

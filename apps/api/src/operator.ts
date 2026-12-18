@@ -18,7 +18,7 @@
 //   node main.js usage report [--top <n>]
 //   node main.js audit system [--since <time>]
 //   node main.js backup started
-//   node main.js backup succeeded
+//   node main.js backup succeeded --run <id>
 //
 // No route reaches these commands: whoever can run them already holds the database and the
 // key-encryption key. The list is closed (COMMANDS below): a command is its two words and its
@@ -124,7 +124,7 @@ export type OperatorCommand =
   | { readonly action: 'usage-report'; readonly top?: number }
   | { readonly action: 'audit-system'; readonly since?: Date }
   | { readonly action: 'backup-started' }
-  | { readonly action: 'backup-succeeded' };
+  | { readonly action: 'backup-succeeded'; readonly run: string };
 
 /**
  * A flag of a command: `--<name> <value>`, its value shown as `placeholder` in the usage. A
@@ -368,10 +368,15 @@ const COMMANDS: readonly CommandSyntax[] = [
       return time ? { action: 'audit-system', since: time } : undefined;
     },
   },
-  // The backup's timer runs these around each backup (ADR 0037, section 8): a purge waits for a
-  // backup that began after its request and succeeded.
+  // backup.sh runs these around each recorded backup (ADR 0037, section 8): a purge waits for a
+  // backup that began after its request and succeeded. A success names its own run, which its
+  // start answered: never another's.
   { words: ['backup', 'started'], flags: [], read: () => ({ action: 'backup-started' }) },
-  { words: ['backup', 'succeeded'], flags: [], read: () => ({ action: 'backup-succeeded' }) },
+  {
+    words: ['backup', 'succeeded'],
+    flags: [{ name: 'run', placeholder: '<id>', max: 36 }],
+    read: ({ run = '' }) => (UUID.test(run) ? { action: 'backup-succeeded', run } : undefined),
+  },
 ];
 
 function usageOf(command: CommandSyntax): string {
@@ -855,22 +860,27 @@ const RUNNERS: { readonly [A in OperatorCommand['action']]: Runner<A> } = {
       await writeLine(io.output, systemEventLine(event));
   },
   // The backup's timer runs these, through backup.sh (ADR 0037, section 8).
+  // backup.sh reads the run's id from this line: keep its form.
   'backup-started': async (app, _command, io) => {
-    const startedAt = await app.get(BackupRecords).started(OPERATOR_ACTOR);
-    await confirm(io.output, io.fallback, `Backup run started at ${startedAt.toISOString()}.`);
+    const run = await app.get(BackupRecords).started(OPERATOR_ACTOR);
+    await confirm(
+      io.output,
+      io.fallback,
+      `Backup run ${run.id} started at ${run.startedAt.toISOString()}.`,
+    );
   },
-  'backup-succeeded': async (app, _command, io) => {
-    const startedAt = await app.get(BackupRecords).succeeded(OPERATOR_ACTOR);
-    // No run of the last day to mark: its start was never recorded, so no purge may count on it.
+  'backup-succeeded': async (app, command, io) => {
+    const startedAt = await app.get(BackupRecords).succeeded(command.run, OPERATOR_ACTOR);
+    // Unknown, marked already, or older than a day: no archive of this run is being stored.
     if (!startedAt)
       throw new ConflictError(
-        'backup_not_started',
-        'No backup run began in the last day: nothing was marked as succeeded.',
+        'backup_run_unknown',
+        'No run of the last day with this id waits for its success: nothing was marked as succeeded.',
       );
     await confirm(
       io.output,
       io.fallback,
-      `Backup run succeeded: the one started at ${startedAt.toISOString()}.`,
+      `Backup run ${command.run} succeeded; it started at ${startedAt.toISOString()}.`,
     );
   },
 };

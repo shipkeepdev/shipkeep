@@ -29,9 +29,13 @@ case "$*" in
     cat >/dev/null
     [[ -z ${FAKE_UPLOAD_FAIL:-} ]] || exit 1 ;;
   *' backup-transfer discard '*) ;;
-  *' run --rm --no-deps -T control-plane node main.js backup '*)
-    [[ -z ${FAKE_RECORD_FAIL:-} ]] || exit 1
-    printf 'Backup run %s.\n' "${*: -1}" ;;
+  *' run --rm --no-deps -T control-plane node main.js backup started')
+    [[ -z ${FAKE_START_FAIL:-} ]] || exit 1
+    # What the command line says, after whatever the application logged before it.
+    printf 'A warning the application logged\n%s\n' "${FAKE_START_SAID:-Backup run 0190f5a8-7b1c-7e2d-8f3a-0000000000b1 started at 2026-12-19T02:10:00.000Z.}" ;;
+  *' run --rm --no-deps -T control-plane node main.js backup succeeded --run '*)
+    [[ -z ${FAKE_SUCCESS_FAIL:-} ]] || exit 1
+    printf 'Backup run %s succeeded; it started at 2026-12-19T02:10:00.000Z.\n' "${*: -1}" ;;
   *) exit 1 ;;
 esac
 FAKE
@@ -71,36 +75,58 @@ grep -q 'nothing was written' "$work/err" || die "unexpected failure: $(<"$work/
 [[ -z $(find "$work/backups" -name 'failed*' -print -quit) ]] || die 'a failed backup left a file'
 printf 'Backup naming checks passed.\n'
 
-# The runs the control plane records around a backup (ADR 0037, section 8): its own command line,
-# in a container of its service, with the compose files the installation runs with, and fixed words.
-record() { PATH="$work/bin:$PATH" bash "$work/opt/backup.sh" record "$@"; }
-for word in started succeeded; do
+# The run the control plane records around a nightly backup (ADR 0037, section 8), in one process:
+# its start before the dump, then, once the archive is stored, the success of that run and no other.
+run_id=0190f5a8-7b1c-7e2d-8f3a-0000000000b1
+opt=$(cd "$work/opt" && pwd -P)
+: >"$work/calls"
+create --s3 --record >/dev/null 2>"$work/err" || die "a recorded backup to S3 failed: $(<"$work/err")"
+# The line each call is at: the dump, the encryption and the upload run at once, in one pipeline.
+at() { grep -n -m 1 -- "$1" "$work/calls" | cut -d: -f1; }
+started_at=$(at 'main.js backup started$') dump_at=$(at ' pg_dump ') upload_at=$(at 'backup-transfer upload ')
+succeeded_at=$(at "main.js backup succeeded --run $run_id\$")
+if [[ -z $started_at || -z $dump_at || -z $upload_at || -z $succeeded_at ]] ||
+  ((started_at > dump_at || started_at > upload_at || succeeded_at < dump_at || succeeded_at < upload_at)); then
+  die "the run was not recorded around its dump and its upload, or not by its own id: $(<"$work/calls")"
+fi
+[[ $(grep -c 'main.js backup succeeded' "$work/calls") == 1 ]] || die "another success was recorded: $(<"$work/calls")"
+grep -qxF "compose --file $opt/compose.yml run --rm --no-deps -T control-plane node main.js backup started" "$work/calls" ||
+  die "the start was recorded otherwise: $(<"$work/calls")"
+grep -qF "Backup run $run_id succeeded" "$work/err" || die "the success was not said: $(<"$work/err")"
+# A start that cannot be recorded, or whose answer names no run, does not hold the backup back:
+# the archive is stored. But no success is recorded, for a run it is not, and the command fails at
+# the end: no heartbeat, and the operator hears of it.
+for failure in FAKE_START_FAIL=1 'FAKE_START_SAID=Backup run started.' "FAKE_START_SAID=Backup run ${run_id}x started at now."; do
   : >"$work/calls"
-  [[ $(record "$word" 2>"$work/err") == "Backup run $word." ]] || die "record $word did not say what the control plane said: $(<"$work/err")"
-  [[ $(tail -n 1 "$work/calls") == "compose --file $(cd "$work/opt" && pwd -P)/compose.yml run --rm --no-deps -T control-plane node main.js backup $word" ]] ||
-    die "record $word ran something else: $(<"$work/calls")"
+  if (export "${failure%%=*}=${failure#*=}"; create --s3 --record >/dev/null 2>"$work/err"); then die "a backup whose start was not recorded succeeded ($failure)"; fi
+  grep -q 'backup-transfer upload' "$work/calls" || die "the archive was not stored when its start could not be recorded ($failure)"
+  ! grep -q 'main.js backup succeeded' "$work/calls" || die "a success was recorded without its run's start ($failure)"
+  grep -q 'its start could not be recorded' "$work/err" || die "the missing start was not said ($failure): $(<"$work/err")"
 done
-# What the control plane refuses, the script fails with: systemd then stops the unit there.
-if FAKE_RECORD_FAIL=1 record succeeded >/dev/null 2>&1; then die 'a refused record succeeded'; fi
-# shellcheck disable=SC2016 # $(id) is the input under test
-for arguments in '' 'failed' 'started succeeded' 'started; id' '$(id)' '--now' 'Started'; do
+# A backup that fails records no success; one whose success cannot be recorded fails too.
+for failure in FAKE_FAIL FAKE_UPLOAD_FAIL FAKE_SUCCESS_FAIL; do
+  : >"$work/calls"
+  if (export "$failure=1"; create --s3 --record >/dev/null 2>"$work/err"); then die "a recorded backup succeeded with $failure"; fi
+  [[ $failure == FAKE_SUCCESS_FAIL ]] || ! grep -q 'main.js backup succeeded' "$work/calls" || die "a failed backup recorded its success ($failure)"
+done
+grep -q 'its success could not be recorded' "$work/err" || die "the unrecorded success was not said: $(<"$work/err")"
+# Recording goes with the S3 destination alone, after it, and nothing else is a subcommand.
+for arguments in 'create --record --s3' 'create shipkeep.age --record' 'create --s3 --record extra' 'record started' 'record succeeded'; do
   : >"$work/calls"
   # shellcheck disable=SC2086 # the words are the input under test
-  if record $arguments >/dev/null 2>"$work/err"; then die "record accepted: $arguments"; fi
-  grep -q '^Usage: ' "$work/err" || die "record refused $arguments for another reason: $(<"$work/err")"
-  ! grep -q 'main.js' "$work/calls" || die "record ran the control plane for: $arguments"
+  if PATH="$work/bin:$PATH" bash "$work/opt/backup.sh" $arguments >/dev/null 2>"$work/err"; then die "accepted: $arguments"; fi
+  grep -q '^Usage: ' "$work/err" || die "refused $arguments for another reason: $(<"$work/err")"
+  ! grep -q 'main.js' "$work/calls" || die "ran the control plane for: $arguments"
 done
-if record 'started; id' >/dev/null 2>&1; then die 'record accepted a word with shell syntax'; fi
 
 # The nightly backup (ADR 0037): the units the installer writes when it is given an S3 destination,
-# and none without one. The run's start is recorded before the dump (ExecStartPre), even when that
-# fails (`-`); its success, then the heartbeat, are ExecStartPost of a oneshot service, which
-# systemd runs in their order only once ExecStart exited 0, a failure ending the unit there.
+# and none without one. One process records the run around its dump; the heartbeat is
+# ExecStartPost of a oneshot service, which systemd runs only once ExecStart exited 0.
 (
   # shellcheck source=/dev/null
   . deploy/control-plane/install.sh
   service=$(backup_service /opt/shipkeep)
-  [[ $(grep '^Exec\|^Type' <<<"$service") == $'Type=oneshot\nExecStartPre=-/opt/shipkeep/backup.sh record started\nExecStart=/opt/shipkeep/backup.sh create --s3\nExecStartPost=/opt/shipkeep/backup.sh record succeeded\nExecStartPost=/opt/shipkeep/watch.sh heartbeat backup' ]] ||
+  [[ $(grep '^Exec\|^Type' <<<"$service") == $'Type=oneshot\nExecStart=/opt/shipkeep/backup.sh create --s3 --record\nExecStartPost=/opt/shipkeep/watch.sh heartbeat backup' ]] ||
     die "the backup service runs something else, or in another order, or its heartbeat whatever happened: $service"
   timer=$(backup_timer)
   grep -qxF 'OnCalendar=*-*-* 02:00:00 UTC' <<<"$timer" || die 'the backup does not run every night'

@@ -17,6 +17,7 @@ import {
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-000000000001';
 const NODE = '0190f5a8-7b1c-7e2d-8f3a-0000000000a1';
+const RUN = '0190f5a8-7b1c-7e2d-8f3a-0000000000b1';
 const GIB = 1024 ** 3;
 
 function refusal(argv: readonly string[]): unknown {
@@ -108,7 +109,7 @@ describe('the export, deletion, limit and backup commands of ADR 0037, section 5
         { action: 'organization-quota', id: ORG, quota: 'logs', value: 'default' },
       ],
       [['backup', 'started'], { action: 'backup-started' }],
-      [['backup', 'succeeded'], { action: 'backup-succeeded' }],
+      [['backup', 'succeeded', '--run', RUN], { action: 'backup-succeeded', run: RUN }],
     ] as const;
     for (const [argv, command] of commands) {
       const parsed = parseOperatorCommand(argv);
@@ -126,7 +127,7 @@ describe('the export, deletion, limit and backup commands of ADR 0037, section 5
       '  node main.js organization delete --id <id> --confirm <slug> [--now]',
       '  node main.js organization quota --id <id> --<quota> <value|default>',
       '  node main.js backup started',
-      '  node main.js backup succeeded',
+      '  node main.js backup succeeded --run <id>',
     ])
       expect(USAGE.split('\n')).toContain(line);
     expect(USAGE).toContain('servers, registry, logs, deployments, api_requests');
@@ -284,6 +285,17 @@ describe('the export, deletion, limit and backup commands of ADR 0037, section 5
       ['organization', 'quota', '--id', 'not-a-uuid', '--servers', '3'],
       ['backup', 'started', '--now'],
       ['backup', 'succeeded', 'extra'],
+      // A success names its own run, and only it: never the oldest waiting, never another's.
+      ['backup', 'succeeded'],
+      ['backup', 'succeeded', '--run'],
+      ['backup', 'succeeded', '--run', ''],
+      ['backup', 'succeeded', '--run', RUN.toUpperCase()],
+      ['backup', 'succeeded', '--run', `${RUN} `],
+      ['backup', 'succeeded', '--run', RUN.slice(0, -1)],
+      ['backup', 'succeeded', '--run', hostile],
+      ['backup', 'succeeded', '--run', RUN, '--run', RUN],
+      ['backup', 'succeeded', '--run', RUN, '--now'],
+      ['backup', 'started', '--run', RUN],
       ['backup', 'failed'],
       ['backup', hostile],
     ]) {
@@ -532,27 +544,30 @@ describe('what the export, deletion, limit and backup commands say', () => {
     expect(limits.setQuota).toHaveBeenCalledWith(ORG, 'servers', 'default');
   });
 
-  it('records a backup run as the operator, and refuses a success without a start', async () => {
+  it('records a backup run as the operator, then marks that run only', async () => {
     const startedAt = new Date('2026-12-18T02:10:00.000Z');
     const backups = {
-      started: vi.fn().mockResolvedValue(startedAt),
+      started: vi.fn().mockResolvedValue({ id: RUN, startedAt }),
       succeeded: vi.fn().mockResolvedValueOnce(startedAt).mockResolvedValueOnce(null),
     };
     const services = new Map<unknown, unknown>([[BackupRecords, backups]]);
+    // The run's id, for backup.sh to mark that run, and no other, once its archive is stored.
     expect((await run(services, { action: 'backup-started' })).said).toBe(
-      'Backup run started at 2026-12-18T02:10:00.000Z.\n',
+      `Backup run ${RUN} started at 2026-12-18T02:10:00.000Z.\n`,
     );
     expect(backups.started).toHaveBeenCalledWith({ kind: 'operator' });
-    expect((await run(services, { action: 'backup-succeeded' })).said).toBe(
-      'Backup run succeeded: the one started at 2026-12-18T02:10:00.000Z.\n',
+    expect((await run(services, { action: 'backup-succeeded', run: RUN })).said).toBe(
+      `Backup run ${RUN} succeeded; it started at 2026-12-18T02:10:00.000Z.\n`,
     );
-    expect(backups.succeeded).toHaveBeenCalledWith({ kind: 'operator' });
-    const error = await run(services, { action: 'backup-succeeded' }).catch(
+    expect(backups.succeeded).toHaveBeenCalledWith(RUN, { kind: 'operator' });
+    // Unknown, older than a day, or marked already: nothing is marked.
+    const error = await run(services, { action: 'backup-succeeded', run: RUN }).catch(
       (caught: unknown) => caught,
     );
     expect(error).toMatchObject({
-      code: 'backup_not_started',
-      message: 'No backup run began in the last day: nothing was marked as succeeded.',
+      code: 'backup_run_unknown',
+      message:
+        'No run of the last day with this id waits for its success: nothing was marked as succeeded.',
     });
     expect(operatorExitCode(error)).toBe(1);
   });

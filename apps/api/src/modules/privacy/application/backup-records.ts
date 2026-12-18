@@ -3,13 +3,15 @@ import { type Actor, createEvent } from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 
-import { BACKUP_RECORD_STORE, type BackupRecordStore } from './ports';
+import { BACKUP_RECORD_STORE, type BackupRecordStore, type BackupRun } from './ports';
 
 /**
  * The backups the control plane knows of (ADR 0037, section 8): a purge waits until a backup that
- * began after its request succeeded, so that no archive a restore may use holds what it erased.
- * The operator's command line records them, around each backup (ADR 0026): `backup started` before
- * its dump, `backup succeeded` once its archive is stored. Each is audited as a system event.
+ * began after its request succeeded, so that a restore of any archive that predates the purge
+ * brings back the request with the data, and the purge runs again. The operator's command line
+ * records them, around each backup (ADR 0026): `backup started` before its dump, which answers the
+ * run's id, and `backup succeeded --run <id>` once that run's archive is stored. A success marks
+ * its own run only. Each is audited as a system event.
  */
 @Injectable()
 export class BackupRecords {
@@ -18,33 +20,39 @@ export class BackupRecords {
     private readonly events: DomainEventBus,
   ) {}
 
-  /** A backup begins; answers when, as the database tells it. */
-  started(actor: Actor): Promise<Date> {
+  /** A backup begins: its run, started when the database says. */
+  started(actor: Actor): Promise<BackupRun> {
     return this.store.transaction(async () => {
-      const startedAt = await this.store.started();
-      await this.events.publish([event('backup.started', actor, startedAt)]);
-      return startedAt;
+      const run = await this.store.started();
+      await this.events.publish([event('backup.started', actor, run.id, run.startedAt)]);
+      return run;
     });
   }
 
   /**
-   * A backup's archive is stored: the oldest run of the last day not marked yet, whose start it
-   * answers. Null, and nothing recorded, when no run began in the last day.
+   * The archive of that run is stored: its start. Null, and nothing recorded, when the run is
+   * unknown, marked already, or began more than a day ago.
    */
-  succeeded(actor: Actor): Promise<Date | null> {
+  succeeded(runId: string, actor: Actor): Promise<Date | null> {
     return this.store.transaction(async () => {
-      const startedAt = await this.store.succeeded();
-      if (startedAt) await this.events.publish([event('backup.succeeded', actor, startedAt)]);
+      const startedAt = await this.store.succeeded(runId);
+      if (startedAt)
+        await this.events.publish([event('backup.succeeded', actor, runId, startedAt)]);
       return startedAt;
     });
   }
 }
 
-function event(type: 'backup.started' | 'backup.succeeded', actor: Actor, startedAt: Date) {
+function event(
+  type: 'backup.started' | 'backup.succeeded',
+  actor: Actor,
+  runId: string,
+  startedAt: Date,
+) {
   return createEvent({
     type,
     actor,
-    target: { type: 'backup', id: startedAt.toISOString() },
+    target: { type: 'backup', id: runId },
     payload: { startedAt: startedAt.toISOString() },
   });
 }
