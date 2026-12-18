@@ -34,6 +34,7 @@ model User {
   memberships         Membership[]
   confirmations       ConfirmationToken[]
   githubAppFlows      GithubAppFlow[]
+  limits              AccountLimit?
 
   @@map("users")
 }
@@ -68,6 +69,8 @@ model Organization {
   privateNetwork      PrivateNetwork?
   githubDeliveries    GithubDelivery[]
   githubInstallations GithubInstallation[]
+  quotas              OrganizationQuota?
+  usage               OrganizationUsage?
 
   @@map("organizations")
 }
@@ -710,6 +713,7 @@ model Deployment {
   @@unique([organizationId, applicationId, id])
   @@index([applicationId, startedAt(sort: Desc)])
   @@index([releaseId])
+  @@index([organizationId, startedAt])
   @@map("deployments")
 }
 
@@ -881,4 +885,57 @@ model ExternalOperation {
 
   @@index([organizationId, endedAt])
   @@map("external_operations")
+}
+
+/// An organization's own quotas (ADR 0037, section 6), set from the operator's command line. A
+/// null column keeps the installation's default (`SHIPKEEP_QUOTA_*`).
+model OrganizationQuota {
+  organizationId       String       @id @map("organization_id") @db.Uuid
+  servers              Int?
+  registryBytes        BigInt?      @map("registry_bytes")
+  logBytesPerDay       BigInt?      @map("log_bytes_per_day")
+  deploymentsPerHour   Int?         @map("deployments_per_hour")
+  apiRequestsPerMinute Int?         @map("api_requests_per_minute")
+  updatedAt            DateTime     @map("updated_at") @db.Timestamptz(6)
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@map("organization_quotas")
+}
+
+/// What an organization uses of what the control plane measures (ADR 0037, section 6): its images
+/// in the registry, and its log bytes of one UTC day.
+model OrganizationUsage {
+  organizationId     String       @id @map("organization_id") @db.Uuid
+  registryBytes      BigInt       @default(0) @map("registry_bytes")
+  registryMeasuredAt DateTime?    @map("registry_measured_at") @db.Timestamptz(6)
+  logDay             DateTime?    @map("log_day") @db.Date
+  logBytes           BigInt       @default(0) @map("log_bytes")
+  /// When the day's log volume was reached: lines after it, until the day ends, were dropped.
+  logVolumeReachedAt DateTime?    @map("log_volume_reached_at") @db.Timestamptz(6)
+  updatedAt          DateTime     @map("updated_at") @db.Timestamptz(6)
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@map("organization_usage")
+}
+
+/// An account's own limit on the organizations it may own (ADR 0037, section 7). Null keeps
+/// `SHIPKEEP_MAX_OWNED_ORGANIZATIONS`.
+model AccountLimit {
+  userId             String   @id @map("user_id") @db.Uuid
+  ownedOrganizations Int?     @map("owned_organizations")
+  updatedAt          DateTime @map("updated_at") @db.Timestamptz(6)
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@map("account_limits")
+}
+
+/// A fixed window counted under a SHA-256 of what it counts (ADR 0037): organizations created from
+/// one client network, refusals of a quota already audited.
+model QuotaWindow {
+  keyHash      String   @id @map("key_hash") @db.Char(64)
+  hits         Int
+  windowEndsAt DateTime @map("window_ends_at") @db.Timestamptz(6)
+
+  @@index([windowEndsAt])
+  @@map("quota_windows")
 }

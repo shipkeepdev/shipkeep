@@ -8,6 +8,9 @@ import { NotFoundError, Secret } from '@shipkeep/domain';
 import request from 'supertest';
 
 import { TenantAccess } from '../../organizations/application/tenant-access';
+import { QuotaRefusals } from '../../quotas/application/quota-refusals';
+import { RequestRates } from '../../quotas/application/request-rates';
+import { ApiQuotaExempt } from '../../quotas/interface/api-quota-exempt';
 import { AppConfig } from '../../../platform/config/app-config';
 import { parseConfig, type ParsedConfig } from '../../../platform/config/config.schema';
 import { ProblemDetailsFilter } from '../../../platform/http/problem-details.filter';
@@ -41,6 +44,13 @@ class FixtureController {
   @RequireTenant('environment.read', 'environment')
   @AllowApiToken('environment.read')
   resourceRead() {
+    return { ok: true };
+  }
+  @Post('rollback/:organizationId/:projectId/:environmentId')
+  @RequireTenant('deploy.run', 'environment')
+  @AllowApiToken('deploy.run')
+  @ApiQuotaExempt()
+  rollbackWrite() {
     return { ok: true };
   }
   @Get('mismatch/:organizationId/:projectId')
@@ -94,6 +104,8 @@ describe('identity HTTP guards', () => {
   const authenticateToken = vi.fn<ApiTokenAuthentication['authenticate']>();
   const requireTenant = vi.fn<TenantAccess['require']>();
   const acquire = vi.fn<IdentityThrottle['acquire']>();
+  const admit = vi.fn<RequestRates['admit']>();
+  const record = vi.fn<QuotaRefusals['record']>();
   /** Whether the installation sends email; a test turns it off. */
   const mail = { enabled: true, send: () => Promise.resolve() };
   const http = () => request(app.getHttpServer() as Server);
@@ -108,6 +120,8 @@ describe('identity HTTP guards', () => {
         { provide: ApiTokenAuthentication, useValue: { authenticate: authenticateToken } },
         { provide: IDENTITY_THROTTLE, useValue: { acquire } },
         { provide: IDENTITY_MAILER, useValue: mail },
+        { provide: RequestRates, useValue: { admit } },
+        { provide: QuotaRefusals, useValue: { record } },
         { provide: APP_GUARD, useClass: IdentityGuard },
         { provide: APP_GUARD, useClass: IdentityRateGuard },
       ],
@@ -123,6 +137,8 @@ describe('identity HTTP guards', () => {
     vi.clearAllMocks();
     mail.enabled = true;
     requireTenant.mockResolvedValue(undefined);
+    admit.mockResolvedValue({ allowed: true });
+    record.mockResolvedValue(true);
     authenticate.mockImplementation((token, supplied) => {
       if (token.expose() !== value || (supplied && supplied.expose() !== csrf))
         return Promise.reject(new AuthenticationError());
@@ -235,6 +251,47 @@ describe('identity HTTP guards', () => {
     expect(requireTenant).toHaveBeenCalledTimes(2);
   });
 
+  it("counts an organization's API requests once authorized, and refuses past its minute (ADR 0037)", async () => {
+    await http().get(resourcePath).set('Cookie', cookie).expect(200);
+    expect(admit).toHaveBeenCalledWith(organizationId);
+    // Account routes belong to no organization: nothing is counted.
+    admit.mockClear();
+    await http().get('/fixture/private').set('Cookie', cookie).expect(200);
+    expect(admit).not.toHaveBeenCalled();
+    // A request its access refuses costs the organization nothing.
+    requireTenant.mockRejectedValueOnce(new NotFoundError('resource'));
+    await http().get(resourcePath).set('Cookie', cookie).expect(404);
+    expect(admit).not.toHaveBeenCalled();
+    admit.mockResolvedValue({ allowed: false, limit: 1200, retryAfterSeconds: 17 });
+    const refused = await http().get(resourcePath).set('Cookie', cookie).expect(429);
+    expect(refused.headers['retry-after']).toBe('17');
+    expect(refused.body).toMatchObject({
+      status: 429,
+      code: 'rate_limited',
+      details: { quota: 'api_requests', limit: 1200, retryAfterSeconds: 17 },
+    });
+    expect(record).toHaveBeenCalledWith(
+      { quota: 'api_requests', limit: 1200, subject: { organizationId } },
+      expect.objectContaining({ kind: 'user', id: 'user-id' }),
+    );
+  });
+
+  it('never counts nor refuses a rollback, and the reads it needs, at the API quota (ADR 0037)', async () => {
+    admit.mockResolvedValue({ allowed: false, limit: 1200, retryAfterSeconds: 17 });
+    // Over the quota, an ordinary route is refused.
+    await http().get(resourcePath).set('Cookie', cookie).expect(429);
+    admit.mockClear();
+    await http()
+      .post(`/fixture/rollback/${organizationId}/${projectId}/${environmentId}`)
+      .set('Cookie', cookie)
+      .set('Origin', origin)
+      .set('X-Shipkeep-CSRF', csrf)
+      .expect(201);
+    expect(admit).not.toHaveBeenCalled();
+    // Its access is still checked.
+    expect(requireTenant).toHaveBeenLastCalledWith('user-id', 'deploy.run', target);
+  });
+
   it('rejects malformed ancestry and account declarations on resource paths', async () => {
     await http()
       .get(`/fixture/resources/${organizationId}/invalid/${environmentId}`)
@@ -265,13 +322,21 @@ describe('identity HTTP guards', () => {
     });
     await http().get(resourcePath).set('Authorization', `Bearer ${value}`).expect(200);
     expect(authenticateToken).toHaveBeenCalledWith(expect.any(Secret), 'environment.read', target);
+    // A token's requests count for its organization too, its own id the actor of a refusal.
+    expect(admit).toHaveBeenCalledWith(organizationId);
+    admit.mockResolvedValueOnce({ allowed: false, limit: 5, retryAfterSeconds: 3 });
+    await http().get(resourcePath).set('Authorization', `Bearer ${value}`).expect(429);
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({ quota: 'api_requests' }),
+      expect.objectContaining({ kind: 'api_token', id: 'api-token-id' }),
+    );
     authenticateToken.mockClear();
     await http()
       .get(`/fixture/mismatch/${organizationId}/${projectId}`)
       .set('Authorization', `Bearer ${value}`)
       .expect(401);
     expect(authenticateToken).not.toHaveBeenCalled();
-    expect(acquire).toHaveBeenCalledTimes(2);
+    expect(acquire).toHaveBeenCalledTimes(3);
   });
 
   it('requires matching origin and session-bound CSRF for cookie mutations', async () => {

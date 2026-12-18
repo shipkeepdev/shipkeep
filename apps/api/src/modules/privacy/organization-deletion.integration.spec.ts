@@ -34,6 +34,9 @@ class FakeRegistry implements RegistryStorage {
     this.deleted.push(`${repository}:${tag}`);
     return Promise.resolve(true);
   }
+  manifest(): Promise<unknown> {
+    return Promise.resolve(undefined);
+  }
 }
 
 /** VictoriaMetrics and VictoriaLogs, as the purge erases from them. */
@@ -324,6 +327,17 @@ describe('organization deletion against PostgreSQL', () => {
 
   it('resumes a purge interrupted after the registry step, and leaves no row of it', async () => {
     const organizationId = fixture.organizationId;
+    // Its own quotas and measured usage (#621) go with it too.
+    await admin.query(
+      `INSERT INTO organization_quotas (organization_id, servers, updated_at) VALUES ($1, 2, now())
+       ON CONFLICT (organization_id) DO NOTHING`,
+      [organizationId],
+    );
+    await admin.query(
+      `INSERT INTO organization_usage (organization_id, registry_bytes, updated_at)
+       VALUES ($1, 42, now()) ON CONFLICT (organization_id) DO NOTHING`,
+      [organizationId],
+    );
     eraser.metricsFailures = 1;
     eraser.logsRunning = 1;
     const tags = registry.deleted.length;

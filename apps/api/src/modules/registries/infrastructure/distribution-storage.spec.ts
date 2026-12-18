@@ -91,6 +91,49 @@ describe('the registry as retention reads it (ADR 0030)', () => {
     await expect(storage.tags(REPOSITORY)).rejects.toThrow('repeated a page');
   });
 
+  it('reads a manifest by tag or digest with a pull-only token, asking for every image type (ADR 0037)', async () => {
+    const digest = `sha256:${'a'.repeat(64)}`;
+    const accepts: (string | undefined)[] = [];
+    const { storage, calls } = fake((url, init) => {
+      accepts.push((init.headers as Record<string, string>)['accept']);
+      return url.pathname.endsWith('/manifests/gone')
+        ? new Response(null, { status: 404 })
+        : json({ schemaVersion: 2, layers: [] });
+    });
+    expect(await storage.manifest(REPOSITORY, '7')).toEqual({ schemaVersion: 2, layers: [] });
+    expect(await storage.manifest(REPOSITORY, digest)).toEqual({ schemaVersion: 2, layers: [] });
+    expect(await storage.manifest(REPOSITORY, 'gone')).toBeUndefined();
+    expect(calls.map((call) => `${call.method} ${call.url.pathname}`)).toEqual([
+      `GET /v2/${REPOSITORY}/manifests/7`,
+      `GET /v2/${REPOSITORY}/manifests/${digest}`,
+      `GET /v2/${REPOSITORY}/manifests/gone`,
+    ]);
+    expect(calls[0]?.access).toEqual([{ type: 'repository', name: REPOSITORY, actions: ['pull'] }]);
+    expect(accepts[0]).toContain('application/vnd.oci.image.index.v1+json');
+    expect(accepts[0]).toContain('application/vnd.docker.distribution.manifest.v2+json');
+  });
+
+  it('puts no unchecked repository or reference in a URL', async () => {
+    const { storage, calls } = fake(() => json({}));
+    for (const reference of [
+      '../../_catalog',
+      'sha256:../x',
+      `sha256:${'A'.repeat(64)}`,
+      '7?n=1',
+      '7#x',
+      '',
+      'x'.repeat(129),
+    ])
+      await expect(storage.manifest(REPOSITORY, reference), reference).rejects.toThrow(
+        'not a reference',
+      );
+    for (const repository of ['../etc', 'UPPER/case', `${REPOSITORY}/../x`, ''])
+      await expect(storage.manifest(repository, '7'), repository).rejects.toThrow(
+        'not a repository',
+      );
+    expect(calls).toEqual([]);
+  });
+
   it('deletes one tag, never a manifest, and takes 404 as gone', async () => {
     const { storage, calls } = fake(
       (url) => new Response(null, { status: url.pathname.endsWith('/manifests/gone') ? 404 : 202 }),

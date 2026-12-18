@@ -23,13 +23,14 @@ import { DistributionStorage } from './infrastructure/distribution-storage';
 import { RegistryJwks } from './infrastructure/registry-jwks.file';
 import { RegistryTokenController } from './interface/registry-token.controller';
 import { RegistryController } from './interface/registry.controller';
+import { QuotasModule } from '../quotas/quotas.module';
 
 /**
  * Registry credentials of an organization (ADR 0019), exported for deployments, and the token
  * endpoint of the installation's own registry with the grants it checks (ADR 0030).
  */
 @Module({
-  imports: [IdentityModule, TenantAccessModule, InstallationKeysModule],
+  imports: [IdentityModule, TenantAccessModule, InstallationKeysModule, QuotasModule],
   controllers: [RegistryController, RegistryTokenController],
   providers: [
     RegistryCommands,

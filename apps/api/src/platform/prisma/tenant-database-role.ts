@@ -40,6 +40,8 @@ export const TENANT_TABLES = [
   'container_addresses',
   'external_operations',
   'private_networks',
+  'organization_quotas',
+  'organization_usage',
 ] as const;
 
 /** Check both login and effective roles, including memberships that permit a later SET ROLE.

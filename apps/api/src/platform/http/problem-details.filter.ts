@@ -6,7 +6,7 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
-import { isDomainError } from '@shipkeep/domain';
+import { isDomainError, RateLimitedError } from '@shipkeep/domain';
 import type { Request, Response } from 'express';
 import { requestPath } from './request-path';
 
@@ -57,6 +57,9 @@ export class ProblemDetailsFilter implements ExceptionFilter {
         );
       }
     }
+    // A rate limit says when the caller may ask again (RFC 9110, section 10.2.3).
+    if (exception instanceof RateLimitedError)
+      response.setHeader('Retry-After', String(exception.retryAfterSeconds));
     response.status(problem.status).type(PROBLEM_MEDIA_TYPE).send(problem);
   }
 

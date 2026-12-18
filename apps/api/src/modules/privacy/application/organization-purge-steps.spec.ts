@@ -53,6 +53,7 @@ function registry(held: Record<string, string[]>, page = 2) {
       deleted.push(`${repository}:${tag}`);
       return Promise.resolve(true);
     },
+    manifest: () => Promise.resolve(undefined),
   };
   return { storage, deleted, asked };
 }

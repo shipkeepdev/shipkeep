@@ -21,6 +21,7 @@ import {
 } from '../../identity/application/account-mutation-authority';
 import type { SecurityContext } from '../../identity/application/mfa-commands';
 import type { MfaProofInput } from '../../identity/application/mfa-crypto';
+import { type OwnershipCheck, OwnershipLimits } from '../../quotas/application/ownership-limits';
 
 import { MEMBERSHIP_STORE, type MembershipRecord, type MembershipStore } from './membership-store';
 import { TenantAccess } from './tenant-access';
@@ -32,6 +33,7 @@ export class MembershipCommands {
     private readonly accounts: AccountMutationAuthority,
     private readonly access: TenantAccess,
     private readonly events: DomainEventBus,
+    private readonly limits: OwnershipLimits,
   ) {}
 
   async add(
@@ -57,8 +59,9 @@ export class MembershipCommands {
       candidate.userId,
       password,
       factor,
-      (subject) =>
-        this.locked(context, organizationId, async () => {
+      async (subject) => {
+        const ownership = await this.ownership(subject.userId, organizationId, role);
+        return this.locked(context, organizationId, async () => {
           if (!subject.active || subject.email !== candidate.email)
             throw new NotFoundError('resource');
           const current = await this.store.forUser(organizationId, subject.userId);
@@ -69,6 +72,7 @@ export class MembershipCommands {
             );
           await this.authorize(context, organizationId, current?.orgRole ?? 'member', role);
           if (current) return { value: current, changed: false };
+          ownership.assert();
           const member = {
             id: uuidv7(),
             organizationId,
@@ -80,7 +84,8 @@ export class MembershipCommands {
           await this.store.insert(member);
           await this.audit('added', context, member, now);
           return { value: member, changed: true };
-        }),
+        });
+      },
       now,
     );
   }
@@ -101,15 +106,17 @@ export class MembershipCommands {
       membershipId,
       password,
       factor,
-      async (current, subject) => {
+      async (current, subject, ownership) => {
         if (!current || !subject.active) throw new NotFoundError('resource');
         await this.authorize(context, organizationId, current.orgRole, role, current.id);
         if (current.orgRole === role) return { value: current, changed: false };
+        ownership.assert();
         const member = await this.store.setRole(organizationId, membershipId, role, now);
         await this.audit('role_changed', context, member, now, current.orgRole);
         return { value: member, changed: true };
       },
       now,
+      role,
     );
   }
 
@@ -132,7 +139,7 @@ export class MembershipCommands {
       membershipId,
       password,
       factor,
-      async (target, subject) => {
+      async (target, subject, ownership) => {
         if (!target || !subject.active) throw new NotFoundError('resource');
         const actor = await this.store.forUser(organizationId, context.userId);
         if (!actor) throw new NotFoundError('resource');
@@ -143,6 +150,8 @@ export class MembershipCommands {
             'Ownership goes to another admin. Make this member an admin first.',
           );
         }
+        // The account receiving ownership stays within the organizations it may own (ADR 0037).
+        ownership.assert();
         const promoted = await this.store.setRole(organizationId, target.id, 'owner', now);
         await this.audit('role_changed', context, promoted, now, target.orgRole);
         const demoted = await this.store.setRole(organizationId, actor.id, 'admin', now);
@@ -150,6 +159,7 @@ export class MembershipCommands {
         return { value: promoted, changed: true, actorChanged: true };
       },
       now,
+      'owner',
     );
   }
 
@@ -187,8 +197,11 @@ export class MembershipCommands {
     operation: (
       current: MembershipRecord | null,
       subject: AccountSubject,
+      ownership: OwnershipCheck,
     ) => Promise<PrivilegeChange<T>>,
     now: Date,
+    /** The role the member may gain: an owner's is checked against the account's limit. */
+    gains?: OrganizationRole,
   ): Promise<PrivilegeChangeResult<T>> {
     if (!isTenantId(membershipId)) throw new NotFoundError('resource');
     await this.access.require(context.userId, 'member.manage', { organizationId });
@@ -201,14 +214,31 @@ export class MembershipCommands {
       initial.userId,
       password,
       factor,
-      (subject) =>
-        this.locked(context, organizationId, async () => {
+      async (subject) => {
+        const ownership = await this.ownership(subject.userId, organizationId, gains);
+        return this.locked(context, organizationId, async () => {
           const current = await this.store.find(organizationId, membershipId);
           if (current && current.userId !== subject.userId) throw new NotFoundError('resource');
-          return operation(current, subject);
-        }),
+          return operation(current, subject, ownership);
+        });
+      },
       now,
     );
+  }
+
+  /**
+   * Whether the account can own one more organization, read before the organization's scope while
+   * both accounts' locks are held (ADR 0037, section 7). Asserted once the change is authorized
+   * and known to make it an owner, so a refusal never answers a change refused anyway.
+   */
+  private ownership(
+    userId: string,
+    organizationId: string,
+    role: OrganizationRole | undefined,
+  ): Promise<OwnershipCheck> {
+    return role === 'owner'
+      ? this.limits.check(userId, organizationId)
+      : Promise.resolve({ assert: () => undefined });
   }
   private locked<T>(
     context: SecurityContext,

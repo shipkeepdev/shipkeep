@@ -42,6 +42,7 @@ export const KIND_STATUS: Readonly<Record<DomainErrorKind, number>> = {
   conflict: 409,
   precondition_failed: 412,
   unavailable: 503,
+  rate_limited: 429,
 };
 
 /** Codes used for errors that do not originate in the domain. */

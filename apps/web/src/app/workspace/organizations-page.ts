@@ -1,21 +1,22 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 
 import { MutationRunner } from '../identity/mutation-runner';
 import { SessionStore } from '../identity/session-store';
+import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
-import { T } from '../ui/i18n';
+import { Count, T } from '../ui/i18n';
 
 import { Collection } from './collection';
 import { recoverOnEdit } from './form-recovery';
 import { required, slug } from './validators';
-import { WorkspaceApi } from './workspace-api';
+import { type OrganizationAllowance, WorkspaceApi } from './workspace-api';
 
 /** Organizations of the signed-in account, and creating one (password re-authentication). */
 @Component({
   selector: 'sk-organizations-page',
-  imports: [ReactiveFormsModule, RouterLink, T],
+  imports: [Count, Icon, ReactiveFormsModule, RouterLink, T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -87,6 +88,26 @@ import { WorkspaceApi } from './workspace-api';
           <h2 id="create-organization-title" class="text-[15px] font-medium">
             {{ 'Create an organization' | t }}
           </h2>
+          @if (allowance(); as allowance) {
+            @if (allowance.remaining === 0) {
+              <div class="note note-warn" role="status">
+                <sk-icon name="info-circle" class="text-amber" />
+                <span>{{
+                  'Your account owns as many organizations as it may on this installation. Ask its operator for more.'
+                    | t
+                }}</span>
+              </div>
+            } @else if (allowance.remaining !== null) {
+              <p class="text-[12.5px] text-mute2" role="status">
+                {{
+                  allowance.remaining
+                    | count
+                      : 'You may create {n} more organization on this installation.'
+                      : 'You may create {n} more organizations on this installation.'
+                }}
+              </p>
+            }
+          }
           @if (runner.problem(); as problem) {
             <div class="alert" role="alert">{{ problem | t }}</div>
           }
@@ -140,7 +161,7 @@ import { WorkspaceApi } from './workspace-api';
               <button
                 class="btn btn-primary"
                 type="submit"
-                [disabled]="runner.busy() || !!runner.cooldown() || form.invalid"
+                [disabled]="runner.busy() || !!runner.cooldown() || form.invalid || full()"
               >
                 {{ (runner.busy() ? 'Creating…' : 'Create organization') | t }}
               </button>
@@ -158,6 +179,9 @@ export class OrganizationsPage {
   protected readonly runner = inject(MutationRunner);
   private readonly shell = inject(ShellContext);
   protected readonly list = new Collection(() => this.api.organizations());
+  /** What the account may still create (ADR 0037, section 7); null until read, or unread. */
+  protected readonly allowance = signal<OrganizationAllowance | null>(null);
+  protected readonly full = computed(() => this.allowance()?.remaining === 0);
   protected readonly form = new FormGroup({
     name: new FormControl('', { nonNullable: true, validators: [required] }),
     slug: new FormControl('', {
@@ -170,6 +194,16 @@ export class OrganizationsPage {
   constructor() {
     recoverOnEdit(this.form, this.runner);
     void this.list.refresh();
+    void this.loadAllowance();
+  }
+
+  /** Without it, the form works as before: the server still refuses past the limit. */
+  private async loadAllowance(): Promise<void> {
+    try {
+      this.allowance.set(await this.api.organizationAllowance());
+    } catch {
+      this.allowance.set(null);
+    }
   }
 
   protected initials(name: string): string {

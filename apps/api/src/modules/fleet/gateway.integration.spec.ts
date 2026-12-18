@@ -143,6 +143,8 @@ describe('agent gateway over real HTTP/2 TLS and PostgreSQL', () => {
     process.env['LOG_LEVEL'] = 'error';
     process.env['AGENT_GATEWAY_ADDR'] = '127.0.0.1:0';
     process.env['AGENT_GATEWAY_SERVER_NAME'] = 'localhost';
+    // More enrollments than one network's default minute: its own spec tests that bound.
+    process.env['AGENT_ENROLLMENTS_PER_MINUTE'] = '100';
     const { createApp } = await import('../../bootstrap.js');
     app = await createApp();
     await app.init();
@@ -206,6 +208,50 @@ describe('agent gateway over real HTTP/2 TLS and PostgreSQL', () => {
         [['tls-race-a', 'tls-race-b']],
       ),
     ).toMatchObject([{ certificates: 1 }]);
+  });
+
+  it("refuses a server past its organization's quota with RESOURCE_EXHAUSTED, the token left unused (ADR 0037)", async () => {
+    const limited = '0192f0c0-0000-7000-8000-0000000000ad';
+    await db.createOrganization(limited);
+    await db.admin.query(
+      'INSERT INTO organization_quotas (organization_id, servers, updated_at) VALUES ($1, 1, now())',
+      [limited],
+    );
+    const issue = app.get(IssueJoinToken);
+    const first = await issue.execute({ organizationId: limited, actor });
+    // A token issued below the limit, used once the limit is reached.
+    const second = await issue.execute({ organizationId: limited, actor });
+    const attempt = async (token: typeof first, hostname: string) =>
+      client().enroll({
+        joinToken: token.value.expose(),
+        csrPem: (await requestCertificate()).csrPem,
+        facts: { hostname },
+      });
+    await expect(attempt(first, 'quota-one')).resolves.toHaveProperty('nodeId');
+    await expect(attempt(second, 'quota-two')).rejects.toMatchObject({
+      code: Code.ResourceExhausted,
+    });
+    await expect(attempt(second, 'quota-two')).rejects.toMatchObject({
+      code: Code.ResourceExhausted,
+    });
+    await expect(issue.execute({ organizationId: limited, actor })).rejects.toMatchObject({
+      code: 'quota_exceeded',
+      details: { quota: 'servers', limit: 1, used: 1 },
+    });
+    expect(await rows('SELECT name FROM nodes WHERE organization_id=$1', [limited])).toEqual([
+      { name: 'quota-one' },
+    ]);
+    expect(await rows('SELECT used_at FROM join_tokens WHERE id=$1', [second.id])).toEqual([
+      { used_at: null },
+    ]);
+    // Refused twice, audited once, in the organization's log.
+    expect(
+      await auditLog().findMany({
+        where: { organizationId: limited, action: 'quota.exceeded' },
+        select: { actorKind: true, metadata: true },
+      }),
+    ).toEqual([{ actorKind: 'system', metadata: { quota: 'servers', limit: 1, used: 1 } }]);
+    // Another organization is not affected: the tests around enroll in theirs.
   });
 
   it('rolls back enrollment and preserves the join token if audit delivery fails', async () => {

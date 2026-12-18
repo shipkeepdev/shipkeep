@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { IdentityModule } from '../identity/identity.module';
+import { QuotasModule } from '../quotas/quotas.module';
 
 import { OperatorOrganizationCommands } from './application/operator-organization-commands';
 import { OrganizationCommands } from './application/organization-commands';
@@ -31,7 +32,7 @@ import { MembershipMutationController } from './interface/membership-mutation.co
 import { BindingMutationController } from './interface/binding-mutation.controller';
 
 @Module({
-  imports: [IdentityModule, TenantAccessModule],
+  imports: [IdentityModule, TenantAccessModule, QuotasModule],
   controllers: [
     CatalogController,
     OrganizationMutationController,

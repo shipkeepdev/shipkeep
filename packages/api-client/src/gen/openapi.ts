@@ -4,6 +4,22 @@
  */
 
 export type paths = {
+    readonly "/api/v1/account/organization-allowance": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["allowance"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/api-tokens": {
         readonly parameters: {
             readonly query?: never;
@@ -1592,6 +1608,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/usage": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["organizationUsage"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/ready": {
         readonly parameters: {
             readonly query?: never;
@@ -2342,6 +2374,12 @@ export type components = {
             /** @description The key of the last line read: the next `key`. Absent when the next read starts at `from` itself, that time's lines included: after an answer that ended on lines stored before keys, which it left out. `0` after a burst of such lines larger than a page: the next read goes on with that time's keyed lines. */
             readonly key?: string;
         };
+        readonly LogGapDto: {
+            /** Format: date-time */
+            readonly from: string;
+            /** Format: date-time */
+            readonly until: string;
+        };
         readonly LoginCredentialsDto: {
             /**
              * Format: email
@@ -2372,6 +2410,8 @@ export type components = {
             readonly lines: readonly components["schemas"]["LogLineDto"][];
             /** @description Reading forward (`order=oldest`): where the next read goes on, given when this answer was full. Absent, nothing more is there yet. */
             readonly next?: components["schemas"]["LogCursorDto"];
+            /** @description Lines of the period searched that were not kept: the organization had reached its log volume of the day, from `from` until that UTC day ended (`until`). */
+            readonly notKept?: components["schemas"]["LogGapDto"];
         };
         readonly MemberPageDto: {
             readonly items: readonly components["schemas"]["MemberViewDto"][];
@@ -2601,6 +2641,14 @@ export type components = {
             /** @default true */
             readonly tty: boolean;
         };
+        readonly OrganizationAllowanceDto: {
+            /** @description How many it may own: its own limit or the installation’s; null for none. */
+            readonly limit: number | null;
+            /** @description Organizations the account owns. */
+            readonly owned: number;
+            /** @description How many more it may create or receive; null for no limit. */
+            readonly remaining: number | null;
+        };
         readonly OrganizationCreatedDto: {
             readonly organization: components["schemas"]["OrganizationDto"];
             /** @description Updated account profile; rotated credentials are set only in cookies. */
@@ -2658,6 +2706,9 @@ export type components = {
             /** @description Trimmed to a display name of 1–80 Unicode code points. */
             readonly name: string;
             readonly slug: string;
+        };
+        readonly OrganizationUsageDto: {
+            readonly quotas: readonly components["schemas"]["QuotaUsageDto"][];
         };
         readonly OutputLineDto: {
             /** @description The line as the builder or the release command wrote it, its secrets redacted. */
@@ -2726,6 +2777,28 @@ export type components = {
         readonly QueuedDeploymentDto: {
             readonly deployment: components["schemas"]["DeploymentDto"];
             readonly release: components["schemas"]["ReleaseDto"];
+        };
+        readonly QuotaUsageDto: {
+            /** @description Null: no limit. At the limit, new work is refused and nothing that runs stops. */
+            readonly limit: number | null;
+            /**
+             * Format: date-time
+             * @description The registry: when the organization's images were last measured.
+             */
+            readonly measuredAt?: string;
+            /**
+             * @description `servers` enrolled; `registry`, bytes of images in the registry; `logs`, log bytes of the UTC day; `deployments` of the last hour, rollbacks not counted; `api_requests` of this minute.
+             * @enum {string}
+             */
+            readonly quota: "servers" | "registry" | "logs" | "deployments" | "api_requests";
+            /**
+             * Format: date-time
+             * @description The logs: when today's volume was reached; logs after it are dropped until the UTC day ends.
+             */
+            readonly reachedAt?: string;
+            /** @description Null: no limit. */
+            readonly remaining: number | null;
+            readonly used: number;
         };
         readonly ReadinessChecksDto: {
             /** @enum {string} */
@@ -3061,6 +3134,25 @@ export type components = {
 };
 export type $defs = Record<string, never>;
 export interface operations {
+    readonly allowance: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["OrganizationAllowanceDto"];
+                };
+            };
+        };
+    };
     readonly listApiTokens: {
         readonly parameters: {
             readonly query?: {
@@ -6032,6 +6124,27 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["OrganizationDto"];
+                };
+            };
+        };
+    };
+    readonly organizationUsage: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["OrganizationUsageDto"];
                 };
             };
         };

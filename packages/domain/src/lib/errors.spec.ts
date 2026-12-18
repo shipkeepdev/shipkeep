@@ -1,4 +1,10 @@
-import { ConflictError, InvalidInputError, isDomainError, NotFoundError } from './errors.js';
+import {
+  ConflictError,
+  InvalidInputError,
+  isDomainError,
+  NotFoundError,
+  RateLimitedError,
+} from './errors.js';
 
 describe('domain errors', () => {
   it('carry a kind, a code and a message', () => {
@@ -24,5 +30,16 @@ describe('domain errors', () => {
     expect(isDomainError(new ConflictError('slug_taken', 'slug already in use'))).toBe(true);
     expect(isDomainError(new Error('plain'))).toBe(false);
     expect(isDomainError(null)).toBe(false);
+  });
+
+  it('say when a rate limit lets the caller ask again, never sooner than a second', () => {
+    const error = new RateLimitedError('Too many organizations.', 12.2, { quota: 'organizations' });
+    expect(error.kind).toBe('rate_limited');
+    expect(error.code).toBe('rate_limited');
+    expect(error.retryAfterSeconds).toBe(13);
+    expect(error.details).toEqual({ quota: 'organizations', retryAfterSeconds: 13 });
+    expect(new RateLimitedError('x', 0).retryAfterSeconds).toBe(1);
+    expect(new RateLimitedError('x', -5).retryAfterSeconds).toBe(1);
+    expect(new RateLimitedError('x', Number.NaN).retryAfterSeconds).toBe(1);
   });
 });

@@ -90,12 +90,14 @@ export const FR: Readonly<Record<string, string>> = {
   '3 servers': '3 serveurs',
   '3. Start shipkeep-agent. It checks the fingerprint, enrolls, then deletes the token.':
     "3. Démarrez shipkeep-agent. Il vérifie l'empreinte, s'inscrit, puis supprime le jeton.",
+  'API requests this minute': "Requêtes d'API de cette minute",
   Actions: 'Actions',
   'An application exists: deploy it from its page.':
     'Une application existe : déployez-la depuis sa page.',
   'An application is deployed.': 'Une application est déployée.',
   'As the image names it, with its port if it has one. Docker Hub is docker.io.':
     "Tel que l'image le nomme, avec son port s'il en a un. Docker Hub s'écrit docker.io.",
+  B: 'o',
   'Choose where images come from': "Choisir d'où viennent les images",
   'Another admin becomes an owner, and you become an admin.':
     'Un autre admin devient propriétaire, et vous devenez admin.',
@@ -104,6 +106,7 @@ export const FR: Readonly<Record<string, string>> = {
     'Les applications et leur configuration sont copiées, sans être déployées. Les domaines, les valeurs des secrets et les données restent ici : définissez les secrets dans le nouvel environnement avant de déployer.',
   'Clone {name}': 'Cloner {name}',
   'Cloning…': 'Clonage…',
+  'Deployments in the last hour': 'Déploiements de la dernière heure',
   'Deployments of this organization pull private images with the credentials stored for the registry of the image. A password is encrypted and never shown again: it can only be replaced.':
     "Les déploiements de cette organisation récupèrent les images privées avec les identifiants enregistrés pour le registre de l'image. Un mot de passe est chiffré et n'est plus jamais affiché : il peut seulement être remplacé.",
   'Find a page, project, environment, application, server or member':
@@ -111,11 +114,20 @@ export const FR: Readonly<Record<string, string>> = {
   'Four steps. {done} of 4 done.': 'Quatre étapes. {done} sur 4 faites.',
   'From a shipkeep.yml with an image, in an environment of a project.':
     "Depuis un shipkeep.yml avec une image, dans un environnement d'un projet.",
+  GiB: 'Gio',
+  'Images built for your applications, kept in the registry of the control plane. At the limit, deployments that build wait until image retention frees space; rollbacks still work.':
+    'Images construites pour vos applications, gardées dans le registre du plan de contrôle. À la limite, les déploiements qui construisent attendent que la rétention des images libère de la place ; les retours arrière fonctionnent toujours.',
   'Its administrator creates accounts and resets passwords, on the server that runs Shipkeep.':
     'Son administrateur crée les comptes et réinitialise les mots de passe, sur le serveur qui exécute Shipkeep.',
   'Keep them': 'Les garder',
+  KiB: 'Kio',
+  'Log lines received today (UTC). Past the limit, new lines are dropped until the day ends; lines already kept stay.':
+    "Lignes de logs reçues aujourd'hui (UTC). Au-delà de la limite, les nouvelles lignes sont écartées jusqu'à la fin du jour ; les lignes déjà gardées restent.",
+  'Logs today': 'Logs du jour',
   'Lowercase letters, digits and hyphens, starting with a letter.':
     'Lettres minuscules, chiffres et tirets, en commençant par une lettre.',
+  'Measured {time}': 'Mesuré le {time}',
+  MiB: 'Mio',
   'New environment name': 'Nom du nouvel environnement',
   'New owner': 'Nouveau propriétaire',
   'No account, or a lost password? Ask the administrator of this installation.':
@@ -139,17 +151,28 @@ export const FR: Readonly<Record<string, string>> = {
   'Password or access token': "Mot de passe ou jeton d'accès",
   'Public images need nothing. Store a private registry once; Git sources come later.':
     'Les images publiques ne demandent rien. Enregistrez un registre privé une fois ; les sources Git arrivent plus tard.',
+  'Reached at {time}: newer lines are not kept today.':
+    "Atteinte à {time} : les lignes plus récentes ne sont pas gardées aujourd'hui.",
   'Read again': 'Relire',
   'Read more members': 'Lire plus de membres',
   'Registry host': 'Hôte du registre',
+  'Registry storage': 'Stockage du registre',
   'Remove the credentials of {name}': 'Retirer les identifiants de {name}',
   'Remove them': 'Les retirer',
   Replace: 'Remplacer',
   'Replace the credentials of {name}': 'Remplacer les identifiants de {name}',
+  'Requests to the API for this organization, from the interface, the CLI and tokens.':
+    "Requêtes à l'API pour cette organisation, depuis l'interface, la CLI et les jetons.",
+  'Rollbacks are never counted, and never refused.':
+    'Les retours arrière ne sont jamais comptés, ni refusés.',
   'Save the credentials': 'Enregistrer les identifiants',
   'Searching…': 'Recherche…',
+  'Servers enrolled in this organization. A removed server no longer counts.':
+    'Serveurs enrôlés dans cette organisation. Un serveur retiré ne compte plus.',
   'The command checks the installer and agent checksums. The agent checks the fingerprint, enrolls, then deletes the token.':
     "La commande vérifie les sommes de contrôle de l'installeur et de l'agent. L'agent vérifie l'empreinte, s'enrôle, puis supprime le jeton.",
+  'The images of this organization fill its registry quota. Deployments that build wait until image retention frees space; rollbacks still work.':
+    'Les images de cette organisation remplissent son quota de registre. Les déploiements qui construisent attendent que la rétention des images libère de la place ; les retours arrière fonctionnent toujours.',
   'The members could not be read. Try again.': "Les membres n'ont pas pu être lus. Réessayez.",
   'The next deployment that must pull a private image from this registry will fail. Containers that already run are not affected.':
     'Le prochain déploiement qui devra récupérer une image privée de ce registre échouera. Les conteneurs déjà en marche ne sont pas touchés.',
@@ -702,12 +725,37 @@ export const FR: Readonly<Record<string, string>> = {
   'Identity and build of the application. Every value comes from its shipkeep.yml.':
     "Identité et build de l'application. Chaque valeur vient de son shipkeep.yml.",
   'If a server fails': 'En cas de panne',
+  'The usage could not be loaded.': "L'utilisation n'a pas pu être chargée.",
+  'This account already owns as many organizations as it may. Ask the operator of this installation for more.':
+    "Ce compte possède déjà autant d'organisations qu'il le peut. Demandez-en davantage à l'opérateur de cette installation.",
+  'This organization has reached its deployments for this hour. Rollbacks still work.':
+    'Cette organisation a atteint ses déploiements pour cette heure. Les retours arrière fonctionnent toujours.',
+  'This organization has reached its limit of servers. Remove a server before adding another.':
+    "Cette organisation a atteint sa limite de serveurs. Retirez un serveur avant d'en ajouter un autre.",
+  'This organization has reached its log volume for today.':
+    'Cette organisation a atteint son volume de logs du jour.',
+  'This organization made too many requests this minute. Wait before trying again.':
+    'Cette organisation a fait trop de requêtes cette minute. Attendez avant de réessayer.',
+  'This organization reached its log volume for today at {time}: newer lines are not kept until the day ends (UTC).':
+    "Cette organisation a atteint son volume de logs du jour à {time} : les lignes plus récentes ne sont pas gardées jusqu'à la fin du jour (UTC).",
+  TiB: 'Tio',
+  'Too many organizations were created from your network today. Try again later.':
+    "Trop d'organisations ont été créées depuis votre réseau aujourd'hui. Réessayez plus tard.",
   'Untracked containers': 'Conteneurs non suivis',
   'The untracked containers could not be read.': 'Les conteneurs non suivis n’ont pas pu être lus.',
   'Try again': 'Réessayer',
   'This server runs them for an application of this organization, but no deployment it knows placed them here: after a restore from an older backup, they belong to deployments the backup does not know. Remove one once you have checked that it is no longer needed; its volumes stay.':
     "Ce serveur les fait tourner pour une application de cette organisation, mais aucun déploiement connu ne les y a placés : après la restauration d'une sauvegarde plus ancienne, ils appartiennent à des déploiements que la sauvegarde ne connaît pas. Supprimez-en un une fois vérifié qu'il ne sert plus ; ses volumes restent.",
   'The server removes {name} within a minute.': 'Le serveur supprime {name} dans la minute.',
+  Usage: 'Utilisation',
+  'What this organization uses of each quota. At a limit, new work is refused: nothing that runs is ever stopped.':
+    "Ce que cette organisation utilise de chaque quota. À une limite, le nouveau travail est refusé : rien de ce qui tourne n'est jamais arrêté.",
+  'You may create {n} more organization on this installation.':
+    'Vous pouvez encore créer {n} organisation sur cette installation.',
+  'You may create {n} more organizations on this installation.':
+    'Vous pouvez encore créer {n} organisations sur cette installation.',
+  'Your account owns as many organizations as it may on this installation. Ask its operator for more.':
+    "Votre compte possède déjà autant d'organisations qu'il le peut sur cette installation. Demandez-en davantage à son opérateur.",
   'application {app} · release {release} · unmatched since {since}':
     'application {app} · version {release} · non rattaché depuis le {since}',
   'Container name': 'Nom du conteneur',
@@ -717,6 +765,7 @@ export const FR: Readonly<Record<string, string>> = {
   exited: 'arrêté',
   dead: 'hors service',
   created: 'créé',
+  'no limit': 'sans limite',
   restarting: 'redémarre',
   'Servers to re-adopt': 'Serveurs à réadopter',
   'These servers present a certificate this installation does not know, as after a restore from a backup older than their last certificate renewal. Their applications keep running. Re-adopt a server you recognize: it connects again within 5 minutes, or, with an agent of 0.1.0-alpha.7 or earlier, once its agent is restarted (sudo systemctl restart shipkeep-agent).':
@@ -1878,6 +1927,7 @@ export const FR: Readonly<Record<string, string>> = {
   'signed in {at}': 'connectée le {at}',
   '{s} s ago': 'il y a {s} s',
   '{trigger} deployment started': 'déploiement {trigger} lancé',
+  '{used} of {limit}': '{used} sur {limit}',
   '· 14 days': '· 14 jours',
   '“grafana-with-postgresql” template from the Coolify catalog (Apache-2.0).':
     'Modèle « grafana-with-postgresql » du catalogue Coolify (Apache-2.0).',

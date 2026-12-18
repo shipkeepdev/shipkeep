@@ -40,6 +40,11 @@ export interface RegistryStorage {
    * checked once its token is made, and the wait for that token stops when the fence aborts.
    */
   deleteTag(repository: string, tag: string, fence?: ClaimFence): Promise<boolean>;
+  /**
+   * The manifest a tag or a digest names, as JSON, or undefined when the repository has none
+   * (ADR 0037: the measure of an organization's images). Read with a pull-only token.
+   */
+  manifest(repository: string, reference: string): Promise<unknown>;
 }
 
 /** The most tags the retention reads of one repository. */
