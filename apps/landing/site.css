@@ -322,7 +322,9 @@ h1{max-width:820px;font-size:clamp(40px,6.4vw,84px);font-weight:400;letter-spaci
 .keyart svg{inset:0;width:100%;height:100%;overflow:visible}
 .keyart img{left:11.63%;top:0;width:88.18%;height:100%}
 .marks{position:absolute;left:0;top:0;width:251.5px;height:449.1px;pointer-events:none}
-@media (max-width:900px){.keyart,.marks{display:none}}
+/* Narrower screens: the hand comes under the buttons, on the right, and rests on the strip's line;
+   the dotted marks shrink into the top left corner, without their arc, which would cross the text. */
+@media (max-width:900px){.cta .card{display:flex;flex-direction:column}.cb{order:1;padding-bottom:28px}.keyart{order:2;position:relative;right:auto;bottom:auto;align-self:flex-end;width:min(46%,260px);margin-top:-32px}.strip{order:3}.marks{width:138px;height:247px}.marks path:nth-of-type(3){display:none}}
 /* It appears as it scrolls into view: the content rises, the hand brings the key in, its lines
    draw themselves and the dotted marks unroll. site.js adds .reveal only when motion is allowed. */
 @keyframes skRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
