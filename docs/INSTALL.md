@@ -183,11 +183,11 @@ SHIPKEEP_DPA_URL=https://example.com/legal/dpa/1.0
 SHIPKEEP_DPA_VERSION=1.0
 ```
 
-and run `sudo docker compose -f compose.yml up -d`.
+and run `sudo docker compose -f compose.yml up -d` (on [one machine](#one-machine-for-everything), `sudo docker compose -f compose.yml -f compose.single-machine.yml up -d`).
 
 - **Terms of service.** Sign-up requires accepting them. After a new version, every account accepts it before anything else, existing accounts and accounts created on the server included. Signing out stays possible.
 - **Privacy policy.** Linked at sign-up and on the acceptance screen. It is information: nobody is asked to accept it.
-- **Data processing agreement.** The owner who creates an organization accepts it for the organization. After a new version, the organization does nothing new (no deployment, no new server, no change of settings) until one of its owners accepts it. What runs keeps running.
+- **Data processing agreement.** The owner who creates an organization accepts it for the organization. After a new version, the organization does nothing new until one of its owners accepts it: no deployment, from the interface, the API or a push; no new server, even with a join token issued before; no change of settings. What runs keeps running, and the organization can still be read, exported or deleted.
 
 A new version is a new address and a new version together. Each acceptance is recorded once per version and audited.
 
