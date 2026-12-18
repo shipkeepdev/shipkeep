@@ -8,6 +8,7 @@ import {
   IdentityRequestError,
   requestProblem,
 } from '../identity/identity-api';
+import { ShownAccount } from '../identity/shown-account';
 
 export type Schema<T extends keyof components['schemas']> = components['schemas'][T];
 export type Organization = Schema<'OrganizationDto'>;
@@ -23,10 +24,16 @@ type Result<T> = { data?: T; error?: unknown; response: Response };
 export class WorkspaceApi {
   private readonly document = inject(DOCUMENT);
   private readonly send = inject(IDENTITY_FETCH);
+  private readonly shown = inject(ShownAccount);
   protected readonly origin = this.document.location.origin;
   protected readonly client = createShipkeepClient({
     baseUrl: this.origin,
-    fetch: (input: Request) => this.send(browserRequest(input, this.origin, this.document.cookie)),
+    fetch: async (input: Request) =>
+      this.shown.observe(
+        await this.send(
+          browserRequest(input, this.origin, this.document.cookie, undefined, this.shown.id()),
+        ),
+      ),
   });
 
   /** Requests of the organization over the environments this account reads (ADR 0024). */

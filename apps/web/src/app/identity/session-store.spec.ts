@@ -1,7 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 
+import { DOCUMENT } from '@angular/common';
+
 import { IdentityApi, IdentityRequestError, type SessionProfile } from './identity-api';
 import { SessionStore } from './session-store';
+import { ShownAccount } from './shown-account';
 
 describe('session state', () => {
   const profile = {
@@ -22,6 +25,36 @@ describe('session state', () => {
     TestBed.configureTestingModule({ providers: [{ provide: IdentityApi, useValue: api }] });
     store = TestBed.inject(SessionStore);
   });
+  it('names the account it shows to the API, and reloads once the session is another account (#692)', async () => {
+    const reload = vi.fn();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: IdentityApi, useValue: api },
+        { provide: DOCUMENT, useValue: { location: { reload } } },
+      ],
+    });
+    const session = TestBed.inject(SessionStore);
+    const shown = TestBed.inject(ShownAccount);
+    session.accept(profile);
+    TestBed.tick();
+    expect(shown.id()).toBe('fixture');
+    session.clear();
+    TestBed.tick();
+    expect(shown.id()).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+    // An answer of the API says the session belongs to someone else now: the page reloads.
+    await shown.observe(
+      new Response(JSON.stringify({ code: 'session_account_changed' }), { status: 409 }),
+    );
+    TestBed.tick();
+    expect(reload).toHaveBeenCalledTimes(1);
+    // Another conflict is the page's own business.
+    await shown.observe(new Response(JSON.stringify({ code: 'name_taken' }), { status: 409 }));
+    TestBed.tick();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it('distinguishes expired credentials from an unavailable service', async () => {
     api.session.mockRejectedValue(new IdentityRequestError(401));
     await store.refresh();

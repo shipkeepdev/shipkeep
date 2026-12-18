@@ -1,4 +1,5 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { effect, inject, Injectable, signal, untracked } from '@angular/core';
 
 import {
   IdentityApi,
@@ -6,10 +7,13 @@ import {
   type IdentitySchema,
   type SessionProfile,
 } from './identity-api';
+import { ShownAccount } from './shown-account';
 
 @Injectable({ providedIn: 'root' })
 export class SessionStore {
   private readonly api = inject(IdentityApi);
+  private readonly shown = inject(ShownAccount);
+  private readonly document = inject(DOCUMENT);
   private readonly current = signal<SessionProfile | null>(null);
   private readonly status = signal<'loading' | 'anonymous' | 'authenticated' | 'unavailable'>(
     'loading',
@@ -17,6 +21,25 @@ export class SessionStore {
   private revision = 0;
   readonly profile = this.current.asReadonly();
   readonly state = this.status.asReadonly();
+
+  constructor() {
+    // Every request names the account this page shows (#692)...
+    effect(() => {
+      const account = this.current()?.userId ?? null;
+      untracked(() => {
+        this.shown.id.set(account);
+      });
+    });
+    // ...and once the API answers that the session is now another account's, signed in from
+    // another tab, the page reloads under that account: nothing read with its session is shown
+    // under this one's name, and nothing more is sent.
+    effect(() => {
+      if (this.shown.changed() > 0)
+        untracked(() => {
+          this.document.location.reload();
+        });
+    });
+  }
 
   async refresh(): Promise<void> {
     const revision = ++this.revision;

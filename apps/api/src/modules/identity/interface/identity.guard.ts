@@ -1,6 +1,6 @@
 import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { type Permission, type ResourceContext, Secret } from '@shipkeep/domain';
+import { ConflictError, type Permission, type ResourceContext, Secret } from '@shipkeep/domain';
 import type { Response } from 'express';
 
 import { AppConfig } from '../../../platform/config/app-config';
@@ -26,6 +26,15 @@ import { ROUTE_ACCESS, type RouteAccess, routeTarget } from './route-access';
 
 export { AllowAnonymous } from '../../../platform/http/allow-anonymous';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+/** The header in which the web UI names the account its page shows (#692). */
+export const SHOWN_ACCOUNT = 'shipkeep-account';
+
+function sessionAccountChanged(): ConflictError {
+  return new ConflictError(
+    'session_account_changed',
+    'Another account signed in from this browser since this page loaded. Reload the page.',
+  );
+}
 
 /** Undeclared routes deny access, including otherwise valid credentials. */
 @Injectable()
@@ -86,6 +95,12 @@ export class IdentityGuard implements CanActivate {
         if (error instanceof AuthenticationError) this.failedSessions.record(ip, Date.now());
         throw error;
       });
+    // The page that sends a request names the account it shows (#692). The session cookie is the
+    // browser's, shared by every tab: once another tab signed in as someone else, it neither
+    // answers nor acts for this page, which reloads under the account now signed in. Checked
+    // before anything about the target, so the refusal tells nothing of it.
+    const shown = request.headers[SHOWN_ACCOUNT];
+    if (shown !== undefined && shown !== user.id) throw sessionAccountChanged();
     if (access.kind === 'tenant') await this.tenants.require(user.id, access.permission, target);
     request.identity = {
       kind: 'session',

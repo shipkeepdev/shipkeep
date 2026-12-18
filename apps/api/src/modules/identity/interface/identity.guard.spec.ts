@@ -171,6 +171,44 @@ describe('identity HTTP guards', () => {
     expect(JSON.stringify(response.body)).not.toContain('test-hash');
   });
 
+  it('refuses a request from a page that shows another account than the session (#692)', async () => {
+    // The page names the account it shows; the session now belongs to someone else.
+    const other = await http()
+      .post('/fixture/private')
+      .set('Cookie', cookie)
+      .set('Origin', origin)
+      .set('X-Shipkeep-CSRF', csrf)
+      .set('Shipkeep-Account', 'someone-else')
+      .expect(409);
+    expect(other.body).toMatchObject({ code: 'session_account_changed' });
+    // Refused before the target is looked at: nothing about it leaks.
+    await http()
+      .get(
+        '/fixture/resources/019d0000-0000-7000-8000-000000000001/019d0000-0000-7000-8000-000000000002/019d0000-0000-7000-8000-000000000003',
+      )
+      .set('Cookie', cookie)
+      .set('Shipkeep-Account', 'someone-else')
+      .expect(409);
+    expect(requireTenant).not.toHaveBeenCalled();
+    // The account the session belongs to, or no header at all (API clients), goes through.
+    await http()
+      .get('/fixture/private')
+      .set('Cookie', cookie)
+      .set('Shipkeep-Account', 'user-id')
+      .expect(200);
+    await http().get('/fixture/private').set('Cookie', cookie).expect(200);
+    // An API token names its account itself: the header plays no part.
+    authenticateToken.mockResolvedValue({
+      user: { id: 'token-user', email: 'token@example.com', displayName: null, securityVersion: 1 },
+      token: { id: 'token-id', expiresAt: new Date(Date.now() + 60000) },
+    } as unknown as Awaited<ReturnType<ApiTokenAuthentication['authenticate']>>);
+    await http()
+      .post('/fixture/token')
+      .set('Authorization', `Bearer ${value}`)
+      .set('Shipkeep-Account', 'someone-else')
+      .expect(201);
+  });
+
   it('denies undeclared routes even with valid session or bearer credentials', async () => {
     await http().get('/fixture/undeclared').set('Cookie', cookie).expect(401);
     await http().get('/fixture/undeclared').set('Authorization', `Bearer ${value}`).expect(401);

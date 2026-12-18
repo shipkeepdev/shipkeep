@@ -228,6 +228,37 @@ describe('organizations and roles in Chromium', () => {
     await page.context().close();
   });
 
+  it('reloads a tab under the account another tab signed in, and shows it nothing of the previous one (#692)', async () => {
+    const context = await fixture.newContext();
+    const first = await context.newPage();
+    watchProblems(first);
+    await signIn(first, 'tenant-owner@example.com');
+    await first.goto(`/orgs/${organizationId}`);
+    await first.evaluate(() => {
+      (globalThis as unknown as { sameTab: boolean }).sameTab = true;
+    });
+    // Another tab of the same browser signs in as someone else: the cookie is that account's now.
+    const second = await context.newPage();
+    await signIn(second, outsiderEmail);
+    // The first tab still shows the previous account. Its next request names it, and the API
+    // refuses it rather than answer with the other account's session.
+    const [refused] = await Promise.all([
+      first.waitForResponse((response) => response.status() === 409),
+      first.getByRole('link', { name: 'Applications', exact: true }).first().click(),
+    ]);
+    expect(((await refused.json()) as { code?: string }).code).toBe('session_account_changed');
+    // The tab reloads under the account now signed in, which sees only its own organization.
+    await first.waitForFunction(
+      () => (globalThis as unknown as { sameTab?: boolean }).sameTab === undefined,
+    );
+    const menu = first.locator('button[aria-haspopup="menu"]').first();
+    await menu.click();
+    await first.getByRole('menuitem', { name: 'Other', exact: true }).waitFor();
+    expect(await first.getByRole('menuitem', { name: 'Acme', exact: true }).count()).toBe(0);
+    expect(problems.filter((problem) => !problem.includes('409'))).toEqual([]);
+    await context.close();
+  });
+
   it('applies role changes on the next request', async () => {
     const organization = `${API}/${organizationId}`;
     const project = `${organization}/projects/${projectId}`;

@@ -89,6 +89,33 @@ describe('browser identity transport', () => {
     );
     expect(cancelled.signal.aborted).toBe(true);
   });
+  it('names the account the page shows on every request but the sign-in ones (#692)', () => {
+    const read = browserRequest(
+      new Request(`${origin}/api/v1/organizations`, { headers: { 'Shipkeep-Account': 'forged' } }),
+      origin,
+      '',
+      undefined,
+      'account-a',
+    );
+    expect(read.headers.get('Shipkeep-Account')).toBe('account-a');
+    // Signing in finds out whose session it is: no account is named there.
+    const session = browserRequest(
+      new Request(`${origin}/api/v1/auth/session`),
+      origin,
+      '',
+      undefined,
+      'account-a',
+    );
+    expect(session.headers.has('Shipkeep-Account')).toBe(false);
+    // Signed out, a page names none, and a caller cannot name one for it.
+    const anonymous = browserRequest(
+      new Request(`${origin}/api/v1/organizations`, { headers: { 'Shipkeep-Account': 'forged' } }),
+      origin,
+      '',
+    );
+    expect(anonymous.headers.has('Shipkeep-Account')).toBe(false);
+  });
+
   it('does not fall back to insecure or ambiguous CSRF cookies', () => {
     for (const cookie of [
       `shipkeep_csrf=${csrf}`,
