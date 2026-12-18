@@ -83,9 +83,28 @@ export function newMutationKey(): string {
 }
 
 /**
+ * The routes that act for no account the page shows: finding out or establishing whose session it
+ * is, and signing out, which ends the browser's session whoever it belongs to. Every other session
+ * request names the account, the account routes under `/auth/` (profile, sessions, second factor)
+ * included, so a page that shows one account never changes another's (#692).
+ */
+const SIGNING_IN: ReadonlySet<string> = new Set(
+  [
+    'login',
+    'logout',
+    'register',
+    'verification/request',
+    'verify',
+    'reset/request',
+    'reset',
+    'options',
+    'session',
+  ].map((path) => `/api/v1/auth/${path}`),
+);
+
+/**
  * Cookie credentials never leave this origin, follow redirects, or enter browser storage. A request
- * names the account its page shows, `account`, except the sign-in routes under `/api/v1/auth/`,
- * which find out whose session it is (#692).
+ * names the account its page shows, `account`, except the sign-in routes (`SIGNING_IN`).
  */
 export function browserRequest(
   input: Request,
@@ -106,8 +125,7 @@ export function browserRequest(
   headers.delete('origin');
   headers.delete('x-shipkeep-csrf');
   headers.delete(SHOWN_ACCOUNT_HEADER);
-  if (account && !url.pathname.startsWith('/api/v1/auth/'))
-    headers.set(SHOWN_ACCOUNT_HEADER, account);
+  if (account && !SIGNING_IN.has(url.pathname)) headers.set(SHOWN_ACCOUNT_HEADER, account);
   if (!['GET', 'HEAD', 'OPTIONS'].includes(input.method)) {
     const name = `${url.protocol === 'https:' ? '__Host-' : ''}shipkeep_csrf=`;
     const values = cookie

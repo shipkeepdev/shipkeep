@@ -115,6 +115,35 @@ describe('browser identity transport', () => {
     );
     expect(anonymous.headers.has('Shipkeep-Account')).toBe(false);
   });
+  it('names the account on the account routes under /auth/, not on those that sign in (#692)', () => {
+    const named = (path: string, method = 'POST') =>
+      browserRequest(
+        new Request(`${origin}/api/v1/auth/${path}`, { method }),
+        origin,
+        '',
+        undefined,
+        'account-a',
+      ).headers.get('Shipkeep-Account');
+    // A page that still shows A must not change B's profile, sessions or second factor.
+    for (const path of ['profile', 'sessions/revoke-others', 'sessions/s-1/revoke', 'mfa/disable'])
+      expect(named(path)).toBe('account-a');
+    expect(named('sessions', 'GET')).toBe('account-a');
+    // Finding out or establishing whose session it is names no account, nor does signing the
+    // browser out.
+    for (const path of [
+      'login',
+      'logout',
+      'register',
+      'verification/request',
+      'verify',
+      'reset/request',
+      'reset',
+    ])
+      expect(named(path)).toBeNull();
+    for (const path of ['session', 'options']) expect(named(path, 'GET')).toBeNull();
+    // A path that only starts like a sign-in route is not one.
+    expect(named('sessions-extra')).toBe('account-a');
+  });
 
   it('does not fall back to insecure or ambiguous CSRF cookies', () => {
     for (const cookie of [

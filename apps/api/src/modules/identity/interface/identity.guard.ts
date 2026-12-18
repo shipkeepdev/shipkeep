@@ -98,7 +98,8 @@ export class IdentityGuard implements CanActivate {
     // The page that sends a request names the account it shows (#692). The session cookie is the
     // browser's, shared by every tab: once another tab signed in as someone else, it neither
     // answers nor acts for this page, which reloads under the account now signed in. Checked
-    // before anything about the target, so the refusal tells nothing of it.
+    // before the target is looked up, so the refusal tells nothing of it; only the route's syntax
+    // check (routeTarget, above) runs earlier, and its refusal is the same for everyone.
     const shown = request.headers[SHOWN_ACCOUNT];
     if (shown !== undefined && shown !== user.id) throw sessionAccountChanged();
     if (access.kind === 'tenant') await this.tenants.require(user.id, access.permission, target);
