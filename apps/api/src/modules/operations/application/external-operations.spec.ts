@@ -579,9 +579,39 @@ describe('external operations', () => {
           return Promise.reject(new OperationAbandoned(refusal));
         },
       };
-      await expect(memory.operations.run(ORG, id, () => NOW, lost)).rejects.toBe(refusal);
+      // Its refusal is stale: the operation is the other attempt's, still under way.
+      await expect(memory.operations.run(ORG, id, () => NOW, lost)).rejects.toThrow(
+        'external operation in progress',
+      );
       expect(memory.rows.get(id)?.state).toBe('pending');
       expect(memory.events).toEqual([]);
+    });
+
+    it('follows what another attempt recorded meanwhile rather than its own stale refusal (CodeRabbit on #703)', async () => {
+      const memory = memoryOperations();
+      const h = handler();
+      const { subject } = abandoning(h);
+      memory.operations.register('registry_tag_deletion', h.subject);
+      const id = await begin(memory.operations);
+      const recorded = { deleted: ['1'], kept: [], absent: [], failed: [] };
+      const lost: OperationHandler<Intent, Result> = {
+        ...subject,
+        apply: () => {
+          // Another attempt took it over past the claim and recorded what it did.
+          const row = memory.rows.get(id);
+          if (row)
+            memory.rows.set(id, {
+              ...row,
+              state: 'applied',
+              result: recorded,
+              claimedUntil: new Date(NOW.getTime() + 1),
+            });
+          return Promise.reject(new OperationAbandoned(refusal));
+        },
+      };
+      const ended = await memory.operations.run(ORG, id, () => NOW, lost);
+      expect(ended).toMatchObject({ state: 'completed', result: recorded });
+      expect(memory.events.map((event) => event.type)).toEqual(['test.applied']);
     });
 
     it('hands the handler the operation as claimed: its attempts count this one', async () => {
@@ -602,6 +632,62 @@ describe('external operations', () => {
       await expect(memory.operations.run(ORG, id, () => NOW)).rejects.toThrow('GitHub');
       expect((await memory.operations.run(ORG, id, () => NOW)).state).toBe('completed');
       expect(seen).toEqual([1, 2]);
+    });
+
+    it('lets go of an opted-in claim whatever fails once it is taken, never of a recorded one (CodeRabbit on #703)', async () => {
+      const failures = {
+        // Reading the claimed operation again.
+        reread: (memory: ReturnType<typeof memoryOperations>) => {
+          const find = memory.store.find.bind(memory.store);
+          let reads = 0;
+          memory.store.find = (...args) =>
+            ++reads === 2 ? Promise.reject(new Error('storage down')) : find(...args);
+        },
+        // Recording what the change did.
+        result: (memory: ReturnType<typeof memoryOperations>) => {
+          const applied = memory.store.applied.bind(memory.store);
+          let calls = 0;
+          memory.store.applied = (...args) =>
+            ++calls === 1 ? Promise.reject(new Error('storage down')) : applied(...args);
+        },
+      };
+      for (const [name, fail] of Object.entries(failures)) {
+        const memory = memoryOperations();
+        const h = handler();
+        memory.operations.register('registry_tag_deletion', {
+          ...h.subject,
+          releaseOnFailure: true,
+        });
+        const id = await begin(memory.operations);
+        fail(memory);
+        await expect(
+          memory.operations.run(ORG, id, () => NOW),
+          name,
+        ).rejects.toThrow('storage down');
+        expect(memory.rows.get(id), name).toMatchObject({ state: 'pending', claimedUntil: null });
+        expect((await memory.operations.run(ORG, id, () => NOW)).state, name).toBe('completed');
+      }
+      // The abandonment's own transaction failing: its audit store down.
+      let down = true;
+      const memory = memoryOperations({ failingAudit: () => down });
+      const { subject } = abandoning(handler());
+      memory.operations.register('registry_tag_deletion', { ...subject, releaseOnFailure: true });
+      const id = await begin(memory.operations);
+      await expect(memory.operations.run(ORG, id, () => NOW)).rejects.toThrow('audit store down');
+      expect(memory.rows.get(id)).toMatchObject({ state: 'pending', claimedUntil: null });
+      down = false;
+      await expect(memory.operations.run(ORG, id, () => NOW)).rejects.toBe(refusal);
+      expect(memory.rows.get(id)?.state).toBe('abandoned');
+      // Recorded, an operation keeps its claim when its audit fails: there is nothing to let go.
+      const audited = memoryOperations({ failingAudit: () => true });
+      audited.operations.register('registry_tag_deletion', {
+        ...handler().subject,
+        releaseOnFailure: true,
+      });
+      const kept = await begin(audited.operations);
+      await expect(audited.operations.run(ORG, kept, () => NOW)).rejects.toThrow('audit store');
+      expect(audited.rows.get(kept)?.state).toBe('applied');
+      expect(audited.rows.get(kept)?.claimedUntil).not.toBeNull();
     });
 
     it('lets the next attempt take over at once when its kind refuses a change made twice', async () => {

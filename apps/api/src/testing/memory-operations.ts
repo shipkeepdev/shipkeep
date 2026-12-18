@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { DomainEvent } from '@shipkeep/domain';
 
 import type { DomainEventBus } from '../platform/events/domain-event-bus';
@@ -21,6 +23,8 @@ const LEAVES: Record<'completed' | 'abandoned' | 'unverified', OperationState[]>
 /**
  * External operations in memory, for unit tests: the store keeps the conditional rules of the
  * PostgreSQL one, and a transaction whose events fail to publish leaves the operation as it was.
+ * Transactions run one at a time, each owned by the async flow that opened it, where a nested one
+ * joins: what a key's lock serializes in PostgreSQL is serialized here too (CodeRabbit on #703).
  */
 export interface MemoryOperations {
   readonly operations: ExternalOperations;
@@ -41,25 +45,34 @@ export function memoryOperations(
   const scheduled: string[] = [];
   const watched: string[] = [];
   const events: DomainEvent[] = [];
-  let pending: (() => void)[] | undefined;
+  // The transaction of the async flow that opened it, and the end of the one under way.
+  const owner = new AsyncLocalStorage<symbol>();
+  let free: Promise<void> = Promise.resolve();
   const store: ExternalOperationStore = {
     async tenant(_organizationId, work) {
-      if (pending) return work();
-      // A transaction: the row changes it made apply only if it ends without an error.
-      pending = [];
-      const snapshot = new Map([...rows].map(([id, row]) => [id, { ...row }]));
-      const published = events.length;
+      // Within its owner's transaction, a nested one joins it.
+      if (owner.getStore()) return work();
+      const previous = free;
+      let done: () => void = () => undefined;
+      free = new Promise<void>((resolve) => (done = resolve));
+      await previous;
       try {
-        const value = await work();
-        return value;
-      } catch (error: unknown) {
-        rows.clear();
-        for (const [id, row] of snapshot) rows.set(id, row);
-        // The audit rows go with the transaction too.
-        events.length = published;
-        throw error;
+        return await owner.run(Symbol('transaction'), async () => {
+          // A transaction: the row changes it made apply only if it ends without an error.
+          const snapshot = new Map([...rows].map(([id, row]) => [id, { ...row }]));
+          const published = events.length;
+          try {
+            return await work();
+          } catch (error: unknown) {
+            rows.clear();
+            for (const [id, row] of snapshot) rows.set(id, row);
+            // The audit rows go with the transaction too.
+            events.length = published;
+            throw error;
+          }
+        });
       } finally {
-        pending = undefined;
+        done();
       }
     },
     insert: (operation) => {
@@ -83,7 +96,11 @@ export function memoryOperations(
       const row = rows.get(id);
       return Promise.resolve(row && row.organizationId === organizationId ? { ...row } : undefined);
     },
-    lockKey: () => Promise.resolve(),
+    // Transactions run one at a time: holding one holds the key until it ends.
+    lockKey: () =>
+      owner.getStore()
+        ? Promise.resolve()
+        : Promise.reject(new Error('a key is locked within a transaction')),
     keyed: (organizationId, key) => {
       const found = [...rows.values()]
         .filter(

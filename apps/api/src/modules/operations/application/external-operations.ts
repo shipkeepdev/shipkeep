@@ -152,62 +152,16 @@ export class ExternalOperations {
       const mine = await this.store.tenant(organizationId, () =>
         this.store.claim(organizationId, id, taken, claim),
       );
-      if (mine) {
-        // As claimed: its attempts count this one, so the handler can tell a first attempt, before
-        // which nothing was sent outside.
-        operation = await this.read(organizationId, id);
-        // The handler starts nothing outside past this deadline, so that by the time another
-        // attempt may take over, this one's client has given up on every change it sent. A
-        // registry may still carry out late a request it received: that limit no client can fence
-        // is documented in ADR 0036 and pinned by the residual-risk tests of image retention. The
-        // signal aborts at the deadline too, by the clock's time, the wall clock outside tests,
-        // timed from now that the claim is held; and when the job is cancelled, if it is first.
-        const deadline = claim.getTime() - CLAIM_MARGIN_MS;
-        const stop = new AbortController();
-        const left = deadline - clock().getTime();
-        const timer =
-          left > 0
-            ? setTimeout(() => {
-                stop.abort();
-              }, left)
-            : undefined;
-        if (left <= 0) stop.abort();
-        const signal = cancel ? AbortSignal.any([stop.signal, cancel]) : stop.signal;
-        const fence: ClaimFence = {
-          inTime: () => !signal.aborted && clock().getTime() < deadline,
-          signal,
-        };
-        let result: unknown;
-        let made = true;
+      if (mine)
         try {
-          result = await handler.apply(operation, fence);
+          await this.attempt(organizationId, id, handler, clock, claim, cancel);
         } catch (error: unknown) {
-          const now = clock();
-          // Known not to have happened: ended so, audited once, and the refusal is the answer.
-          if (error instanceof OperationAbandoned && handler.abandoned) {
-            await this.endAbandoned(operation, handler, error.refusal, now, claim);
-            throw error.refusal;
-          }
-          // Stopped at its fence, by its deadline or its job's end: another attempt goes on from
-          // there, whatever the operation's age. Only an outcome that stays unknowable past seven
-          // days ends it unverified.
-          if (!fence.inTime() || !overdue(operation, now)) {
-            if (handler.releaseOnFailure) await this.release(organizationId, id, claim);
-            throw error;
-          }
-          // Only a pending operation ends unverified: one that another attempt recorded meanwhile
-          // completes below with that attempt's result.
-          await this.endUnverified(operation, handler, now, claim);
-          made = false;
-        } finally {
-          clearTimeout(timer);
+          // Whatever failed once the claim was taken, a kind that allows it lets the next attempt
+          // take over at once. Only while the row is pending and the claim still this attempt's:
+          // a recorded operation, or one another attempt holds, stays as it is.
+          if (handler.releaseOnFailure) await this.release(organizationId, id, claim);
+          throw error;
         }
-        // An attempt that took over past the claim records its own result: this one is dropped.
-        if (made)
-          await this.store.tenant(organizationId, () =>
-            this.store.applied(organizationId, id, result, clock(), claim),
-          );
-      }
       operation = await this.read(organizationId, id);
       if (ENDED.has(operation.state)) return operation;
     }
@@ -222,6 +176,73 @@ export class ExternalOperations {
       await this.events.publish(handler.completed(operation, result, now));
     });
     return this.read(organizationId, id);
+  }
+
+  /**
+   * One attempt under the claim `claim`: applies the operation and records what it did, or ends
+   * it abandoned or unverified. Returns without recording anything when another attempt took the
+   * operation over meanwhile: the caller then follows what is stored.
+   */
+  private async attempt(
+    organizationId: string,
+    id: string,
+    handler: OperationHandler,
+    clock: () => Date,
+    claim: Date,
+    cancel?: AbortSignal,
+  ): Promise<void> {
+    // As claimed: its attempts count this one, so the handler can tell a first attempt, before
+    // which nothing was sent outside.
+    const operation = await this.read(organizationId, id);
+    // The handler starts nothing outside past this deadline, so that by the time another attempt
+    // may take over, this one's client has given up on every change it sent. A registry may still
+    // carry out late a request it received: that limit no client can fence is documented in ADR
+    // 0036 and pinned by the residual-risk tests of image retention. The signal aborts at the
+    // deadline too, by the clock's time, the wall clock outside tests, timed from now that the
+    // claim is held; and when the job is cancelled, if it is first.
+    const deadline = claim.getTime() - CLAIM_MARGIN_MS;
+    const stop = new AbortController();
+    const left = deadline - clock().getTime();
+    const timer =
+      left > 0
+        ? setTimeout(() => {
+            stop.abort();
+          }, left)
+        : undefined;
+    if (left <= 0) stop.abort();
+    const signal = cancel ? AbortSignal.any([stop.signal, cancel]) : stop.signal;
+    const fence: ClaimFence = {
+      inTime: () => !signal.aborted && clock().getTime() < deadline,
+      signal,
+    };
+    let result: unknown;
+    try {
+      result = await handler.apply(operation, fence);
+    } catch (error: unknown) {
+      const now = clock();
+      // Known not to have happened: ended so, audited once, and the refusal is the answer. Unless
+      // another attempt took it over meanwhile: its refusal is then stale, and what is stored is
+      // followed instead (CodeRabbit on #703).
+      if (error instanceof OperationAbandoned && handler.abandoned) {
+        if (await this.endAbandoned(operation, handler, error.refusal, now, claim))
+          throw error.refusal;
+        return;
+      }
+      // Stopped at its fence, by its deadline or its job's end: another attempt goes on from
+      // there, whatever the operation's age. Only an outcome that stays unknowable past seven days
+      // ends it unverified.
+      if (!fence.inTime() || !overdue(operation, now)) throw error;
+      // Only a pending operation ends unverified: one that another attempt recorded meanwhile
+      // completes with that attempt's result.
+      await this.endUnverified(operation, handler, now, claim);
+      return;
+    } finally {
+      clearTimeout(timer);
+    }
+    // An attempt that took over past the claim records its own result: this one is dropped.
+    await this.store.tenant(organizationId, () =>
+      this.store.applied(organizationId, id, result, clock(), claim),
+    );
   }
 
   /**
@@ -276,18 +297,22 @@ export class ExternalOperations {
     });
   }
 
-  /** Only while the attempt that abandons it still holds its claim: another may have taken over. */
+  /**
+   * Only while the attempt that abandons it still holds its claim: another may have taken over.
+   * Whether it ended it.
+   */
   private async endAbandoned(
     operation: ExternalOperation,
     handler: OperationHandler,
     refusal: DomainError,
     now: Date,
     claim: Date,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { organizationId, id } = operation;
-    await this.store.tenant(organizationId, async () => {
-      if (!(await this.store.end(organizationId, id, 'abandoned', now, claim))) return;
+    return this.store.tenant(organizationId, async () => {
+      if (!(await this.store.end(organizationId, id, 'abandoned', now, claim))) return false;
       await this.events.publish(handler.abandoned?.(operation, refusal, now) ?? []);
+      return true;
     });
   }
 
