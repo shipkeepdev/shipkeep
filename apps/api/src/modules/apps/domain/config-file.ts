@@ -28,7 +28,23 @@ export class ConfigWrittenUnrecordedError extends DomainError {
 
   constructor() {
     super(
-      'The change may have been written to the repository, and is not recorded yet: it will be. Send it again for its answer; it is not written twice.',
+      'The change may have been written to the repository, and is not recorded yet: it will be. Sent again with the same key, it answers what was written, and is not written twice.',
+    );
+  }
+}
+
+/**
+ * A change whose outcome stayed unknowable: written or not, nobody could check it for seven days,
+ * and it ended so (ADR 0036). Nothing will record it any more: whoever asked checks the repository
+ * before sending it again.
+ */
+export class ConfigWriteUnverifiedError extends DomainError {
+  readonly kind = 'conflict' as const;
+  readonly code = 'config_write_unverified';
+
+  constructor() {
+    super(
+      'Whether this change was written could not be checked. Look at the repository before sending it again.',
     );
   }
 }

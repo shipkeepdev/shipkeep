@@ -86,6 +86,18 @@ export class ConfigChangeOperation implements OnModuleInit {
             : {}),
         }),
       ],
+      // Another operation recorded this very write first: it is audited once, as theirs.
+      repeated: (operation, result, earlier, now) => [
+        event('application.config_write_repeated', operation, now, {
+          via: result.via,
+          commitSha: result.commitSha,
+          url: result.url,
+          ...(result.via === 'pull_request'
+            ? { pullRequest: result.number, pullRequestBranch: result.branch }
+            : {}),
+          earlierOperationId: earlier,
+        }),
+      ],
       abandoned: (operation, refusal, now) => [
         event('application.config_write_failed', operation, now, { code: refusal.code }),
       ],
@@ -105,12 +117,6 @@ export class ConfigChangeOperation implements OnModuleInit {
     const { intent, organizationId } = operation;
     // Nothing was sent outside before a first attempt: a refusal then is known.
     const first = operation.attempts === 1;
-    try {
-      await this.authorize(organizationId, intent, request);
-    } catch (error: unknown) {
-      if (first && refused(error)) throw new OperationAbandoned(error);
-      throw error;
-    }
     const earlier = () =>
       this.repositories.writtenChange(
         organizationId,
@@ -118,10 +124,19 @@ export class ConfigChangeOperation implements OnModuleInit {
         intent.changeId,
         intent.base,
       );
-    // An earlier attempt may have written it before it could say so: found, it is not written again.
+    // An earlier attempt may have written it before it could say so. Looking is read only, within
+    // the operation's organization and repository: found, it is recorded as who asked then, and
+    // nothing is written again, whatever they may do now (CodeRabbit on #704).
     if (!first) {
       const found = await earlier();
       if (found) return found;
+    }
+    // Writing needs who asked to be allowed to now.
+    try {
+      await this.authorize(organizationId, intent, request);
+    } catch (error: unknown) {
+      if (first && refused(error)) throw new OperationAbandoned(error);
+      throw error;
     }
     try {
       return await this.repositories.writeConfig(

@@ -31,6 +31,7 @@ import {
 import { configChangeResult, type ConfigChangeIntent } from '../domain/config-change';
 import {
   configFileChanged,
+  ConfigWriteUnverifiedError,
   ConfigWrittenUnrecordedError,
   type DiffLine,
   lineDiff,
@@ -99,6 +100,13 @@ export class RepositoryConfigs {
     private readonly operations: ExternalOperations,
     private readonly changes: ConfigChangeOperation,
   ) {}
+
+  /** How long, and by what clock, a request waits for another's attempt; tests set their own. */
+  private waiting = {
+    ms: WAIT_MS,
+    now: () => Date.now(),
+    sleep: (ms: number): Promise<unknown> => sleep(ms),
+  };
 
   /** The file at the branch's head, and whether the application runs what it holds. */
   async view(
@@ -202,7 +210,7 @@ export class RepositoryConfigs {
     const earlier = key ? await this.operations.keyed(organizationId, key) : undefined;
     if (earlier && replay) {
       replay.replayed = true;
-      return this.finish(context, organizationId, earlier);
+      return this.finish(context, target, earlier);
     }
     const mode = await this.transaction.runTenant(organizationId, () =>
       this.store.writeMode(target),
@@ -217,6 +225,14 @@ export class RepositoryConfigs {
       // the operation that wrote it records it, so nothing is recorded again here.
       const written = await this.repositories.writtenChange(organizationId, where, changeId);
       if (!written) throw configFileChanged();
+      // The operation of this very key may have written it meanwhile, its audit still to come:
+      // then the answer is that operation's, not GitHub's alone (CodeRabbit on #704).
+      const bound = key ? await this.operations.keyed(organizationId, key) : undefined;
+      if (bound && replay) {
+        replay.replayed = true;
+        return this.finish(context, target, bound);
+      }
+      await this.recheck(context, target);
       return written;
     }
     const text = writableText(file.text, document);
@@ -266,7 +282,7 @@ export class RepositoryConfigs {
       { permission: 'deploy.run', target: scope },
     );
     if (recorded.earlier && replay) replay.replayed = true;
-    return this.finish(context, organizationId, recorded.id);
+    return this.finish(context, target, recorded.id);
   }
 
   /**
@@ -277,19 +293,26 @@ export class RepositoryConfigs {
    */
   private async finish(
     context: SecurityContext,
-    organizationId: string,
+    target: ApplicationTarget,
     id: string,
   ): Promise<WrittenConfigChange> {
+    const { organizationId } = target;
     const handler = this.changes.handler(context);
-    const until = Date.now() + WAIT_MS;
+    const { ms, now, sleep: pause } = this.waiting;
+    const until = now() + ms;
     let operation: ExternalOperation | undefined;
     for (let delay = 50; !operation; delay = Math.min(delay * 2, 1000)) {
       try {
         operation = await this.operations.run(organizationId, id, undefined, handler);
       } catch (error: unknown) {
-        if (error instanceof OperationInProgress && Date.now() < until) {
-          await sleep(delay);
-          continue;
+        // Never past the wait: no sleep beyond it, and no attempt started after it, which could
+        // ask GitHub again (CodeRabbit on #704).
+        if (error instanceof OperationInProgress) {
+          const left = until - now();
+          if (left > 0) {
+            await pause(Math.min(delay, left));
+            if (now() < until) continue;
+          }
         }
         if (isDomainError(error) && (await this.stateOf(organizationId, id)) === 'abandoned')
           throw error;
@@ -303,13 +326,39 @@ export class RepositoryConfigs {
       }
     }
     const written = configChangeResult(operation.result);
-    if (operation.state === 'completed' && written) return written;
+    if (operation.state === 'completed' && written) {
+      // Whatever it waited for, or whoever made it: the caller may still see it now.
+      await this.recheck(context, target);
+      return written;
+    }
     if (operation.state === 'abandoned')
       throw new ConflictError(
         'config_change_not_written',
         'This change was not written: review it against the file as it is now.',
       );
+    // Ended with its outcome unknown: nothing will record it any more (CodeRabbit on #704).
+    if (operation.state === 'unverified') throw new ConfigWriteUnverifiedError();
     throw new ConfigWrittenUnrecordedError();
+  }
+
+  /**
+   * Before an answer about a change, in one short transaction under the account's lock: the
+   * caller's account, its browser session and `deploy.run` still hold. Nothing outside is asked.
+   */
+  private async recheck(context: SecurityContext, target: ApplicationTarget): Promise<void> {
+    const scope = {
+      organizationId: target.organizationId,
+      projectId: target.projectId,
+      environmentId: target.environmentId,
+    };
+    await this.accounts.run(
+      context,
+      async () => {
+        await this.accounts.assertSessionLive(context);
+        await this.access.require(context.userId, 'deploy.run', scope);
+      },
+      { permission: 'deploy.run', target: scope },
+    );
   }
 
   private async stateOf(organizationId: string, id: string): Promise<string | undefined> {

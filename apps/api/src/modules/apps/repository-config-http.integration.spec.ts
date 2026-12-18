@@ -43,6 +43,8 @@ scale:
   replicas: 1 # scale later
 `;
 const blobOf = (text: string) => createHash('sha1').update(text).digest('hex');
+/** The hash of the n-th commit the fake GitHub takes. */
+const commitOf = (n: number) => n.toString(16).padStart(40, 'e');
 
 /**
  * Issue #214: a Git application's shipkeep.yml as its repository holds it, whether the
@@ -64,6 +66,9 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
   const pulls: { head: string; base: string; title: string; body: string }[] = [];
   // #600: main's history from its head, newest first, which a lookup lists.
   let history = [HEAD];
+  /** Each change's own branch, at its head, and the pull request open from it. */
+  const changeBranches = new Map<string, string>();
+  const openPulls = new Map<string, { number: number; url: string }>();
   /** GitHub slow on each file read and write, within its client's 10 seconds a request. */
   let slowMs = 0;
   /** Whether each GitHub call ran inside an SQL transaction, and whether the account was free. */
@@ -108,7 +113,7 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
         private: true,
       }),
     branchHead: (_token, _fullName, branch) =>
-      Promise.resolve(branch === 'main' ? mainHead : undefined),
+      Promise.resolve(branch === 'main' ? mainHead : changeBranches.get(branch)),
     file: () => Promise.resolve(file),
     ...noGithubWrites,
     fileAt: async (_token, _fullName, path, ref) => {
@@ -117,11 +122,19 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
         ? { blobSha: blobOf(file), text: file }
         : undefined;
     },
-    createBranch: () => Promise.resolve(true),
+    // A change's branch and pull request stay on GitHub: an attempt that comes again finds them.
+    createBranch: (_token, _fullName, branch, commit) => {
+      if (changeBranches.has(branch)) return Promise.resolve(false);
+      changeBranches.set(branch, commit);
+      return Promise.resolve(true);
+    },
     commitMessage: (_token, _fullName, commit) => Promise.resolve(messages.get(commit)),
-    openPullRequestFrom: () => Promise.resolve(undefined),
-    // No pull request of the change was ever opened: a lookup finds none.
-    pullRequestFrom: () => Promise.resolve(undefined),
+    openPullRequestFrom: (_token, _fullName, head) => Promise.resolve(openPulls.get(head)),
+    pullRequestFrom: (_token, _fullName, head) => {
+      const pull = openPulls.get(head);
+      const headSha = changeBranches.get(head);
+      return Promise.resolve(pull && headSha ? { ...pull, headSha } : undefined);
+    },
     commits: (_token, _fullName, head, page) =>
       Promise.resolve(
         head === mainHead
@@ -150,26 +163,30 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
       }
       if (protectedBranches.has(change.branch)) return 'refused';
       written.push({ branch: change.branch, text: change.text });
-      messages.set('e'.repeat(40), change.message);
+      // Each commit its own hash, as GitHub gives.
+      const sha = commitOf(written.length);
+      messages.set(sha, change.message);
       if (change.branch === 'main') {
         file = change.text;
-        mainHead = 'e'.repeat(40);
+        mainHead = sha;
         history = [mainHead, ...history];
-      }
+      } else changeBranches.set(change.branch, sha);
       if (loseAnswers > 0) {
         // GitHub took it; its answer never came back.
         loseAnswers--;
         throw new ServiceUnavailableException('GitHub could not be reached.');
       }
       return {
-        commitSha: 'e'.repeat(40),
-        url: `https://github.com/acme-corp/storefront/commit/${'e'.repeat(40)}`,
+        commitSha: sha,
+        url: `https://github.com/acme-corp/storefront/commit/${sha}`,
       };
     },
     openPullRequest: async (_token, _fullName, request) => {
       await probe();
       pulls.push({ ...request });
-      return { number: 7, url: 'https://github.com/acme-corp/storefront/pull/7' };
+      const opened = { number: 7, url: 'https://github.com/acme-corp/storefront/pull/7' };
+      openPulls.set(request.head, opened);
+      return opened;
     },
     revoke: (token) => {
       revoked.push(token.expose());
@@ -344,7 +361,7 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
       via: 'pull_request',
       number: 7,
       url: 'https://github.com/acme-corp/storefront/pull/7',
-      commitSha: 'e'.repeat(40),
+      commitSha: commitOf(written.length),
     });
     const branch = (answer.body as { branch: string }).branch;
     expect(branch).toMatch(/^shipkeep\/config-[0-9a-f]{16}$/);
@@ -395,7 +412,7 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
     const committed = await fixture
       .post(`${path()}/changes`, 'owner', { config: next, blobSha: blobOf(FILE) })
       .expect(201);
-    expect(committed.body).toMatchObject({ via: 'commit', commitSha: 'e'.repeat(40) });
+    expect(committed.body).toMatchObject({ via: 'commit', commitSha: commitOf(written.length) });
     expect(written.at(-1)).toMatchObject({ branch: 'main' });
     // Sent again, as after an answer that never arrived: the branch moved on by this very change,
     // which is answered with its commit, not written twice.
@@ -588,7 +605,7 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
         const ended = await fixture.app.get(ExternalOperations).run(fixture.organizationId, id);
         expect(ended).toMatchObject({
           state: 'completed',
-          result: { via: 'commit', commitSha: 'e'.repeat(40) },
+          result: { via: 'commit', commitSha: commitOf(count + 1) },
         });
         expect(written).toHaveLength(count + 1);
         expect(await audited(id)).toHaveLength(1);
@@ -672,15 +689,88 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
       expect((await audited(id)).map((event) => event.actorId)).toEqual([userId]);
     });
 
-    it('keeps no credential in an operation', async () => {
+    it('keeps no credential in the operation of a change it writes', async () => {
+      const key = uuidv7();
+      await fixture.post(changes(), 'owner', change(15)).set('Idempotency-Key', key).expect(201);
+      const { id } = await latest();
       const rows = await admin.query<{ row: string }>(
-        `SELECT row_to_json(o)::text AS row FROM external_operations o
-         WHERE kind = 'repository_config_change'`,
+        'SELECT row_to_json(o)::text AS row FROM external_operations o WHERE id = $1',
+        [id],
       );
-      expect(rows.rows.length).toBeGreaterThanOrEqual(5);
-      for (const { row } of rows.rows)
-        for (const secret of ['ghs_token', 'jwt-for-', 'sk_test_fake', 'whsec_test', 'MIIEfake'])
-          expect(row).not.toContain(secret);
+      // The row is there: the check below cannot pass on nothing.
+      expect(rows.rows).toHaveLength(1);
+      const row = rows.rows[0]?.row ?? '';
+      expect(row).toContain('"actor"');
+      for (const secret of ['ghs_token', 'jwt-for-', 'sk_test_fake', 'whsec_test', 'MIIEfake', key])
+        expect(row).not.toContain(secret);
+    });
+
+    // CodeRabbit on #704.
+    it('audits once a change two users sent: written as the first, repeated as the second', async () => {
+      const count = written.length;
+      const opened = pulls.length;
+      const first = await fixture
+        .post(changes(), 'owner', change(16))
+        .set('Idempotency-Key', uuidv7())
+        .expect(201);
+      const { id: writer } = await latest();
+      // Another user, another key: GitHub holds the change already.
+      const second = await fixture
+        .post(changes(), 'environmentAdmin', change(16))
+        .set('Idempotency-Key', uuidv7())
+        .expect(201);
+      const { id: repeater } = await latest();
+      expect(second.body).toEqual(first.body);
+      expect([written.length, pulls.length]).toEqual([count + 1, opened + 1]);
+      const events = await auditLog().findMany({
+        where: {
+          action: { in: ['application.config_written', 'application.config_write_repeated'] },
+          targetId: applicationId,
+        },
+      });
+      const of = (id: string) =>
+        events
+          .filter((event) => (event.metadata as Record<string, unknown>)['operationId'] === id)
+          .map((event) => [event.action, event.actorId]);
+      expect(of(writer)).toEqual([['application.config_written', fixture.actors.owner.id]]);
+      expect(of(repeater)).toEqual([
+        ['application.config_write_repeated', fixture.actors.environmentAdmin.id],
+      ]);
+    });
+
+    it('records the commit GitHub took for someone whose role went before recovery came', async () => {
+      const operations = fixture.app.get(ExternalOperations);
+      const { id: userId, membershipId } = fixture.actors.environmentAdmin;
+      await admin.query(`UPDATE projects SET git_write_mode = 'commit' WHERE id = $1`, [
+        fixture.projectId,
+      ]);
+      const count = written.length;
+      loseAnswers = 1;
+      try {
+        await fixture
+          .post(changes(), 'environmentAdmin', change(17))
+          .set('Idempotency-Key', uuidv7())
+          .expect(503);
+        const { id } = await latest();
+        await admin.query(`UPDATE role_bindings SET role = 'viewer' WHERE membership_id = $1`, [
+          membershipId,
+        ]);
+        // Looking is read only, in the operation's own repository: no right to write is needed.
+        expect((await operations.run(fixture.organizationId, id)).state).toBe('completed');
+        expect(written).toHaveLength(count + 1);
+        expect((await audited(id)).map((event) => event.actorId)).toEqual([userId]);
+      } finally {
+        loseAnswers = 0;
+        await admin.query(`UPDATE role_bindings SET role = 'admin' WHERE membership_id = $1`, [
+          membershipId,
+        ]);
+        file = FILE;
+        mainHead = HEAD;
+        history = [HEAD];
+        await admin.query(`UPDATE projects SET git_write_mode = 'pull_request' WHERE id = $1`, [
+          fixture.projectId,
+        ]);
+      }
     });
   });
 });

@@ -6,7 +6,7 @@ import { memoryOperations } from '../../../testing/memory-operations';
 import type { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import type { DurableReplay } from '../../identity/application/durable-replay';
 import { AuthenticationError } from '../../identity/domain/identity-policy';
-import { ChangeLookupIncomplete } from '../../git/domain/github-api';
+import { ChangeLookupIncomplete, ChangePartlyWritten } from '../../git/domain/github-api';
 import type { TenantAccess } from '../../organizations/application/tenant-access';
 import { configFileChanged } from '../domain/config-file';
 
@@ -68,7 +68,8 @@ const replay = (request = 'd'.repeat(64)): DurableReplay => ({
 function world(
   options: {
     auditFails?: () => boolean;
-    moved?: string;
+    /** The file's blob when the branch moved on: given, or read at each request. */
+    moved?: string | (() => string | undefined);
     earlier?: WrittenConfigChange;
     write?: (fence: WriteFence | undefined) => Promise<WrittenConfigChange>;
     lookup?: () => Promise<WrittenConfigChange | undefined>;
@@ -116,7 +117,7 @@ function world(
         fullName: 'acme-corp/web',
         commitSha: HEAD,
         text: TEXT,
-        blobSha: options.moved ?? BLOB,
+        blobSha: (typeof options.moved === 'function' ? options.moved() : options.moved) ?? BLOB,
       });
     },
     writeConfig: async (
@@ -229,8 +230,8 @@ describe('a change written to its repository as a durable operation (#600)', () 
       ],
     ]);
     expect(JSON.stringify(w.memory.events)).not.toContain(SESSION);
-    // The first attempt checked the request's session before it wrote.
-    expect(w.sessions).toHaveLength(1);
+    // The first attempt checked the request's session before it wrote, and the answer after.
+    expect(w.sessions).toHaveLength(2);
   });
 
   it('names a change after what it asks for, so that sending it again finds it', async () => {
@@ -424,6 +425,8 @@ describe('authorization checked again before GitHub is written (#600)', () => {
     expect(w.writes).toHaveLength(1);
     // Recovery never checks a session it does not have.
     expect(w.sessions).toHaveLength(1);
+    // Nor does it ask GitHub to write before it looked for the earlier write: none there.
+    expect(w.lookups).toEqual([HEAD]);
     const weekLater = new Date(Date.now() + 8 * 24 * 3600 * 1000);
     expect((await w.memory.operations.run(ORG, id, () => weekLater)).state).toBe('unverified');
     expect(w.memory.events.map((event) => [event.type, event.payload])).toEqual([
@@ -470,5 +473,148 @@ describe('a change sent again after the branch moved on (#214)', () => {
       ),
     ).rejects.toMatchObject({ code: 'config_unchanged' });
     expect([w.writes, w.memory.rows.size]).toEqual([[], 0]);
+  });
+});
+
+// CodeRabbit on #704.
+describe('a change found, waited for or repeated (#600)', () => {
+  it('records the write an earlier attempt made even once who asked lost the right to write', async () => {
+    let calls = 0;
+    let refusing = false;
+    const w = world({
+      // GitHub took the change; its answer never came back.
+      write: () => {
+        calls++;
+        return Promise.reject(new ServiceUnavailableException('GitHub could not be reached.'));
+      },
+      lookup: () => Promise.resolve(calls > 0 ? PULL : undefined),
+      deny: () => refusing,
+    });
+    await expect(
+      w.configs.change(context, target, APPLICATION, document(), BLOB),
+    ).rejects.toMatchObject({ code: 'config_written_unrecorded' });
+    refusing = true;
+    // Recovery looks first, read only: found, it is recorded as who asked, and nothing is written.
+    expect((await w.memory.operations.run(ORG, w.only().id)).state).toBe('completed');
+    expect(w.writes).toHaveLength(1);
+    expect(w.memory.events.map((event) => [event.type, event.actor.id])).toEqual([
+      ['application.config_written', USER],
+    ]);
+  });
+
+  it('audits once the write two requests found: the second as repeated, naming the first', async () => {
+    const w = world();
+    const first = await w.configs.change(context, target, APPLICATION, document(), BLOB, replay());
+    // Another key, or none: GitHub answers the same pull request, written once.
+    const again = await w.configs.change(context, target, APPLICATION, document(), BLOB, {
+      ...replay(),
+      key: 'f'.repeat(64),
+    });
+    expect(again).toEqual(first);
+    const [written, repeated] = [...w.memory.rows.values()];
+    expect(w.memory.events.map((event) => [event.type, event.payload['operationId']])).toEqual([
+      ['application.config_written', written.id],
+      ['application.config_write_repeated', repeated.id],
+    ]);
+    expect(w.memory.events[1].payload).toMatchObject({ earlierOperationId: written.id });
+  });
+
+  it('checks the caller again before answering what it waited for: a role withdrawn meanwhile gets nothing', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let withdrawn = false;
+    const w = world({ write: () => held.then(() => PULL), deny: () => withdrawn });
+    const first = w.configs.change(context, target, APPLICATION, document(), BLOB, replay());
+    while (w.writes.length === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+    const waiting = w.configs.change(context, target, APPLICATION, document(), BLOB, replay());
+    // Its checks passed; then its role goes, while it waits.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    withdrawn = true;
+    release();
+    const answers = await Promise.allSettled([first, waiting]);
+    expect(answers.map((answer) => answer.status)).toEqual(['rejected', 'rejected']);
+    for (const answer of answers)
+      if (answer.status === 'rejected') expect(answer.reason).toBeInstanceOf(NotFoundError);
+    // The change was written and recorded all the same, once.
+    expect(w.only().state).toBe('completed');
+    expect(w.memory.events).toHaveLength(1);
+  });
+
+  it('answers through its operation a retry that finds the commit on GitHub while its audit is pending', async () => {
+    const branch: { moved?: string } = {};
+    const commit = {
+      via: 'commit' as const,
+      commitSha: 'e'.repeat(40),
+      url: `https://github.com/acme-corp/web/commit/${'e'.repeat(40)}`,
+    };
+    const w = world({ auditFails: () => true, moved: () => branch.moved, earlier: commit });
+    await expect(
+      w.configs.change(context, target, APPLICATION, document(), BLOB, replay()),
+    ).rejects.toMatchObject({ code: 'config_written_unrecorded' });
+    // A retry with the key that missed the operation before it read GitHub: the branch moved on.
+    branch.moved = 'f'.repeat(40);
+    const keyed = w.memory.operations.keyed.bind(w.memory.operations);
+    let lookups = 0;
+    w.memory.operations.keyed = (...args) =>
+      lookups++ === 0 ? Promise.resolve(undefined) : keyed(...args);
+    const retry = replay();
+    await expect(
+      w.configs.change(context, target, APPLICATION, document(), BLOB, retry),
+    ).rejects.toMatchObject({ code: 'config_written_unrecorded' });
+    expect(retry.replayed).toBe(true);
+    expect(w.memory.rows.size).toBe(1);
+  });
+
+  it('never starts an attempt after its wait, and never sleeps past it', async () => {
+    let clock = 0;
+    const slept: number[] = [];
+    const w = world({ write: () => new Promise<WrittenConfigChange>(() => undefined) });
+    const first = w.configs.change(context, target, APPLICATION, document(), BLOB, replay());
+    void first.catch(() => undefined);
+    while (w.writes.length === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+    w.configs['waiting'] = {
+      ms: 15_000,
+      now: () => clock,
+      sleep: (ms: number) => {
+        slept.push(ms);
+        clock += ms;
+        return Promise.resolve();
+      },
+    };
+    const run = w.memory.operations.run.bind(w.memory.operations);
+    const runs: number[] = [];
+    w.memory.operations.run = (...args) => {
+      runs.push(clock);
+      return run(...args);
+    };
+    await expect(
+      w.configs.change(context, target, APPLICATION, document(), BLOB, replay()),
+    ).rejects.toMatchObject({ code: 'config_written_unrecorded' });
+    expect(slept.reduce((total, ms) => total + ms, 0)).toBe(15_000);
+    expect(runs.every((at) => at < 15_000)).toBe(true);
+  });
+
+  it('says a change ended unverified is unknown, and never promises it will be recorded', async () => {
+    const w = world({
+      write: () => Promise.reject(new ServiceUnavailableException('GitHub could not be reached.')),
+    });
+    // Recorded eight days ago, its attempt fails: past seven days, it ends unverified.
+    const old = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+    const answer = w.configs.change(context, target, APPLICATION, document(), BLOB, replay(), old);
+    await expect(answer).rejects.toMatchObject({
+      kind: 'conflict',
+      code: 'config_write_unverified',
+    });
+    await expect(answer).rejects.not.toHaveProperty('message', expect.stringMatching(/will be/));
+    expect(w.only().state).toBe('unverified');
+  });
+
+  it('never abandons a change whose pull request GitHub refused after its commit', async () => {
+    const w = world({ write: () => Promise.reject(new ChangePartlyWritten()) });
+    await expect(
+      w.configs.change(context, target, APPLICATION, document(), BLOB),
+    ).rejects.toMatchObject({ code: 'config_written_unrecorded' });
+    expect(w.only()).toMatchObject({ state: 'pending', claimedUntil: null });
+    expect(w.memory.events).toEqual([]);
   });
 });
