@@ -73,7 +73,7 @@ func (NetlinkLink) Conflicts(ctx context.Context, network, mine netip.Prefix) (f
 	}
 	defer done()
 	defer func() { err = cause(ctx, err) }()
-	own, _, err := find(conn)
+	held, err := networks(conn)
 	if err != nil {
 		return false, err
 	}
@@ -81,37 +81,64 @@ func (NetlinkLink) Conflicts(ctx context.Context, network, mine netip.Prefix) (f
 	inMine := func(prefix netip.Prefix) bool {
 		return mine.IsValid() && mine.Bits() <= prefix.Bits() && mine.Contains(prefix.Addr())
 	}
+	for _, prefix := range held {
+		if prefix.Overlaps(network) && !inMine(prefix) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Networks lists the networks of the server outside shipkeep0, those Conflicts checks: the prefix
+// of each of its addresses, and the destination of each IPv4 route but a default one. The server's
+// facts report those in private space (PrivatePrefixes, ADR 0037).
+func (NetlinkLink) Networks(ctx context.Context) (held []netip.Prefix, err error) {
+	conn, done, err := dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	defer func() { err = cause(ctx, err) }()
+	return networks(conn)
+}
+
+// networks lists the masked prefixes of the server's addresses, and of its IPv4 routes but a
+// default one, leaving out shipkeep0's: the address and the route it holds are the mesh's own.
+func networks(conn *rtnetlink.Conn) ([]netip.Prefix, error) {
+	own, _, err := find(conn)
+	if err != nil {
+		return nil, err
+	}
 	addresses, err := conn.Address.List()
 	if err != nil {
-		return false, fmt.Errorf("list addresses: %w", err)
+		return nil, fmt.Errorf("list addresses: %w", err)
 	}
+	var held []netip.Prefix
 	for _, address := range addresses {
 		if (own != 0 && address.Index == own) || address.Attributes == nil {
 			continue
 		}
 		if ip, ok := netip.AddrFromSlice(address.Attributes.Address); ok {
-			prefix := netip.PrefixFrom(ip.Unmap(), int(address.PrefixLength)).Masked()
-			if prefix.IsValid() && prefix.Overlaps(network) && !inMine(prefix) {
-				return true, nil
+			if prefix := netip.PrefixFrom(ip.Unmap(), int(address.PrefixLength)).Masked(); prefix.IsValid() {
+				held = append(held, prefix)
 			}
 		}
 	}
 	routes, err := conn.Route.List()
 	if err != nil {
-		return false, fmt.Errorf("list routes: %w", err)
+		return nil, fmt.Errorf("list routes: %w", err)
 	}
 	for _, route := range routes {
 		if route.Family != unix.AF_INET || route.DstLength == 0 || (own != 0 && route.Attributes.OutIface == own) {
 			continue
 		}
 		if ip, ok := netip.AddrFromSlice(route.Attributes.Dst); ok {
-			prefix := netip.PrefixFrom(ip.Unmap(), int(route.DstLength)).Masked()
-			if prefix.IsValid() && prefix.Overlaps(network) && !inMine(prefix) {
-				return true, nil
+			if prefix := netip.PrefixFrom(ip.Unmap(), int(route.DstLength)).Masked(); prefix.IsValid() {
+				held = append(held, prefix)
 			}
 		}
 	}
-	return false, nil
+	return held, nil
 }
 
 // Up implements Link.
