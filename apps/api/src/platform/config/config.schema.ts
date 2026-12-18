@@ -76,6 +76,16 @@ export const configSchema = z
       .regex(/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/, 'must be an IPv4 CIDR such as 10.210.0.0/16')
       .default('10.210.0.0/16'),
     /**
+     * How organizations' WireGuard ranges relate (ADR 0037): `unique` in the installation, or
+     * `per-organization`, repeated across organizations, for a shared control plane that holds
+     * more organizations than the pool has ranges. The way back to `unique` is closed once two
+     * ranges repeat.
+     */
+    SHIPKEEP_WIREGUARD_RANGES: z.preprocess(
+      emptyAsUnset,
+      z.enum(['unique', 'per-organization']).default('unique'),
+    ),
+    /**
      * The private IPv4 pool of container addresses, a /21 of it per server (ADR 0034). Set at
      * installation: it cannot change once servers are enrolled. Unset, the fleet module takes
      * 10.216.0.0/13 when it fits beside the WireGuard pool, and checks the rest. `off` turns the

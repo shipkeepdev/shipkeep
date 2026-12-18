@@ -33,6 +33,28 @@ describe('parseConfig', () => {
       expect(() => parseConfig({ ...minimal, TRUST_PROXY: value }), value).toThrow(/TRUST_PROXY/);
   });
 
+  // ADR 0037: ranges unique in the installation unless a shared control plane says otherwise.
+  it('takes unique or per-organization WireGuard ranges, unique when unset or empty', () => {
+    expect(parseConfig(minimal).SHIPKEEP_WIREGUARD_RANGES).toBe('unique');
+    expect(
+      parseConfig({ ...minimal, SHIPKEEP_WIREGUARD_RANGES: '' }).SHIPKEEP_WIREGUARD_RANGES,
+    ).toBe('unique');
+    for (const value of ['unique', 'per-organization'])
+      expect(
+        parseConfig({ ...minimal, SHIPKEEP_WIREGUARD_RANGES: value }).SHIPKEEP_WIREGUARD_RANGES,
+      ).toBe(value);
+    for (const value of [
+      'shared',
+      'Per-Organization',
+      'per-organization ',
+      'per_organization',
+      'true',
+    ])
+      expect(() => parseConfig({ ...minimal, SHIPKEEP_WIREGUARD_RANGES: value }), value).toThrow(
+        /SHIPKEEP_WIREGUARD_RANGES/,
+      );
+  });
+
   it('wraps the database URL in a Secret', () => {
     const cfg = parseConfig(minimal);
     expect(String(cfg.DATABASE_URL)).not.toContain('shipkeep:shipkeep');

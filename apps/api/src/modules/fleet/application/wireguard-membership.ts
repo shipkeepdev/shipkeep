@@ -27,8 +27,14 @@ export class WireGuardMembership {
   /**
    * Records `publicKey` for the node. An empty key (an agent older than the mesh, or one whose key
    * file it refused) changes nothing, nor does anything but 32 bytes in canonical base64.
+   * `reported` holds the networks the node reports in its Hello's facts: the organization's range,
+   * when this node gives it one, overlaps none of them if it can (ADR 0037).
    */
-  async hello(identity: NodeIdentity, publicKey: string): Promise<void> {
+  async hello(
+    identity: NodeIdentity,
+    publicKey: string,
+    reported: readonly string[] = [],
+  ): Promise<void> {
     if (!isWireGuardPublicKey(publicKey)) return;
     const { organizationId, nodeId } = identity;
     await this.transaction.runTenant(organizationId, async () => {
@@ -37,7 +43,7 @@ export class WireGuardMembership {
       const previous = node.wireguardPublicKey ?? null;
       if (previous === publicKey && node.wireguardIp) return;
       const address =
-        node.wireguardIp ?? (await this.addresses.nextAddress(organizationId, nodeId));
+        node.wireguardIp ?? (await this.addresses.nextAddress(organizationId, nodeId, reported));
       if (!(await this.nodes.setWireGuard(organizationId, nodeId, previous, publicKey, address)))
         throw new ConflictError(
           'node_wireguard_key_changed',

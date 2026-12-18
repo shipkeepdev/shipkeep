@@ -133,6 +133,8 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       VICTORIAMETRICS_URL: http://victoriametrics:8428
       VICTORIALOGS_URL: http://victorialogs:9428
+      # How organizations' private network ranges relate (ADR 0037): unique, or per-organization.
+      SHIPKEEP_WIREGUARD_RANGES: ${SHIPKEEP_WIREGUARD_RANGES:-unique}
       # The public key of the registry's tokens, written at start for the registry (ADR 0030).
       REGISTRY_JWKS_FILE: /var/lib/shipkeep-registry/jwks.json
       # The registry's API on the Compose network, for image retention (ADR 0030).

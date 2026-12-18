@@ -47,10 +47,12 @@ const liveness = {
 } as unknown as NodeLiveness;
 
 const keys: string[] = [];
+const reportedNetworks: (readonly string[])[] = [];
 let failMembership = false;
 const membership = {
-  hello: (_node: unknown, key: string) => {
+  hello: (_node: unknown, key: string, reported: readonly string[]) => {
     keys.push(key);
+    reportedNetworks.push(reported);
     return failMembership ? Promise.reject(new Error('range full')) : Promise.resolve();
   },
 } as unknown as WireGuardMembership;
@@ -187,6 +189,7 @@ describe('stream timeouts and failure boundaries', () => {
             leaseEpoch: 1n,
             agentVersion: 'test',
             wireguardPublicKey: 'key',
+            facts: { privatePrefixes: ['10.210.0.0/16'] },
             peerListVersion: 3n,
             privateNetworkVersion: 7n,
             privateNetworkUnready: 'the agent lacks CAP_NET_BIND_SERVICE',
@@ -231,6 +234,9 @@ describe('stream timeouts and failure boundaries', () => {
     // WireGuard key (ADR 0033).
     expect(hellos).toContainEqual(['node', 'test']);
     expect(keys).toContain('key');
+    // With the networks of its facts, which choose its organization's range if it has none
+    // (ADR 0037).
+    expect(reportedNetworks).toContainEqual(['10.210.0.0/16']);
     expect(held).toContain(3n);
     // And what it says of its private network (ADR 0034).
     expect(privateReports).toContainEqual([7n, 'the agent lacks CAP_NET_BIND_SERVICE']);
