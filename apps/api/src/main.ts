@@ -86,7 +86,7 @@ async function main(): Promise<void> {
 }
 
 /**
- * `node main.js account|organization|server|usage|audit ...`: one command of the operator, then
+ * `node main.js account|organization|server|usage|audit|backup ...`: one command of the operator, then
  * exit (ADR 0020, ADR 0021, ADR 0037). Nothing listens: no HTTP port, no agent gateway, no
  * deployment worker.
  */

@@ -139,5 +139,6 @@ Check a message from sign-up in a mailbox at two large providers before the open
 ## Procedures
 
 - **Upgrades**: released versions only, as [Upgrade](INSTALL.md#upgrade) says, with a backup first and a notice on the status page. Run the archive drill afterwards.
+- **A request about personal data**: export the account or the organization, or delete it, with the commands of [Delete, export and limit](INSTALL.md#delete-export-and-limit). Add `--now` to a deletion when the request asks for it: the purge then runs after the next nightly backup.
 - **An incident**: post on the status page what is affected, that running applications keep running, and when the next update comes; post again when it is resolved, with the cause.
 - **A disaster**: restore the newest archive onto a new machine ([Back up and restore](INSTALL.md#back-up-and-restore)), point the domain at it, and tell users that changes made since that archive are lost (up to a day of them), that images are built again at the next deployment, and that the history of logs and metrics starts over.

@@ -216,6 +216,25 @@ run usage report --top 20            # the heaviest organizations first: servers
 run audit system --since 2026-12-01  # the events of no organization, as JSON Lines
 ```
 
+## Delete, export and limit
+
+The operator also answers the requests the owners can make from the interface, such as a person who asks for their data or for their account to be deleted, and sets limits (ADR 0037). Use the `run` function above, and for an export `exported`, which gives the container no terminal (`-T`): the command refuses to write an export to one. Each change is audited with the actor `operator`.
+
+```sh
+exported() { sudo docker compose -f compose.yml run --rm --no-deps -T control-plane node main.js "$@"; }
+exported account export --email person@example.com >~/person.json
+exported organization export --id <organization id> >~/organization.jsonl
+run account delete --email person@example.com --confirm person@example.com
+run organization delete --id <organization id> --confirm <its slug>
+run account limit --email person@example.com --organizations 5
+run organization quota --id <organization id> --registry 10GiB
+```
+
+- **An export** is the same JSON (an account) or JSON Lines (an organization) that its owners download, without a secret value, token or key. It is written to standard output only when that is a file or a pipe, never a terminal: send the file to the person who asked. Each is audited, and has no hourly limit.
+- **A deletion** takes the account's address again, or the organization's slug, with `--confirm`. At once, the account's sessions, API tokens and links end, or the organization's queued deployments are cancelled and only its owners can still read it. Deleting an organization also removes its servers: their certificates are revoked, and their applications keep running where they are. An account that alone owns an organization is refused: delete that organization first, or have the account hand it over.
+- **The purge** is due 7 days later; until then the account, by signing in, or the owners can cancel it. Add `--now` for a request that asks for it: the purge is then due at once. Either way it also waits until a backup that began after the request has succeeded ([Nightly backups](#nightly-backups)), so that no archive holds what it erased; an installation that never recorded a backup has none to wait for. Due purges run every hour.
+- **A limit** replaces the installation's for one account or organization; `default` gives the installation's back. `--organizations` is the number of organizations the account may own. `organization quota` sets one quota at a time: `--servers`, `--deployments` (an hour) and `--api_requests` (a minute) are counts, `--registry` and `--logs` (a day) are bytes, or a size with `KiB`, `MiB`, `GiB` or `TiB`. A limit lowered below what is used removes nothing: new work waits until the use is under it.
+
 ## Add a server
 
 Each server needs a fresh Ubuntu 24.04 (amd64 or arm64) with `curl` and `sudo`, free ports 80 and 443 (and 7480 on loopback), UDP port 51820 free for the private network between servers (ADR 0033), and outbound access to the control plane on ports 443 and 7443, and to `github.com` while it installs (the builder's BuildKit, below). The control plane never connects to it. An existing Docker must be Docker Engine 29 or later. If `/etc/docker/daemon.json` exists, it must not set a proxy (`proxies`, `http-proxy`, `https-proxy`, `no-proxy`): the installer refuses it. It must also be readable by everyone, in a directory everyone can search, and set `bridge-accept-fwmark` to nothing else than `0x1000000/0x1000000`; Docker must write its firewall rules (not `"iptables": false`) (below).

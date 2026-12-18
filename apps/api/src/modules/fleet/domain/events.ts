@@ -221,7 +221,8 @@ export function nodeRemoved(input: {
   organizationId: string;
   nodeId: string;
   name: string;
-  confirmationId: string;
+  /** The confirmation spent; null when the operator deletes the organization (ADR 0037). */
+  confirmationId: string | null;
   actor: Actor;
 }): DomainEvent {
   return createEvent({

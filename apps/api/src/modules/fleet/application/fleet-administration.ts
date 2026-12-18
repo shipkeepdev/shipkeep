@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { ConflictError, NotFoundError, type Secret } from '@shipkeep/domain';
+import { type Actor, ConflictError, NotFoundError, type Secret } from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { isPublicAddress } from '../../../platform/net/public-address';
@@ -79,6 +79,44 @@ export class FleetAdministration {
       },
       { permission: 'node.manage', target },
     );
+  }
+
+  /**
+   * Removes every server of an organization the operator deletes (ADR 0037, section 8), each as
+   * `removeNode` removes one: marked removed, its certificates revoked, audited with `actor`.
+   * Nothing on the servers is touched: their applications keep running (rule 10). The operator's
+   * command line alone calls it, once the organization's slug was typed again; it joins the
+   * caller's tenant transaction, so a refused deletion removes none. Answers those removed.
+   */
+  removeAllForOperator(
+    organizationId: string,
+    actor: Actor,
+    now = new Date(),
+  ): Promise<{ id: string; name: string }[]> {
+    return this.transaction.runTenant(organizationId, async () => {
+      const removed: { id: string; name: string }[] = [];
+      let before: string | undefined;
+      for (;;) {
+        const page = await this.nodes.list(organizationId, before);
+        if (!page.length) break;
+        for (const node of page)
+          if (node.status !== 'removed' && (await this.nodes.remove(organizationId, node.id, now)))
+            removed.push({ id: node.id, name: node.name });
+        before = page.at(-1)?.id;
+      }
+      await this.events.publish(
+        removed.map((node) =>
+          nodeRemoved({
+            organizationId,
+            nodeId: node.id,
+            name: node.name,
+            confirmationId: null,
+            actor,
+          }),
+        ),
+      );
+      return removed;
+    });
   }
 
   /**

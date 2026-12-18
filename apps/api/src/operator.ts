@@ -4,27 +4,38 @@
 //   node main.js account reset-password --email <address>
 //   node main.js account suspend --email <address> --reason <code>
 //   node main.js account unsuspend --email <address>
+//   node main.js account export --email <address>
+//   node main.js account delete --email <address> --confirm <address> [--now]
+//   node main.js account limit --email <address> --organizations <n|default>
 //   node main.js organization create --name <name> --slug <slug> --owner <address> [--id <uuidv7>]
 //   node main.js organization suspend --id <id> --reason <code>
 //   node main.js organization unsuspend --id <id>
+//   node main.js organization export --id <id>
+//   node main.js organization delete --id <id> --confirm <slug> [--now]
+//   node main.js organization quota --id <id> --<quota> <value|default>
 //   node main.js server join-token --organization <id>
 //   node main.js server ca-fingerprint
 //   node main.js usage report [--top <n>]
 //   node main.js audit system [--since <time>]
+//   node main.js backup started
+//   node main.js backup succeeded
 //
 // No route reaches these commands: whoever can run them already holds the database and the
 // key-encryption key. The list is closed (COMMANDS below): a command is its two words and its
-// flags, in order, each with a value; anything else is refused with the usage, never repeated.
+// flags, in order, each with a value but `--now`; anything else is refused with the usage, never
+// repeated.
 //
 // The password never comes as an argument or a variable, where other processes could read it: it
 // is typed without echo on a terminal, or is the first line of a pipe. A join token is a secret
-// and is never written to a terminal. Each command that changes state is audited with the actor
-// `operator`, and a failed audit fails it (ADR 0037, section 5).
+// and an export holds personal data: neither is ever written to a terminal. Each command that
+// changes state is audited with the actor `operator`, and a failed audit fails it (ADR 0037,
+// section 5). A deletion takes its target's name typed again (`--confirm`, CLAUDE.md rule 7).
 
 import type { Readable, Writable } from 'node:stream';
 
 import type { INestApplicationContext } from '@nestjs/common';
 import {
+  ConflictError,
   isDomainError,
   isSuspensionReason,
   isTenantId,
@@ -40,10 +51,22 @@ import {
   type CertificateAuthority,
 } from './modules/fleet/application/ports';
 import { OperatorAccountCommands } from './modules/identity/application/operator-account-commands';
+import {
+  type OperatorLimitChange,
+  OperatorLimits,
+} from './modules/operator/application/operator-limits';
+import { OperatorPrivacy } from './modules/operator/application/operator-privacy';
 import { OperatorReports, systemEventLine } from './modules/operator/application/operator-reports';
 import { OperatorSuspensions } from './modules/operator/application/operator-suspensions';
 import { USAGE_HEADER, usageLine } from './modules/operator/domain/usage';
 import { OperatorOrganizationCommands } from './modules/organizations/application/operator-organization-commands';
+import { BackupRecords } from './modules/privacy/application/backup-records';
+import {
+  ORGANIZATION_QUOTAS,
+  type OrganizationQuota,
+  overrideValue,
+  ownedLimitValue,
+} from './modules/quotas/domain/quota';
 
 /** A command that cannot be read. Its message is the usage, never what was typed. */
 export class OperatorUsageError extends Error {
@@ -62,6 +85,13 @@ export type OperatorCommand =
       readonly reason: SuspensionReason;
     }
   | { readonly action: 'account-unsuspend'; readonly email: string }
+  | { readonly action: 'account-export'; readonly email: string }
+  | { readonly action: 'account-delete'; readonly email: string; readonly immediately: boolean }
+  | {
+      readonly action: 'account-limit';
+      readonly email: string;
+      readonly organizations: number | 'default';
+    }
   | {
       readonly action: 'organization-create';
       readonly name: string;
@@ -75,12 +105,31 @@ export type OperatorCommand =
       readonly reason: SuspensionReason;
     }
   | { readonly action: 'organization-unsuspend'; readonly id: string }
+  | { readonly action: 'organization-export'; readonly id: string }
+  | {
+      readonly action: 'organization-delete';
+      readonly id: string;
+      /** The slug typed again; the command compares it with the organization's own. */
+      readonly confirm: string;
+      readonly immediately: boolean;
+    }
+  | {
+      readonly action: 'organization-quota';
+      readonly id: string;
+      readonly quota: OrganizationQuota;
+      readonly value: number | 'default';
+    }
   | { readonly action: 'join-token'; readonly organizationId: string }
   | { readonly action: 'ca-fingerprint' }
   | { readonly action: 'usage-report'; readonly top?: number }
-  | { readonly action: 'audit-system'; readonly since?: Date };
+  | { readonly action: 'audit-system'; readonly since?: Date }
+  | { readonly action: 'backup-started' }
+  | { readonly action: 'backup-succeeded' };
 
-/** A flag of a command: `--<name> <value>`, its value shown as `placeholder` in the usage. */
+/**
+ * A flag of a command: `--<name> <value>`, its value shown as `placeholder` in the usage. A
+ * switch, such as `--now`, takes no value: present, it reads as `yes`.
+ */
 interface Flag {
   readonly name: string;
   readonly placeholder: string;
@@ -88,6 +137,7 @@ interface Flag {
   readonly max: number;
   /** Optional flags come last, and are shown in brackets. */
   readonly optional?: true;
+  readonly switch?: true;
 }
 
 /**
@@ -99,11 +149,30 @@ interface Flag {
 interface CommandSyntax {
   readonly words: readonly [string, string];
   readonly flags: readonly Flag[];
+  /** What the usage shows after the words, when the flags alone would mislead. */
+  readonly synopsis?: string;
   readonly read: (values: Readonly<Partial<Record<string, string>>>) => OperatorCommand | undefined;
 }
 
 const EMAIL: Flag = { name: 'email', placeholder: '<address>', max: 256 };
 const REASON: Flag = { name: 'reason', placeholder: '<code>', max: 16 };
+const ID: Flag = { name: 'id', placeholder: '<id>', max: 36 };
+/** A deletion's purge after the grace period, or with `--now` at the next backup that succeeds. */
+const NOW: Flag = { name: 'now', placeholder: '', max: 0, optional: true, switch: true };
+/** An organization's slug, as organizations are created with (`tenant-settings.ts`). */
+const SLUG = /^[a-z][a-z0-9-]{0,39}$/;
+/** A whole number, without a sign, a leading zero or an exponent. */
+const COUNT = /^(0|[1-9][0-9]{0,15})$/;
+/** A size: bytes, or with a binary unit, as the quotas' settings take it (SPEC 8.2). */
+const SIZE = /^(0|[1-9][0-9]{0,15})(KiB|MiB|GiB|TiB)?$/;
+const BYTE_UNITS: Readonly<Record<string, number>> = {
+  KiB: 1024,
+  MiB: 1024 ** 2,
+  GiB: 1024 ** 3,
+  TiB: 1024 ** 4,
+};
+/** The quotas measured in bytes: their value may carry a unit. */
+const SIZED: ReadonlySet<OrganizationQuota> = new Set(['registry', 'logs']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /**
  * RFC 3339: a date, or a date and a time with its offset. Hours 00 to 23, no leap second, and at
@@ -114,6 +183,29 @@ const TIME =
   /^(\d{4})-(\d{2})-(\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?$/;
 /** The most organizations `usage report --top` lists. */
 const MAX_TOP = 100_000;
+
+/**
+ * A value of a limit, checked by the rule of its quota (`check`), whose refusal names the bounds
+ * and never the value: `default`, or a whole number within them.
+ */
+function limitOf(
+  value: string,
+  pattern: RegExp,
+  check: (amount: number) => number | null,
+): number | 'default' {
+  if (value === 'default') return 'default';
+  const unit = /[KMGT]iB$/.exec(value)?.[0] ?? '';
+  const amount = pattern.test(value)
+    ? Number(value.slice(0, value.length - unit.length)) * (BYTE_UNITS[unit] ?? 1)
+    : Number.NaN;
+  try {
+    check(amount);
+  } catch (error: unknown) {
+    if (isDomainError(error)) throw new OperatorUsageError(error.message);
+    throw error;
+  }
+  return amount;
+}
 
 /** The reason, or a refusal that lists the codes. */
 function reasonOf(value: string | undefined): SuspensionReason {
@@ -137,9 +229,6 @@ function timeOf(value: string): Date | undefined {
 /**
  * The closed list of commands. Another command is one more entry here, a member of
  * `OperatorCommand`, and its runner in RUNNERS, which the compiler then requires.
- *
- * TODO(integration PR, ADR 0037 section 5): `account export|delete|limit`, `organization
- * export|delete|quota` and the purge runner, over the services of #721 and #722.
  */
 const COMMANDS: readonly CommandSyntax[] = [
   {
@@ -167,6 +256,30 @@ const COMMANDS: readonly CommandSyntax[] = [
     read: ({ email = '' }) => ({ action: 'account-unsuspend', email }),
   },
   {
+    words: ['account', 'export'],
+    flags: [EMAIL],
+    read: ({ email = '' }) => ({ action: 'account-export', email }),
+  },
+  {
+    words: ['account', 'delete'],
+    flags: [EMAIL, { name: 'confirm', placeholder: '<address>', max: 256 }, NOW],
+    read: ({ email = '', confirm, now }) => {
+      // Typed twice, exactly: a slip in either names no account by accident.
+      if (confirm !== email)
+        throw new OperatorUsageError('--confirm must repeat the address given to --email.');
+      return { action: 'account-delete', email, immediately: now !== undefined };
+    },
+  },
+  {
+    words: ['account', 'limit'],
+    flags: [EMAIL, { name: 'organizations', placeholder: '<n|default>', max: 16 }],
+    read: ({ email = '', organizations = '' }) => ({
+      action: 'account-limit',
+      email,
+      organizations: limitOf(organizations, COUNT, ownedLimitValue),
+    }),
+  },
+  {
     words: ['organization', 'create'],
     flags: [
       { name: 'name', placeholder: '<name>', max: 128 },
@@ -191,8 +304,44 @@ const COMMANDS: readonly CommandSyntax[] = [
   },
   {
     words: ['organization', 'unsuspend'],
-    flags: [{ name: 'id', placeholder: '<id>', max: 36 }],
+    flags: [ID],
     read: ({ id = '' }) => (isTenantId(id) ? { action: 'organization-unsuspend', id } : undefined),
+  },
+  {
+    words: ['organization', 'export'],
+    flags: [ID],
+    read: ({ id = '' }) => (isTenantId(id) ? { action: 'organization-export', id } : undefined),
+  },
+  {
+    words: ['organization', 'delete'],
+    flags: [ID, { name: 'confirm', placeholder: '<slug>', max: 40 }, NOW],
+    read: ({ id = '', confirm = '', now }) =>
+      isTenantId(id) && SLUG.test(confirm)
+        ? { action: 'organization-delete', id, confirm, immediately: now !== undefined }
+        : undefined,
+  },
+  {
+    words: ['organization', 'quota'],
+    // One quota a command, named by its flag: each is a change of its own, audited alone.
+    flags: [
+      ID,
+      ...ORGANIZATION_QUOTAS.map((quota): Flag => ({
+        name: quota,
+        placeholder: '<value|default>',
+        max: 24,
+        optional: true,
+      })),
+    ],
+    synopsis: '--id <id> --<quota> <value|default>',
+    read: ({ id = '', ...values }) => {
+      const given = ORGANIZATION_QUOTAS.filter((quota) => values[quota] !== undefined);
+      if (!isTenantId(id) || given.length !== 1) return undefined;
+      const quota = given[0];
+      const value = limitOf(values[quota] ?? '', SIZED.has(quota) ? SIZE : COUNT, (amount) =>
+        overrideValue(quota, amount),
+      );
+      return { action: 'organization-quota', id, quota, value };
+    },
   },
   {
     words: ['server', 'join-token'],
@@ -219,13 +368,22 @@ const COMMANDS: readonly CommandSyntax[] = [
       return time ? { action: 'audit-system', since: time } : undefined;
     },
   },
+  // The backup's timer runs these around each backup (ADR 0037, section 8): a purge waits for a
+  // backup that began after its request and succeeded.
+  { words: ['backup', 'started'], flags: [], read: () => ({ action: 'backup-started' }) },
+  { words: ['backup', 'succeeded'], flags: [], read: () => ({ action: 'backup-succeeded' }) },
 ];
 
 function usageOf(command: CommandSyntax): string {
-  const flags = command.flags.map((flag) =>
-    flag.optional ? `[--${flag.name} ${flag.placeholder}]` : `--${flag.name} ${flag.placeholder}`,
-  );
-  return ['  node main.js', ...command.words, ...flags].join(' ');
+  const flags =
+    command.synopsis ??
+    command.flags
+      .map((flag) => {
+        const written = flag.switch ? `--${flag.name}` : `--${flag.name} ${flag.placeholder}`;
+        return flag.optional ? `[${written}]` : written;
+      })
+      .join(' ');
+  return ['  node main.js', ...command.words, ...(flags ? [flags] : [])].join(' ');
 }
 
 export const USAGE = [
@@ -233,6 +391,9 @@ export const USAGE = [
   ...COMMANDS.map(usageOf),
   'The password is read from standard input: typed without echo on a terminal, or the first line of a pipe.',
   "A join token is written to standard output only when it is not a terminal, such as the agent's token file.",
+  'An export is written to standard output only when it is not a terminal: to a file, for the person who asked.',
+  "A deletion takes the account's address again, or the organization's slug, with --confirm. It is purged after 7 days, or with --now at the next backup that succeeds; an organization's servers are removed with it, and their applications keep running.",
+  `A quota is one of: ${ORGANIZATION_QUOTAS.join(', ')}. Its value is a whole number, registry and logs in bytes or with KiB, MiB, GiB or TiB; default gives back the installation's.`,
   `A reason is one of: ${SUSPENSION_REASONS.join(', ')}. A time is RFC 3339 to the millisecond, such as 2026-12-18T20:00:00Z, or a date.`,
 ].join('\n');
 
@@ -276,6 +437,11 @@ function readFlags(
     if (rest[at] !== `--${flag.name}`) {
       if (flag.optional) continue;
       return undefined;
+    }
+    if (flag.switch) {
+      values[flag.name] = 'yes';
+      at += 1;
+      continue;
     }
     const value = rest[at + 1];
     if (!plain(value, flag.max)) return undefined;
@@ -403,12 +569,17 @@ function withoutLastCharacter(bytes: Buffer): Buffer {
  * the process at once, before the caller decides what to do. It is heard here.
  */
 export function writeLine(output: Writable, line: string): Promise<void> {
+  return writeText(output, `${line}\n`);
+}
+
+/** Writes text as it is, such as a page of an export, and waits until it is handed over. */
+function writeText(output: Writable, text: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const failed = (error: Error): void => {
       reject(error);
     };
     output.once('error', failed);
-    output.write(`${line}\n`, (error) => {
+    output.write(text, (error) => {
       if (error) {
         // The event may come after this callback: the listener stays for it.
         reject(error);
@@ -498,6 +669,47 @@ function passwordOf(io: OperatorIo): Secret {
 const listed = (organizations: readonly { id: string; slug: string }[]): string =>
   organizations.map((organization) => `${organization.slug} (${organization.id})`).join(', ');
 
+/**
+ * Refused before anything is read or recorded: an export holds personal data, which would stay
+ * on the screen and in its scrollback.
+ */
+function refuseTerminal(output: Writable): void {
+  if ((output as Writable & { isTTY?: boolean }).isTTY === true)
+    throw new OperatorUsageError(
+      'An export holds personal data: send it to a file, for the person who asked, not to a terminal.',
+    );
+}
+
+/**
+ * Writes an export, page after page, to the output alone: a failed write fails the command, as a
+ * report's does. Then says what was exported on the other stream, which nothing reads after it.
+ */
+async function writeExport(
+  io: OperatorIo,
+  text: AsyncIterable<string>,
+  said: string,
+): Promise<void> {
+  for await (const page of text) await writeText(io.output, page);
+  await warn(io.fallback, said);
+}
+
+/** When a deletion's purge comes (ADR 0037, section 8; SPEC 4). */
+function purgeText(immediately: boolean, purgeAt: Date): string {
+  return immediately
+    ? 'Its purge is due now: it runs within the hour after the next backup that succeeds, or within the hour on an installation where no backup ever succeeded.'
+    : `Its deletion can be cancelled until ${purgeAt.toISOString()}; then it is purged, once a backup that began after this request has succeeded.`;
+}
+
+/** A limit the operator set, and the one it replaced. */
+function limitText(change: OperatorLimitChange): string {
+  const own = (value: number | null): string =>
+    value === null ? "the installation's" : String(value);
+  return (
+    `${change.limit === null ? 'unlimited' : String(change.limit)}, ` +
+    `${change.override === null ? "the installation's" : 'its own'} (before: ${own(change.previous)})`
+  );
+}
+
 /** What each command does, and the one line, or the lines, it writes. Never the password. */
 const RUNNERS: { readonly [A in OperatorCommand['action']]: Runner<A> } = {
   create: async (app, command, io) => {
@@ -553,6 +765,28 @@ const RUNNERS: { readonly [A in OperatorCommand['action']]: Runner<A> } = {
       `Organization suspended: ${listed([done])} (${command.reason}). Its queued deployments are cancelled; what runs keeps running.`,
     );
   },
+  'account-export': async (app, command, io) => {
+    refuseTerminal(io.output);
+    const exported = await app.get(OperatorPrivacy).exportAccount(command.email);
+    await writeExport(io, exported.text, `Account exported: ${exported.email}.`);
+  },
+  'account-delete': async (app, command, io) => {
+    const done = await app.get(OperatorPrivacy).deleteAccount(command.email, command.immediately);
+    await confirm(
+      io.output,
+      io.fallback,
+      `Account deletion requested: ${done.email}. Its sessions, API tokens and links have ended. ` +
+        purgeText(command.immediately, done.purgeAt),
+    );
+  },
+  'account-limit': async (app, command, io) => {
+    const done = await app.get(OperatorLimits).limitAccount(command.email, command.organizations);
+    await confirm(
+      io.output,
+      io.fallback,
+      `Organizations ${done.email} may own: ${limitText(done)}.`,
+    );
+  },
   'organization-unsuspend': async (app, command, io) => {
     const done = await app.get(OperatorSuspensions).unsuspendOrganization(command.id);
     await confirm(
@@ -561,6 +795,37 @@ const RUNNERS: { readonly [A in OperatorCommand['action']]: Runner<A> } = {
       done.suspended
         ? `Organization ${listed([done])}: its own suspension ended. It stays suspended with the account that alone owns it.`
         : `Organization unsuspended: ${listed([done])}.`,
+    );
+  },
+  'organization-export': async (app, command, io) => {
+    refuseTerminal(io.output);
+    const exported = await app.get(OperatorPrivacy).exportOrganization(command.id);
+    await writeExport(
+      io,
+      exported.text,
+      `Organization exported: ${listed([{ id: command.id, slug: exported.slug }])}.`,
+    );
+  },
+  'organization-delete': async (app, command, io) => {
+    const done = await app
+      .get(OperatorPrivacy)
+      .deleteOrganization(command.id, command.confirm, command.immediately);
+    const servers = done.servers.map((server) => `${server.name} (${server.id})`).join(', ');
+    await confirm(
+      io.output,
+      io.fallback,
+      `Organization deletion requested: ${listed([{ id: command.id, slug: done.slug }])}. ` +
+        'Its queued deployments are cancelled, and only its owners can still read it. ' +
+        (servers ? `Servers removed: ${servers}; their applications keep running there. ` : '') +
+        purgeText(command.immediately, done.purgeAt),
+    );
+  },
+  'organization-quota': async (app, command, io) => {
+    const done = await app.get(OperatorLimits).setQuota(command.id, command.quota, command.value);
+    await confirm(
+      io.output,
+      io.fallback,
+      `Quota ${command.quota} of ${listed([{ id: command.id, slug: done.slug }])}: ${limitText(done)}.`,
     );
   },
   'join-token': async (app, command, io) => {
@@ -588,6 +853,25 @@ const RUNNERS: { readonly [A in OperatorCommand['action']]: Runner<A> } = {
   'audit-system': async (app, command, io) => {
     for await (const event of app.get(OperatorReports).systemEvents(command.since))
       await writeLine(io.output, systemEventLine(event));
+  },
+  // The backup's timer runs these, through backup.sh (ADR 0037, section 8).
+  'backup-started': async (app, _command, io) => {
+    const startedAt = await app.get(BackupRecords).started(OPERATOR_ACTOR);
+    await confirm(io.output, io.fallback, `Backup run started at ${startedAt.toISOString()}.`);
+  },
+  'backup-succeeded': async (app, _command, io) => {
+    const startedAt = await app.get(BackupRecords).succeeded(OPERATOR_ACTOR);
+    // No run of the last day to mark: its start was never recorded, so no purge may count on it.
+    if (!startedAt)
+      throw new ConflictError(
+        'backup_not_started',
+        'No backup run began in the last day: nothing was marked as succeeded.',
+      );
+    await confirm(
+      io.output,
+      io.fallback,
+      `Backup run succeeded: the one started at ${startedAt.toISOString()}.`,
+    );
   },
 };
 

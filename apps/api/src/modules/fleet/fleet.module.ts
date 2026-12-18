@@ -195,6 +195,8 @@ import { LegalModule } from '../legal/legal.module';
   ],
   exports: [
     AgentGateway,
+    // The operator's deletion of an organization removes its servers (ADR 0037, section 8).
+    FleetAdministration,
     EnrollmentAdmission,
     IssueJoinToken,
     EnrollNode,
