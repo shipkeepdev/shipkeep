@@ -46,6 +46,45 @@
         ]
       }
     },
+    "/api/v1/health/components": {
+      "get": {
+        "description": "Send `Authorization: Bearer` and the token of the `SHIPKEEP_MONITOR_TOKEN` setting. Without that setting, the route does not exist.",
+        "operationId": "componentHealth",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Every component is ok.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComponentHealthDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No monitoring token, or another one (problem details)."
+          },
+          "404": {
+            "description": "The installation sets no monitoring token."
+          },
+          "503": {
+            "description": "At least one component is failing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComponentHealthDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The state of each of the control plane's dependencies, for an external monitor",
+        "tags": [
+          "health"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/audit-events": {
       "get": {
         "operationId": "auditEvents",
@@ -7144,6 +7183,87 @@
         "required": [
           "status",
           "checks"
+        ]
+      },
+      "ComponentStatesDto": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "failing"
+            ],
+            "description": "PostgreSQL answers."
+          },
+          "jobQueue": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "failing"
+            ],
+            "description": "No job has waited more than five minutes past its time."
+          },
+          "registry": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "failing"
+            ],
+            "description": "The registry's API answers."
+          },
+          "victoriaLogs": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "failing"
+            ],
+            "description": "VictoriaLogs answers."
+          },
+          "victoriaMetrics": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "failing"
+            ],
+            "description": "VictoriaMetrics answers."
+          },
+          "agentGateway": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "failing"
+            ],
+            "description": "The agent gateway accepts connections."
+          }
+        },
+        "required": [
+          "database",
+          "jobQueue",
+          "registry",
+          "victoriaLogs",
+          "victoriaMetrics",
+          "agentGateway"
+        ]
+      },
+      "ComponentHealthDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "failing"
+            ],
+            "description": "`failing` when any component is."
+          },
+          "components": {
+            "$ref": "#/components/schemas/ComponentStatesDto"
+          }
+        },
+        "required": [
+          "status",
+          "components"
         ]
       },
       "AuditEventDto": {

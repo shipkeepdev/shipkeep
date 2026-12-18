@@ -9,6 +9,12 @@
 #   ./backup.sh list | check                    the archives in that destination | test its settings
 #   ./backup.sh restore ARCHIVE IDENTITY_FILE   into a fresh installation, same version or later;
 #                                               ARCHIVE is a file, or s3:NAME from the destination
+#   ./backup.sh drill IDENTITY_FILE [ARCHIVE]   the restore drill (ADR 0037), on a machine that holds
+#                                               the identity and runs no installation, from an
+#                                               unpacked release bundle: restores ARCHIVE, a file or
+#                                               s3:NAME (by default the newest of drill.env's
+#                                               destination), into a throwaway PostgreSQL, checks
+#                                               it, and removes everything
 #
 # The database never touches the disk in clear: pg_dump and pg_restore run in the postgres
 # container, and their output goes through the control plane image's `backup` commands in a pipe.
@@ -22,15 +28,25 @@ fail() {
 
 # The file being written, removed on any exit until it is renamed into place: an interrupted
 # keygen must not leave the identity on this server. So is the directory an archive fetched from
-# S3 waits in. A signal becomes an exit, which runs the trap.
-partial='' work=''
-trap '[[ -z $partial ]] || rm -f -- "$partial"; [[ -z $work ]] || rm -rf -- "$work"' EXIT
+# S3 waits in, and the drill's throwaway PostgreSQL with its volume. A signal becomes an exit,
+# which runs the trap.
+partial='' work='' throwaway=''
+cleanup() {
+  [[ -z $partial ]] || rm -f -- "$partial"
+  if [[ -n $throwaway ]]; then
+    docker rm --force --volumes "$throwaway" >/dev/null 2>&1 || true
+    docker volume rm "$throwaway" >/dev/null 2>&1 ||
+      printf 'Remove the volume %s: the drill could not.\n' "$throwaway" >&2
+  fi
+  [[ -z $work ]] || rm -rf -- "$work"
+}
+trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
 usage() {
-  fail 'Usage: ./backup.sh keygen IDENTITY_FILE | create ARCHIVE | create --s3 | list | check | restore ARCHIVE|s3:NAME IDENTITY_FILE [--replace-this-installation]'
+  fail 'Usage: ./backup.sh keygen IDENTITY_FILE | create ARCHIVE | create --s3 | list | check | restore ARCHIVE|s3:NAME IDENTITY_FILE [--replace-this-installation] | drill IDENTITY_FILE [ARCHIVE|s3:NAME]'
 }
 
 directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -71,6 +87,74 @@ psql() {
 archive_name() {
   [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,123}\.age$ ]] ||
     fail "$2 Name it with letters, digits, dots, dashes and underscores, ending in .age."
+}
+
+# Reads what `backup verify` printed ($1) of the archive's authenticated manifest, one field per
+# line, into manifest_version, created_at and migration. $2 is said when it cannot.
+read_manifest() {
+  local field value
+  manifest_version='' created_at='' migration=''
+  while IFS='=' read -r field value; do
+    case $field in
+      version) manifest_version=$value ;;
+      created_at) created_at=$value ;;
+      migration) migration=$value ;;
+    esac
+  done <<<"$1"
+  [[ $manifest_version =~ ^[0-9]{1,3}$ &&
+    $created_at =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$ &&
+    $migration =~ ^[0-9]{14}_[a-z0-9_]{1,100}$ ]] || fail "$2"
+}
+
+# ADR 0026's checks of a restored database against its archive's manifest (#568), which the restore
+# and the drill run: its newest migration must be the manifest's (no later than it, for an archive
+# of version 1 or 2, whose manifest names the image's), it must hold an account (the installer
+# creates the first), and its newest audit event cannot be later than the backup, give or take
+# five minutes of clock. The values are the psql variables migration, created_at and
+# manifest_version, quoted by psql; the DO block reads them back as settings. A refusal names the
+# check, with migrations, counts and times only, never data.
+manifest_checks() {
+  cat <<'SQL'
+SELECT set_config('shipkeep.backup_migration', :'migration', true),
+  set_config('shipkeep.backup_created_at', :'created_at', true),
+  set_config('shipkeep.backup_version', :'manifest_version', true);
+DO $check$
+DECLARE
+  expected text := current_setting('shipkeep.backup_migration');
+  made timestamptz := current_setting('shipkeep.backup_created_at')::timestamptz;
+  version int := current_setting('shipkeep.backup_version')::int;
+  newest text;
+  accounts bigint;
+  latest timestamptz;
+BEGIN
+  IF to_regclass('public._prisma_migrations') IS NULL OR to_regclass('public.users') IS NULL
+    OR to_regclass('public.audit_events') IS NULL THEN
+    RAISE EXCEPTION 'The restored database holds no Shipkeep schema.';
+  END IF;
+  SELECT max(migration_name) INTO newest FROM _prisma_migrations
+    WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;
+  -- Version 3 names the migration the dumped database was at. Versions 1 and 2 named the newest
+  -- of the image that made them, which an upgrade's backup runs before its migrations: such a
+  -- database can be behind it, never ahead. Migration names start with their time.
+  IF newest IS NULL OR (version >= 3 AND newest <> expected) THEN
+    RAISE EXCEPTION 'The restored database is at migration %, the backup at %.',
+      coalesce(newest, 'none'), expected;
+  ELSIF version < 3 AND newest > expected THEN
+    RAISE EXCEPTION 'The restored database is at migration %, later than the backup''s, %.',
+      newest, expected;
+  END IF;
+  SELECT count(*) INTO accounts FROM users;
+  IF accounts = 0 THEN
+    RAISE EXCEPTION 'The restored database holds no account, and every installation has one.';
+  END IF;
+  SELECT max(created_at) INTO latest FROM audit_events;
+  IF latest > made + interval '5 minutes' THEN
+    RAISE EXCEPTION 'The newest audit event of the restored database, at %, is later than the backup, made at %.',
+      latest, made;
+  END IF;
+END
+$check$;
+SQL
 }
 
 # Writes to a new file next to the target, then renames it: never a part of one under the name.
@@ -174,18 +258,7 @@ case ${1:-} in
     # Then verify prints what its authenticated manifest says, one field per line.
     facts=$(cat -- "$identity" "$archive" | compose run --rm -T backup verify "$name") ||
       fail 'The archive was not restored; nothing was changed.'
-    manifest_version='' created_at='' migration=''
-    while IFS='=' read -r field value; do
-      case $field in
-        version) manifest_version=$value ;;
-        created_at) created_at=$value ;;
-        migration) migration=$value ;;
-      esac
-    done <<<"$facts"
-    [[ $manifest_version =~ ^[0-9]{1,3}$ &&
-      $created_at =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$ &&
-      $migration =~ ^[0-9]{14}_[a-z0-9_]{1,100}$ ]] ||
-      fail 'The archive was checked, but what it says could not be read; nothing was changed.'
+    read_manifest "$facts" 'The archive was checked, but what it says could not be read; nothing was changed.'
     if [[ ${4:-} != --replace-this-installation ]]; then
       [[ -z ${4:-} ]] || usage
       printf 'This replaces the database and the key-encryption key of this installation with the backup. Type replace to continue: ' >&2
@@ -206,60 +279,17 @@ case ${1:-} in
       fail 'The database was not restored, and was left as it was. The control plane is stopped: run this again, or start it with docker compose up -d.'
     fi
     # One transaction on the restored database, before it is used:
-    # - It is checked against the archive's manifest (#568). A pg_restore that exits 0 can still
-    #   leave a database that is empty, or at another schema. Its newest migration must be the
-    #   manifest's (no later than it, for an archive of version 1 or 2, whose manifest names the
-    #   image's), it must hold an account (the installer creates the first), and its newest audit
-    #   event cannot be later than the backup, give or take five minutes of clock.
+    # - It is checked against the archive's manifest (#568, manifest_checks): a pg_restore that
+    #   exits 0 can still leave a database that is empty, or at another schema.
     # - It is as it was at the backup's time, so a session revoked since then would be live again.
     #   Every session ends, and so does every unused email link: people sign in again.
     # - The restore is recorded (#579): an event of the installation, and the same event in each
     #   organization's audit log, where its owners and administrators see it. Its id is a UUIDv7,
     #   as the control plane's are, so that it sorts by time.
-    # The values are psql variables, quoted by psql; the DO block reads them back as settings.
-    # A refusal names the check, with migrations, counts and times only.
-    if ! psql shipkeep_restore --single-transaction --set=VERBOSITY=terse \
-      --set=archive="$name" --set=manifest_version="$manifest_version" \
-      --set=created_at="$created_at" --set=migration="$migration" >/dev/null <<'SQL'; then
-SELECT set_config('shipkeep.backup_migration', :'migration', true),
-  set_config('shipkeep.backup_created_at', :'created_at', true),
-  set_config('shipkeep.backup_version', :'manifest_version', true);
-DO $check$
-DECLARE
-  expected text := current_setting('shipkeep.backup_migration');
-  made timestamptz := current_setting('shipkeep.backup_created_at')::timestamptz;
-  version int := current_setting('shipkeep.backup_version')::int;
-  newest text;
-  accounts bigint;
-  latest timestamptz;
-BEGIN
-  IF to_regclass('public._prisma_migrations') IS NULL OR to_regclass('public.users') IS NULL
-    OR to_regclass('public.audit_events') IS NULL THEN
-    RAISE EXCEPTION 'The restored database holds no Shipkeep schema.';
-  END IF;
-  SELECT max(migration_name) INTO newest FROM _prisma_migrations
-    WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;
-  -- Version 3 names the migration the dumped database was at. Versions 1 and 2 named the newest
-  -- of the image that made them, which an upgrade's backup runs before its migrations: such a
-  -- database can be behind it, never ahead. Migration names start with their time.
-  IF newest IS NULL OR (version >= 3 AND newest <> expected) THEN
-    RAISE EXCEPTION 'The restored database is at migration %, the backup at %.',
-      coalesce(newest, 'none'), expected;
-  ELSIF version < 3 AND newest > expected THEN
-    RAISE EXCEPTION 'The restored database is at migration %, later than the backup''s, %.',
-      newest, expected;
-  END IF;
-  SELECT count(*) INTO accounts FROM users;
-  IF accounts = 0 THEN
-    RAISE EXCEPTION 'The restored database holds no account, and every installation has one.';
-  END IF;
-  SELECT max(created_at) INTO latest FROM audit_events;
-  IF latest > made + interval '5 minutes' THEN
-    RAISE EXCEPTION 'The newest audit event of the restored database, at %, is later than the backup, made at %.',
-      latest, made;
-  END IF;
-END
-$check$;
+    # The values are psql variables, quoted by psql.
+    if ! {
+      manifest_checks
+      cat <<'SQL'
 UPDATE user_sessions SET revoked_at = now() WHERE revoked_at IS NULL;
 UPDATE identity_tokens SET used_at = now() WHERE used_at IS NULL;
 INSERT INTO audit_events (id, organization_id, actor_kind, actor_id, ip, action, target_type,
@@ -273,6 +303,9 @@ SELECT encode(set_bit(set_bit(overlay(uuid_send(gen_random_uuid()) PLACING
   now()
 FROM (SELECT NULL::uuid AS id UNION ALL SELECT id FROM organizations) AS scope;
 SQL
+    } | psql shipkeep_restore --single-transaction --set=VERBOSITY=terse \
+      --set=archive="$name" --set=manifest_version="$manifest_version" \
+      --set=created_at="$created_at" --set=migration="$migration" >/dev/null; then
       psql postgres --command='DROP DATABASE IF EXISTS shipkeep_restore' >/dev/null 2>&1 || true
       fail 'The restored database was not used: it does not match the archive, or it could not be prepared (above). The current database and the key were left as they were. The control plane is stopped: start it with docker compose up -d.'
     fi
@@ -294,6 +327,112 @@ SQL
     compose up -d
     printf 'Restored. Servers reconnect on their own once the domain of this installation points to this machine; one whose certificate was renewed after this backup waits to be re-adopted (INSTALL.md, Back up and restore). Every session was ended: everyone signs in again.\n' >&2
     printf 'The previous database is kept as %s; drop it once you are satisfied:\n  docker compose exec postgres dropdb --username=shipkeep_admin %s\n' "$previous" "$previous" >&2
+    ;;
+  drill)
+    # ADR 0037: the archive restores, and is the database it says. On a machine that holds the
+    # identity, which the production host never does (ADR 0026), from an unpacked release bundle:
+    # its image file names the control plane image whose backup.js opens archives, and its
+    # compose.yml the PostgreSQL image a restore runs. Nothing of an installation is used, so
+    # that nothing of one can be touched.
+    (($# == 2 || $# == 3)) || usage
+    identity=$2 archive=${3:-}
+    [[ -f $identity && -r $identity ]] || fail "Cannot read the identity file $identity."
+    # Never where an installation is: its directory, its volumes or its containers.
+    for file in .env install-state /opt/shipkeep/.env; do
+      [[ ! -e $file && ! -L $file ]] ||
+        fail "A Shipkeep installation is here ($file): run the drill on another machine, which holds the identity, from an unpacked release bundle."
+    done
+    for volume in shipkeep_postgres-data shipkeep_keys; do
+      ! docker volume inspect "$volume" >/dev/null 2>&1 ||
+        fail "The Docker volume $volume of a Shipkeep installation is here: run the drill on another machine."
+    done
+    containers=$(docker ps --all --quiet --filter label=com.docker.compose.project=shipkeep) || fail 'Docker does not answer.'
+    [[ -z $containers ]] || fail 'Containers of a Shipkeep installation are here: run the drill on another machine.'
+    [[ -f image && ! -L image ]] || fail 'Run the drill from an unpacked release bundle: its image file is missing here.'
+    image=$(<image)
+    [[ $image =~ ^[a-z0-9]([a-z0-9._/-]{0,198}[a-z0-9])?:[A-Za-z0-9._-]{1,128}@sha256:[a-f0-9]{64}$ ]] ||
+      fail 'The image file does not name a release by tag and digest.'
+    database_image=$(sed -n 's/^    image: \(postgres:[^[:space:]]*\)$/\1/p' compose.yml)
+    [[ $database_image =~ ^postgres:[0-9][0-9.]*@sha256:[a-f0-9]{64}$ ]] ||
+      fail 'compose.yml does not pin the PostgreSQL image by digest.'
+    # backup.js of the release, in a container of its own each time: no network but to fetch an
+    # archive, no capability, no privilege to gain.
+    backup() {
+      docker run --rm --interactive --cap-drop ALL --security-opt no-new-privileges \
+        --entrypoint node "$@"
+    }
+    work=$(mktemp -d)
+    if [[ -z $archive || $archive == s3:* ]]; then
+      # From the destination of drill.env: NAME=value lines as docker run --env-file reads them,
+      # the SHIPKEEP_BACKUP_S3_* settings only. A key that can read and list is enough.
+      [[ -f drill.env && ! -L drill.env ]] ||
+        fail 'Put the settings of the S3 destination in drill.env next to this script (docs/OPERATIONS.md, The restore drill).'
+      [[ $(stat -c %a drill.env) =~ ^[0-7]00$ ]] || fail 'drill.env holds an access key: make it readable by its owner only (chmod 600 drill.env).'
+      while IFS= read -r line || [[ -n $line ]]; do
+        [[ -z $line || $line == '#'* || $line =~ ^SHIPKEEP_BACKUP_S3_(ENDPOINT|REGION|BUCKET|PREFIX|ACCESS_KEY_ID|SECRET_ACCESS_KEY|ALLOW_HTTP)=[^[:cntrl:]]*$ ]] ||
+          fail 'drill.env holds something other than SHIPKEEP_BACKUP_S3_* settings, one NAME=value per line.'
+      done <drill.env
+      transfer() {
+        backup --network bridge --env-file drill.env "$image" backup.js "$@"
+      }
+      if [[ -z $archive ]]; then
+        # The newest: list prints the archives oldest first, a time, a size and a name per line.
+        listing=$(transfer list) || fail 'Cannot list the archives of the S3 destination.'
+        read -r _ _ name _ <<<"$(tail -n 1 <<<"$listing")"
+        [[ -n ${name:-} ]] || fail 'The S3 destination holds no archive.'
+      else
+        name=${archive#s3:}
+      fi
+      archive_name "$name" 'The drill opens an archive under the name it was created with.'
+      transfer download "$name" >"$work/archive.age" || fail "Cannot fetch $name from the S3 destination."
+      archive=$work/archive.age
+    else
+      name=${archive##*/}
+      archive_name "$name" 'The drill opens an archive under the name it was created with.'
+      [[ -f $archive && -r $archive ]] || fail "Cannot read the archive $archive."
+    fi
+    printf 'Checking %s: who made it, its name, every chunk...\n' "$name" >&2
+    facts=$(cat -- "$identity" "$archive" | backup --network none "$image" backup.js verify "$name") ||
+      fail "The archive $name was refused."
+    read_manifest "$facts" 'The archive was checked, but what it says could not be read.'
+    # A throwaway PostgreSQL without a network, its volume named after it, both removed on exit.
+    random=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+    [[ $random =~ ^[0-9a-f]{16}$ ]] || fail 'Cannot read random bytes.'
+    throwaway=shipkeep-drill-$random
+    docker volume create --label dev.shipkeep.drill="$random" "$throwaway" >/dev/null ||
+      fail 'Cannot create the volume of the throwaway PostgreSQL.'
+    docker run --detach --name "$throwaway" --label dev.shipkeep.drill="$random" --network none \
+      --env POSTGRES_USER=shipkeep_admin --env POSTGRES_DB=shipkeep --env POSTGRES_PASSWORD="$random" \
+      --volume "$throwaway:/var/lib/postgresql/data" "$database_image" >/dev/null ||
+      fail 'Cannot start the throwaway PostgreSQL.'
+    drill_sql() {
+      docker exec --interactive "$throwaway" psql --username=shipkeep_admin --dbname=shipkeep \
+        --no-psqlrc --set=ON_ERROR_STOP=1 --quiet "$@"
+    }
+    # Over TCP, as compose.yml's health check: during its first start PostgreSQL answers on its
+    # Unix socket only, then restarts.
+    for ((attempt = 0; ; attempt++)); do
+      docker exec "$throwaway" pg_isready --quiet --host=127.0.0.1 --username=shipkeep_admin --dbname=shipkeep && break
+      ((attempt < 60)) || fail 'The throwaway PostgreSQL did not start.'
+      sleep 1
+    done
+    # The database as the archive holds it. Owners and grants are left out: the roles they name
+    # are the installation's, which a real restore has, and which set them again.
+    printf 'Restoring %s into a throwaway PostgreSQL...\n' "$name" >&2
+    cat -- "$identity" "$archive" | backup --network none "$image" backup.js restore-database "$name" |
+      docker exec --interactive "$throwaway" pg_restore --username=shipkeep_admin --dbname=shipkeep \
+        --single-transaction --exit-on-error --no-owner --no-privileges ||
+      fail "The archive $name did not restore."
+    manifest_checks | drill_sql --single-transaction --set=VERBOSITY=terse \
+      --set=manifest_version="$manifest_version" --set=created_at="$created_at" \
+      --set=migration="$migration" >/dev/null ||
+      fail "The database of $name does not match its archive (above)."
+    counts=$(drill_sql --tuples-only --no-align --field-separator=' ' \
+      --command='SELECT (SELECT count(*) FROM organizations), (SELECT count(*) FROM users), (SELECT count(*) FROM nodes), (SELECT count(*) FROM applications)') ||
+      fail "Cannot count what $name holds."
+    [[ $counts =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]] || fail "Cannot count what $name holds."
+    printf 'The drill passed: %s, created at %s, restores at migration %s with %s organizations, %s accounts, %s servers and %s applications.\n' \
+      "$name" "$created_at" "$migration" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"
     ;;
   *)
     usage
