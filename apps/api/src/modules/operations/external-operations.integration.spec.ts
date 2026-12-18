@@ -135,6 +135,12 @@ describe('external operations with PostgreSQL', () => {
     expect(
       await tenant(fixture.foreignId, () => store().unfinished(org, halfHourAgo, 500)),
     ).toEqual([]);
+    // Touched, as a sweep does before it runs one, it goes behind the others (CodeRabbit on #690).
+    await tenant(org, () => store().touch(org, stale, now));
+    expect(await tenant(org, () => store().unfinished(org, halfHourAgo, 500))).not.toContain(stale);
+    // An ended operation stays as it ended.
+    await tenant(org, () => store().touch(org, ended, now));
+    expect(await tenant(org, () => store().find(org, ended))).toMatchObject({ state: 'abandoned' });
   });
 
   it('ties an operation to an application of its own organization, and keeps it once the application is deleted (CodeRabbit on #690)', async () => {

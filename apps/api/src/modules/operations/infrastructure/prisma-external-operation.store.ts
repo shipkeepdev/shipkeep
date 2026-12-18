@@ -123,6 +123,13 @@ export class PrismaExternalOperationStore implements ExternalOperationStore {
     return rows.map((row) => row.id);
   }
 
+  async touch(organizationId: string, id: string, now: Date): Promise<void> {
+    await this.database.client.externalOperation.updateMany({
+      where: { organizationId, id, endedAt: null },
+      data: { updatedAt: now },
+    });
+  }
+
   async prune(organizationId: string, before: Date): Promise<number> {
     const deleted = await this.database.client.externalOperation.deleteMany({
       where: { organizationId, endedAt: { lt: before } },

@@ -50,6 +50,8 @@ export interface ExternalOperationStore {
   ): Promise<boolean>;
   /** The organization's operations not ended and untouched since `before`, oldest first. */
   unfinished(organizationId: string, before: Date, limit: number): Promise<string[]>;
+  /** Marks a not-ended operation as touched at `now`: a sweep then takes the others first. */
+  touch(organizationId: string, id: string, now: Date): Promise<void>;
   /** Deletes the organization's operations that ended before `before`; returns how many. */
   prune(organizationId: string, before: Date): Promise<number>;
 }

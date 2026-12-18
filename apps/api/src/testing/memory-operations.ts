@@ -33,7 +33,9 @@ export interface MemoryOperations {
 
 type Row = ExternalOperation & { endedAt: Date | null; updatedAt: Date; claimedUntil: Date | null };
 
-export function memoryOperations(options: { failingAudit?: () => boolean } = {}): MemoryOperations {
+export function memoryOperations(
+  options: { failingAudit?: (batch: DomainEvent[]) => boolean } = {},
+): MemoryOperations {
   const rows = new Map<string, Row>();
   const scheduled: string[] = [];
   const watched: string[] = [];
@@ -109,6 +111,11 @@ export function memoryOperations(options: { failingAudit?: () => boolean } = {})
           .slice(0, limit)
           .map((row) => row.id),
       ),
+    touch: (_organizationId, id, now) => {
+      const row = rows.get(id);
+      if (row && !row.endedAt) rows.set(id, { ...row, updatedAt: now });
+      return Promise.resolve();
+    },
     prune: (_organizationId, before) => {
       let count = 0;
       for (const [id, row] of rows)
@@ -131,7 +138,7 @@ export function memoryOperations(options: { failingAudit?: () => boolean } = {})
   };
   const bus = {
     publish: (batch: DomainEvent[]) => {
-      if (options.failingAudit?.()) return Promise.reject(new Error('audit store down'));
+      if (options.failingAudit?.(batch)) return Promise.reject(new Error('audit store down'));
       events.push(...batch);
       return Promise.resolve();
     },

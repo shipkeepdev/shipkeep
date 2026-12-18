@@ -142,6 +142,9 @@ export class ExternalOperations {
     );
     let left = 0;
     for (const id of ids) {
+      // Touched first, so that one that keeps failing goes behind the others: the next sweep
+      // takes those, and a batch of lasting failures never holds the rest back.
+      await this.store.tenant(organizationId, () => this.store.touch(organizationId, id, now));
       try {
         const operation = await this.run(organizationId, id, now);
         if (!ENDED.has(operation.state)) left++;

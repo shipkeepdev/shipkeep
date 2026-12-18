@@ -237,6 +237,41 @@ describe('external operations', () => {
     expect(await memory.operations.sweep(ORG, hourLater)).toEqual({ taken: 0, left: 0 });
   });
 
+  it('never lets a batch of lasting failures hold the other operations back (CodeRabbit on #690)', async () => {
+    // The audit of the first 51 operations keeps failing; that of the last one works again.
+    const failing = new Set<string>();
+    let down = true;
+    const memory = memoryOperations({
+      failingAudit: (batch) => down || batch.some((event) => failing.has(event.target.id)),
+    });
+    memory.operations.register('registry_tag_deletion', handler().subject);
+    const ids: string[] = [];
+    for (let i = 0; i < 52; i++) {
+      const at = new Date(NOW.getTime() + i);
+      const id = await memory.operations.begin(
+        { organizationId: ORG, kind: 'registry_tag_deletion', applicationId: null, intent },
+        at,
+      );
+      await expect(memory.operations.run(ORG, id, at)).rejects.toThrow('audit store down');
+      ids.push(id);
+    }
+    for (const id of ids.slice(0, 51)) failing.add(id);
+    down = false;
+    const hour = 3600_000;
+    // The first sweep takes the 50 oldest, which fail; the next takes the others.
+    expect(await memory.operations.sweep(ORG, new Date(NOW.getTime() + hour))).toEqual({
+      taken: 50,
+      left: 50,
+    });
+    expect(
+      await memory.operations.sweep(ORG, new Date(NOW.getTime() + hour + 15 * 60_000)),
+    ).toEqual({
+      taken: 2,
+      left: 1,
+    });
+    expect(memory.rows.get(ids[51] ?? '')?.state).toBe('completed');
+  });
+
   it('counts what a sweep could not finish, for the next one', async () => {
     const memory = memoryOperations({ failingAudit: () => true });
     memory.operations.register('registry_tag_deletion', handler().subject);
