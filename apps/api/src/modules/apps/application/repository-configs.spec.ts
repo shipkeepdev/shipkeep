@@ -6,7 +6,11 @@ import { memoryOperations } from '../../../testing/memory-operations';
 import type { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import type { DurableReplay } from '../../identity/application/durable-replay';
 import { AuthenticationError } from '../../identity/domain/identity-policy';
-import { ChangeLookupIncomplete, ChangePartlyWritten } from '../../git/domain/github-api';
+import {
+  ChangeBranchLeft,
+  ChangeLookupIncomplete,
+  ChangePartlyWritten,
+} from '../../git/domain/github-api';
 import type { TenantAccess } from '../../organizations/application/tenant-access';
 import { configFileChanged } from '../domain/config-file';
 
@@ -609,12 +613,14 @@ describe('a change found, waited for or repeated (#600)', () => {
     expect(w.only().state).toBe('unverified');
   });
 
-  it('never abandons a change whose pull request GitHub refused after its commit', async () => {
-    const w = world({ write: () => Promise.reject(new ChangePartlyWritten()) });
-    await expect(
-      w.configs.change(context, target, APPLICATION, document(), BLOB),
-    ).rejects.toMatchObject({ code: 'config_written_unrecorded' });
-    expect(w.only()).toMatchObject({ state: 'pending', claimedUntil: null });
-    expect(w.memory.events).toEqual([]);
+  it('never abandons a change that left something on GitHub: a commit without its pull request, or a branch', async () => {
+    for (const left of [() => new ChangePartlyWritten(), () => new ChangeBranchLeft()]) {
+      const w = world({ write: () => Promise.reject(left()) });
+      await expect(
+        w.configs.change(context, target, APPLICATION, document(), BLOB),
+      ).rejects.toMatchObject({ code: 'config_written_unrecorded' });
+      expect(w.only()).toMatchObject({ state: 'pending', claimedUntil: null });
+      expect(w.memory.events).toEqual([]);
+    }
   });
 });

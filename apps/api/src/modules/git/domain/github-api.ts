@@ -265,6 +265,20 @@ export class ChangePartlyWritten extends DomainError {
   }
 }
 
+/**
+ * GitHub refused the change's commit on its branch, and the branch, which holds nothing of the
+ * change, could not be removed (#600): GitHub is not as it was, so this is never a refusal. A later
+ * attempt reuses that branch, or removes it.
+ */
+export class ChangeBranchLeft extends DomainError {
+  readonly kind = 'unavailable' as const;
+  readonly code = 'config_change_branch_left';
+
+  constructor() {
+    super('GitHub refused the change, and its branch could not be removed yet.');
+  }
+}
+
 /** A commit of a branch's history, as GitHub lists it: its hash and its whole message. */
 export interface ListedCommit {
   readonly sha: string;

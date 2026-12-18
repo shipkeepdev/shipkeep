@@ -17,6 +17,8 @@ export const noGithubWrites: Pick<
   | 'openPullRequestFrom'
   | 'commits'
   | 'pullRequestFrom'
+  | 'deleteBranch'
+  | 'fastForwardBranch'
 > = {
   fileAt: () => Promise.resolve(undefined),
   createBranch: unexpected,
@@ -26,4 +28,6 @@ export const noGithubWrites: Pick<
   openPullRequestFrom: unexpected,
   commits: unexpected,
   pullRequestFrom: unexpected,
+  deleteBranch: unexpected,
+  fastForwardBranch: unexpected,
 };

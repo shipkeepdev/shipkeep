@@ -423,6 +423,48 @@ describe('the writes of a configuration change (#214)', () => {
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
+  // CodeRabbit on #704: a change branch that holds no change is removed, or moved up to the head.
+  it('deletes a branch, gone already included, and moves one only as a fast-forward', async () => {
+    const { client, calls } = github((_url, init) =>
+      init.method === 'DELETE' ? new Response(null, { status: 204 }) : json(200, { ref: 'x' }),
+    );
+    expect(await client.deleteBranch(token, 'acme-corp/web', 'shipkeep/config-1')).toBe(true);
+    expect(calls[0]?.url).toBe(
+      'https://api.github.com/repos/acme-corp/web/git/refs/heads/shipkeep/config-1',
+    );
+    expect(
+      await client.fastForwardBranch(token, 'acme-corp/web', 'shipkeep/config-1', commit),
+    ).toBe(true);
+    expect(calls[1]?.init.method).toBe('PATCH');
+    expect(sent(calls[1])).toEqual({ sha: commit, force: false });
+    for (const status of [404, 422])
+      expect(
+        await github(() => new Response(null, { status })).client.deleteBranch(
+          token,
+          'acme-corp/web',
+          'shipkeep/config-1',
+        ),
+      ).toBe(true);
+    // No fast-forward, or no branch: GitHub refuses, and nothing moves.
+    for (const status of [404, 422])
+      expect(
+        await github(() => new Response(null, { status })).client.fastForwardBranch(
+          token,
+          'acme-corp/web',
+          'shipkeep/config-1',
+          commit,
+        ),
+      ).toBe(false);
+    for (const attempt of [
+      (client: GithubApiClient) => client.deleteBranch(token, 'acme-corp/web', 'shipkeep/config-1'),
+      (client: GithubApiClient) =>
+        client.fastForwardBranch(token, 'acme-corp/web', 'shipkeep/config-1', commit),
+    ])
+      await expect(
+        attempt(github(() => new Response(null, { status: 500 })).client),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
   it('commits one file over the blob it read, and says when GitHub refuses it', async () => {
     const text = 'version: 1\nname: web\n';
     const { client, calls } = github(() =>
@@ -530,6 +572,10 @@ describe('the writes of a configuration change (#214)', () => {
       () => client.pullRequestFrom(token, 'acme-corp/web', 'a..b', 'main'),
       () => client.pullRequestFrom(token, '../etc', 'shipkeep/config-1', 'main'),
       () => client.pullRequestFrom(token, 'acme-corp/web', 'shipkeep/config-1', 'main~1'),
+      () => client.deleteBranch(token, 'acme-corp/web', 'a..b'),
+      () => client.deleteBranch(token, '../etc', 'shipkeep/config-1'),
+      () => client.fastForwardBranch(token, 'acme-corp/web', 'shipkeep/x', 'HEAD'),
+      () => client.fastForwardBranch(token, 'acme-corp/web', 'refs/../main', commit),
     ])
       await expect(attempt()).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(calls).toEqual([]);

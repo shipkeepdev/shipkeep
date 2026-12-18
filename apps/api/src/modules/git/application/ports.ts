@@ -148,6 +148,21 @@ export interface GithubApi {
       readonly message: string;
     },
   ): Promise<WrittenCommit | 'refused'>;
+  /**
+   * Deletes `branch`: true once it is gone, already gone included. Throws when GitHub could not be
+   * asked (#600).
+   */
+  deleteBranch(token: Secret, fullName: string, branch: string): Promise<boolean>;
+  /**
+   * Moves `branch` to `commit` only when that is a fast-forward (no force): true when moved; false
+   * when GitHub refuses, as for a branch holding commits `commit` does not have, or no branch.
+   */
+  fastForwardBranch(
+    token: Secret,
+    fullName: string,
+    branch: string,
+    commit: string,
+  ): Promise<boolean>;
   /** Opens a pull request of `head` into `base`; `refused` when GitHub does not take it. */
   openPullRequest(
     token: Secret,
