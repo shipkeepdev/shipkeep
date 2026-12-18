@@ -1,0 +1,154 @@
+import type { DomainEvent } from '@shipkeep/domain';
+
+import type { DomainEventBus } from '../platform/events/domain-event-bus';
+import { ExternalOperations } from '../modules/operations/application/external-operations';
+import type {
+  ExternalOperationStore,
+  OperationRecovery,
+} from '../modules/operations/application/ports';
+import type {
+  ExternalOperation,
+  OperationState,
+} from '../modules/operations/domain/external-operation';
+
+const LEAVES: Record<'completed' | 'abandoned' | 'unverified', OperationState[]> = {
+  completed: ['applied'],
+  abandoned: ['pending'],
+  unverified: ['pending'],
+};
+
+/**
+ * External operations in memory, for unit tests: the store keeps the conditional rules of the
+ * PostgreSQL one, and a transaction whose events fail to publish leaves the operation as it was.
+ */
+export interface MemoryOperations {
+  readonly operations: ExternalOperations;
+  readonly rows: Map<string, Row>;
+  readonly scheduled: string[];
+  /** The organizations whose sweep was scheduled. */
+  readonly watched: string[];
+  readonly events: DomainEvent[];
+  readonly store: ExternalOperationStore;
+}
+
+type Row = ExternalOperation & { endedAt: Date | null; updatedAt: Date; claimedUntil: Date | null };
+
+export function memoryOperations(
+  options: { failingAudit?: (batch: DomainEvent[]) => boolean } = {},
+): MemoryOperations {
+  const rows = new Map<string, Row>();
+  const scheduled: string[] = [];
+  const watched: string[] = [];
+  const events: DomainEvent[] = [];
+  let pending: (() => void)[] | undefined;
+  const store: ExternalOperationStore = {
+    async tenant(_organizationId, work) {
+      if (pending) return work();
+      // A transaction: the row changes it made apply only if it ends without an error.
+      pending = [];
+      const snapshot = new Map([...rows].map(([id, row]) => [id, { ...row }]));
+      try {
+        const value = await work();
+        return value;
+      } catch (error: unknown) {
+        rows.clear();
+        for (const [id, row] of snapshot) rows.set(id, row);
+        throw error;
+      } finally {
+        pending = undefined;
+      }
+    },
+    insert: (operation) => {
+      rows.set(operation.id, {
+        id: operation.id,
+        organizationId: operation.organizationId,
+        kind: operation.kind,
+        applicationId: operation.applicationId,
+        intent: structuredClone(operation.intent),
+        state: 'pending',
+        result: null,
+        attempts: 0,
+        createdAt: operation.now,
+        updatedAt: operation.now,
+        claimedUntil: null,
+        endedAt: null,
+      });
+      return Promise.resolve();
+    },
+    find: (organizationId, id) => {
+      const row = rows.get(id);
+      return Promise.resolve(row && row.organizationId === organizationId ? { ...row } : undefined);
+    },
+    claim: (_organizationId, id, now, until) => {
+      const row = rows.get(id);
+      if (row?.state !== 'pending' || (row.claimedUntil && row.claimedUntil > now))
+        return Promise.resolve(false);
+      rows.set(id, { ...row, attempts: row.attempts + 1, claimedUntil: until, updatedAt: now });
+      return Promise.resolve(true);
+    },
+    applied: (_organizationId, id, result, now, claim) => {
+      const row = rows.get(id);
+      if (row?.state !== 'pending' || row.claimedUntil?.getTime() !== claim.getTime())
+        return Promise.resolve(false);
+      rows.set(id, { ...row, state: 'applied', result: structuredClone(result), updatedAt: now });
+      return Promise.resolve(true);
+    },
+    end: (_organizationId, id, state, now, claim) => {
+      const row = rows.get(id);
+      if (!row || !LEAVES[state].includes(row.state)) return Promise.resolve(false);
+      if (claim && row.claimedUntil?.getTime() !== claim.getTime()) return Promise.resolve(false);
+      rows.set(id, { ...row, state, endedAt: now, updatedAt: now });
+      return Promise.resolve(true);
+    },
+    unfinished: (organizationId, before, limit) =>
+      Promise.resolve(
+        [...rows.values()]
+          .filter(
+            (row) =>
+              row.organizationId === organizationId && !row.endedAt && row.updatedAt < before,
+          )
+          .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime())
+          .slice(0, limit)
+          .map((row) => row.id),
+      ),
+    touch: (_organizationId, id, now) => {
+      const row = rows.get(id);
+      if (row && !row.endedAt) rows.set(id, { ...row, updatedAt: now });
+      return Promise.resolve();
+    },
+    prune: (_organizationId, before) => {
+      let count = 0;
+      for (const [id, row] of rows)
+        if (row.endedAt && row.endedAt < before) {
+          rows.delete(id);
+          count++;
+        }
+      return Promise.resolve(count);
+    },
+  };
+  const recovery: OperationRecovery = {
+    schedule: (_organizationId, id) => {
+      scheduled.push(id);
+      return Promise.resolve();
+    },
+    watch: (organizationId) => {
+      watched.push(organizationId);
+      return Promise.resolve();
+    },
+  };
+  const bus = {
+    publish: (batch: DomainEvent[]) => {
+      if (options.failingAudit?.(batch)) return Promise.reject(new Error('audit store down'));
+      events.push(...batch);
+      return Promise.resolve();
+    },
+  } as unknown as DomainEventBus;
+  return {
+    operations: new ExternalOperations(store, recovery, bus),
+    rows,
+    scheduled,
+    watched,
+    events,
+    store,
+  };
+}

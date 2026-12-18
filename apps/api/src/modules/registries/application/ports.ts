@@ -1,5 +1,6 @@
 import type { Secret } from '@shipkeep/domain';
 
+import type { ClaimFence } from '../../operations/application/ports';
 import type { RegistryCredentialMetadata, RegistryLogin } from '../domain/registry-credential';
 
 export const REGISTRY_CREDENTIAL_STORE = Symbol('RegistryCredentialStore');
@@ -28,14 +29,17 @@ export interface RegistryStorage {
   repositories(last: string | undefined, limit: number): Promise<string[]>;
   /**
    * Every tag of the repository; none when it has no tag left. Throws when it has more than
-   * `MAX_REGISTRY_TAGS`: a partial list would leave out tags to keep.
+   * `MAX_REGISTRY_TAGS`: a partial list would leave out tags to keep. Under an operation's claim,
+   * it reads only while the fence is in time, and stops when it aborts.
    */
-  tags(repository: string): Promise<string[]>;
+  tags(repository: string, fence?: ClaimFence): Promise<string[]>;
   /**
    * Deletes one tag, and only it: the manifest stays while another tag names it, and the
    * registry's garbage collection removes it once none does. False when the tag was gone already.
+   * Under an operation's claim (ADR 0036), the request is sent only while the fence is in time,
+   * checked once its token is made, and the wait for that token stops when the fence aborts.
    */
-  deleteTag(repository: string, tag: string): Promise<boolean>;
+  deleteTag(repository: string, tag: string, fence?: ClaimFence): Promise<boolean>;
 }
 
 /** The most tags the retention reads of one repository. */

@@ -64,6 +64,22 @@
     if (event.key === 'Escape' && !menu.hidden) setMenu(false);
   });
 
+  // The closing section appears as it scrolls into view (the motion itself is in site.css).
+  // Nothing is hidden when the visitor asks for reduced motion or the browser cannot tell.
+  const closing = $('#installer .card');
+  if (closing && !motion.matches && 'IntersectionObserver' in window) {
+    closing.classList.add('reveal');
+    const watch = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        closing.classList.add('shown');
+        watch.disconnect();
+      },
+      { threshold: 0.3 },
+    );
+    watch.observe(closing);
+  }
+
   // Hero: the deployment steps light up one after the other.
   const steps = $$('#sk-steps .step');
   const showStep = (current) => {

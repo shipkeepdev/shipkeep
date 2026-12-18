@@ -48,6 +48,7 @@ model Organization {
   registries          RegistryCredential[]
   registryGrants      RegistryGrant[]
   agentUpgrades       AgentUpgrade[]
+  externalOperations  ExternalOperation[]
   githubApp           GithubApp?
   githubAppFlow       GithubAppFlow?
   wireguardRange      WireguardRange?
@@ -832,4 +833,26 @@ model ContainerAddress {
 
   @@id([nodeId, subnetIndex, host], map: "container_addresses_pkey")
   @@map("container_addresses")
+}
+
+/// A change made outside PostgreSQL, recorded before it is made and audited once after (ADR 0036).
+/// State checks, the kinds and the row security policy live in the migration SQL.
+model ExternalOperation {
+  id             String       @id @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  kind           String       @db.VarChar(40)
+  applicationId  String?      @map("application_id") @db.Uuid
+  intent         Json
+  state          String       @default("pending") @db.VarChar(16)
+  result         Json?
+  attempts       Int          @default(0)
+  /// Until when the attempt applying it holds it; another waits until then.
+  claimedUntil   DateTime?    @map("claimed_until") @db.Timestamptz(6)
+  createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @map("updated_at") @db.Timestamptz(6)
+  endedAt        DateTime?    @map("ended_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([organizationId, endedAt])
+  @@map("external_operations")
 }

@@ -20,6 +20,7 @@ import { GithubPushQueue } from './modules/git/infrastructure/github-push-queue'
 import { ExecSessionChecks } from './modules/fleet/infrastructure/exec-session-checks';
 import { MeshPeersQueue } from './modules/fleet/infrastructure/mesh-peers-queue';
 import { PrivateNetworkSetsQueue } from './modules/deployments/infrastructure/private-network-sets-queue';
+import { OPERATION_RECOVERY } from './modules/operations/application/ports';
 import { JobQueue } from './platform/jobs/job-queue';
 import { MemoryDataKeyStore, MemoryInstallationKeyStore } from './testing/memory-stores';
 import { routeInventory } from './testing/route-inventory';
@@ -61,6 +62,8 @@ describe('HTTP pipeline', () => {
       .useValue({ start: () => Promise.resolve() })
       .overrideProvider(PrivateNetworkSetsQueue)
       .useValue({ start: () => Promise.resolve() })
+      .overrideProvider(OPERATION_RECOVERY)
+      .useValue({ schedule: () => Promise.resolve(), watch: () => Promise.resolve() })
       .compile();
     app = configureApp(moduleRef.createNestApplication({ bufferLogs: true }));
     const prisma = app.get(PrismaService);

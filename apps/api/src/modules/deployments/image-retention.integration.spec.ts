@@ -7,7 +7,6 @@ import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
 import { AppConfig } from '../../platform/config/app-config';
-import { DomainEventBus } from '../../platform/events/domain-event-bus';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { auditLog } from '../../testing/audit-log';
 import { distribution, registryStorage } from '../../testing/distribution';
@@ -15,6 +14,8 @@ import { tenantHttpFixture } from '../../testing/tenant-http';
 import { REGISTRY_TOKEN_KEY, type RegistryTokenKeyProvider } from '../fleet/application/ports';
 import type { RegistryStorage } from '../registries/application/ports';
 import { compactToken, signingInput, tokenClaims } from '../registries/domain/registry-token';
+
+import { ExternalOperations } from '../operations/application/external-operations';
 
 import { ImageRetention } from './application/image-retention';
 import { RETENTION_STORE, type RetentionStore } from './application/ports';
@@ -200,7 +201,9 @@ describe('image retention with Distribution', () => {
       racing,
       fixture().app.get<RetentionStore>(RETENTION_STORE),
       fixture().app.get(PrismaUnitOfWork),
-      fixture().app.get(DomainEventBus),
+      // The app's operations, whose registered handler for tag deletions is the app's own
+      // retention, on the same registry.
+      fixture().app.get(ExternalOperations),
     );
     const result = await retention.run();
 

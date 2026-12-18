@@ -145,14 +145,16 @@ jobs:
             lib/go.sum
       - name: Start Caddy on the test network
         # As the runner's user, so that the test reaches the admin socket in the shared directory.
-        # The network carries the managed label: the agent's EnsureNetwork then adopts it.
+        # The network carries the managed label: the agent's EnsureNetwork then adopts it. Like a
+        # server's (deploy/install.sh), its network lets a configuration load move the connections
+        # waiting on the socket it closes to the new one (#517).
         run: |
           mkdir -p "$RUNNER_TEMP/caddy"
           printf '{"admin":{"listen":"unix//run/caddy/admin.sock"}}\n' > "$RUNNER_TEMP/caddy/config.json"
           image=$(sed -n 's/^ *image: \(caddy:[^ ]*\)$/\1/p' deploy/control-plane/compose.yml)
           test -n "$image"
           docker network create --label sk.managed=true sk-it
-          docker run -d --name sk-it-caddy --network sk-it --user "$(id -u):$(id -g)" \
+          docker run -d --name sk-it-caddy --network sk-it --user "$(id -u):$(id -g)" --sysctl net.ipv4.tcp_migrate_req=1 \
             -e XDG_CONFIG_HOME=/run/caddy/config -e XDG_DATA_HOME=/run/caddy/data \
             -v "$RUNNER_TEMP/caddy:/run/caddy" "$image" caddy run --config /run/caddy/config.json
           for _ in $(seq 1 30); do

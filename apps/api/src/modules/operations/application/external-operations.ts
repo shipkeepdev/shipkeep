@@ -1,0 +1,241 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { v7 as uuidv7 } from 'uuid';
+
+import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import {
+  CLAIM_MARGIN_MS,
+  CLAIM_MS,
+  ENDED,
+  type ExternalOperation,
+  KEPT_AFTER_END_MS,
+  type OperationKind,
+  overdue,
+} from '../domain/external-operation';
+
+import {
+  EXTERNAL_OPERATION_STORE,
+  type ExternalOperationStore,
+  OPERATION_RECOVERY,
+  type ClaimFence,
+  type OperationHandler,
+  type OperationRecovery,
+} from './ports';
+
+/**
+ * An operation no attempt touched for this long is taken up by the organization's sweep: as long
+ * as a claim, so that an attempt still at work keeps it.
+ */
+export const SWEEP_AFTER_MS = CLAIM_MS;
+/** The most operations one sweep takes up; the next sweep takes the rest. */
+const SWEEP_BATCH = 50;
+
+/**
+ * Durable external operations (ADR 0036): an intent recorded before a change outside PostgreSQL,
+ * the change made outside any transaction, its result recorded, then audited once. A recovery job,
+ * queued with the intent, takes up an operation that the attempt which recorded it did not finish:
+ * after a crash, a restart or an audit outage. The organization's periodic sweep takes up any
+ * operation that job left: its retries ran out, or it expired.
+ */
+@Injectable()
+export class ExternalOperations {
+  private readonly handlers = new Map<OperationKind, OperationHandler>();
+
+  constructor(
+    @Inject(EXTERNAL_OPERATION_STORE) private readonly store: ExternalOperationStore,
+    @Inject(OPERATION_RECOVERY) private readonly recovery: OperationRecovery,
+    private readonly events: DomainEventBus,
+  ) {}
+
+  /** The kind's handler, registered once by the module that makes such changes. */
+  register<Intent, Result>(kind: OperationKind, handler: OperationHandler<Intent, Result>): void {
+    if (this.handlers.has(kind)) throw new Error(`a handler for ${kind} is registered already`);
+    this.handlers.set(kind, handler);
+  }
+
+  /**
+   * Records a pending operation and queues its recovery, in one tenant transaction, before
+   * anything changes outside. Only what the kind's handler reads of the intent is stored.
+   * Operations that ended long ago go at the same time.
+   */
+  async begin(
+    input: {
+      readonly organizationId: string;
+      readonly kind: OperationKind;
+      readonly applicationId: string | null;
+      readonly intent: unknown;
+    },
+    now = new Date(),
+  ): Promise<string> {
+    const handler = this.handler(input.kind);
+    const intent = handler.intent(input.intent);
+    if (intent === undefined) throw new Error('invalid operation intent');
+    const id = uuidv7();
+    await this.store.tenant(input.organizationId, async () => {
+      await this.store.insert({ ...input, id, intent, now });
+      await this.recovery.schedule(input.organizationId, id);
+      await this.recovery.watch(input.organizationId);
+      await this.store.prune(input.organizationId, new Date(now.getTime() - KEPT_AFTER_END_MS));
+    });
+    return id;
+  }
+
+  /**
+   * Applies the operation if no attempt has, records its result, then completes it with its audit
+   * in one transaction. Returns the operation once it has ended, whatever attempt ended it. Throws
+   * when it cannot finish yet: the change could not be made or checked, or the audit failed. The
+   * recovery job then tries again, and ends it unverified once that has lasted long enough. The
+   * attempt that began it may pass its own handler, the one registered for its kind otherwise.
+   * The clock is read at each step, the claim's included: an attempt may come long after the run
+   * that calls it began. A recovery job passes its pg-boss signal as `cancel`: once it aborts, the
+   * attempt starts nothing more outside and stops as at its fence.
+   */
+  async run(
+    organizationId: string,
+    id: string,
+    clock: () => Date = () => new Date(),
+    own?: OperationHandler,
+    cancel?: AbortSignal,
+  ): Promise<ExternalOperation> {
+    let operation = await this.read(organizationId, id);
+    if (ENDED.has(operation.state)) return operation;
+    const handler = own ?? this.handler(operation.kind);
+    if (operation.state === 'pending') {
+      // A job pg-boss cancelled takes no claim.
+      if (cancel?.aborted) throw new Error('external operation attempt cancelled');
+      // One attempt applies it at a time: another that came meanwhile could still change the
+      // outside world after this one recorded what it saw.
+      const taken = clock();
+      const claim = new Date(taken.getTime() + CLAIM_MS);
+      const mine = await this.store.tenant(organizationId, () =>
+        this.store.claim(organizationId, id, taken, claim),
+      );
+      if (mine) {
+        // The handler starts nothing outside past this deadline, so that by the time another
+        // attempt may take over, this one's client has given up on every change it sent. A
+        // registry may still carry out late a request it received: that limit no client can fence
+        // is documented in ADR 0036 and pinned by the residual-risk tests of image retention. The
+        // signal aborts at the deadline too, by the clock's time, the wall clock outside tests,
+        // timed from now that the claim is held; and when the job is cancelled, if it is first.
+        const deadline = claim.getTime() - CLAIM_MARGIN_MS;
+        const stop = new AbortController();
+        const left = deadline - clock().getTime();
+        const timer =
+          left > 0
+            ? setTimeout(() => {
+                stop.abort();
+              }, left)
+            : undefined;
+        if (left <= 0) stop.abort();
+        const signal = cancel ? AbortSignal.any([stop.signal, cancel]) : stop.signal;
+        const fence: ClaimFence = {
+          inTime: () => !signal.aborted && clock().getTime() < deadline,
+          signal,
+        };
+        let result: unknown;
+        let made = true;
+        try {
+          result = await handler.apply(operation, fence);
+        } catch (error: unknown) {
+          const now = clock();
+          // Stopped at its fence, by its deadline or its job's end: another attempt goes on from
+          // there, whatever the operation's age. Only an outcome that stays unknowable past seven
+          // days ends it unverified.
+          if (!fence.inTime() || !overdue(operation, now)) throw error;
+          // Only a pending operation ends unverified: one that another attempt recorded meanwhile
+          // completes below with that attempt's result.
+          await this.endUnverified(operation, handler, now, claim);
+          made = false;
+        } finally {
+          clearTimeout(timer);
+        }
+        // An attempt that took over past the claim records its own result: this one is dropped.
+        if (made)
+          await this.store.tenant(organizationId, () =>
+            this.store.applied(organizationId, id, result, clock(), claim),
+          );
+      }
+      operation = await this.read(organizationId, id);
+      if (ENDED.has(operation.state)) return operation;
+    }
+    // Still pending: another attempt holds it, and recovery looks again later.
+    if (operation.state !== 'applied') throw new Error('external operation in progress');
+    const result = handler.result(operation.result);
+    if (result === undefined) throw new Error('invalid operation result');
+    // The audit and the end in one transaction: an audit store that fails leaves it applied.
+    const now = clock();
+    await this.store.tenant(organizationId, async () => {
+      if (!(await this.store.end(organizationId, id, 'completed', now))) return;
+      await this.events.publish(handler.completed(operation, result, now));
+    });
+    return this.read(organizationId, id);
+  }
+
+  /**
+   * Takes up again the organization's operations that have not ended and that no attempt touched
+   * for SWEEP_AFTER_MS: those whose own recovery job ran out or expired. Each runs as recovery
+   * would run it. Returns how many were taken up and how many are still not finished.
+   */
+  async sweep(
+    organizationId: string,
+    clock: () => Date = () => new Date(),
+    cancel?: AbortSignal,
+  ): Promise<{ taken: number; left: number }> {
+    const before = new Date(clock().getTime() - SWEEP_AFTER_MS);
+    const ids = await this.store.tenant(organizationId, () =>
+      this.store.unfinished(organizationId, before, SWEEP_BATCH),
+    );
+    let taken = 0;
+    let left = 0;
+    for (const id of ids) {
+      // A sweep whose job pg-boss cancelled starts no further operation: the next sweep does.
+      if (cancel?.aborted) break;
+      taken++;
+      // Touched first, so that one that keeps failing goes behind the others: the next sweep
+      // takes those, and a batch of lasting failures never holds the rest back.
+      await this.store.tenant(organizationId, () => this.store.touch(organizationId, id, clock()));
+      try {
+        const operation = await this.run(organizationId, id, clock, undefined, cancel);
+        if (!ENDED.has(operation.state)) left++;
+      } catch {
+        // The next sweep tries again: the error may carry the outside world's details.
+        left++;
+      }
+    }
+    return { taken, left };
+  }
+
+  /** The operation as stored, its intent checked by its kind's handler. */
+  find(organizationId: string, id: string): Promise<ExternalOperation> {
+    return this.read(organizationId, id);
+  }
+
+  private async endUnverified(
+    operation: ExternalOperation,
+    handler: OperationHandler,
+    now: Date,
+    claim: Date,
+  ): Promise<void> {
+    const { organizationId, id } = operation;
+    await this.store.tenant(organizationId, async () => {
+      if (!(await this.store.end(organizationId, id, 'unverified', now, claim))) return;
+      await this.events.publish(handler.unverified(operation, now));
+    });
+  }
+
+  private async read(organizationId: string, id: string): Promise<ExternalOperation> {
+    const operation = await this.store.tenant(organizationId, () =>
+      this.store.find(organizationId, id),
+    );
+    if (!operation) throw new Error('external operation not found');
+    const handler = this.handler(operation.kind);
+    const intent = handler.intent(operation.intent);
+    if (intent === undefined) throw new Error('invalid operation intent');
+    return { ...operation, intent };
+  }
+
+  private handler(kind: OperationKind): OperationHandler {
+    const handler = this.handlers.get(kind);
+    if (!handler) throw new Error(`no handler for ${kind}`);
+    return handler;
+  }
+}
