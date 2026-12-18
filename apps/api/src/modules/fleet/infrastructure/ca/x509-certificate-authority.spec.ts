@@ -242,15 +242,47 @@ describe('X509CertificateAuthority', () => {
     );
   });
 
-  it('refuses to operate before initialization', async () => {
-    const ca = new X509CertificateAuthority(
-      new MemoryInstallationKeys(),
-      await envelope(),
-      new DomainEventBus(),
-      inline,
-    );
-    await expect(ca.caCertificatePem()).rejects.toThrow(/not loaded/);
-    await expect(ca.publicKeyPem()).rejects.toThrow(/not loaded/);
+  it('loads the keys once for callers that come before its own bootstrap hook', async () => {
+    // Another module's bootstrap hook (the registry's JWKS file) may run first: Nest orders
+    // modules by their imports, which change.
+    const store = new MemoryInstallationKeys();
+    const bus = new DomainEventBus();
+    const published: DomainEvent[] = [];
+    bus.subscribe(async (event) => {
+      published.push(event);
+      await Promise.resolve();
+    });
+    const ca = new X509CertificateAuthority(store, await envelope(), bus, inline);
+    const [registry, pem] = await Promise.all([ca.registryKey(), ca.caCertificatePem()]);
+    await ca.onApplicationBootstrap();
+    expect(registry.keyId).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(pem).toContain('BEGIN CERTIFICATE');
+    expect(await ca.publicKeyPem()).toContain('BEGIN PUBLIC KEY');
+    expect(store.inserts).toBe(3);
+    expect(published).toHaveLength(3);
+  });
+
+  it('tries a failed load again at the next call', async () => {
+    const store = new MemoryInstallationKeys();
+    const bus = new DomainEventBus();
+    let down = true;
+    bus.subscribe(() => (down ? Promise.reject(new Error('audit store down')) : Promise.resolve()));
+    const rollback = {
+      ...inline,
+      run: async <T>(work: () => Promise<T>): Promise<T> => {
+        try {
+          return await work();
+        } catch (error: unknown) {
+          store.keys.clear();
+          throw error;
+        }
+      },
+    };
+    const ca = new X509CertificateAuthority(store, await envelope(), bus, rollback);
+    await expect(ca.registryKey()).rejects.toThrow('audit store down');
+    down = false;
+    expect((await ca.registryKey()).keyId).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(store.keys.size).toBe(3);
   });
 
   it('issues separate server-only credentials for DNS names and IP addresses', async () => {

@@ -8,8 +8,8 @@ import { REGISTRY_JWKS_FILE } from '../application/ports';
 
 /**
  * Writes the public half of the registry's signing key where Distribution reads it at start
- * (`auth.token.jwks`, ADR 0030). The installation keys load first: their module is imported by
- * this one, and Nest runs an imported module's bootstrap hooks before the importer's. The file is
+ * (`auth.token.jwks`, ADR 0030). The installation keys load at their first use, whichever
+ * bootstrap hook comes first: Nest orders modules by their imports, which change. The file is
  * replaced in one rename, so the registry never reads half of it.
  */
 @Injectable()

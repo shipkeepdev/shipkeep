@@ -68,6 +68,9 @@ interface LoadedKey {
  *
  * Keys are loaded at application bootstrap rather than module init: every `onModuleInit` (the
  * audit recorder's subscription included) has run by then, so the creation event is recorded.
+ * They load once, by this class's own bootstrap hook or by the first caller, whichever comes
+ * first: another module's bootstrap hook may need them before this one runs, since Nest's order
+ * between modules follows their imports, which change. No caller runs at module init.
  */
 @Injectable()
 export class X509CertificateAuthority
@@ -81,6 +84,7 @@ export class X509CertificateAuthority
   private ca: LoadedKey | undefined;
   private confirmation: LoadedKey | undefined;
   private registry: (LoadedKey & { public: RegistryPublicKey }) | undefined;
+  private loading: Promise<void> | undefined;
 
   constructor(
     @Inject(INSTALLATION_KEY_STORE) private readonly store: InstallationKeyStore,
@@ -90,11 +94,28 @@ export class X509CertificateAuthority
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    this.ca = await this.loadOrCreate('ca');
+    await this.loaded();
+  }
+
+  /** Loads, or creates, the three keys once; a load that fails is tried again by the next call. */
+  private loaded(): Promise<void> {
+    this.loading ??= this.load().catch((error: unknown) => {
+      this.loading = undefined;
+      throw error;
+    });
+    return this.loading;
+  }
+
+  private async load(): Promise<void> {
+    const ca = await this.loadOrCreate('ca');
+    if (!ca.certificatePem) throw new Error('CA has no certificate');
+    this.ca = ca;
     this.confirmation = await this.loadOrCreate('confirmation');
     const registry = await this.loadOrCreate('registry');
     this.registry = { ...registry, public: registryPublicKey(registry.publicKeyPem) };
-    this.logger.log({ caFingerprint: await this.caFingerprint() }, 'installation CA ready');
+    // From the key loaded here: caFingerprint() would wait for this very load.
+    const caFingerprint = certificateFingerprint(ca.certificatePem);
+    this.logger.log({ caFingerprint }, 'installation CA ready');
   }
 
   async caCertificatePem(): Promise<string> {
@@ -134,20 +155,20 @@ export class X509CertificateAuthority
   }
 
   async registryKey(): Promise<RegistryPublicKey> {
-    await Promise.resolve();
+    await this.loaded();
     if (!this.registry) throw new Error('installation keys not loaded yet');
     return this.registry.public;
   }
 
   /** Ed25519 signature of a registry token's signing input (ADR 0030). */
   async signRegistryToken(input: Uint8Array): Promise<Uint8Array> {
-    await Promise.resolve();
+    await this.loaded();
     if (!this.registry) throw new Error('installation keys not loaded yet');
     return sign(null, input, this.registry.privateKeyPem.expose());
   }
 
   private async requireConfirmation(): Promise<LoadedKey> {
-    await Promise.resolve();
+    await this.loaded();
     if (!this.confirmation) throw new Error('installation keys not loaded yet');
     return this.confirmation;
   }
@@ -176,7 +197,7 @@ export class X509CertificateAuthority
   }
 
   private async requireCa(): Promise<LoadedKey> {
-    await Promise.resolve();
+    await this.loaded();
     if (!this.ca) throw new Error('installation keys not loaded yet');
     return this.ca;
   }
