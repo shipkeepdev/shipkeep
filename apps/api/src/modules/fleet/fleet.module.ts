@@ -44,6 +44,7 @@ import {
   JOIN_TOKEN_STORE,
   NODE_STORE,
   WIREGUARD_POOL,
+  WIREGUARD_RANGES,
   WIREGUARD_STORE,
   MESH_STORE,
   NODE_CREDENTIAL_STORE,
@@ -132,6 +133,12 @@ import { StateReports } from './application/state-reports';
           );
         return pool;
       },
+    },
+    {
+      // How ranges relate (ADR 0037): the configuration schema admits `unique` or `per-organization`.
+      provide: WIREGUARD_RANGES,
+      inject: [AppConfig],
+      useFactory: (config: AppConfig) => config.get('SHIPKEEP_WIREGUARD_RANGES'),
     },
     {
       provide: CONTAINER_POOL,

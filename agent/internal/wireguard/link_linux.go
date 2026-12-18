@@ -77,41 +77,79 @@ func (NetlinkLink) Conflicts(ctx context.Context, network, mine netip.Prefix) (f
 	if err != nil {
 		return false, err
 	}
-	// The server's own environments' networks are in its block (ADR 0034).
-	inMine := func(prefix netip.Prefix) bool {
-		return mine.IsValid() && mine.Bits() <= prefix.Bits() && mine.Contains(prefix.Addr())
+	held, err := networks(own, conn.Address.List, conn.Route.List)
+	return conflict(held, err, network, mine)
+}
+
+// conflict reports whether a network the server holds overlaps network, leaving out those inside
+// mine, the server's own container block, when mine is valid (ADR 0034). A conflict among the
+// networks held stands even when listing the rest failed (listed); without one, that error is
+// returned.
+func conflict(held []netip.Prefix, listed error, network, mine netip.Prefix) (bool, error) {
+	for _, prefix := range held {
+		inMine := mine.IsValid() && mine.Bits() <= prefix.Bits() && mine.Contains(prefix.Addr())
+		if prefix.Overlaps(network) && !inMine {
+			return true, nil
+		}
 	}
-	addresses, err := conn.Address.List()
+	return false, listed
+}
+
+// Networks lists the networks of the server outside shipkeep0, those Conflicts checks: the prefix
+// of each of its addresses, and the destination of each IPv4 route but a default one. The server's
+// facts report those in private space (PrivatePrefixes, ADR 0037).
+func (NetlinkLink) Networks(ctx context.Context) (held []netip.Prefix, err error) {
+	conn, done, err := dial(ctx)
 	if err != nil {
-		return false, fmt.Errorf("list addresses: %w", err)
+		return nil, err
 	}
-	for _, address := range addresses {
+	defer done()
+	defer func() { err = cause(ctx, err) }()
+	own, _, err := find(conn)
+	if err != nil {
+		return nil, err
+	}
+	if held, err = networks(own, conn.Address.List, conn.Route.List); err != nil {
+		return nil, err
+	}
+	return held, nil
+}
+
+// networks lists the masked prefixes of the server's addresses, and of its IPv4 routes but a
+// default one, leaving out those of shipkeep0 (own, 0 when it does not exist): the address and the
+// route it holds are the mesh's own. When the routes cannot be listed, it returns the addresses'
+// prefixes with the error, for a conflict they show to stand.
+func networks(own uint32, addresses func() ([]rtnetlink.AddressMessage, error), routes func() ([]rtnetlink.RouteMessage, error)) ([]netip.Prefix, error) {
+	listed, err := addresses()
+	if err != nil {
+		return nil, fmt.Errorf("list addresses: %w", err)
+	}
+	var held []netip.Prefix
+	for _, address := range listed {
 		if (own != 0 && address.Index == own) || address.Attributes == nil {
 			continue
 		}
 		if ip, ok := netip.AddrFromSlice(address.Attributes.Address); ok {
-			prefix := netip.PrefixFrom(ip.Unmap(), int(address.PrefixLength)).Masked()
-			if prefix.IsValid() && prefix.Overlaps(network) && !inMine(prefix) {
-				return true, nil
+			if prefix := netip.PrefixFrom(ip.Unmap(), int(address.PrefixLength)).Masked(); prefix.IsValid() {
+				held = append(held, prefix)
 			}
 		}
 	}
-	routes, err := conn.Route.List()
+	table, err := routes()
 	if err != nil {
-		return false, fmt.Errorf("list routes: %w", err)
+		return held, fmt.Errorf("list routes: %w", err)
 	}
-	for _, route := range routes {
+	for _, route := range table {
 		if route.Family != unix.AF_INET || route.DstLength == 0 || (own != 0 && route.Attributes.OutIface == own) {
 			continue
 		}
 		if ip, ok := netip.AddrFromSlice(route.Attributes.Dst); ok {
-			prefix := netip.PrefixFrom(ip.Unmap(), int(route.DstLength)).Masked()
-			if prefix.IsValid() && prefix.Overlaps(network) && !inMine(prefix) {
-				return true, nil
+			if prefix := netip.PrefixFrom(ip.Unmap(), int(route.DstLength)).Masked(); prefix.IsValid() {
+				held = append(held, prefix)
 			}
 		}
 	}
-	return false, nil
+	return held, nil
 }
 
 // Up implements Link.

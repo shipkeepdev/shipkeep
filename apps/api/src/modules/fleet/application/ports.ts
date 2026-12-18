@@ -69,6 +69,11 @@ export const WIREGUARD_STORE = Symbol('WIREGUARD_STORE');
 /** The installation's WireGuard pool, read from `SHIPKEEP_WIREGUARD_POOL` (ADR 0033). */
 export const WIREGUARD_POOL = Symbol('WIREGUARD_POOL');
 /**
+ * How organizations' WireGuard ranges relate, read from `SHIPKEEP_WIREGUARD_RANGES` (ADR 0037):
+ * `unique` in the installation, or `per-organization`, repeated across organizations.
+ */
+export const WIREGUARD_RANGES = Symbol('WIREGUARD_RANGES');
+/**
  * The installation's container pool in canonical text, read from `SHIPKEEP_CONTAINER_POOL`
  * (ADR 0034): a `string`, empty when the private network is off.
  */
@@ -76,12 +81,21 @@ export const CONTAINER_POOL = Symbol('CONTAINER_POOL');
 
 /** The WireGuard ranges of the organizations and the addresses of their nodes (ADR 0033). */
 export interface WireGuardStore {
-  /** Until the transaction ends, no other one gives a range: ranges are installation-wide. */
+  /** Until the transaction ends, no other one gives a range: `unique` ranges are installation-wide. */
   lockRanges(): Promise<void>;
+  /**
+   * Until the transaction ends, no other one gives `organizationId` a range: ranges that repeat
+   * across organizations (ADR 0037) depend on no other organization's.
+   */
+  lockRangeOf(organizationId: string): Promise<void>;
   /** Every range given, of every organization, in canonical CIDR text. */
   ranges(): Promise<string[]>;
   rangeOf(organizationId: string): Promise<string | undefined>;
-  insertRange(organizationId: string, network: string): Promise<void>;
+  /**
+   * Records the organization's range. Without `perOrganization`, it overlaps no other range that
+   * was given without it either; with it, it may repeat any other organization's (ADR 0037).
+   */
+  insertRange(organizationId: string, network: string, perOrganization: boolean): Promise<void>;
   /** Run under `runTenant`: until the transaction ends, no other one gives an address there. */
   lockAddresses(organizationId: string): Promise<void>;
   /** Run under `runTenant`: the addresses the organization's nodes hold. */

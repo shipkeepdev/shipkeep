@@ -196,21 +196,58 @@ export function containerAddressOf(subnet: string, host: number): string {
 }
 
 /**
- * The lowest /24 of the pool that no organization has, or undefined when every one is taken.
- * `taken` holds the ranges already given, in canonical text; one outside the pool blocks nothing.
+ * How organizations' ranges relate (ADR 0037), from `SHIPKEEP_WIREGUARD_RANGES`: `unique` in the
+ * installation, as ADR 0033 gave them, or `per-organization`, where they repeat across
+ * organizations and the pool bounds no number of them.
+ */
+export const WIREGUARD_RANGE_MODES = ['unique', 'per-organization'] as const;
+export type WireGuardRangeMode = (typeof WIREGUARD_RANGE_MODES)[number];
+
+/** The networks of a server's facts that are read (ADR 0037): an agent sends 64 at most. */
+export const MAX_REPORTED_NETWORKS = 64;
+
+/** Aligned IPv4 CIDRs overlap when one holds the other. */
+function overlaps(
+  a: { base: number; prefix: number },
+  b: { base: number; prefix: number },
+): boolean {
+  return (
+    within(a.base, a.prefix, [b.base, b.prefix]) || within(b.base, b.prefix, [a.base, a.prefix])
+  );
+}
+
+/**
+ * The range an organization gets with its first server (ADR 0033, ADR 0037): the lowest /24 of the
+ * pool that is not taken and that overlaps none of `reported`, the networks that server reports in
+ * private space. When each one left overlaps one of them, the lowest one left: that server's mesh
+ * then stays down, as for any overlap. Undefined when every one is taken.
+ * - `taken` holds the ranges already given, in canonical text; one outside the pool blocks nothing.
+ *   With `per-organization` ranges, the caller passes none.
+ * - `reported` comes from the agent: only its first 64 entries are read, and each that is not an
+ *   aligned IPv4 CIDR is ignored, so an agent that predates them, or sends anything else, gets the
+ *   lowest range.
  */
 export function nextWireGuardRange(
   pool: WireGuardPool,
   taken: readonly string[],
+  reported: readonly string[] = [],
 ): string | undefined {
   const parsed = cidr(pool.cidr);
   if (!parsed) return undefined;
   const used = new Set(taken);
+  const networks = reported.slice(0, MAX_REPORTED_NETWORKS).flatMap((text: unknown) => {
+    const network = typeof text === 'string' ? cidr(text) : undefined;
+    return network ? [network] : [];
+  });
+  let lowest: string | undefined;
   for (let index = 0; index < pool.ranges; index++) {
-    const range = `${dotted(parsed.base + index * 256)}/${String(RANGE_PREFIX)}`;
-    if (!used.has(range)) return range;
+    const range = { base: parsed.base + index * 256, prefix: RANGE_PREFIX };
+    const text = `${dotted(range.base)}/${String(RANGE_PREFIX)}`;
+    if (used.has(text)) continue;
+    if (!networks.some((network) => overlaps(range, network))) return text;
+    lowest ??= text;
   }
-  return undefined;
+  return lowest;
 }
 
 /**
