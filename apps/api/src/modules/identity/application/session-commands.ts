@@ -5,6 +5,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { identityEvent } from '../domain/identity-events';
 import {
+  AccountSuspendedError,
   AuthenticationError,
   normalizeEmail,
   SESSION_ABSOLUTE_MS,
@@ -32,6 +33,12 @@ export interface SessionGrant {
   readonly expiresAt: Date;
 }
 
+/** Says that the account is suspended, and why: only once its password was proven. */
+function suspended(user: UserRecord): void {
+  if (user.status === 'suspended' && user.suspensionReason)
+    throw new AccountSuspendedError(user.suspensionReason);
+}
+
 @Injectable()
 export class SessionCommands {
   constructor(
@@ -55,11 +62,14 @@ export class SessionCommands {
   ): Promise<SessionGrant> {
     const user = await this.store.findUserByEmail(normalizeEmail(input.email));
     const matched = await this.passwords.verify(user?.passwordHash, input.password);
-    if (!user || !matched || user.status !== 'active') throw new AuthenticationError();
+    if (!user || !matched) throw new AuthenticationError();
+    suspended(user);
+    if (user.status !== 'active') throw new AuthenticationError();
     return this.store.withUserLock(user.id, async (current) => {
       // A password reset between verification and this lock must invalidate the proof.
-      if (current.securityVersion !== user.securityVersion || current.status !== 'active')
-        throw new AuthenticationError();
+      if (current.securityVersion !== user.securityVersion) throw new AuthenticationError();
+      suspended(current);
+      if (current.status !== 'active') throw new AuthenticationError();
       await this.mfa.verify(current.id, input.secondFactor, now);
       const grant = await this.issue(current, input, now);
       if (input.previous)

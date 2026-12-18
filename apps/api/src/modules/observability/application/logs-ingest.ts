@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs
 import { type LogBatch, LogStream } from '@shipkeep/proto-ts';
 
 import { type LogDelivery, LogBatches } from '../../fleet/application/log-batches';
+import { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
 import { LogsBusyError } from '../../fleet/domain/logs-not-kept';
 import type { NodeIdentity } from '../../fleet/domain/node-identity';
 import {
@@ -50,6 +51,7 @@ export class LogsIngest implements OnModuleInit {
     private readonly batches: LogBatches,
     @Inject(METRICS_TARGETS) private readonly targets: MetricsTargets,
     @Inject(METRICS_TRANSACTION) private readonly transaction: MetricsTransaction,
+    private readonly suspensions: OrganizationSuspensions,
     @Optional() @Inject(LOGS_STORE) private readonly store: LogsStore | null,
     @Optional()
     @Inject('LOGS_SLEEP')
@@ -134,16 +136,29 @@ export class LogsIngest implements OnModuleInit {
     const actions = [
       ...new Set(entries.filter((entry) => entry.actionId !== '').map((entry) => entry.actionId)),
     ];
-    const found = await this.transaction.runTenant(identity.organizationId, async () => ({
-      containers: containers.length
-        ? (await this.targets.onNode(identity.organizationId, identity.nodeId, containers, []))
-            .containers
-        : [],
-      // A build's or a release task's output (ADR 0032): only actions this node was given.
-      actions: actions.length
-        ? await this.targets.actionsOnNode(identity.organizationId, identity.nodeId, actions)
-        : [],
-    }));
+    const found = await this.transaction.runTenant(identity.organizationId, async () =>
+      // A suspended organization's batches are acknowledged and kept nowhere (ADR 0037, section
+      // 7): the agent moves on, and the lines stay in Docker's files on the server for a while.
+      (await this.suspensions.isSuspended(identity.organizationId))
+        ? undefined
+        : {
+            containers: containers.length
+              ? (
+                  await this.targets.onNode(
+                    identity.organizationId,
+                    identity.nodeId,
+                    containers,
+                    [],
+                  )
+                ).containers
+              : [],
+            // A build's or a release task's output (ADR 0032): only actions this node was given.
+            actions: actions.length
+              ? await this.targets.actionsOnNode(identity.organizationId, identity.nodeId, actions)
+              : [],
+          },
+    );
+    if (!found) return;
     signal.throwIfAborted();
     await store.write(
       logRecords(entries, found.containers, identity, now, this.keys, found.actions),

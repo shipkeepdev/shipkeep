@@ -25,6 +25,17 @@ export function RequireTenant(
   return SetMetadata(ROUTE_ACCESS, { kind: 'tenant', permission, scope } satisfies RouteAccess);
 }
 
+export const ALLOW_WHILE_SUSPENDED = 'shipkeep:identity:allow-while-suspended';
+
+/**
+ * A tenant route that changes state and stays open while its organization is suspended (ADR 0037,
+ * section 7): its export and its deletion. Every other unsafe method of a tenant route answers
+ * `409 organization_suspended` then, for sessions and API tokens alike.
+ */
+export function AllowWhileSuspended(): CustomDecorator {
+  return SetMetadata(ALLOW_WHILE_SUSPENDED, true);
+}
+
 /** Resolve only canonical path parameters; body/query authorization hints are never trusted. */
 export function routeTarget(
   access: RouteAccess,

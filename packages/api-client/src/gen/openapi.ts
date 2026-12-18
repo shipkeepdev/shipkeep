@@ -1757,7 +1757,7 @@ export type components = {
             readonly action: string;
             readonly actorId: string | null;
             /** @enum {string} */
-            readonly actorKind: "user" | "api_token" | "system" | "node";
+            readonly actorKind: "user" | "api_token" | "system" | "node" | "operator";
             /** Format: date-time */
             readonly createdAt: string;
             /** Format: uuid */
@@ -2404,6 +2404,11 @@ export type components = {
             readonly id: string;
             readonly name: string;
             readonly slug: string;
+            /**
+             * @description Why the operator suspended the organization (ADR 0037): it can then be read, exported and deleted, and nothing else. Null when it is not suspended.
+             * @enum {string|null}
+             */
+            readonly suspensionReason: "abuse" | "terms" | "legal" | "request" | "security" | null;
             /** Format: date-time */
             readonly updatedAt: string;
         };

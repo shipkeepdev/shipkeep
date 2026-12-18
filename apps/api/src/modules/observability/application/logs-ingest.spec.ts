@@ -7,6 +7,8 @@ import { type LogDelivery, LogBatches } from '../../fleet/application/log-batche
 import { LogsBusyError } from '../../fleet/domain/logs-not-kept';
 import { LOG_RATE, type LogRecord, MAX_LOG_WAIT_MS } from '../domain/logs';
 
+import type { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
+
 import { LogsIngest } from './logs-ingest';
 import type { LogsStore, MetricsTargets, MetricsTransaction } from './ports';
 
@@ -30,6 +32,7 @@ function world(
   store: LogsStore | null,
   sleep?: 'real',
   limits?: { readonly waits: number; readonly writes: number },
+  suspended = false,
 ) {
   const batches = new LogBatches();
   const asked: string[][] = [];
@@ -76,10 +79,14 @@ function world(
   const transaction = {
     runTenant: (_o: string, work: () => Promise<unknown>) => work(),
   } as MetricsTransaction;
+  const suspensions = {
+    isSuspended: () => Promise.resolve(suspended),
+  } as unknown as OrganizationSuspensions;
   const ingest = new LogsIngest(
     batches,
     targets,
     transaction,
+    suspensions,
     store,
     sleep === 'real' ? undefined : (ms) => (slept.push(ms), Promise.resolve()),
     limits,
@@ -111,6 +118,24 @@ describe('log ingestion (ADR 0029)', () => {
     expect(
       world({ write: () => Promise.resolve(), query: () => Promise.resolve([]) }).batches.accepting,
     ).toBe(true);
+  });
+
+  it("acknowledges a suspended organization's batches and keeps none (ADR 0037, section 7)", async () => {
+    const written: LogRecord[][] = [];
+    const w = world(
+      {
+        write: (records) => (written.push([...records]), Promise.resolve()),
+        query: () => Promise.resolve([]),
+      },
+      undefined,
+      undefined,
+      true,
+    );
+    await expect(
+      w.ingest.record(node, batchOf({ container: 'sk-web-r1-0', line: 'ready' }), kept, NOW),
+    ).resolves.toBeUndefined();
+    expect(written).toEqual([]);
+    expect(w.asked).toEqual([]);
   });
 
   it('writes the node lines with the allocation labels, and drops the others', async () => {

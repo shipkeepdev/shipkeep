@@ -1,4 +1,9 @@
-import { ConflictError, DomainError, InvalidInputError } from '@shipkeep/domain';
+import {
+  ConflictError,
+  DomainError,
+  InvalidInputError,
+  type SuspensionReason,
+} from '@shipkeep/domain';
 
 export const SESSION_IDLE_MS = 12 * 60 * 60 * 1000;
 export const SESSION_ABSOLUTE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -12,6 +17,19 @@ export class AuthenticationError extends DomainError {
 
   constructor() {
     super('Authentication failed.');
+  }
+}
+
+/**
+ * Sign-in of an account the operator suspended (ADR 0037, section 7), said only after the right
+ * password, with the reason code and nothing the operator typed.
+ */
+export class AccountSuspendedError extends DomainError {
+  readonly kind = 'forbidden' as const;
+  readonly code = 'account_suspended';
+
+  constructor(reason: SuspensionReason) {
+    super('This account is suspended by the operator of this installation.', { reason });
   }
 }
 

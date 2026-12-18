@@ -12,50 +12,61 @@ datasource db {
 
 /// Installation-wide identity. Email ownership is required before organization membership.
 model User {
-  id              String              @id @db.Uuid
-  email           String              @unique @db.Citext
-  passwordHash    String              @map("password_hash") @db.VarChar(256)
-  displayName     String?             @map("display_name") @db.VarChar(64)
-  status          String              @default("pending") @db.VarChar(16)
-  emailVerifiedAt DateTime?           @map("email_verified_at") @db.Timestamptz(6)
-  securityVersion Int                 @default(0) @map("security_version")
-  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
-  sessions        UserSession[]
-  identityTokens  IdentityToken[]
-  mfa             UserMfa?
-  apiTokens       ApiToken[]
-  memberships     Membership[]
-  confirmations   ConfirmationToken[]
-  githubAppFlows  GithubAppFlow[]
+  id                     String              @id @db.Uuid
+  email                  String              @unique @db.Citext
+  passwordHash           String              @map("password_hash") @db.VarChar(256)
+  displayName            String?             @map("display_name") @db.VarChar(64)
+  status                 String              @default("pending") @db.VarChar(16)
+  emailVerifiedAt        DateTime?           @map("email_verified_at") @db.Timestamptz(6)
+  securityVersion        Int                 @default(0) @map("security_version")
+  /// The operator's reason while the status is `suspended` (ADR 0037, section 7).
+  suspensionReason       String?             @map("suspension_reason") @db.VarChar(16)
+  suspendedAt            DateTime?           @map("suspended_at") @db.Timestamptz(6)
+  createdAt              DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  sessions               UserSession[]
+  identityTokens         IdentityToken[]
+  mfa                    UserMfa?
+  apiTokens              ApiToken[]
+  memberships            Membership[]
+  confirmations          ConfirmationToken[]
+  githubAppFlows         GithubAppFlow[]
+  /// The organizations it alone owned, suspended with it.
+  suspendedOrganizations Organization[]      @relation("SuspendedWithAccount")
 
   @@map("users")
 }
 
 model Organization {
-  id                  String               @id @db.Uuid
-  name                String               @db.VarChar(80)
-  slug                String               @unique @db.VarChar(40)
-  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
-  memberships         Membership[]
-  projects            Project[]
-  environments        Environment[]
-  roleBindings        RoleBinding[]
-  nodes               Node[]
-  joinTokens          JoinToken[]
-  confirmations       ConfirmationToken[]
-  registries          RegistryCredential[]
-  registryGrants      RegistryGrant[]
-  agentUpgrades       AgentUpgrade[]
-  externalOperations  ExternalOperation[]
-  githubApp           GithubApp?
-  githubAppFlow       GithubAppFlow?
-  wireguardRange      WireguardRange?
-  wireguardMesh       WireguardMesh?
-  privateNetwork      PrivateNetwork?
-  githubDeliveries    GithubDelivery[]
-  githubInstallations GithubInstallation[]
+  id                   String               @id @db.Uuid
+  name                 String               @db.VarChar(80)
+  slug                 String               @unique @db.VarChar(40)
+  /// Suspended on its own by the operator, with its reason (ADR 0037, section 7).
+  suspensionReason     String?              @map("suspension_reason") @db.VarChar(16)
+  suspendedAt          DateTime?            @map("suspended_at") @db.Timestamptz(6)
+  /// Suspended with the account that alone owned it; ends with that account's suspension.
+  suspendedWithAccount String?              @map("suspended_with_account") @db.Uuid
+  suspendedWith        User?                @relation("SuspendedWithAccount", fields: [suspendedWithAccount], references: [id], onDelete: Restrict)
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  memberships          Membership[]
+  projects             Project[]
+  environments         Environment[]
+  roleBindings         RoleBinding[]
+  nodes                Node[]
+  joinTokens           JoinToken[]
+  confirmations        ConfirmationToken[]
+  registries           RegistryCredential[]
+  registryGrants       RegistryGrant[]
+  agentUpgrades        AgentUpgrade[]
+  externalOperations   ExternalOperation[]
+  githubApp            GithubApp?
+  githubAppFlow        GithubAppFlow?
+  wireguardRange       WireguardRange?
+  wireguardMesh        WireguardMesh?
+  privateNetwork       PrivateNetwork?
+  githubDeliveries     GithubDelivery[]
+  githubInstallations  GithubInstallation[]
 
   @@map("organizations")
 }

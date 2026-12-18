@@ -21,6 +21,7 @@ import {
 import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
 import {
   type AgentActionRecord,
   type AgentActionState,
@@ -53,6 +54,15 @@ const STATES: Readonly<Partial<Record<OperationState, AgentActionState>>> = {
   [OperationState.COMPENSATED]: 'compensated',
 };
 const STEP = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
+/**
+ * What the servers of a suspended organization are still sent, besides the steps of a deployment
+ * already under way (ADR 0037, section 7): the sets that keep their private network as it runs.
+ * Every other new action is refused: the organization keeps what runs, and does nothing new.
+ */
+const WHILE_SUSPENDED: ReadonlySet<ActionKind> = new Set<ActionKind>([
+  'configurePeers',
+  'configurePrivateNetwork',
+]);
 /** Largest history page; callers may ask for one more row to learn whether another page exists. */
 export const MAX_HISTORY_PAGE = 100;
 /** Most actions one deployment's timeline lists; callers may ask for one more. */
@@ -70,6 +80,7 @@ export class AgentActions {
     @Inject(NODE_STORE) private readonly nodes: NodeStore,
     @Inject(FLEET_TRANSACTION) private readonly transaction: FleetTransaction,
     private readonly events: DomainEventBus,
+    private readonly suspensions: OrganizationSuspensions,
   ) {}
 
   /** Queues `action` for a node. The same idempotency key returns the existing action. */
@@ -104,6 +115,8 @@ export class AgentActions {
     )
       throw new InvalidInputError('invalid_agent_action', 'Invalid agent action request.');
     return this.transaction.runTenant(input.organizationId, async () => {
+      if (!input.origin && !WHILE_SUSPENDED.has(kind))
+        await this.suspensions.assertNotSuspended(input.organizationId);
       // One admission at a time per node: an exclusive one sees every action admitted before it.
       if (!(await this.nodes.lockForAdmission(input.organizationId, input.nodeId)))
         throw new NotFoundError('resource');

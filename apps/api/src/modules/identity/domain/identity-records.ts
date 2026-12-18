@@ -1,4 +1,4 @@
-import type { Secret } from '@shipkeep/domain';
+import type { Secret, SuspensionReason } from '@shipkeep/domain';
 
 export interface UserRecord {
   readonly id: string;
@@ -6,7 +6,9 @@ export interface UserRecord {
   /** Shown instead of the address; never used to sign in (issue #251). */
   readonly displayName?: string | null;
   readonly passwordHash: Secret;
-  readonly status: 'pending' | 'active' | 'disabled';
+  readonly status: 'pending' | 'active' | 'suspended' | 'disabled';
+  /** The operator's reason while the account is suspended (ADR 0037, section 7). */
+  readonly suspensionReason?: SuspensionReason | null;
   readonly emailVerifiedAt: Date | null;
   readonly securityVersion: number;
   readonly createdAt: Date;

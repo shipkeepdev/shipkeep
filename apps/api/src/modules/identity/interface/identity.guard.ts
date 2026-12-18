@@ -5,6 +5,7 @@ import type { Response } from 'express';
 
 import { AppConfig } from '../../../platform/config/app-config';
 import { ANONYMOUS, SIGNED_BODY } from '../../../platform/http/allow-anonymous';
+import { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import { ApiTokenAuthentication } from '../application/api-token-authentication';
 import { IDENTITY_THROTTLE, type IdentityThrottle } from '../application/identity-throttle';
@@ -22,7 +23,7 @@ import {
 } from './session-http';
 import { API_TOKEN_ACCESS } from './api-token-access';
 import { enforceThrottle } from './throttle-response';
-import { ROUTE_ACCESS, type RouteAccess, routeTarget } from './route-access';
+import { ALLOW_WHILE_SUSPENDED, ROUTE_ACCESS, type RouteAccess, routeTarget } from './route-access';
 
 export { AllowAnonymous } from '../../../platform/http/allow-anonymous';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -47,6 +48,7 @@ export class IdentityGuard implements CanActivate {
     private readonly sessions: SessionCommands,
     private readonly tokens: ApiTokenAuthentication,
     private readonly tenants: TenantAccess,
+    private readonly suspensions: OrganizationSuspensions,
     @Inject(IDENTITY_THROTTLE) private readonly throttle: IdentityThrottle,
   ) {}
 
@@ -72,8 +74,11 @@ export class IdentityGuard implements CanActivate {
     ]);
     if (!access) throw new AuthenticationError();
     const target = routeTarget(access, request.params);
-    if (request.headers.authorization !== undefined)
-      return this.bearer(context, request, access, target);
+    if (request.headers.authorization !== undefined) {
+      await this.bearer(context, request, access, target);
+      await this.unlessSuspended(context, unsafe, access, target);
+      return true;
+    }
     if (unsafe) assertOrigin(request, this.config.get('API_PUBLIC_URL'));
     const policy = cookiePolicy(this.config.get('API_PUBLIC_URL'));
     const token = readCredential(request.headers.cookie, policy.name);
@@ -103,6 +108,7 @@ export class IdentityGuard implements CanActivate {
     const shown = request.headers[SHOWN_ACCOUNT];
     if (shown !== undefined && shown !== user.id) throw sessionAccountChanged();
     if (access.kind === 'tenant') await this.tenants.require(user.id, access.permission, target);
+    await this.unlessSuspended(context, unsafe, access, target);
     request.identity = {
       kind: 'session',
       userId: user.id,
@@ -116,12 +122,36 @@ export class IdentityGuard implements CanActivate {
     return true;
   }
 
+  /**
+   * A change to a suspended organization is refused (ADR 0037, section 7), once the caller proved
+   * it may act on it: whoever may not learns nothing of the suspension. Reads go on, and so do the
+   * routes declared open while it lasts.
+   */
+  private async unlessSuspended(
+    context: ExecutionContext,
+    unsafe: boolean,
+    access: RouteAccess,
+    target: ResourceContext,
+  ): Promise<void> {
+    if (
+      !unsafe ||
+      access.kind !== 'tenant' ||
+      !target.organizationId ||
+      this.reflector.getAllAndOverride<boolean>(ALLOW_WHILE_SUSPENDED, [
+        context.getHandler(),
+        context.getClass(),
+      ])
+    )
+      return;
+    await this.suspensions.assertNotSuspended(target.organizationId);
+  }
+
   private async bearer(
     context: ExecutionContext,
     request: IdentityRequest,
     access: RouteAccess,
     target: ResourceContext,
-  ): Promise<boolean> {
+  ): Promise<void> {
     const values = request.rawHeaders.filter(
       (value, index) => index % 2 === 0 && value.toLowerCase() === 'authorization',
     );
@@ -152,6 +182,5 @@ export class IdentityGuard implements CanActivate {
       securityVersion: user.securityVersion,
       expiresAt: token.expiresAt,
     };
-    return true;
   }
 }

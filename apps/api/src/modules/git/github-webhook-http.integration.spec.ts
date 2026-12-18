@@ -430,4 +430,35 @@ describe('GitHub webhooks over HTTP', () => {
     const kept = await admin.query('SELECT 1 FROM github_deliveries WHERE delivery_id = $1', [old]);
     expect(kept.rows).toEqual([]);
   });
+
+  it('ignores the deliveries of a suspended organization, and records none (ADR 0037)', async () => {
+    const delivery = randomUUID();
+    await admin.query(
+      "UPDATE organizations SET suspension_reason = 'abuse', suspended_at = now() WHERE id = $1",
+      [fixture.organizationId],
+    );
+    try {
+      // Signed and new: answered as any delivery, and nothing applied.
+      await deliver('installation', installation('created', 50, { id: 99 }), { delivery }).expect(
+        204,
+      );
+      // A wrong signature is still refused first: the suspension tells nothing to anyone.
+      await deliver('ping', { hook: { app_id: APP_ID } }, { signature: sign('{}') }).expect(401);
+      expect(await row(99)).toBeUndefined();
+      const recorded = await admin.query('SELECT 1 FROM github_deliveries WHERE delivery_id = $1', [
+        delivery,
+      ]);
+      expect(recorded.rows).toEqual([]);
+    } finally {
+      await admin.query(
+        'UPDATE organizations SET suspension_reason = NULL, suspended_at = NULL WHERE id = $1',
+        [fixture.organizationId],
+      );
+    }
+    // Redelivered once the suspension ends, it is applied.
+    await deliver('installation', installation('created', 50, { id: 99 }), { delivery }).expect(
+      204,
+    );
+    expect(await row(99)).toMatchObject({ deleted_at: null });
+  });
 });

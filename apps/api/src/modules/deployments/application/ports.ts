@@ -81,6 +81,8 @@ export interface DeploymentStore {
     now: Date,
   ): Promise<DeploymentRecord | undefined>;
   find(applicationId: string, deploymentId: string): Promise<DeploymentRecord | undefined>;
+  /** The organization's queued deployments, oldest first (tenant context only). */
+  queuedIn(organizationId: string): Promise<DeploymentRecord[]>;
   /** The deployment by id alone, for the pipeline worker (tenant context only). */
   byId(deploymentId: string): Promise<DeploymentRecord | undefined>;
   list(applicationId: string): Promise<DeploymentRecord[]>;

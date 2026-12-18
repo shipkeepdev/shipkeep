@@ -54,7 +54,7 @@ export class AuditPageQueryDto extends AuditFilterDto {
 export class AuditEventDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() action!: string;
-  @ApiProperty({ enum: ['user', 'api_token', 'system', 'node'] }) actorKind!: string;
+  @ApiProperty({ enum: ['user', 'api_token', 'system', 'node', 'operator'] }) actorKind!: string;
   @ApiProperty({ type: String, nullable: true }) actorId!: string | null;
   @ApiProperty({ type: String, nullable: true }) ip!: string | null;
   @ApiProperty() targetType!: string;

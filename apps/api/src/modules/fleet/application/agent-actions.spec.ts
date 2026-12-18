@@ -1,6 +1,18 @@
 import { create } from '@bufbuild/protobuf';
-import { type DomainEvent, InvalidInputError } from '@shipkeep/domain';
-import { ActionUpdateSchema, CollectFactsSchema, OperationState } from '@shipkeep/proto-ts';
+import {
+  type DomainEvent,
+  InvalidInputError,
+  organizationSuspendedError,
+  type SuspensionReason,
+} from '@shipkeep/domain';
+import {
+  ActionUpdateSchema,
+  CollectFactsSchema,
+  ConfigurePeersSchema,
+  ConfigurePrivateNetworkSchema,
+  OperationState,
+  StartContainerSchema,
+} from '@shipkeep/proto-ts';
 
 import type { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import type {
@@ -9,6 +21,8 @@ import type {
   AgentActionRecord,
 } from '../domain/agent-action';
 import type { NodeRecord } from '../domain/node';
+
+import type { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
 
 import { AgentActions } from './agent-actions';
 import { MemoryNodeStore } from './fakes.spec-helpers';
@@ -60,13 +74,22 @@ function setup() {
   const events = {
     publish: (_events: DomainEvent[]) => Promise.resolve(),
   } as unknown as DomainEventBus;
+  /** The organization's suspension reason, or null while it is not suspended. */
+  const suspension: { reason: SuspensionReason | null } = { reason: null };
+  const suspensions = {
+    assertNotSuspended: (organizationId: string) =>
+      organizationId === ORG && suspension.reason
+        ? Promise.reject(organizationSuspendedError(suspension.reason))
+        : Promise.resolve(),
+  } as unknown as OrganizationSuspensions;
   return {
     nodes,
     inserted,
     history,
     pages,
     busy,
-    actions: new AgentActions(store, nodes, transaction, events),
+    suspension,
+    actions: new AgentActions(store, nodes, transaction, events, suspensions),
   };
 }
 
@@ -152,6 +175,52 @@ describe('AgentActions.enqueue', () => {
     await actions.enqueue({ ...input, idempotencyKey: 'upgrade', exclusive: true }, NOW);
     expect(inserted).toHaveLength(3);
     expect(nodes.locked).toHaveLength(4);
+  });
+
+  it("queues nothing new for a suspended organization's servers (ADR 0037, section 7)", async () => {
+    const { inserted, actions, suspension } = setup();
+    suspension.reason = 'abuse';
+    for (const action of [
+      input.action,
+      { case: 'startContainer' as const, value: create(StartContainerSchema, {}) },
+    ])
+      await expect(
+        actions.enqueue({ ...input, action, idempotencyKey: `new:${action.case}` }, NOW),
+      ).rejects.toMatchObject({ code: 'organization_suspended', details: { reason: 'abuse' } });
+    expect(inserted).toEqual([]);
+    // A deployment under way finishes, and the private network of what runs is kept.
+    await actions.enqueue(
+      { ...input, origin: { applicationId: APP, deploymentId: DEPLOYMENT } },
+      NOW,
+    );
+    await actions.enqueue(
+      {
+        ...input,
+        idempotencyKey: 'peers',
+        action: { case: 'configurePeers', value: create(ConfigurePeersSchema, {}) },
+      },
+      NOW,
+    );
+    await actions.enqueue(
+      {
+        ...input,
+        idempotencyKey: 'private-network',
+        action: {
+          case: 'configurePrivateNetwork',
+          value: create(ConfigurePrivateNetworkSchema, {}),
+        },
+      },
+      NOW,
+    );
+    expect(inserted.map((row) => row.idempotencyKey)).toEqual([
+      input.idempotencyKey,
+      'peers',
+      'private-network',
+    ]);
+    // Once it ends, new work is queued again.
+    suspension.reason = null;
+    await actions.enqueue({ ...input, idempotencyKey: 'after' }, NOW);
+    expect(inserted).toHaveLength(4);
   });
 
   it('leaves the origin empty for actions outside a deployment', async () => {
