@@ -8,9 +8,11 @@ import { MAX_CONFIG_BYTES } from '@shipkeep/config-schema';
 import {
   appJwtClaims,
   branchHeadOf,
+  commitListOf,
   commitMessageOf,
   type GithubRepository,
   installationTokenOf,
+  type ListedCommit,
   type OpenedPullRequest,
   openedPullRequestOf,
   type RepositoryFile,
@@ -35,6 +37,8 @@ const TIMEOUT_MS = 10_000;
 /** A page of 100 repositories is a few hundred kilobytes: GitHub sends many links for each. */
 const MAX_ANSWER = 2 << 20;
 const PAGE = 100;
+/** Commits a page of a branch's history holds: each is a few kilobytes, far below the bound. */
+const COMMIT_PAGE = 100;
 
 /** One request, without following redirects; production uses `fetch`. */
 export type GithubFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -232,11 +236,12 @@ export class GithubApiClient implements GithubApi {
     fullName: string,
     head: string,
     base: string,
+    state: 'open' | 'all' = 'open',
   ): Promise<OpenedPullRequest | undefined> {
     if (!validRepository(fullName, head) || !validBranch(base)) throw githubUnavailable();
     const owner = fullName.slice(0, fullName.indexOf('/'));
     const query = new URLSearchParams({
-      state: 'open',
+      state: state === 'all' ? 'all' : 'open',
       head: `${owner}:${head}`,
       base,
       per_page: '1',
@@ -252,6 +257,30 @@ export class GithubApiClient implements GithubApi {
     const opened = openedPullRequestOf(first);
     if (!opened) throw githubUnavailable();
     return opened;
+  }
+
+  async commits(
+    token: Secret,
+    fullName: string,
+    head: string,
+    page: number,
+  ): Promise<ListedCommit[] | undefined> {
+    if (!validFullName(fullName) || !validCommit(head) || !Number.isSafeInteger(page) || page < 1)
+      throw githubUnavailable();
+    const query = new URLSearchParams({
+      sha: head,
+      per_page: String(COMMIT_PAGE),
+      page: String(page),
+    });
+    const answer = await this.call(
+      'GET',
+      `/repos/${repositoryPath(fullName)}/commits?${query.toString()}`,
+      token,
+    );
+    if (answer.status === 404) return undefined;
+    const commits = commitListOf(answer.body);
+    if (!commits) throw githubUnavailable();
+    return commits;
   }
 
   async writeFile(

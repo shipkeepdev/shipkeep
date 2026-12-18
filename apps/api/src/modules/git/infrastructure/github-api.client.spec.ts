@@ -355,6 +355,52 @@ describe('the writes of a configuration change (#214)', () => {
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
+  // #600: an attempt that resumes after a crash finds the commit an earlier one made among those
+  // since the change's base, and a pull request whatever became of it.
+  it('lists the commits of a branch from its head, page by page, and finds any pull request of a branch', async () => {
+    const other = 'd'.repeat(40);
+    const { client, calls } = github((url) =>
+      url.includes('/commits?')
+        ? json(200, [
+            { sha: commit, commit: { message: 'Change it\n\nShipkeep-Change: abc' } },
+            { sha: other, commit: { message: 'Fix the port' } },
+          ])
+        : json(200, [{ number: 8, html_url: 'https://github.com/acme-corp/web/pull/8' }]),
+    );
+    expect(await client.commits(token, 'acme-corp/web', commit, 2)).toEqual([
+      { sha: commit, message: 'Change it\n\nShipkeep-Change: abc' },
+      { sha: other, message: 'Fix the port' },
+    ]);
+    expect(calls[0]?.url).toBe(
+      `https://api.github.com/repos/acme-corp/web/commits?sha=${commit}&per_page=100&page=2`,
+    );
+    expect(
+      await client.openPullRequestFrom(token, 'acme-corp/web', 'shipkeep/config-1', 'main', 'all'),
+    ).toEqual({ number: 8, url: 'https://github.com/acme-corp/web/pull/8' });
+    expect(calls[1]?.url).toBe(
+      'https://api.github.com/repos/acme-corp/web/pulls?state=all&head=acme-corp%3Ashipkeep%2Fconfig-1&base=main&per_page=1',
+    );
+    // A head GitHub does not know.
+    expect(
+      await github(() => new Response(null, { status: 404 })).client.commits(
+        token,
+        'acme-corp/web',
+        commit,
+        1,
+      ),
+    ).toBeUndefined();
+    // One entry that is not a commit makes the page unreadable: a lookup never skips one.
+    for (const page of [
+      [{ sha: 'HEAD', commit: { message: 'x' } }],
+      [{ sha: commit, commit: { message: 7 } }],
+      [{ sha: commit }],
+      { sha: commit },
+    ])
+      await expect(
+        github(() => json(200, page)).client.commits(token, 'acme-corp/web', commit, 1),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
   it('commits one file over the blob it read, and says when GitHub refuses it', async () => {
     const text = 'version: 1\nname: web\n';
     const { client, calls } = github(() =>
@@ -454,6 +500,11 @@ describe('the writes of a configuration change (#214)', () => {
       () => client.openPullRequest(token, 'acme-corp/web', { ...pull, head: 'a b' }),
       () => client.openPullRequest(token, 'acme-corp/web', { ...pull, base: '@' }),
       () => client.openPullRequest(token, 'acme-corp/web', { ...pull, body: 'x'.repeat(4097) }),
+      () => client.commits(token, 'acme-corp/web', 'main', 1),
+      () => client.commits(token, 'acme-corp/web', `${commit}&page=9`, 1),
+      () => client.commits(token, '../etc', commit, 1),
+      () => client.commits(token, 'acme-corp/web', commit, 0),
+      () => client.commits(token, 'acme-corp/web', commit, 1.5),
     ])
       await expect(attempt()).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(calls).toEqual([]);

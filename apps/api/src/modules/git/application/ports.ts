@@ -2,6 +2,7 @@ import type { Secret } from '@shipkeep/domain';
 
 import type {
   GithubRepository,
+  ListedCommit,
   OpenedPullRequest,
   RepositoryFile,
   TokenScope,
@@ -157,13 +158,27 @@ export interface GithubApi {
       readonly body: string;
     },
   ): Promise<OpenedPullRequest | 'refused'>;
-  /** The open pull request of `head` into `base`, if there is one. */
+  /**
+   * The open pull request of `head` into `base`, if there is one; with `all`, the latest one
+   * whatever became of it, merged or closed included.
+   */
   openPullRequestFrom(
     token: Secret,
     fullName: string,
     head: string,
     base: string,
+    state?: 'open' | 'all',
   ): Promise<OpenedPullRequest | undefined>;
+  /**
+   * A page of the commits reachable from `head`, newest first, 100 a page (#600); undefined when
+   * GitHub does not know `head`.
+   */
+  commits(
+    token: Secret,
+    fullName: string,
+    head: string,
+    page: number,
+  ): Promise<ListedCommit[] | undefined>;
   /**
    * Whether GitHub no longer honours the token: revoked now, or already invalid (expired or
    * revoked). False when GitHub could not be asked.

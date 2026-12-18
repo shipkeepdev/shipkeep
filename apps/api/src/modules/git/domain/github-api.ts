@@ -1,4 +1,4 @@
-import { Secret } from '@shipkeep/domain';
+import { DomainError, Secret } from '@shipkeep/domain';
 
 /** At most this many repositories are listed for an organization: pages of 100, five each. */
 export const MAX_LISTED_REPOSITORIES = 500;
@@ -222,6 +222,41 @@ export function openedPullRequestOf(raw: unknown): OpenedPullRequest | undefined
 export function commitMessageOf(raw: unknown): string | undefined {
   const message = record(raw)?.['message'];
   return typeof message === 'string' && message.length <= 65_536 ? message : undefined;
+}
+
+/**
+ * More commits came after a change's base than a lookup reads (#600): whether an earlier attempt
+ * wrote the change is not known yet, which is not a refusal.
+ */
+export class ChangeLookupIncomplete extends DomainError {
+  readonly kind = 'unavailable' as const;
+  readonly code = 'config_change_lookup_incomplete';
+
+  constructor() {
+    super('Too many commits came after this change to tell yet whether it was written.');
+  }
+}
+
+/** A commit of a branch's history, as GitHub lists it: its hash and its whole message. */
+export interface ListedCommit {
+  readonly sha: string;
+  readonly message: string;
+}
+
+/**
+ * A page of a branch's commits (#600), or undefined when any entry is not one: a lookup that
+ * skipped an entry could miss the commit it looks for.
+ */
+export function commitListOf(raw: unknown): ListedCommit[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const commits: ListedCommit[] = [];
+  for (const item of raw as unknown[]) {
+    const sha = record(item)?.['sha'];
+    const message = commitMessageOf(record(item)?.['commit']);
+    if (typeof sha !== 'string' || !SHA.test(sha) || message === undefined) return undefined;
+    commits.push({ sha, message });
+  }
+  return commits;
 }
 
 /**

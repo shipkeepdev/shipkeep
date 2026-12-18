@@ -58,6 +58,14 @@ export type WrittenConfigChange =
       readonly branch: string;
     };
 
+/**
+ * Whether a write for an operation's attempt may still start (ADR 0036): none does once `inTime`
+ * answers false, since another attempt may take the operation over.
+ */
+export interface WriteFence {
+  inTime(): boolean;
+}
+
 /** Where a Git application's configuration is read, without its name, which GitHub gives. */
 export type RepositoryLocation = Omit<ApplicationRepository, 'fullName' | 'commitSha'>;
 
@@ -87,22 +95,27 @@ export interface RepositorySource {
    * pull request from a branch of its own. A commit that GitHub refuses on an unchanged file, as a
    * protected branch does, becomes a pull request. A file whose blob is no longer `change.blobSha`
    * answers `config_file_changed`, and nothing is written. Uses a token that writes that one
-   * repository's contents and pull requests, revoked once used.
+   * repository's contents and pull requests, revoked once used. With a fence, no write starts once
+   * it closes: this throws instead.
    */
   writeConfig(
     organizationId: string,
     location: RepositoryLocation,
     change: RepositoryConfigChange,
+    fence?: WriteFence,
   ): Promise<WrittenConfigChange>;
   /**
-   * The commit at the branch's head when its message carries `changeId`: an earlier attempt of the
-   * same change committed it, and the branch moved on by that commit. Read with a token that reads
-   * that repository's contents only.
+   * What an earlier attempt of the change `changeId` wrote, if anything: its pull request, from the
+   * branch named after it, whatever became of it since; or its commit, which carries its name, among
+   * the branch's commits since `base` (at most 250; past them, it throws, since nobody can tell
+   * yet), or the branch's head alone without `base`. Read with a token that reads that repository's
+   * contents and pull requests only.
    */
   writtenChange(
     organizationId: string,
     location: RepositoryLocation,
     changeId: string,
+    base?: string,
   ): Promise<WrittenConfigChange | undefined>;
   /**
    * What a build fetches the repository with (ADR 0030): its HTTPS URL, under its current name,

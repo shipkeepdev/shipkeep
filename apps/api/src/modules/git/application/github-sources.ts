@@ -7,10 +7,18 @@ import type {
   RepositoryConfigFile,
   RepositoryLocation,
   RepositorySource,
+  WriteFence,
   WrittenConfigChange,
 } from '../../apps/application/ports';
 import { configFileChanged } from '../../apps/domain/config-file';
-import { type TokenScope, validBranch, validCommit, validConfigPath } from '../domain/github-api';
+import {
+  ChangeLookupIncomplete,
+  type OpenedPullRequest,
+  type TokenScope,
+  validBranch,
+  validCommit,
+  validConfigPath,
+} from '../domain/github-api';
 
 import {
   GIT_TRANSACTION,
@@ -126,6 +134,7 @@ export class GithubSources implements RepositorySource {
     organizationId: string,
     location: RepositoryLocation,
     change: RepositoryConfigChange,
+    fence?: WriteFence,
   ): Promise<WrittenConfigChange> {
     if (!validBranch(location.branch) || !validConfigPath(location.configPath))
       throw new InvalidInputError(
@@ -134,6 +143,10 @@ export class GithubSources implements RepositorySource {
       );
     // Made by RepositoryConfigs: anything else is a programming error, not a request's.
     if (!CHANGE_ID.test(change.changeId)) throw new Error('a configuration change has no name');
+    // Checked right before each write: none starts once another attempt may take over (#600).
+    const inTime = () => {
+      if (fence && !fence.inTime()) throw new Error('the claim on this change is about to lapse');
+    };
     const { token } = await this.mint(organizationId, location, WRITE);
     try {
       const repository = await this.github.repository(
@@ -163,6 +176,7 @@ export class GithubSources implements RepositorySource {
         message,
       };
       if (change.mode === 'commit') {
+        inTime();
         const written = await this.github.writeFile(token, fullName, {
           ...file,
           branch: location.branch,
@@ -174,13 +188,15 @@ export class GithubSources implements RepositorySource {
         if (now?.blobSha !== change.blobSha) throw configFileChanged();
       }
       // The pull request's branch is named after the change, so a repeated attempt finds it.
-      const branch = `shipkeep/config-${change.changeId.slice(0, 16)}`;
+      const branch = changeBranch(change.changeId);
+      inTime();
       const created = await this.github.createBranch(token, fullName, branch, head);
       if (created === 'refused') throw refusedChange();
       let commitSha: string;
       const at = created ? head : await this.github.branchHead(token, fullName, branch);
       if (at === head) {
         // A new branch, or one an earlier attempt made but did not write to yet.
+        inTime();
         const written = await this.github.writeFile(token, fullName, { ...file, branch });
         if (written === 'refused') throw refusedChange();
         commitSha = written.commitSha;
@@ -190,14 +206,21 @@ export class GithubSources implements RepositorySource {
         // A branch of that name holds something else: nothing is written over it.
         throw refusedChange();
       }
-      const opened =
-        (await this.github.openPullRequestFrom(token, fullName, branch, location.branch)) ??
-        (await this.github.openPullRequest(token, fullName, {
+      let opened: OpenedPullRequest | 'refused' | undefined = await this.github.openPullRequestFrom(
+        token,
+        fullName,
+        branch,
+        location.branch,
+      );
+      if (!opened) {
+        inTime();
+        opened = await this.github.openPullRequest(token, fullName, {
           head: branch,
           base: location.branch,
           title: change.title,
           body: change.body,
-        }));
+        });
+      }
       if (opened === 'refused') throw refusedChange();
       return { via: 'pull_request', commitSha, branch, ...opened };
     } finally {
@@ -209,9 +232,15 @@ export class GithubSources implements RepositorySource {
     organizationId: string,
     location: RepositoryLocation,
     changeId: string,
+    base?: string,
   ): Promise<WrittenConfigChange | undefined> {
-    if (!validBranch(location.branch) || !CHANGE_ID.test(changeId)) return undefined;
-    const { token } = await this.mint(organizationId, location);
+    if (
+      !validBranch(location.branch) ||
+      !CHANGE_ID.test(changeId) ||
+      (base !== undefined && !validCommit(base))
+    )
+      return undefined;
+    const { token } = await this.mint(organizationId, location, LOOKUP);
     try {
       const repository = await this.github.repository(
         token,
@@ -219,17 +248,64 @@ export class GithubSources implements RepositorySource {
         location.repositoryId,
       );
       if (!repository) throw unreachable();
-      const head = await this.github.branchHead(token, repository.fullName, location.branch);
+      const { fullName } = repository;
+      const marker = changeMarker(changeId);
+      // Its pull request, whatever became of it since: its branch is named after the change.
+      const branch = changeBranch(changeId);
+      const at = await this.github.branchHead(token, fullName, branch);
+      if (at && (await this.github.commitMessage(token, fullName, at))?.includes(marker)) {
+        const pull = await this.github.openPullRequestFrom(
+          token,
+          fullName,
+          branch,
+          location.branch,
+          'all',
+        );
+        if (pull) return { via: 'pull_request', commitSha: at, branch, ...pull };
+      }
+      const head = await this.github.branchHead(token, fullName, location.branch);
       if (!head) return undefined;
-      const message = await this.github.commitMessage(token, repository.fullName, head);
-      if (!message?.includes(changeMarker(changeId))) return undefined;
-      return {
-        via: 'commit',
-        commitSha: head,
-        url: `https://github.com/${repository.fullName}/commit/${head}`,
-      };
+      const commit =
+        base === undefined
+          ? (await this.github.commitMessage(token, fullName, head))?.includes(marker)
+            ? head
+            : undefined
+          : await this.since(token, fullName, head, base, marker);
+      return commit
+        ? {
+            via: 'commit',
+            commitSha: commit,
+            url: `https://github.com/${fullName}/commit/${commit}`,
+          }
+        : undefined;
     } finally {
       await this.github.revoke(token);
+    }
+  }
+
+  /**
+   * The commit carrying `marker` among the branch's commits since `base`, newest first, so that
+   * later commits never hide it (#600). Reaching `base`, or the history's end, without it: it is
+   * not there. Past MAX_LOOKUP_COMMITS without either, nobody can tell yet.
+   */
+  private async since(
+    token: Secret,
+    fullName: string,
+    head: string,
+    base: string,
+    marker: string,
+  ): Promise<string | undefined> {
+    let seen = 0;
+    for (let page = 1; ; page++) {
+      const commits = await this.github.commits(token, fullName, head, page);
+      // The head moved away meanwhile: the history read so far tells nothing.
+      if (!commits) throw new ChangeLookupIncomplete();
+      for (const commit of commits) {
+        if (commit.sha === base) return undefined;
+        if (commit.message.includes(marker)) return commit.sha;
+        if (++seen >= MAX_LOOKUP_COMMITS) throw new ChangeLookupIncomplete();
+      }
+      if (commits.length < COMMIT_PAGE) return undefined;
     }
   }
 
@@ -300,8 +376,23 @@ function changeMarker(changeId: string): string {
   return `Shipkeep-Change: ${changeId}`;
 }
 
+/** The branch of a change's pull request, named after the change. */
+function changeBranch(changeId: string): string {
+  return `shipkeep/config-${changeId.slice(0, 16)}`;
+}
+
+/** The commits a lookup reads since a change's base, at most (ADR 0036), and how many a page has. */
+const MAX_LOOKUP_COMMITS = 250;
+const COMMIT_PAGE = 100;
+
 /** What reading a repository's file needs, and what writing a change of it needs (ADR 0031). */
 const READ: TokenScope['permissions'] = { contents: 'read', metadata: 'read' };
+/** What looking up an earlier attempt of a change needs: its commits, and its pull request. */
+const LOOKUP: TokenScope['permissions'] = {
+  contents: 'read',
+  metadata: 'read',
+  pull_requests: 'read',
+};
 const WRITE: TokenScope['permissions'] = {
   contents: 'write',
   pull_requests: 'write',

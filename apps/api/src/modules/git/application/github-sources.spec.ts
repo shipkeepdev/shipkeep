@@ -41,6 +41,10 @@ function world(
     existing?: Record<string, string>;
     messages?: Record<string, string>;
     open?: Record<string, { number: number; url: string }>;
+    /** Pull requests merged or closed, which only a lookup of any state finds. */
+    closed?: Record<string, { number: number; url: string }>;
+    /** The branch's history from its head, newest first, when a lookup lists it. */
+    history?: string[];
     refuseBranch?: boolean;
   } = {},
 ) {
@@ -100,8 +104,26 @@ function world(
         url: `https://github.com/acme-corp/web/commit/${COMMIT}`,
       });
     },
-    openPullRequestFrom: (_token: Secret, _fullName: string, head: string) =>
-      Promise.resolve(options.open?.[head]),
+    openPullRequestFrom: (
+      _token: Secret,
+      _fullName: string,
+      head: string,
+      _base: string,
+      state = 'open',
+    ) =>
+      Promise.resolve(
+        options.open?.[head] ?? (state === 'all' ? options.closed?.[head] : undefined),
+      ),
+    commits: (_token: Secret, _fullName: string, head: string, page: number) => {
+      expect(head).toBe(heads['main']);
+      if (options.history === undefined) return Promise.resolve(undefined);
+      return Promise.resolve(
+        (options.history ?? []).slice((page - 1) * 100, page * 100).map((sha) => ({
+          sha,
+          message: messages[sha] ?? 'Another change',
+        })),
+      );
+    },
     openPullRequest: (
       _token: Secret,
       _fullName: string,
@@ -272,7 +294,7 @@ describe("a change of a Git application's file, written to its repository (#214)
       url: `https://github.com/acme-corp/web/commit/${COMMIT}`,
     });
     expect(committed.scopes.map((scope) => scope.permissions)).toEqual([
-      { contents: 'read', metadata: 'read' },
+      { contents: 'read', metadata: 'read', pull_requests: 'read' },
     ]);
     expect(committed.revoked).toHaveLength(1);
     // A head another change made, or another name, is not this change.
@@ -291,5 +313,152 @@ describe("a change of a Git application's file, written to its repository (#214)
         code: 'invalid_repository_location',
       });
     expect(w.scopes).toEqual([]);
+  });
+
+  describe('what an earlier attempt of a change wrote, looked up before writing it again (#600)', () => {
+    const ours = 'e'.repeat(40);
+    const later = ['1'.repeat(40), '2'.repeat(40)];
+    const message = `Change the configuration of web\n\nMade in Shipkeep.\n\n${MARKER}`;
+
+    it('finds its pull request whatever became of it, merged or closed', async () => {
+      const pull = { number: 9, url: 'https://github.com/acme-corp/web/pull/9' };
+      const w = world({
+        existing: { [BRANCH]: ours },
+        messages: { [ours]: message },
+        closed: { [BRANCH]: pull },
+      });
+      expect(await w.sources.writtenChange('org', location, ID, HEAD)).toEqual({
+        via: 'pull_request',
+        commitSha: ours,
+        branch: BRANCH,
+        ...pull,
+      });
+      expect(w.scopes.map((scope) => scope.permissions)).toEqual([
+        { contents: 'read', metadata: 'read', pull_requests: 'read' },
+      ]);
+      expect(w.revoked).toHaveLength(1);
+      // Its branch without a pull request, or holding something else, is not a pull request yet.
+      const unopened = world({
+        existing: { [BRANCH]: ours },
+        messages: { [ours]: message },
+        history: [HEAD],
+      });
+      expect(await unopened.sources.writtenChange('org', location, ID, HEAD)).toBeUndefined();
+      const foreign = world({
+        existing: { [BRANCH]: ours },
+        messages: { [ours]: 'Someone else' },
+        closed: { [BRANCH]: pull },
+        history: [HEAD],
+      });
+      expect(await foreign.sources.writtenChange('org', location, ID, HEAD)).toBeUndefined();
+    });
+
+    it('finds its commit among those since its base, once later commits moved the branch on', async () => {
+      const w = world({
+        existing: { main: later[1] ?? '' },
+        messages: { [ours]: message },
+        history: [...later].reverse().concat(ours, HEAD),
+      });
+      expect(await w.sources.writtenChange('org', location, ID, HEAD)).toEqual({
+        via: 'commit',
+        commitSha: ours,
+        url: `https://github.com/acme-corp/web/commit/${ours}`,
+      });
+    });
+
+    it('knows it is not there once it reaches the base, or the history ends, without it', async () => {
+      const reached = world({
+        existing: { main: later[0] ?? '' },
+        history: [later[0] ?? '', HEAD],
+      });
+      expect(await reached.sources.writtenChange('org', location, ID, HEAD)).toBeUndefined();
+      // A commit carrying its name but older than its base is not this attempt's.
+      const older = world({
+        existing: { main: later[0] ?? '' },
+        messages: { [ours]: message },
+        history: [later[0] ?? '', HEAD, ours],
+      });
+      expect(await older.sources.writtenChange('org', location, ID, HEAD)).toBeUndefined();
+      const ended = world({ existing: { main: later[0] ?? '' }, history: [later[0] ?? ''] });
+      expect(await ended.sources.writtenChange('org', location, ID, HEAD)).toBeUndefined();
+    });
+
+    it('cannot tell past 250 commits since its base, and says so rather than answer', async () => {
+      const many = Array.from({ length: 300 }, (_, index) => index.toString(16).padStart(40, '0'));
+      const w = world({ existing: { main: many[0] ?? '' }, history: many });
+      await expect(w.sources.writtenChange('org', location, ID, HEAD)).rejects.toMatchObject({
+        kind: 'unavailable',
+        code: 'config_change_lookup_incomplete',
+      });
+      expect(w.revoked).toHaveLength(1);
+      // A head GitHub no longer knows, moved meanwhile, tells nothing either.
+      const moved = world({ existing: { main: many[0] ?? '' } });
+      await expect(moved.sources.writtenChange('org', location, ID, HEAD)).rejects.toMatchObject({
+        code: 'config_change_lookup_incomplete',
+      });
+      // Found within them, it is found.
+      const found = world({
+        existing: { main: many[0] ?? '' },
+        messages: { [many[249] ?? '']: message },
+        history: many,
+      });
+      expect(await found.sources.writtenChange('org', location, ID, HEAD)).toMatchObject({
+        commitSha: many[249],
+      });
+    });
+
+    it('asks nothing for a base that is no commit', async () => {
+      const w = world();
+      for (const base of ['HEAD', 'main', `${HEAD}x`, ''])
+        expect(await w.sources.writtenChange('org', location, ID, base)).toBeUndefined();
+      expect(w.scopes).toEqual([]);
+    });
+  });
+
+  describe("the claim's fence on a change written for an operation (#600)", () => {
+    it('starts no write once the fence closed, and stops between writes', async () => {
+      const closed = world();
+      await expect(
+        closed.sources.writeConfig('org', location, change('pull_request'), {
+          inTime: () => false,
+        }),
+      ).rejects.toThrow('lapse');
+      expect([closed.branches, closed.writes, closed.pulls]).toEqual([[], [], []]);
+      expect(closed.revoked).toHaveLength(1);
+      // Open for the branch, closed before the commit.
+      let left = 1;
+      const midway = world();
+      await expect(
+        midway.sources.writeConfig('org', location, change('pull_request'), {
+          inTime: () => left-- > 0,
+        }),
+      ).rejects.toThrow('lapse');
+      expect(midway.branches).toEqual([BRANCH]);
+      expect([midway.writes, midway.pulls]).toEqual([[], []]);
+      // Open for the commit, closed before the pull request.
+      let more = 2;
+      const late = world();
+      await expect(
+        late.sources.writeConfig('org', location, change('pull_request'), {
+          inTime: () => more-- > 0,
+        }),
+      ).rejects.toThrow('lapse');
+      expect(late.writes).toHaveLength(1);
+      expect(late.pulls).toEqual([]);
+      // In commit mode, before the commit and before the pull request a refusal becomes.
+      const commit = world();
+      await expect(
+        commit.sources.writeConfig('org', location, change('commit'), { inTime: () => false }),
+      ).rejects.toThrow('lapse');
+      expect(commit.writes).toEqual([]);
+      let once = 1;
+      const fallback = world({ refuse: 'main' });
+      await expect(
+        fallback.sources.writeConfig('org', location, change('commit'), {
+          inTime: () => once-- > 0,
+        }),
+      ).rejects.toThrow('lapse');
+      expect([fallback.branches, fallback.pulls]).toEqual([[], []]);
+    });
   });
 });
