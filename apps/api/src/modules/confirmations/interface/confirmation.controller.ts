@@ -9,7 +9,7 @@ import {
 
 import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
-import { RequireTenant } from '../../identity/interface/route-access';
+import { AllowWhileSuspended, RequireTenant } from '../../identity/interface/route-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { ConfirmationCommands } from '../application/confirmation-commands';
 
@@ -33,6 +33,9 @@ export class ConfirmationController {
   @Post(':organizationId/confirmations')
   @HttpCode(201)
   @RequireTenant('organization.read', 'organization')
+  // Open while the organization is suspended for its deletion's confirmation alone: the command
+  // refuses every other action then (ADR 0037, section 7).
+  @AllowWhileSuspended()
   @AllowApiToken('organization.read')
   @IdentityAttemptLimit('api')
   @ApiHeader({ name: 'Origin', required: false, description: 'Required for session requests.' })

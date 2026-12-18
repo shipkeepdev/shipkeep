@@ -69,6 +69,15 @@ describe('an account suspended and unsuspended', () => {
     expect(accountStatusAfterSuspension('pending')).toBe('suspended');
   });
 
+  it('is refused while its deletion was asked: the purge takes it (ADR 0037, section 8)', () => {
+    expect(() => accountStatusAfterSuspension('deleting')).toThrow(
+      expect.objectContaining({ code: 'account_deleting' }),
+    );
+    expect(() => accountStatusAfterUnsuspension('deleting', true)).toThrow(
+      expect.objectContaining({ code: 'account_not_suspended' }),
+    );
+  });
+
   it('is refused when already suspended, or disabled', () => {
     expect(() => accountStatusAfterSuspension('suspended')).toThrow(
       expect.objectContaining({ code: 'account_already_suspended' }),

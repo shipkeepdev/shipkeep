@@ -5,7 +5,13 @@ import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import { organizationSuspension } from '../../organizations/infrastructure/prisma-organization-suspension.store';
 import type { OperatorAccount, OperatorOrganization, OperatorStore } from '../application/ports';
 
-const STATUSES: ReadonlySet<string> = new Set(['pending', 'active', 'suspended', 'disabled']);
+const STATUSES: ReadonlySet<string> = new Set([
+  'pending',
+  'active',
+  'suspended',
+  'disabled',
+  'deleting',
+]);
 
 /**
  * The operator's reads and changes (ADR 0037). Accounts are installation-wide rows; each

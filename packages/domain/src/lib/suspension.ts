@@ -22,8 +22,8 @@ export function parseSuspensionReason(value: string): SuspensionReason {
   );
 }
 
-/** The statuses of an account (SPEC 4). */
-export type AccountStatus = 'pending' | 'active' | 'suspended' | 'disabled';
+/** The statuses of an account (SPEC 4). `deleting`: its deletion was asked (ADR 0037, section 8). */
+export type AccountStatus = 'pending' | 'active' | 'suspended' | 'disabled' | 'deleting';
 
 /**
  * The status of an account the operator suspends. An account that never confirmed its address
@@ -34,6 +34,9 @@ export function accountStatusAfterSuspension(status: AccountStatus): 'suspended'
     throw new ConflictError('account_already_suspended', 'This account is already suspended.');
   if (status === 'disabled')
     throw new ConflictError('account_disabled', 'This account is disabled.');
+  // Its purge takes it anyway, and a suspension would lose the date of that purge.
+  if (status === 'deleting')
+    throw new ConflictError('account_deleting', 'This account is being deleted.');
   return 'suspended';
 }
 

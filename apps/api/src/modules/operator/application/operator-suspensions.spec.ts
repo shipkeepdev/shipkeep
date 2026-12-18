@@ -327,6 +327,18 @@ describe('the operator suspends an account (ADR 0037, section 7)', () => {
     expect(listed.flat().sort()).toEqual([...slugs, 'alone'].sort());
   });
 
+  it('refuses an account being deleted, and changes nothing', async () => {
+    const { store, service, published } = fixture();
+    Object.assign(store.accounts.get(OWNER) ?? {}, { status: 'deleting' });
+    const before = structuredClone(store.organizations);
+    await expect(service.suspendAccount('owner@example.com', 'abuse', NOW)).rejects.toMatchObject({
+      code: 'account_deleting',
+    });
+    expect(store.accounts.get(OWNER)?.status).toBe('deleting');
+    expect(store.organizations).toEqual(before);
+    expect(published).toEqual([]);
+  });
+
   it('sends nothing without email', async () => {
     const { service, sent } = fixture({ mail: false });
     await service.suspendAccount('owner@example.com', 'abuse', NOW);

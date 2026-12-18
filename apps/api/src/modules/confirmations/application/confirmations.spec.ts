@@ -1,11 +1,17 @@
 import { generateKeyPairSync, sign, verify } from 'node:crypto';
 
-import { type DomainEvent, NotFoundError, Secret } from '@shipkeep/domain';
+import {
+  type DomainEvent,
+  NotFoundError,
+  organizationSuspendedError,
+  Secret,
+} from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import type { ConfirmationKeyProvider } from '../../fleet/application/ports';
 import type { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import type { TenantAccess } from '../../organizations/application/tenant-access';
+import type { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
 import type { ConfirmationRequest } from '../domain/confirmation-token';
 
 import { ConfirmationCommands } from './confirmation-commands';
@@ -69,6 +75,8 @@ function setup(
     anyAccount?: boolean;
     /** Where the application's resolver says it lives; null when it does not say. */
     located?: { projectId: string; environmentId: string } | null;
+    /** The organization is suspended (ADR 0037). */
+    suspended?: boolean;
   } = {},
 ) {
   const pair = generateKeyPairSync('ed25519');
@@ -146,7 +154,20 @@ function setup(
       return work();
     },
   };
-  const commands = new ConfirmationCommands(store, inline, keys, targets, accounts, access, bus);
+  const suspensions = {
+    assertNotSuspended: () =>
+      options.suspended ? Promise.reject(organizationSuspendedError('terms')) : Promise.resolve(),
+  } as unknown as OrganizationSuspensions;
+  const commands = new ConfirmationCommands(
+    store,
+    inline,
+    keys,
+    targets,
+    accounts,
+    access,
+    bus,
+    suspensions,
+  );
   const verifier = new ConfirmationVerifier(store, keys);
   return { commands, verifier, store, events, asked, scopes };
 }
@@ -167,6 +188,16 @@ describe('confirmation tokens end to end', () => {
     await expect(verifier.consume(issued.token, request, user, now)).rejects.toMatchObject({
       code: 'confirmation_rejected',
     });
+  });
+
+  it("issues a suspended organization's deletion only, and no other action (ADR 0037)", async () => {
+    const { commands, store, scopes } = setup({ suspended: true });
+    await expect(commands.issue(context, typed('edge-1'), now)).rejects.toMatchObject({
+      code: 'organization_suspended',
+    });
+    // Refused before its target is even read, and nothing is stored.
+    expect(scopes).toEqual([]);
+    expect(store.records.size).toBe(0);
   });
 
   it('refuses wrong names, unknown targets, actions and missing permission', async () => {

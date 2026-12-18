@@ -137,6 +137,9 @@ function timeOf(value: string): Date | undefined {
 /**
  * The closed list of commands. Another command is one more entry here, a member of
  * `OperatorCommand`, and its runner in RUNNERS, which the compiler then requires.
+ *
+ * TODO(integration PR, ADR 0037 section 5): `account export|delete|limit`, `organization
+ * export|delete|quota` and the purge runner, over the services of #721 and #722.
  */
 const COMMANDS: readonly CommandSyntax[] = [
   {

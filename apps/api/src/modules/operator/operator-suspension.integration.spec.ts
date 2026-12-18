@@ -396,4 +396,83 @@ describe('the operator suspends and reports, against PostgreSQL', () => {
     // The organization with a server and a deployment today comes first.
     expect(report[1]).toBe(`${fixture.organizationId}\ttenant\t-\t1\t-\t-\t1\t-`);
   });
+
+  it('lets the owners of a suspended organization export it and ask for its deletion (ADR 0037)', async () => {
+    const root = `/api/v1/organizations/${fixture.foreignId}`;
+    await run({ action: 'organization-suspend', id: fixture.foreignId, reason: 'request' });
+    try {
+      await admin.query('DELETE FROM identity_throttles');
+      // A confirmation for any other action is refused, before its target is even looked up.
+      expect(
+        (
+          await fixture
+            .post(`${root}/confirmations`, 'owner', {
+              action: 'node.remove',
+              target: uuidv7(),
+              name: 'edge-1',
+            })
+            .expect(409)
+        ).body,
+      ).toMatchObject({ code: 'organization_suspended' });
+      // Its export and the confirmation of its deletion are not.
+      await fixture
+        .post(`${root}/export`, 'owner', { password: fixture.password.expose() })
+        .expect(200);
+      const token = (
+        (
+          await fixture
+            .post(`${root}/confirmations`, 'owner', {
+              action: 'organization.delete',
+              target: fixture.foreignId,
+              name: 'foreign',
+            })
+            .expect(201)
+        ).body as { token: string }
+      ).token;
+      await admin.query('DELETE FROM identity_throttles');
+      await fixture
+        .post(`${root}/delete`, 'owner', {
+          password: fixture.password.expose(),
+          confirmation: token,
+        })
+        .expect(202);
+      await admin.query('DELETE FROM identity_throttles');
+      await fixture
+        .post(`${root}/deletion/cancel`, 'owner', { password: fixture.password.expose() })
+        .expect(204);
+    } finally {
+      await run({ action: 'organization-unsuspend', id: fixture.foreignId });
+    }
+  });
+
+  it('holds an account suspended beside another being deleted', async () => {
+    // Both statuses pass the database's checks, whichever migration wrote them last.
+    const [suspended, deleting] = [fixture.actors.member.id, fixture.actors.outsider.id];
+    try {
+      await admin.query(
+        "UPDATE users SET status = 'suspended', suspension_reason = 'abuse', suspended_at = now() WHERE id = $1",
+        [suspended],
+      );
+      await admin.query(
+        `UPDATE users SET status = 'deleting', deletion_requested_at = now(),
+           purge_at = now() + interval '7 days' WHERE id = $1`,
+        [deleting],
+      );
+      expect(
+        await rows('SELECT status FROM users WHERE id = ANY($1::uuid[]) ORDER BY status', [
+          [suspended, deleting],
+        ]),
+      ).toEqual([{ status: 'deleting' }, { status: 'suspended' }]);
+      // A deleting account is not suspended on top: its purge takes it anyway.
+      await expect(
+        run({ action: 'account-suspend', email: fixture.actors.outsider.email, reason: 'abuse' }),
+      ).rejects.toMatchObject({ code: 'account_deleting' });
+    } finally {
+      await admin.query(
+        `UPDATE users SET status = 'active', suspension_reason = NULL, suspended_at = NULL,
+           deletion_requested_at = NULL, purge_at = NULL WHERE id = ANY($1::uuid[])`,
+        [[suspended, deleting]],
+      );
+    }
+  });
 });

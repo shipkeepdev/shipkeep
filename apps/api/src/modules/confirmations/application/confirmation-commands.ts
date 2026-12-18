@@ -12,6 +12,7 @@ import {
   resourceActor,
   type ResourceSecurityContext as SecurityContext,
 } from '../../identity/application/resource-security-context';
+import { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import {
   CONFIRMABLE_ACTIONS,
@@ -48,6 +49,7 @@ export class ConfirmationCommands {
     private readonly accounts: AccountMutationAuthority,
     private readonly access: TenantAccess,
     private readonly events: DomainEventBus,
+    private readonly suspensions: OrganizationSuspensions,
   ) {}
 
   async issue(
@@ -57,6 +59,10 @@ export class ConfirmationCommands {
   ): Promise<{ id: string; token: Secret; expiresAt: Date }> {
     // An action on the account itself is confirmed on the account's route, never an organization's.
     if (!isTenantAction(input.action)) throw unknownAction();
+    // A suspended organization may still be deleted (ADR 0037, section 7): its route is open, and
+    // the confirmation of that deletion with it. Every other action stays refused.
+    if (input.action !== 'organization.delete')
+      await this.suspensions.assertNotSuspended(input.organizationId);
     const request: ConfirmationRequest = {
       organizationId: input.organizationId,
       action: input.action,

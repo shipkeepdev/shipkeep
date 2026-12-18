@@ -118,14 +118,20 @@ describe('route and role matrix', () => {
   });
 
   it('keeps open while an organization is suspended only the routes reviewed for it (ADR 0037)', () => {
-    // Each one changes nothing, or is the organization's export or deletion (#709, #710).
+    // Each one changes nothing, or is the organization's export or deletion (#722), with the
+    // confirmation its deletion needs, which then refuses every other action.
     const reviewed = [
+      'POST /organizations/:organizationId/confirmations',
+      'POST /organizations/:organizationId/delete',
+      'POST /organizations/:organizationId/deletion/cancel',
+      'POST /organizations/:organizationId/export',
       'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/preview',
     ];
     expect(
       routes
         .filter((route) => route.openWhileSuspended)
-        .map((route) => `${route.method} ${route.path}`),
+        .map((route) => `${route.method} ${route.path}`)
+        .sort(),
     ).toEqual(reviewed);
   });
 
