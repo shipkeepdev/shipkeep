@@ -131,7 +131,16 @@ export class ImageRetention
       clock(),
     );
     // Recovery finishes it if this attempt cannot: what it deleted is then audited later.
-    const operation = await this.operations.run(organizationId, id, clock, this);
+    let operation: ExternalOperation;
+    try {
+      operation = await this.operations.run(organizationId, id, clock, this);
+    } catch (error: unknown) {
+      // Its deletions may be recorded though their audit failed: they count all the same.
+      const recorded = tagDeletionResult((await this.operations.find(organizationId, id)).result);
+      if (!recorded) throw error;
+      this.logger.warn({ repository }, 'image retention left its audit to recovery');
+      return recorded.deleted.length;
+    }
     return tagDeletionResult(operation.result)?.deleted.length ?? 0;
   }
 
@@ -182,7 +191,7 @@ export class ImageRetention
     fence: ClaimFence,
   ): Promise<TagDeletionResult> {
     const { repository, candidates } = operation.intent;
-    const present = new Set(await this.registry.tags(repository));
+    const present = new Set(await this.registry.tags(repository, fence));
     const applicationId = operation.applicationId;
     const application = applicationId
       ? await this.transaction.runTenant(operation.organizationId, () =>
@@ -213,7 +222,7 @@ export class ImageRetention
     }
     const failed: string[] = [];
     if (uncertain.length) {
-      const left = new Set(await this.registry.tags(repository));
+      const left = new Set(await this.registry.tags(repository, fence));
       for (const tag of uncertain) (left.has(tag) ? failed : absent).push(tag);
     }
     return { deleted, kept, absent, failed };

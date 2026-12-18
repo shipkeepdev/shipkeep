@@ -32,6 +32,9 @@ const intent = (organizationId: string) => ({
 /** ADR 0036: external operations in PostgreSQL, under row security. */
 describe('external operations with PostgreSQL', () => {
   let fixture: Awaited<ReturnType<typeof tenantHttpFixture>>;
+  // What setup opened, closed even when a later step failed (CodeRabbit on #690).
+  let opened: typeof fixture | undefined;
+  let connected: Client | undefined;
   let admin: Client;
   const store = () => fixture.app.get<ExternalOperationStore>(EXTERNAL_OPERATION_STORE);
   const tenant = <T>(organizationId: string, work: () => Promise<T>) =>
@@ -61,16 +64,42 @@ describe('external operations with PostgreSQL', () => {
     await new Promise<void>((resolve) => registry?.listen(0, '127.0.0.1', resolve));
     const { port } = registry.address() as AddressInfo;
     process.env['REGISTRY_URL'] = `http://127.0.0.1:${String(port)}`;
-    fixture = await tenantHttpFixture();
+    opened = await tenantHttpFixture();
+    fixture = opened;
     admin = new Client({ connectionString: fixture.databaseUrl });
+    connected = admin;
     await admin.connect();
   });
+  // Each step runs whatever failed before it; the first failure is reported.
   afterAll(async () => {
-    await admin.end();
-    await fixture.close();
-    await new Promise((resolve) => registry?.close(resolve));
-    if (registryUrl === undefined) Reflect.deleteProperty(process.env, 'REGISTRY_URL');
-    else process.env['REGISTRY_URL'] = registryUrl;
+    const failures: unknown[] = [];
+    for (const close of [
+      () => connected?.end(),
+      () => opened?.close(),
+      () =>
+        new Promise<void>((resolve, reject) => {
+          if (!registry?.listening) {
+            resolve();
+            return;
+          }
+          registry.close((error) => {
+            if (error) reject(error);
+            else resolve();
+          });
+        }),
+      () => {
+        if (registryUrl === undefined) Reflect.deleteProperty(process.env, 'REGISTRY_URL');
+        else process.env['REGISTRY_URL'] = registryUrl;
+        return Promise.resolve();
+      },
+    ]) {
+      try {
+        await close();
+      } catch (error: unknown) {
+        failures.push(error);
+      }
+    }
+    if (failures.length) throw failures[0];
   });
 
   it('records an operation with its recovery job in one transaction, or neither', async () => {

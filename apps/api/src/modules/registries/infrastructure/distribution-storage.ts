@@ -50,7 +50,7 @@ export class DistributionStorage implements RegistryStorage {
       : [];
   }
 
-  async tags(repository: string): Promise<string[]> {
+  async tags(repository: string, fence?: ClaimFence): Promise<string[]> {
     named(repository);
     const tags: string[] = [];
     let last: string | undefined;
@@ -61,6 +61,7 @@ export class DistributionStorage implements RegistryStorage {
         'GET',
         `/v2/${repository}/tags/list?${query.toString()}`,
         repository,
+        fence,
       );
       if (answer.status === 404) break;
       const page = (answer.body as { tags?: unknown } | undefined)?.tags;
@@ -92,7 +93,8 @@ export class DistributionStorage implements RegistryStorage {
    * One call with a token for the catalog, or for one repository. 404 is an answer; any other
    * status outside 2xx throws, without the registry's text. Under a fence, the wait for the token
    * stops when it aborts, and the request is sent only if it is still in time once the token is
-   * made: nothing is checked between that and the request's start.
+   * made: nothing is checked between that and the request's start. The request stops when the
+   * fence aborts too.
    */
   private async call(
     method: 'GET' | 'DELETE',
@@ -108,7 +110,9 @@ export class DistributionStorage implements RegistryStorage {
       method,
       redirect: 'error',
       headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: fence
+        ? AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), fence.signal])
+        : AbortSignal.timeout(TIMEOUT_MS),
     });
     const status = response.status;
     if (status === 404) {

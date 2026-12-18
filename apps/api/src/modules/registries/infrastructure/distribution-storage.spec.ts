@@ -147,6 +147,34 @@ describe('the registry as retention reads it (ADR 0030)', () => {
     expect(calls).toEqual([]);
   });
 
+  it('stops a read under a claim when its fence closes (CodeRabbit on #690)', async () => {
+    const deadline = new AbortController();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      (_input, init = {}) =>
+        new Promise<Response>((_, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            reject(new Error('aborted'));
+          });
+        }),
+    );
+    const storage = new DistributionStorage(config, keys, 'cp.example.com');
+    const reading = storage.tags(REPOSITORY, { inTime: () => true, signal: deadline.signal });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    deadline.abort();
+    const outcome = await Promise.race([
+      reading.then(
+        () => 'read',
+        () => 'stopped',
+      ),
+      new Promise((resolve) => {
+        setTimeout(() => {
+          resolve('still waiting');
+        }, 100);
+      }),
+    ]);
+    expect(outcome).toBe('stopped');
+  });
+
   it('deletes under a claim whose token came in time', async () => {
     const { storage, calls } = fake(() => new Response(null, { status: 202 }));
     const fence = { inTime: () => true, signal: new AbortController().signal };

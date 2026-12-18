@@ -6,6 +6,7 @@ import { JobQueue } from '../../../platform/jobs/job-queue';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import { ExternalOperations } from '../application/external-operations';
 import type { OperationRecovery } from '../application/ports';
+import { CLAIM_MS } from '../domain/external-operation';
 
 export const EXTERNAL_OPERATIONS_QUEUE = 'external-operations';
 export const EXTERNAL_OPERATIONS_SWEEP_QUEUE = 'external-operations-sweep';
@@ -40,13 +41,16 @@ export class PgBossOperationRecovery implements OperationRecovery, OnModuleInit 
       retryDelay: 60,
       retryBackoff: true,
       retryDelayMax: 3600,
-      expireInSeconds: 600,
+      // As long as a claim: the attempt's fence closes a minute before pg-boss would cancel it.
+      expireInSeconds: CLAIM_MS / 1000,
       retentionSeconds: 14 * 86400,
       deleteAfterSeconds: 7 * 86400,
     });
     await this.jobs.createQueue(EXTERNAL_OPERATIONS_SWEEP_QUEUE, {
       retryLimit: 2,
       retryDelay: 60,
+      // Its period: once pg-boss cancels it, it starts no further operation, and the attempt under
+      // way stops as at its fence and is taken up again later.
       expireInSeconds: 900,
       deleteAfterSeconds: 86400,
     });
@@ -101,7 +105,7 @@ export class ExternalOperationsWorker {
           if (!isTenantId(organizationId)) continue;
           let swept: { taken: number; left: number };
           try {
-            swept = await this.operations.sweep(organizationId);
+            swept = await this.operations.sweep(organizationId, undefined, job.signal);
           } catch {
             // pg-boss keeps a failed job's error: a fixed one, never what the database said.
             this.logger.warn(
@@ -126,7 +130,7 @@ export class ExternalOperationsWorker {
         const operationId = data?.['operationId'];
         if (!isTenantId(organizationId) || !isTenantId(operationId)) continue;
         try {
-          await this.operations.run(organizationId, operationId);
+          await this.operations.run(organizationId, operationId, undefined, undefined, job.signal);
         } catch {
           // The details may come from the outside world, and pg-boss keeps a failed job's error:
           // a fixed one, logged and thrown, and pg-boss retries.

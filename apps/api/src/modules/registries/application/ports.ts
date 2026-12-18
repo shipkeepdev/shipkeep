@@ -29,9 +29,10 @@ export interface RegistryStorage {
   repositories(last: string | undefined, limit: number): Promise<string[]>;
   /**
    * Every tag of the repository; none when it has no tag left. Throws when it has more than
-   * `MAX_REGISTRY_TAGS`: a partial list would leave out tags to keep.
+   * `MAX_REGISTRY_TAGS`: a partial list would leave out tags to keep. Under an operation's claim,
+   * it reads only while the fence is in time, and stops when it aborts.
    */
-  tags(repository: string): Promise<string[]>;
+  tags(repository: string, fence?: ClaimFence): Promise<string[]>;
   /**
    * Deletes one tag, and only it: the manifest stays while another tag names it, and the
    * registry's garbage collection removes it once none does. False when the tag was gone already.

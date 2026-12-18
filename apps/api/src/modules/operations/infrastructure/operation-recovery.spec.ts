@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { JobQueue } from '../../../platform/jobs/job-queue';
 import type { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { ExternalOperations } from '../application/external-operations';
+import { CLAIM_MS } from '../domain/external-operation';
 
 import {
   EXTERNAL_OPERATIONS_QUEUE,
@@ -28,6 +29,19 @@ describe('external operation recovery (ADR 0036)', () => {
       { organizationId: ORG, operationId: OPERATION },
       { singletonKey: OPERATION, startAfter: 120 },
     );
+  });
+
+  it('gives a recovery job as long as a claim, so that the fence stops its attempt first (CodeRabbit on #690)', async () => {
+    const queues = new Map<string, { expireInSeconds?: number }>();
+    const createQueue = vi.fn((name: string, options: { expireInSeconds?: number }) => {
+      queues.set(name, options);
+      return Promise.resolve();
+    });
+    await new PgBossOperationRecovery(
+      { createQueue } as unknown as JobQueue,
+      { inTransaction: () => false } as unknown as PrismaUnitOfWork,
+    ).onModuleInit();
+    expect(queues.get(EXTERNAL_OPERATIONS_QUEUE)?.expireInSeconds).toBe(CLAIM_MS / 1000);
   });
 
   it('keeps one sweep schedule per organization, in pg-boss for good (CodeRabbit on #690)', async () => {
@@ -61,13 +75,15 @@ describe('external operation recovery (ADR 0036)', () => {
     await new ExternalOperationsWorker(jobs, { sweep } as unknown as ExternalOperations).start();
     const handler = handlers.get(EXTERNAL_OPERATIONS_SWEEP_QUEUE);
     if (!handler) throw new Error('no sweep worker');
+    const signal = new AbortController().signal;
     await handler([
-      { data: { organizationId: ORG } },
+      { data: { organizationId: ORG }, signal },
       { data: { organizationId: 'nope' } },
       { data: null },
-    ]);
+    ] as { data: unknown }[]);
     expect(sweep).toHaveBeenCalledTimes(1);
-    expect(sweep).toHaveBeenCalledWith(ORG);
+    // With its job's signal: a sweep pg-boss cancelled starts nothing more (CodeRabbit on #690).
+    expect(sweep).toHaveBeenCalledWith(ORG, undefined, signal);
   });
 
   it('runs each queued operation in its organization, skips malformed jobs, and lets pg-boss retry a failure', async () => {
@@ -83,13 +99,15 @@ describe('external operation recovery (ADR 0036)', () => {
     );
     await new ExternalOperationsWorker(jobs, { run } as unknown as ExternalOperations).start();
     if (!handler) throw new Error('no worker');
+    const signal = new AbortController().signal;
     await handler([
-      { data: { organizationId: ORG, operationId: OPERATION } },
+      { data: { organizationId: ORG, operationId: OPERATION }, signal },
       { data: { organizationId: 'not-an-id', operationId: OPERATION } },
       { data: null },
-    ]);
+    ] as { data: unknown }[]);
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run).toHaveBeenCalledWith(ORG, OPERATION);
+    // With its job's signal: an attempt pg-boss cancelled stops (CodeRabbit on #690).
+    expect(run).toHaveBeenCalledWith(ORG, OPERATION, undefined, undefined, signal);
     const other = '0190f5a8-7b1c-7e2d-8f3a-0000000000ac';
     await expect(
       handler([{ data: { organizationId: other, operationId: OPERATION } }]),

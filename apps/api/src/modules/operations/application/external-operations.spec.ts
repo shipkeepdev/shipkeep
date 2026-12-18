@@ -234,6 +234,127 @@ describe('external operations', () => {
     }
   });
 
+  it('times the fence from when the claim is held, and closes it at once past its deadline (CodeRabbit on #690)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const memory = memoryOperations();
+      const h = handler();
+      const fences: ClaimFence[] = [];
+      let release: () => void = () => undefined;
+      memory.operations.register('registry_tag_deletion', {
+        ...h.subject,
+        apply: (operation, fence) => {
+          fences.push(fence);
+          return new Promise((resolve) => {
+            release = () => {
+              resolve(h.subject.apply(operation, fence));
+            };
+          });
+        },
+      });
+      // Taking the claim takes five seconds: the clock reads later once it is held.
+      const first = await begin(memory.operations);
+      let reads = 0;
+      const slow = () => (reads++ === 0 ? NOW : new Date(NOW.getTime() + 5000));
+      const running = memory.operations.run(ORG, first, slow);
+      await vi.advanceTimersByTimeAsync(CLAIM_MS - CLAIM_MARGIN_MS - 5000 - 1);
+      expect(fences[0]?.signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fences[0]?.signal.aborted).toBe(true);
+      release();
+      await running;
+      // Held only past its deadline: the fence is closed from the start.
+      const second = await begin(memory.operations);
+      reads = 0;
+      const late = () =>
+        reads++ === 0 ? NOW : new Date(NOW.getTime() + CLAIM_MS - CLAIM_MARGIN_MS);
+      const stopped = memory.operations.run(ORG, second, late);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fences[1]?.signal.aborted).toBe(true);
+      expect(fences[1]?.inTime()).toBe(false);
+      release();
+      await stopped;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps pending, even past seven days, an operation whose attempt its fence stopped (CodeRabbit on #690)', async () => {
+    const memory = memoryOperations();
+    const h = handler();
+    const eightDays = new Date(NOW.getTime() + 8 * 24 * 3600 * 1000);
+    let time = eightDays;
+    // Its deletions take the whole claim: it stops at the fence, as a fenced handler does.
+    memory.operations.register('registry_tag_deletion', {
+      ...h.subject,
+      apply: (_operation, fence) => {
+        time = new Date(eightDays.getTime() + CLAIM_MS - CLAIM_MARGIN_MS);
+        if (!fence.inTime()) return Promise.reject(new Error('stopped at the fence'));
+        return Promise.resolve({ deleted: [], kept: [], absent: [], failed: [] });
+      },
+    });
+    const id = await begin(memory.operations);
+    await expect(memory.operations.run(ORG, id, () => time)).rejects.toThrow();
+    expect(memory.rows.get(id)?.state).toBe('pending');
+    expect(memory.events).toHaveLength(0);
+  });
+
+  it('stops an attempt whose job was cancelled, and keeps the operation pending (CodeRabbit on #690)', async () => {
+    const memory = memoryOperations();
+    const h = handler();
+    const eightDays = new Date(NOW.getTime() + 8 * 24 * 3600 * 1000);
+    const job = new AbortController();
+    const seen: [boolean, boolean][] = [];
+    memory.operations.register('registry_tag_deletion', {
+      ...h.subject,
+      apply: (_operation, fence) => {
+        job.abort();
+        seen.push([fence.inTime(), fence.signal.aborted]);
+        return Promise.reject(new Error('stopped'));
+      },
+    });
+    const id = await begin(memory.operations);
+    await expect(
+      memory.operations.run(ORG, id, () => eightDays, undefined, job.signal),
+    ).rejects.toThrow();
+    expect(seen).toEqual([[false, true]]);
+    expect(memory.rows.get(id)?.state).toBe('pending');
+    expect(memory.events).toHaveLength(0);
+    // A job cancelled before it starts claims nothing.
+    const other = await begin(memory.operations);
+    await expect(
+      memory.operations.run(ORG, other, () => eightDays, undefined, job.signal),
+    ).rejects.toThrow();
+    expect(memory.rows.get(other)?.attempts).toBe(0);
+  });
+
+  it('starts no further operation once its sweep job is cancelled (CodeRabbit on #690)', async () => {
+    const memory = memoryOperations();
+    const h = handler();
+    const job = new AbortController();
+    memory.operations.register('registry_tag_deletion', {
+      ...h.subject,
+      apply: (operation, fence) => {
+        job.abort();
+        return h.subject.apply(operation, fence);
+      },
+    });
+    const ids = [
+      await begin(memory.operations),
+      await begin(memory.operations),
+      await begin(memory.operations),
+    ];
+    const hourLater = new Date(NOW.getTime() + 3600_000);
+    expect(await memory.operations.sweep(ORG, () => hourLater, job.signal)).toEqual({
+      taken: 1,
+      left: 0,
+    });
+    expect(h.applied()).toBe(1);
+    expect(ids.map((id) => memory.rows.get(id)?.attempts)).toEqual([1, 0, 0]);
+    // Untouched, the others stay first in line for the next sweep.
+    expect(ids.slice(1).map((id) => memory.rows.get(id)?.updatedAt)).toEqual([NOW, NOW]);
+  });
+
   it('leaves no timer behind an attempt that ends before its deadline', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {

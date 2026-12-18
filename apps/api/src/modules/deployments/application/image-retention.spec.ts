@@ -242,12 +242,15 @@ describe('image retention runs (ADR 0030)', () => {
     expect(events[0]?.payload).toMatchObject({ tags: '1,10,9,latest', count: 4, failed: '3' });
   });
 
-  it('removes the tags even when the audit cannot be written, and goes on', async () => {
-    const { retention, deleted } = world({ failingAudit: true });
+  it('removes the tags even when the audit cannot be written, counts them, and goes on', async () => {
+    const { retention, deleted, rows } = world({ failingAudit: true });
     const result = await retention.run(() => at(30));
     expect(deleted).toContain(`${ORG}/${APP}:1`);
     expect(deleted).toContain(`${ORG}/${GONE}:1`);
     expect(result.repositories).toBe(5);
+    // Five of the application, one of the deleted one; the operation waits for its audit.
+    expect(result.deleted).toBe(6);
+    expect([...rows.values()].map((row) => row.state)).toEqual(['applied']);
   });
 
   it('reads the catalog past short pages, to the empty one', async () => {
