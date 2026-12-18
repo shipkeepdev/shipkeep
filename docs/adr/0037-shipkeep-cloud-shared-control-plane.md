@@ -74,8 +74,10 @@ Proposed:
   - Setting SMTP is what opens sign-up.
 - **Exit plan.** If the partner ends the sponsorship or the VPS is lost, the newest archive is restored on a new VPS, at Hetzner Cloud by default. `cloud.shipkeep.dev` then points there, and the agents reconnect with their certificates (ADR 0026). What is lost:
   - up to a day of changes;
-  - the images, which the next deployment builds again (ADR 0030);
+  - the images, which the next deployment builds again (ADR 0030). Until then, a rollback to a release whose image is gone is refused, and the runbook says so;
   - the history of logs and metrics.
+
+  And one action for some customers: an agent whose certificate renewed after the archive was taken presents a serial the restored control plane does not know, so it stays disconnected until an administrator of its organization re-adopts it (ADR 0026). The runbook's restore notice tells owners how.
 
 ### 3. What the control plane holds
 
@@ -164,15 +166,15 @@ Proposed. The control plane's disk, memory and bandwidth are shared: no organiza
 - Each limit has an installation default, unlimited when unset, and an override per organization, which section 5's command sets and plans set later (#622).
 - The numbers below are what the cloud starts with. They are settings, not code, and the maintainer can change them.
 
-| Limit                                | Checked at                                           | Cloud default        |
-| ------------------------------------ | ---------------------------------------------------- | -------------------- |
-| Servers per organization             | Join token issue, enrollment                         | 3                    |
-| Registry storage per organization    | A deployment's admission, before its build is queued | 5 GiB                |
-| Log volume per organization          | `ShipLogs`, as batches are charged (ADR 0029)        | 512 MiB a day (UTC)  |
-| Deployments per organization         | A deployment's creation; rollbacks never count       | 30 an hour           |
-| API requests per organization        | After authentication, before the route               | 1,200 a minute       |
-| Organizations an account owns        | Creation, and the transfer of ownership              | 3 (section 7)        |
-| New organizations per client network | Creation                                             | 10 a day (section 7) |
+| Limit                                | Checked at                                                                     | Cloud default        |
+| ------------------------------------ | ------------------------------------------------------------------------------ | -------------------- |
+| Servers per organization             | Join token issue, enrollment                                                   | 3                    |
+| Registry storage per organization    | A deployment's admission, before its build is queued                           | 5 GiB                |
+| Log volume per organization          | `ShipLogs`, as batches are charged (ADR 0029)                                  | 512 MiB a day (UTC)  |
+| Deployments per organization         | A deployment's creation; rollbacks never count                                 | 30 an hour           |
+| API requests per organization        | After authentication, before the route; never a rollback or the reads it needs | 1,200 a minute       |
+| Organizations an account owns        | Creation, and the transfer of ownership                                        | 3 (section 7)        |
+| New organizations per client network | Creation                                                                       | 10 a day (section 7) |
 
 **Why these numbers:**
 
@@ -201,7 +203,8 @@ Proposed. The control plane's disk, memory and bandwidth are shared: no organiza
 
 **Measuring:**
 
-- **Registry usage** is read from the registry: the sizes of the layers and configurations that the organization's tags name, each counted once for the organization. It is read again after each push and during the daily retention run (ADR 0030). A push is not bounded while it runs, so one build can go over by its own image.
+- **Registry usage** is read from the registry: the sizes of the layers and configurations that the organization's tags name, each counted once for the organization. It is read again after each push and during the daily retention run (ADR 0030).
+- **A push is bounded while it runs.** Each blob upload is capped per request where the registry traffic passes through the control plane, and a build is admitted only while the organization is under its quota. An organization can therefore go over its quota by at most one layer cap for each build it may run at once, a bound SPEC states with the numbers. Uploads that never complete leave uncommitted blobs, which the registry's upload purging removes. The free disk is watched besides (section 11).
 - **Log volume** is counted as ADR 0029 charges a batch: all its bytes, at least 16 KiB. The count lives in memory and is written every minute, so a restart can forget up to a minute of it.
 - **Rates** are counted in the API process. They move to a shared store when the API runs as several instances (after the MVP).
 
@@ -286,8 +289,8 @@ Proposed. This is what GDPR asks for: an account and an organization can be expo
 - **After 7 days, the purge.** It runs as durable external operations (ADR 0036), so a failure resumes instead of leaving half a deletion:
   1. **The registry:** every tag of `<organization id>/…` is deleted, and the nightly collection frees the layers (ADR 0030).
   2. **VictoriaMetrics:** its series are deleted by their organization label (`delete_series`).
-  3. **VictoriaLogs:** its lines are deleted by their organization label. The pinned v1.56.0 has a delete API behind `-delete.enable`, which runs as an asynchronous task.
-  4. **PostgreSQL, last:** every row of the organization, its audit events included, then the organization, and a system event `organization.purged` with its id and the time.
+  3. **VictoriaLogs:** its lines are deleted by their organization label. The pinned v1.56.0 has a delete API behind `-delete.enable`, which runs as an asynchronous task. An accepted task is not completion: the step is done only when the task reports success, polled until then, and a failed task is started again.
+  4. **PostgreSQL, last:** every row of the organization, its audit events included, then the organization, and a system event `organization.purged` with its id and the time. This step never drops an operation that has not ended, so a pending deletion of logs cannot be lost by it.
 - **The organization's GitHub App** (ADR 0031) belongs to the customer's GitHub account. The control plane deletes its private key with the rows, and the page says to delete the App on GitHub.
 
 **One path changes audit rows.**
@@ -295,12 +298,13 @@ Proposed. This is what GDPR asks for: an account and an organization can be expo
 - The runtime role keeps no UPDATE or DELETE on audit events (SPEC 4).
 - Both purges run through one database function, owned by the migration role (`SECURITY DEFINER`, fixed search path).
 - The runtime role may call it only for an account or an organization in state `deleting` whose grace period has passed, or whose purge the operator asked with `--now`.
+- **`--now` skips the grace period, never the backup.** The purge waits until a backup taken after the request has succeeded, so every archive that predates the purge holds the `deleting` state. Without a backup destination, as on a self-hosted installation that keeps none, `--now` purges at once, and the runbook says what that means.
 - No other code changes an audit row.
 
 **Why 7 days:**
 
 - **A mistake can be undone,** and so can a stolen session that also has the password and the second factor.
-- **A restore never brings erased data back.** 7 days are longer than the interval between backups, so a request made before the newest archive is in that archive. A restore (ADR 0026) brings back the `deleting` state, and the purge runs again.
+- **A restore never brings erased data back.** 7 days are longer than the interval between backups, so a request made before the newest archive is in that archive. A restore (ADR 0026) brings back the `deleting` state, and the purge runs again. `--now` keeps this guarantee by waiting for the next backup.
   - A restore loses only the requests made after its archive, like every other change of that day. The runbook says to tell users so.
 - **GDPR asks for erasure without undue delay.** 7 days, then up to 30 for the archives to age out, is what the privacy policy announces.
 
