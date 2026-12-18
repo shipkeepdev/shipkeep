@@ -49,6 +49,10 @@ function world(
     /** The branch's history from its head, newest first, when a lookup lists it. */
     history?: string[];
     refuseBranch?: boolean;
+    /** GitHub refuses the pull request, as it does with 422. */
+    refusePull?: boolean;
+    /** The file's blob on main now, when it changed since the change was made. */
+    mainBlob?: string;
   } = {},
 ) {
   const writes: { branch: string; message: string; blobSha: string }[] = [];
@@ -77,7 +81,12 @@ function world(
       Promise.resolve(heads[branch]),
     fileAt: (_token: Secret, _fullName: string, _path: string, ref: string) =>
       Promise.resolve({
-        blobSha: refused && ref === 'main' ? (options.blobAfterRefusal ?? BLOB) : BLOB,
+        blobSha:
+          refused && ref === 'main'
+            ? (options.blobAfterRefusal ?? BLOB)
+            : ref === HEAD || ref === 'main'
+              ? (options.mainBlob ?? BLOB)
+              : BLOB,
         text: 'version: 1\nname: web\n',
       }),
     createBranch: (_token: Secret, _fullName: string, branch: string, commit: string) => {
@@ -128,6 +137,7 @@ function world(
       _fullName: string,
       request: { head: string; base: string; title: string },
     ) => {
+      if (options.refusePull) return Promise.resolve('refused' as const);
       pulls.push({ head: request.head, base: request.base, title: request.title });
       return Promise.resolve({ number: 12, url: 'https://github.com/acme-corp/web/pull/12' });
     },
@@ -437,6 +447,53 @@ describe("a change of a Git application's file, written to its repository (#214)
       for (const base of ['HEAD', 'main', `${HEAD}x`, ''])
         expect(await w.sources.writtenChange('org', location, ID, base)).toBeUndefined();
       expect(w.scopes).toEqual([]);
+    });
+  });
+
+  // CodeRabbit on #704: GitHub can take the change's branch and commit, then refuse its pull request.
+  describe('a pull request refused once the change is committed on its branch (#600)', () => {
+    it('is never a refusal: the change exists on its branch, and its pull request is tried again', async () => {
+      const w = world({ refusePull: true });
+      await expect(
+        w.sources.writeConfig('org', location, change('pull_request')),
+      ).rejects.toMatchObject({ kind: 'unavailable', code: 'config_pull_request_refused' });
+      expect(w.writes.map((write) => write.branch)).toEqual([BRANCH]);
+      // Before its commit, a refusal is one: nothing of the change was written.
+      const branchRefused = world({ refuseBranch: true });
+      await expect(
+        branchRefused.sources.writeConfig('org', location, change('pull_request')),
+      ).rejects.toMatchObject({ code: 'repository_refused_change' });
+    });
+
+    it('opens it from the branch a later attempt finds holding the change, even once the file moved on', async () => {
+      const ours = 'e'.repeat(40);
+      for (const mode of ['pull_request', 'commit'] as const) {
+        const w = world({
+          existing: { [BRANCH]: ours },
+          messages: { [ours]: `Change the configuration of web\n\n${MARKER}` },
+          mainBlob: 'd'.repeat(40),
+        });
+        expect(await w.sources.writeConfig('org', location, change(mode))).toEqual({
+          via: 'pull_request',
+          commitSha: ours,
+          branch: BRANCH,
+          number: 12,
+          url: 'https://github.com/acme-corp/web/pull/12',
+        });
+        expect([w.writes, w.branches]).toEqual([[], []]);
+        expect(w.pulls).toEqual([
+          { head: BRANCH, base: 'main', title: 'Change the configuration of web' },
+        ]);
+      }
+      // A branch of that name holding something else is not taken up: the file decides.
+      const foreign = world({
+        existing: { [BRANCH]: ours },
+        messages: { [ours]: 'Someone else' },
+        mainBlob: 'd'.repeat(40),
+      });
+      await expect(
+        foreign.sources.writeConfig('org', location, change('pull_request')),
+      ).rejects.toMatchObject({ code: 'config_file_changed' });
     });
   });
 

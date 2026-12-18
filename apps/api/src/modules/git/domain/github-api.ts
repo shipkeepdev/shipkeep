@@ -251,6 +251,20 @@ export class ChangeLookupIncomplete extends DomainError {
   }
 }
 
+/**
+ * The change is committed on its own branch, and GitHub refused its pull request (#600): the
+ * change exists outside, so this is never a refusal of it. A later attempt opens the pull
+ * request from that branch.
+ */
+export class ChangePartlyWritten extends DomainError {
+  readonly kind = 'unavailable' as const;
+  readonly code = 'config_pull_request_refused';
+
+  constructor() {
+    super('The change is committed on its own branch, but GitHub refused its pull request.');
+  }
+}
+
 /** A commit of a branch's history, as GitHub lists it: its hash and its whole message. */
 export interface ListedCommit {
   readonly sha: string;
