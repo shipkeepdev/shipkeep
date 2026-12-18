@@ -3,6 +3,7 @@ import type { Secret } from '@shipkeep/domain';
 import type {
   GithubRepository,
   ListedCommit,
+  ListedPullRequest,
   OpenedPullRequest,
   RepositoryFile,
   TokenScope,
@@ -158,17 +159,23 @@ export interface GithubApi {
       readonly body: string;
     },
   ): Promise<OpenedPullRequest | 'refused'>;
-  /**
-   * The open pull request of `head` into `base`, if there is one; with `all`, the latest one
-   * whatever became of it, merged or closed included.
-   */
+  /** The open pull request of `head` into `base`, if there is one. */
   openPullRequestFrom(
     token: Secret,
     fullName: string,
     head: string,
     base: string,
-    state?: 'open' | 'all',
   ): Promise<OpenedPullRequest | undefined>;
+  /**
+   * The latest pull request of `head` into `base`, whatever became of it, merged or closed, its
+   * branch deleted included, with the commit at its head (#703).
+   */
+  pullRequestFrom(
+    token: Secret,
+    fullName: string,
+    head: string,
+    base: string,
+  ): Promise<ListedPullRequest | undefined>;
   /**
    * A page of the commits reachable from `head`, newest first, 100 a page (#600); undefined when
    * GitHub does not know `head`.

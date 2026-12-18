@@ -365,7 +365,13 @@ describe('the writes of a configuration change (#214)', () => {
             { sha: commit, commit: { message: 'Change it\n\nShipkeep-Change: abc' } },
             { sha: other, commit: { message: 'Fix the port' } },
           ])
-        : json(200, [{ number: 8, html_url: 'https://github.com/acme-corp/web/pull/8' }]),
+        : json(200, [
+            {
+              number: 8,
+              html_url: 'https://github.com/acme-corp/web/pull/8',
+              head: { sha: commit },
+            },
+          ]),
     );
     expect(await client.commits(token, 'acme-corp/web', commit, 2)).toEqual([
       { sha: commit, message: 'Change it\n\nShipkeep-Change: abc' },
@@ -374,12 +380,28 @@ describe('the writes of a configuration change (#214)', () => {
     expect(calls[0]?.url).toBe(
       `https://api.github.com/repos/acme-corp/web/commits?sha=${commit}&per_page=100&page=2`,
     );
+    // Whatever became of it, its branch deleted included: its head commit comes with it.
     expect(
-      await client.openPullRequestFrom(token, 'acme-corp/web', 'shipkeep/config-1', 'main', 'all'),
-    ).toEqual({ number: 8, url: 'https://github.com/acme-corp/web/pull/8' });
+      await client.pullRequestFrom(token, 'acme-corp/web', 'shipkeep/config-1', 'main'),
+    ).toEqual({ number: 8, url: 'https://github.com/acme-corp/web/pull/8', headSha: commit });
     expect(calls[1]?.url).toBe(
       'https://api.github.com/repos/acme-corp/web/pulls?state=all&head=acme-corp%3Ashipkeep%2Fconfig-1&base=main&per_page=1',
     );
+    expect(
+      await github(() => json(200, [])).client.pullRequestFrom(
+        token,
+        'acme-corp/web',
+        'shipkeep/config-1',
+        'main',
+      ),
+    ).toBeUndefined();
+    // One without a head commit it could have is GitHub unavailable, not a pull request.
+    for (const head of [undefined, { sha: 'HEAD' }, { sha: 7 }])
+      await expect(
+        github(() =>
+          json(200, [{ number: 8, html_url: 'https://github.com/acme-corp/web/pull/8', head }]),
+        ).client.pullRequestFrom(token, 'acme-corp/web', 'shipkeep/config-1', 'main'),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
     // A head GitHub does not know.
     expect(
       await github(() => new Response(null, { status: 404 })).client.commits(
@@ -505,6 +527,9 @@ describe('the writes of a configuration change (#214)', () => {
       () => client.commits(token, '../etc', commit, 1),
       () => client.commits(token, 'acme-corp/web', commit, 0),
       () => client.commits(token, 'acme-corp/web', commit, 1.5),
+      () => client.pullRequestFrom(token, 'acme-corp/web', 'a..b', 'main'),
+      () => client.pullRequestFrom(token, '../etc', 'shipkeep/config-1', 'main'),
+      () => client.pullRequestFrom(token, 'acme-corp/web', 'shipkeep/config-1', 'main~1'),
     ])
       await expect(attempt()).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(calls).toEqual([]);

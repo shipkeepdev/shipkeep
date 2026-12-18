@@ -218,6 +218,20 @@ export function openedPullRequestOf(raw: unknown): OpenedPullRequest | undefined
     : undefined;
 }
 
+/** A pull request whatever its state, with the commit at its head, which outlives its branch. */
+export interface ListedPullRequest extends OpenedPullRequest {
+  readonly headSha: string;
+}
+
+/** A pull request GitHub listed, or undefined when it is not one with a head commit (#703). */
+export function listedPullRequestOf(raw: unknown): ListedPullRequest | undefined {
+  const opened = openedPullRequestOf(raw);
+  const headSha = record(record(raw)?.['head'])?.['sha'];
+  return opened && typeof headSha === 'string' && SHA.test(headSha)
+    ? { ...opened, headSha }
+    : undefined;
+}
+
 /** The message of a commit, as the Git data API describes it; undefined when it has none. */
 export function commitMessageOf(raw: unknown): string | undefined {
   const message = record(raw)?.['message'];

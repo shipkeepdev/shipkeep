@@ -13,6 +13,8 @@ import {
   type GithubRepository,
   installationTokenOf,
   type ListedCommit,
+  listedPullRequestOf,
+  type ListedPullRequest,
   type OpenedPullRequest,
   openedPullRequestOf,
   type RepositoryFile,
@@ -236,27 +238,46 @@ export class GithubApiClient implements GithubApi {
     fullName: string,
     head: string,
     base: string,
-    state: 'open' | 'all' = 'open',
   ): Promise<OpenedPullRequest | undefined> {
+    const first = await this.latestPullRequest(token, fullName, head, base, 'open');
+    if (first === undefined) return undefined;
+    const opened = openedPullRequestOf(first);
+    if (!opened) throw githubUnavailable();
+    return opened;
+  }
+
+  async pullRequestFrom(
+    token: Secret,
+    fullName: string,
+    head: string,
+    base: string,
+  ): Promise<ListedPullRequest | undefined> {
+    // GitHub filters by the head a pull request recorded, which outlives a deleted branch.
+    const first = await this.latestPullRequest(token, fullName, head, base, 'all');
+    if (first === undefined) return undefined;
+    const listed = listedPullRequestOf(first);
+    if (!listed) throw githubUnavailable();
+    return listed;
+  }
+
+  /** The latest pull request of our own `head` branch into `base`, in that state, unchecked. */
+  private async latestPullRequest(
+    token: Secret,
+    fullName: string,
+    head: string,
+    base: string,
+    state: 'open' | 'all',
+  ): Promise<unknown> {
     if (!validRepository(fullName, head) || !validBranch(base)) throw githubUnavailable();
     const owner = fullName.slice(0, fullName.indexOf('/'));
-    const query = new URLSearchParams({
-      state: state === 'all' ? 'all' : 'open',
-      head: `${owner}:${head}`,
-      base,
-      per_page: '1',
-    });
+    const query = new URLSearchParams({ state, head: `${owner}:${head}`, base, per_page: '1' });
     const answer = await this.call(
       'GET',
       `/repos/${repositoryPath(fullName)}/pulls?${query.toString()}`,
       token,
     );
     if (!Array.isArray(answer.body)) throw githubUnavailable();
-    const [first] = answer.body as unknown[];
-    if (first === undefined) return undefined;
-    const opened = openedPullRequestOf(first);
-    if (!opened) throw githubUnavailable();
-    return opened;
+    return (answer.body as unknown[])[0];
   }
 
   async commits(

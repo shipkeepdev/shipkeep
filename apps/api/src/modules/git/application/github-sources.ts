@@ -250,19 +250,22 @@ export class GithubSources implements RepositorySource {
       if (!repository) throw unreachable();
       const { fullName } = repository;
       const marker = changeMarker(changeId);
-      // Its pull request, whatever became of it since: its branch is named after the change.
+      // Its pull request, whatever became of it since, its branch deleted included: the branch
+      // is named after the change, and the pull request's head commit must carry the change's
+      // whole name, not only the 16 hex its branch keeps (CodeRabbit on #703).
       const branch = changeBranch(changeId);
-      const at = await this.github.branchHead(token, fullName, branch);
-      if (at && (await this.github.commitMessage(token, fullName, at))?.includes(marker)) {
-        const pull = await this.github.openPullRequestFrom(
-          token,
-          fullName,
+      const pull = await this.github.pullRequestFrom(token, fullName, branch, location.branch);
+      if (
+        pull &&
+        (await this.github.commitMessage(token, fullName, pull.headSha))?.includes(marker)
+      )
+        return {
+          via: 'pull_request',
+          commitSha: pull.headSha,
           branch,
-          location.branch,
-          'all',
-        );
-        if (pull) return { via: 'pull_request', commitSha: at, branch, ...pull };
-      }
+          number: pull.number,
+          url: pull.url,
+        };
       const head = await this.github.branchHead(token, fullName, location.branch);
       if (!head) return undefined;
       const commit =
@@ -301,10 +304,13 @@ export class GithubSources implements RepositorySource {
       // The head moved away meanwhile: the history read so far tells nothing.
       if (!commits) throw new ChangeLookupIncomplete();
       for (const commit of commits) {
+        // A candidate past the bound is never read: the change could be it.
+        if (seen === MAX_LOOKUP_COMMITS) throw new ChangeLookupIncomplete();
+        seen++;
         if (commit.sha === base) return undefined;
         if (commit.message.includes(marker)) return commit.sha;
-        if (++seen >= MAX_LOOKUP_COMMITS) throw new ChangeLookupIncomplete();
       }
+      // A short page ends the history, even one that ends right at the bound (CodeRabbit on #703).
       if (commits.length < COMMIT_PAGE) return undefined;
     }
   }

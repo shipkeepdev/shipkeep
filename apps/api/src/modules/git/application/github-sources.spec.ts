@@ -41,8 +41,11 @@ function world(
     existing?: Record<string, string>;
     messages?: Record<string, string>;
     open?: Record<string, { number: number; url: string }>;
-    /** Pull requests merged or closed, which only a lookup of any state finds. */
-    closed?: Record<string, { number: number; url: string }>;
+    /**
+     * The latest pull request of a branch whatever its state, as a lookup reads it: its branch
+     * may have been deleted since (#703).
+     */
+    pullRequests?: Record<string, { number: number; url: string; headSha: string }>;
     /** The branch's history from its head, newest first, when a lookup lists it. */
     history?: string[];
     refuseBranch?: boolean;
@@ -104,16 +107,12 @@ function world(
         url: `https://github.com/acme-corp/web/commit/${COMMIT}`,
       });
     },
-    openPullRequestFrom: (
-      _token: Secret,
-      _fullName: string,
-      head: string,
-      _base: string,
-      state = 'open',
-    ) =>
-      Promise.resolve(
-        options.open?.[head] ?? (state === 'all' ? options.closed?.[head] : undefined),
-      ),
+    openPullRequestFrom: (_token: Secret, _fullName: string, head: string) =>
+      Promise.resolve(options.open?.[head]),
+    pullRequestFrom: (_token: Secret, _fullName: string, head: string, base: string) => {
+      expect(base).toBe('main');
+      return Promise.resolve(options.pullRequests?.[head]);
+    },
     commits: (_token: Secret, _fullName: string, head: string, page: number) => {
       expect(head).toBe(heads['main']);
       if (options.history === undefined) return Promise.resolve(undefined);
@@ -320,12 +319,12 @@ describe("a change of a Git application's file, written to its repository (#214)
     const later = ['1'.repeat(40), '2'.repeat(40)];
     const message = `Change the configuration of web\n\nMade in Shipkeep.\n\n${MARKER}`;
 
-    it('finds its pull request whatever became of it, merged or closed', async () => {
+    it('finds its pull request whatever became of it, its branch deleted included (CodeRabbit on #703)', async () => {
       const pull = { number: 9, url: 'https://github.com/acme-corp/web/pull/9' };
+      // Merged or closed, its branch deleted: the pull request still names its head commit.
       const w = world({
-        existing: { [BRANCH]: ours },
         messages: { [ours]: message },
-        closed: { [BRANCH]: pull },
+        pullRequests: { [BRANCH]: { ...pull, headSha: ours } },
       });
       expect(await w.sources.writtenChange('org', location, ID, HEAD)).toEqual({
         via: 'pull_request',
@@ -337,20 +336,27 @@ describe("a change of a Git application's file, written to its repository (#214)
         { contents: 'read', metadata: 'read', pull_requests: 'read' },
       ]);
       expect(w.revoked).toHaveLength(1);
-      // Its branch without a pull request, or holding something else, is not a pull request yet.
+      // The branch's name holds only 16 hex of the change's: its head commit must carry the
+      // whole name, or it is another change's.
+      const other = `Change it\n\nShipkeep-Change: ${ID.slice(0, 16)}${'0'.repeat(48)}`;
+      const foreign = world({
+        messages: { [ours]: other },
+        pullRequests: { [BRANCH]: { ...pull, headSha: ours } },
+        history: [HEAD],
+      });
+      expect(await foreign.sources.writtenChange('org', location, ID, HEAD)).toBeUndefined();
+      // A head commit GitHub no longer has, or a branch without a pull request, is not one.
+      const gone = world({
+        pullRequests: { [BRANCH]: { ...pull, headSha: ours } },
+        history: [HEAD],
+      });
+      expect(await gone.sources.writtenChange('org', location, ID, HEAD)).toBeUndefined();
       const unopened = world({
         existing: { [BRANCH]: ours },
         messages: { [ours]: message },
         history: [HEAD],
       });
       expect(await unopened.sources.writtenChange('org', location, ID, HEAD)).toBeUndefined();
-      const foreign = world({
-        existing: { [BRANCH]: ours },
-        messages: { [ours]: 'Someone else' },
-        closed: { [BRANCH]: pull },
-        history: [HEAD],
-      });
-      expect(await foreign.sources.writtenChange('org', location, ID, HEAD)).toBeUndefined();
     });
 
     it('finds its commit among those since its base, once later commits moved the branch on', async () => {
@@ -405,6 +411,25 @@ describe("a change of a Git application's file, written to its repository (#214)
       expect(await found.sources.writtenChange('org', location, ID, HEAD)).toMatchObject({
         commitSha: many[249],
       });
+    });
+
+    it('knows it is not there in a history that ends within 250 commits, and never reads the 251st (CodeRabbit on #703)', async () => {
+      const many = Array.from({ length: 251 }, (_, index) => index.toString(16).padStart(40, '0'));
+      // Exactly 250 commits, the last page short: the whole history was read.
+      const exact = world({ existing: { main: many[0] ?? '' }, history: many.slice(0, 250) });
+      expect(await exact.sources.writtenChange('org', location, ID, HEAD)).toBeUndefined();
+      // One more: the change could be the 251st, which the lookup does not read.
+      const beyond = world({
+        existing: { main: many[0] ?? '' },
+        messages: { [many[250] ?? '']: message },
+        history: many,
+      });
+      await expect(beyond.sources.writtenChange('org', location, ID, HEAD)).rejects.toMatchObject({
+        code: 'config_change_lookup_incomplete',
+      });
+      // Two full pages and nothing after: ended too.
+      const pages = world({ existing: { main: many[0] ?? '' }, history: many.slice(0, 200) });
+      expect(await pages.sources.writtenChange('org', location, ID, HEAD)).toBeUndefined();
     });
 
     it('asks nothing for a base that is no commit', async () => {

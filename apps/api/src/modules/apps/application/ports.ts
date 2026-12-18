@@ -106,7 +106,8 @@ export interface RepositorySource {
   ): Promise<WrittenConfigChange>;
   /**
    * What an earlier attempt of the change `changeId` wrote, if anything: its pull request, from the
-   * branch named after it, whatever became of it since; or its commit, which carries its name, among
+   * branch named after it, whatever became of it since (its branch deleted included), whose head
+   * commit carries the change's whole name; or its commit, which carries its name, among
    * the branch's commits since `base` (at most 250; past them, it throws, since nobody can tell
    * yet), or the branch's head alone without `base`. Read with a token that reads that repository's
    * contents and pull requests only.

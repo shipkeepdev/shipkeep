@@ -101,6 +101,8 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
     createBranch: () => Promise.resolve(true),
     commitMessage: (_token, _fullName, commit) => Promise.resolve(messages.get(commit)),
     openPullRequestFrom: () => Promise.resolve(undefined),
+    // No pull request of the change was ever opened: a lookup finds none.
+    pullRequestFrom: () => Promise.resolve(undefined),
     writeFile: (_token, _fullName, change) => {
       if (protectedBranches.has(change.branch)) return Promise.resolve('refused');
       written.push({ branch: change.branch, text: change.text });
