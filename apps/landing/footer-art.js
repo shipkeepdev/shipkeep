@@ -1,146 +1,165 @@
-// Footer drawing: dunes at night, in a halftone of dots. A few large ridges, each with a sharp
-// crest, a long face to the light and a short one in shadow, are rendered in perspective (each
-// column walks the ground from near to far, as old terrain renderers did), several samples per dot,
-// so the light falls off smoothly from the crests to the foot of each dune. The field is read as
-// dots whose area follows the light. It is computed once per size; then a faint sheen drifts across
-// the dots, like wind over sand, about twelve times a second. Still when the visitor asks for
-// reduced motion, and paused while the band is out of sight or the page hidden. No dependency and
-// no network.
+// Footer drawing: the midnight sea of the chosen artwork (sea.webp), brought to life on the GPU.
+// The swell lifts the bright waves as it runs, light glides along their crests, the far sea
+// shimmers, the schooner rocks about its waterline, its pennant streams, and a film grain moves
+// over it all. sea-mask.png marks the ship in red and the pennant in green. Without WebGL the
+// artwork stays still, as it does for visitors who ask for reduced motion, and nothing is drawn
+// while the band is out of sight or the page hidden. No dependency and no network beyond the two
+// images.
 (() => {
   const canvas = document.querySelector('.sea-art');
-  if (!canvas) return;
+  const art = document.querySelector('.sea-img');
+  if (!canvas || !art) return;
   const host = canvas.parentElement;
-  const context = canvas.getContext('2d');
-  const INK = '#F2F2F3';
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const TICK = 85; // about twelve frames a second
+  const TICK = 1000 / 24; // about twenty-four frames a second
+  const ART = [1828, 360]; // the artwork's size, in its own pixels
 
-  // Ridges, in metres on the ground: centre x and depth z, the direction of the crest (degrees),
-  // height, the width of the face to the light and of the face in shadow, and half-length.
-  const RIDGES = [
-    [0, 2000, 190, 650, 700, 120, 1300],
-    [-1700, 1400, 170, 260, 500, 90, 900],
-    [1600, 1300, 195, 280, 520, 90, 900],
-    [-700, 800, 175, 140, 380, 70, 700],
-    [800, 700, 190, 150, 380, 70, 700],
-  ].map(([cx, cz, angle, height, lit, shade, length]) => {
-    const a = (angle * Math.PI) / 180;
-    return { cx, cz, tx: Math.cos(a), tz: Math.sin(a), height, lit, shade, length };
-  });
-  const LIGHT = (() => {
-    const v = [-0.8, 0.45, -0.35];
-    const n = Math.hypot(...v);
-    return v.map((c) => c / n);
-  })();
-  const EYE = 340; // the camera's height above the ground
-  const HORIZON = 0.22; // where the horizon sits, as a fraction of the band's height
-  const FOCAL = 1.6; // in band heights
-  const SPREAD = 1.7; // how much ground each column covers sideways
+  const VERTEX = 'attribute vec2 corner; void main() { gl_Position = vec4(corner, 0.0, 1.0); }';
+  // Positions are in the artwork's pixels, y down; the ship's waterline is near y = 214.
+  const FRAGMENT = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
+    uniform sampler2D scene;
+    uniform sampler2D marks;
+    uniform vec2 size;
+    uniform vec3 place;
+    uniform float time;
+    uniform float seed;
+    uniform float cell;
+    const vec2 ART = vec2(1828.0, 360.0);
+    const vec2 PIVOT = vec2(1372.0, 214.0);
 
-  // Height of the ground, and how far up its dune a point is (0 at the foot, 1 on the crest).
-  // The dunes repeat every PERIOD metres sideways: a wide band sees more of them, never bare ground.
-  const PERIOD = 4400;
-  let up = 0;
-  const ground = (x, z) => {
-    let h = 0;
-    up = 0;
-    const wx = x - PERIOD * Math.round(x / PERIOD);
-    for (const r of RIDGES) {
-      let dx = wx - r.cx;
-      dx -= PERIOD * Math.round(dx / PERIOD);
-      const dz = z - r.cz;
-      const across = dx * -r.tz + dz * r.tx;
-      const along = dx * r.tx + dz * r.tz;
-      const profile =
-        across >= 0 ? Math.max(0, 1 - across / r.lit) ** 0.7 : Math.max(0, 1 + across / r.shade);
-      const crest = profile * Math.exp(-((along / r.length) ** 2));
-      const v = r.height * crest;
-      if (v > h) {
-        h = v;
-        up = crest;
-      }
+    float hash(vec2 v) { return fract(sin(dot(v, vec2(12.9898, 78.233))) * 43758.5453); }
+
+    void main() {
+      vec2 frag = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
+      vec2 p = vec2(frag.x - place.x, frag.y) / place.y;
+      vec3 mark = texture2D(marks, p / ART).rgb;
+      float ship = mark.r;
+      // The schooner rocks about its waterline and rises a little on the swell.
+      float angle = 0.006 * sin(time * 1.1);
+      vec2 d = p - PIVOT;
+      vec2 rocked = PIVOT + vec2(d.x * cos(angle) - d.y * sin(angle), d.x * sin(angle) + d.y * cos(angle));
+      rocked.y += 0.8 * sin(time * 1.1 + 0.9);
+      vec2 q = mix(p, rocked, ship);
+      // Its pennant streams: the wave grows from the mast to the tip.
+      float along = clamp((1346.0 - p.x) / 70.0, 0.0, 1.0);
+      q.y += mark.g * along * 2.4 * sin(along * 8.0 - time * 5.0);
+      // The swell lifts the near waves as it runs; the far sea shimmers.
+      float near = smoothstep(222.0, 262.0, p.y) * (1.0 - ship);
+      q.y += near * (2.6 * sin(p.x * 0.011 - time * 0.8) + 1.1 * sin(p.x * 0.029 + time * 1.2));
+      float far = smoothstep(199.0, 205.0, p.y) * (1.0 - smoothstep(218.0, 232.0, p.y)) * (1.0 - ship);
+      q.x += far * 0.9 * sin(p.y * 1.3 + time * 1.6);
+      vec3 color = texture2D(scene, q / ART).rgb;
+      // Light glides along the bright crests.
+      float crest = smoothstep(0.42, 0.85, dot(color, vec3(0.3333))) * smoothstep(205.0, 228.0, p.y) * (1.0 - ship);
+      float run = mod(time * 110.0, 2600.0) - 400.0;
+      color += crest * 0.38 * exp(-pow((p.x - run) / 110.0, 2.0));
+      // On screens wider than the artwork, its ends fade to black.
+      if (place.z > 0.0) color *= smoothstep(0.0, place.z, p.x) * smoothstep(0.0, place.z, ART.x - p.x);
+      // Film grain, laid over the light: black stays black.
+      float n = hash(floor(frag / cell) + seed);
+      vec3 laid = mix(2.0 * color * n, 1.0 - 2.0 * (1.0 - color) * (1.0 - n), step(0.5, color));
+      gl_FragColor = vec4(clamp(mix(color, laid, 0.2), 0.0, 1.0), 1.0);
     }
-    return h;
-  };
+  `;
 
-  // The light of each dot, from samples taken `fine` times finer in both directions.
-  function field(columns, rows, fine) {
-    const width = columns * fine;
-    const height = rows * fine;
-    const samples = new Float32Array(width * height);
-    const horizon = height * HORIZON;
-    const focal = height * FOCAL;
-    for (let c = 0; c < width; c++) {
-      const sx = c + 0.5 - width / 2;
-      let lowest = height; // the first row not yet covered, from the bottom
-      for (let z = 120; z < 6000 && lowest > 0; z += 2 + z * 0.005) {
-        const x = (sx / focal) * z * SPREAD;
-        const h = ground(x, z);
-        const row = Math.floor(horizon + ((EYE - h) / z) * focal);
-        if (row >= lowest) continue;
-        const crest = up;
-        const e = 2;
-        const gx = (ground(x + e, z) - ground(x - e, z)) / (2 * e);
-        const gz = (ground(x, z + e) - ground(x, z - e)) / (2 * e);
-        const n = Math.hypot(gx, 1, gz);
-        const lambert = Math.max(0, (-gx * LIGHT[0] + LIGHT[1] - gz * LIGHT[2]) / n);
-        const fog = Math.exp(-z / 4500);
-        const v = lambert ** 1.4 * (0.03 + 0.97 * crest ** 1.6) * (0.35 + 0.65 * fog);
-        for (let r = Math.max(0, row); r < lowest; r++) samples[r * width + c] = v;
-        lowest = Math.max(0, row);
-      }
+  const loaded = (image) =>
+    image.complete && image.naturalWidth
+      ? Promise.resolve(image)
+      : new Promise((resolve, reject) => {
+          image.addEventListener('load', () => resolve(image), { once: true });
+          image.addEventListener('error', reject, { once: true });
+        });
+
+  let gl = null;
+  const uniforms = {};
+
+  // Sets WebGL up with the artwork and its marks; false when the browser cannot.
+  function setup(scene, marks) {
+    gl = canvas.getContext('webgl', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+    });
+    if (!gl) return false;
+    const shader = (type, source) => {
+      const unit = gl.createShader(type);
+      gl.shaderSource(unit, source);
+      gl.compileShader(unit);
+      return gl.getShaderParameter(unit, gl.COMPILE_STATUS) ? unit : null;
+    };
+    const vertex = shader(gl.VERTEX_SHADER, VERTEX);
+    const fragment = shader(gl.FRAGMENT_SHADER, FRAGMENT);
+    if (!vertex || !fragment) return false;
+    const program = gl.createProgram();
+    gl.attachShader(program, vertex);
+    gl.attachShader(program, fragment);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
+    gl.useProgram(program);
+    // One triangle that covers the whole canvas.
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const corner = gl.getAttribLocation(program, 'corner');
+    gl.enableVertexAttribArray(corner);
+    gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    for (const [unit, name, image] of [
+      [0, 'scene', scene],
+      [1, 'marks', marks],
+    ]) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, image);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.uniform1i(gl.getUniformLocation(program, name), unit);
     }
-    const light = new Float32Array(columns * rows);
-    for (let r = 0; r < rows; r++)
-      for (let c = 0; c < columns; c++) {
-        let sum = 0;
-        for (let i = 0; i < fine; i++)
-          for (let j = 0; j < fine; j++) sum += samples[(r * fine + i) * width + c * fine + j];
-        light[r * columns + c] = sum / (fine * fine);
-      }
-    return light;
+    for (const name of ['size', 'place', 'time', 'seed', 'cell'])
+      uniforms[name] = gl.getUniformLocation(program, name);
+    return true;
   }
 
-  let size = null;
+  let ready = false;
   function measure() {
     const width = host.clientWidth;
     const height = host.clientHeight;
     if (!width || !height) return false;
-    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    // Device pixels per CSS pixel of the band, counting any zoom on the page (phones use one).
+    const zoom = host.getBoundingClientRect().width / width || 1;
+    const ratio = Math.min(2, window.devicePixelRatio || 1) * zoom;
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const pitch = width < 600 ? 6 : 8;
-    const columns = Math.floor(width / pitch);
-    const rows = Math.floor(height / pitch);
-    // The grid's spare pixels are shared by both sides, and left above it.
-    const left = (width - columns * pitch) / 2;
-    const top = height - rows * pitch;
-    const light = field(columns, rows, width < 600 ? 2 : 3);
-    size = { width, height, pitch, columns, rows, left, top, light };
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    // The artwork fills the band's height. A narrow screen keeps the ship in view; a screen wider
+    // than the artwork centres it and lets its ends fade.
+    const scale = height / ART[1];
+    const drawn = ART[0] * scale;
+    let left = 0;
+    let fade = 0;
+    if (drawn > width + 1) left = Math.min(0, Math.max(width - drawn, width * 0.62 - drawn * 0.75));
+    else if (drawn < width - 1) {
+      left = (width - drawn) / 2;
+      fade = ART[0] * 0.08;
+    }
+    gl.uniform2f(uniforms.size, canvas.width, canvas.height);
+    gl.uniform3f(uniforms.place, left * ratio, scale * ratio, fade);
+    gl.uniform1f(uniforms.cell, ratio);
     return true;
   }
 
   function paint(time) {
-    if (!size) return;
-    const { width, height, pitch, columns, rows, left, top, light } = size;
-    const radius = pitch * 0.5;
-    context.clearRect(0, 0, width, height);
-    context.fillStyle = INK;
-    context.beginPath();
-    for (let r = 0; r < rows; r++)
-      for (let c = 0; c < columns; c++) {
-        const v = light[r * columns + c];
-        if (v < 0.03) continue;
-        // A faint sheen drifts across the dunes; without motion, it holds still.
-        const sheen = 0.9 + 0.1 * Math.sin((c / columns) * 7 - (r / rows) * 2.5 - time * 0.6);
-        const rad = radius * Math.sqrt(Math.min(1, v * sheen));
-        const x = left + (c + 0.5) * pitch;
-        const y = top + (r + 0.5) * pitch;
-        context.moveTo(x + rad, y);
-        context.arc(x, y, rad, 0, 2 * Math.PI);
-      }
-    context.fill();
+    if (!ready) return;
+    gl.uniform1f(uniforms.time, time);
+    gl.uniform1f(uniforms.seed, Math.floor(time * 12) % 64);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   const start = performance.now();
@@ -157,7 +176,7 @@
     requestAnimationFrame(frame);
   }
   function update() {
-    const moving = visible && !document.hidden && !motion.matches;
+    const moving = ready && visible && !document.hidden && !motion.matches;
     if (moving && !running) {
       running = true;
       requestAnimationFrame(frame);
@@ -166,17 +185,33 @@
     }
   }
 
-  let pending = 0;
-  let measured = 0;
-  new ResizeObserver(() => {
-    cancelAnimationFrame(pending);
-    pending = requestAnimationFrame(() => {
-      // Computed again when the band changes width, not when a phone's address bar moves.
-      if (size && host.clientWidth === measured) return;
-      measured = host.clientWidth;
-      if (measure()) paint(now());
-    });
-  }).observe(host);
+  const marks = new Image();
+  marks.src = '/sea-mask.png';
+  Promise.all([loaded(art), loaded(marks)])
+    .then(([scene]) => {
+      if (!setup(scene, marks) || !measure()) return;
+      ready = true;
+      paint(now());
+      update();
+      let pending = 0;
+      let measured = host.clientWidth;
+      new ResizeObserver(() => {
+        cancelAnimationFrame(pending);
+        pending = requestAnimationFrame(() => {
+          // Drawn again when the band changes width, not when a phone's address bar moves.
+          if (host.clientWidth === measured) return;
+          measured = host.clientWidth;
+          if (measure()) paint(now());
+        });
+      }).observe(host);
+      // If the GPU drops the drawing, the still artwork under the canvas shows instead.
+      canvas.addEventListener('webglcontextlost', () => {
+        ready = false;
+        update();
+        canvas.remove();
+      });
+    })
+    .catch(() => {});
   new IntersectionObserver((entries) => {
     visible = entries.some((entry) => entry.isIntersecting);
     update();
