@@ -21,9 +21,11 @@ export const ENDED: ReadonlySet<OperationState> = new Set(['completed', 'abandon
 export const UNVERIFIED_AFTER_MS = 7 * 24 * 3600 * 1000;
 
 /**
- * How long an attempt holds the operation it applies: no other attempt applies it meanwhile, so
- * no result is recorded while another attempt can still change the outside world. Past it, the
- * attempt is taken for lost and another may take over.
+ * How long an attempt holds the operation it applies: no other attempt applies it meanwhile. The
+ * attempt stops starting changes outside before its claim lapses (CLAIM_MARGIN_MS), so another
+ * attempt records a result only once the first one's client has given up on its changes. A change
+ * the outside system received and carries out later still is the limit ADR 0036 documents. Past
+ * the claim, the attempt is taken for lost and another may take over.
  */
 export const CLAIM_MS = 30 * 60 * 1000;
 
