@@ -14,18 +14,21 @@ import { AccountExport } from './application/account-export';
 import { BackupRecords } from './application/backup-records';
 import { OrganizationConfirmationTarget } from './application/organization-confirmation-target';
 import { OrganizationDeletion } from './application/organization-deletion';
+import { OrganizationExport } from './application/organization-export';
 import { OrganizationPurgeSteps } from './application/organization-purge-steps';
 import {
   ACCOUNT_DELETION_STORE,
   ACCOUNT_EXPORT_STORE,
   BACKUP_RECORD_STORE,
   ORGANIZATION_DELETION_STORE,
+  ORGANIZATION_EXPORT_STORE,
   PURGE_STORE,
 } from './application/ports';
 import { PurgeRunner } from './application/purge-runner';
 import { PrismaAccountDeletionStore } from './infrastructure/prisma-account-deletion.store';
 import { PrismaBackupRecordStore } from './infrastructure/prisma-backup-record.store';
 import { PrismaOrganizationDeletionStore } from './infrastructure/prisma-organization-deletion.store';
+import { PrismaOrganizationExportStore } from './infrastructure/prisma-organization-export.store';
 import { PrismaPurgeStore } from './infrastructure/prisma-purge.store';
 import { PurgeWorker } from './infrastructure/purge-worker';
 import { AccountPrivacyController } from './interface/account-privacy.controller';
@@ -52,6 +55,7 @@ import { OrganizationPrivacyController } from './interface/organization-privacy.
     AccountConfirmationTarget,
     BackupRecords,
     OrganizationDeletion,
+    OrganizationExport,
     OrganizationConfirmationTarget,
     OrganizationPurgeSteps,
     PurgeRunner,
@@ -62,12 +66,14 @@ import { OrganizationPrivacyController } from './interface/organization-privacy.
     { provide: PURGE_STORE, useClass: PrismaPurgeStore },
     { provide: ORGANIZATION_DELETION_STORE, useClass: PrismaOrganizationDeletionStore },
     { provide: BACKUP_RECORD_STORE, useClass: PrismaBackupRecordStore },
+    { provide: ORGANIZATION_EXPORT_STORE, useClass: PrismaOrganizationExportStore },
   ],
   exports: [
     AccountDeletion,
     AccountExport,
     BackupRecords,
     OrganizationDeletion,
+    OrganizationExport,
     PurgeRunner,
     PurgeWorker,
   ],

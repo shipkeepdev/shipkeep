@@ -172,3 +172,43 @@ export interface BackupRecordStore {
   /** Marks the oldest run of the last day not marked yet; its start, or null when none. */
   succeeded(): Promise<Date | null>;
 }
+
+/**
+ * The kinds of record an organization's export holds, in the order it writes them (#710). Each
+ * is read page by page, in id order, each page in a short tenant transaction of its own.
+ */
+export const EXPORT_RECORDS = [
+  'organization',
+  'member',
+  'project',
+  'environment',
+  'role_binding',
+  'application',
+  'secret',
+  'registry_credential',
+  'github_app',
+  'release',
+  'deployment',
+  'domain',
+  'server',
+  'audit_event',
+] as const;
+export type ExportRecord = (typeof EXPORT_RECORDS)[number];
+
+export const ORGANIZATION_EXPORT_STORE = Symbol('OrganizationExportStore');
+/** Reads of an organization's export (#710). Never a secret value, a hash or a key. */
+export interface OrganizationExportStore {
+  /**
+   * Up to `limit` records of the kind after the record `after` (its id), in id order, as plain
+   * JSON objects with their `id`. Runs its own short tenant transaction.
+   */
+  page(
+    organizationId: string,
+    kind: ExportRecord,
+    after: string | undefined,
+    limit: number,
+  ): Promise<readonly ({ readonly id: string } & Record<string, unknown>)[]>;
+  /** Takes the organization's export slot, as an account's (tenant scope, no transaction). */
+  claimExport(organizationId: string, since: Date, now: Date): Promise<boolean>;
+  lastExport(organizationId: string): Promise<Date | null>;
+}

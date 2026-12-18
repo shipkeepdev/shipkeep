@@ -1,20 +1,34 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpException,
+  Param,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import {
   ApiAcceptedResponse,
   ApiCookieAuth,
   ApiHeader,
   ApiNoContentResponse,
   ApiOkResponse,
+  ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
 import { Secret } from '@shipkeep/domain';
+import type { Response } from 'express';
 
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
 import { factorInput } from '../../identity/interface/mfa.dto';
 import { RequireTenant } from '../../identity/interface/route-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { OrganizationPathDto } from '../../organizations/interface/resource.dto';
+import { ExportTooSoon } from '../application/account-deletion';
 import { OrganizationDeletion } from '../application/organization-deletion';
+import { OrganizationExport } from '../application/organization-export';
 
 import {
   DeletionRequestDto,
@@ -22,6 +36,7 @@ import {
   ExportRequestDto,
   OrganizationDeletionDto,
 } from './privacy.dto';
+import { streamExport } from './stream-export';
 
 /**
  * Deleting an organization (ADR 0037, section 8, #255): its owners only, from a browser session
@@ -31,7 +46,10 @@ import {
 @ApiCookieAuth('session')
 @Controller('organizations')
 export class OrganizationPrivacyController {
-  constructor(private readonly deletion: OrganizationDeletion) {}
+  constructor(
+    private readonly deletion: OrganizationDeletion,
+    private readonly exports: OrganizationExport,
+  ) {}
 
   /** Whether the organization is being deleted, and when it is purged. */
   @Get(':organizationId/deletion')
@@ -73,6 +91,46 @@ export class OrganizationPrivacyController {
       new Secret(body.confirmation),
     );
     return { purgeAt: purgeAt.toISOString() };
+  }
+
+  /**
+   * The organization's data as JSON Lines, one record a line (#710): owners only, one export an
+   * hour. Never a secret value, a token, a hash or a key; what it leaves out is said in it.
+   */
+  @Post(':organizationId/export')
+  @HttpCode(200)
+  @RequireTenant('organization.delete', 'organization')
+  @IdentityAttemptLimit('mfa')
+  @ApiHeader({ name: 'Origin', required: true })
+  @ApiHeader({ name: 'X-Shipkeep-CSRF', required: true })
+  @ApiProduces('application/x-ndjson')
+  @ApiOkResponse({ description: 'The export, as JSON Lines.' })
+  async exportOrganization(
+    @Req() request: IdentityRequest,
+    @Param() path: OrganizationPathDto,
+    @Body() body: ExportRequestDto,
+    @Res() response: Response,
+  ): Promise<void> {
+    const now = new Date();
+    try {
+      await this.exports.authorize(
+        resourceContext(request),
+        path.organizationId,
+        new Secret(body.password),
+        factorInput(body),
+        now,
+      );
+    } catch (error: unknown) {
+      if (!(error instanceof ExportTooSoon)) throw error;
+      response.setHeader('Retry-After', error.retryAfterSeconds);
+      throw new HttpException('One export an hour. Try again later.', 429);
+    }
+    await streamExport(
+      response,
+      'application/x-ndjson',
+      `shipkeep-organization-${path.organizationId}-${now.toISOString().slice(0, 10)}.jsonl`,
+      this.exports.lines(path.organizationId, now),
+    );
   }
 
   /** Cancels the deletion before its purge is due. */

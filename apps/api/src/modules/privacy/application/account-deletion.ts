@@ -120,6 +120,26 @@ export class AccountDeletion {
   }
 
   /**
+   * Records an export the operator's command makes of an account (#707), audited with `actor`;
+   * the command then writes `AccountExport.document` to a non-terminal output. No interval: the
+   * operator answers a request.
+   */
+  async recordExportForOperator(userId: string, actor: Actor, now = new Date()): Promise<void> {
+    await this.store.transaction(async () => {
+      if ((await this.store.lockAccount(userId)) === null) throw new NotFoundError('account');
+      await this.events.publish([
+        createEvent({
+          type: 'identity.exported',
+          actor,
+          target: { type: 'user', id: userId },
+          payload: {},
+          occurredAt: now,
+        }),
+      ]);
+    });
+  }
+
+  /**
    * Schedules an active account's purge for the operator's command (#707), audited with `actor`:
    * seven days from now, or, with `immediately` (`--now`), at the next backup (a purge waits for a
    * backup that began after the request). Refused, as on the account's own request, while it alone

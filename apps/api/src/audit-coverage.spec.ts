@@ -47,6 +47,7 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
     'deployment.cancelled',
   ],
   'POST /organizations/:organizationId/deletion/cancel': ['organization.deletion_cancelled'],
+  'POST /organizations/:organizationId/export': ['organization.exported'],
   'POST /organizations/:organizationId/join-tokens': ['fleet.join_token.issued'],
   'POST /organizations/:organizationId/members': ['membership.added'],
   'POST /organizations/:organizationId/members/:membershipId/remove': ['membership.removed'],
