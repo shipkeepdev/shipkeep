@@ -583,6 +583,22 @@ LimitNOFILE=1048576
 WantedBy=multi-user.target
 UNIT
 }
+# Caddy loads each configuration on a listening socket of its own (SO_REUSEPORT) and closes the
+# previous one. Linux resets the connections still waiting on a closed socket unless it may move
+# them to another socket of the port (#517): with this, a route change costs none of them. The
+# kernels of Ubuntu 24.04 have the setting (5.14 and later).
+caddy_sysctl_file=/etc/sysctl.d/60-shipkeep-caddy.conf
+caddy_sysctl() {
+  printf '%s\n' '# Shipkeep: a Caddy configuration load moves the waiting connections to its new socket (#517).' 'net.ipv4.tcp_migrate_req = 1'
+}
+# Writes the setting where the system applies it at boot, and applies it now. A kernel that refuses
+# it leaves the edge working, with a reset now and then when its configuration changes: a warning.
+install_caddy_sysctl() {
+  caddy_sysctl >"$caddy_sysctl_file"
+  chmod 0644 "$caddy_sysctl_file"
+  sysctl -q -p "$caddy_sysctl_file" >/dev/null ||
+    printf 'shipkeep-install: %s\n' "The kernel refused $caddy_sysctl_file (see above): a Caddy configuration load may reset a connection now and then." >&2
+}
 # Prints the slice of the applications on a single machine, whose memory is the machine's $1 bytes
 # minus the reservation, and whose CPU weight is below the control plane's (ADR 0021).
 workloads_slice_unit() {
@@ -964,7 +980,7 @@ if [[ -n $migrate ]]; then
       fail "/etc/shipkeep/agent.yaml names another control plane or CA than this command, or a control plane machine. Run the command that this server's control plane shows."
   fi
   # What an earlier migration or a current installation wrote is a regular file, rewritten below.
-  for path in /usr/local/libexec/shipkeep-egress /etc/shipkeep-egress.nft /etc/shipkeep-nftables.nft /etc/shipkeep-nftables-stop.nft /etc/systemd/system/shipkeep.slice /etc/systemd/system/shipkeep-egress.service /etc/systemd/system/docker.service.d/shipkeep-egress.conf /etc/systemd/system/nftables.service.d/shipkeep-egress.conf /etc/shipkeep-build/buildkitd.toml /usr/local/libexec/shipkeep-build/buildkitd /usr/local/libexec/shipkeep-build/buildkit-runc /etc/systemd/system/shipkeep-build.service /etc/systemd/system/shipkeep-build.slice; do
+  for path in /usr/local/libexec/shipkeep-egress /etc/shipkeep-egress.nft /etc/shipkeep-nftables.nft /etc/shipkeep-nftables-stop.nft /etc/systemd/system/shipkeep.slice /etc/systemd/system/shipkeep-egress.service /etc/systemd/system/docker.service.d/shipkeep-egress.conf /etc/systemd/system/nftables.service.d/shipkeep-egress.conf /etc/shipkeep-build/buildkitd.toml /usr/local/libexec/shipkeep-build/buildkitd /usr/local/libexec/shipkeep-build/buildkit-runc /etc/systemd/system/shipkeep-build.service /etc/systemd/system/shipkeep-build.slice "$caddy_sysctl_file"; do
     [[ ! -L $path && (! -e $path || -f $path) ]] || fail "$path is not a regular file; reconcile it manually."
   done
   # The builds' filesystem of an earlier migration or installation (#548) is kept as it is.
@@ -1012,6 +1028,8 @@ if [[ -n $migrate ]]; then
   # as they did before, from the lists on disk.
   apt-get update -qq </dev/null ||
     printf 'shipkeep-install: %s\n' 'The package lists could not be refreshed (see above); going on with the lists on disk.' >&2
+  # Caddy's configuration loads reset no waiting connection (#517); Caddy itself needs no restart.
+  install_caddy_sysctl
   prepare_egress "$work"
   # The builder (ADR 0030), stopped until the guard holds its rule; the agent restarts below in
   # its group, for the socket.
@@ -1055,7 +1073,7 @@ if [[ -n $migrate ]]; then
   mesh_note
   exit 0
 fi
-for path in /etc/shipkeep /var/lib/shipkeep /var/lib/shipkeep-caddy /run/shipkeep /etc/shipkeep-caddy.json /etc/shipkeep-egress.nft /etc/shipkeep-nftables.nft /etc/shipkeep-nftables-stop.nft /etc/systemd/system/shipkeep.slice /etc/systemd/system/shipkeep-workloads.slice /usr/local/libexec/shipkeep-egress /etc/systemd/system/shipkeep-agent.service /etc/systemd/system/shipkeep-caddy.service /etc/systemd/system/shipkeep-egress.service /etc/systemd/system/docker.service.d/shipkeep-egress.conf /etc/systemd/system/nftables.service.d/shipkeep-egress.conf /etc/tmpfiles.d/shipkeep.conf /etc/shipkeep-build /var/lib/shipkeep-build /run/shipkeep-build /usr/local/libexec/shipkeep-build /etc/systemd/system/shipkeep-build.service /etc/systemd/system/shipkeep-build.slice "$build_disk_image" "/etc/systemd/system/$(systemd-escape --path --suffix=mount "$build_disk_mount")"; do
+for path in /etc/shipkeep /var/lib/shipkeep /var/lib/shipkeep-caddy /run/shipkeep /etc/shipkeep-caddy.json /etc/shipkeep-egress.nft /etc/shipkeep-nftables.nft /etc/shipkeep-nftables-stop.nft /etc/systemd/system/shipkeep.slice /etc/systemd/system/shipkeep-workloads.slice /usr/local/libexec/shipkeep-egress /etc/systemd/system/shipkeep-agent.service /etc/systemd/system/shipkeep-caddy.service /etc/systemd/system/shipkeep-egress.service /etc/systemd/system/docker.service.d/shipkeep-egress.conf /etc/systemd/system/nftables.service.d/shipkeep-egress.conf /etc/tmpfiles.d/shipkeep.conf /etc/shipkeep-build /var/lib/shipkeep-build /run/shipkeep-build /usr/local/libexec/shipkeep-build /etc/systemd/system/shipkeep-build.service /etc/systemd/system/shipkeep-build.slice "$caddy_sysctl_file" "$build_disk_image" "/etc/systemd/system/$(systemd-escape --path --suffix=mount "$build_disk_mount")"; do
   # A disk the operator mounted for the builds, still empty, is theirs to give (#548).
   if [[ $path == "$build_disk_mount" ]] && mountpoint -q "$path" && [[ -z $(find "$path" -mindepth 1 -maxdepth 1 ! -name lost+found -print -quit) ]]; then continue; fi
   [[ ! -e $path && ! -L $path ]] || fail 'Existing Shipkeep installation; refusing to overwrite it. To bring a server an earlier version set up to the current layout, run the same command with --migrate yes.'
@@ -1161,6 +1179,7 @@ else
   caddy_unit >/etc/systemd/system/shipkeep-caddy.service
   agent_unit >/etc/systemd/system/shipkeep-agent.service
   chmod 0644 /etc/systemd/system/shipkeep-{agent,caddy}.service
+  install_caddy_sysctl
   # The builder (ADR 0030) starts once the egress guard holds its rule.
   prepare_builder "$work"
   prepare_build_disk "$build_disk"

@@ -284,6 +284,24 @@ caddy=$(caddy_unit) || die 'no Caddy unit'
 for line in 'ExecStart=/usr/bin/caddy run --resume --config /etc/shipkeep-caddy.json' User=shipkeep-caddy CapabilityBoundingSet=CAP_NET_BIND_SERVICE ReadWritePaths=/run/shipkeep; do
   [[ $caddy == *$'\n'"$line"$'\n'* ]] || die "Caddy unit lacks $line"
 done
+# A Caddy configuration load resets no connection waiting on the socket it closes (#517): one
+# setting, applied at boot from sysctl.d and at once by the installer, whose refusal only warns.
+[[ $caddy_sysctl_file == /etc/sysctl.d/*.conf && $(caddy_sysctl | grep -v '^#') == 'net.ipv4.tcp_migrate_req = 1' ]] ||
+  die 'the Caddy sysctl file is not the one setting'
+(
+  caddy_sysctl_file=$work/caddy-sysctl.conf
+  # shellcheck disable=SC2329 # run by install_caddy_sysctl
+  sysctl() { [[ $* == "-q -p $caddy_sysctl_file" ]] && return 1; die "sysctl $*"; }
+  (install_caddy_sysctl) 2>"$work/output" || die 'a refused setting stopped the installation'
+  grep -q "refused $caddy_sysctl_file" "$work/output" || die 'a refused setting was not reported'
+  [[ $(stat -c %a "$caddy_sysctl_file") == 644 && $(<"$caddy_sysctl_file") == "$(caddy_sysctl)" ]] || die 'the Caddy sysctl file is not written'
+) || exit 1
+# A fresh installation and a migration both apply it, and a fresh one refuses a machine that has it.
+[[ $(grep -c '^  install_caddy_sysctl$' deploy/install.sh) == 2 ]] || die 'the installation or the migration does not apply the Caddy sysctl'
+# shellcheck disable=SC2016 # the installer's lines, as written
+grep -q '^  for path in .* "$caddy_sysctl_file"; do$' deploy/install.sh || die 'a migration does not check the Caddy sysctl file first'
+# shellcheck disable=SC2016 # the installer's lines, as written
+grep -q '^for path in /etc/shipkeep .* "$caddy_sysctl_file" "$build_disk_image" .*; do$' deploy/install.sh || die 'a fresh installation overwrites a Caddy sysctl file'
 # The agent refuses an upgrade unless its unit runs the guard it looks for, as an active line.
 guard_exe=$(sed -n 's/^\tguardExecutable *= "\(.*\)"$/\1/p' agent/internal/actions/upgrade.go)
 guard_cmd=$(sed -n 's/^\tguardCommand *= "\(.*\)"$/\1/p' agent/internal/actions/upgrade.go)
