@@ -22,6 +22,9 @@ import { Secret } from '@shipkeep/domain';
 import type { Response } from 'express';
 
 import { AppConfig } from '../../../platform/config/app-config';
+import { LegalAcceptances } from '../../legal/application/legal-acceptances';
+import { LegalAcceptanceExempt } from '../../legal/interface/legal-access';
+import { legalDocumentDto, legalDocumentsDto } from '../../legal/interface/legal.dto';
 import { AccountCommands } from '../application/account-commands';
 import { IDENTITY_MAILER, type IdentityMailer } from '../application/identity-ports';
 import { IDENTITY_THROTTLE, type IdentityThrottle } from '../application/identity-throttle';
@@ -30,6 +33,7 @@ import { AuthenticationError, normalizeEmail } from '../domain/identity-policy';
 
 import {
   AuthOptionsDto,
+  CurrentSessionDto,
   EmailDto,
   ResetPasswordDto,
   SessionDto,
@@ -70,6 +74,7 @@ export class IdentityController {
     private readonly config: AppConfig,
     @Inject(IDENTITY_THROTTLE) private readonly throttle: IdentityThrottle,
     @Inject(IDENTITY_MAILER) private readonly mailer: IdentityMailer,
+    private readonly legal: LegalAcceptances,
   ) {}
 
   @ApiHeader({
@@ -85,8 +90,19 @@ export class IdentityController {
     status: 202,
     description: 'Accepted. Existing accounts receive the same response.',
   })
+  @ApiResponse({
+    status: 409,
+    description:
+      'legal_version_changed: the installation sets terms, and `termsVersion` is not their current version.',
+  })
   async register(@Body() body: RegisterDto): Promise<void> {
-    await this.accounts.register(body.email, new Secret(body.password), body.name ?? null);
+    await this.accounts.register(
+      body.email,
+      new Secret(body.password),
+      body.name ?? null,
+      new Date(),
+      body.termsVersion,
+    );
   }
 
   @ApiHeader({
@@ -183,17 +199,27 @@ export class IdentityController {
   @AllowAnonymous()
   @ApiOkResponse({ type: AuthOptionsDto })
   options(): AuthOptionsDto {
-    return { email: this.mailer.enabled };
+    return { email: this.mailer.enabled, legal: legalDocumentsDto(this.legal.documents()) };
   }
 
+  /** Open before the current terms are accepted: it says which documents to accept. */
   @Get('session')
   @AllowApiToken('profile.read')
+  @LegalAcceptanceExempt()
   @ApiBearerAuth('apiToken')
   @ApiCookieAuth('session')
-  @ApiOkResponse({ type: SessionDto })
-  session(@Req() request: IdentityRequest): SessionDto {
+  @ApiOkResponse({ type: CurrentSessionDto })
+  async session(@Req() request: IdentityRequest): Promise<CurrentSessionDto> {
     const user = authenticatedPrincipal(request);
-    return sessionDto(user);
+    const pending = await this.legal.pending(user.userId);
+    const { userId, email, displayName, expiresAt } = sessionDto(user);
+    return {
+      userId,
+      email,
+      displayName,
+      expiresAt,
+      pendingDocuments: pending.map(legalDocumentDto),
+    };
   }
 
   @ApiHeader({

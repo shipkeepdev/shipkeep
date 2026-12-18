@@ -101,7 +101,9 @@ describe('production identity in Chromium', () => {
     // This control plane sends email. The screens get the answer of one that does not; the
     // route itself is checked without SMTP in identity-http.integration.spec.ts.
     await page.route('**/api/v1/auth/options', (route) =>
-      route.fulfill({ json: { email: false } }),
+      route.fulfill({
+        json: { email: false, legal: { terms: null, privacy: null, dpa: null } },
+      }),
     );
     const fits = async () => {
       for (const width of [320, 390, 768, 1024, 1440]) {

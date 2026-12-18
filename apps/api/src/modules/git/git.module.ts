@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { JobsModule } from '../../platform/jobs/jobs.module';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { IdentityModule } from '../identity/identity.module';
+import { LegalModule } from '../legal/legal.module';
 import { REPOSITORY_SOURCE } from '../apps/application/ports';
 import { TenantAccessModule } from '../organizations/tenant-access.module';
 
@@ -31,7 +32,7 @@ import { GithubWebhookController } from './interface/github-webhook.controller';
  * a Git application's configuration from its repository.
  */
 @Module({
-  imports: [IdentityModule, TenantAccessModule, JobsModule],
+  imports: [IdentityModule, TenantAccessModule, JobsModule, LegalModule],
   controllers: [GithubAppController, GithubWebhookController],
   providers: [
     GithubAppCommands,

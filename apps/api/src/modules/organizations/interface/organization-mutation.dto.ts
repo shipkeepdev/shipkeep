@@ -1,5 +1,6 @@
 import { ApiProperty, IntersectionType } from '@nestjs/swagger';
-import { IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { LEGAL_VERSION } from '@shipkeep/domain';
+import { IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
 import { SessionDto } from '../../identity/interface/identity.dto';
 import { ReauthenticateMfaDto } from '../../identity/interface/mfa.dto';
@@ -25,7 +26,20 @@ export class OrganizationSettingsDto {
 export class CreateOrganizationDto extends IntersectionType(
   OrganizationSettingsDto,
   ReauthenticateMfaDto,
-) {}
+) {
+  @ApiProperty({
+    required: false,
+    minLength: 1,
+    maxLength: 64,
+    pattern: LEGAL_VERSION.source,
+    description:
+      'The version of the data processing agreement the creator accepts for the organization. Required when the installation sets one (`GET /auth/options`): any other version, or none, answers 409 legal_version_changed.',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(LEGAL_VERSION)
+  dpaVersion?: string;
+}
 export class OrganizationCreatedDto {
   @ApiProperty({ type: OrganizationDto }) organization!: OrganizationDto;
   @ApiProperty({

@@ -10,6 +10,7 @@ import {
 import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
 import { RequireTenant } from '../../identity/interface/route-access';
+import { DpaAcceptanceExempt } from '../../legal/interface/legal-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { ConfirmationCommands } from '../application/confirmation-commands';
 
@@ -30,9 +31,14 @@ import {
 export class ConfirmationController {
   constructor(private readonly commands: ConfirmationCommands) {}
 
+  /**
+   * Open while the organization waits for its DPA: a confirmation changes nothing by itself, and
+   * removing a server, which needs one, is how an organization leaves.
+   */
   @Post(':organizationId/confirmations')
   @HttpCode(201)
   @RequireTenant('organization.read', 'organization')
+  @DpaAcceptanceExempt()
   @AllowApiToken('organization.read')
   @IdentityAttemptLimit('api')
   @ApiHeader({ name: 'Origin', required: false, description: 'Required for session requests.' })

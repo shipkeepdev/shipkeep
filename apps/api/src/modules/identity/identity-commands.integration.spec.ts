@@ -4,6 +4,7 @@ import { DomainEventBus } from '../../platform/events/domain-event-bus';
 import { PrismaService } from '../../platform/prisma/prisma.service';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { integrationApp } from '../../testing/integration-app';
+import { LegalAcceptances } from '../legal/application/legal-acceptances';
 
 import { AccountCommands } from './application/account-commands';
 import type { IdentityMailer } from './application/identity-ports';
@@ -50,6 +51,7 @@ describe('identity commands against PostgreSQL', () => {
         },
       },
       bus,
+      fixture.app.get(LegalAcceptances),
     );
     sessions = new SessionCommands(store, passwords, secrets, bus, fixture.app.get(MfaProof));
   });

@@ -11,6 +11,7 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | GET | `/api-tokens` | account | - |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/api-tokens` | account | - |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/api-tokens/:id/revoke` | account | - |  |  |  |  |  |  |  |  |  |  |  |
+| POST | `/auth/legal/accept` | account | - |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/auth/login` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/auth/logout` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/auth/mfa` | account | - |  |  |  |  |  |  |  |  |  |  |  |
@@ -38,6 +39,8 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | GET | `/organizations/:organizationId/audit-events` | audit.read @ organization | audit.read | yes | yes | no | no | no | no | no | no | no | no | no |
 | GET | `/organizations/:organizationId/audit-events/export` | audit.read @ organization | audit.read | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/confirmations` | organization.read @ organization | organization.read | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
+| GET | `/organizations/:organizationId/dpa` | organization.read @ organization | - | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
+| POST | `/organizations/:organizationId/dpa/accept` | billing.manage @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
 | GET | `/organizations/:organizationId/github-app` | organization.read @ organization | organization.read | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/github-app` | integration.manage @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/github-app/manifests` | integration.manage @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |

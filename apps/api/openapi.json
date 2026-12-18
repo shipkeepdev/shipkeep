@@ -350,6 +350,9 @@
         "responses": {
           "202": {
             "description": "Accepted. Existing accounts receive the same response."
+          },
+          "409": {
+            "description": "legal_version_changed: the installation sets terms, and `termsVersion` is not their current version."
           }
         },
         "tags": [
@@ -630,7 +633,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SessionDto"
+                  "$ref": "#/components/schemas/CurrentSessionDto"
                 }
               }
             }
@@ -1443,6 +1446,55 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/v1/auth/legal/accept": {
+      "post": {
+        "operationId": "acceptTerms",
+        "parameters": [
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptTermsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Accepted, or already accepted: each version is recorded once."
+          },
+          "409": {
+            "description": "legal_version_changed: not the current version, or the installation sets no terms."
           }
         },
         "security": [
@@ -3887,6 +3939,100 @@
           {
             "apiToken": []
           },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "organizations"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/dpa": {
+      "get": {
+        "operationId": "organizationDpa",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationDpaDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "organizations"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/dpa/accept": {
+      "post": {
+        "operationId": "acceptOrganizationDpa",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptDpaDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Accepted for the organization, or already accepted: once per version."
+          },
+          "409": {
+            "description": "legal_version_changed: not the current version, or no DPA is set."
+          }
+        },
+        "security": [
           {
             "session": []
           }
@@ -6845,6 +6991,13 @@
             "type": "string",
             "maxLength": 256,
             "description": "The name to show instead of the address. Trimmed, at most 64 characters."
+          },
+          "termsVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "description": "The version of the terms of service the person accepted. Required when the installation sets terms (`GET /auth/options`): any other version, or none, answers 409 legal_version_changed."
           }
         },
         "required": [
@@ -6973,16 +7126,136 @@
           "expiresAt"
         ]
       },
+      "LegalDocumentDto": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string",
+            "enum": [
+              "terms",
+              "privacy",
+              "dpa"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048,
+            "description": "The text of this version, on the operator's site."
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$"
+          }
+        },
+        "required": [
+          "document",
+          "url",
+          "version"
+        ]
+      },
+      "LegalDocumentsDto": {
+        "type": "object",
+        "properties": {
+          "terms": {
+            "description": "The terms of service: every account accepts them, at sign-up and when they change.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LegalDocumentDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "privacy": {
+            "description": "The privacy policy: information, shown and linked, never accepted.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LegalDocumentDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dpa": {
+            "description": "The data processing agreement: an owner accepts it for an organization, at its creation and when it changes.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LegalDocumentDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "terms",
+          "privacy",
+          "dpa"
+        ]
+      },
       "AuthOptionsDto": {
         "type": "object",
         "properties": {
           "email": {
             "type": "boolean",
             "description": "Whether this installation sends email. Without it nobody signs up or asks for a reset link: its administrator creates accounts and resets passwords on the server (ADR 0020)."
+          },
+          "legal": {
+            "description": "The legal documents this installation asks for, to link at sign-up (ADR 0037, section 9).",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LegalDocumentsDto"
+              }
+            ]
           }
         },
         "required": [
-          "email"
+          "email",
+          "legal"
+        ]
+      },
+      "CurrentSessionDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the account shows instead of its address; null when it has none."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "pendingDocuments": {
+            "description": "Documents the account must accept (POST /auth/legal/accept) before any other request answers; empty when none.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LegalDocumentDto"
+            }
+          }
+        },
+        "required": [
+          "userId",
+          "email",
+          "displayName",
+          "expiresAt",
+          "pendingDocuments"
         ]
       },
       "MfaStatusDto": {
@@ -7617,6 +7890,28 @@
         },
         "required": [
           "displayName"
+        ]
+      },
+      "AcceptTermsDto": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string",
+            "enum": [
+              "terms"
+            ],
+            "description": "What an account accepts for itself."
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$"
+          }
+        },
+        "required": [
+          "document",
+          "version"
         ]
       },
       "AgentUpgradeFailureDto": {
@@ -9163,6 +9458,13 @@
             "type": "string",
             "pattern": "^[a-f0-9]{32}$",
             "writeOnly": true
+          },
+          "dpaVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$",
+            "description": "The version of the data processing agreement the creator accepts for the organization. Required when the installation sets one (`GET /auth/options`): any other version, or none, answers 409 legal_version_changed."
           }
         },
         "required": [
@@ -9210,6 +9512,49 @@
         "required": [
           "name",
           "slug"
+        ]
+      },
+      "OrganizationDpaDto": {
+        "type": "object",
+        "properties": {
+          "dpa": {
+            "description": "The current DPA; null when this installation asks for none.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LegalDocumentDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "accepted": {
+            "type": "boolean",
+            "description": "Whether an owner accepted the current version for the organization. Until then it refuses new work (409 dpa_acceptance_required). True when no DPA is asked."
+          },
+          "canAccept": {
+            "type": "boolean",
+            "description": "Whether this account may accept it: owners only."
+          }
+        },
+        "required": [
+          "dpa",
+          "accepted",
+          "canAccept"
+        ]
+      },
+      "AcceptDpaDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$"
+          }
+        },
+        "required": [
+          "version"
         ]
       },
       "ProjectSettingsDto": {

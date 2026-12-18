@@ -15,6 +15,7 @@ import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
 import { factorInput, ReauthenticateMfaDto } from '../../identity/interface/mfa.dto';
 import { RequireTenant } from '../../identity/interface/route-access';
+import { DpaAcceptanceExempt } from '../../legal/interface/legal-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { AppConfig } from '../../../platform/config/app-config';
 import { AgentUpgrades } from '../application/agent-upgrades';
@@ -161,10 +162,14 @@ export class FleetAdministrationController {
     return { items: pending.map(nodeReadoptionDto) };
   }
 
-  /** Destructive: requires a confirmation token for this node (SPEC 3.6, rule 7). */
+  /**
+   * Destructive: requires a confirmation token for this node (SPEC 3.6, rule 7). Open while the
+   * organization waits for its DPA: removing a server is how it leaves, never new work.
+   */
   @Post(':organizationId/nodes/:nodeId/remove')
   @HttpCode(204)
   @RequireTenant('node.manage', 'organization')
+  @DpaAcceptanceExempt()
   @AllowApiToken('node.manage')
   @IdentityAttemptLimit('api')
   @ApiBearerAuth('apiToken')

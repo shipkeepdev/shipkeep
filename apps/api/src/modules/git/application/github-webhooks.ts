@@ -4,6 +4,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { createEvent, InvalidInputError, isTenantId, SYSTEM_ACTOR } from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { LegalAcceptances } from '../../legal/application/legal-acceptances';
 import {
   deliveryHeaders,
   installationChange,
@@ -48,6 +49,7 @@ export class GithubWebhooks {
     @Inject(GIT_TRANSACTION) private readonly transaction: GitTransaction,
     @Inject(GITHUB_PUSHES) private readonly pushes: GithubPushes,
     private readonly events: DomainEventBus,
+    private readonly legal: LegalAcceptances,
   ) {}
 
   async receive(
@@ -92,6 +94,9 @@ export class GithubWebhooks {
           // Queued with its record: the deployments context checks the branch head and deploys.
           const push = pushOf(organizationId, payload);
           if (!push) return 'ignored';
+          // A deployment is new work: an organization whose DPA waits for an owner does none
+          // (ADR 0037, section 9). The push is recorded, so a redelivery changes nothing.
+          if (!(await this.legal.organizationAccepted(organizationId))) return 'ignored';
           await this.pushes.enqueue(push);
           return 'applied';
         }

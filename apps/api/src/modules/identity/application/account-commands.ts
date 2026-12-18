@@ -3,6 +3,7 @@ import { Secret, SYSTEM_ACTOR } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { LegalAcceptances } from '../../legal/application/legal-acceptances';
 import { displayName } from '../domain/display-name';
 import { identityEvent } from '../domain/identity-events';
 import {
@@ -33,18 +34,25 @@ export class AccountCommands {
     @Inject(IDENTITY_SECRETS) private readonly secrets: IdentitySecrets,
     @Inject(IDENTITY_MAILER) private readonly mailer: IdentityMailer,
     private readonly events: DomainEventBus,
+    private readonly legal: LegalAcceptances,
   ) {}
 
+  /**
+   * `termsVersion`: the version of the terms the person accepted. Required, and only the current
+   * one, when the installation sets terms (ADR 0037, section 9); ignored when it does not.
+   */
   async register(
     emailInput: string,
     password: Secret,
     nameInput: string | null = null,
     now = new Date(),
+    termsVersion?: string,
   ): Promise<void> {
     this.assertMail();
     const email = normalizeEmail(emailInput);
-    // Checked before any write: a refused name answers the same for every address.
+    // Checked before any write: a refused name or version answers the same for every address.
     const name = displayName(nameInput);
+    const terms = this.legal.terms(termsVersion);
     // Hash even for duplicates: neither status nor expensive hashing reveals account existence.
     const passwordHash = await this.passwords.hash(password);
     const id = uuidv7();
@@ -75,6 +83,8 @@ export class AccountCommands {
         usedAt: null,
       });
       await this.events.publish([identityEvent('registered', id, SYSTEM_ACTOR, now)]);
+      // With the account: an address already taken records nothing, as it creates nothing.
+      if (terms) await this.legal.recordTerms(id, terms, SYSTEM_ACTOR, now);
       await this.mailer.send({ email, purpose: 'verify', token, expiresAt });
       return true;
     });

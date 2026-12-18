@@ -8,6 +8,7 @@ import {
 import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { LegalAcceptances } from '../../legal/application/legal-acceptances';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import {
   resourceActor,
@@ -30,13 +31,20 @@ export class OrganizationCommands {
     private readonly authority: AccountMutationAuthority,
     private readonly access: TenantAccess,
     private readonly events: DomainEventBus,
+    private readonly legal: LegalAcceptances,
   ) {}
 
+  /**
+   * `accepted.dpaVersion`: the version of the data processing agreement the creator, its first
+   * owner, accepted for it. Required, and only the current one, when the installation sets a DPA
+   * (ADR 0037, section 9); ignored when it does not.
+   */
   async create(
     context: SecurityContext,
     input: OrganizationSettingsInput,
     password: Secret,
     factor: MfaProofInput,
+    accepted: { readonly dpaVersion?: string } = {},
     now = new Date(),
   ): Promise<{ organization: OrganizationRecord; session: SessionGrant }> {
     const organization = {
@@ -45,6 +53,8 @@ export class OrganizationCommands {
       createdAt: now,
       updatedAt: now,
     };
+    // Before the password is checked or anything written.
+    const dpa = this.legal.dpa(accepted.dpaVersion);
     return this.authority.reauthenticated(
       context,
       password,
@@ -53,6 +63,14 @@ export class OrganizationCommands {
         this.store.transaction(organization.id, async () => {
           await this.store.create(organization, context.userId);
           await this.audit('organization.created', context, organization, now);
+          if (dpa)
+            await this.legal.recordDpa(
+              organization.id,
+              context.userId,
+              dpa,
+              resourceActor(context),
+              now,
+            );
           const session = await this.authority.rotate(context, now);
           return { organization, session };
         }),

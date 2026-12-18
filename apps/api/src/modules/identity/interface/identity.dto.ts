@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { LEGAL_VERSION } from '@shipkeep/domain';
 import {
   IsEmail,
   IsOptional,
@@ -9,6 +10,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 
+import { LegalDocumentDto, LegalDocumentsDto } from '../../legal/interface/legal.dto';
 import { TOKEN_PATTERN } from '../domain/identity-policy';
 
 export class EmailDto {
@@ -34,6 +36,18 @@ export class RegisterDto extends CredentialsDto {
   @IsString()
   @MaxLength(256)
   name?: string;
+  @ApiProperty({
+    required: false,
+    minLength: 1,
+    maxLength: 64,
+    pattern: LEGAL_VERSION.source,
+    description:
+      'The version of the terms of service the person accepted. Required when the installation sets terms (`GET /auth/options`): any other version, or none, answers 409 legal_version_changed.',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(LEGAL_VERSION)
+  termsVersion?: string;
 }
 export class EmailCodeDto {
   @ApiProperty({ minLength: 43, maxLength: 43, writeOnly: true })
@@ -67,6 +81,12 @@ export class AuthOptionsDto {
       'Whether this installation sends email. Without it nobody signs up or asks for a reset link: its administrator creates accounts and resets passwords on the server (ADR 0020).',
   })
   email!: boolean;
+  @ApiProperty({
+    type: LegalDocumentsDto,
+    description:
+      'The legal documents this installation asks for, to link at sign-up (ADR 0037, section 9).',
+  })
+  legal!: LegalDocumentsDto;
 }
 export class SessionDto {
   @ApiProperty({ format: 'uuid' })
@@ -81,6 +101,16 @@ export class SessionDto {
   displayName!: string | null;
   @ApiProperty({ format: 'date-time' })
   expiresAt!: string;
+}
+
+/** `GET /auth/session`: the session, and what the account must accept before anything else. */
+export class CurrentSessionDto extends SessionDto {
+  @ApiProperty({
+    type: [LegalDocumentDto],
+    description:
+      'Documents the account must accept (POST /auth/legal/accept) before any other request answers; empty when none.',
+  })
+  pendingDocuments!: LegalDocumentDto[];
 }
 
 /** The session a response returns, from a grant or the request's principal. */

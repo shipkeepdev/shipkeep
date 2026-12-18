@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
 
 import { IdentityModule } from '../identity/identity.module';
+import { LegalModule } from '../legal/legal.module';
 
 import { OperatorOrganizationCommands } from './application/operator-organization-commands';
 import { OrganizationCommands } from './application/organization-commands';
+import { OrganizationDpaCommands } from './application/organization-dpa-commands';
 import { ORGANIZATION_STORE } from './application/organization-store';
 import { PrismaOrganizationStore } from './infrastructure/prisma-organization.store';
 import { ResourceCommands } from './application/resource-commands';
@@ -24,6 +26,7 @@ import { PrismaAdministrationStore } from './infrastructure/prisma-administratio
 import { TenantAccessModule } from './tenant-access.module';
 import { CatalogController } from './interface/catalog.controller';
 import { OrganizationMutationController } from './interface/organization-mutation.controller';
+import { OrganizationDpaController } from './interface/organization-dpa.controller';
 import { ResourceMutationController } from './interface/resource-mutation.controller';
 
 import { AdministrationController } from './interface/administration.controller';
@@ -31,10 +34,11 @@ import { MembershipMutationController } from './interface/membership-mutation.co
 import { BindingMutationController } from './interface/binding-mutation.controller';
 
 @Module({
-  imports: [IdentityModule, TenantAccessModule],
+  imports: [IdentityModule, TenantAccessModule, LegalModule],
   controllers: [
     CatalogController,
     OrganizationMutationController,
+    OrganizationDpaController,
     ResourceMutationController,
     AdministrationController,
     MembershipMutationController,
@@ -42,6 +46,7 @@ import { BindingMutationController } from './interface/binding-mutation.controll
   ],
   providers: [
     OrganizationCommands,
+    OrganizationDpaCommands,
     OperatorOrganizationCommands,
     ResourceCommands,
     CatalogQueries,

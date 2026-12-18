@@ -4,6 +4,7 @@ import { DomainEventBus } from '../../platform/events/domain-event-bus';
 import { PrismaService } from '../../platform/prisma/prisma.service';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { integrationApp } from '../../testing/integration-app';
+import { LegalAcceptances } from '../legal/application/legal-acceptances';
 
 import { AccountCommands } from './application/account-commands';
 import type { IdentityMailer } from './application/identity-ports';
@@ -52,8 +53,9 @@ describe('accounts created on the server, against PostgreSQL', () => {
     });
     operator = new OperatorAccountCommands(store, passwords, bus);
     sessions = new SessionCommands(store, passwords, secrets, bus, fixture.app.get(MfaProof));
-    withMail = new AccountCommands(store, passwords, secrets, mailer(true), bus);
-    withoutMail = new AccountCommands(store, passwords, secrets, mailer(false), bus);
+    const legal = fixture.app.get(LegalAcceptances);
+    withMail = new AccountCommands(store, passwords, secrets, mailer(true), bus, legal);
+    withoutMail = new AccountCommands(store, passwords, secrets, mailer(false), bus, legal);
   });
   afterAll(async () => {
     await fixture.close();

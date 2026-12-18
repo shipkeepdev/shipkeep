@@ -3,6 +3,7 @@ import { APP_GUARD, HttpAdapterHost } from '@nestjs/core';
 
 import { AppConfig } from '../../platform/config/app-config';
 import { JobsModule } from '../../platform/jobs/jobs.module';
+import { LegalModule } from '../legal/legal.module';
 import { TenantAccessModule } from '../organizations/tenant-access.module';
 
 import { AccountCommands } from './application/account-commands';
@@ -43,11 +44,13 @@ import { PrismaIdentityThrottle } from './infrastructure/prisma-identity-throttl
 import { IDENTITY_DELIVERY, PrivateIdentityMail } from './infrastructure/private-identity-mail';
 import { SmtpIdentityDelivery } from './infrastructure/smtp-identity-delivery';
 import { IdentityController } from './interface/identity.controller';
+import { TermsAcceptanceCommands } from './application/terms-acceptance-commands';
+import { TermsAcceptanceController } from './interface/terms-acceptance.controller';
 import { IdentityGuard } from './interface/identity.guard';
 import { IdentityRateGuard } from './interface/identity-rate.guard';
 
 @Module({
-  imports: [JobsModule, TenantAccessModule],
+  imports: [JobsModule, TenantAccessModule, LegalModule],
   controllers: [
     IdentityController,
     MfaController,
@@ -55,6 +58,7 @@ import { IdentityRateGuard } from './interface/identity-rate.guard';
     ProjectApiTokenController,
     AccountSessionController,
     ProfileController,
+    TermsAcceptanceController,
   ],
   providers: [
     AccountCommands,
@@ -78,6 +82,7 @@ import { IdentityRateGuard } from './interface/identity-rate.guard';
     { provide: IDENTITY_STORE, useClass: PrismaIdentityStore },
     OperatorAccountCommands,
     ProfileCommands,
+    TermsAcceptanceCommands,
     { provide: PASSWORD_HASHER, useClass: PasswordHasher },
     {
       provide: IDENTITY_SECRETS,

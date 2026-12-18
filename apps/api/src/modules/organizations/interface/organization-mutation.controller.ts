@@ -46,6 +46,7 @@ export class OrganizationMutationController {
       body,
       new Secret(body.password),
       factorInput(body),
+      { ...(body.dpaVersion === undefined ? {} : { dpaVersion: body.dpaVersion }) },
     );
     setSessionCookies(response, result.session, cookiePolicy(this.config.get('API_PUBLIC_URL')));
     return {
