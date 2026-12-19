@@ -2302,7 +2302,7 @@ export type components = {
             readonly endedAt: string | null;
             /** @enum {string} */
             readonly engine: "postgresql";
-            /** @description Why the last attempt that failed did, unless the backup then succeeded. */
+            /** @description Why the last attempt that failed did. Null when none failed, and once the backup succeeded; a cancelled one keeps it. */
             readonly failure: components["schemas"]["BackupFailureDto"] | null;
             /** Format: uuid */
             readonly id: string;

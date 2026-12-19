@@ -402,6 +402,20 @@ describe('the runs of a backup with PostgreSQL', () => {
     expect(again.body).toMatchObject({ code: 'backup_ended' });
   });
 
+  it('keeps why its last attempt failed when it is given up before the next one', async () => {
+    const id = await ask();
+    await run(id);
+    await serve('the storage does not answer');
+    await run(id);
+    await fixture.post(`${path}/${id}/cancel`, 'owner', {}).expect(200);
+    expect(await run(id)).toBeUndefined();
+    expect(await read(id)).toMatchObject({
+      state: 'cancelled',
+      failure: { reason: 'storage_unreachable' },
+      retryAt: null,
+    });
+  });
+
   it('ends as cancelled without its server, once its addresses lapsed', async () => {
     expect(SIGNED_FOR_MS).toBe(VALID_FOR_SECONDS * 1000);
     const id = await ask();
@@ -440,6 +454,19 @@ describe('the runs of a backup with PostgreSQL', () => {
     await admin.query("UPDATE nodes SET status = 'ready'");
     expect(await read(removed)).toMatchObject({ failure: { reason: 'server_unreachable' } });
     await serve();
+  });
+
+  it('goes on through a rotation of the password, also to its next attempt', async () => {
+    await admin.query("UPDATE databases SET state = 'rotating'");
+    const id = await ask();
+    await run(id);
+    await serve('the storage does not answer');
+    await run(id);
+    now += MINUTE;
+    await run(id);
+    await serve();
+    expect(await run(id)).toBeUndefined();
+    expect(await read(id)).toMatchObject({ state: 'succeeded', attempt: 2, failure: null });
   });
 
   it('does not start again for a database that was stopped meanwhile', async () => {

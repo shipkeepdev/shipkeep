@@ -5,7 +5,7 @@ import { type ActionRequest, DatabaseEngine, DumpDatabaseSchema } from '@shipkee
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { DATABASE_STORE, type DatabaseStore } from '../../data/application/ports';
-import { ENGINE_DATABASE } from '../../data/domain/database';
+import { acceptsConnections, ENGINE_DATABASE } from '../../data/domain/database';
 import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
 import { MAX_ACTION_LIFETIME_MS } from '../../fleet/domain/agent-action';
 import { ExternalOperations } from '../../operations/application/external-operations';
@@ -96,7 +96,7 @@ export class BackupRuns {
         operation: await this.operation(backup),
         dump: stored && (await this.dump(backup, stored.place.nodeId, now)),
         database: stored && {
-          running: stored.database.state === 'running' && !stored.place.nodeRemoved,
+          running: acceptsConnections(stored.database.state) && !stored.place.nodeRemoved,
           serverSeenAt: await this.seenAt(backup.organizationId, stored.place.nodeId),
         },
       },
@@ -272,7 +272,14 @@ export class BackupRuns {
     const { state } = decision;
     await this.store.change(
       backup.id,
-      { state, failure, retryAt: null, operationId: null, endedAt: now },
+      {
+        state,
+        // What made it wait is still why it had not succeeded when it was given up.
+        ...(state === 'cancelled' ? {} : { failure }),
+        retryAt: null,
+        operationId: null,
+        endedAt: now,
+      },
       now,
     );
     await this.publish(state, backup, now, {

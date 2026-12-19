@@ -10714,7 +10714,7 @@
             "description": "From 1 to 4."
           },
           "failure": {
-            "description": "Why the last attempt that failed did, unless the backup then succeeded.",
+            "description": "Why the last attempt that failed did. Null when none failed, and once the backup succeeded; a cancelled one keeps it.",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/BackupFailureDto"

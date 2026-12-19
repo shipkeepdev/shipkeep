@@ -12,7 +12,11 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { DATABASE_STORE, type DatabaseStore } from '../../data/application/ports';
-import { agentsWithoutDatabases, runsDatabases } from '../../data/domain/database';
+import {
+  acceptsConnections,
+  agentsWithoutDatabases,
+  runsDatabases,
+} from '../../data/domain/database';
 import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
 import { type NodeStatus, observedStatus } from '../../fleet/domain/node';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
@@ -78,7 +82,8 @@ export class BackupCommands {
           'database_server_removed',
           'The server that holds the data of this database was removed, so it cannot be backed up.',
         );
-      if (database.state !== 'running')
+      // A rotation of its password stops nothing.
+      if (!acceptsConnections(database.state))
         throw new ConflictError(
           'database_not_running',
           'Only a running database can be backed up: start it, then try again.',

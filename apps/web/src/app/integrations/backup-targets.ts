@@ -46,7 +46,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
   invalid_backup_region: 'This is not a region. Write it as the provider does, like fr-par.',
   invalid_backup_bucket: 'A bucket name has 3 to 63 lowercase letters, digits, dots or hyphens.',
   invalid_backup_prefix:
-    'The folder is empty or a path such as shipkeep/, of letters, digits, dots, dashes and underscores.',
+    'The folder is empty or a path such as shipkeep/, of letters, digits, dots, dashes and underscores. No part of it starts with a dot.',
   invalid_backup_target_name: 'Use 1 to 64 visible characters for the name.',
   invalid_backup_access_key: 'This is not an access key ID. Copy it again from your provider.',
   invalid_backup_secret_key: 'This is not a secret key. Copy it again, without spaces.',
@@ -67,6 +67,10 @@ const REFUSALS: Readonly<Record<string, string>> = {
     'This storage does not accept uploads in several parts, which every backup needs.',
   backup_target_write_refused:
     'This key may not write in this folder of the bucket. Allow it s3:PutObject there.',
+  backup_target_list_refused:
+    'This key may not list the uploads it started in this folder of the bucket. Allow it s3:ListMultipartUploadParts there, and s3:ListBucketMultipartUploads on the bucket.',
+  backup_target_abort_refused:
+    'This key may not give up an upload it started in this folder of the bucket. Allow it s3:AbortMultipartUpload there.',
   backup_target_read_refused:
     'This key may not read what it wrote in this folder of the bucket. Allow it s3:GetObject there.',
   backup_target_delete_refused:

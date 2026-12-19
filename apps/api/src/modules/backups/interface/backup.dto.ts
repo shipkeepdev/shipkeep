@@ -53,7 +53,8 @@ export class BackupDto {
   @ApiProperty({
     type: BackupFailureDto,
     nullable: true,
-    description: 'Why the last attempt that failed did, unless the backup then succeeded.',
+    description:
+      'Why the last attempt that failed did. Null when none failed, and once the backup succeeded; a cancelled one keeps it.',
   })
   failure!: BackupFailureDto | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) retryAt!: string | null;
