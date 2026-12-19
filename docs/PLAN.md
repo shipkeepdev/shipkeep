@@ -385,7 +385,7 @@ Steps 3 to 11 are independent of one another unless the last column says otherwi
 
 ## M5. Data
 
-In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volumes-databases-and-backups.md) holds the design, and each pull request's tests. Order: M5.0, then M5.1a to M5.1g, M5.2 and M5.3 for PostgreSQL, then M5.1h to M5.1j for the other engines, then M5.3f. Tasks marked **action** change the agent's action list or what an action does (CLAUDE.md, rule 2).
+In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volumes-databases-and-backups.md) holds the design. Order: M5.0, then M5.1a to M5.1g, M5.2 and M5.3 for PostgreSQL, then M5.1h to M5.1j for the other engines, then M5.3f. Tasks marked **action** change the agent's action list or what an action does (CLAUDE.md, rule 2).
 
 - [ ] **M5.0 Persistent volumes** (C + A + W). Depends: M3.7. Issue #732.
   - [x] **M5.0a** The `volumes` table; one replica for an application with volumes; placement on the server that holds them.

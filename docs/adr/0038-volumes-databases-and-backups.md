@@ -4,7 +4,6 @@
 - Date: 2026-12-19
 - Issues: #732 (M5.0, volumes), #228 (M5.1, managed databases), #229 (M5.2, backups), #230 (M5.3, restore anywhere)
 - Amends: ADR 0013 (a restore never overwrites, section 7), ADR 0022 (volumes are measured and reserved, section 9), ADR 0026 (backup targets are in the first stable version)
-- Decided by the maintainer on 2026-12-19: all of this ships in v0.1.0, before the stable release, in the order of work below. The last section lists the choices accepted with it.
 
 ## Context
 
@@ -204,7 +203,7 @@ MySQL, MongoDB and a real S3 storage were not tried then. Their pull requests st
 ### 7. Restores
 
 - **Into a new database or volume,** in any environment of the organization, on the same server or another. No confirmation: nothing is replaced.
-  - The person needs the right to create one there, and the same right (`deploy.run`) in the environment the backup comes from. A right to read that environment is not enough: a developer who only reads production could otherwise restore its data where they may open it. (Corrected while row 20 was built: this text named the first right alone.)
+  - The person needs the right to create one there, and the same right (`deploy.run`) in the environment the backup comes from. A right to read that environment is not enough: a developer who only reads production could otherwise restore its data where they may open it.
 - **In place** never writes over the data. Shipkeep:
   1. asks for the name typed (`database.restore`, `volume.restore`, under the permission of a deletion), and offers a backup first;
   2. restores into a new volume, beside the running database or application, and checks it;
@@ -293,54 +292,15 @@ Each pull request marked "action" below carries the `security-review` label and 
 - **Physical backups and WAL archiving.** Point-in-time recovery, for PostgreSQL alone, with far more to keep right. After v0.1.0.
 - **Valkey instead of Redis.** BSD-3-Clause and a compatible protocol, but not what people ask for by name, and the dumps of the two no longer load in each other. It can come as a sixth engine on the same templates.
 
-## Order of work
-
-Each row is one pull request under 500 changed lines, generated code aside, or is split. **Action** marks those that change the agent's action list or what an action does. The volumes' issue is #732.
-
-| #   | Task  | Pull request                                                                                                      | Action | Its tests                                                                                  | What it unlocks                         |
-| --- | ----- | ----------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------ | --------------------------------------- |
-| 1   | M5.0a | The `volumes` table, row security, purge and export; one replica in both validators; affinity for several volumes |        | Shared fixtures, properties of the scheduler, tenant isolation                             | Nothing visible                         |
-| 2   | M5.0b | The `stopping` stage, the maintenance page meanwhile, the previous container started again on failure             |        | Planner: never two releases at once; a failure at each stage                               | `deploy.strategy: recreate`             |
-| 3   | M5.0c | `EnsureVolume` and mounts in the pipeline; `volumes` accepted                                                     |        | Golden vectors; real Docker: data survives a deployment, a rollback and a restart          | **Applications that keep their data**   |
-| 4   | M5.0d | Volume sizes in state reports, reservation, warnings                                                              |        | Invalid sizes in a report; placement on a nearly full server                               | Section 9                               |
-| 5   | M5.0e | Detached volumes, `volume.remove`, the dialogs of section 8 (API, web, CLI)                                       |        | Wrong name, replayed token, another tenant's volume                                        | Volumes complete                        |
-| 6   | M5.1a | `network_aliases` and `shm_bytes`                                                                                 | Yes    | Malicious aliases and sizes; the routed network refuses them                               | Row 9                                   |
-| 7   | M5.1b | `ConfigureDatabase` for PostgreSQL, execs with standard input                                                     | Yes    | Malicious names and passwords; real PostgreSQL; nothing in `inspect`, arguments or logs    | Row 9                                   |
-| 8   | M5.1c | The catalogue, the `databases` tables, shared names, allocations of databases                                     |        | Digests for both architectures; a name taken by an application                             | Row 9                                   |
-| 9   | M5.1d | Create, start, stop and restart: worker, placement, names on both kinds of network, routes                        |        | Whole life against real agents; restart without the control plane                          | A PostgreSQL through the API            |
-| 10  | M5.1e | `databases` accepted: connection string, placement on its server, redaction                                       |        | Missing reference, name conflicts, unreachable server, a password in a log line            | **PostgreSQL from an application**      |
-| 11  | M5.1f | Deletion, rotation, minor update                                                                                  |        | Deletion while used; a rotation under load loses no connection                             | Its whole life                          |
-| 12  | M5.1g | Databases pages (the mockups' screens 04 and 13), CLI `db`                                                        |        | Browser tests                                                                              | The Preview label goes                  |
-| 13  | M5.2a | Backup targets, their keys, the test on save (API, web)                                                           |        | Private, redirected and rebound addresses; secrets in errors                               | Row 16                                  |
-| 14  | M5.2b | `SignTransfer`, the copy lane, age and the multipart client in the agent                                          | Yes    | Another server's action, part out of range, forged host, storage that fails midway         | Row 15                                  |
-| 15  | M5.2c | `DumpDatabase` for PostgreSQL                                                                                     | Yes    | Malicious names; a dump killed midway never completes                                      | Row 16                                  |
-| 16  | M5.2d | "Back up now": states, completion, retries, reasons                                                               |        | The control plane killed at each step; size and SHA-256 compared                           | **A first backup**                      |
-| 17  | M5.2e | Schedules, missed runs, retention                                                                                 |        | Clock changes, overlap, the last good backup kept                                          | Nightly backups                         |
-| 18  | M5.2f | Backups in the web (screens 04, 13 and 16) and the CLI, the Overview                                              |        | Browser tests                                                                              | Visible failures                        |
-| 19  | M5.3a | `RestoreDatabase` for PostgreSQL                                                                                  | Yes    | Forged, older, cut and changed archives; a target that is not empty                        | Row 20                                  |
-| 20  | M5.3b | Restore into a new database on any server, and in place                                                           |        | A failure at each step leaves the old database serving; wrong name typed                   | **PostgreSQL restored anywhere**        |
-| 21  | M5.3c | Restores in the web and the CLI                                                                                   |        | Browser tests                                                                              | The deletion dialog's "back up first"   |
-| 22  | M5.3d | `BackupVolume` and `RestoreVolume`, `pause`, moving an application                                                | Yes    | Hostile archives: absolute paths, links out, devices, sizes; the agent killed while paused | **Volumes backed up and moved**         |
-| 23  | M5.3e | Scratch volumes and weekly restore tests                                                                          | Yes    | A scratch mark forged or added later; a test that fails is shown                           | Backups proved                          |
-| 24  | M5.1h | MariaDB and MySQL, with their dumps and restores                                                                  | Yes    | The same suite on each; views and routines with a definer                                  | Two engines                             |
-| 25  | M5.1i | Redis                                                                                                             | Yes    | The same suite; the append-only trap of the lab                                            | One engine                              |
-| 26  | M5.1j | MongoDB                                                                                                           | Yes    | The same suite; the administrator's password nowhere                                       | The five engines                        |
-| 27  | M5.3f | Guides, hand restore with the recovery key, acceptance on real servers and a real bucket                          |        | Reboot, full disk, lost server, restore on another                                         | #228, #229 and #230 closed, then v0.1.0 |
-
-- Rows 1 to 5, 6 to 8 and 13 to 14 do not wait for one another.
-- **Betas** are worth a tag after 5 (volumes), 12 (PostgreSQL) and 21 (its backups and restores). Each needs the maintainer's go-ahead.
-- The agent's rows reach servers through its upgrade (ADR 0028). The control plane sends nothing new to an older agent: it names the servers to upgrade.
-
-## Choices accepted with this decision
-
-The maintainer accepted these on 2026-12-19:
+## What this decision accepts
 
 - **Who can open the backups:** the control plane and the user (section 6), not the user alone. Whoever holds the control plane can then read them.
-- **MongoDB** is offered on self-hosted installations at once, and on Shipkeep Cloud only once a lawyer has read section 13 of the SSPL.
+- **MongoDB** is offered although its license is not an open source one. Whoever offers MongoDB itself to others as a service has to read section 13 of the SSPL first, which can be the case of an installation open to customers. The form names the license; the code does not decide.
 - **An application with a volume** stops, then starts, at each deployment (section 1).
 
 This ADR also assumes:
 
+- **An older agent is sent nothing new.** The agent's part reaches servers through its upgrade (ADR 0028): until then, the control plane names the servers to upgrade.
 - **Redis 8.2 under the AGPLv3,** and Valkey later if asked for.
 - **v0.1.0 does not promise databases across servers:** on the same server always, and on others where the private network is up, whose own acceptance (#224, #225) does not hold the release.
 - **No email when a backup fails** before the alerts of M6.3: it is shown in red everywhere, and M6.3 comes first after v0.1.0.

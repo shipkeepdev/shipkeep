@@ -193,7 +193,7 @@ The terms, the privacy policy and the DPA are published at one address per versi
 
 ## Opening sign-up
 
-Sign-up stays closed while `.env` has no `SMTP_HOST` ([Accounts without email](INSTALL.md#accounts-without-email)): only accounts created on the machine exist. Open it once every item of [#715](https://github.com/shipkeepdev/shipkeep/issues/715) is done:
+Sign-up stays closed while `.env` has no `SMTP_HOST` ([Accounts without email](INSTALL.md#accounts-without-email)): only accounts created on the machine exist. Open it once the sections above are in place: the limits, the operator commands, the backups with a drill that passed, the monitoring, and the documents that people accept.
 
 1. Check `GET /api/v1/ready` and the monitor: everything green, the last backup and its drill recorded.
 2. Set the `SMTP_*` settings, then `docker compose up -d`. `GET /auth/options` now answers `"email": true`.
