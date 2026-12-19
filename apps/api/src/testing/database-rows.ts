@@ -92,6 +92,26 @@ export function backupRow(
   };
 }
 
+/** A backup of a volume of that environment, deleted since with its application. */
+export function volumeBackupRow(
+  database: DatabaseRow,
+  overrides: Readonly<Record<string, unknown>> = {},
+): DatabaseRow {
+  return backupRow(database, {
+    subject: 'volume',
+    database_id: null,
+    database_name: null,
+    engine: null,
+    major: null,
+    cpu_millis: null,
+    memory_bytes: null,
+    application_name: 'files',
+    volume_name: 'data',
+    object_key: 'shipkeep/volumes/files-data/archive.tar.age',
+    ...overrides,
+  });
+}
+
 /** That database's schedule, every day at 03:00. */
 export function backupScheduleRow(
   database: DatabaseRow,

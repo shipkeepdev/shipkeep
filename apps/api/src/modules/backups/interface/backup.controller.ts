@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCookieAuth,
@@ -25,6 +25,7 @@ import {
   BackupListDto,
   BackupPathDto,
   EnvironmentBackupPathDto,
+  EnvironmentBackupQueryDto,
   RemoveBackupDto,
   SetBackupScheduleDto,
 } from './backup.dto';
@@ -58,8 +59,8 @@ export class BackupController {
     @Req() request: IdentityRequest,
     @Param() path: DatabasePathDto,
   ): Promise<BackupListDto> {
-    const items = await this.backups.list(resourceContext(request), database(path));
-    return { items: items.map(backupDto) };
+    const { items, truncated } = await this.backups.list(resourceContext(request), database(path));
+    return { items: items.map(backupDto), truncated };
   }
 
   @Get(BACKUP)
@@ -102,7 +103,11 @@ export class BackupController {
     );
   }
 
-  /** Every backup of the environment, those of deleted databases and volumes included. */
+  /**
+   * The latest backups of the environment, of databases and volumes, deleted or not. `subject` keeps
+   * one kind. `deleted=true` keeps those that deleted ones left, which are of databases unless
+   * `subject` says otherwise: the others do not count against them.
+   */
   @Get(ENVIRONMENT_BACKUPS)
   @RequireTenant('environment.read', 'environment')
   @AllowApiToken('environment.read')
@@ -110,10 +115,16 @@ export class BackupController {
   async listEnvironmentBackups(
     @Req() request: IdentityRequest,
     @Param() { organizationId, projectId, environmentId }: DatabaseEnvironmentPathDto,
+    @Query() { deleted, subject }: EnvironmentBackupQueryDto,
   ): Promise<BackupListDto> {
-    const place = { organizationId, projectId, environmentId };
-    const items = await this.backups.list(resourceContext(request), place);
-    return { items: items.map(backupDto) };
+    const { items, truncated } = await this.backups.list(resourceContext(request), {
+      organizationId,
+      projectId,
+      environmentId,
+      subject: subject ?? (deleted ? 'database' : undefined),
+      deleted: deleted !== undefined,
+    });
+    return { items: items.map(backupDto), truncated };
   }
 
   /**

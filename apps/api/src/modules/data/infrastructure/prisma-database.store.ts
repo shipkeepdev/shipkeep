@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConflictError, Secret } from '@shipkeep/domain';
 
-import { Prisma } from '../../../platform/prisma/generated/client';
+import { Prisma, type Volume } from '../../../platform/prisma/generated/client';
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import {
@@ -33,6 +33,7 @@ const ROW = {
   },
 } as const;
 type Row = Prisma.DatabaseGetPayload<{ include: typeof ROW }>;
+type AttachedVolume = Pick<Volume, 'id' | 'dockerName' | 'madeAt' | 'usedBytes' | 'measuredAt'>;
 
 @Injectable()
 export class PrismaDatabaseStore implements DatabaseStore {
@@ -90,6 +91,10 @@ export class PrismaDatabaseStore implements DatabaseStore {
 
   async byId(id: string): Promise<StoredDatabase | undefined> {
     return (await this.read({ id }, 1)).at(0);
+  }
+
+  ofEnvironments(environmentIds: readonly string[], limit: number): Promise<StoredDatabase[]> {
+    return this.read({ environmentId: { in: [...environmentIds] } }, limit);
   }
 
   list(target: DatabaseTarget): Promise<StoredDatabase[]> {
@@ -265,12 +270,20 @@ export class PrismaDatabaseStore implements DatabaseStore {
     const rows = await client.database.findMany({
       where,
       include: ROW,
-      orderBy: { name: 'asc' },
+      // Two environments may each have one of the same name.
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take,
     });
     const volumes = await client.volume.findMany({
       where: { databaseId: { in: rows.map((row) => row.id) }, detachedAt: null },
-      select: { id: true, databaseId: true, dockerName: true, madeAt: true },
+      select: {
+        id: true,
+        databaseId: true,
+        dockerName: true,
+        madeAt: true,
+        usedBytes: true,
+        measuredAt: true,
+      },
     });
     const attached = new Map(volumes.map((volume) => [volume.databaseId, volume]));
     const ids = rows.map((row) => row.id);
@@ -293,8 +306,7 @@ function purpose({ id }: Database): string {
 /** Nothing while a database lacks its place: both are written with it, and go with it. */
 function stored(
   row: Row,
-  volume:
-    { readonly id: string; readonly dockerName: string; readonly madeAt: Date | null } | undefined,
+  volume: AttachedVolume | undefined,
   restore: Restore | null,
   formerServers: StoredDatabase['formerServers'],
 ): StoredDatabase[] {
@@ -320,6 +332,10 @@ function stored(
         volumeId: volume.id,
         volume: volume.dockerName,
         volumeMade: volume.madeAt !== null,
+      },
+      volume: {
+        usedBytes: volume.usedBytes === null ? null : Number(volume.usedBytes),
+        measuredAt: volume.measuredAt,
       },
       observed: observation
         ? {

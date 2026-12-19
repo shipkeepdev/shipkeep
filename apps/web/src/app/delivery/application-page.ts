@@ -519,7 +519,7 @@ const IDLE_POLL_MS = 60_000;
         >
           <sk-application-logs
             [environment]="environment()"
-            [applicationId]="current.id"
+            [owner]="{ applicationId: current.id }"
             [active]="tab() === 'logs'"
           />
         </div>

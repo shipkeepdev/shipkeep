@@ -421,6 +421,27 @@ describe('the backups of volumes with PostgreSQL', () => {
     expect(await serve()).toMatchObject([{ pause: true }]);
   });
 
+  it('lists them while a deployment holds the volume', async () => {
+    const { id, path } = await application();
+    await deploy(path);
+    const { id: volumeId } = await volumeOf(id);
+    await fixture.post(backupsOf(volumeId), 'owner', {}).expect(201);
+    await admin.query('BEGIN');
+    try {
+      await admin.query('SELECT id FROM volumes WHERE id = $1 FOR UPDATE', [volumeId]);
+      const read = fixture.get(backupsOf(volumeId)).timeout(5_000).expect(200);
+      expect(((await read).body as { items: Backup[] }).items).toHaveLength(1);
+    } finally {
+      await admin.query('ROLLBACK');
+    }
+    // By its own environment alone.
+    const { body: other } = await fixture
+      .post(`${fixture.project}/environments`, 'owner', { name: 'elsewhere' })
+      .expect(201);
+    const elsewhere = `${fixture.project}/environments/${(other as { id: string }).id}`;
+    await fixture.get(`${elsewhere}/volumes/${volumeId}/backups`).expect(404);
+  });
+
   it('says why a backup failed, and tries again what may go better', async () => {
     const { id, path } = await application();
     await deploy(path);

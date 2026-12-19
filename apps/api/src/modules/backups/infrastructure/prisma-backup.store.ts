@@ -4,7 +4,13 @@ import { Secret } from '@shipkeep/domain';
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import type { Backup as Row, Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { BackupChange, BackupOwner, BackupScope, BackupStore } from '../application/ports';
+import type {
+  BackupChange,
+  BackupOwner,
+  BackupPlace,
+  BackupScope,
+  BackupStore,
+} from '../application/ports';
 import {
   type Backup,
   BACKUP_STATES,
@@ -64,9 +70,14 @@ export class PrismaBackupStore implements BackupStore {
     return row ? shown(row) : undefined;
   }
 
-  async list(place: Parameters<BackupStore['list']>[0], limit: number): Promise<Backup[]> {
+  async list({ subject, deleted, ...scope }: BackupPlace, limit: number): Promise<Backup[]> {
     const rows = await this.database.client.backup.findMany({
-      where: within(place),
+      where: {
+        ...within(scope),
+        ...(subject === undefined ? {} : { subject }),
+        // A backup never had the id of the other kind.
+        ...(deleted ? { databaseId: null, volumeId: null } : {}),
+      },
       orderBy: { ordinal: 'desc' },
       take: limit,
       omit: OMIT,

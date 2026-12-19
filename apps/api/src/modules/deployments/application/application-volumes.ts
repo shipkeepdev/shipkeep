@@ -4,6 +4,7 @@ import { type Actor, createEvent } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { MAX_NODE_VOLUMES } from '../../fleet/domain/node-volumes';
 import {
   claimVolumes,
   declaredSizes,
@@ -25,7 +26,7 @@ import {
 
 type Owner = Omit<PipelineApplication, 'name' | 'repository'>;
 
-/** Volumes of an organization listed at most. */
+/** Volumes of an organization, or of an environment, listed at most. */
 const LISTED_VOLUMES = 200;
 
 /**
@@ -48,13 +49,14 @@ export class ApplicationVolumes {
     return withRestored(await this.store.ofApplication(applicationId), restoring);
   }
 
-  /** Those of the whole organization, or of one server, the fullest first. */
+  /** Those of the organization or an environment, or every one of a server, the fullest first. */
   async ofOrganization(
     organizationId: string,
     filter: VolumeFilter,
   ): Promise<{ items: OwnedVolume[]; truncated: boolean }> {
-    const found = await this.store.ofOrganization(organizationId, filter, LISTED_VOLUMES + 1);
-    return { items: found.slice(0, LISTED_VOLUMES), truncated: found.length > LISTED_VOLUMES };
+    const limit = filter.nodeId === undefined ? LISTED_VOLUMES : MAX_NODE_VOLUMES;
+    const found = await this.store.ofOrganization(organizationId, filter, limit + 1);
+    return { items: found.slice(0, limit), truncated: found.length > limit };
   }
 
   /** Records the release's volumes on its server, before Docker makes them or mounts them. */

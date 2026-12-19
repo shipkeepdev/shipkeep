@@ -163,6 +163,17 @@ export type BackupChange = Partial<
     | 'deletedAt'
   >
 >;
+/**
+ * Where backups are listed: one database or volume, or a whole environment, of one kind or of both.
+ * `deleted` keeps those that deleted databases or volumes left, which the others would otherwise push
+ * out of any list that stops somewhere.
+ */
+export type BackupPlace = BackedUpEnvironment & {
+  readonly databaseId?: string;
+  readonly volumeId?: string;
+  readonly subject?: Backup['subject'] | undefined;
+  readonly deleted?: boolean;
+};
 export const BACKUP_STORE = Symbol('BackupStore');
 /** Every method runs inside `runTenant` for the organization. */
 export interface BackupStore {
@@ -176,11 +187,8 @@ export interface BackupStore {
    * removed one is not found.
    */
   find(place: BackupScope, id: string): Promise<Backup | undefined>;
-  /**
-   * The latest backups, the last one first, of a database, of a volume or of the whole environment,
-   * where those of deleted ones are found.
-   */
-  list(place: BackedUpEnvironment & BackupScope, limit: number): Promise<Backup[]>;
+  /** The latest backups of a place, the last one first. */
+  list(place: BackupPlace, limit: number): Promise<Backup[]>;
   /** Whether a backup of it has not ended. */
   underway(owner: BackupOwner): Promise<boolean>;
   /** Whether a backup to the target, or a restore from it, has not ended. */

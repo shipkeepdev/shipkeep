@@ -1,5 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 
 import { ENGINES } from '../../data/domain/engine-catalogue';
 import { DatabaseEnvironmentPathDto, DatabasePathDto } from '../../data/interface/database.dto';
@@ -9,6 +20,7 @@ import { BACKUP_RETENTIONS } from '../domain/backup-target';
 import { BACKUP_FAILURES, BACKUP_STATES, BACKUP_SUBJECTS, failureText } from '../domain/backup';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const given = (_object: unknown, value: unknown) => value !== undefined;
 const STATES = [...BACKUP_STATES.slice(0, 4), 'cancelling', ...BACKUP_STATES.slice(4)];
 
 export class BackupPathDto extends DatabasePathDto {
@@ -17,6 +29,23 @@ export class BackupPathDto extends DatabasePathDto {
 
 export class EnvironmentBackupPathDto extends DatabaseEnvironmentPathDto {
   @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) backupId!: string;
+}
+export class EnvironmentBackupQueryDto {
+  @ApiPropertyOptional({
+    enum: ['true'],
+    description:
+      'Only those that deleted databases left, or deleted volumes with subject=volume. Those of live ones would otherwise push them out of the list.',
+  })
+  @ValidateIf(given)
+  @IsIn(['true'])
+  deleted?: 'true';
+  @ApiPropertyOptional({
+    enum: BACKUP_SUBJECTS,
+    description: 'Only those of this kind. Left out: both, or databases with deleted=true.',
+  })
+  @ValidateIf(given)
+  @IsIn(BACKUP_SUBJECTS)
+  subject?: (typeof BACKUP_SUBJECTS)[number];
 }
 export class RemoveBackupDto {
   @ApiProperty({
@@ -120,6 +149,7 @@ export class BackupDto {
   pause!: boolean;
   @ApiProperty({
     type: 'integer',
+    nullable: true,
     description:
       'What the database had when it was backed up, with memoryBytes and diskBytes: a restore into a new one gives it as much by default.',
   })
@@ -166,6 +196,7 @@ export class BackupListDto {
     description: 'The last 100, the latest first. A removed one is not listed.',
   })
   items!: BackupDto[];
+  @ApiProperty({ description: 'True when there are older ones.' }) truncated!: boolean;
 }
 
 export function backupDto(backup: BackupView): BackupDto {

@@ -25,8 +25,8 @@ import {
   BACKUP_STORE,
   BACKUP_TARGET_STORE,
   BACKUP_WAKER,
+  type BackupPlace,
   type BackupScheduleStore,
-  type BackupScope,
   type BackupStore,
   type BackupTargetStore,
   type BackupWaker,
@@ -53,7 +53,7 @@ export class BackupCommands {
     @Inject(BACKUP_TARGET_STORE) private readonly targets: BackupTargetStore,
     @Inject(BACKUP_WAKER) private readonly waker: BackupWaker,
     @Inject(DATABASE_STORE) private readonly databases: DatabaseStore,
-    @Inject(VOLUME_STORE) private readonly volumes: Pick<VolumeStore, 'lock'>,
+    @Inject(VOLUME_STORE) private readonly volumes: Pick<VolumeStore, 'find'>,
     @Inject(BACKUP_SCHEDULE_STORE) private readonly schedules: Pick<BackupScheduleStore, 'of'>,
     @Inject(RESTORE_STORE) private readonly restores: Pick<RestoreStore, 'reads'>,
     private readonly requests: BackupRequests,
@@ -121,15 +121,30 @@ export class BackupCommands {
     );
   }
 
-  /** Those of a database or a volume, or of a whole environment, where those of deleted ones are. */
-  list(context: SecurityContext, path: BackedUpEnvironment & BackupScope): Promise<BackupView[]> {
-    return this.access.run(context, 'environment.read', path, async () => {
-      const { databaseId, volumeId } = path;
-      if (databaseId !== undefined && !(await this.databases.find(path, databaseId)))
+  /**
+   * The latest first, of a database or a volume, or of a whole environment, where those of deleted
+   * ones are found (BackupPlace). `truncated` says that there are older ones.
+   */
+  list(
+    context: SecurityContext,
+    path: BackupPlace,
+  ): Promise<{ items: BackupView[]; truncated: boolean }> {
+    const { organizationId, projectId, environmentId, databaseId, volumeId } = path;
+    const environment = { organizationId, projectId, environmentId };
+    return this.access.run(context, 'environment.read', environment, async () => {
+      if (databaseId !== undefined && !(await this.databases.find(environment, databaseId)))
         throw new NotFoundError('database');
-      if (volumeId !== undefined && !(await this.volumes.lock(path, volumeId)))
-        throw new NotFoundError('volume');
-      return this.views(path.organizationId, await this.store.list(path, MAX_LISTED));
+      if (volumeId !== undefined) {
+        // Read alone: a deployment that holds the volume does not hold its page back.
+        const volume = await this.volumes.find(organizationId, volumeId);
+        if (volume?.environment.id !== environmentId || volume.project.id !== projectId)
+          throw new NotFoundError('volume');
+      }
+      const found = await this.store.list(path, MAX_LISTED + 1);
+      return {
+        items: await this.views(organizationId, found.slice(0, MAX_LISTED)),
+        truncated: found.length > MAX_LISTED,
+      };
     });
   }
 
