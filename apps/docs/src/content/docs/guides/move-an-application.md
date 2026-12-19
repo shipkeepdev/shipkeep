@@ -1,13 +1,15 @@
 ---
 title: Move an application to Shipkeep
 description: Move an application from Docker Compose, Coolify or another platform to Shipkeep, by hand, then switch its domain.
+sidebar:
+  order: 6
 ---
 
-Shipkeep runs container images, and builds them from GitHub repositories. An application moves when it runs from an image or builds from a GitHub repository, and keeps its data in files, on a [volume](#4-move-its-files), or elsewhere, in a database or an object store it reaches over the network. An import from Coolify that does this for you is planned.
+Shipkeep runs container images, and builds them from GitHub repositories. An application moves when it runs from an image or builds from a GitHub repository, and keeps its data in files, on a [volume](#4-move-its-files), in a [database](/guides/databases/), or in an object store it reaches over the network. An import from Coolify that does this for you is planned. To move an application between two servers of Shipkeep, see [Keep files](/guides/application-volumes/#move-to-another-server).
 
 :::caution[What cannot move yet]
 
-- **Databases.** Shipkeep does not move an existing database. Keep each one where it runs today, and give the application its address in a secret.
+- **The data of a database.** Shipkeep does not import an existing database yet. Keep each one where it runs today, and give the application its address in a secret. Or [create an empty one](/guides/databases/) on Shipkeep, and let the application fill it, with its own import or a tool in its image.
 - **Files that several replicas share.** An application with a volume runs one replica, on one server. To run more, keep the files in an object store.
 - **Builds from another forge.** Shipkeep builds from GitHub only; GitLab, Gitea and Bitbucket are planned. From another forge, build the image in your CI, push it to a registry, and deploy that image.
 - **Compose files.** Shipkeep runs one container per application. Move each service you need as an application of its own.
@@ -22,21 +24,21 @@ Shipkeep runs container images, and builds them from GitHub repositories. An app
 
 How the settings of a Compose service map:
 
-| Docker Compose                           | `shipkeep.yml`                                                                                                  |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `image: ghcr.io/acme/web:1.4.2`          | `build: { type: image, image: ghcr.io/acme/web:1.4.2 }`                                                         |
-| `build:` with `context` and `dockerfile` | `build: { type: dockerfile, context: ., dockerfile: Dockerfile }`, in an application from its GitHub repository |
-| `build.args`                             | `build.args`, which are not secret                                                                              |
-| `ports: ["8080:3000"]`                   | `run.port: 3000`: the port inside the container. Nothing is published on the server; Caddy routes the domains.  |
-| `command: ["node", "server.js"]`         | `run.command: [node, server.js]`, always a list: no shell is involved.                                          |
-| `environment:` that are not secret       | `env:`                                                                                                          |
-| `environment:` that are passwords, keys  | `secrets:`, with the names only. Set the values on the environment.                                             |
-| `healthcheck:` with `curl` on a path     | `run.healthcheck.path`, probed over HTTP on `run.port`.                                                         |
-| `deploy.replicas`                        | `scale.replicas`                                                                                                |
-| `deploy.resources.limits`                | `resources.cpu` and `resources.memory`, which placement also reserves on the server.                            |
-| Traefik or Caddy labels for a domain     | `domains:`                                                                                                      |
-| `volumes: ["data:/var/lib/app"]`         | `volumes: [{ name: data, path: /var/lib/app }]`. A host directory cannot be mounted.                            |
-| `depends_on:` a database                 | Keep the database where it is, and pass its address as a secret, such as `DATABASE_URL`.                        |
+| Docker Compose                           | `shipkeep.yml`                                                                                                                                            |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `image: ghcr.io/acme/web:1.4.2`          | `build: { type: image, image: ghcr.io/acme/web:1.4.2 }`                                                                                                   |
+| `build:` with `context` and `dockerfile` | `build: { type: dockerfile, context: ., dockerfile: Dockerfile }`, in an application from its GitHub repository                                           |
+| `build.args`                             | `build.args`, which are not secret                                                                                                                        |
+| `ports: ["8080:3000"]`                   | `run.port: 3000`: the port inside the container. Nothing is published on the server; Caddy routes the domains.                                            |
+| `command: ["node", "server.js"]`         | `run.command: [node, server.js]`, always a list: no shell is involved.                                                                                    |
+| `environment:` that are not secret       | `env:`                                                                                                                                                    |
+| `environment:` that are passwords, keys  | `secrets:`, with the names only. Set the values on the environment.                                                                                       |
+| `healthcheck:` with `curl` on a path     | `run.healthcheck.path`, probed over HTTP on `run.port`.                                                                                                   |
+| `deploy.replicas`                        | `scale.replicas`                                                                                                                                          |
+| `deploy.resources.limits`                | `resources.cpu` and `resources.memory`, which placement also reserves on the server.                                                                      |
+| Traefik or Caddy labels for a domain     | `domains:`                                                                                                                                                |
+| `volumes: ["data:/var/lib/app"]`         | `volumes: [{ name: data, path: /var/lib/app }]`. A host directory cannot be mounted.                                                                      |
+| `depends_on:` a database                 | Keep the database where it is, and pass its address as a secret, such as `DATABASE_URL`. Or create a new one on Shipkeep, and name it under `databases:`. |
 
 For example, a web service that reads its database from `DATABASE_URL`:
 
@@ -74,12 +76,14 @@ The database is shared during this time, so both copies must agree on its schema
 
 ## 4. Move its files
 
-Skip this for an application that keeps no files. Shipkeep has no import for a volume yet, and does not back volumes up yet: keep the old copy, and your own backups.
+Skip this for an application that keeps no files. Shipkeep has no import for a volume yet, so you copy the files yourself. [Keep files](/guides/application-volumes/) says how volumes work, and how to back them up.
 
 1. Deploy the application once on Shipkeep, with its `volumes`. This creates the volume, on one server: the application runs there from now on.
 2. Stop the old application, so that its files no longer change.
 3. Copy the files into the running application, from its **Terminal** tab or with a tool of its own, such as an export it can import. The volume's name on the server is `sk-vol-…`, as `docker volume ls` shows there.
 4. Check the application on its new name before you switch the domain.
+
+Keep the old copy until a [backup](/guides/application-volumes/#back-it-up) of the new volume has succeeded.
 
 From then on, each deployment of this application stops it for a moment: visitors see a maintenance page while the new release starts, since two releases must never write the same files.
 
