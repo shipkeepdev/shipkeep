@@ -324,6 +324,21 @@ describe('backup targets over HTTP', () => {
       .expect(409);
     expect(conflict.body).toMatchObject({ code: 'backup_target_changed' });
 
+    // A rename made during the test stays.
+    storage.meanwhile = async () => {
+      await fixture.post(settings, 'admin', { name: 'renamed', retention: 'shipkeep' }).expect(200);
+    };
+    const renamed = await fixture
+      .post(settings, 'owner', {
+        name: 'backups-par',
+        retention: 'shipkeep',
+        accessKeyId: KEY_ID,
+        secretAccessKey: SECOND,
+      })
+      .expect(409);
+    expect(renamed.body).toMatchObject({ code: 'backup_target_changed' });
+    expect((await listed()).map((each) => each.name)).toEqual(['renamed']);
+
     // Someone who stopped administering the organization during the test stores nothing.
     storage.meanwhile = async () => {
       await admin.query("UPDATE memberships SET org_role = 'member' WHERE id = $1", [
@@ -334,7 +349,7 @@ describe('backup targets over HTTP', () => {
     await admin.query("UPDATE memberships SET org_role = 'admin' WHERE id = $1", [
       fixture.actors.admin.membershipId,
     ]);
-    expect((await listed()).map((each) => each.name)).toEqual(['backups-par']);
+    expect((await listed()).map((each) => each.name)).toEqual(['renamed']);
   });
 
   it('keeps one default, and a name once', async () => {

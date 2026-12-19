@@ -56,8 +56,8 @@ type Step = 'write' | 'list' | 'abort' | 'read' | 'delete';
 /**
  * The test of a backup target (ADR 0038, section 6), with the calls a backup makes: an upload in
  * parts, the lists it is checked against, its completion, a read and a deletion, then an upload
- * that is given up. Every request goes through the guarded transport,
- * which resolves and checks the address, refuses to follow a redirect and bounds time and size.
+ * that is given up. Every request goes through the guarded transport, which resolves and checks the
+ * address, refuses to follow a redirect and bounds time and size.
  */
 export class S3TargetTester implements BackupTargetTester {
   constructor(private readonly transport: GuardedTransport) {}
@@ -75,6 +75,9 @@ export class S3TargetTester implements BackupTargetTester {
       // A name that says what it is, should it stay.
       Key: `${location.prefix}shipkeep-target-test-${randomUUID()}`,
     };
+    /** Removes the object after a failure, in a time of its own. The failure is what is said. */
+    const removed = () =>
+      s3.send(new DeleteObjectCommand(object), cleanup()).catch(() => undefined);
     const content = Buffer.from(`Shipkeep tested this backup target. ${randomUUID()}\n`);
     const attempt = async <T>(step: Step, work: () => Promise<T>): Promise<T> => {
       try {
@@ -127,6 +130,8 @@ export class S3TargetTester implements BackupTargetTester {
         );
       } catch (error: unknown) {
         await s3.send(new AbortMultipartUploadCommand(part), cleanup()).catch(() => undefined);
+        // The storage may have completed it, and only its answer been lost.
+        await removed();
         throw error;
       }
       try {
@@ -136,26 +141,30 @@ export class S3TargetTester implements BackupTargetTester {
         });
         if (!read || !content.equals(read)) throw new BackupTargetTestError('content_changed');
       } catch (error: unknown) {
-        await s3.send(new DeleteObjectCommand(object), cleanup()).catch(() => undefined);
+        await removed();
         throw error;
       }
       try {
         await attempt('delete', () => s3.send(new DeleteObjectCommand(object), deadline));
       } catch (error: unknown) {
-        // The bucket removes old backups itself, and this object with them.
-        if (
-          retention !== 'bucket' ||
-          !(error instanceof BackupTargetTestError) ||
-          error.failure !== 'delete_refused'
-        )
+        if (!(error instanceof BackupTargetTestError) || error.failure !== 'delete_refused') {
+          // It may have had only what was left of the test's time.
+          await removed();
           throw error;
+        }
+        // The bucket removes old backups itself, and this object with them.
+        if (retention !== 'bucket') throw error;
       }
       const { UploadId } = await attempt('write', () =>
         s3.send(new CreateMultipartUploadCommand(object), deadline),
       );
-      await attempt('abort', () =>
-        s3.send(new AbortMultipartUploadCommand({ ...object, UploadId }), deadline),
-      );
+      const abort = new AbortMultipartUploadCommand({ ...object, UploadId });
+      try {
+        await attempt('abort', () => s3.send(abort, deadline));
+      } catch (error: unknown) {
+        await s3.send(abort, cleanup()).catch(() => undefined);
+        throw error;
+      }
     } finally {
       s3.destroy();
     }
