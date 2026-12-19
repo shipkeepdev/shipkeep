@@ -7,6 +7,7 @@ import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import { IssueJoinToken } from '../fleet/application/issue-join-token';
 import { ApiTokenCommands } from '../identity/application/api-token-commands';
+import { BACKUP_TARGET_STORE, type BackupTargetStore } from '../backups/application/ports';
 import { RegistryCommands } from '../registries/application/registry-commands';
 import { SecretCommands } from '../secrets/application/secret-commands';
 
@@ -23,7 +24,18 @@ describe('organization export against PostgreSQL', () => {
   const DAY = 24 * 3600 * 1000;
   const SECRET_VALUE = 'sk_test_fake_secret_value_7f3a9c';
   const REGISTRY_PASSWORD = 'fake-registry-password-91b2';
-  const secretMaterial: string[] = [SECRET_VALUE, REGISTRY_PASSWORD];
+  const BACKUP_KEY_ID = 'AKIAFAKEFAKEFAKE0001';
+  const BACKUP_SECRET = 'sk_test_fake_backup_secret';
+  const BACKUP_RECIPIENT = `age1${'q'.repeat(58)}`;
+  const BACKUP_IDENTITY = `AGE-SECRET-KEY-1${'Q'.repeat(58)}`;
+  const secretMaterial: string[] = [
+    SECRET_VALUE,
+    REGISTRY_PASSWORD,
+    BACKUP_KEY_ID,
+    BACKUP_SECRET,
+    BACKUP_RECIPIENT,
+    BACKUP_IDENTITY,
+  ];
   let bearer = '';
 
   beforeAll(async () => {
@@ -109,6 +121,27 @@ describe('organization export against PostgreSQL', () => {
         nodeId,
       ],
     );
+    // Where its backups go (#229).
+    await fixture.database.runTenant(fixture.organizationId, () =>
+      fixture.app.get<BackupTargetStore>(BACKUP_TARGET_STORE).insert(
+        fixture.organizationId,
+        {
+          name: 'backups-par',
+          endpoint: 'https://s3.example.com',
+          region: 'fr-par',
+          bucket: 'acme-backups',
+          prefix: 'shipkeep/',
+          pathStyle: true,
+          retention: 'shipkeep',
+          isDefault: true,
+        },
+        {
+          credentials: { accessKeyId: BACKUP_KEY_ID, secretAccessKey: new Secret(BACKUP_SECRET) },
+          keys: { recipient: BACKUP_RECIPIENT, identity: new Secret(BACKUP_IDENTITY) },
+        },
+        new Date(),
+      ),
+    );
     // The DPA its owner accepted for it (#711).
     await admin.query(
       `INSERT INTO legal_acceptances (id, user_id, organization_id, document, version, accepted_at)
@@ -136,7 +169,9 @@ describe('organization export against PostgreSQL', () => {
        UNION ALL SELECT encode(value_enc, 'base64') FROM secrets
        UNION ALL SELECT encode(value_enc, 'hex') FROM secrets
        UNION ALL SELECT encode(password_enc, 'base64') FROM registry_credentials
-       UNION ALL SELECT encode(password_enc, 'hex') FROM registry_credentials`,
+       UNION ALL SELECT encode(password_enc, 'hex') FROM registry_credentials
+       UNION ALL SELECT encode(credentials_enc, 'base64') FROM backup_targets
+       UNION ALL SELECT encode(identity_enc, 'base64') FROM backup_targets`,
     );
     secretMaterial.push(...stored.rows.map((row) => row.value));
   });
@@ -232,6 +267,14 @@ describe('organization export against PostgreSQL', () => {
     ]);
     expect(byType('registry_credential')).toEqual([
       expect.objectContaining({ server: 'registry.example.com', username: 'deployer' }),
+    ]);
+    expect(byType('backup_target')).toEqual([
+      expect.objectContaining({
+        name: 'backups-par',
+        endpoint: 'https://s3.example.com',
+        bucket: 'acme-backups',
+        isDefault: true,
+      }),
     ]);
     expect(byType('release')).toEqual([
       expect.objectContaining({ number: 1, imageDigest: `sha256:${'d'.repeat(64)}` }),

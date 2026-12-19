@@ -31,6 +31,8 @@ GRANT SELECT,INSERT,UPDATE ON deployments,allocations,allocation_observations TO
 -- A volume's row says where an application's data is (ADR 0038): recorded, detached and attached
 -- again. Deleting one comes with its confirmed command (M5.0e), and its grant with it.
 GRANT SELECT,INSERT,UPDATE ON volumes TO shipkeep_runtime;
+-- A backup target is created, changed and deleted by its own commands (ADR 0038, section 6).
+GRANT SELECT,INSERT,UPDATE,DELETE ON backup_targets TO shipkeep_runtime;
 -- A node's unknown certificate is refreshed in place, and goes once an administrator registers it.
 GRANT SELECT,INSERT,UPDATE,DELETE ON node_readoptions TO shipkeep_runtime;
 -- A node's unmatched containers are replaced as its reports change (#501), and go with the node.

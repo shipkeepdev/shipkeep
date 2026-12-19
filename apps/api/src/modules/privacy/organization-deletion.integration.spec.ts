@@ -344,6 +344,15 @@ describe('organization deletion against PostgreSQL', () => {
        VALUES ($1, $3, $4, 'dpa', '1', now()), ($2, $3, NULL, 'terms', '1', now())`,
       [uuidv7(), uuidv7(), fixture.actors.owner.id, organizationId],
     );
+    // So do its backup targets and their identities (#229).
+    await admin.query(
+      `INSERT INTO backup_targets (id, organization_id, name, endpoint, region, bucket, prefix,
+         path_style, retention, is_default, access_key_hint, credentials_enc, version, recipient,
+         identity_enc, tested_at, created_at, updated_at)
+       VALUES ($1, $2, 'backups-par', 'https://s3.example.com', 'fr-par', 'acme-backups', '',
+         true, 'shipkeep', true, '', '\\x00', 1, $3, '\\x00', now(), now(), now())`,
+      [uuidv7(), organizationId, `age1${'q'.repeat(58)}`],
+    );
     // So do its volumes' rows (#732), one attached and one whose application is gone: they hold
     // back its environment and the server it removed, until the purge.
     await admin.query(
