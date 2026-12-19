@@ -28,11 +28,16 @@ const UNDERWAY_MS = 3_000;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page">
-      <div>
-        <h1 class="page-title">{{ 'Databases' | t }}</h1>
-        <div class="page-sub">
-          {{ 'Managed databases on your servers, reached only from their own environment.' | t }}
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">{{ 'Databases' | t }}</h1>
+          <div class="page-sub">
+            {{ 'Managed databases on your servers, reached only from their own environment.' | t }}
+          </div>
         </div>
+        <a class="btn btn-primary" [routerLink]="create()"
+          ><sk-icon name="plus" />{{ 'New database' | t }}</a
+        >
       </div>
       @if (list.problem(); as problem) {
         <div class="alert flex-wrap items-center justify-between" role="alert">
@@ -97,6 +102,9 @@ const UNDERWAY_MS = 3_000;
           class="flex flex-col items-start gap-3 rounded-2xl border border-dashed border-ctl px-5 py-6"
         >
           <p class="text-[13px] text-mute2">{{ 'No database yet.' | t }}</p>
+          <a class="btn btn-sm" [routerLink]="create()"
+            ><sk-icon name="plus" />{{ 'New database' | t }}</a
+          >
         </div>
       }
     </div>
@@ -106,6 +114,7 @@ export class DatabasesPage {
   private readonly api = inject(DatabaseApi);
   private readonly shell = inject(ShellContext);
   private readonly organizationId = computed(() => this.shell.organizationId() ?? '');
+  protected readonly create = computed(() => ['/orgs', this.organizationId(), 'databases', 'new']);
   protected readonly list = new Collection<Row>(() => this.read());
   protected readonly rows = computed(() =>
     this.list.items().map((row) => {

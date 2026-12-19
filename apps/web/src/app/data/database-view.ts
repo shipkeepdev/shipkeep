@@ -3,7 +3,9 @@ import { type Text } from '../delivery/deployment-view';
 import { size } from '../delivery/volume-view';
 import { type BrandName } from '../shell/brands';
 
-import { type Database, type DatabaseAction } from './database-api';
+import { type RefusalReason } from '../identity/identity-api';
+
+import { type Database, type DatabaseAction, type NewDatabase } from './database-api';
 
 const MIB = 2 ** 20;
 
@@ -135,6 +137,38 @@ export function failureParts(failure: string): readonly string[] {
   if (rest === '.') return [step];
   return rest.startsWith(': ') ? [step, rest.slice(2, -1)] : [failure];
 }
+
+/** Why a server cannot run a new database, after its name. */
+const CANNOT = 'it cannot run this database';
+const REASONS: Readonly<Record<RefusalReason, string>> = {
+  not_ready: 'it is not ready: its agent does not answer',
+  architecture: 'its processor is neither amd64 nor arm64',
+  cpu: 'not enough free CPU',
+  memory: 'not enough free memory',
+  disk: 'not enough free disk space, beside what its volumes may still take',
+  volume_over_size: 'one of its volumes has grown past its size: it takes nothing new',
+  addresses: 'it has no private address left for this environment',
+  private_network: "it cannot serve this environment's private network now",
+  agent_too_old: 'its agent is too old to run databases',
+  // Nothing a database asks for.
+  labels: CANNOT,
+  not_allowed: CANNOT,
+  surge: CANNOT,
+  ports: CANNOT,
+  volume: CANNOT,
+  volumes_split: CANNOT,
+  databases: CANNOT,
+};
+export const refusalText = (reason: RefusalReason): string => REASONS[reason];
+
+/** What a new database may have, and has when nothing is said (SPEC 5.4). */
+export const SIZES = {
+  cores: { min: 0.1, max: 256, step: 0.1, value: 1 },
+  memoryGib: { min: 0.25, max: 1024, step: 0.25, value: 1 },
+  diskGib: { min: 1, max: 1024, step: 1, value: 10 },
+} as const;
+/** The versions offered, newest first. */
+export const VERSIONS = ['18', '17', '16'] as const satisfies readonly NewDatabase['major'][];
 
 /** What to say about its volume from 80 % of its size (ADR 0038, section 9), null otherwise. */
 export function databaseWarning({ volume, diskBytes, server }: Database): Text | null {
