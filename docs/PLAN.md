@@ -25,7 +25,7 @@ Open work is tracked as [GitHub issues](https://github.com/shipkeepdev/shipkeep/
 
 ## First stable version (v0.1.0)
 
-The milestones below describe the whole MVP. The first stable version ships part of it: the maintainer decided this scope on 2026-11-18 and confirmed it with this order on 2026-11-21. Issues in scope carry the `v0.1-stable` label and `priority:P1` or `P0`; [#413](https://github.com/shipkeepdev/shipkeep/issues/413) tracks them.
+The milestones below describe the whole MVP. The first stable version ships part of it: the maintainer decided this scope on 2026-11-18 and confirmed it with this order on 2026-11-21. On 2026-12-19 the maintainer added persistent volumes, managed databases, backups and restores (step 7), ahead of the stable release: it is the largest gap with Coolify. Issues in scope carry the `v0.1-stable` label and `priority:P1` or `P0`; [#413](https://github.com/shipkeepdev/shipkeep/issues/413) tracks them.
 
 **In scope:**
 
@@ -37,12 +37,14 @@ The milestones below describe the whole MVP. The first stable version ships part
 - Stop, start and delete an application.
 - Logs.
 - Several servers, without a private network between them.
+- Persistent volumes for applications (M5.0).
+- Managed databases: PostgreSQL, MySQL, MariaDB, MongoDB and Redis (M5.1). An application reaches a database on the same server; from another server, where the private network is up.
+- Backups of databases and volumes to the user's own S3 storage, and their restore on any server (M5.2, M5.3).
 
 **Out of scope, kept for later at `priority:P2`:**
 
-- Managed databases (M5.1).
-- Backups and restore of application data (M5.2, M5.3).
-- The WireGuard network, internal DNS, routing distribution and automatic failover (M4.1, M4.2, M4.4, M4.5).
+- The WireGuard network, internal DNS, routing distribution and automatic failover, that of databases and volumes included (M4.1, M4.2, M4.4, M4.5).
+- High availability and point-in-time recovery of databases.
 - Previews (M7).
 - SSO (M8.1) and sign-in with GitHub and GitLab.
 - Compose applications (M3.8b, M3.8c).
@@ -57,8 +59,9 @@ The milestones below describe the whole MVP. The first stable version ships part
 | 4    | Logs and container exec (M6.1)                                                   | #232                                                | Nothing: logs go through the control plane (ADR 0029)        |
 | 5    | Real-server acceptance, control plane backup, upgrades                           | #200, #202, #18, #216, #239, #352, #377, #231, #240 | The test VM and the domain; #231 lands before #240           |
 | 6    | Hardening and documentation (M10.2, M10.4)                                       | #244, #246                                          | Nothing                                                      |
+| 7    | Volumes, databases, backups and restores (M5.0 to M5.3, ADR 0038)                | #228, #229, #230                                    | ADR 0038's review; a bucket and step 5's servers             |
 
-**Releases:** `v0.1.0-beta.1` once steps 1 to 4 are merged, then `v0.1.0` once step 5 has passed on a real server and step 6 is merged. Each tag needs the maintainer's go-ahead.
+**Releases:** `v0.1.0-beta.1` once steps 1 to 4 are merged, then `v0.1.0` once step 5 has passed on a real server, step 6 is merged, and step 7 is merged and accepted on a real server with a real bucket. Until then, betas carry step 7 as it lands. Each tag needs the maintainer's go-ahead.
 
 ## Shipkeep Cloud
 
@@ -382,15 +385,46 @@ Steps 3 to 11 are independent of one another unless the last column says otherwi
 
 ## M5. Data
 
-- [ ] **M5.1 Managed databases** (C + A + W). Depends: M4.2, M3.7
+In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volumes-databases-and-backups.md) holds the design, and each pull request's tests. Order: M5.0, then M5.1a to M5.1g, M5.2 and M5.3 for PostgreSQL, then M5.1h to M5.1j for the other engines, then M5.3f. Tasks marked **action** change the agent's action list or what an action does (CLAUDE.md, rule 2).
+
+- [ ] **M5.0 Persistent volumes** (C + A + W). Depends: M3.7. Issue to be opened.
+  - [ ] **M5.0a** The `volumes` table; one replica for an application with volumes; placement on the server that holds them.
+  - [ ] **M5.0b** `deploy.strategy: recreate`: the previous container stops before the new one starts, behind the maintenance page, and starts again on a failure.
+  - [ ] **M5.0c** `volumes` applied by the pipeline.
+  - [ ] **M5.0d** Volume sizes reported by the agent, reserved by placement, with warnings.
+  - [ ] **M5.0e** Detached volumes and their confirmed deletion (API, web, CLI).
+  - Acceptance: an application's files survive a deployment, a rollback and a reboot without the control plane.
+- [ ] **M5.1 Managed databases** (C + A + W, #228). Depends: M5.0, M3.7; M4.2 only to reach a database from another server.
   - PostgreSQL, MySQL, MariaDB, MongoDB, Redis with versions, credentials as secrets, connection string injection.
+  - [ ] **M5.1a** `network_aliases` and `shm_bytes` in the container spec (**action**).
+  - [ ] **M5.1b** `ConfigureDatabase` for PostgreSQL (**action**).
+  - [ ] **M5.1c** The engine catalogue, pinned by digest, and the databases' tables.
+  - [ ] **M5.1d** Create, start, stop and restart a database; its name on the environment's network.
+  - [ ] **M5.1e** `databases` in `shipkeep.yml`: the connection string as a secret, placement beside the database.
+  - [ ] **M5.1f** Deletion, password rotation, minor updates.
+  - [ ] **M5.1g** The Databases pages and the CLI.
+  - [ ] **M5.1h** MariaDB and MySQL, with their dumps and restores (**action**).
+  - [ ] **M5.1i** Redis, the same (**action**).
+  - [ ] **M5.1j** MongoDB, the same (**action**).
   - Acceptance: each engine created, connected from an app, restarted without data loss.
-- [ ] **M5.2 Backup targets and backups** (C + A + W). Depends: M5.1, M3.7
+- [ ] **M5.2 Backup targets and backups** (C + A + W, #229). Depends: M5.1d; M5.2a and M5.2b depend on nothing.
   - S3 targets tested on save; DB dumps and volume backups with client-side encryption; schedules and retention.
+  - [ ] **M5.2a** Backup targets, their keys and the recovery key.
+  - [ ] **M5.2b** The agent's encrypted multipart transfer, with parts signed one batch at a time (**action**).
+  - [ ] **M5.2c** `DumpDatabase` for PostgreSQL (**action**).
+  - [ ] **M5.2d** "Back up now", retries, visible failures.
+  - [ ] **M5.2e** Schedules, missed runs, retention.
+  - [ ] **M5.2f** Backups in the web, the CLI and the Overview.
   - Acceptance: backup and restore round trip for each engine and for a volume, checksum verified.
-- [ ] **M5.3 Restore anywhere** (C + A + W). Depends: M5.2
+- [ ] **M5.3 Restore anywhere** (C + A + W, #230). Depends: M5.2
   - Restore into another node, a new database or volume; scheduled restore tests.
-  - Restoring over an existing volume or database requires a confirmation token, checked by the agent (ADR 0013); restores into new targets do not.
+  - A restore in place goes into a new volume beside the old one, then switches, on a confirmation; the agent refuses a target that holds data (ADR 0038, which amends ADR 0013).
+  - [ ] **M5.3a** `RestoreDatabase` for PostgreSQL (**action**).
+  - [ ] **M5.3b** Restore into a new database on any server, and in place.
+  - [ ] **M5.3c** Restores in the web and the CLI.
+  - [ ] **M5.3d** `BackupVolume` and `RestoreVolume`, and moving an application with a volume (**action**).
+  - [ ] **M5.3e** Weekly restore tests in scratch volumes (**action**).
+  - [ ] **M5.3f** Guides, a restore by hand with the recovery key, acceptance on real servers.
   - Acceptance: restore to a different node in E2E.
 - [ ] **M5.4 Instance backup** (C). Depends: M5.2
   - Control plane DB, CA, KEK to a separate target; documented disaster recovery procedure tested.
@@ -462,7 +496,7 @@ Steps 3 to 11 are independent of one another unless the last column says otherwi
 ## After the MVP (v0.5 to v1)
 
 - Control plane high availability (stateless API, PostgreSQL primary and replica).
-- Continuous volume replication between nodes.
+- Continuous volume replication between nodes; point-in-time recovery of databases.
 - Corrosion-based routing replication (ADR 0006).
 - SAML, white label, LTS channel.
 - External security audit.
