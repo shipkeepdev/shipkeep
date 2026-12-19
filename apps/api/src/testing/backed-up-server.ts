@@ -37,8 +37,12 @@ export interface BackedUpServer {
  */
 export async function backedUpServer(): Promise<BackedUpServer> {
   const closing: (() => Promise<unknown>)[] = [];
+  // Every part, whatever another one answers: one left open would outlive the tests.
   const close = async () => {
-    for (const end of closing.splice(0).reverse()) await end();
+    const failures: unknown[] = [];
+    for (const end of closing.splice(0).reverse())
+      await end().catch((error: unknown) => failures.push(error));
+    if (failures.length) throw failures[0];
   };
   try {
     const gateway = `127.0.0.1:${String(await freePort())}`;
@@ -122,7 +126,8 @@ export async function backedUpServer(): Promise<BackedUpServer> {
     };
     return { fixture, server, front, until, psql, close };
   } catch (error: unknown) {
-    await close();
+    // Why it did not start is what matters, not what then failed to close.
+    await close().catch(() => undefined);
     throw error;
   }
 }
