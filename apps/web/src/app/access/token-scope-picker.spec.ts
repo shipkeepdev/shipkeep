@@ -125,6 +125,7 @@ describe('token scope picker', () => {
       'deploy.run',
       'secret.write',
       'volume.delete',
+      'database.delete',
     ]);
   });
 
@@ -227,6 +228,7 @@ describe('token scope picker', () => {
       'deploy.run',
       'secret.write',
       'volume.delete',
+      'database.delete',
     ]);
   });
 });
