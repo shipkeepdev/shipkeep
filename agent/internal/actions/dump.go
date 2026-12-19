@@ -49,13 +49,12 @@ func (s *databaseSettings) dumpHandler() Handler {
 func dumpDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (journal.Plan, error) {
 	action := req.GetDumpDatabase()
 	ref, database, id := action.GetContainerId(), action.GetDatabase(), req.GetActionId()
-	engine, err := engineName(action.GetEngine())
+	engine, err := knownEngine(action.GetEngine())
 	if err != nil {
 		return journal.Plan{}, err
 	}
 	job, err := transfer.NewJob(id, action.GetS3Target())
-	if err != nil || !containerRef.MatchString(ref) || !databaseName.MatchString(database) || postgresKeeps(database) ||
-		!strings.HasPrefix(job.Subject(), engine+"-") {
+	if err != nil || !containerRef.MatchString(ref) || !validDatabase(engine, database) || !strings.HasPrefix(job.Subject(), engine.name()+"-") {
 		return journal.Plan{}, errInput
 	}
 	return journal.Plan{Version: "dump-database-v1", Lane: journal.CopyLane, Steps: []journal.Step{{
@@ -66,22 +65,24 @@ func dumpDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (journ
 		Apply: func(ctx context.Context) (journal.Outcome, error) {
 			return settings.dump(ctx, ref, engine, database, id, job)
 		},
-		Compensate: func(ctx context.Context) error { return settings.endCopy(ctx, ref, engine, postgresEndDump(id)) },
+		Compensate: func(ctx context.Context) error {
+			return settings.endCopy(ctx, ref, engine, func(ctx context.Context, client databaseClient) error { return engine.endDump(ctx, client, id) })
+		},
 	}}}, nil
 }
 
 // dump marks the database as being copied, asks whether it answers, then sends its dump.
-func (s *databaseSettings) dump(ctx context.Context, ref, engine, database, id string, job transfer.Job) (journal.Outcome, error) {
+func (s *databaseSettings) dump(ctx context.Context, ref string, engine databaseEngine, database, id string, job transfer.Job) (journal.Outcome, error) {
 	container, done, err := s.copied(ctx, ref, engine)
 	if err != nil {
 		return journal.Outcome{}, err
 	}
 	defer done()
-	if _, err := s.configure(ctx, ref, engine, func() ([]byte, error) { return []byte(postgresPresent(database)), nil }); err != nil {
+	if _, err := s.ask(ctx, ref, engine, func(ctx context.Context, client databaseClient) error { return engine.dumpable(ctx, client, database) }); err != nil {
 		return journal.Outcome{}, err
 	}
 	result, err := s.archiver.Upload(ctx, job, func(ctx context.Context, archive io.Writer) error {
-		return s.stream(ctx, container.ID, postgresDump(database, id), archive)
+		return s.stream(ctx, container.ID, engine.dump(database, id), engine.dumpCause, archive)
 	})
 	if err != nil {
 		return journal.Outcome{}, fmt.Errorf("dump the database: %w", err)
@@ -96,10 +97,11 @@ func transferOutcome(container string, result transfer.Result) journal.Outcome {
 
 // stream copies what tool prints in the container to archive. It returns no error only when the tool
 // ended with 0 after all of its output was read: anything else leaves an archive without an end.
+// cause reads what the tool said of its failure.
 //
 // Its connection is closed before it returns. While nobody reads what a tool that ended has printed,
 // Docker starts nothing else in the container.
-func (s *databaseSettings) stream(ctx context.Context, container string, tool docker.ExecConfig, archive io.Writer) error {
+func (s *databaseSettings) stream(ctx context.Context, container string, tool docker.ExecConfig, cause func(said string) string, archive io.Writer) error {
 	failed := causeError{cause: causeDumpFailed}
 	instance, err := s.engine.CreateExec(ctx, container, tool)
 	if err != nil {
@@ -111,7 +113,7 @@ func (s *databaseSettings) stream(ctx context.Context, container string, tool do
 	}
 	defer attached.Close() //nolint:errcheck // nothing more to read
 	_ = attached.CloseStdin()
-	printed := false
+	printed, said := false, &lastWords{}
 	for {
 		kind, data, err := attached.Next(dumpChunk)
 		if errors.Is(err, io.EOF) {
@@ -121,17 +123,22 @@ func (s *databaseSettings) stream(ctx context.Context, container string, tool do
 			return errors.Join(failed, err)
 		}
 		if kind != docker.Stdout {
-			continue // the tool's words about the data: never kept
+			said.add(data)
+			continue
 		}
 		printed = true
 		if _, err := archive.Write(data); err != nil {
 			return err //nolint:wrapcheck // the archive's own failure
 		}
 	}
-	if code, err := s.exitCode(ctx, instance.ID); err != nil || code != 0 || !printed {
-		return errors.Join(failed, err)
+	code, err := s.exitCode(ctx, instance.ID)
+	switch {
+	case err == nil && code == 0 && printed:
+		return nil
+	case err == nil && code != 0:
+		return causeError{cause: cause(said.String())}
 	}
-	return nil
+	return errors.Join(failed, err)
 }
 
 // exitCode is how a client whose output ended has ended. Docker may say for a moment that it still
@@ -157,10 +164,10 @@ func (s *databaseSettings) exitCode(ctx context.Context, id string) (int, error)
 	}
 }
 
-// endCopy ends, with script, what a copy that failed, or that the agent did not see end, left in the
-// database. Docker cannot stop an exec's process: without this, pg_dump would go on reading for
-// nobody, and keep its locks, which hold up the application's own schema changes.
-func (s *databaseSettings) endCopy(ctx context.Context, ref, engine, script string) error {
+// endCopy ends what a copy that failed, or that the agent did not see end, left in the database.
+// Docker cannot stop an exec's process: without this, the tool would go on reading for nobody, and
+// keep its locks, which hold up the application's own schema changes.
+func (s *databaseSettings) endCopy(ctx context.Context, ref string, engine databaseEngine, end func(context.Context, databaseClient) error) error {
 	container, err := s.database(ctx, ref, engine)
 	var caused causeError
 	switch {
@@ -169,9 +176,7 @@ func (s *databaseSettings) endCopy(ctx context.Context, ref, engine, script stri
 	case err != nil:
 		return err
 	}
-	// Whatever it answers: an engine that does not answer has no session left either.
-	_, _, err = s.run(ctx, container.ID, postgresClient(), []byte(script))
-	return err
+	return end(ctx, databaseClient{settings: s, container: container.ID, config: engine.client()})
 }
 
 func transferResult(outcome journal.Outcome) *agentv1.ActionResult {

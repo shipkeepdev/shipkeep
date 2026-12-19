@@ -57,7 +57,7 @@ type fakeDatabase struct {
 	stillRunning int
 }
 
-func databaseEngine(runs ...psqlRun) *fakeDatabase {
+func fakeEngineOf(runs ...psqlRun) *fakeDatabase {
 	var container docker.Container
 	container.ID, container.Name = dbID, "/"+dbContainer
 	container.Config.Labels = map[string]string{docker.ManagedLabel: "true", DatabaseLabel: "postgresql"}
@@ -185,10 +185,15 @@ func configure(t *testing.T, engine *fakeDatabase, req *agentv1.ActionRequest) *
 
 var ready = psqlRun{stdout: "done\n"}
 
+// askNothing runs the client with an empty script.
+func askNothing(ctx context.Context, client databaseClient) error {
+	return postgresAsk(ctx, client, nil)
+}
+
 // The client runs as the engine's own account, with arguments that never change, and gets the whole
 // script on its standard input. The script is compared whole: it is what a superuser runs.
 func TestConfigureDatabaseRunsTheFixedClientAndScript(t *testing.T) {
-	engine := databaseEngine(ready)
+	engine := fakeEngineOf(ready)
 	update := configure(t, engine, configureDatabaseRequest("db:1"))
 	if !succeeded(update) || update.GetResult().GetContainerId() != dbID {
 		t.Fatalf("update = %v", update)
@@ -231,7 +236,7 @@ func TestConfigureDatabaseWritesNoPassword(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			engine := databaseEngine(run)
+			engine := fakeEngineOf(run)
 			out := &recorder{}
 			databaseDispatcher(store, engine).Handle(context.Background(), configureDatabaseRequest("db:secret"), out.send)
 			if len(out.updates) == 0 || len(engine.inputs) != 1 {
@@ -330,7 +335,7 @@ func TestConfigureDatabaseRefusesMaliciousInput(t *testing.T) {
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
-			engine := databaseEngine(ready)
+			engine := fakeEngineOf(ready)
 			req := configureDatabaseRequest("db:bad")
 			mutate(req.GetConfigureDatabase())
 			if update := configure(t, engine, req); update.GetError() != errInvalid || len(engine.configs) != 0 {
@@ -340,7 +345,7 @@ func TestConfigureDatabaseRefusesMaliciousInput(t *testing.T) {
 	}
 	// An engine this agent does not know yet is said to be unsupported: the server needs an upgrade.
 	for _, other := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MYSQL, 99} {
-		engine, req := databaseEngine(ready), configureDatabaseRequest("db:engine")
+		engine, req := fakeEngineOf(ready), configureDatabaseRequest("db:engine")
 		req.GetConfigureDatabase().Engine = other
 		if update := configure(t, engine, req); update.GetError() != errUnsupported || len(engine.configs) != 0 {
 			t.Fatalf("%v: %v", other, update)
@@ -349,7 +354,7 @@ func TestConfigureDatabaseRefusesMaliciousInput(t *testing.T) {
 	// Nor an action without its message, nor any on an agent that has no client for databases.
 	req := configureDatabaseRequest("db:empty")
 	req.Action = &agentv1.ActionRequest_ConfigureDatabase{}
-	if update := configure(t, databaseEngine(ready), req); update.GetError() != errInvalid {
+	if update := configure(t, fakeEngineOf(ready), req); update.GetError() != errInvalid {
 		t.Fatalf("an empty action: %v", update)
 	}
 }
@@ -369,7 +374,7 @@ func TestConfigureDatabaseTouchesOnlyARunningDatabaseOfItsEngine(t *testing.T) {
 		"another's database": {func(c *docker.Container) { c.Config.Labels = map[string]string{DatabaseLabel: "postgresql"} }, errFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
-			engine := databaseEngine(ready)
+			engine := fakeEngineOf(ready)
 			container := engine.containers[dbContainer]
 			test.change(&container)
 			engine.containers[dbContainer] = container
@@ -378,7 +383,7 @@ func TestConfigureDatabaseTouchesOnlyARunningDatabaseOfItsEngine(t *testing.T) {
 			}
 		})
 	}
-	engine := databaseEngine(ready)
+	engine := fakeEngineOf(ready)
 	engine.containers = nil
 	if update := configure(t, engine, configureDatabaseRequest("db:gone")); succeeded(update) || update.GetError() != errFailed || len(engine.configs) != 0 {
 		t.Fatalf("a missing container: %v", update)
@@ -389,12 +394,12 @@ func TestConfigureDatabaseTouchesOnlyARunningDatabaseOfItsEngine(t *testing.T) {
 func TestConfigureDatabaseWaitsForTheDatabase(t *testing.T) {
 	refused := psqlRun{stderr: "psql: error: connection to server on socket failed\n", code: 2}
 	starting := psqlRun{stdout: "starting\n"}
-	engine := databaseEngine(refused, starting, refused, ready)
+	engine := fakeEngineOf(refused, starting, refused, ready)
 	if update := configure(t, engine, configureDatabaseRequest("db:wait")); !succeeded(update) || len(engine.configs) != 4 {
 		t.Fatalf("%v after %d runs", update, len(engine.configs))
 	}
 	for name, run := range map[string]psqlRun{"refused": refused, "starting": starting} {
-		engine := databaseEngine(run)
+		engine := fakeEngineOf(run)
 		settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 50 * time.Millisecond, poll: time.Millisecond, ending: time.Second}
 		d := &Dispatcher{Journal: open(t), Epoch: func() uint64 { return 3 }, Handlers: map[string]Handler{"configure_database": settings.handler()}}
 		out := &recorder{}
@@ -407,8 +412,8 @@ func TestConfigureDatabaseWaitsForTheDatabase(t *testing.T) {
 	// The action's own end is heard while it waits.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	settings := &databaseSettings{engine: databaseEngine(refused), timeout: time.Minute, readiness: time.Minute, poll: time.Minute, ending: time.Second}
-	if _, err := settings.configure(ctx, dbContainer, "postgresql", func() ([]byte, error) { return nil, nil }); !errors.Is(err, context.Canceled) {
+	settings := &databaseSettings{engine: fakeEngineOf(refused), timeout: time.Minute, readiness: time.Minute, poll: time.Minute, ending: time.Second}
+	if _, err := settings.ask(ctx, dbContainer, postgresEngine{}, askNothing); !errors.Is(err, context.Canceled) {
 		t.Fatalf("waited past its end: %v", err)
 	}
 }
@@ -433,7 +438,7 @@ func TestConfigureDatabaseBelievesOnlyACompleteScript(t *testing.T) {
 		"no exit code":       {run: ready, change: func(f *fakeDatabase) { f.inspectErr = errors.New("status 500") }},
 	} {
 		t.Run(name, func(t *testing.T) {
-			engine := databaseEngine(test.run)
+			engine := fakeEngineOf(test.run)
 			if test.change != nil {
 				test.change(engine)
 			}
@@ -446,20 +451,20 @@ func TestConfigureDatabaseBelievesOnlyACompleteScript(t *testing.T) {
 		})
 	}
 	// psql may end before it read everything, when it cannot connect: its exit code says so.
-	engine := databaseEngine(psqlRun{code: 2}, ready)
+	engine := fakeEngineOf(psqlRun{code: 2}, ready)
 	engine.failWrites = true
 	if update := configure(t, engine, configureDatabaseRequest("db:pipe")); !succeeded(update) || len(engine.configs) != 2 {
 		t.Fatalf("%v after %d runs", update, len(engine.configs))
 	}
 	// Docker may still say that an exec runs, right after its output ended.
-	engine = databaseEngine(ready)
+	engine = fakeEngineOf(ready)
 	engine.stillRunning = 2
 	if update := configure(t, engine, configureDatabaseRequest("db:lag")); !succeeded(update) {
 		t.Fatalf("update = %v", update)
 	}
 	// One that never answers ends with the action's own bound, not with the journal's lane held.
-	settings := &databaseSettings{engine: databaseEngine(psqlRun{hang: true}), timeout: 50 * time.Millisecond, readiness: time.Minute, poll: time.Millisecond, ending: time.Second}
-	if _, err := settings.configure(context.Background(), dbContainer, "postgresql", func() ([]byte, error) { return nil, nil }); !errors.Is(err, context.DeadlineExceeded) {
+	settings := &databaseSettings{engine: fakeEngineOf(psqlRun{hang: true}), timeout: 50 * time.Millisecond, readiness: time.Minute, poll: time.Millisecond, ending: time.Second}
+	if _, err := settings.ask(context.Background(), dbContainer, postgresEngine{}, askNothing); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a client that never answers: %v", err)
 	}
 }
@@ -468,7 +473,7 @@ func TestConfigureDatabaseBelievesOnlyACompleteScript(t *testing.T) {
 // with its key, it answers what it answered.
 func TestConfigureDatabaseRunsAgainAfterACrash(t *testing.T) {
 	store := open(t)
-	engine := databaseEngine(psqlRun{hang: true}, ready)
+	engine := fakeEngineOf(psqlRun{hang: true}, ready)
 	d := databaseDispatcher(store, engine)
 	ctx, crash := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -580,7 +585,7 @@ func FuzzConfigureDatabase(f *testing.F) {
 	statements := strings.Count(quoted.ReplaceAllString(string(plain), "''"), "\n")
 	f.Fuzz(func(t *testing.T, database, name1, password1, name2, password2, container string) {
 		action := &agentv1.ConfigureDatabase{Engine: agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL, ContainerId: container, Database: database, Logins: logins(name1, password1, name2, password2)}
-		set, err := databaseLogins(action)
+		set, err := databaseLogins(postgresEngine{}, action.GetDatabase(), action.GetLogins())
 		if err != nil {
 			return
 		}

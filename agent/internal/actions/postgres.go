@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/pbkdf2"
 	"crypto/rand"
@@ -8,10 +9,98 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
 )
+
+// postgresEngine is PostgreSQL.
+type postgresEngine struct{}
+
+func (postgresEngine) name() string                    { return "postgresql" }
+func (postgresEngine) keeps(name string) bool          { return postgresKeeps(name) }
+func (postgresEngine) client() docker.ExecConfig       { return postgresClient() }
+func (postgresEngine) dumpCause(string) string         { return causeDumpFailed }
+func (postgresEngine) restoreCause(said string) string { return postgresRestoreCause(said) }
+
+// accepts refuses one name twice: PostgreSQL's logins have one password each.
+func (postgresEngine) accepts(database string, logins []databaseLogin) bool {
+	for index, login := range logins {
+		if login.name == postgresOwner(database) || slices.ContainsFunc(logins[:index], func(other databaseLogin) bool { return other.name == login.name }) {
+			return false
+		}
+	}
+	return true
+}
+
+func (postgresEngine) configure(ctx context.Context, client databaseClient, database string, logins []databaseLogin) error {
+	script, err := postgresScript(database, logins)
+	if err != nil {
+		return err
+	}
+	return postgresAsk(ctx, client, script)
+}
+
+func (postgresEngine) dumpable(ctx context.Context, client databaseClient, database string) error {
+	return postgresAsk(ctx, client, []byte(postgresPresent(database)))
+}
+
+func (postgresEngine) dump(database, action string) docker.ExecConfig {
+	return postgresDump(database, action)
+}
+
+// endDump takes any answer: an engine that does not answer has no session left either.
+func (postgresEngine) endDump(ctx context.Context, client databaseClient, action string) error {
+	_, _, err := client.run(ctx, []byte(postgresEndDump(action)))
+	return err
+}
+
+// restoresUnder refuses a login: the agent finds one, and needs no password of it.
+func (postgresEngine) restoresUnder(login *databaseLogin) bool { return login == nil }
+
+func (postgresEngine) restore(ctx context.Context, client databaseClient, database string, _ *databaseLogin, action string) (docker.ExecConfig, error) {
+	output, code, err := client.run(ctx, []byte(postgresEmpty(database)))
+	if err != nil {
+		return docker.ExecConfig{}, err
+	}
+	login, err := postgresEmptyAnswer(database, output, code)
+	if err != nil {
+		return docker.ExecConfig{}, err
+	}
+	return postgresRestore(database, login, action), nil
+}
+
+func (postgresEngine) endRestore(ctx context.Context, client databaseClient, database string, _ *databaseLogin, action string) error {
+	_, _, err := client.run(ctx, []byte(postgresEndRestore(database, action)))
+	return err
+}
+
+// postgresAsk runs a script that ends with `done`, and nothing else.
+func postgresAsk(ctx context.Context, client databaseClient, script []byte) error {
+	output, code, err := client.run(ctx, script)
+	if err != nil {
+		return err
+	}
+	return postgresAnswer(output, code)
+}
+
+// postgresError is what pg_restore itself says of an error. The statement it was running comes after
+// it, on lines of its own, and can say anything.
+var postgresError = regexp.MustCompile(`(?m)^pg_restore: error: .*$`)
+
+func postgresRestoreCause(said string) string {
+	text := strings.Join(postgresError.FindAllString(said, -1), "\n")
+	switch {
+	case strings.Contains(text, "No space left on device"):
+		return docker.CauseDiskFull
+	case strings.Contains(text, "permission denied"), strings.Contains(text, "must be superuser"):
+		return causeRestoreDenied
+	default:
+		return causeRestoreFailed
+	}
+}
 
 // postgresClient is psql as the agent runs it, always with these arguments (ADR 0038). It runs as
 // the image's `postgres` account and connects through the container's own socket, where the official

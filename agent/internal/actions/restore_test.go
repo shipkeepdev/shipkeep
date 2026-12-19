@@ -54,7 +54,7 @@ type restoreRun struct {
 }
 
 func newRestoreEngine(run restoreRun) *restoreEngine {
-	return &restoreEngine{fakeDatabase: databaseEngine(ready), run: run, asked: psqlRun{stdout: "login app\n"}}
+	return &restoreEngine{fakeDatabase: fakeEngineOf(ready), run: run, asked: psqlRun{stdout: "login app\n"}}
 }
 
 func (e *restoreEngine) note(event string) {
