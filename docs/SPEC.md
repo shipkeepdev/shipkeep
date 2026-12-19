@@ -628,7 +628,8 @@ succeeded -> rolled_back (when a later rollback targets the previous release)
     1. the actions under way end, since one could still start a container of the new release;
     2. the new release goes: the routes the switch added where nothing was routed, the release task if nobody knows how it ended, the new replicas;
     3. the previous replicas that were asked to stop start again;
-    4. their routes come back, with their hostnames.
+    4. their health is checked, with their own release's check, while the maintenance page still shows;
+    5. their routes come back, with their hostnames, as soon as that check ends, whatever it says: a release that does not answer serves as it did before.
   - What the release command or the new version wrote elsewhere, in a database for example, stays.
   - The deployment is `failed` or `cancelled` at once, with its reason, and `restoring` in the database until that is done. Meanwhile it holds its application like an unfinished deployment: deploying, rolling back, stopping and changing maintenance are refused with 409 `previous_release_restoring`, and a push waits. `deployment.restored` is audited at the end, with `outcome` `complete` or `incomplete`.
   - The next step always follows from the outcomes stored, so a control plane that restarts goes on from there, and an agent that restarts resumes or undoes what it was doing, then gets the next action.
