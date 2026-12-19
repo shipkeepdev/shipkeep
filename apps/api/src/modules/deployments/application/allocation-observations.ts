@@ -103,7 +103,7 @@ export class AllocationObservations implements OnModuleInit {
             actor: { kind: 'node', id: identity.nodeId },
             target: { type: 'allocation', id: change.allocationId },
             payload: {
-              applicationId: change.applicationId,
+              ...change.owner,
               environmentId: change.environmentId,
               nodeId: identity.nodeId,
               container: change.container,
