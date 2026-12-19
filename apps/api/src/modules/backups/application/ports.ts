@@ -1,5 +1,6 @@
 import type { Secret } from '@shipkeep/domain';
 
+import type { AgentActions } from '../../fleet/application/agent-actions';
 import type { Backup } from '../domain/backup';
 import type {
   BackupCredentials,
@@ -164,6 +165,15 @@ export interface BackupStore {
   /** The random bytes, decrypted, in hexadecimal. */
   secret(backup: Pick<Backup, 'id' | 'organizationId'>): Promise<Secret>;
 }
+
+export const BACKUP_WAKER = Symbol('BackupWaker');
+/** Runs a backup, with the transaction that asks for it. */
+export interface BackupWaker {
+  wake(organizationId: string, backupId: string): Promise<void>;
+}
+
+export const BACKUP_ACTIONS = Symbol('BackupActions');
+export type BackupActions = Pick<AgentActions, 'enqueue' | 'expireOverdue'>;
 
 export const BACKUP_KEY_GENERATOR = Symbol('BackupKeyGenerator');
 export type BackupKeyGenerator = () => Promise<BackupKeyPair>;

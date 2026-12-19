@@ -285,9 +285,9 @@ jobs:
           go-version-file: agent/go.mod
       - run: pnpm install --frozen-lockfile
       # ADR 0038: on its own, since nx hides the lines of a task that succeeds. They say what an
-      # application's files and a database went through, with the agent of this commit, Docker and
-      # Caddy.
-      - name: An application's files and a database on a real server
+      # application's files, a database and its backups went through, with the agent of this commit,
+      # Docker and Caddy.
+      - name: An application's files, a database and its backups on a real server
         run: pnpm test:server
       - run: pnpm test:integration
 

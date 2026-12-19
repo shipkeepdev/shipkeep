@@ -1,30 +1,43 @@
 import { Module } from '@nestjs/common';
 
 import { AppConfig } from '../../platform/config/app-config';
+import { JobsModule } from '../../platform/jobs/jobs.module';
 import { GUARDED_LIMITS, GuardedHttps } from '../../platform/net/guarded-https';
 import { addressPolicy } from '../../platform/net/private-networks';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { ConfirmationsModule } from '../confirmations/confirmations.module';
+import { DataModule } from '../data/data.module';
+import { DeploymentsModule } from '../deployments/deployments.module';
+import { AgentActions } from '../fleet/application/agent-actions';
+import { FleetModule } from '../fleet/fleet.module';
 import { IdentityModule } from '../identity/identity.module';
 import { OperationsModule } from '../operations/operations.module';
 import { TenantAccessModule } from '../organizations/tenant-access.module';
 
+import { BackupCommands } from './application/backup-commands';
+import { BackupRuns } from './application/backup-runs';
+import { BackupSigner } from './application/backup-signer';
 import { BackupTargetCommands } from './application/backup-target-commands';
 import { BackupTargetConfirmation } from './application/backup-target-confirmation';
 import { BackupUploads } from './application/backup-uploads';
 import {
+  BACKUP_ACTIONS,
   BACKUP_KEY_GENERATOR,
   BACKUP_STORAGE,
   BACKUP_STORE,
   BACKUP_TARGET_STORE,
   BACKUP_TARGET_TESTER,
   BACKUP_TRANSACTION,
+  BACKUP_WAKER,
 } from './application/ports';
 import { generateBackupKeys } from './infrastructure/age-keys';
+import { BackupQueue } from './infrastructure/backup-queue';
+import { BackupWorker } from './infrastructure/backup-worker';
 import { PrismaBackupStore } from './infrastructure/prisma-backup.store';
 import { PrismaBackupTargetStore } from './infrastructure/prisma-backup-target.store';
 import { S3BackupStorage } from './infrastructure/s3-backup-storage';
 import { S3TargetTester } from './infrastructure/s3-target-tester';
+import { BackupController } from './interface/backup.controller';
 import { BackupTargetController } from './interface/backup-target.controller';
 
 /** Connections to storages; the tests give one that trusts the storage under test. */
@@ -33,10 +46,19 @@ export type BackupHttps = (timeoutMs?: number) => GuardedHttps;
 /** How long a storage has to put the parts of an archive together. */
 const COMPLETION_MS = 5 * 60_000;
 
-/** Backups of databases and volumes (ADR 0038): for now, the targets they will go to. */
+/** Backups of managed databases (ADR 0038, section 6): their targets, and how each one is made. */
 @Module({
-  imports: [IdentityModule, TenantAccessModule, ConfirmationsModule, OperationsModule],
-  controllers: [BackupTargetController],
+  imports: [
+    IdentityModule,
+    TenantAccessModule,
+    ConfirmationsModule,
+    OperationsModule,
+    DataModule,
+    DeploymentsModule,
+    FleetModule,
+    JobsModule,
+  ],
+  controllers: [BackupTargetController, BackupController],
   providers: [
     BackupTargetCommands,
     BackupTargetConfirmation,
@@ -63,8 +85,16 @@ const COMPLETION_MS = 5 * 60_000;
     },
     BackupUploads,
     { provide: BACKUP_STORE, useClass: PrismaBackupStore },
+    { provide: BACKUP_ACTIONS, useExisting: AgentActions },
+    BackupQueue,
+    { provide: BACKUP_WAKER, useExisting: BackupQueue },
+    BackupCommands,
+    BackupSigner,
+    BackupRuns,
+    BackupWorker,
     { provide: BACKUP_KEY_GENERATOR, useValue: generateBackupKeys },
     { provide: BACKUP_TRANSACTION, useExisting: PrismaUnitOfWork },
   ],
+  exports: [BackupWorker],
 })
 export class BackupsModule {}

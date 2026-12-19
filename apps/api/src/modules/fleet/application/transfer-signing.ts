@@ -20,7 +20,7 @@ const COPY_KINDS: ReadonlySet<string> = new Set([
 /** The parts an S3 upload can have, how many are signed at once, and for how long. */
 const MAX_PARTS = 10_000;
 const MAX_PARTS_AT_ONCE = 32;
-const VALID_FOR_SECONDS = 15 * 60;
+export const VALID_FOR_SECONDS = 15 * 60;
 
 /** The parts to sign, of a copy that was found to be an unfinished action of that very node. */
 export interface CopyToSign {

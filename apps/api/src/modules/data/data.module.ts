@@ -38,6 +38,7 @@ import { DatabaseController } from './interface/database.controller';
     DatabaseRuns,
     DatabaseWorker,
   ],
-  exports: [DatabaseWorker],
+  // A backup copies a stored database (ADR 0038, section 6).
+  exports: [DatabaseWorker, DATABASE_STORE],
 })
 export class DataModule {}

@@ -27,9 +27,11 @@ import { fleetDatabase, type FleetDatabase } from '../../testing/fleet-database'
 import { POSTGRES_TEST_IMAGE } from '../../testing/postgres-image';
 import { resetDatabase } from '../../testing/reset-database';
 
+import { BackupSigner } from '../backups/application/backup-signer';
+
 import { AgentActions } from './application/agent-actions';
 import { IssueJoinToken } from './application/issue-join-token';
-import { type CopyToSign, TransferSigning } from './application/transfer-signing';
+import type { CopyToSign } from './application/transfer-signing';
 import {
   createCaCertificate,
   createNodeCertificate,
@@ -611,20 +613,19 @@ describe('agent gateway over real HTTP/2 TLS and PostgreSQL', () => {
     const late = await queue('test:late', dump, 1);
     const ask = (actionId: string, credentials?: { cert: string; key: string }, change = {}) =>
       client(credentials).signTransfer({ actionId, firstPart: 1, count: 2, ...change });
-    // No backup can run yet: nothing is signed, even for the copy's own node.
+    // No backup asked for it: nothing is signed, even for the copy's own node.
     await expect(ask(copy, owner)).rejects.toMatchObject({ code: Code.NotFound });
 
     const signed: CopyToSign[] = [];
-    app.get(TransferSigning).use({
-      sign: (asked) => {
-        signed.push(asked);
-        return Promise.resolve(
-          [asked.firstPart, asked.firstPart + 1].map((number) => ({
-            number,
-            url: new Secret(`https://s3.example.com/backups/a?partNumber=${String(number)}`),
-          })),
-        );
-      },
+    // In place of the backups' own signer, which knows no such backup.
+    vi.spyOn(app.get(BackupSigner), 'sign').mockImplementation((asked) => {
+      signed.push(asked);
+      return Promise.resolve(
+        [asked.firstPart, asked.firstPart + 1].map((number) => ({
+          number,
+          url: new Secret(`https://s3.example.com/backups/a?partNumber=${String(number)}`),
+        })),
+      );
     });
     const answer = await ask(copy, owner);
     expect(answer.parts.map(({ number, url }) => [number, url])).toEqual([
