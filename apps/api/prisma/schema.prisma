@@ -860,8 +860,8 @@ model Restore {
   @@map("restores")
 }
 
-/// When a database is backed up, in UTC, and how many of those backups are kept (ADR 0038, section
-/// 6). Row security. At most one per database.
+/// A good backup of a schedule restored into a scratch database, once a week, to see that it comes back
+/// (ADR 0038, section 7). Row security. It is over once nothing of it is left on the server.
 model RestoreTest {
   /// A backup is tested once at most.
   backupId       String       @id @map("backup_id") @db.Uuid
@@ -898,6 +898,8 @@ model RestoreTest {
   @@map("restore_tests")
 }
 
+/// When a database is backed up, in UTC, and how many of those backups are kept (ADR 0038, section
+/// 6). Row security. At most one per database.
 model BackupSchedule {
   id                String       @id @db.Uuid
   organizationId    String       @map("organization_id") @db.Uuid
