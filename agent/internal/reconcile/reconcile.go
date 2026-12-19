@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
@@ -21,6 +22,8 @@ const Interval = 30 * time.Second
 type Engine interface {
 	Container(ctx context.Context, ref string) (docker.Container, error)
 	StartContainer(ctx context.Context, id string) error
+	PausedContainers(ctx context.Context) ([]docker.ContainerSummary, error)
+	UnpauseContainer(ctx context.Context, id string) error
 }
 
 // State is the journal: recorded intents and observed container status.
@@ -71,6 +74,9 @@ func (r Reconciler) Pass(ctx context.Context) error {
 		return err // logged by Run without details
 	}
 	var failures []error
+	if err := r.unpause(ctx); err != nil {
+		failures = append(failures, err)
+	}
 	// The snapshot only names the containers: a stop or a removal may have changed an intent since.
 	for name := range intents {
 		if err := r.reconcile(ctx, name); err != nil {
@@ -84,6 +90,36 @@ func (r Reconciler) Pass(ctx context.Context) error {
 		if err := r.Routes.Refresh(ctx); err != nil {
 			failures = append(failures, err)
 		}
+	}
+	return errors.Join(failures...)
+}
+
+// unpause lets the managed containers that are paused run again, whatever their intent. Only a backup
+// pauses one (ADR 0038, section 6), and marks it meanwhile: an agent that was killed then, or that
+// Docker did not answer, left the others so.
+func (r Reconciler) unpause(ctx context.Context) error {
+	paused, err := r.Engine.PausedContainers(ctx)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, container := range paused {
+		if len(container.Names) == 0 {
+			continue
+		}
+		name := strings.TrimPrefix(container.Names[0], "/")
+		release, err := r.Locks.Lock(ctx, name)
+		if err != nil {
+			return errors.Join(append(failures, err)...)
+		}
+		if !r.Locks.Copying(name) {
+			if err := r.Engine.UnpauseContainer(ctx, container.ID); err != nil {
+				failures = append(failures, err)
+			} else {
+				r.Logger.Info("unpaused managed container", "container", name)
+			}
+		}
+		release()
 	}
 	return errors.Join(failures...)
 }

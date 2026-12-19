@@ -175,6 +175,7 @@ describe('a backup restored into a new database', () => {
       sizeBytes: 33 * MiB,
       sha256: 'b'.repeat(64),
       parts: 3,
+      tables: 12,
       createdAt: at,
       updatedAt: at,
       endedAt: at,
@@ -470,6 +471,26 @@ describe('a backup restored into a new database', () => {
     expect(mounted(again)).not.toEqual(mounted(failed));
     expect((await read(database)).state).toBe('running');
     expect((await volumes()).map(({ detached }) => detached)).toEqual([true, false]);
+  });
+
+  it('has the administrator of Redis load the backup, with the password of the new database', async () => {
+    const backup = await backedUp({ engine: 'redis', major: '8.2' });
+    const database = await restored(backup);
+    const failed = await agent(database, ({ case: kind }) =>
+      kind === 'restoreDatabase' ? 'the server has no room to restore the backup' : undefined,
+    );
+    const configured = failed.find((action) => action.case === 'configureDatabase')?.value;
+    expect(restoreOf(failed).login).toBeUndefined();
+    expect(restoreOf(failed).administratorPassword).toMatch(/^[0-9A-Za-z]{43}$/);
+    expect(configured).toMatchObject({
+      administratorPassword: restoreOf(failed).administratorPassword,
+    });
+    expect(await read(database)).toMatchObject({ state: 'failed' });
+    // It may have loaded a part: the next try has a volume of its own.
+    expect((await start(database)).state).toBe('restoring');
+    const again = await agent(database);
+    expect(mounted(again)).not.toEqual(mounted(failed));
+    expect((await read(database)).state).toBe('running');
   });
 
   it('goes on from anywhere after the control plane was killed', async () => {

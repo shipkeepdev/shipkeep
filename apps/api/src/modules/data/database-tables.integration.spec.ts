@@ -200,6 +200,13 @@ describe('database tables against PostgreSQL', () => {
   it.each([
     ['a name no application could have', 'databases', { name: 'Billing_DB' }, 'name'],
     ['an engine the release does not run', 'databases', { engine: 'mongodb' }, 'engine'],
+    ['Redis without its administrator', 'databases', { engine: 'redis' }, 'administrator'],
+    [
+      'an administrator of PostgreSQL',
+      'databases',
+      { administrator_password_enc: Buffer.from('fake ciphertext') },
+      'administrator',
+    ],
     ['a major that is not a number', 'databases', { major: 'latest' }, 'major'],
     ['an image without its digest', 'databases', { image: 'postgres:18' }, 'image'],
     ['no CPU', 'databases', { cpu_millis: 0 }, 'cpu_millis'],

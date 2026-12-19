@@ -597,7 +597,7 @@ func TestDockerHandlersRejectMaliciousInput(t *testing.T) {
 		namespace := &agentv1.RegistryCredentials{Server: server, Username: "u", Password: "p", ExpiresAt: timestamppb.New(time.Now().Add(time.Minute))}
 		cases["docker hub image with credentials for "+server] = &agentv1.ActionRequest{Action: &agentv1.ActionRequest_PullImage{PullImage: &agentv1.PullImage{ImageRef: "acme/app@" + digest, RegistryCredentials: namespace}}}
 	}
-	for name, token := range map[string]string{"empty": "", "garbage": "not-a-token", "bad shape": "a.b.c"} {
+	for name, token := range map[string]string{"garbage": "not-a-token", "bad shape": "a.b.c"} {
 		cases["remove volume token "+name] = &agentv1.ActionRequest{Action: &agentv1.ActionRequest_RemoveVolume{RemoveVolume: &agentv1.RemoveVolume{Name: "sk-data", ConfirmationToken: token}}}
 	}
 	cases["remove volume traversal"] = &agentv1.ActionRequest{Action: &agentv1.ActionRequest_RemoveVolume{RemoveVolume: &agentv1.RemoveVolume{Name: "sk-../etc", ConfirmationToken: wellformed}}}

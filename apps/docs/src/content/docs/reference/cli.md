@@ -204,9 +204,9 @@ shipkeep db create DATABASE [flags]
   --cpu string
       CPU limit, such as 500m or 2; by default 1
   --disk string
-      what its server keeps for its data, such as 20Gi; by default 10Gi
+      what its server keeps for its data, such as 20Gi; by default 10Gi, or more for a large Redis
   --engine string
-      postgresql, mysql or mariadb: shipkeep db engines shows what is offered (default "postgresql")
+      postgresql, mysql, mariadb or redis: shipkeep db engines shows what is offered (default "postgresql")
   --env string
       environment ID
   --memory string

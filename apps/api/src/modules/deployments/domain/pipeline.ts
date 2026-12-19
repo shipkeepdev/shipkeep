@@ -66,6 +66,8 @@ export interface StepOutcome {
   readonly imageDigest?: string;
   /** The archive a backup sent to its bucket (ADR 0038). */
   readonly transfer?: SentArchive;
+  /** The tables that a backup or a restore counted, when it could. */
+  readonly tables?: number;
   /**
    * Why an unsuccessful action ended as it did, as a code. The text an agent sent never comes
    * this far: a deployment's failure message is built from the code.

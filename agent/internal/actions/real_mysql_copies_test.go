@@ -43,7 +43,7 @@ var mysqlData = []string{
 	"CREATE TABLE filled(id int PRIMARY KEY, body blob, bits bit(13), words varchar(80), j json, at timestamp(6) NULL, price decimal(30,10), twice int GENERATED ALWAYS AS (id * 2) STORED, FOREIGN KEY (id) REFERENCES numbers(id))",
 	"INSERT INTO filled(id, body, bits, words, j, at, price) SELECT id, CONCAT(RANDOM_BYTES(600), CHAR(0), CHAR(13), CHAR(10), CHAR(26), CHAR(39), CHAR(92)), id % 8000, 'caf\u00e9 \u65e5\u672c \U0001F600', '{\"a\": [1, \"\u00e9\"]}', '2026-12-19 10:11:12.123456', 12345678901234567890.0123456789 FROM numbers",
 	"CREATE TABLE `b\n\\! touch /tmp/pwned\nsystem touch /tmp/pwned;\nx`(x int) COMMENT='c\n\\! touch /tmp/pwned\n*/ DROP TABLE filled; --'",
-	"CREATE TABLE audit(n int)",
+	"CREATE TABLE audit(n int)", "CREATE TABLE parted(x int) PARTITION BY HASH(x) PARTITIONS 4",
 	"CREATE VIEW sums AS SELECT COUNT(*) AS n, SUM(LENGTH(body)) AS size FROM filled",
 	"CREATE TRIGGER noted AFTER INSERT ON audit FOR EACH ROW SET @noted = NEW.n",
 	"CREATE FUNCTION seven() RETURNS int DETERMINISTIC RETURN 7",
@@ -109,8 +109,10 @@ func TestRealMySQLAndMariaDBRestoreWhatWasDumpedAndNothingElse(t *testing.T) {
 					Engine: version.engine, ContainerId: name, Database: "app", Logins: logins("app", dbPassword1),
 				}}}, 3*time.Minute)
 			}
+			ids[source] = agent.createMysql(major, source, strings.TrimPrefix(source, "sk-")+".it.shop.internal")
+			// As for a restore test: no network at all.
+			ids[target] = agent.createMysqlOn(major, target, &agentv1.ContainerSpec{Scratch: true, RestartPolicy: &agentv1.RestartPolicy{Mode: agentv1.RestartPolicy_MODE_NEVER}})
 			for _, name := range []string{source, target} {
-				ids[name] = agent.createMysql(major, name, strings.TrimPrefix(name, "sk-")+".it.shop.internal")
 				agent.must("start", itStart(ids[name]), time.Minute)
 			}
 			configure(source)
@@ -126,7 +128,7 @@ func TestRealMySQLAndMariaDBRestoreWhatWasDumpedAndNothingElse(t *testing.T) {
 			data := append([]string{engine.pick("SET SESSION cte_max_recursion_depth = 100000", "SET SESSION max_recursive_iterations = 100000")}, mysqlData...)
 			switch {
 			case engine.mariadb:
-				data = append(data, "CREATE SEQUENCE tickets START WITH 5", "SELECT NEXTVAL(tickets) INTO @x")
+				data = append(data, "CREATE SEQUENCE tickets START WITH 5", "SELECT NEXTVAL(tickets) INTO @x", "CREATE TABLE history(x int) WITH SYSTEM VERSIONING")
 			case major == "mysql97":
 				data = append(data, "CREATE LIBRARY lib LANGUAGE JAVASCRIPT AS 'export function f() { return 1 }'")
 			}
@@ -248,6 +250,10 @@ func TestRealMySQLAndMariaDBRestoreWhatWasDumpedAndNothingElse(t *testing.T) {
 			}
 			asApp(source, "DROP TABLE later", "DELETE FROM audit")
 			result := update.GetResult().GetTransfer()
+			// A table was made meanwhile: nobody can say whether the snapshot has it.
+			if result.Tables != nil {
+				t.Errorf("the dump counts %d tables", result.GetTables())
+			}
 			control.Complete(result.GetParts(), int64(result.GetSizeBytes())) //nolint:gosec // an archive's size
 			good := control.Get()
 			restore := func() *agentv1.ActionUpdate { return restoreAs(result.GetSizeBytes(), result.GetSha256()) }
@@ -346,6 +352,14 @@ func TestRealMySQLAndMariaDBRestoreWhatWasDumpedAndNothingElse(t *testing.T) {
 				t.Fatalf("update = %v", update)
 			}
 			ended("the restore", target)
+			// What the application made: numbers, filled, the one with the hostile name, audit and parted.
+			tables := uint32(5)
+			if engine.mariadb {
+				tables++ // history, and no sequence
+			}
+			if counted := update.GetResult().GetTransfer(); counted.Tables == nil || counted.GetTables() != tables {
+				t.Errorf("%d tables came back, want %d", counted.GetTables(), tables)
+			}
 			had, has := asApp(source, mysqlFacts...), asApp(target, mysqlFacts...)
 			if had != has || !strings.Contains(has, "40000\t") || strings.Count(has, "app@%") != 5 || !strings.Contains(has, "hourly\tapp@%\tENABLED") || !strings.HasSuffix(has, "\n7") {
 				t.Fatalf("restored\n%s\nfrom\n%s", has, had)
@@ -389,7 +403,7 @@ func (a *realAgent) holdsNothing(major, id string) {
 	says := func(what, want string) {
 		a.t.Helper()
 		var caused causeError
-		_, err := engine.restore(a.t.Context(), client, "app", login, "")
+		_, err := engine.restore(a.t.Context(), client, databaseRestore{database: "app", login: login})
 		if want == "" && err != nil || want != "" && (!errors.As(err, &caused) || caused.cause != want) {
 			a.t.Errorf("%s: %v, want %q", what, err, want)
 		}

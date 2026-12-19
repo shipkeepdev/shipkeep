@@ -1,5 +1,14 @@
 import { type Backup, type Database, type Engine } from './database-api';
 
+/** Restore tests that nobody turned on. */
+export const NO_TESTS: Database['backup']['restoreTests'] = {
+  enabled: false,
+  level: 'off',
+  lastPassedAt: null,
+  nextAt: null,
+  last: null,
+};
+
 /** A running PostgreSQL that uses about half its disk, as the API answers it. */
 export const DATABASE: Database = {
   id: '0190f5a8-7b1c-7e2d-8f3a-0000000000f1',
@@ -9,6 +18,7 @@ export const DATABASE: Database = {
   image: `postgres:18.7-trixie@sha256:${'d'.repeat(64)}`,
   cpuMillis: 1000,
   memoryBytes: 2 ** 30,
+  dataMemoryBytes: null,
   diskBytes: 10 * 2 ** 30,
   state: 'running',
   failure: null,
@@ -33,7 +43,13 @@ export const DATABASE: Database = {
     measuredAt: '2026-12-19T10:00:00.000Z',
     usage: 'ok',
   },
-  backup: { lastSucceededAt: null, underway: false, level: 'never', schedule: null },
+  backup: {
+    lastSucceededAt: null,
+    underway: false,
+    level: 'never',
+    schedule: null,
+    restoreTests: NO_TESTS,
+  },
   restore: null,
   formerServers: [],
   createdAt: '2026-12-01T09:00:00.000Z',
@@ -53,6 +69,8 @@ const engine = (
   license,
   port,
   minMemoryBytes,
+  dataMemoryPercent: null,
+  leastDiskPercent: null,
   versions: majors.map((major) => ({ major, version: `${major}.1` })),
 });
 /** What the control plane offers, as the API answers it. */
@@ -60,6 +78,11 @@ export const ENGINES: readonly Engine[] = [
   engine('postgresql', 'PostgreSQL', 'PostgreSQL License', 5432, 2 ** 28, '18', '17', '16'),
   engine('mysql', 'MySQL', 'GPL-2.0', 3306, 2 ** 29, '9.7', '8.4'),
   engine('mariadb', 'MariaDB', 'GPL-2.0', 3306, 2 ** 28, '12.3', '11.8'),
+  {
+    ...engine('redis', 'Redis', 'AGPL-3.0', 6379, 2 ** 29, '8.2'),
+    dataMemoryPercent: 33,
+    leastDiskPercent: 132,
+  },
 ];
 
 /** A backup that succeeded last night, as the API answers it. */
@@ -73,6 +96,7 @@ export const BACKUP: Backup = {
   memoryBytes: 2 ** 30,
   diskBytes: 10 * 2 ** 30,
   scheduled: true,
+  restoreTest: null,
   state: 'succeeded',
   attempt: 1,
   failure: null,

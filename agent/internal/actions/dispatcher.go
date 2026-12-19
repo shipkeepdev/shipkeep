@@ -59,13 +59,23 @@ var failureTexts = withTransferTexts(map[string]string{
 	causeBuilderUnavailable:         "the server's builder does not answer",
 	causeDatabaseNotReady:           "the database does not accept connections",
 	causeDatabaseMissing:            "the database does not exist in its container",
+	causeDatabaseDenied:             "the database refuses its administrator's password",
 	causeCopyRunning:                intentlock.ErrCopying.Error(),
 	causeDumpFailed:                 "the database's dump failed",
 	causeDumpViewBroken:             "a view of the database refers to something that no longer exists",
 	causeRestoreFailed:              "the database's restore failed",
+	causeOutOfMemory:                "the database ran out of memory",
 	causeRestoreDenied:              "the backup holds what only the engine's administrator may create",
+	causeRestoreNoRoom:              "the server has no room to restore the backup",
 	causeDatabaseNotEmpty:           "the database already holds something",
 	causeCopyInterrupted:            "the agent stopped during the backup or the restore",
+	causeVolumeChanged:              "the volume changed while it was backed up",
+	causeVolumeUnsupported:          "the volume holds something no backup keeps, such as a device",
+	causeVolumeNotEmpty:             "the volume already holds something",
+	causeArchiveUnsafe:              "the backup holds something no volume may",
+	causePauseFailed:                "the container could not be paused",
+	causePauseTooLong:               "the backup took longer than a container may stay paused",
+	causeScratch:                    "a scratch volume is for restore tests alone, and no other goes without a confirmation",
 })
 
 // withTransferTexts adds why a backup could not be sent (agent/internal/transfer).

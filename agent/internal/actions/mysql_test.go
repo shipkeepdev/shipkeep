@@ -282,7 +282,8 @@ func newMysqlDump(engine string, run dumpRun) *dumpEngine {
 func TestDumpMySQLReadsUnderAnAccountOfItsOwn(t *testing.T) {
 	for engine := range mysqlEngines {
 		fake, archiver := newMysqlDump(engine, dumped), &fakeArchiver{}
-		if update := dump(t, fake, archiver, dumpMysqlRequest(engine)); !succeeded(update) || !bytes.Equal(archiver.archive.Bytes(), slices.Concat(dumped.chunks...)) {
+		update := dump(t, fake, archiver, dumpMysqlRequest(engine))
+		if !succeeded(update) || !bytes.Equal(archiver.archive.Bytes(), slices.Concat(dumped.chunks...)) || update.GetResult().GetTransfer().GetTables() != 3 {
 			t.Fatalf("%s: %v", engine, update)
 		}
 		want := []string{"mysqldump"}
@@ -295,15 +296,40 @@ func TestDumpMySQLReadsUnderAnAccountOfItsOwn(t *testing.T) {
 			want = append(want, "--set-gtid-purged=OFF")
 		}
 		want = append(want, "app")
-		if len(fake.configs) != 2 || !slices.Equal(fake.configs[1].Argv, want) || fake.configs[1].User != "mysql" || len(fake.configs[1].Env) != 0 {
+		// Counted before and after: the dump is one snapshot in between.
+		if len(fake.configs) != 3 || !slices.Equal(fake.configs[1].Argv, want) || fake.configs[1].User != "mysql" || len(fake.configs[1].Env) != 0 {
 			t.Fatalf("%s: the dump runs %+v", engine, fake.configs)
 		}
 		routines := map[string]string{"mysql": "SHOW_ROUTINE ON *.*", "mariadb": "SHOW CREATE ROUTINE ON `app`.*"}[engine]
 		reads := mysqlEngine{mariadb: engine == "mariadb"}.fill(mysqlPresence, "{database}", "app") + "CREATE USER IF NOT EXISTS 'shipkeep_dump'@'localhost';\n" +
-			"GRANT SELECT, SHOW VIEW, TRIGGER, EVENT ON `app`.* TO 'shipkeep_dump'@'localhost';\nGRANT " + routines + " TO 'shipkeep_dump'@'localhost';\nSELECT 'done';\n"
+			"GRANT SELECT, SHOW VIEW, TRIGGER, EVENT ON `app`.* TO 'shipkeep_dump'@'localhost';\nGRANT " + routines + " TO 'shipkeep_dump'@'localhost';\n" +
+			"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'app' AND table_type IN ('BASE TABLE', 'SYSTEM VERSIONED');\nSELECT 'done';\n"
 		if fake.inputs[0] != reads {
 			t.Fatalf("%s: before the dump:\n%s", engine, fake.inputs[0])
 		}
+		// A table made or dropped meanwhile: the number says nothing of the snapshot, and is left out.
+		changed := newMysqlDump(engine, dumped)
+		changed.tables = []int{3, 4}
+		if update := dump(t, changed, &fakeArchiver{}, dumpMysqlRequest(engine)); !succeeded(update) || update.GetResult().GetTransfer().Tables != nil {
+			t.Errorf("%s: tables that changed: %v", engine, update)
+		}
+	}
+}
+
+// Only a whole answer is a number, and one that does not fit is none.
+func TestTablesOfMySQLAreCountedOrLeftOut(t *testing.T) {
+	for text, want := range map[string]uint32{"0": 0, "4294967295": 1<<32 - 1} {
+		if count, err := mysqlTablesAnswer("present\n"+text+"\ndone\n", 0); err != nil || count != want {
+			t.Errorf("%s is %d tables, %v", text, count, err)
+		}
+	}
+	for _, answer := range []string{"", "done\n", "present\ndone\n", "present\n\ndone\n", "present\n-1\ndone\n", "present\n4294967296\ndone\n", "present\n3\n3\ndone\n", "present\n3 \ndone\n", "3\ndone\n", "present\n3\n"} {
+		if count, err := mysqlTablesAnswer(answer, 0); err == nil {
+			t.Errorf("%q is %d tables", answer, count)
+		}
+	}
+	if _, err := mysqlTablesAnswer("present\n3\ndone\n", 1); err == nil {
+		t.Error("a client that failed counts")
 	}
 }
 
@@ -396,7 +422,7 @@ func TestRestoreMySQLRunsUnderTheApplicationsLogin(t *testing.T) {
 		}
 		fake, library, out := newMysqlRestore(engine, restoreRun{}), &fakeLibrary{pieces: backup}, &recorder{}
 		restoreDispatcher(store, fake, library, &intentlock.Locks{}).Handle(context.Background(), restoreMysqlRequest(engine), out.send)
-		if !succeeded(out.last(t)) || !bytes.Equal(fake.input.Bytes(), slices.Concat(backup...)) {
+		if !succeeded(out.last(t)) || !bytes.Equal(fake.input.Bytes(), slices.Concat(backup...)) || out.last(t).GetResult().GetTransfer().GetTables() != 3 {
 			t.Fatalf("%s: %v", engine, out.last(t))
 		}
 		want := []string{
@@ -404,7 +430,7 @@ func TestRestoreMySQLRunsUnderTheApplicationsLogin(t *testing.T) {
 			"--default-character-set=utf8mb4", "--max-allowed-packet=1G", "--connect-timeout=5", "--database=app",
 		}
 		tool := fake.configs[1]
-		if len(fake.configs) != 2 || !slices.Equal(tool.Argv, want) || tool.User != "mysql" || len(tool.Env) != 1 || tool.Env[0].Expose() != "MYSQL_PWD="+dbPassword1 || len(fake.configs[0].Env) != 0 {
+		if len(fake.configs) != 3 || !slices.Equal(tool.Argv, want) || tool.User != "mysql" || len(tool.Env) != 1 || tool.Env[0].Expose() != "MYSQL_PWD="+dbPassword1 || len(fake.configs[0].Env) != 0 {
 			t.Fatalf("%s: the restore runs %q", engine, tool.Argv)
 		}
 		if err := store.Close(); err != nil {

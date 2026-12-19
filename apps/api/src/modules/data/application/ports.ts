@@ -4,6 +4,7 @@ import type { ObservedState, StopReason } from '../../deployments/domain/observa
 import type { BackupSchedule } from '../../backups/domain/backup-schedule';
 import type { BackupRetention } from '../../backups/domain/backup-target';
 import type { Restore } from '../../backups/domain/restore';
+import type { LastTest, RestoreTest, TestedSoFar } from '../../backups/domain/restore-test';
 import type { AgentActions } from '../../fleet/application/agent-actions';
 import type { Database, DatabasePlace, DatabaseState, DatabaseTarget } from '../domain/database';
 import type { RotationProblem } from '../domain/database-rotation';
@@ -54,11 +55,18 @@ export interface DatabaseBackups {
   /** Its server may be copying it: what `copying` answers. */
   readonly underway: boolean;
   readonly schedule:
-    | (Pick<BackupSchedule, 'cron' | 'keep' | 'setAt' | 'skippedAt' | 'skipReason'> & {
+    | (Pick<
+        BackupSchedule,
+        'cron' | 'keep' | 'restoreTestsSince' | 'setAt' | 'skippedAt' | 'skipReason'
+      > & {
         /** Of the default target: who removes the old ones. Null without one. */
         readonly retention: BackupRetention | null;
       })
     | null;
+  readonly tests: TestedSoFar & {
+    /** Its last restore test, ended or not. */
+    readonly last: (RestoreTest & LastTest) | null;
+  };
 }
 
 export interface DatabaseTransaction {
@@ -71,9 +79,15 @@ export const DATABASE_STORE = Symbol('DatabaseStore');
 export interface DatabaseStore {
   /**
    * Records a database with its container's allocation and its volume, on the server placement
-   * chose. Refused when the environment has an application or a database of that name.
+   * chose. Refused when the environment has an application or a database of that name. `administrator`
+   * is the password of its engine's, where that one has any.
    */
-  create(database: Database, place: DatabasePlace): Promise<void>;
+  create(database: Database, place: DatabasePlace, administrator?: Secret): Promise<void>;
+  /**
+   * The password of its engine's administrator, where that one has any: for the actions on the
+   * database alone. It is drawn with the database, and a rotation leaves it.
+   */
+  administrator(database: Pick<Database, 'id' | 'environmentId'>): Promise<Secret | undefined>;
   find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined>;
   byId(id: string): Promise<StoredDatabase | undefined>;
   list(target: DatabaseTarget): Promise<StoredDatabase[]>;

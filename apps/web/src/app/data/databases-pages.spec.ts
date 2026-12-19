@@ -340,6 +340,29 @@ describe('the Databases pages (ADR 0038)', () => {
       expect(text()).toContain('mysql://app:•••@pg-factures.production.lumen.internal:3306/app');
     });
 
+    it('says how much of its memory the data of Redis may fill, and what happens then', async () => {
+      TestBed.inject(I18n).use('fr');
+      const full = 'Une fois cette place pleine, les écritures sont refusées';
+      await open(`${detail}?section=limits`);
+      expect(text()).not.toContain(full);
+      database = {
+        ...DATABASE,
+        engine: 'redis',
+        major: '8.2',
+        port: 6379,
+        dataMemoryBytes: Math.floor(0.33 * 2 ** 30),
+      };
+      await open(`/orgs/${ORG}/databases`);
+      await open(`${detail}?section=limits`);
+      expect(text()).toContain('Redis 8.2');
+      expect(text()).toContain(full);
+      expect(text()).toContain('338');
+      // It does not say which password opened a connection either.
+      await open(detail);
+      await press('Modifier');
+      expect(text()).toContain('Les connexions déjà ouvertes');
+    });
+
     it('names the apps that still have the old one, with a way to finish', async () => {
       TestBed.inject(I18n).use('fr');
       database = {
@@ -466,7 +489,12 @@ describe('the Databases pages (ADR 0038)', () => {
       backups = [good];
       database = {
         ...DATABASE,
-        backup: { lastSucceededAt: hours(8), underway: false, level: 'current', schedule },
+        backup: {
+          ...DATABASE.backup,
+          lastSucceededAt: hours(8),
+          level: 'current',
+          schedule,
+        },
       };
       routes[`GET ${B}`] = () => json({ items: backups });
     });
@@ -783,8 +811,8 @@ describe('the Databases pages (ADR 0038)', () => {
       database = {
         ...database,
         backup: {
+          ...DATABASE.backup,
           lastSucceededAt: hours(80),
-          underway: false,
           level: 'late',
           schedule: {
             ...schedule,
@@ -886,6 +914,42 @@ describe('the Databases pages (ADR 0038)', () => {
       });
     });
 
+    it('says what Redis holds of the memory chosen, and gives its disk what that takes', async () => {
+      let body: unknown;
+      answer = (request) =>
+        request.json().then((value: unknown) => {
+          body = value;
+          return json({ ...DATABASE, engine: 'redis', state: 'creating' }, 201);
+        });
+      const disk = () => element().querySelector<HTMLInputElement>('#database-diskGib');
+      await open(`/orgs/${ORG}/databases/new?engine=redis`);
+      expect(text()).toContain('Redis keeps its data in memory: 338');
+      expect(text()).toContain('it refuses writes and still reads');
+      expect(disk()?.value).toBe('10');
+      // Nobody chose the disk: it follows.
+      type('memoryGib', '16');
+      await settle();
+      expect(text()).toContain('Redis keeps its data in memory: 5.3');
+      expect(disk()?.value).toBe('22');
+      expect(text()).toContain('From 22 to 1024');
+      // Somebody did: it stays, and is refused.
+      type('diskGib', '21');
+      type('name', 'sessions');
+      await press('Create the database');
+      expect(sent).toEqual([]);
+      expect(disk()?.getAttribute('aria-invalid')).toBe('true');
+      type('diskGib', '22');
+      await press('Create the database');
+      expect(body).toMatchObject({
+        engine: 'redis',
+        memoryBytes: 2 ** 34,
+        diskBytes: 22 * 2 ** 30,
+      });
+      // The other engines say nothing of it.
+      await open(`/orgs/${ORG}/databases/new?engine=mysql`);
+      expect(text()).not.toContain('keeps its data in memory');
+    });
+
     it('creates nothing while the engines are not read, and reads them again when asked', async () => {
       const engines = routes[`GET ${E}/database-engines`];
       routes[`GET ${E}/database-engines`] = () => json({}, 503);
@@ -895,7 +959,7 @@ describe('the Databases pages (ADR 0038)', () => {
       if (engines) routes[`GET ${E}/database-engines`] = engines;
       await press('Try again');
       expect(alert()).toBe('');
-      expect(element().querySelectorAll('input[name=database-engine]')).toHaveLength(3);
+      expect(element().querySelectorAll('input[name=database-engine]')).toHaveLength(4);
       // One that is not offered is not chosen.
       expect(
         element().querySelector<HTMLInputElement>('#database-engine-postgresql')?.checked,
@@ -908,6 +972,7 @@ describe('the Databases pages (ADR 0038)', () => {
       for (const [name, engine] of [
         ['MySQL', 'mysql'],
         ['MariaDB', 'mariadb'],
+        ['Redis', 'redis'],
         ['PostgreSQL', 'postgresql'],
       ]) {
         await open(`/orgs/${ORG}/new`);

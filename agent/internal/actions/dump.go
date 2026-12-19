@@ -1,11 +1,14 @@
 package actions
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"strings"
 	"time"
 
@@ -52,7 +55,7 @@ func (s *databaseSettings) dumpHandler() Handler {
 func dumpDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (journal.Plan, error) {
 	action := req.GetDumpDatabase()
 	ref, database, id := action.GetContainerId(), action.GetDatabase(), req.GetActionId()
-	engine, err := knownEngine(action.GetEngine())
+	engine, err := knownEngine(action.GetEngine(), action.GetAdministratorPassword())
 	if err != nil {
 		return journal.Plan{}, err
 	}
@@ -75,7 +78,7 @@ func dumpDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (journ
 			if idle {
 				return nil
 			}
-			return settings.endCopy(ctx, ref, engine, func(ctx context.Context, client databaseClient) error { return engine.endDump(ctx, client, id) })
+			return settings.endCopy(ctx, ref, engine, "", func(ctx context.Context, client databaseClient) error { return engine.endDump(ctx, client, id) })
 		},
 	}}}, nil
 }
@@ -88,7 +91,8 @@ func (s *databaseSettings) dump(ctx context.Context, ref string, engine database
 		return journal.Outcome{}, err
 	}
 	defer done()
-	if _, err := s.ask(ctx, ref, engine, func(ctx context.Context, client databaseClient) error { return engine.dumpable(ctx, client, database) }); err != nil {
+	before, err := s.tables(ctx, ref, engine, database)
+	if err != nil {
 		return journal.Outcome{}, err
 	}
 	result, err := s.archiver.Upload(ctx, job, func(ctx context.Context, archive io.Writer) error {
@@ -98,7 +102,22 @@ func (s *databaseSettings) dump(ctx context.Context, ref string, engine database
 	if err != nil {
 		return journal.Outcome{}, fmt.Errorf("dump the database: %w", err)
 	}
-	return transferOutcome(container.ID, result), nil
+	outcome := transferOutcome(container.ID, result)
+	// The dump is one snapshot, taken between the two counts: when they agree, so does it. The archive is
+	// sent: whatever happens now, it is a good one.
+	if after, err := s.tables(ctx, ref, engine, database); err == nil && after == before {
+		outcome.Tables = &after
+	}
+	return outcome, nil
+}
+
+// tables asks whether the database answers, and counts its tables.
+func (s *databaseSettings) tables(ctx context.Context, ref string, engine databaseEngine, database string) (count uint32, err error) {
+	_, err = s.ask(ctx, ref, engine, func(ctx context.Context, client databaseClient) (err error) {
+		count, err = engine.tables(ctx, client, database)
+		return err
+	})
+	return count, err
 }
 
 // transferOutcome is what the journal keeps of a copy that went well.
@@ -183,7 +202,10 @@ func (s *databaseSettings) exitCode(ctx context.Context, id string) (int, error)
 // engine said that no session is left. One that does not answer, or keeps a session, is asked again:
 // only other copies of this server wait meanwhile. After ten minutes, a call that Docker never answered
 // included, the journal tries again when the action comes back.
-func (s *databaseSettings) endCopy(ctx context.Context, ref string, engine databaseEngine, end func(context.Context, databaseClient) error) error {
+//
+// leaves is the file a restore may have left in clear, or nothing. A database that stopped meanwhile
+// removes none: Docker empties it on its volume.
+func (s *databaseSettings) endCopy(ctx context.Context, ref string, engine databaseEngine, leaves string, end func(context.Context, databaseClient) error) error {
 	ctx, cancel := context.WithTimeout(ctx, s.closing)
 	defer cancel()
 	for {
@@ -191,14 +213,18 @@ func (s *databaseSettings) endCopy(ctx context.Context, ref string, engine datab
 		// A paused container keeps its sessions, and answers nobody until it goes on.
 		paused := container.State.Status == "paused"
 		var caused causeError
+		stopped := errors.As(err, &caused) && !paused
 		switch {
-		case errors.Is(err, docker.ErrNotFound), errors.Is(err, errForeign), errors.Is(err, errNotDatabase), errors.As(err, &caused) && !paused:
+		case errors.Is(err, docker.ErrNotFound), errors.Is(err, errForeign), errors.Is(err, errNotDatabase), stopped && leaves == "":
 			return nil // gone or stopped, and the copy with it, or never copied
-		case err != nil && !paused:
+		case err != nil && !paused && !stopped:
 			return err
 		}
 		client := databaseClient{settings: s, container: container.ID, config: engine.client()}
-		if err == nil {
+		switch {
+		case stopped:
+			err = s.empty(ctx, container.ID, leaves)
+		case err == nil:
 			err = end(ctx, client)
 		}
 		if err == nil {
@@ -210,12 +236,67 @@ func (s *databaseSettings) endCopy(ctx context.Context, ref string, engine datab
 	}
 }
 
+// RemoveLeftBackups removes the backups in clear of the restores that were under way when the agent
+// stopped (ADR 0038, section 7). It runs before any action does: the control plane may not ask for those
+// again. One that fails keeps none of the others waiting.
+func RemoveLeftBackups(ctx context.Context, host DatabaseHost, list func(context.Context) ([]docker.ContainerSummary, error)) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	containers, err := list(ctx)
+	if err != nil {
+		return err
+	}
+	settings := &databaseSettings{engine: host, poll: 100 * time.Millisecond, ending: 10 * time.Second}
+	var failures []error
+	for _, container := range containers {
+		for _, engine := range databaseEngines {
+			if file := engine.leaves(); file != "" && container.Labels[DatabaseLabel] == engine.name() && container.Labels[docker.ManagedLabel] == "true" {
+				failures = append(failures, settings.forget(ctx, container, engine, file))
+			}
+		}
+	}
+	return errors.Join(failures...)
+}
+
+// forget removes file from the volume of a database, or empties it there when the database does not run.
+func (s *databaseSettings) forget(ctx context.Context, container docker.ContainerSummary, engine databaseEngine, file string) error {
+	if container.State == "running" {
+		_, err := databaseClient{settings: s, container: container.ID, config: engine.client()}.tool(ctx, nil, "rm", "-f", file)
+		return err
+	}
+	left, err := s.engine.ReadArchive(ctx, container.ID, file)
+	if errors.Is(err, docker.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("look for a backup a restore left: %w", err)
+	}
+	_ = left.Close()
+	return s.empty(ctx, container.ID, file)
+}
+
+// empty has Docker put an empty file in the place of file, in a container that does not run.
+func (s *databaseSettings) empty(ctx context.Context, container, file string) error {
+	var archive bytes.Buffer
+	files := tar.NewWriter(&archive)
+	if err := files.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: path.Base(file), Mode: 0o600}); err != nil {
+		return fmt.Errorf("write an empty file: %w", err)
+	}
+	if err := files.Close(); err != nil {
+		return fmt.Errorf("write an empty file: %w", err)
+	}
+	if err := s.engine.WriteArchive(ctx, container, path.Dir(file), &archive); err != nil {
+		return fmt.Errorf("empty the backup a restore left: %w", err)
+	}
+	return nil
+}
+
 func transferResult(outcome journal.Outcome) *agentv1.ActionResult {
 	sum := strings.TrimPrefix(outcome.Digest, "sha256:")
 	if _, err := hex.DecodeString(sum); err != nil || outcome.Size < 0 || outcome.Millis < 0 {
 		return nil
 	}
 	return &agentv1.ActionResult{Result: &agentv1.ActionResult_Transfer{Transfer: &agentv1.ActionResult_TransferResult{
-		SizeBytes: uint64(outcome.Size), Sha256: sum, Parts: outcome.Parts, Duration: durationpb.New(time.Duration(outcome.Millis) * time.Millisecond),
+		SizeBytes: uint64(outcome.Size), Sha256: sum, Parts: outcome.Parts, Tables: outcome.Tables, Duration: durationpb.New(time.Duration(outcome.Millis) * time.Millisecond),
 	}}}
 }

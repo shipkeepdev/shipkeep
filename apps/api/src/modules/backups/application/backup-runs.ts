@@ -23,11 +23,13 @@ import {
   BACKUP_STORE,
   BACKUP_TARGET_STORE,
   BACKUP_TRANSACTION,
+  BACKUP_WAKER,
   type BackupActions,
   type BackupStorage,
   type BackupStore,
   type BackupTargetStore,
   type BackupTransaction,
+  type BackupWaker,
 } from './ports';
 
 /** Steps taken in one run before yielding; each one moves the backup forward. */
@@ -57,6 +59,7 @@ export class BackupRuns {
     @Inject(BACKUP_ACTIONS) private readonly actions: BackupActions,
     @Inject(DATABASE_STORE) private readonly databases: DatabaseStore,
     @Inject(PIPELINE_STORE) private readonly pipeline: PipelineStore,
+    @Inject(BACKUP_WAKER) private readonly waker: Pick<BackupWaker, 'wakeTest'>,
     private readonly removals: BackupRemovals,
     private readonly operations: ExternalOperations,
     private readonly events: DomainEventBus,
@@ -126,13 +129,14 @@ export class BackupRuns {
         return this.copy(backup, decision.uploadId, now);
       case 'complete': {
         const { uploadId, partSizeBytes } = backup;
-        const { archive } = decision;
+        const { archive, tables } = decision;
         const operationId = await this.begin('backup_upload_completion', backup, now, {
           ...archive,
           uploadId,
           partSizeBytes,
         });
-        await this.store.change(backup.id, { state: 'completing', operationId, ...archive }, now);
+        const sent = { operationId, ...archive, tables };
+        await this.store.change(backup.id, { state: 'completing', ...sent }, now);
         return { next: 'continue', operation: operationId };
       }
       case 'start':
@@ -189,6 +193,8 @@ export class BackupRuns {
         engine: agentEngine(backup.engine),
         containerId: stored.place.container,
         database: ENGINE_DATABASE,
+        administratorPassword:
+          (await this.databases.administrator(stored.database))?.expose() ?? '',
         s3Target: {
           endpointHost: new URL(part.url.expose()).host,
           objectKey,
@@ -297,8 +303,11 @@ export class BackupRuns {
         ? { objectKey: backup.objectKey, sizeBytes: backup.sizeBytes, sha256: backup.sha256 }
         : {}),
     });
-    if (state === 'succeeded' && backup.scheduleId)
+    if (state === 'succeeded' && backup.scheduleId) {
       await this.removals.retain(backup.scheduleId, now);
+      // Whether it is due for one is decided there, in the order that placement takes its locks.
+      await this.waker.wakeTest(backup.organizationId, backup.id);
+    }
     return { next: 'done', ...operation };
   }
 

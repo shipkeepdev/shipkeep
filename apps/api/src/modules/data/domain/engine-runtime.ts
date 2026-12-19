@@ -1,5 +1,8 @@
 import { ENGINES, type EngineId } from './engine-catalogue';
 
+/** The database the engine holds for applications, where databases have names (ADR 0038, section 4). */
+export const ENGINE_DATABASE = 'app';
+
 const MiB = 2 ** 20;
 const GiB = 2 ** 30;
 
@@ -11,7 +14,9 @@ export interface EngineRuntime {
   /** The engine's usual port. */
   readonly port: number;
   /** How the address an application gets starts. */
-  readonly scheme: 'postgresql' | 'mysql';
+  readonly scheme: 'postgresql' | 'mysql' | 'redis';
+  /** The database in that address: its name, or its number where they have none. */
+  readonly database: string;
   /**
    * Where the official image keeps its data, which its volume is mounted at. Anywhere else, the data
    * would be in an anonymous volume and go with the container.
@@ -19,7 +24,8 @@ export interface EngineRuntime {
   readonly dataPath: (major: string) => string;
   /**
    * What the image reads once, when the volume is empty. No password is in it: the administrator has
-   * none that anyone knows, and answers inside the container alone.
+   * none that anyone knows and answers inside the container alone, or gets it over `ConfigureDatabase`
+   * (`administered`).
    */
   readonly env: (database: string) => readonly { readonly name: string; readonly value: string }[];
   /** The engine's own command, with the settings of its size; none for the image's own. */
@@ -32,11 +38,22 @@ export interface EngineRuntime {
   readonly restoresWhole: boolean;
   /** Whether a restore needs the application's login, with its password. */
   readonly restoresWithLogin: boolean;
+  /**
+   * Whether its administrator has a password, since the engine cannot keep that login to the inside of
+   * its container: each action on the database carries it (ADR 0038, section 4).
+   */
+  readonly administered: boolean;
+  /**
+   * Whether a restore writes the backup on the volume before the engine reads it, which takes its
+   * room twice (SPEC 3.3).
+   */
+  readonly restoresFromFile: boolean;
 }
 
 const POSTGRESQL: EngineRuntime = {
   port: 5432,
   scheme: 'postgresql',
+  database: ENGINE_DATABASE,
   // PostgreSQL 18 moved it.
   dataPath: (major) => (Number(major) >= 18 ? '/var/lib/postgresql' : '/var/lib/postgresql/data'),
   env: (database) => [
@@ -51,6 +68,8 @@ const POSTGRESQL: EngineRuntime = {
   rotates: 'login',
   restoresWhole: true,
   restoresWithLogin: false,
+  administered: false,
+  restoresFromFile: false,
 };
 
 /**
@@ -81,6 +100,7 @@ const mysqlOptions = (memoryBytes: number): string[] => [
 const MYSQL: EngineRuntime = {
   port: 3306,
   scheme: 'mysql',
+  database: ENGINE_DATABASE,
   dataPath: () => '/var/lib/mysql',
   env: (database) => [
     { name: 'MYSQL_ALLOW_EMPTY_PASSWORD', value: 'yes' },
@@ -98,6 +118,8 @@ const MYSQL: EngineRuntime = {
   rotates: 'password',
   restoresWhole: false,
   restoresWithLogin: true,
+  administered: false,
+  restoresFromFile: false,
 };
 
 const MARIADB: EngineRuntime = {
@@ -111,10 +133,70 @@ const MARIADB: EngineRuntime = {
   command: (memoryBytes) => ['mariadbd', ...mysqlOptions(memoryBytes), '--event-scheduler=ON'],
 };
 
+/** What its data may fill of its memory; undefined for an engine whose disk is the limit. */
+export function dataMemoryBytes(engine: string, memoryBytes: number): number | undefined {
+  const percent = ENGINES.find(({ id }) => id === engine)?.dataMemoryPercent;
+  return percent ? Math.floor((memoryBytes * percent) / 100) : undefined;
+}
+
+/**
+ * The least disk for an engine that keeps its data in memory and writes it down, in percent of its
+ * memory: four times what the data may fill (SPEC 5.4). Its append-only file holds the data, then up to
+ * as much again before it is written anew, beside it, while the next one starts. Undefined for an engine
+ * whose data may take any size.
+ */
+export function leastDiskPercent(engine: string): number | undefined {
+  const percent = ENGINES.find(({ id }) => id === engine)?.dataMemoryPercent;
+  return percent ? 4 * percent : undefined;
+}
+
+const REDIS: EngineRuntime = {
+  port: 6379,
+  scheme: 'redis',
+  database: '0',
+  dataPath: () => '/data',
+  env: () => [],
+  command: (memoryBytes) => [
+    'redis-server',
+    // Its logins, which the agent writes: a pattern, since Redis then starts without the file. Until it
+    // is there, only a client inside the container gets in.
+    '--include',
+    '/data/shipkeep.con[f]',
+    '--protected-mode',
+    'yes',
+    // Its data is in the append-only file, which loses a second at most, and nowhere else: a dump of
+    // its own would be a second copy that no one reads.
+    '--save',
+    '',
+    '--appendonly',
+    'yes',
+    // A database never drops data: once it is full, writes are refused and reads go on.
+    '--maxmemory',
+    String(dataMemoryBytes('redis', memoryBytes)),
+    '--maxmemory-policy',
+    'noeviction',
+    // A restore loads a file (SPEC 3.3). From inside the container alone, and for the administrator.
+    '--enable-debug-command',
+    'local',
+    // Out of memory, the kernel kills the copy that a dump or a rewrite reads, and not the server.
+    '--oom-score-adj',
+    'yes',
+    '--repl-diskless-sync-delay',
+    '0',
+  ],
+  sharedMemoryBytes: () => undefined,
+  rotates: 'password',
+  restoresWhole: false,
+  restoresWithLogin: false,
+  administered: true,
+  restoresFromFile: true,
+};
+
 const RUNTIMES: Readonly<Record<EngineId, EngineRuntime>> = {
   postgresql: POSTGRESQL,
   mysql: MYSQL,
   mariadb: MARIADB,
+  redis: REDIS,
 };
 
 /** A stored engine as one of the catalogue: the database refuses any other. */

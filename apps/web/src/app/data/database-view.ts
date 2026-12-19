@@ -90,25 +90,65 @@ const ENGINES: ReadonlyMap<
     readonly name: string;
     readonly logo: BrandName;
     readonly scheme: string;
+    /** The database in that address: the one it holds for applications, or its number. */
+    readonly database: string;
+    /** It does not say which password opened a connection: no ordinary change ends one. */
+    readonly keepsConnections?: true;
     /** A name someone could give one. */
     readonly example: string;
   }
 > = new Map([
   [
     'postgresql',
-    { name: 'PostgreSQL', logo: 'postgresql', scheme: 'postgresql', example: 'pg-factures' },
+    {
+      name: 'PostgreSQL',
+      logo: 'postgresql',
+      scheme: 'postgresql',
+      database: 'app',
+      example: 'pg-factures',
+    },
   ],
-  ['mysql', { name: 'MySQL', logo: 'mysql', scheme: 'mysql', example: 'mysql-boutique' }],
-  ['mariadb', { name: 'MariaDB', logo: 'mariadb', scheme: 'mysql', example: 'maria-vitrine' }],
+  [
+    'mysql',
+    {
+      name: 'MySQL',
+      logo: 'mysql',
+      scheme: 'mysql',
+      database: 'app',
+      keepsConnections: true,
+      example: 'mysql-boutique',
+    },
+  ],
+  [
+    'mariadb',
+    {
+      name: 'MariaDB',
+      logo: 'mariadb',
+      scheme: 'mysql',
+      database: 'app',
+      keepsConnections: true,
+      example: 'maria-vitrine',
+    },
+  ],
+  [
+    'redis',
+    {
+      name: 'Redis',
+      logo: 'redis',
+      scheme: 'redis',
+      database: '0',
+      keepsConnections: true,
+      example: 'redis-sessions',
+    },
+  ],
 ]);
-/** These engines do not say which password opened a connection: no ordinary change ends one. */
 export const keepsConnections = (engine: string): boolean =>
-  ENGINES.get(engine)?.scheme === 'mysql';
+  ENGINES.get(engine)?.keepsConnections === true;
 export const engineLogo = (engine: string): BrandName | null => ENGINES.get(engine)?.logo ?? null;
 export const exampleName = (engine: string): string => ENGINES.get(engine)?.example ?? 'main-db';
 /** The login and the database the engine holds for applications. */
 export const LOGIN = 'app';
-export const ENGINE_DATABASE = 'app';
+export const engineDatabase = (engine: string): string => ENGINES.get(engine)?.database ?? 'app';
 
 export function engineOf({ engine, major }: { readonly engine: string; readonly major: string }): {
   readonly title: string;
@@ -133,7 +173,7 @@ export function connectionUrl({
   port,
 }: Pick<Database, 'engine' | 'address' | 'port'>): string {
   const scheme = ENGINES.get(engine)?.scheme ?? engine;
-  return `${scheme}://${LOGIN}:•••@${address}:${String(port)}/${ENGINE_DATABASE}`;
+  return `${scheme}://${LOGIN}:•••@${address}:${String(port)}/${engineDatabase(engine)}`;
 }
 
 /** What an application adds to its shipkeep.yml to receive the connection string. */

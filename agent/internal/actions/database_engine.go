@@ -3,10 +3,15 @@ package actions
 import (
 	"context"
 	"errors"
+	"fmt"
+	"path"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
+	"github.com/shipkeepdev/shipkeep/lib/secret"
 )
 
 // databaseEngine is what the agent knows of one engine: its own programs, always with the same
@@ -25,8 +30,10 @@ type databaseEngine interface {
 	// configure makes the logins of database exactly a set. errDatabaseStarting asks to try again.
 	configure(ctx context.Context, client databaseClient, database string, logins []databaseLogin) error
 
-	// dumpable says whether database can be dumped now; errDatabaseStarting asks to try again.
-	dumpable(ctx context.Context, client databaseClient, database string) error
+	// tables counts what a dump holds and a restore brings back: the tables of database, and neither a
+	// view nor a temporary one. Asked before a dump, it also says whether one can be made now:
+	// errDatabaseStarting asks to try again.
+	tables(ctx context.Context, client databaseClient, database string) (uint32, error)
 	// dump is the tool that prints database, for the backup of action.
 	dump(database, action string) docker.ExecConfig
 	// dumpCause is the fixed cause for what dump's tool said when it failed.
@@ -36,13 +43,37 @@ type databaseEngine interface {
 
 	// restoresUnder says whether a restore runs under login, which is nil when the action has none.
 	restoresUnder(login *databaseLogin) bool
-	// restore is the tool that reads a backup into database, once it found the database ready and
+	// restore is the tool that reads a backup into its database, once it found the database ready and
 	// empty; errDatabaseStarting asks to try again.
-	restore(ctx context.Context, client databaseClient, database string, login *databaseLogin, action string) (docker.ExecConfig, error)
+	restore(ctx context.Context, client databaseClient, backup databaseRestore) (docker.ExecConfig, error)
 	// restoreCause is the fixed cause for what restore's tool said when it failed.
 	restoreCause(said string) string
+	// load is what is left to do once the tool took the whole backup, and it was verified: nothing for
+	// an engine whose tool is its client.
+	load(ctx context.Context, client databaseClient, backup databaseRestore) error
 	// endRestore ends in the engine what a restore that failed left there, and fails until nothing is left.
-	endRestore(ctx context.Context, client databaseClient, database string, login *databaseLogin, action string) error
+	endRestore(ctx context.Context, client databaseClient, backup databaseRestore) error
+	// leaves is the file of the database's volume where a restore that failed may have left its backup,
+	// when the database stopped before endRestore could ask it. None for an engine without one.
+	leaves() string
+}
+
+// databaseRestore is one backup on its way back.
+type databaseRestore struct {
+	database string
+	// login is the one the restore runs under, when the action has one.
+	login *databaseLogin
+	// action names its sessions.
+	action string
+	// size is the archive's.
+	size uint64
+}
+
+// administeredEngine is an engine that lets its administrator in with a password alone.
+type administeredEngine interface {
+	databaseEngine
+	// as is the engine with that password.
+	as(administrator secret.String) databaseEngine
 }
 
 // databaseEngines are the engines this agent knows.
@@ -50,19 +81,28 @@ var databaseEngines = map[agentv1.DatabaseEngine]databaseEngine{
 	agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL: postgresEngine{},
 	agentv1.DatabaseEngine_DATABASE_ENGINE_MYSQL:      mysqlEngine{},
 	agentv1.DatabaseEngine_DATABASE_ENGINE_MARIADB:    mysqlEngine{mariadb: true},
+	agentv1.DatabaseEngine_DATABASE_ENGINE_REDIS:      redisEngine{},
 }
 
 // errEngine: an engine of the contract, or of a later one, that this agent cannot handle yet.
 var errEngine = errors.New("database engine not supported by this agent")
 
-// knownEngine is an engine this agent handles.
-func knownEngine(engine agentv1.DatabaseEngine) (databaseEngine, error) {
+// knownEngine is an engine this agent handles, with its administrator's password when it needs one:
+// an action that has none then, or has one for another engine, is refused.
+func knownEngine(engine agentv1.DatabaseEngine, administrator string) (databaseEngine, error) {
 	if engine == agentv1.DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED {
 		return nil, errInput
 	}
 	known, found := databaseEngines[engine]
 	if !found {
 		return nil, errEngine
+	}
+	administered, needs := known.(administeredEngine)
+	switch {
+	case needs && databasePassword.MatchString(administrator):
+		return administered.as(secret.NewString(administrator)), nil
+	case needs || administrator != "":
+		return nil, errInput
 	}
 	return known, nil
 }
@@ -82,6 +122,53 @@ func (c databaseClient) run(ctx context.Context, script []byte) (string, int, er
 // read is run for a script that may print more, up to limit.
 func (c databaseClient) read(ctx context.Context, script []byte, limit int) (string, int, error) {
 	return c.settings.run(ctx, c.container, c.config, script, limit)
+}
+
+// tool runs one of the image's own small programs, under the account of the engine's client, always
+// with the same arguments, and returns what it printed. One that does not end with 0 has failed.
+func (c databaseClient) tool(ctx context.Context, input []byte, argv ...string) (string, error) {
+	output, code, err := c.settings.run(ctx, c.container, docker.ExecConfig{User: c.config.User, Argv: argv}, input, maxDatabaseOutput)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("%s ended with code %d", argv[0], code)
+	}
+	return output, err
+}
+
+// keep replaces a file of the database's volume with data, for its owner alone. A server that stops at
+// any moment has the former one or the new one, whole.
+func (c databaseClient) keep(ctx context.Context, file string, data []byte) error {
+	next := file + ".new"
+	for _, step := range []struct {
+		input []byte
+		argv  []string
+	}{
+		{data, []string{"install", "-m", "600", "/dev/stdin", next}},
+		{nil, []string{"sync", next}},
+		{nil, []string{"mv", "-f", next, file}},
+		{nil, []string{"sync", path.Dir(file)}},
+	} {
+		if _, err := c.tool(ctx, step.input, step.argv...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// free is how many bytes the file system of directory has left.
+func (c databaseClient) free(ctx context.Context, directory string) (uint64, error) {
+	output, err := c.tool(ctx, nil, "df", "--block-size=1", "--output=avail", directory)
+	if err != nil {
+		return 0, err
+	}
+	words := strings.Fields(output)
+	if len(words) != 2 {
+		return 0, errors.New("df printed something else")
+	}
+	free, err := strconv.ParseUint(words[1], 10, 64)
+	if err != nil {
+		return 0, errors.New("df printed no number")
+	}
+	return free, nil
 }
 
 // pause waits a moment before a script looks again.

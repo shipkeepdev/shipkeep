@@ -41,11 +41,17 @@ var mysqlImages = map[string]struct {
 // every statement.
 func (a *realAgent) createMysql(major, name, host string) string {
 	a.t.Helper()
+	return a.createMysqlOn(major, name, &agentv1.ContainerSpec{Network: itNetwork, NetworkAliases: []string{host}})
+}
+
+// createMysqlOn does it with what spec says of the network; a scratch one has none (ADR 0038, section 7).
+func (a *realAgent) createMysqlOn(major, name string, spec *agentv1.ContainerSpec) string {
+	a.t.Helper()
 	version, volume := mysqlImages[major], name+"-data"
 	a.forget([]string{name}, []string{volume})
 	a.prepare()
 	a.must("pull", &agentv1.ActionRequest{Action: &agentv1.ActionRequest_PullImage{PullImage: &agentv1.PullImage{ImageRef: version.image}}}, 5*time.Minute)
-	a.must("ensure volume", &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureVolume{EnsureVolume: &agentv1.EnsureVolume{Name: volume}}}, time.Minute)
+	a.must("ensure volume", &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureVolume{EnsureVolume: &agentv1.EnsureVolume{Name: volume, Scratch: spec.GetScratch()}}}, time.Minute)
 	options := []string{"--local-infile=0", "--max-allowed-packet=1G", "--general-log=1", "--general-log-file=/var/lib/mysql/all.log"}
 	env := []*agentv1.EnvVar{{Name: "MYSQL_ALLOW_EMPTY_PASSWORD", Value: "yes"}, {Name: "MYSQL_ROOT_HOST", Value: "localhost"}, {Name: "MYSQL_DATABASE", Value: "app"}}
 	command := []string{"mysqld", "--skip-log-bin", "--mysqlx=OFF"}
@@ -53,12 +59,11 @@ func (a *realAgent) createMysql(major, name, host string) string {
 		env = []*agentv1.EnvVar{{Name: "MARIADB_ALLOW_EMPTY_ROOT_PASSWORD", Value: "1"}, {Name: "MARIADB_ROOT_HOST", Value: "localhost"}, {Name: "MARIADB_DATABASE", Value: "app"}}
 		command = []string{"mariadbd"}
 	}
-	return a.must("create", itCreate(&agentv1.ContainerSpec{
-		Name: name, ImageRef: version.image, Network: itNetwork, NetworkAliases: []string{host}, DatabaseEngine: version.engine, Env: env,
-		Command:   slices.Concat(command, options),
-		Mounts:    []*agentv1.Mount{{ContainerPath: "/var/lib/mysql", Source: &agentv1.Mount_VolumeName{VolumeName: volume}}},
-		Resources: &agentv1.Resources{CpuMillis: 2000, MemoryBytes: 1 << 30},
-	}), time.Minute).GetResult().GetContainerId()
+	spec.Name, spec.ImageRef, spec.DatabaseEngine, spec.Env = name, version.image, version.engine, env
+	spec.Command = slices.Concat(command, options)
+	spec.Mounts = []*agentv1.Mount{{ContainerPath: "/var/lib/mysql", Source: &agentv1.Mount_VolumeName{VolumeName: volume}}}
+	spec.Resources = &agentv1.Resources{CpuMillis: 2000, MemoryBytes: 1 << 30}
+	return a.must("create", itCreate(spec), time.Minute).GetResult().GetContainerId()
 }
 
 // inside runs a program in a container, as a person does from the terminal, and returns what it

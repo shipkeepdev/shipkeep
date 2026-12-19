@@ -11,6 +11,7 @@ import {
 import { assertCancellable, type Backup } from '../domain/backup';
 import type { BackupRetention } from '../domain/backup-target';
 import { backupRestoring } from '../domain/restore';
+import type { RestoreTest } from '../domain/restore-test';
 
 import { BackupAccess } from './backup-access';
 import { BackupRemovals } from './backup-removals';
@@ -26,15 +27,18 @@ import {
   type BackupTargetStore,
   type BackupWaker,
   RESTORE_STORE,
+  RESTORE_TEST_STORE,
   type RestoreStore,
+  type RestoreTestStore,
 } from './ports';
 
 /** The backups one answer lists: the last ones. */
 const MAX_LISTED = 100;
 
-/** A backup as it is read, with who removes it: null once its target is gone. */
+/** A backup as it is read, with who removes it: null once its target is gone. And its test. */
 export interface BackupView extends Backup {
   readonly retention: BackupRetention | null;
+  readonly restoreTest: RestoreTest | null;
 }
 
 /**
@@ -51,6 +55,7 @@ export class BackupCommands {
     @Inject(BACKUP_WAKER) private readonly waker: BackupWaker,
     @Inject(DATABASE_STORE) private readonly databases: DatabaseStore,
     @Inject(RESTORE_STORE) private readonly restores: Pick<RestoreStore, 'reads'>,
+    @Inject(RESTORE_TEST_STORE) private readonly tests: Pick<RestoreTestStore, 'of'>,
     private readonly requests: BackupRequests,
     private readonly removals: BackupRemovals,
     private readonly confirmations: ConfirmationVerifier,
@@ -159,9 +164,11 @@ export class BackupCommands {
     const targets = new Map(
       (await this.targets.list(organizationId)).map(({ id, retention }) => [id, retention]),
     );
+    const tests = await this.tests.of(backups.map(({ id }) => id));
     return backups.map((backup) => ({
       ...backup,
       retention: targets.get(backup.targetId ?? '') ?? null,
+      restoreTest: tests.get(backup.id) ?? null,
     }));
   }
 }

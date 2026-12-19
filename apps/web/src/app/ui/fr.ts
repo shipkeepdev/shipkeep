@@ -1,6 +1,8 @@
 // French texts of the interface, keyed by the English source text. English is the source language
 // (CLAUDE.md); the French copy comes from the design. A text without an entry shows in English.
 export const FR: Readonly<Record<string, string>> = {
+  '{engine} keeps its data in memory: {size} of this is for it. Once that is full, it refuses writes and still reads.':
+    '{engine} garde ses données en mémoire : {size} de celle-ci leur sont réservés. Une fois cette part pleine, les écritures sont refusées et les lectures continuent.',
   '{free} left of {total}': '{free} libres sur {total}',
   '{n} more volumes from 80 % of their size': '{n} autres volumes à partir de 80 % de leur taille',
   '{name}: disk {percent} % full': '{name} : disque plein à {percent} %',
@@ -194,6 +196,8 @@ export const FR: Readonly<Record<string, string>> = {
     'Elle tourne sur un de vos serveurs, et seul son environnement la joint.',
   'Its administrator creates accounts and resets passwords, on the server that runs Shipkeep.':
     'Son administrateur crée les comptes et réinitialise les mots de passe, sur le serveur qui exécute Shipkeep.',
+  'Its data stays in memory. Once this is full, it refuses writes and still reads.':
+    'Ses données restent en mémoire. Une fois cette place pleine, les écritures sont refusées et les lectures continuent.',
   'Its volume was not deleted': "Son volume n'a pas été supprimé",
   'Keep the current one': "Garder l'actuel",
   'Keep the database': 'Garder la base',
@@ -403,6 +407,11 @@ export const FR: Readonly<Record<string, string>> = {
   "the backup holds what only the engine's administrator may create":
     "la sauvegarde contient ce que seul l'administrateur du moteur peut créer",
   'the database already holds something': 'la base contient déjà quelque chose',
+  'the database ran out of memory': 'la base a manqué de mémoire',
+  "the database refuses its administrator's password":
+    'la base refuse le mot de passe de son administrateur',
+  'the server has no room to restore the backup':
+    "le serveur n'a pas la place de restaurer la sauvegarde",
   'the archive is not in the bucket': "l'archive n'est pas dans le bucket",
   "the archive in the bucket is not this backup's":
     "l'archive du bucket n'est pas celle de cette sauvegarde",
@@ -1707,6 +1716,7 @@ export const FR: Readonly<Record<string, string>> = {
   Rollback: 'Retour arrière',
   "Rolling back deploys that version's image and configuration again, without its release command. Database migrations are not undone.":
     'Revenir à une version redéploie son image et sa configuration, sans sa commande de release. Les migrations de base de données ne sont pas annulées.',
+  'Room for data': 'Place pour les données',
   'Rootless BuildKit': 'BuildKit rootless',
   'Rootless BuildKit · cache 82%': 'BuildKit rootless · cache 82 %',
   'Routes and replicas removed': 'Routes et répliques retirées',
@@ -2203,6 +2213,7 @@ export const FR: Readonly<Record<string, string>> = {
   'builder not answering': 'le builder ne répond pas',
   'database not answering': 'la base de données ne répond pas',
   'database not found in its container': 'base de données absente de son conteneur',
+  "administrator's password refused": "mot de passe de l'administrateur refusé",
   'backup or restore running': 'sauvegarde ou restauration en cours',
   'dump failed': 'échec de la copie de la base',
   'a view of the database is broken': 'une vue de la base est cassée',
@@ -2217,10 +2228,18 @@ export const FR: Readonly<Record<string, string>> = {
   'backup too large': 'sauvegarde trop volumineuse',
   'restore failed': 'échec de la restauration',
   'backup needs the administrator': "sauvegarde réservée à l'administrateur",
+  'no room to restore the backup': 'pas de place pour restaurer la sauvegarde',
+  'database out of memory': 'base à court de mémoire',
   'database not empty': 'base de données non vide',
   'archive not in the bucket': 'archive absente du bucket',
   'not the archive of this backup': "pas l'archive de cette sauvegarde",
   'archive cut short or changed': 'archive tronquée ou modifiée',
+  'volume changed during the backup': 'volume modifié pendant la sauvegarde',
+  'volume holds a device': 'volume contenant un périphérique',
+  'volume not empty': 'volume non vide',
+  'unsafe archive': 'archive dangereuse',
+  'container not paused': 'conteneur impossible à mettre en pause',
+  'pause too long': 'pause trop longue',
   'stopped: disk limit': 'arrêté : limite disque',
   'docker cleanup · 4.2 GiB freed': 'docker cleanup · 4,2 Gio libérés',
   down: 'hors service',
@@ -2285,6 +2304,7 @@ export const FR: Readonly<Record<string, string>> = {
   linked: 'liée',
   'linked · pg-factures': 'lié · pg-factures',
   live: 'en ligne',
+  'not a scratch volume': "pas un volume d'essai",
   'not running': 'ne tourne pas',
   'lookup failed': 'résolution impossible',
   'malformed request': 'requête mal formée',

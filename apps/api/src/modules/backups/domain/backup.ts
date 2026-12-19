@@ -24,6 +24,7 @@ const FAILURES = {
     'A view of the database refers to something that no longer exists, so the engine dumps nothing. Remove it or repair it, then back the database up.',
   database_not_ready: 'The database did not accept connections.',
   database_missing: 'The database does not exist in its container.',
+  database_denied: "The database refuses its administrator's password.",
   database_stopped: 'The database no longer runs: start it, then back it up.',
   copy_running: 'Its server still runs another backup or a restore of this database.',
   copy_interrupted: "The server's agent stopped during the backup.",
@@ -100,6 +101,8 @@ export interface Backup {
   readonly sizeBytes: number | null;
   readonly sha256: string | null;
   readonly parts: number | null;
+  /** The tables its server counted, which a restore brings back; null when it could not. */
+  readonly tables: number | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly endedAt: Date | null;

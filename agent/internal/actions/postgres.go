@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
@@ -24,6 +25,9 @@ func (postgresEngine) keeps(name string) bool          { return postgresKeeps(na
 func (postgresEngine) client() docker.ExecConfig       { return postgresClient() }
 func (postgresEngine) dumpCause(string) string         { return causeDumpFailed }
 func (postgresEngine) restoreCause(said string) string { return postgresRestoreCause(said) }
+func (postgresEngine) leaves() string                  { return "" }
+
+func (postgresEngine) load(context.Context, databaseClient, databaseRestore) error { return nil }
 
 // accepts refuses one name twice: PostgreSQL's logins have one password each.
 func (postgresEngine) accepts(database string, logins []databaseLogin) bool {
@@ -43,8 +47,12 @@ func (postgresEngine) configure(ctx context.Context, client databaseClient, data
 	return postgresAsk(ctx, client, script)
 }
 
-func (postgresEngine) dumpable(ctx context.Context, client databaseClient, database string) error {
-	return postgresAsk(ctx, client, []byte(postgresPresent(database)))
+func (postgresEngine) tables(ctx context.Context, client databaseClient, database string) (uint32, error) {
+	output, code, err := client.run(ctx, []byte(postgresTables(database)))
+	if err != nil {
+		return 0, err
+	}
+	return postgresTablesAnswer(output, code)
 }
 
 func (postgresEngine) dump(database, action string) docker.ExecConfig {
@@ -58,20 +66,20 @@ func (postgresEngine) endDump(ctx context.Context, client databaseClient, action
 // restoresUnder refuses a login: the agent finds one, and needs no password of it.
 func (postgresEngine) restoresUnder(login *databaseLogin) bool { return login == nil }
 
-func (postgresEngine) restore(ctx context.Context, client databaseClient, database string, _ *databaseLogin, action string) (docker.ExecConfig, error) {
-	output, code, err := client.run(ctx, []byte(postgresEmpty(database)))
+func (postgresEngine) restore(ctx context.Context, client databaseClient, backup databaseRestore) (docker.ExecConfig, error) {
+	output, code, err := client.run(ctx, []byte(postgresEmpty(backup.database)))
 	if err != nil {
 		return docker.ExecConfig{}, err
 	}
-	login, err := postgresEmptyAnswer(database, output, code)
+	login, err := postgresEmptyAnswer(backup.database, output, code)
 	if err != nil {
 		return docker.ExecConfig{}, err
 	}
-	return postgresRestore(database, login, action), nil
+	return postgresRestore(backup.database, login, backup.action), nil
 }
 
-func (postgresEngine) endRestore(ctx context.Context, client databaseClient, database string, _ *databaseLogin, action string) error {
-	return postgresAsk(ctx, client, []byte(postgresEndRestore(database, action)))
+func (postgresEngine) endRestore(ctx context.Context, client databaseClient, backup databaseRestore) error {
+	return postgresAsk(ctx, client, []byte(postgresEndRestore(backup.database, backup.action)))
 }
 
 // postgresAsk runs a script that ends with `done`, and nothing else.
@@ -183,9 +191,27 @@ COMMIT;
 `
 )
 
-// postgresPresent only asks whether the engine answers and has database.
-func postgresPresent(database string) string {
-	return strings.ReplaceAll(postgresPresence, "{database}", database) + "\\echo done\n"
+// postgresTables asks whether the engine answers and has database, and counts the tables that a dump
+// holds and a restore brings back: those of its schemas, partitions and those of its extensions
+// included, and no temporary one.
+func postgresTables(database string) string {
+	return strings.ReplaceAll(postgresPresence+`\connect "{database}"
+SELECT count(*) AS tables FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'p') AND c.relpersistence <> 't' AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' \gset
+\echo tables :tables
+`, "{database}", database)
+}
+
+// postgresTablesAnswer reads that count.
+func postgresTablesAnswer(output string, code int) (uint32, error) {
+	text, found := strings.CutPrefix(strings.TrimSuffix(output, "\n"), "tables ")
+	if count, err := strconv.ParseUint(text, 10, 32); code == 0 && found && err == nil {
+		return uint32(count), nil
+	}
+	if code == 0 && output == "done\n" {
+		return 0, errors.New("the database client answered another question")
+	}
+	return 0, postgresAnswer(output, code)
 }
 
 // postgresDump is pg_dump as the agent runs it, of one database, for the backup of action (ADR 0038).

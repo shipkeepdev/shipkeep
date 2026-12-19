@@ -95,6 +95,7 @@ func TestEnginesAreTheOnesTheControlPlaneOffers(t *testing.T) {
 		}
 		answer(w, http.StatusOK, map[string]any{"items": []any{
 			map[string]any{"id": "mysql", "name": "MySQL", "license": "GPL-2.0", "minMemoryBytes": 512 << 20, "versions": []any{map[string]any{"major": "9.7"}, map[string]any{"major": "8.4"}}},
+			map[string]any{"id": "redis", "name": "Redis", "license": "AGPL-3.0", "minMemoryBytes": 512 << 20, "dataMemoryPercent": 33, "versions": []any{map[string]any{"major": "8.2"}}},
 			map[string]any{"id": "later\x1b[31m", "license": "MIT", "minMemoryBytes": 256 << 20, "versions": []any{}},
 		}})
 	})
@@ -102,7 +103,8 @@ func TestEnginesAreTheOnesTheControlPlaneOffers(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, h.err.String())
 	}
 	lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")
-	if len(lines) != 3 || strings.Join(strings.Fields(lines[1]), " ") != "mysql 9.7, 8.4 512Mi GPL-2.0" || strings.Contains(lines[2], "\x1b") {
+	if len(lines) != 4 || strings.Join(strings.Fields(lines[1]), " ") != "mysql 9.7, 8.4 512Mi - GPL-2.0" ||
+		strings.Join(strings.Fields(lines[2]), " ") != "redis 8.2 512Mi 33 % of it AGPL-3.0" || strings.Contains(lines[3], "\x1b") {
 		t.Fatalf("engines = %q", h.out.String())
 	}
 }
@@ -122,9 +124,19 @@ func TestADatabaseOfAnotherEngine(t *testing.T) {
 		}
 	}
 	// Both are reached with the scheme their drivers read.
-	for engine, scheme := range map[string]string{"mysql": "mysql", "mariadb": "mysql", "postgresql": "postgresql"} {
-		if got := (&database{Engine: engine}).scheme(); got != scheme {
+	for engine, want := range map[string]string{"mysql": "mysql/app", "mariadb": "mysql/app", "postgresql": "postgresql/app", "redis": "redis/0"} {
+		one := &database{Engine: engine}
+		if got := one.scheme() + "/" + one.database(); got != want {
 			t.Errorf("%s: %s", engine, got)
+		}
+	}
+	data := int64(177 << 20)
+	for want, one := range map[string]*database{
+		"1Gi": {MemoryBytes: 1 << 30},
+		"512Mi, 177Mi of it for data: once that is full, it refuses writes and still reads": {MemoryBytes: 512 << 20, DataMemoryBytes: &data},
+	} {
+		if got := one.memory(); got != want {
+			t.Errorf("memory = %q, want %q", got, want)
 		}
 	}
 }

@@ -400,28 +400,30 @@ export class AgentActions {
   }
 
   /**
-   * Takes the passwords out of a `ConfigureDatabase` that has ended, the random bytes out of a
-   * `DumpDatabase`, and the target's key and the login's password out of a `RestoreDatabase` with
-   * them, in the transaction that ends it (ADR 0038, sections 4, 6 and 7): the queue keeps its history, encrypted, and no
-   * secret with it. An expired `ConfigureDatabase` or `RestoreDatabase` is not sent again, since it
+   * Takes the passwords out of a `ConfigureDatabase` that has ended, the administrator's password and
+   * the random bytes out of a `DumpDatabase`, and the target's key and both passwords out of a
+   * `RestoreDatabase` with them, in the transaction that ends it (ADR 0038, sections 4, 6 and 7): the
+   * queue keeps its history, encrypted, and no secret with it. An expired `ConfigureDatabase` or `RestoreDatabase` is not sent again, since it
    * has nothing to undo (`deliverable`); an expired dump is, as it was.
    */
   private async forgetSecrets(record: AgentActionRecord): Promise<void> {
     if (!WITH_SECRETS.has(record.kind)) return;
     const request = fromBinary(ActionRequestSchema, record.payload);
-    if (request.action.case === 'configureDatabase')
-      for (const login of request.action.value.logins) login.password = '';
-    else if (request.action.case === 'restoreDatabase' && request.action.value.s3Target) {
-      request.action.value.s3Target.identity = '';
-      request.action.value.s3Target.firstLine = '';
-      if (request.action.value.login) request.action.value.login.password = '';
-    } else if (
-      request.action.case === 'dumpDatabase' &&
-      request.action.value.s3Target &&
-      record.state !== 'expired'
-    )
-      request.action.value.s3Target.firstLine = '';
-    else return;
+    const { action } = request;
+    if (action.case === 'configureDatabase') {
+      for (const login of action.value.logins) login.password = '';
+      action.value.administratorPassword = '';
+    } else if (action.case === 'restoreDatabase') {
+      if (action.value.s3Target) {
+        action.value.s3Target.identity = '';
+        action.value.s3Target.firstLine = '';
+      }
+      if (action.value.login) action.value.login.password = '';
+      action.value.administratorPassword = '';
+    } else if (action.case === 'dumpDatabase' && record.state !== 'expired') {
+      if (action.value.s3Target) action.value.s3Target.firstLine = '';
+      action.value.administratorPassword = '';
+    } else return;
     await this.store.replacePayload(
       record.organizationId,
       record.id,

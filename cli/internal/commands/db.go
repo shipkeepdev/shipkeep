@@ -18,16 +18,18 @@ import (
 )
 
 type database struct {
-	ID          string  `json:"id"`
-	Name        string  `json:"name"`
-	Engine      string  `json:"engine"`
-	Major       string  `json:"major"`
-	Image       string  `json:"image"`
-	CPUMillis   int64   `json:"cpuMillis"`
-	MemoryBytes int64   `json:"memoryBytes"`
-	DiskBytes   int64   `json:"diskBytes"`
-	State       string  `json:"state"`
-	Failure     *string `json:"failure"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Engine      string `json:"engine"`
+	Major       string `json:"major"`
+	Image       string `json:"image"`
+	CPUMillis   int64  `json:"cpuMillis"`
+	MemoryBytes int64  `json:"memoryBytes"`
+	// DataMemoryBytes is what its data may fill of its memory, for an engine that keeps it there.
+	DataMemoryBytes *int64  `json:"dataMemoryBytes"`
+	DiskBytes       int64   `json:"diskBytes"`
+	State           string  `json:"state"`
+	Failure         *string `json:"failure"`
 	// Update is the newer image of its version, when there is one.
 	Update *struct {
 		Version string `json:"version"`
@@ -134,7 +136,9 @@ func (a *App) dbEngines(ctx context.Context, args []string) error {
 			ID             string `json:"id"`
 			License        string `json:"license"`
 			MinMemoryBytes int64  `json:"minMemoryBytes"`
-			Versions       []struct {
+			// DataMemoryPercent is set for an engine that keeps its data in memory.
+			DataMemoryPercent *int64 `json:"dataMemoryPercent"`
+			Versions          []struct {
 				Major string `json:"major"`
 			} `json:"versions"`
 		} `json:"items"`
@@ -143,14 +147,18 @@ func (a *App) dbEngines(ctx context.Context, args []string) error {
 		return err
 	}
 	table := tabwriter.NewWriter(a.Out, 0, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(table, "ENGINE\tVERSIONS\tLEAST MEMORY\tLICENSE")
+	_, _ = fmt.Fprintln(table, "ENGINE\tVERSIONS\tLEAST MEMORY\tDATA IN MEMORY\tLICENSE")
 	for _, item := range answer.Items {
 		versions := make([]string, 0, len(item.Versions))
 		for _, version := range item.Versions {
 			versions = append(versions, client.Clean(version.Major))
 		}
-		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\n",
-			client.Clean(item.ID), strings.Join(versions, ", "), binarySize(item.MinMemoryBytes), client.Clean(item.License))
+		data := "-"
+		if item.DataMemoryPercent != nil {
+			data = fmt.Sprintf("%d %% of it", *item.DataMemoryPercent)
+		}
+		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n",
+			client.Clean(item.ID), strings.Join(versions, ", "), binarySize(item.MinMemoryBytes), data, client.Clean(item.License))
 	}
 	if err := table.Flush(); err != nil {
 		return fmt.Errorf("write the table: %w", err)
@@ -161,11 +169,11 @@ func (a *App) dbEngines(ctx context.Context, args []string) error {
 func (a *App) dbCreate(ctx context.Context, name string, args []string) error {
 	set := a.flags("db create")
 	where := a.targetFlags(set)
-	engine := set.String("engine", "postgresql", "postgresql, mysql or mariadb: shipkeep db engines shows what is offered")
+	engine := set.String("engine", "postgresql", "postgresql, mysql, mariadb or redis: shipkeep db engines shows what is offered")
 	version := set.String("version", "", "version of the engine, such as 18 or 8.4; by default the newest one offered")
 	cpu := set.String("cpu", "", "CPU limit, such as 500m or 2; by default 1")
 	memory := set.String("memory", "", "memory limit, such as 512Mi or 4Gi; by default 1Gi")
-	disk := set.String("disk", "", "what its server keeps for its data, such as 20Gi; by default 10Gi")
+	disk := set.String("disk", "", "what its server keeps for its data, such as 20Gi; by default 10Gi, or more for a large Redis")
 	server := set.String("server", "", "server ID; by default Shipkeep chooses the server")
 	noWait, timeout := a.dbWaitFlags(set)
 	if err := parse(set, args); err != nil {
@@ -247,8 +255,8 @@ func (a *App) dbShow(ctx context.Context, name string, args []string) error {
 	}
 	address := client.Clean(found.Address)
 	_, _ = fmt.Fprintf(table, "Server\t%s\nCPU\t%dm\nMemory\t%s\nDisk\t%s\nAddress\t%s\nURL\t%s\n",
-		client.Clean(found.Server.Name), found.CPUMillis, binarySize(found.MemoryBytes), found.disk(),
-		address, fmt.Sprintf("%s://app:***@%s:%d/app", found.scheme(), address, found.Port))
+		client.Clean(found.Server.Name), found.CPUMillis, found.memory(), found.disk(),
+		address, fmt.Sprintf("%s://app:***@%s:%d/%s", found.scheme(), address, found.Port, found.database()))
 	_, _ = fmt.Fprintf(table, "Last backup\t%s\nBackup schedule\t%s\n", found.Backup.last(), found.Backup.plan())
 	if err := table.Flush(); err != nil {
 		return fmt.Errorf("write the table: %w", err)
@@ -464,6 +472,23 @@ func (d *database) scheme() string {
 		return "mysql"
 	}
 	return client.Clean(d.Engine)
+}
+
+// database is the one in that URL: Redis numbers its databases.
+func (d *database) database() string {
+	if d.Engine == "redis" {
+		return "0"
+	}
+	return "app"
+}
+
+// memory says what the data may fill of it, where it stays there.
+func (d *database) memory() string {
+	if d.DataMemoryBytes == nil {
+		return binarySize(d.MemoryBytes)
+	}
+	return fmt.Sprintf("%s, %s of it for data: once that is full, it refuses writes and still reads",
+		binarySize(d.MemoryBytes), binarySize(*d.DataMemoryBytes))
 }
 
 func (d *database) engine() string {

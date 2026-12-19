@@ -73,6 +73,7 @@ import { coresText, databaseLink, earlierVersion, refusalOf } from './database-v
               [places]="places()"
               [engine]="b.engine"
               [versions]="versions()"
+              [kind]="engine()"
               [minMemoryGib]="minMemoryGib()"
             />
           } @else {
@@ -142,7 +143,7 @@ export class RestorePanel {
   protected readonly places = signal<readonly Place[] | null>(null);
   /** The engine of the backup as it is offered now; without it, the backup's own version is. */
   private readonly engines = signal<readonly Engine[]>([]);
-  private readonly engine = computed(() =>
+  protected readonly engine = computed(() =>
     this.engines().find(({ id }) => id === this.backup()?.engine),
   );
   protected readonly minMemoryGib = computed(

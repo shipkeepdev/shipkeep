@@ -9,6 +9,7 @@ import {
   databaseRow,
   insertRow,
   restoreRow,
+  restoreTestRow,
 } from '../../testing/database-rows';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
@@ -32,6 +33,7 @@ describe('organization export against PostgreSQL', () => {
   const SECRET_VALUE = 'sk_test_fake_secret_value_7f3a9c';
   const REGISTRY_PASSWORD = 'fake-registry-password-91b2';
   const DATABASE_CIPHERTEXT = 'fake-database-password-ciphertext-55ae';
+  const ADMINISTRATOR_CIPHERTEXT = 'fake-administrator-password-ciphertext-90be';
   const BACKUP_KEY_ID = 'FAKEKEYFAKEKEY000001';
   const BACKUP_SECRET = 'sk_test_fake_backup_secret';
   const BACKUP_RECIPIENT = `age1pq1${'q'.repeat(1952)}`;
@@ -44,6 +46,7 @@ describe('organization export against PostgreSQL', () => {
     BACKUP_RECIPIENT,
     BACKUP_IDENTITY,
     DATABASE_CIPHERTEXT,
+    ADMINISTRATOR_CIPHERTEXT,
   ];
   let bearer = '';
 
@@ -163,12 +166,30 @@ describe('organization export against PostgreSQL', () => {
       created_at: new Date(),
       given_from: new Date(),
     });
-    // A backup of it, whose archive is in the organization's own bucket.
+    // Another, whose engine's administrator has a password as well (ADR 0038, section 4).
+    await insertRow(
+      admin,
+      'databases',
+      databaseRow(fixture, {
+        name: 'cache-db',
+        engine: 'redis',
+        major: '8.2',
+        administrator_password_enc: Buffer.from(ADMINISTRATOR_CIPHERTEXT),
+      }),
+    );
+    // A backup of the first, whose archive is in the organization's own bucket.
     const schedule = backupScheduleRow(database);
     await insertRow(admin, 'backup_schedules', schedule);
     const backup = backupRow(database, { scheduled: true, schedule_id: schedule.id });
     await insertRow(admin, 'backups', backup);
     await insertRow(admin, 'restores', restoreRow(backup, database));
+    const tested = {
+      state: 'failed',
+      reason: 'tables_differ',
+      found_tables: 11,
+      ended_at: new Date(),
+    };
+    await insertRow(admin, 'restore_tests', restoreTestRow(backup, nodeId, tested));
     // The DPA its owner accepted for it (#711).
     await admin.query(
       `INSERT INTO legal_acceptances (id, user_id, organization_id, document, version, accepted_at)
@@ -202,7 +223,11 @@ describe('organization export against PostgreSQL', () => {
        UNION ALL SELECT encode(secret_enc, 'base64') FROM backups
        UNION ALL SELECT encode(secret_enc, 'hex') FROM backups
        UNION ALL SELECT encode(password_enc, 'base64') FROM database_logins
-       UNION ALL SELECT encode(password_enc, 'hex') FROM database_logins`,
+       UNION ALL SELECT encode(password_enc, 'hex') FROM database_logins
+       UNION ALL SELECT encode(administrator_password_enc, 'base64') FROM databases
+         WHERE administrator_password_enc IS NOT NULL
+       UNION ALL SELECT encode(administrator_password_enc, 'hex') FROM databases
+         WHERE administrator_password_enc IS NOT NULL`,
     );
     secretMaterial.push(...stored.rows.map((row) => row.value));
   });
@@ -339,7 +364,12 @@ describe('organization export against PostgreSQL', () => {
         major: '18',
         diskBytes: '10737418240',
       }),
+      expect.objectContaining({ name: 'cache-db', engine: 'redis' }),
     ]);
+    for (const database of byType('database'))
+      expect(Object.keys(database).filter((key) => /password|administrator/i.test(key))).toEqual(
+        [],
+      );
     const [login] = byType('database_login');
     expect(login).toMatchObject({ databaseId: byType('database')[0]?.['id'], name: 'app' });
     expect(Object.keys(login).sort()).toEqual([
@@ -355,6 +385,7 @@ describe('organization export against PostgreSQL', () => {
         databaseId: byType('database')[0]?.['id'],
         cron: '0 3 * * *',
         keep: 14,
+        restoreTestsSince: null,
       }),
     ]);
     expect(byType('backup')).toEqual([
@@ -389,6 +420,20 @@ describe('organization export against PostgreSQL', () => {
         state: 'restoring',
         failure: null,
       }),
+    ]);
+    expect(byType('restore_test')).toEqual([
+      {
+        type: 'restore_test',
+        id: byType('backup')[0]?.['id'],
+        databaseId: byType('database')[0]?.['id'],
+        nodeId: expect.any(String) as string,
+        state: 'failed',
+        reason: 'tables_differ',
+        expectedTables: 12,
+        foundTables: 11,
+        createdAt: expect.any(String) as string,
+        endedAt: expect.any(String) as string,
+      },
     ]);
     expect(byType('audit_event').map((event) => event['action'])).toEqual(
       expect.arrayContaining(['organization.created', 'secret.set', 'organization.exported']),

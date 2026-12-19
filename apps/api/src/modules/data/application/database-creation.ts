@@ -33,6 +33,7 @@ import {
   VOLUME_NAME,
 } from '../domain/database';
 import { placeDatabase } from '../domain/database-placement';
+import { engineRuntime } from '../domain/engine-runtime';
 
 import {
   DATABASE_LOGINS,
@@ -112,7 +113,10 @@ export class DatabaseCreation {
       volume: dockerVolumeName(id, VOLUME_NAME),
       volumeMade: false,
     };
-    await this.store.create(database, place);
+    const administrator = engineRuntime(database.engine).administered
+      ? newPassword(randomBytes(32))
+      : undefined;
+    await this.store.create(database, place, administrator);
     await this.logins.add(
       { ...target, databaseId: id },
       ENGINE_LOGIN,

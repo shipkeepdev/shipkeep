@@ -32,8 +32,8 @@ export type DatabaseForm = FormGroup<{
   diskGib: FormControl<number | null>;
 }>;
 /** What a new database is, created empty or from a backup (SPEC 5.4). */
-export const databaseForm = (): DatabaseForm =>
-  new FormGroup({
+export function databaseForm(): DatabaseForm {
+  const form: DatabaseForm = new FormGroup({
     place: new FormControl('', { nonNullable: true, validators: [required] }),
     name: new FormControl('', {
       nonNullable: true,
@@ -45,13 +45,38 @@ export const databaseForm = (): DatabaseForm =>
     memoryGib: size(SIZES.memoryGib),
     diskGib: size(SIZES.diskGib),
   });
+  // The least disk of some engines follows their memory, and so does one that nobody chose.
+  const { memoryGib, diskGib } = form.controls;
+  memoryGib.valueChanges.subscribe(() => {
+    diskGib.updateValueAndValidity();
+    const short = diskGib.errors?.['min'] as { readonly min: number } | undefined;
+    if (short && diskGib.pristine) diskGib.setValue(short.min);
+  });
+  return form;
+}
+
+/** What an engine with its data in memory takes of the disk at least, in steps of the field. */
+export function leastDiskGib(
+  engine: Pick<Engine, 'leastDiskPercent'> | undefined,
+  memoryGib: number | null,
+): number {
+  const { min, step } = SIZES.diskGib;
+  const least = ((memoryGib ?? 0) * (engine?.leastDiskPercent ?? 0)) / 100;
+  return Math.max(min, Math.ceil(least / step) * step);
+}
 
 /**
- * Takes what the engine allows: its versions, the newest when the one chosen is not among them, and
- * its least memory.
+ * Takes what the engine allows: its versions, the newest when the one chosen is not among them, its
+ * least memory, and the disk that goes with it.
  */
-export function offer(form: DatabaseForm, { versions, minMemoryBytes }: Engine): void {
-  const { major, memoryGib } = form.controls;
+export function offer(form: DatabaseForm, engine: Engine): void {
+  const { versions, minMemoryBytes } = engine;
+  const { major, memoryGib, diskGib } = form.controls;
+  diskGib.setValidators([
+    required,
+    (control) => Validators.min(leastDiskGib(engine, memoryGib.value))(control),
+    Validators.max(SIZES.diskGib.max),
+  ]);
   if (!versions.some((version) => version.major === major.value))
     major.setValue(versions[0]?.major ?? '');
   memoryGib.setValidators([

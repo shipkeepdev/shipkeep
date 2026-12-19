@@ -64,6 +64,10 @@ describe('how applications reach a database', () => {
     expect(connectionUrl(DATABASE)).toBe(
       'postgresql://app:•••@pg-factures.production.lumen.internal:5432/app',
     );
+    // Redis numbers its databases.
+    expect(connectionUrl({ ...DATABASE, engine: 'redis', port: 6379 })).toBe(
+      'redis://app:•••@pg-factures.production.lumen.internal:6379/0',
+    );
     expect(configLines(DATABASE)).toBe('databases:\n  - ref: pg-factures\n    env: DATABASE_URL\n');
   });
 

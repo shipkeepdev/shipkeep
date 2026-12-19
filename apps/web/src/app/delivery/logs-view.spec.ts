@@ -225,6 +225,19 @@ describe('the level of a line of a database (ADR 0038)', () => {
         'plain',
         '[Entrypoint]: Initializing database files',
       ],
+      [
+        '7:M 19 Dec 2026 19:59:29.249 * Ready to accept connections tcp',
+        'NOTICE',
+        'plain',
+        'Ready to accept connections tcp',
+      ],
+      [
+        '7:C 19 Dec 2026 19:59:29.163 # WARNING Memory overcommit must be enabled!',
+        'WARNING',
+        'warn',
+        'WARNING Memory overcommit must be enabled!',
+      ],
+      ['184:C 9 Dec 2026 09:09:29.163 . a detail', 'DEBUG', 'plain', 'a detail'],
     ] as const)
       expect(leveled(line)).toEqual({ level, tone, text });
   });
@@ -238,6 +251,8 @@ describe('the level of a line of a database (ADR 0038)', () => {
       'ERRORS: 3',
       '[ERROR] an application wrote this',
       '2026-12-19 16:06:11 0 [Debug] mariadbd: not a level',
+      '7:M 19 Dec 2026 19:59:29.249 ! not one of Redis',
+      '# a title an application wrote',
       `${at}nothing known: 3`,
       `${'2026-'.repeat(4000)}LOG: x`,
     ])
