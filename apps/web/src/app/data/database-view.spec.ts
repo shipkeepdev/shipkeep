@@ -175,6 +175,7 @@ describe('what went wrong', () => {
       'backup_target_removed',
       'backup_target_unreadable',
       'backup_major_newer',
+      'backup_major_differs',
       'backup_restoring',
       'database_unrestored',
       'database_restoring',

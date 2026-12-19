@@ -103,6 +103,8 @@ const ENGINES: ReadonlyMap<
     readonly keepsConnections?: true;
     /** It changes no password while a backup reads it. */
     readonly waitsForBackups?: true;
+    /** Its backups come back in the version that made them alone. */
+    readonly restoresSameMajor?: true;
     /** What its license asks, where that is not an open source one. */
     readonly license?: string;
     /** A name someone could give one. */
@@ -164,6 +166,7 @@ const ENGINES: ReadonlyMap<
       database: 'app',
       options: '?directConnection=true',
       waitsForBackups: true,
+      restoresSameMajor: true,
       license:
         'The license of MongoDB (SSPL) is not an open source one. It asks nothing of apps that keep their data there, but does of whoever offers MongoDB itself to others as a service.',
       example: 'mongo-catalogue',
@@ -175,6 +178,8 @@ export const keepsConnections = (engine: string): boolean =>
   ENGINES.get(engine)?.keepsConnections === true;
 export const waitsForBackups = (engine: string): boolean =>
   ENGINES.get(engine)?.waitsForBackups === true;
+export const restoresSameMajor = (engine: string): boolean =>
+  ENGINES.get(engine)?.restoresSameMajor === true;
 export const licenseNote = (engine: string): string | null => ENGINES.get(engine)?.license ?? null;
 export const engineLogo = (engine: string): BrandName | null => ENGINES.get(engine)?.logo ?? null;
 export const exampleName = (engine: string): string => ENGINES.get(engine)?.example ?? 'main-db';
@@ -350,6 +355,7 @@ const REFUSED: ReadonlyMap<string, string> = new Map([
     'backup_major_newer',
     'This backup comes from a later version of the engine: choose that version, or a later one.',
   ],
+  ['backup_major_differs', 'A backup of this engine only comes back in the version that made it.'],
   [
     'database_unrestored',
     'This database does not hold the backup it was created from yet: start it, which restores that one again.',

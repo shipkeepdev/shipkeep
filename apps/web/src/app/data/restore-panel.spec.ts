@@ -172,6 +172,13 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
     expect(sent[0]?.[2]).toMatchObject({ major: '8.4', memoryBytes: 2 ** 29 });
   });
 
+  it('offers no other version than its own for a backup of MongoDB', async () => {
+    const panel = await open({ ...BACKUP, engine: 'mongodb', major: '8.0' });
+    await panel.press('Change its name, place or size');
+    const versions = [...panel.root.querySelectorAll('#database-version option')];
+    expect(versions.map((one) => one.textContent)).toEqual(['8.0']);
+  });
+
   it('asks for nothing the control plane would refuse', async () => {
     const panel = await open({ ...BACKUP, databaseName: 'a'.repeat(31) + '-bcdefghi' });
     // The longest name has 40 characters, and none ends with a hyphen before its suffix.
