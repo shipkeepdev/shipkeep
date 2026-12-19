@@ -28,8 +28,9 @@ const PAGE = 1000;
  * without holding a transaction across the response: the organization, its members, projects,
  * environments, role bindings, its quotas and usage, applications with their configuration,
  * secrets and registry credentials by name and version only, its GitHub App without its keys,
- * releases, deployments, domains, servers, volumes without what they hold, and its whole audit
- * log. Never a secret value, a token, a hash or a key.
+ * releases, deployments, domains, servers, volumes and databases without what they hold, the
+ * databases' logins by name only, and its whole audit log. Never a secret value, a token, a hash
+ * or a key.
  */
 @Injectable()
 export class OrganizationExport {
