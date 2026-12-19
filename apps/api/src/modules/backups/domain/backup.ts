@@ -24,6 +24,7 @@ const FAILURES = {
     'A view of the database refers to something that no longer exists, so the engine dumps nothing. Remove it or repair it, then back the database up.',
   database_not_ready: 'The database did not accept connections.',
   database_missing: 'The database does not exist in its container.',
+  database_denied: "The database refuses its administrator's password.",
   database_stopped: 'The database no longer runs: start it, then back it up.',
   copy_running: 'Its server still runs another backup or a restore of this database.',
   copy_interrupted: "The server's agent stopped during the backup.",

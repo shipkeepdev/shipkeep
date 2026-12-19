@@ -473,6 +473,8 @@ message DumpDatabase {
   S3Target s3_target = 3;
   // Database name inside the engine. Validated per engine.
   string database = 4;
+  // As in ConfigureDatabase, which gave it to the engine.
+  string administrator_password = 5 [debug_redact = true];
 }
 
 // Engine-native restore of a backup into a managed database that exists and holds nothing (ADR 0038,
@@ -494,15 +496,19 @@ message RestoreDatabase {
   uint64 expected_size_bytes = 7;
   // MySQL and MariaDB only, and required there: the login of the application, as ConfigureDatabase
   // made it. The restore runs under it, and these engines let no one else in without its password.
-  // Refused for PostgreSQL, whose agent finds a login that needs none inside the container.
+  // Refused for PostgreSQL, whose agent finds a login that needs none inside the container, and for
+  // Redis, where only the administrator loads a backup.
   DatabaseLogin login = 8;
+  // As in ConfigureDatabase, which gave it to the engine.
+  string administrator_password = 9 [debug_redact = true];
 }
 
 // One login of a managed database (ADR 0038).
 message DatabaseLogin {
   // `^[a-z][a-z0-9_]{0,30}$`, and no name the engine or the agent keeps: for PostgreSQL, `postgres`,
   // `public`, `none`, `pg_...` and `<database>_owner`; for MySQL and MariaDB, `root`, `mysql`,
-  // `mariadb`, `healthcheck`, `event_scheduler`, `public`, `none`, `current_...` and `shipkeep_...`.
+  // `mariadb`, `healthcheck`, `event_scheduler`, `public`, `none`, `current_...` and `shipkeep_...`;
+  // for Redis, `default`, `shipkeep` and `shipkeep_...`.
   string name = 1;
   // 43 ASCII letters and digits: 32 random bytes in base 62. Nothing in it needs escaping.
   string password = 2 [debug_redact = true];
@@ -512,23 +518,28 @@ message DatabaseLogin {
 // own client does it as an exec in the database's container, with fixed arguments. Any other login
 // of the engine but its administrator is closed, and its sessions end. Repeating it changes nothing.
 message ConfigureDatabase {
-  // The engine the container was created with (`ContainerSpec.database_engine`). PostgreSQL, MySQL
-  // and MariaDB for now.
+  // The engine the container was created with (`ContainerSpec.database_engine`). PostgreSQL, MySQL,
+  // MariaDB and Redis for now.
   DatabaseEngine engine = 1;
   string container_id = 2;
   // The database the logins own, which exists already: `^[a-z][a-z0-9_]{0,30}$`, and not one of the
-  // engine's own.
+  // engine's own. Redis numbers its databases, and its login has them all: the name only has to match.
   string database = 3;
   // The whole set, never a difference: 1 login, or 2 while a password is rotated.
   //
-  // PostgreSQL: two logins have distinct names. MySQL and MariaDB: they have one name and two
+  // PostgreSQL: two logins have distinct names. MySQL, MariaDB and Redis: they have one name and two
   // passwords, and are then one login that accepts both, the first being its new one. The other form
   // is refused for each engine.
   //
-  // MySQL and MariaDB do not say which password opened a session. The open sessions of a login whose
+  // None of the three says which password opened a session. The open sessions of a login whose
   // password changes stay when one of its passwords was accepted before, and end when none was: a
   // leaked password is replaced by a single new one.
   repeated DatabaseLogin logins = 4;
+  // Redis only, and required there: the password of the engine's administrator, `shipkeep`, with the
+  // grammar of a login's. Redis cannot keep a login to the inside of its container, so this one has a
+  // password, which no application gets. The first ConfigureDatabase of a new database sets it. Refused
+  // for PostgreSQL, MySQL and MariaDB, whose administrator is let in from inside alone.
+  string administrator_password = 5 [debug_redact = true];
 }
 
 // Replace the WireGuard peer set of the node.

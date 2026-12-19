@@ -1,11 +1,14 @@
 package actions
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"strings"
 	"time"
 
@@ -52,7 +55,7 @@ func (s *databaseSettings) dumpHandler() Handler {
 func dumpDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (journal.Plan, error) {
 	action := req.GetDumpDatabase()
 	ref, database, id := action.GetContainerId(), action.GetDatabase(), req.GetActionId()
-	engine, err := knownEngine(action.GetEngine())
+	engine, err := knownEngine(action.GetEngine(), action.GetAdministratorPassword())
 	if err != nil {
 		return journal.Plan{}, err
 	}
@@ -75,7 +78,7 @@ func dumpDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (journ
 			if idle {
 				return nil
 			}
-			return settings.endCopy(ctx, ref, engine, func(ctx context.Context, client databaseClient) error { return engine.endDump(ctx, client, id) })
+			return settings.endCopy(ctx, ref, engine, "", func(ctx context.Context, client databaseClient) error { return engine.endDump(ctx, client, id) })
 		},
 	}}}, nil
 }
@@ -199,7 +202,10 @@ func (s *databaseSettings) exitCode(ctx context.Context, id string) (int, error)
 // engine said that no session is left. One that does not answer, or keeps a session, is asked again:
 // only other copies of this server wait meanwhile. After ten minutes, a call that Docker never answered
 // included, the journal tries again when the action comes back.
-func (s *databaseSettings) endCopy(ctx context.Context, ref string, engine databaseEngine, end func(context.Context, databaseClient) error) error {
+//
+// leaves is the file a restore may have left in clear, or nothing. A database that stopped meanwhile
+// removes none: Docker empties it on its volume.
+func (s *databaseSettings) endCopy(ctx context.Context, ref string, engine databaseEngine, leaves string, end func(context.Context, databaseClient) error) error {
 	ctx, cancel := context.WithTimeout(ctx, s.closing)
 	defer cancel()
 	for {
@@ -207,14 +213,18 @@ func (s *databaseSettings) endCopy(ctx context.Context, ref string, engine datab
 		// A paused container keeps its sessions, and answers nobody until it goes on.
 		paused := container.State.Status == "paused"
 		var caused causeError
+		stopped := errors.As(err, &caused) && !paused
 		switch {
-		case errors.Is(err, docker.ErrNotFound), errors.Is(err, errForeign), errors.Is(err, errNotDatabase), errors.As(err, &caused) && !paused:
+		case errors.Is(err, docker.ErrNotFound), errors.Is(err, errForeign), errors.Is(err, errNotDatabase), stopped && leaves == "":
 			return nil // gone or stopped, and the copy with it, or never copied
-		case err != nil && !paused:
+		case err != nil && !paused && !stopped:
 			return err
 		}
 		client := databaseClient{settings: s, container: container.ID, config: engine.client()}
-		if err == nil {
+		switch {
+		case stopped:
+			err = s.empty(ctx, container.ID, leaves)
+		case err == nil:
 			err = end(ctx, client)
 		}
 		if err == nil {
@@ -224,6 +234,22 @@ func (s *databaseSettings) endCopy(ctx context.Context, ref string, engine datab
 			return fmt.Errorf("end the copy: %w", errors.Join(err, late))
 		}
 	}
+}
+
+// empty has Docker put an empty file in the place of file, in a container that does not run.
+func (s *databaseSettings) empty(ctx context.Context, container, file string) error {
+	var archive bytes.Buffer
+	files := tar.NewWriter(&archive)
+	if err := files.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: path.Base(file), Mode: 0o600}); err != nil {
+		return fmt.Errorf("write an empty file: %w", err)
+	}
+	if err := files.Close(); err != nil {
+		return fmt.Errorf("write an empty file: %w", err)
+	}
+	if err := s.engine.WriteArchive(ctx, container, path.Dir(file), &archive); err != nil {
+		return fmt.Errorf("empty the backup a restore left: %w", err)
+	}
+	return nil
 }
 
 func transferResult(outcome journal.Outcome) *agentv1.ActionResult {

@@ -29,6 +29,8 @@ const (
 	causeDatabaseNotReady = "database_not_ready"
 	// causeDatabaseMissing: the engine answers, and has no database of that name.
 	causeDatabaseMissing = "database_missing"
+	// causeDatabaseDenied: the engine answers, and takes another password of its administrator.
+	causeDatabaseDenied = "database_denied"
 )
 
 var (
@@ -48,14 +50,21 @@ type databaseLogin struct {
 
 // WithDatabases handles the actions on managed databases (ADR 0038): the engine's own client, run
 // through engine inside the database's container.
-func WithDatabases(engine ExecEngine) Option {
+func WithDatabases(engine DatabaseHost) Option {
 	return func(o *handlerOptions) {
 		o.databases = &databaseSettings{engine: engine, timeout: 2 * time.Minute, readiness: time.Minute, poll: time.Second, ending: 10 * time.Second, closing: 10 * time.Minute}
 	}
 }
 
+// DatabaseHost is the Docker a database runs in.
+type DatabaseHost interface {
+	ExecEngine
+	// WriteArchive unpacks a tar archive in a directory of a container, which may be stopped.
+	WriteArchive(ctx context.Context, id, path string, archive io.Reader) error
+}
+
 type databaseSettings struct {
-	engine ExecEngine
+	engine DatabaseHost
 	// timeout bounds an action on a database, which holds up the server's other actions; readiness
 	// is how long it waits for a database that starts, trying every poll.
 	timeout, readiness, poll time.Duration
@@ -79,7 +88,7 @@ func (s *databaseSettings) handler() Handler {
 // alone: 32 random bytes in each password make it useless for guessing one.
 func configureDatabase(settings *databaseSettings, action *agentv1.ConfigureDatabase) (journal.Plan, error) {
 	ref, database := action.GetContainerId(), action.GetDatabase()
-	engine, err := knownEngine(action.GetEngine())
+	engine, err := knownEngine(action.GetEngine(), action.GetAdministratorPassword())
 	if err != nil {
 		return journal.Plan{}, err
 	}
