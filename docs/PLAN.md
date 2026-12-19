@@ -396,7 +396,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - Acceptance: an application's files survive a deployment, a rollback and a reboot without the control plane.
 - [ ] **M5.1 Managed databases** (C + A + W, #228). Depends: M5.0, M3.7; M4.2 only to reach a database from another server.
   - PostgreSQL, MySQL, MariaDB, MongoDB, Redis with versions, credentials as secrets, connection string injection.
-  - [ ] **M5.1a** `network_aliases` and `shm_bytes` in the container spec (**action**).
+  - [x] **M5.1a** `network_aliases` and `shm_bytes` in the container spec (**action**).
   - [ ] **M5.1b** `ConfigureDatabase` for PostgreSQL (**action**).
   - [ ] **M5.1c** The engine catalogue, pinned by digest, and the databases' tables.
   - [ ] **M5.1d** Create, start, stop and restart a database; its name on the environment's network.

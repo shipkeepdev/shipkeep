@@ -1002,7 +1002,15 @@ type ContainerSpec struct {
 	Ipv4Address string `protobuf:"bytes,20,opt,name=ipv4_address,json=ipv4Address,proto3" json:"ipv4_address,omitempty"`
 	// The container's DNS search domain on a routed network, its environment's zone
 	// `<env>.<project>.internal` (ADR 0034). Required on a routed network, empty on any other.
-	DnsSearch     string `protobuf:"bytes,21,opt,name=dns_search,json=dnsSearch,proto3" json:"dns_search,omitempty"`
+	DnsSearch string `protobuf:"bytes,21,opt,name=dns_search,json=dnsSearch,proto3" json:"dns_search,omitempty"`
+	// Names the container answers to on an ordinary network besides its own (ADR 0038), at most 2 and
+	// distinct: a label `^[a-z][a-z0-9-]{0,39}$`, or `<name>.<env>.<project>.internal` with the same
+	// labels. Empty on a routed network, whose names ConfigurePrivateNetwork gives, and for a release
+	// task.
+	NetworkAliases []string `protobuf:"bytes,22,rep,name=network_aliases,json=networkAliases,proto3" json:"network_aliases,omitempty"`
+	// Size of the container's `/dev/shm` in bytes (ADR 0038). Zero means Docker's 64 MiB; otherwise
+	// between 64 MiB and `resources.memory_bytes`, since what it holds counts in the memory limit.
+	ShmBytes      uint64 `protobuf:"varint,23,opt,name=shm_bytes,json=shmBytes,proto3" json:"shm_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1182,6 +1190,20 @@ func (x *ContainerSpec) GetDnsSearch() string {
 		return x.DnsSearch
 	}
 	return ""
+}
+
+func (x *ContainerSpec) GetNetworkAliases() []string {
+	if x != nil {
+		return x.NetworkAliases
+	}
+	return nil
+}
+
+func (x *ContainerSpec) GetShmBytes() uint64 {
+	if x != nil {
+		return x.ShmBytes
+	}
+	return 0
 }
 
 // Short-lived credentials for a registry pull or push.
@@ -4131,7 +4153,7 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\n" +
 	"MODE_NEVER\x10\x01\x12\x13\n" +
 	"\x0fMODE_ON_FAILURE\x10\x02\x12\x0f\n" +
-	"\vMODE_ALWAYS\x10\x03\"\xf0\a\n" +
+	"\vMODE_ALWAYS\x10\x03\"\xb6\b\n" +
 	"\rContainerSpec\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\timage_ref\x18\x02 \x01(\tR\bimageRef\x12\x18\n" +
@@ -4157,7 +4179,9 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\fstop_timeout\x18\x13 \x01(\v2\x19.google.protobuf.DurationR\vstopTimeout\x12!\n" +
 	"\fipv4_address\x18\x14 \x01(\tR\vipv4Address\x12\x1d\n" +
 	"\n" +
-	"dns_search\x18\x15 \x01(\tR\tdnsSearch\x1a9\n" +
+	"dns_search\x18\x15 \x01(\tR\tdnsSearch\x12'\n" +
+	"\x0fnetwork_aliases\x18\x16 \x03(\tR\x0enetworkAliases\x12\x1b\n" +
+	"\tshm_bytes\x18\x17 \x01(\x04R\bshmBytes\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa5\x01\n" +
