@@ -294,6 +294,7 @@
         "properties": {
           "name": { "$ref": "#/$defs/resourceName" },
           "path": { "$ref": "#/$defs/containerPath" },
+          "size": { "$ref": "#/$defs/size" },
           "backup": {
             "type": "object",
             "additionalProperties": false,
