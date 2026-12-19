@@ -124,13 +124,14 @@ export class DatabaseController {
   async restoreInPlace(
     @Req() request: IdentityRequest,
     @Param() path: BackupPathDto,
-    @Body() { confirmation, serverId }: RestoreInPlaceDto,
+    @Body() { confirmation, serverId, leavingBehind }: RestoreInPlaceDto,
   ): Promise<DatabaseDto> {
     const context = resourceContext(request);
     const { databaseId, backupId } = path;
     await this.restores.inPlace(context, { ...target(path), databaseId }, backupId, {
       confirmation: new Secret(confirmation),
       ...(serverId === undefined ? {} : { serverId }),
+      ...(leavingBehind === undefined ? {} : { leavingBehind }),
     });
     return databaseDto(await this.databases.get(context, target(path), databaseId));
   }
