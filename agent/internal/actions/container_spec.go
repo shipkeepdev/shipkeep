@@ -29,6 +29,9 @@ const (
 	maxCPUMillis   = 256_000
 	maxMemoryBytes = 1 << 40
 	maxTmpfsBytes  = 1 << 30
+	// minShmBytes is what Docker gives /dev/shm by itself: a spec that names a size wants more.
+	minShmBytes    = 64 << 20
+	maxAliases     = 2
 	maxStopSeconds = 600
 	defaultPids    = 1024
 	maxPids        = 65_536
@@ -52,9 +55,12 @@ const (
 
 var (
 	// zone is an environment's DNS zone, `<env>.<project>.internal` (ADR 0034).
-	zone     = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}\.[a-z][a-z0-9-]{0,39}\.internal$`)
-	envName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
-	userSpec = regexp.MustCompile(`^(?:[0-9]{1,10}|[a-z_][a-z0-9_-]{0,31})(?::(?:[0-9]{1,10}|[a-z_][a-z0-9_-]{0,31}))?$`)
+	zone = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}\.[a-z][a-z0-9-]{0,39}\.internal$`)
+	// networkAlias is a label, or that label in an environment's zone (ADR 0038). No other name is
+	// given: Docker's DNS would answer it before the real one, for every container of the network.
+	networkAlias = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}(?:\.[a-z][a-z0-9-]{0,39}\.[a-z][a-z0-9-]{0,39}\.internal)?$`)
+	envName      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+	userSpec     = regexp.MustCompile(`^(?:[0-9]{1,10}|[a-z_][a-z0-9_-]{0,31})(?::(?:[0-9]{1,10}|[a-z_][a-z0-9_-]{0,31}))?$`)
 	// forbiddenRoots may never be mount targets (SPEC 2.2).
 	forbiddenRoots = []string{"/proc", "/sys", "/dev", "/etc", "/var/run", "/run"}
 	capabilities   = map[agentv1.Capability]string{
@@ -133,7 +139,10 @@ func containerConfig(spec *agentv1.ContainerSpec, workloads Workloads) (string, 
 	if host.DNS, err = dnsServers(spec.GetDnsServers()); err != nil {
 		return "", docker.ContainerConfig{}, err
 	}
-	networking, err := routedEndpoint(spec, &host)
+	if host.ShmSize, err = sharedMemory(spec); err != nil {
+		return "", docker.ContainerConfig{}, err
+	}
+	networking, err := endpoint(spec, &host)
 	if err != nil {
 		return "", docker.ContainerConfig{}, err
 	}
@@ -307,6 +316,17 @@ func resources(input *agentv1.Resources, host *docker.HostConfig) error {
 	return nil
 }
 
+// sharedMemory is the size of /dev/shm (ADR 0038), zero for Docker's own. Its pages count in the
+// container's memory, so a size above that limit, which resources has checked, is refused: the
+// kernel would kill the container before it filled.
+func sharedMemory(spec *agentv1.ContainerSpec) (int64, error) {
+	shm := spec.GetShmBytes()
+	if shm != 0 && (shm < minShmBytes || shm > min(spec.GetResources().GetMemoryBytes(), maxMemoryBytes)) {
+		return 0, errInput
+	}
+	return int64(shm), nil //nolint:gosec // bounded above
+}
+
 // diskBudget is the budget of the writable layer (ADR 0022). Zero is no budget, from control
 // planes older than the field; anything else must lie between 64 MiB and 1 TiB.
 func diskBudget(input *agentv1.Resources) (uint64, error) {
@@ -315,6 +335,36 @@ func diskBudget(input *agentv1.Resources) (uint64, error) {
 		return 0, errInput
 	}
 	return disk, nil
+}
+
+// endpoint is what the spec sets of the container's endpoint on its network: its address on a routed
+// network (ADR 0034), or its names on any other (ADR 0038), never both. A spec that names a routed
+// network without its address keeps its aliases here: onRoutedNetwork refuses it.
+func endpoint(spec *agentv1.ContainerSpec, host *docker.HostConfig) (*docker.NetworkingConfig, error) {
+	routed, err := routedEndpoint(spec, host)
+	if err != nil || len(spec.GetNetworkAliases()) == 0 {
+		return routed, err
+	}
+	aliases, err := networkAliases(spec.GetNetworkAliases())
+	if err != nil || routed != nil {
+		return nil, errInput
+	}
+	return &docker.NetworkingConfig{EndpointsConfig: map[string]docker.EndpointSettings{spec.GetNetwork(): {Aliases: aliases}}}, nil
+}
+
+// networkAliases refuses, besides anything outside networkAlias, the names others answer to: the
+// loopback's, and the `sk-` names of the network's own containers.
+func networkAliases(input []string) ([]string, error) {
+	if len(input) > maxAliases {
+		return nil, errInput
+	}
+	for index, alias := range input {
+		if !networkAlias.MatchString(alias) || alias == "localhost" || strings.HasPrefix(alias, "sk-") ||
+			slices.Contains(input[:index], alias) {
+			return nil, errInput
+		}
+	}
+	return slices.Clone(input), nil
 }
 
 // routedEndpoint reads the address and the search domain a container takes on a routed network

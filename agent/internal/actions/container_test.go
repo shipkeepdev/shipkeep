@@ -467,3 +467,50 @@ func TestCreateContainerRejectsMaliciousRoutedFields(t *testing.T) {
 		t.Fatalf("a valid routed spec was refused: %v", err)
 	}
 }
+
+// Every restart mode of the contract has one Docker policy, and nothing else is accepted.
+func TestCreateContainerMapsRestartPolicies(t *testing.T) {
+	for name, test := range map[string]struct {
+		policy *agentv1.RestartPolicy
+		want   docker.RestartPolicy
+	}{
+		"none given": {want: docker.RestartPolicy{Name: "unless-stopped"}},
+		"always":     {policy: &agentv1.RestartPolicy{Mode: agentv1.RestartPolicy_MODE_ALWAYS}, want: docker.RestartPolicy{Name: "unless-stopped"}},
+		"never":      {policy: &agentv1.RestartPolicy{Mode: agentv1.RestartPolicy_MODE_NEVER}, want: docker.RestartPolicy{Name: "no"}},
+		"on failure": {policy: &agentv1.RestartPolicy{Mode: agentv1.RestartPolicy_MODE_ON_FAILURE, MaxRestarts: 3}, want: docker.RestartPolicy{Name: "on-failure", MaximumRetryCount: 3}},
+		"unknown":    {policy: &agentv1.RestartPolicy{Mode: 99}},
+	} {
+		spec := validSpec()
+		spec.RestartPolicy = test.policy
+		_, config, err := containerConfig(spec, Workloads{})
+		if (err != nil) != (test.want.Name == "") || config.HostConfig.RestartPolicy != test.want {
+			t.Errorf("%s: %+v, %v", name, config.HostConfig.RestartPolicy, err)
+		}
+	}
+}
+
+func TestCreateContainerBoundsPortsAndNameServers(t *testing.T) {
+	tooMany := make([]*agentv1.PortMapping, maxPorts+1)
+	for index := range tooMany {
+		tooMany[index] = &agentv1.PortMapping{ContainerPort: 8000 + uint32(index)}
+	}
+	for name, test := range map[string]struct {
+		ports   []*agentv1.PortMapping
+		servers []string
+		refused bool
+	}{
+		"udp":                   {ports: []*agentv1.PortMapping{{ContainerPort: 53, Protocol: agentv1.PortMapping_PROTOCOL_UDP}}},
+		"three name servers":    {servers: []string{"10.0.0.1", "10.0.0.2", "fd00::1"}},
+		"unknown protocol":      {ports: []*agentv1.PortMapping{{ContainerPort: 53, Protocol: 99}}, refused: true},
+		"too many ports":        {ports: tooMany, refused: true},
+		"four name servers":     {servers: []string{"10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"}, refused: true},
+		"unspecified server":    {servers: []string{"0.0.0.0"}, refused: true},
+		"multicast name server": {servers: []string{"224.0.0.251"}, refused: true},
+	} {
+		spec := validSpec()
+		spec.Ports, spec.DnsServers = test.ports, test.servers
+		if _, _, err := containerConfig(spec, Workloads{}); (err != nil) != test.refused {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

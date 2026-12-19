@@ -49,6 +49,10 @@ func releaseTask(engine Engine, req *agentv1.ActionRequest, workloads Workloads,
 	if err != nil {
 		return journal.Plan{}, err
 	}
+	if len(action.GetSpec().GetNetworkAliases()) > 0 {
+		// A one-off task that answered to a service's name would take its traffic (ADR 0038).
+		return journal.Plan{}, errInput
+	}
 	timeout := defaultReleaseTimeout
 	if value := action.GetTimeout(); value != nil {
 		timeout = value.AsDuration()

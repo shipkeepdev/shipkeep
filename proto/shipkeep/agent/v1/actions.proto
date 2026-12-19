@@ -164,6 +164,14 @@ message ContainerSpec {
   // The container's DNS search domain on a routed network, its environment's zone
   // `<env>.<project>.internal` (ADR 0034). Required on a routed network, empty on any other.
   string dns_search = 21;
+  // Names the container answers to on an ordinary network besides its own (ADR 0038), at most 2 and
+  // distinct: a label `^[a-z][a-z0-9-]{0,39}$`, or `<name>.<env>.<project>.internal` with the same
+  // labels. Empty on a routed network, whose names ConfigurePrivateNetwork gives, and for a release
+  // task.
+  repeated string network_aliases = 22;
+  // Size of the container's `/dev/shm` in bytes (ADR 0038). Zero means Docker's 64 MiB; otherwise
+  // between 64 MiB and `resources.memory_bytes`, since what it holds counts in the memory limit.
+  uint64 shm_bytes = 23;
 }
 
 // Short-lived credentials for a registry pull or push.
