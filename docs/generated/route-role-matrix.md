@@ -123,6 +123,7 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/bindings` | member.manage @ environment | - | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/bindings/:membershipId/remove` | member.manage @ environment | - | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/clone` | environment.read @ environment | - | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
+| GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/database-engines` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
