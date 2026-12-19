@@ -343,6 +343,62 @@ export const FR: Readonly<Record<string, string>> = {
   'The server that holds the data of this database was removed.':
     'Le serveur qui garde les données de cette base a été retiré.',
   'The organization has no backup storage.': "L'organisation n'a pas de stockage de sauvegarde.",
+  Restoring: 'Restauration',
+  'Restore the backup of {at}': 'Restaurer la sauvegarde du {at}',
+  'Backup of': 'Sauvegarde du',
+  'Choose a backup. It is restored into a new database, beside the one there is: nothing is overwritten.':
+    "Choisissez une sauvegarde. Elle est restaurée dans une nouvelle base, à côté de l'actuelle : rien n'est écrasé.",
+  'A new database {name} is created beside it. Nothing is overwritten.':
+    "Une nouvelle base {name} est créée à côté. Rien n'est écrasé.",
+  'A new database {name} is created with its data. Nothing is overwritten.':
+    "Une nouvelle base {name} est créée avec ses données. Rien n'est écrasé.",
+  'Change its name, place or size': 'Changer son nom, son emplacement ou sa taille',
+  'Create {name}': 'Créer {name}',
+  'server chosen automatically': 'serveur choisi automatiquement',
+  '{size} of memory': '{size} de mémoire',
+  '{size} of disk': '{size} de disque',
+  'This backup holds nothing to restore: only one that succeeded can be restored.':
+    "Cette sauvegarde ne contient rien à restaurer : seule une sauvegarde réussie peut l'être.",
+  'The storage of this backup was removed from Shipkeep, and the key that opens its archive with it. If the archive is still in its bucket, only the recovery key opens it, by hand.':
+    "Le stockage de cette sauvegarde a été retiré de Shipkeep, avec la clé qui ouvre son archive. Si l'archive est encore dans son bucket, seule la clé de récupération l'ouvre, à la main.",
+  'What Shipkeep keeps of this storage could not be read. An administrator gives its credentials again on the Integrations page.':
+    "Ce que Shipkeep garde de ce stockage n'a pas pu être lu. Un administrateur redonne ses identifiants sur la page Intégrations.",
+  'This backup comes from a later version of the engine: choose that version, or a later one.':
+    "Cette sauvegarde vient d'une version plus récente du moteur : choisissez cette version, ou une plus récente.",
+  'This backup is being restored: delete it once that has ended.':
+    'Cette sauvegarde est en cours de restauration : supprimez-la une fois la restauration terminée.',
+  'It is being filled with its backup since {at}. Apps can connect once it holds all of it.':
+    "Sa sauvegarde y est restaurée depuis le {at}. Les applications peuvent s'y connecter une fois qu'elle la contient en entier.",
+  'It does not hold its backup yet. Starting it restores the backup again.':
+    'Elle ne contient pas encore sa sauvegarde. La démarrer la restaure de nouveau.',
+  'Starting it restores its backup again, from the beginning.':
+    'La démarrer restaure sa sauvegarde de nouveau, depuis le début.',
+  'The backup was not restored': "La sauvegarde n'a pas été restaurée",
+  'the database does not accept connections': "la base n'accepte pas les connexions",
+  'a backup or a restore of it is running':
+    'une sauvegarde ou une restauration de cette base est en cours',
+  'the agent stopped during the backup or the restore':
+    "l'agent s'est arrêté pendant la sauvegarde ou la restauration",
+  'the storage refused the backup': 'le stockage a refusé la sauvegarde',
+  'the storage does not answer': 'le stockage ne répond pas',
+  "the storage's certificate is not trusted by the server":
+    'le serveur ne fait pas confiance au certificat du stockage',
+  'the storage is not at an address this server may reach':
+    "le stockage n'est pas à une adresse que ce serveur peut joindre",
+  "the control plane gave no address for the backup's parts":
+    "le plan de contrôle n'a pas donné d'adresse pour les parties de la sauvegarde",
+  "the control plane refused the backup's parts, or signed other ones":
+    "le plan de contrôle a refusé les parties de la sauvegarde, ou en a signé d'autres",
+  "the database's restore failed": 'la restauration de la base a échoué',
+  "the backup holds what only the engine's administrator may create":
+    "la sauvegarde contient ce que seul l'administrateur du moteur peut créer",
+  'the database already holds something': 'la base contient déjà quelque chose',
+  'the archive is not in the bucket': "l'archive n'est pas dans le bucket",
+  "the archive in the bucket is not this backup's":
+    "l'archive du bucket n'est pas celle de cette sauvegarde",
+  'the archive is cut short, or was changed': "l'archive est incomplète, ou a été modifiée",
+  'The server stopped answering while it restored the backup. Try again once it is back: the restore begins again, in another volume.':
+    "Le serveur a cessé de répondre pendant la restauration. Réessayez une fois qu'il est revenu : la restauration recommence, dans un autre volume.",
   'Delete the backup of {at}': 'Supprimer la sauvegarde du {at}',
   'Delete the backup': 'Supprimer la sauvegarde',
   'This cannot be undone. Type the name of its database to confirm:':
@@ -2803,6 +2859,10 @@ export const FR: Readonly<Record<string, string>> = {
   'every environment': 'tous les environnements',
   'no environment': 'aucun environnement',
   'tested {date}': 'testé le {date}',
+  'A backup is written there, or restored from there. Deleting the storage waits until it ends.':
+    "Une sauvegarde y est écrite, ou restaurée depuis ce stockage. La suppression attend qu'elle se termine.",
+  'Databases are backed up there on a schedule. Remove their schedules, or add another storage and make it the default, first.':
+    "Des bases y sont sauvegardées régulièrement. Retirez leurs planifications, ou ajoutez d'abord un autre stockage et faites-en celui par défaut.",
   'Manage {name}': 'Gérer {name}',
   'Bucket and folder': 'Bucket et dossier',
   'Access key': 'Clé d’accès',

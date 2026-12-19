@@ -39,6 +39,7 @@ import { DatabasePassword } from './database-password';
 import {
   configLines,
   connectionUrl,
+  coresText,
   databaseState,
   databaseWarning,
   ENGINE_DATABASE,
@@ -51,6 +52,7 @@ import {
   refusalOf,
   rotationView,
 } from './database-view';
+import { isUnrestored, restoreNotice } from './restore-view';
 
 type SectionKey =
   'general' | 'connection' | 'backups' | 'storage' | 'limits' | 'logs' | 'metrics' | 'danger';
@@ -174,6 +176,15 @@ export class DatabasePage {
     const failure = this.database()?.failure;
     return failure ? { text: this.sentences(failure), kept: failureSentences(failure).kept } : null;
   });
+  /** It was created from a backup that it does not hold yet. */
+  protected readonly unrestored = computed(() => {
+    const database = this.database();
+    return database !== null && isUnrestored(database);
+  });
+  protected readonly restoring = computed(() => {
+    const database = this.database();
+    return database && restoreNotice(database);
+  });
   /**
    * What did not hold while the database still runs: an update undone, a password not wholly
    * changed. Not beside a failure, which would contradict them.
@@ -236,7 +247,7 @@ export class DatabasePage {
         ];
       case 'limits':
         return [
-          { label: 'CPU', value: this.cores(cpuMillis) },
+          { label: 'CPU', value: coresText(this.i18n, cpuMillis) },
           { label: 'Memory', value: this.i18n.size(memoryBytes) },
           { label: 'Disk', hint: 'What its server keeps for it', value: this.i18n.size(diskBytes) },
         ];
@@ -432,13 +443,5 @@ export class DatabasePage {
       .sentences.map((parts) => parts.map((part) => this.i18n.t(part)).join(colon))
       .map((text) => (text.endsWith('.') ? text : `${text}.`))
       .join(' ');
-  }
-
-  private cores(cpuMillis: number): string {
-    const value = (cpuMillis / 1000).toLocaleString(
-      this.i18n.language() === 'fr' ? 'fr-FR' : 'en-US',
-      { maximumFractionDigits: 3 },
-    );
-    return this.i18n.t(cpuMillis <= 1000 ? '{n} core' : '{n} cores', { n: value });
   }
 }

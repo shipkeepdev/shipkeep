@@ -21,7 +21,7 @@ import { BackupPanel } from './backup-panel';
 import { lastBackup } from './backup-view';
 import { OrphanBackups } from './orphan-backups';
 import { type Database, DatabaseApi } from './database-api';
-import { databaseState, engineOf } from './database-view';
+import { databaseLink, databaseState, engineOf } from './database-view';
 
 interface Row {
   readonly database: Database;
@@ -204,21 +204,17 @@ export class DatabasesPage {
     const { items, truncated } = await this.api.everyDatabase(organizationId);
     this.truncated.set(truncated);
     return items.map((database) => {
-      const { project, environment } = database;
+      const { project } = database;
+      const environment = {
+        organizationId,
+        projectId: project.id,
+        environmentId: database.environment.id,
+      };
       return {
         database,
-        environment: { organizationId, projectId: project.id, environmentId: environment.id },
-        place: `${project.name} · ${environment.name}`,
-        link: [
-          '/orgs',
-          organizationId,
-          'projects',
-          project.id,
-          'environments',
-          environment.id,
-          'databases',
-          database.id,
-        ],
+        environment,
+        place: `${project.name} · ${database.environment.name}`,
+        link: databaseLink(environment, database.id),
       };
     });
   }
