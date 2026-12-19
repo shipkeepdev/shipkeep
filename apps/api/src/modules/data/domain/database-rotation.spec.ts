@@ -24,6 +24,7 @@ const context = (
 ): RotationContext => ({
   startedAt: AT,
   cuts: false,
+  replaces: false,
   logins: { pending: false, givenFrom: at(1), old: true },
   users: [],
   refused: new Map(),
@@ -167,6 +168,15 @@ describe('the rotation of a password (ADR 0038, section 4)', () => {
     expect(
       planRotation(context({ cuts: true, logins, steps: { configure: failed } }), at(1)),
     ).toMatchObject({ problem: { code: 'password_unknown' } });
+  });
+
+  it('after a leak, asks nothing while the server still works for the rotation it replaced', () => {
+    const logins = { pending: true, givenFrom: at(-600), old: false };
+    const replacing = { cuts: true, steps: {}, logins };
+    expect(planRotation(context({ ...replacing, replaces: true }), at(0))).toEqual({
+      kind: 'wait',
+    });
+    expect(planRotation(context(replacing), at(0))).toMatchObject({ logins: 'newest' });
   });
 
   it('after a leak, removes the old one first and then deploys', () => {

@@ -27,8 +27,9 @@ import {
   VOLUME_NAME,
 } from '../domain/database';
 import { CONFIRMATION_PASSED, type DeletionStep, planDeletion } from '../domain/database-deletion';
-import { planDatabase } from '../domain/database-plan';
+import { planDatabase, underway } from '../domain/database-plan';
 import { planRotation, type RotationProblem } from '../domain/database-rotation';
+import { engineRuntime } from '../domain/engine-runtime';
 
 import {
   configureAction,
@@ -49,6 +50,7 @@ import {
   type DatabaseStore,
   type DatabaseTransaction,
   inUse,
+  loginInUse,
   restoringInPlace,
   type StoredDatabase,
 } from './ports';
@@ -123,7 +125,12 @@ export class DatabaseRuns {
   }
 
   private async round(databaseId: string, now: Date): Promise<'continue' | 'wait' | 'done'> {
-    const stored = await this.store.byId(databaseId);
+    let stored = await this.store.byId(databaseId);
+    // A cut may take the place of a rotation under way: one of the two ends before the other looks.
+    if (stored?.database.state === 'rotating') {
+      await this.store.lock(databaseId);
+      stored = await this.store.byId(databaseId);
+    }
     if (!stored) return 'done';
     const { database, place } = stored;
     const inPlace = restoringInPlace(stored);
@@ -165,6 +172,7 @@ export class DatabaseRuns {
     const decision = planDatabase(
       {
         state: database.state,
+        restoresWhole: engineRuntime(database.engine).restoresWhole,
         startedAt: database.operationAt,
         serverSeenAt: await this.seenAt(database, place),
         routed,
@@ -220,7 +228,9 @@ export class DatabaseRuns {
     if (archive instanceof ConflictError)
       return this.settle(stored, `The backup was not restored. ${archive.message}`, now);
     const deadline = new Date(now.getTime() + MAX_ACTION_LIFETIME_MS);
-    const actionId = await this.ask(stored, key, restoreAction(place, archive), now, deadline);
+    const login = await loginInUse(this.logins, database);
+    const action = restoreAction(database, place, archive, login);
+    const actionId = await this.ask(stored, key, action, now, deadline);
     await this.restores.change(restore.id, { actionId }, now);
     return 'wait';
   }
@@ -286,6 +296,7 @@ export class DatabaseRuns {
     const context = {
       startedAt: database.operationAt,
       cuts: database.rotationCuts,
+      replaces: database.rotationCuts && (await this.replaces(database)),
       logins: {
         pending: logins.some(({ givenFrom }) => givenFrom === null),
         givenFrom: logins.find(inUse)?.givenFrom ?? now,
@@ -313,7 +324,7 @@ export class DatabaseRuns {
             newest: logins.slice(0, 1),
             current: logins.filter(inUse),
           }[decision.logins];
-          await this.ask(stored, decision.key, configureAction(stored.place, set), now);
+          await this.ask(stored, decision.key, configureAction(database, stored.place, set), now);
           return 'wait';
         }
         case 'give':
@@ -335,6 +346,12 @@ export class DatabaseRuns {
               });
       }
     }
+  }
+
+  /** Whether the rotation that a cut took the place of still asks something of the server. */
+  private async replaces({ id, operation }: Database): Promise<boolean> {
+    const before = await this.pipeline.stepsUnder(operationKey({ id, operation: operation - 1 }));
+    return [...before.values()].some(underway);
   }
 
   private async volumeMade({ database, place }: StoredDatabase, now: Date): Promise<void> {

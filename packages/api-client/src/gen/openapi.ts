@@ -1656,6 +1656,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/database-engines": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listEngines"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases": {
         readonly parameters: {
             readonly query?: never;
@@ -2454,7 +2470,7 @@ export type components = {
             /** Format: date-time */
             readonly endedAt: string | null;
             /** @enum {string} */
-            readonly engine: "postgresql";
+            readonly engine: "postgresql" | "mysql" | "mariadb";
             /** @description Why the last attempt that failed did. Null when none failed, and once the backup succeeded; a cancelled one keeps it. */
             readonly failure: components["schemas"]["BackupFailureDto"] | null;
             /** Format: uuid */
@@ -2483,7 +2499,7 @@ export type components = {
             /** @description The reason in words. */
             readonly message: string;
             /** @enum {string} */
-            readonly reason: "dump_failed" | "database_not_ready" | "database_missing" | "database_stopped" | "copy_running" | "copy_interrupted" | "storage_refused" | "storage_full" | "storage_unreachable" | "storage_untrusted" | "storage_address_refused" | "transfer_unsigned" | "transfer_refused" | "archive_too_large" | "archive_mismatch" | "target_removed" | "server_unreachable" | "agent_outdated" | "backup_failed";
+            readonly reason: "dump_failed" | "dump_view_broken" | "database_not_ready" | "database_missing" | "database_stopped" | "copy_running" | "copy_interrupted" | "storage_refused" | "storage_full" | "storage_unreachable" | "storage_untrusted" | "storage_address_refused" | "transfer_unsigned" | "transfer_refused" | "archive_too_large" | "archive_mismatch" | "target_removed" | "server_unreachable" | "agent_outdated" | "backup_failed";
         };
         readonly BackupListDto: {
             /** @description The last 100, the latest first. A removed one is not listed. */
@@ -2743,13 +2759,16 @@ export type components = {
              */
             readonly diskBytes: number;
             /** @enum {string} */
-            readonly engine: "postgresql";
+            readonly engine: "postgresql" | "mysql" | "mariadb";
             /**
              * @description The major version, the newest one by default. It never changes.
              * @enum {string}
              */
-            readonly major?: "18" | "17" | "16";
-            /** @default 1073741824 */
+            readonly major?: "18" | "17" | "16" | "9.7" | "8.4" | "12.3" | "11.8";
+            /**
+             * @description Each engine has its own least memory: `minMemoryBytes` of the engines offered.
+             * @default 1073741824
+             */
             readonly memoryBytes: number;
             /** @description Unique in its environment, applications included: it is part of its address. */
             readonly name: string;
@@ -2835,7 +2854,7 @@ export type components = {
             readonly createdAt: string;
             readonly diskBytes: number;
             /** @enum {string} */
-            readonly engine: "postgresql";
+            readonly engine: "postgresql" | "mysql" | "mariadb";
             /** @description Why the last operation failed, when the state is failed. */
             readonly failure: string | null;
             /** @description Servers that may still run this database as it was before a restore in place, since they do not answer: applications there may still write to it. Its container is stopped there as soon as they are back. */
@@ -3032,6 +3051,27 @@ export type components = {
             /** Format: password */
             readonly password: string;
             readonly totp: string;
+        };
+        readonly EngineDto: {
+            /** @enum {string} */
+            readonly id: "postgresql" | "mysql" | "mariadb";
+            /** @description The license its users accept: Shipkeep redistributes no engine. */
+            readonly license: string;
+            /** @description The least memory a database of it takes. */
+            readonly minMemoryBytes: number;
+            readonly name: string;
+            readonly port: number;
+            /** @description Newest first: the first is the default. */
+            readonly versions: readonly components["schemas"]["EngineVersionDto"][];
+        };
+        readonly EngineListDto: {
+            readonly items: readonly components["schemas"]["EngineDto"][];
+        };
+        readonly EngineVersionDto: {
+            /** @description What a new database asks for. It never changes. */
+            readonly major: string;
+            /** @description The version of its official image. */
+            readonly version: string;
         };
         readonly EnvironmentDto: {
             /** Format: date-time */
@@ -3886,7 +3926,7 @@ export type components = {
              * @description The backup's major version when left out, or a later one. It never changes.
              * @enum {string}
              */
-            readonly major?: "18" | "17" | "16";
+            readonly major?: "18" | "17" | "16" | "9.7" | "8.4" | "12.3" | "11.8";
             /**
              * @description What the backed up database had, when left out.
              * @default 1073741824
@@ -7219,6 +7259,29 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["ClonedEnvironmentDto"];
+                };
+            };
+        };
+    };
+    readonly listEngines: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["EngineListDto"];
                 };
             };
         };

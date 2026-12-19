@@ -1,9 +1,10 @@
 import { create } from '@bufbuild/protobuf';
 import { Inject, Injectable } from '@nestjs/common';
 import { SYSTEM_ACTOR } from '@shipkeep/domain';
-import { type ActionRequest, DatabaseEngine, DumpDatabaseSchema } from '@shipkeep/proto-ts';
+import { type ActionRequest, DumpDatabaseSchema } from '@shipkeep/proto-ts';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { agentEngine } from '../../data/application/database-actions';
 import { DATABASE_STORE, type DatabaseStore } from '../../data/application/ports';
 import { acceptsConnections, ENGINE_DATABASE } from '../../data/domain/database';
 import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
@@ -185,7 +186,7 @@ export class BackupRuns {
     const action: ActionRequest['action'] = {
       case: 'dumpDatabase',
       value: create(DumpDatabaseSchema, {
-        engine: DatabaseEngine.POSTGRESQL,
+        engine: agentEngine(backup.engine),
         containerId: stored.place.container,
         database: ENGINE_DATABASE,
         s3Target: {

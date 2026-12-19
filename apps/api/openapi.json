@@ -7610,6 +7610,63 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/database-engines": {
+      "get": {
+        "operationId": "listEngines",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}": {
       "get": {
         "operationId": "getDatabase",
@@ -11262,6 +11319,7 @@
             "type": "string",
             "enum": [
               "dump_failed",
+              "dump_view_broken",
               "database_not_ready",
               "database_missing",
               "database_stopped",
@@ -11355,7 +11413,9 @@
           "engine": {
             "type": "string",
             "enum": [
-              "postgresql"
+              "postgresql",
+              "mysql",
+              "mariadb"
             ]
           },
           "major": {
@@ -14798,7 +14858,9 @@
           "engine": {
             "type": "string",
             "enum": [
-              "postgresql"
+              "postgresql",
+              "mysql",
+              "mariadb"
             ]
           },
           "major": {
@@ -14961,6 +15023,79 @@
           "items"
         ]
       },
+      "EngineVersionDto": {
+        "type": "object",
+        "properties": {
+          "major": {
+            "type": "string",
+            "description": "What a new database asks for. It never changes."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of its official image."
+          }
+        },
+        "required": [
+          "major",
+          "version"
+        ]
+      },
+      "EngineDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "postgresql",
+              "mysql",
+              "mariadb"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string",
+            "description": "The license its users accept: Shipkeep redistributes no engine."
+          },
+          "port": {
+            "type": "integer"
+          },
+          "minMemoryBytes": {
+            "type": "integer",
+            "description": "The least memory a database of it takes."
+          },
+          "versions": {
+            "description": "Newest first: the first is the default.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EngineVersionDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "license",
+          "port",
+          "minMemoryBytes",
+          "versions"
+        ]
+      },
+      "EngineListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EngineDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "CreateDatabaseDto": {
         "type": "object",
         "properties": {
@@ -14972,7 +15107,9 @@
           "engine": {
             "type": "string",
             "enum": [
-              "postgresql"
+              "postgresql",
+              "mysql",
+              "mariadb"
             ]
           },
           "major": {
@@ -14981,7 +15118,11 @@
             "enum": [
               "18",
               "17",
-              "16"
+              "16",
+              "9.7",
+              "8.4",
+              "12.3",
+              "11.8"
             ]
           },
           "cpuMillis": {
@@ -14994,7 +15135,8 @@
             "type": "integer",
             "minimum": 268435456,
             "maximum": 1099511627776,
-            "default": 1073741824
+            "default": 1073741824,
+            "description": "Each engine has its own least memory: `minMemoryBytes` of the engines offered."
           },
           "diskBytes": {
             "type": "integer",
@@ -15028,7 +15170,11 @@
             "enum": [
               "18",
               "17",
-              "16"
+              "16",
+              "9.7",
+              "8.4",
+              "12.3",
+              "11.8"
             ]
           },
           "cpuMillis": {

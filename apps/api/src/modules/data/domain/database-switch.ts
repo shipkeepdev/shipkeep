@@ -55,7 +55,10 @@ export interface Replaced {
   /** Its server answers, is away, or was removed from Shipkeep, which then asks it nothing. */
   readonly server: 'answers' | 'away' | 'removed';
 }
-export interface SwitchContext extends Omit<DatabaseContext, 'state' | 'serverSeenAt'> {
+export interface SwitchContext extends Omit<
+  DatabaseContext,
+  'state' | 'restoresWhole' | 'serverSeenAt'
+> {
   readonly replaced: Replaced;
   /** The server of the new volume was removed from Shipkeep. */
   readonly removed: boolean;

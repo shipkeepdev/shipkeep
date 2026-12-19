@@ -7,11 +7,14 @@ import { test } from 'node:test';
 import { catalogueImages, checkImage, checkImages } from './check-database-images.mjs';
 
 /** A platform's image, as Docker's official images describe themselves in an index. */
-const platform = (architecture, { os = 'linux', version = '18.7', release = 'trixie' } = {}) => ({
+const platform = (
+  architecture,
+  { os = 'linux', version = '18.7', release = 'trixie', base = `debian:${release}-slim` } = {},
+) => ({
   platform: { os, architecture },
   annotations: {
     'org.opencontainers.image.version': version,
-    'org.opencontainers.image.base.name': `debian:${release}-slim`,
+    'org.opencontainers.image.base.name': base,
   },
 });
 const index = (...manifests) => JSON.stringify({ schemaVersion: 2, manifests });
@@ -76,6 +79,35 @@ test('refuses the digest of another version or Debian release than its tag says'
   );
   const image = `postgres:18.7-bookworm@${digestOf(bookworm)}`;
   assert.equal(await checkImage(image, hub(() => new Response(bookworm)).options), undefined);
+});
+
+test('reads what the images of MySQL and MariaDB say of themselves', async () => {
+  for (const [tag, said, wrong] of [
+    [
+      'mysql:9.7.4-oraclelinux9',
+      { version: '9.7.4.1', base: 'oraclelinux:9-slim' },
+      [
+        { version: '9.7.40', base: 'oraclelinux:9-slim' },
+        { version: '9.7.3.2', base: 'oraclelinux:9-slim' },
+        { version: '9.7.4.1', base: 'oraclelinux:10-slim' },
+        { version: '9.7.4.1', base: 'debian:9-slim' },
+      ],
+    ],
+    [
+      'mariadb:12.3.4-noble',
+      { version: '12.3.4-noble', base: 'ubuntu:noble' },
+      [
+        { version: '12.3.3-noble', base: 'ubuntu:noble' },
+        { version: '12.3.4-noble', base: 'ubuntu:resolute' },
+      ],
+    ],
+  ]) {
+    const body = (options) => index(platform('amd64', options), platform('arm64', options));
+    const check = (text) =>
+      checkImage(`${tag}@${digestOf(text)}`, hub(() => new Response(text)).options);
+    assert.equal(await check(body(said)), undefined);
+    for (const other of wrong) assert.match((await check(body(other)))?.message, /is not /);
+  }
 });
 
 test('refuses an image that is not an official one pinned by tag and digest', async () => {
