@@ -384,6 +384,18 @@ export const FR: Readonly<Record<string, string>> = {
   'Keep the backup': 'Garder la sauvegarde',
   'Only the 100 latest are listed for {place}. The older ones show once you delete some.':
     'Seules les 100 dernières sont listées pour {place}. Les plus anciennes apparaissent quand vous en supprimez.',
+  'Only the first 200 databases are listed, by name.':
+    'Seules les 200 premières bases sont listées, par nom.',
+  'The databases could not be read': "Les bases n'ont pas pu être lues",
+  'No database yet': 'Aucune base pour le moment',
+  '{n} late': '{n} en retard',
+  '{n} to schedule': '{n} à planifier',
+  'the last one {age}': 'la dernière {age}',
+  '{name}: backup late': '{name} : sauvegarde en retard',
+  '{place} · the last one {age}': '{place} · la dernière {age}',
+  '{place} · not backed up': '{place} · non sauvegardée',
+  'Other databases with a late backup: {n}': 'Autres bases avec une sauvegarde en retard : {n}',
+  'The Databases page shows the age of each': "La page Bases de données donne l'âge de chacune",
   'New database': 'Nouvelle base de données',
   'New environment name': 'Nom du nouvel environnement',
   'New owner': 'Nouveau propriétaire',
@@ -840,7 +852,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Dashboards export': 'Export dashboards',
   Data: 'Données',
   Database: 'Base',
-  'Database backups are not built yet': 'Les sauvegardes de bases ne sont pas encore construites',
   Databases: 'Bases de données',
   'Databases stay in place, unless the environment requests a restore from backup.':
     "Les bases restent en place, sauf si l'environnement demande une restauration depuis sauvegarde.",

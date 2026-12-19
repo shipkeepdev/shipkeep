@@ -4,6 +4,8 @@ import { type EnvironmentRef, type MetricsRange } from '../delivery/delivery-api
 import { type Schema, WorkspaceApi } from '../workspace/workspace-api';
 
 export type Database = Schema<'DatabaseDto'>;
+/** A database with its project and its environment, as a list across them gives it. */
+export type PlacedDatabase = Schema<'OrganizationDatabaseDto'>;
 export type DatabaseMetrics = Schema<'DatabaseMetricsDto'>;
 export type NewDatabase = Schema<'CreateDatabaseDto'>;
 export type Backup = Schema<'BackupDto'>;
@@ -17,6 +19,14 @@ const DATABASE =
 /** Managed databases of an environment (ADR 0038). No route gives a password. */
 @Injectable({ providedIn: 'root' })
 export class DatabaseApi extends WorkspaceApi {
+  /** Every database this account may read in the organization, with where it is (ADR 0038). */
+  everyDatabase(organizationId: string): Promise<Schema<'OrganizationDatabaseListDto'>> {
+    return this.required(() =>
+      this.client.GET('/api/v1/organizations/{organizationId}/databases', {
+        params: { path: { organizationId } },
+      }),
+    );
+  }
   async databases(environment: EnvironmentRef): Promise<readonly Database[]> {
     return (
       await this.required(() =>

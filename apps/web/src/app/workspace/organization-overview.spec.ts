@@ -8,6 +8,7 @@ import {
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { appRoutes } from '../app.routes';
+import { DATABASE } from '../data/database-view.spec-helpers';
 import { DEFAULT_VOLUME } from '../delivery/volume-view.spec-helpers';
 import { IDENTITY_FETCH } from '../identity/identity-api';
 
@@ -265,6 +266,84 @@ describe('organization overview', () => {
     expect(alerts).toContain('14 GiB left of 100 GiB');
     expect(alerts).not.toContain('edge-2: disk');
     expect(alerts).not.toContain('edge-3: disk');
+  });
+
+  describe('backups of databases (ADR 0038, section 6)', () => {
+    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const schedule = {
+      cron: '0 2 * * *',
+      keep: 14,
+      retention: 'shipkeep' as const,
+      nextRunAt: ago(-9),
+      skipped: null,
+    };
+    const base = (
+      name: string,
+      level: 'current' | 'late' | 'never' | 'unscheduled',
+      hours: number | null,
+      planned = true,
+    ) => ({
+      ...DATABASE,
+      id: name,
+      name,
+      backup: {
+        lastSucceededAt: hours === null ? null : ago(hours),
+        underway: false,
+        level,
+        schedule: planned ? schedule : null,
+      },
+      project: { id: PROJECT, name: 'Billing' },
+      environment: { id: ENV, name: 'production' },
+    });
+    const answer = (items: readonly unknown[], truncated = false) => {
+      routes[`GET ${O}/databases`] = () => json({ items, truncated });
+    };
+
+    it('counts those on time, with the age of the last one', async () => {
+      answer([base('a', 'current', 30), base('b', 'current', 8)]);
+      await open();
+      expect(stat('Backups')).toMatch(/2\s*\/ 2/);
+      expect(stat('Backups')).toContain('on time');
+      expect(stat('Backups')).toContain('the last one 8 h ago');
+      expect(section('alerts-title')).not.toContain('backup late');
+    });
+
+    it('says in red which ones are late, five by name', async () => {
+      answer([
+        base('ok', 'current', 8),
+        base('never-one', 'late', null),
+        ...[1, 2, 3, 4, 5].map((n) => base(`late-${String(n)}`, 'late', 80)),
+      ]);
+      await open();
+      expect(stat('Backups')).toMatch(/1\s*\/ 7/);
+      expect(stat('Backups')).toContain('6 late');
+      const alerts = section('alerts-title');
+      expect(alerts).toContain('never-one: backup late');
+      expect(alerts).toContain('Billing · production · not backed up');
+      expect(alerts).toContain('Billing · production · the last one 3 d ago');
+      expect(alerts).not.toContain('late-5: backup late');
+      expect(alerts).toContain('Other databases with a late backup: 1');
+    });
+
+    it('asks for a schedule where there is none', async () => {
+      answer([base('a', 'current', 8), base('b', 'unscheduled', 90, false)], true);
+      await open();
+      expect(stat('Backups')).toContain('1 to schedule');
+      expect(stat('Backups')).toMatch(/1\s*\/ 2\+/);
+    });
+
+    it('says that there is no database', async () => {
+      answer([]);
+      await open();
+      expect(stat('Backups')).toContain('No database yet');
+    });
+
+    it('never calls anything fine when the databases could not be read', async () => {
+      routes[`GET ${O}/databases`] = () => json({}, 500);
+      await open();
+      expect(stat('Backups')).toContain('The databases could not be read');
+      expect(stat('Backups')).not.toContain('on time');
+    });
   });
 
   it('says what this account may not see instead of showing it empty', async () => {
