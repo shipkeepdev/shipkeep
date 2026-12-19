@@ -177,9 +177,10 @@ import { volumeUse } from './volume-view';
           </p>
           <ul class="my-2 flex flex-col gap-1">
             @for (volume of volumes(); track volume.id) {
-              <li class="font-mono text-[12.5px] break-all text-fg2">
+              <li class="font-mono text-[12.5px] wrap-anywhere text-fg2">
                 @let use = held(volume);
-                {{ volume.name }} · {{ volume.nodeName }} · {{ use.t | t: use.values }}
+                {{ volume.name }} · {{ volume.nodeName }} ·
+                <span class="inline-block">{{ use.t | t: use.values }}</span>
               </li>
             }
           </ul>

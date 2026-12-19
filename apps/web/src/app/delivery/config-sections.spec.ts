@@ -191,6 +191,16 @@ describe('persistent storage', () => {
     ]);
   });
 
+  it('says in its own words that a volume has no backup: the French agrees with it', () => {
+    const block = configSection('storage', {
+      ...data(),
+      config: { version: 1, name: 'api', volumes },
+    })?.blocks[0];
+    if (block?.type !== 'table') throw new Error('no table');
+    expect((block.rows[0] as readonly unknown[])[3]).toEqual({ t: 'no backup', dim: true });
+    expect(FR['no backup']).toBe('aucune');
+  });
+
   it('claims nothing while the volumes are not read', () => {
     expect(sizes(null)).toEqual([
       { t: '—', dim: true },

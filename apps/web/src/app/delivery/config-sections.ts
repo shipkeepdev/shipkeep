@@ -237,7 +237,9 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
                   mono(volume.name),
                   mono(volume.path, '#8B8B93'),
                   held(volume.name, data.volumes),
-                  volume.backup ? state(volume.backup.schedule, GREEN) : { t: 'none', dim: true },
+                  volume.backup
+                    ? state(volume.backup.schedule, GREEN)
+                    : { t: 'no backup', dim: true },
                 ]),
               },
             ]
