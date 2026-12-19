@@ -31,6 +31,14 @@ An application on Shipkeep cannot keep data: what it writes is lost at its next 
 
 MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start with the same lab.
 
+**MySQL and MariaDB (2026-12-19),** on MySQL 8.4.13 and 9.7.4 and MariaDB 11.8.10 and 12.3.4:
+
+- Two passwords on one login work on all four, with the engines' clients and the usual drivers of Node.js, Python, Go and PHP. The npm package `mysql`, abandoned, cannot connect to MySQL 8.4 or later.
+- A dump with a view, routines, a trigger, an event and hostile names restores under the application's login. Nothing in it runs in the container.
+- **There is no transaction around a restore.** One that fails leaves what it had written: the next one goes into a new volume, which section 7 does anyway.
+- **One broken view stops the whole dump,** with exit code 2. It has its own reason, so that the page can say what to repair.
+- MySQL at rest takes 444 MiB with its performance schema and 209 MiB without; MariaDB takes 100 MiB.
+
 ## Decision
 
 ### 1. Volumes of an application
@@ -107,7 +115,7 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
   - SPEC 9's limit applies: Docker keeps an application's environment on the server's disk, readable by root.
   - The log shipper, which redacts whole secret values, also redacts the password inside a connection string.
   - A reference to a database that does not exist blocks the deployment, as a secret that is not set does. A name declared twice, in `env`, `secrets` or `databases`, is refused on save.
-- **Rotation** never cuts a running application. The engine accepts the old and the new password together (two passwords in MySQL, MariaDB and Redis, a second login in PostgreSQL and MongoDB), Shipkeep deploys the serving release of each application that refers to the database again, then the old password is removed. After a leak, the user removes it at once and accepts the cut.
+- **Rotation** never cuts a running application. The engine accepts the old and the new password together (two passwords in MySQL, MariaDB and Redis, a second login in PostgreSQL and MongoDB), Shipkeep deploys the serving release of each application that refers to the database again, then the old password is removed. After a leak, the user removes it at once and accepts the cut. MySQL and MariaDB do not say which password opened a session: the end of a rotation leaves those that are open, and only a password replaced at once ends them.
 - No route shows a password, as for every secret.
 
 ### 5. Running, restarting, outages
@@ -218,10 +226,10 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 Each pull request marked "action" below carries the `security-review` label and malicious inputs for every field (rule 2).
 
 - `ContainerSpec`: `network_aliases` (at most 2, on an ordinary network only, each a label or a name under `.internal`) and `shm_bytes` (PostgreSQL needs more than Docker's 64 MiB; counted in the memory limit).
-- `ConfigureDatabase`, a new action: engine, container, database, the whole set of logins. Names match `^[a-z][a-z0-9_]{0,30}$`, passwords a fixed alphabet and length, so that nothing in the SQL needs escaping.
+- `ConfigureDatabase`, a new action: engine, container, database, the whole set of logins. Names match `^[a-z][a-z0-9_]{0,30}$`, passwords a fixed alphabet and length, so that nothing in the SQL needs escaping. For MySQL and MariaDB, and for them alone, the same name twice is one login with two passwords, the new one first: their rotation has no second login. PostgreSQL refuses it.
 - `EnsureVolume.scratch`, `BackupVolume.pause`.
 - `S3Target`: the public key, the identity (redacted), the first line of the archive (redacted), the part size. `presigned_url` and `encryption_key_ref` are deprecated and stay unset.
-- `RestoreDatabase`: the archive's size, beside its SHA-256: a restore asks for ranges, and knows an object of another size before it reads it. Its `confirmation_token` is read by nothing.
+- `RestoreDatabase`: the archive's size, beside its SHA-256: a restore asks for ranges, and knows an object of another size before it reads it. Its `confirmation_token` is read by nothing. For MySQL and MariaDB, and for them alone, `login` is the application's login (redacted): a restore runs under it, and these engines let only their administrator in without a password.
 - `TransferResult`: the number of parts and the counts for restore tests.
 - `gateway.proto`: `SignTransfer`, and the volumes' sizes in state reports.
 - The agent gains `filippo.io/age` (BSD-3-Clause) and, for S3, plain HTTPS to signed URLs, without an SDK. The API gains `@aws-sdk/s3-request-presigner` (Apache-2.0).
