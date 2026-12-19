@@ -241,9 +241,9 @@ Names of secrets injected as environment variables. Values live in the control p
 
 ## `volumes`
 
-**Type:** list of object, at most 50 items.
+**Type:** list of object, at most 15 items.
 
-> Refused for now: volumes are not mounted yet, so what an application wrote there would be lost at its next deployment. An empty list is accepted.
+> Files that outlive the container: they are kept through deployments, rollbacks and restarts. A volume is created on the server of the first deployment, and the application then runs there. It has one replica, and each deployment stops it for a moment (`deploy.strategy`). Removing an entry deletes nothing: the volume stays on its server, and is mounted again if the entry comes back.
 
 ### `volumes[].name`
 
@@ -251,15 +251,21 @@ Names of secrets injected as environment variables. Values live in the control p
 
 Name of a volume, database or node.
 
+> The application finds its volume again by this name: another name is another volume, empty.
+
 ### `volumes[].path`
 
-**Type:** string, matches `^/`, at most 4096 characters. **Required.**
+**Type:** string, matches `^/`, at most 1024 characters. **Required.**
 
-Absolute path inside the container. No parent directory segments; not under /proc, /sys, /dev, /etc or /var/run.
+Absolute path inside the container. No parent directory segments; not under /proc, /sys, /dev, /etc, /run or /var/run.
+
+> Where the volume is mounted, in the release command too. When the volume is empty, Docker copies there what the image holds at this path, with its owner.
 
 ### `volumes[].backup`
 
 **Type:** object.
+
+> Refused for now: there is nowhere to send a backup yet. Copy what matters elsewhere yourself.
 
 ### `volumes[].backup.schedule`
 
@@ -319,9 +325,9 @@ Go-style duration, for example 30s, 10m, 72h or 1m30s.
 
 ### `deploy.strategy`
 
-**Type:** one of `rolling`, `recreate`. **Default:** `rolling`.
+**Type:** one of `rolling`, `recreate`. **Default:** `rolling`, or `recreate` with `volumes`.
 
-> With `rolling`, the default, the new replicas start, the traffic switches, then the previous ones stop. With `recreate`, the previous ones stop first, so two releases never run together: visitors see a maintenance page from then until the new release is healthy. The image is built and pulled before anything stops. When the deployment fails or is cancelled before the switch, the previous release starts again.
+> With `rolling`, the default, the new replicas start, the traffic switches, then the previous ones stop. With `recreate`, the previous ones stop first, so two releases never run together: visitors see a maintenance page from then until the new release is healthy. The image is built and pulled before anything stops. When the deployment fails or is cancelled before the switch, the previous release starts again. An application with `volumes` always uses `recreate`, and an explicit `rolling` is refused: two releases would write the same files.
 
 ### `deploy.drain_timeout`
 

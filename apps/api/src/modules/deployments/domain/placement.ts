@@ -166,9 +166,14 @@ export function nodeLoads(
 
 /**
  * The placement request of an image application's replicas (SPEC 2 `scale`, `resources`). It
- * reserves the limits the containers run under, defaults included.
+ * reserves the limits the containers run under, defaults included. `volumes` are the ids of its
+ * volumes that exist already: they decide its server (ADR 0038).
  */
-export function placementRequest(applicationId: string, config: ShipkeepConfig): PlacementRequest {
+export function placementRequest(
+  applicationId: string,
+  config: ShipkeepConfig,
+  volumes: readonly string[] = [],
+): PlacementRequest {
   return {
     app: applicationId,
     architectures: ARCHITECTURES,
@@ -182,6 +187,7 @@ export function placementRequest(applicationId: string, config: ShipkeepConfig):
     ports: [],
     spread: config.scale?.placement?.spread ?? 'node',
     nodes: config.scale?.placement?.nodes ?? [],
+    volumes,
   };
 }
 
