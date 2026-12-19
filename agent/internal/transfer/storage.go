@@ -115,6 +115,7 @@ func (c *Client) put(ctx context.Context, address *url.URL, data []byte) answer 
 	}
 	request.ContentLength = int64(len(data))
 	// A bucket that locks its objects takes no part without it, and any storage then compares.
+	// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-md5 -- the checksum S3 asks for: age and the SHA-256 protect the archive
 	sum := md5.Sum(data) //nolint:gosec // what S3 compares
 	request.Header.Set("Content-MD5", base64.StdEncoding.EncodeToString(sum[:]))
 	// A storage that refuses says so before it gets the part, not by closing the connection on it.
