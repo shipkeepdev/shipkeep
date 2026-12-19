@@ -4,6 +4,7 @@ import { AppsModule } from './modules/apps/apps.module';
 import { ObservabilityModule } from './modules/observability/observability.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { ConfirmationsModule } from './modules/confirmations/confirmations.module';
+import { DataModule } from './modules/data/data.module';
 import { DeploymentsModule } from './modules/deployments/deployments.module';
 import { FleetModule } from './modules/fleet/fleet.module';
 import { GitModule } from './modules/git/git.module';
@@ -43,6 +44,7 @@ import { PrismaModule } from './platform/prisma/prisma.module';
     SecretsModule,
     AppsModule,
     DeploymentsModule,
+    DataModule,
     ObservabilityModule,
     IdentityModule,
     TenantAccessModule,
