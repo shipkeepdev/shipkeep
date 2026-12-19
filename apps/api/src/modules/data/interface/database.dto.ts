@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { USAGE_LEVELS, type UsageLevel, usageLevel } from '@shipkeep/domain';
 import {
   IsIn,
   IsInt,
@@ -14,7 +15,14 @@ import {
 import { ApplicationEnvironmentPathDto } from '../../apps/interface/application.dto';
 import { OBSERVED_STATES } from '../../deployments/domain/observations';
 import type { DatabaseView } from '../application/database-commands';
-import { DATABASE_LIMITS, DATABASE_NAME, DATABASE_PORT, DATABASE_STATES } from '../domain/database';
+import {
+  DATABASE_LIMITS,
+  DATABASE_NAME,
+  DATABASE_PORT,
+  DATABASE_STATES,
+  dataPath,
+  VOLUME_NAME,
+} from '../domain/database';
 import { ENGINES } from '../domain/engine-catalogue';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -95,6 +103,24 @@ export class DatabaseContainerDto {
   @ApiProperty({ type: String, nullable: true }) stopReason!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) observedAt!: string | null;
 }
+export class DatabaseVolumeDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'Where the engine keeps its data in the container.' }) path!: string;
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description: 'What it held at `measuredAt`; null before its server measured it.',
+  })
+  usedBytes!: number | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) measuredAt!: string | null;
+  @ApiProperty({
+    type: String,
+    enum: USAGE_LEVELS,
+    nullable: true,
+    description: '`high` from 80 % of `diskBytes`, `over` past it.',
+  })
+  usage!: UsageLevel | null;
+}
 export class DatabaseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
@@ -121,6 +147,7 @@ export class DatabaseDto {
   @ApiProperty({ type: 'integer' }) port!: number;
   @ApiProperty({ type: DatabaseServerDto }) server!: DatabaseServerDto;
   @ApiProperty({ type: DatabaseContainerDto }) container!: DatabaseContainerDto;
+  @ApiProperty({ type: DatabaseVolumeDto }) volume!: DatabaseVolumeDto;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
@@ -128,7 +155,8 @@ export class DatabaseListDto {
   @ApiProperty({ type: [DatabaseDto] }) items!: DatabaseDto[];
 }
 
-export function databaseDto({ database, place, observed, address }: DatabaseView): DatabaseDto {
+export function databaseDto(view: DatabaseView): DatabaseDto {
+  const { database, place, observed, address, volume } = view;
   return {
     id: database.id,
     name: database.name,
@@ -148,6 +176,13 @@ export function databaseDto({ database, place, observed, address }: DatabaseView
       state: observed?.state ?? null,
       stopReason: observed?.stopReason ?? null,
       observedAt: observed?.observedAt.toISOString() ?? null,
+    },
+    volume: {
+      name: VOLUME_NAME,
+      path: dataPath(database.major),
+      usedBytes: volume.usedBytes,
+      measuredAt: volume.measuredAt?.toISOString() ?? null,
+      usage: volume.usedBytes === null ? null : usageLevel(volume.usedBytes, database.diskBytes),
     },
     createdAt: database.createdAt.toISOString(),
     updatedAt: database.updatedAt.toISOString(),
