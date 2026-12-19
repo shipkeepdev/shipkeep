@@ -57,6 +57,47 @@ export function durationInMs(text: string): number {
   return total;
 }
 
+/** A volume's path as the agent takes it: no empty segment, no `.`, no slash at its end. */
+export function volumePath(path: string): string {
+  return `/${path
+    .split('/')
+    .filter((segment) => segment !== '' && segment !== '.')
+    .join('/')}`;
+}
+
+/** What the agent refuses as a place to mount a volume (SPEC 3.3), once the path is read. */
+const UNMOUNTABLE = /\.\.|^\/(?:proc|sys|dev|etc|run|var\/run)(?:\/|$)|^\/$/;
+
+/** Volumes are found again by name, each at a path of its own, and have one writer (ADR 0038). */
+function volumeIssues(config: ShipkeepConfig): ConfigIssue[] {
+  const volumes = config.volumes ?? [];
+  const issues: ConfigIssue[] = [];
+  if (volumes.length && config.deploy?.strategy === 'rolling')
+    issues.push({
+      path: '/deploy/strategy',
+      message:
+        'must be recreate with volumes: two releases writing the same files would corrupt them',
+    });
+  const names = new Set<string>();
+  // A read-only root already has its own /tmp (ADR 0022).
+  const paths = new Set(config.run?.read_only_root ? ['/tmp'] : []);
+  for (const [index, volume] of volumes.entries()) {
+    const at = `/volumes/${String(index)}`;
+    const path = volumePath(volume.path);
+    if (names.has(volume.name))
+      issues.push({ path: `${at}/name`, message: 'is already the name of another volume' });
+    if (UNMOUNTABLE.test(path))
+      issues.push({
+        path: `${at}/path`,
+        message: 'must be outside /proc, /sys, /dev, /etc, /run and /var/run',
+      });
+    else if (paths.has(path)) issues.push({ path: `${at}/path`, message: 'is already mounted' });
+    names.add(volume.name);
+    paths.add(path);
+  }
+  return issues;
+}
+
 /**
  * Problems the schema cannot express: values that are well formed and that the control plane
  * could never deploy, alone or together. Refusing them when a configuration is saved is better
@@ -86,6 +127,7 @@ export function valueIssues(config: ShipkeepConfig): ConfigIssue[] {
       path: '/scale/replicas',
       message: 'must be 1 with volumes: two containers writing the same files would corrupt them',
     });
+  issues.push(...volumeIssues(config));
   // Every duration the deployment pipeline reads. A value it cannot count would fail there.
   const check = config.run?.healthcheck;
   const durations: readonly (readonly [string, string | undefined])[] = [
