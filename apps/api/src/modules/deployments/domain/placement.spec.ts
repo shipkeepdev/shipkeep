@@ -4,6 +4,7 @@ import { placeReplica, placeReplicas } from '@shipkeep/domain';
 import {
   nodeLoads,
   type NodeView,
+  type PlacedVolume,
   placementRequest,
   schedulableNodes,
   withVolumes,
@@ -144,10 +145,18 @@ describe('placementRequest', () => {
 
 describe('withVolumes (ADR 0038, section 9)', () => {
   const GiB = 2 ** 30;
-  const volume = (nodeId: string, sizeBytes: number, usedBytes: number | null) => ({
+  const volume = (
+    nodeId: string,
+    sizeBytes: number,
+    usedBytes: number | null,
+    over: Partial<PlacedVolume> = {},
+  ): PlacedVolume => ({
     nodeId,
     sizeBytes,
     usedBytes,
+    applicationId: 'app-a',
+    detachedAt: null,
+    ...over,
   });
 
   it('keeps on each node what its volumes have not used, all of it before a measurement', () => {
@@ -169,6 +178,31 @@ describe('withVolumes (ADR 0038, section 9)', () => {
       },
       'id-edge-3': expect.objectContaining({ volumes: { unusedBytes: 0, overSize: true } }),
     });
+  });
+
+  it('keeps the room of a detached volume while its application can take it back', () => {
+    const detachedAt = NOW;
+    const loads = withVolumes(new Map(), [
+      volume('id-edge-1', 5 * GiB, 2 * GiB, { detachedAt }),
+      // Its application is deleted: nothing writes there again, so nothing is promised.
+      volume('id-edge-2', 5 * GiB, 2 * GiB, { detachedAt, applicationId: null }),
+      // A database's, attached: no application, and its room is kept.
+      volume('id-edge-3', 5 * GiB, 2 * GiB, { applicationId: null }),
+    ]);
+    const unused = (node: string) => loads.get(node)?.volumes?.unusedBytes;
+    expect([unused('id-edge-1'), unused('id-edge-2'), unused('id-edge-3')]).toEqual([
+      3 * GiB,
+      0,
+      3 * GiB,
+    ]);
+  });
+
+  it('closes no node for a detached volume past its size: it cannot grow, nor be raised', () => {
+    const loads = withVolumes(new Map(), [
+      volume('id-edge-1', GiB, 2 * GiB, { detachedAt: NOW }),
+      volume('id-edge-2', GiB, 2 * GiB, { detachedAt: NOW, applicationId: null }),
+    ]);
+    expect([...loads.values()].map((load) => load.volumes?.overSize)).toEqual([false, false]);
   });
 
   it('stays an exact number, however many volumes a node was given', () => {
