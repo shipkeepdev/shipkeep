@@ -363,6 +363,57 @@ func TestRestoreDatabaseSaysWhyItFailed(t *testing.T) {
 	}
 }
 
+// An engine killed at the memory limit of its container says nothing of the backup: only a kill that
+// came during the restore, and that Docker may tell late, is one.
+func TestRestoreDatabaseSaysWhenMemoryRanOut(t *testing.T) {
+	const ran, failed = "the database ran out of memory", "the database's restore failed"
+	for name, test := range map[string]struct {
+		before bool
+		// after says how many looks come before Docker knows.
+		after     int
+		restarted bool
+		run       restoreRun
+		want      string
+	}{
+		"killed":                {run: restoreRun{code: 1, after: 5}, want: ran},
+		"known a moment later":  {run: restoreRun{code: 1, after: 5}, after: 2, want: ran},
+		"never known":           {run: restoreRun{code: 1, after: 5}, after: 9, want: failed},
+		"killed before":         {run: restoreRun{code: 1, after: 5}, before: true, want: failed},
+		"started again since":   {run: restoreRun{code: 1, after: 5}, restarted: true, want: failed},
+		"refused, and killed":   {run: restoreRun{code: 1, stderr: "pg_restore: error: ERROR:  permission denied\n"}, want: "the backup holds what only the engine's administrator may create"},
+		"restored all the same": {run: restoreRun{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			engine := &hungryEngine{restoreEngine: newRestoreEngine(test.run), after: test.after, restarted: test.restarted}
+			container := engine.containers[dbContainer]
+			container.State.OOMKilled = test.before
+			engine.containers[dbContainer] = container
+			if update := restore(t, engine, &fakeLibrary{pieces: backup}, restoreRequest("restore:memory")); update.GetError() != test.want {
+				t.Fatalf("update = %v", update)
+			}
+		})
+	}
+}
+
+// hungryEngine is killed for memory once its restore began.
+type hungryEngine struct {
+	*restoreEngine
+	after     int
+	restarted bool
+}
+
+func (e *hungryEngine) Container(ctx context.Context, ref string) (docker.Container, error) {
+	container, err := e.restoreEngine.Container(ctx, ref)
+	if slices.Contains(e.seen(), "pg_restore") {
+		e.after--
+		container.State.OOMKilled = container.State.OOMKilled || e.after < 0
+		if e.restarted {
+			container.State.StartedAt = "2026-12-19T21:00:00Z"
+		}
+	}
+	return container, err
+}
+
 // A restore that failed has not ended while PostgreSQL may still hold its session, as a dump's.
 func TestRestoreDatabaseWaitsForTheEndOfItsSession(t *testing.T) {
 	still := psqlRun{stdout: "waiting\n"}

@@ -157,3 +157,29 @@ export function restoreRow(
     ...overrides,
   };
 }
+
+/** A restore test of a backup that runs on that server. */
+export function restoreTestRow(
+  backup: DatabaseRow,
+  nodeId: string,
+  overrides: Readonly<Record<string, unknown>> = {},
+): Readonly<Record<string, unknown>> {
+  const now = new Date();
+  const name = `sk-test-${backup.id.slice(-12)}`;
+  return {
+    backup_id: backup.id,
+    organization_id: backup.organization_id,
+    database_id: backup['database_id'],
+    node_id: nodeId,
+    container: name,
+    volume: name,
+    cpu_millis: 1000,
+    memory_bytes: 2 ** 30,
+    disk_bytes: 2 ** 30,
+    state: 'running',
+    expected_tables: 12,
+    created_at: now,
+    updated_at: now,
+    ...overrides,
+  };
+}

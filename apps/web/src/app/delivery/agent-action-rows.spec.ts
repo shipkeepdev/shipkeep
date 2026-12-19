@@ -160,6 +160,7 @@ describe('agent action rows', () => {
       transfer_refused: 'backup no longer expected',
       archive_too_large: 'backup too large',
       restore_failed: 'restore failed',
+      out_of_memory: 'database out of memory',
       restore_denied: 'backup needs the administrator',
       restore_no_room: 'no room to restore the backup',
       database_not_empty: 'database not empty',

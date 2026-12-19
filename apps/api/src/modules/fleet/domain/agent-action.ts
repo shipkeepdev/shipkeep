@@ -146,6 +146,7 @@ export const ACTION_REASONS = [
   'transfer_refused',
   'archive_too_large',
   'restore_failed',
+  'out_of_memory',
   'restore_denied',
   'restore_no_room',
   'database_not_empty',
@@ -216,6 +217,7 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   'the backup does not fit in the parts of one upload': 'archive_too_large',
   // Why a RestoreDatabase failed (ADR 0038, section 7), beside what stops a backup.
   "the database's restore failed": 'restore_failed',
+  'the database ran out of memory': 'out_of_memory',
   "the backup holds what only the engine's administrator may create": 'restore_denied',
   'the server has no room to restore the backup': 'restore_no_room',
   'the database already holds something': 'database_not_empty',
@@ -270,6 +272,7 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'transfer_refused',
   'archive_too_large',
   'restore_failed',
+  'out_of_memory',
   'restore_denied',
   'restore_no_room',
   'database_not_empty',
