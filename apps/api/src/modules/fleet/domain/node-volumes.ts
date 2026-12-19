@@ -8,6 +8,12 @@ export interface NodeVolume {
   readonly owner: string | null;
 }
 
+/**
+ * The volumes of one server a list gives and a removal accepts at most: a removal names each of
+ * them, so whoever asks for it must be able to read them all.
+ */
+export const MAX_NODE_VOLUMES = 1000;
+
 /** Volumes a refusal names: the rest is counted. */
 const NAMED = 10;
 

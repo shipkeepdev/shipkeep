@@ -1,4 +1,9 @@
-import { ConflictError, InvalidInputError, Secret } from '@shipkeep/domain';
+import {
+  ConflictError,
+  InvalidInputError,
+  type PlacementRejection,
+  Secret,
+} from '@shipkeep/domain';
 
 import { compareVersions, parseReleaseVersion } from '../../fleet/domain/agent-upgrade';
 
@@ -354,11 +359,20 @@ export function runsDatabases(agentVersion: unknown): boolean {
   );
 }
 
+/** Why one server cannot run a database. */
+export interface ServerRefusal {
+  readonly name: string;
+  readonly reason: PlacementRejection | 'processor' | 'kernel' | 'agent_too_old';
+}
+export function outdatedAgents(servers: readonly string[]): ServerRefusal[] {
+  return servers.map((name) => ({ name, reason: 'agent_too_old' }));
+}
+
 /** Nothing new is asked of an older agent: it is named, for a person to upgrade it. */
 export function agentsWithoutDatabases(servers: readonly string[]): ConflictError {
   return new ConflictError(
     'agent_upgrade_required',
     `The agent of ${servers.join(', ')} is too old to run databases. Upgrade it on the Servers page, then try again.`,
-    { servers },
+    { servers: outdatedAgents(servers) },
   );
 }

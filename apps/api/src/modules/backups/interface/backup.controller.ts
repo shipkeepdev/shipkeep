@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCookieAuth,
@@ -25,6 +25,7 @@ import {
   BackupListDto,
   BackupPathDto,
   EnvironmentBackupPathDto,
+  EnvironmentBackupQueryDto,
   RemoveBackupDto,
   SetBackupScheduleDto,
 } from './backup.dto';
@@ -38,7 +39,7 @@ const SCHEDULE = BACKUPS.replace(/backups$/, 'backup-schedule');
 const PROTECTED =
   'backup_schedule_protected: changing or removing a schedule takes database.delete too, since it decides which backups are kept.';
 
-/** Backups of a managed database (ADR 0038, section 6). No route returns an archive or a key. */
+/** Backups of managed databases (ADR 0038, section 6). No route returns an archive or a key. */
 @ApiTags('backups')
 @ApiCookieAuth('session')
 @ApiBearerAuth('apiToken')
@@ -58,8 +59,8 @@ export class BackupController {
     @Req() request: IdentityRequest,
     @Param() path: DatabasePathDto,
   ): Promise<BackupListDto> {
-    const items = await this.backups.list(resourceContext(request), database(path));
-    return { items: items.map(backupDto) };
+    const { items, truncated } = await this.backups.list(resourceContext(request), database(path));
+    return { items: items.map(backupDto), truncated };
   }
 
   @Get(BACKUP)
@@ -102,7 +103,11 @@ export class BackupController {
     );
   }
 
-  /** Every backup of the environment, those of deleted databases included. */
+  /**
+   * The latest backups of the environment, of databases and volumes, deleted or not. `subject` keeps
+   * one kind. `deleted=true` keeps those that deleted ones left, which are of databases unless
+   * `subject` says otherwise: the others do not count against them.
+   */
   @Get(ENVIRONMENT_BACKUPS)
   @RequireTenant('environment.read', 'environment')
   @AllowApiToken('environment.read')
@@ -110,15 +115,21 @@ export class BackupController {
   async listEnvironmentBackups(
     @Req() request: IdentityRequest,
     @Param() { organizationId, projectId, environmentId }: DatabaseEnvironmentPathDto,
+    @Query() { deleted, subject }: EnvironmentBackupQueryDto,
   ): Promise<BackupListDto> {
-    const place = { organizationId, projectId, environmentId };
-    const items = await this.backups.list(resourceContext(request), place);
-    return { items: items.map(backupDto) };
+    const { items, truncated } = await this.backups.list(resourceContext(request), {
+      organizationId,
+      projectId,
+      environmentId,
+      subject: subject ?? (deleted ? 'database' : undefined),
+      deleted: deleted !== undefined,
+    });
+    return { items: items.map(backupDto), truncated };
   }
 
   /**
-   * Removes a backup, and its archive when Shipkeep is the one that removes them. It can be restored
-   * no more.
+   * Removes a backup of a database, and its archive when Shipkeep is the one that removes them. It
+   * can be restored no more.
    */
   @Post(`${ENVIRONMENT_BACKUPS}/:backupId/remove`)
   @HttpCode(204)
@@ -133,6 +144,7 @@ export class BackupController {
     return this.backups.remove(
       resourceContext(request),
       { organizationId, projectId, environmentId },
+      'database',
       backupId,
       new Secret(body.confirmation),
     );

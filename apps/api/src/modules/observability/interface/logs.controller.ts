@@ -2,12 +2,13 @@ import { BadRequestException, Controller, Get, Param, Query, Req } from '@nestjs
 import { ApiBearerAuth, ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 
 import { ApplicationPathDto } from '../../apps/interface/application.dto';
+import { DatabasePathDto } from '../../data/interface/database.dto';
 import { DeploymentPathDto } from '../../deployments/interface/deployment.dto';
 import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
 import { RequireTenant } from '../../identity/interface/route-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
-import { LogsQueries } from '../application/logs-queries';
+import { LogsQueries, type LogsSearch } from '../application/logs-queries';
 import { type ActionOutput, MAX_LOG_RESULTS } from '../domain/logs';
 
 import {
@@ -22,7 +23,7 @@ import {
 /** The longest period one search covers: the retention. */
 const MAX_PERIOD_MS = 30 * 86_400_000;
 
-/** An application's logs (ADR 0029). The live view searches again from its last line's time. */
+/** The logs of applications and databases (ADR 0029). The live view searches again from its last line's time. */
 @ApiTags('observability')
 @ApiCookieAuth('session')
 @ApiBearerAuth('apiToken')
@@ -43,22 +44,25 @@ export class LogsController {
     @Query() query: LogsQueryDto,
   ): Promise<LogsDto> {
     const { applicationId, ...target } = path;
-    const { from, to } = logsPeriod(query);
-    if (query.key !== undefined && (query.from === undefined || query.order !== 'oldest'))
-      throw new BadRequestException('key reads forward from from: it needs from and order=oldest.');
-    return logsDto(
-      await this.logs.search(resourceContext(request), target, applicationId, {
-        text: query.text ?? '',
-        stream: query.stream,
-        instance: query.instance,
-        from,
-        fromExact: query.from,
-        to,
-        limit: query.limit ?? 200,
-        order: query.order,
-        key: query.key,
-      }),
-    );
+    const search = logsSearch(query);
+    const context = resourceContext(request);
+    return logsDto(await this.logs.search(context, target, applicationId, search));
+  }
+
+  /** A managed database's lines (ADR 0038), searched and followed as an application's. */
+  @Get(':organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/logs')
+  @RequireTenant('environment.read', 'environment')
+  @AllowApiToken('environment.read')
+  @ApiOkResponse({ type: LogsDto })
+  async databaseLogs(
+    @Req() request: IdentityRequest,
+    @Param() path: DatabasePathDto,
+    @Query() query: LogsQueryDto,
+  ): Promise<LogsDto> {
+    const { databaseId, ...target } = path;
+    const search = logsSearch(query);
+    const context = resourceContext(request);
+    return logsDto(await this.logs.searchDatabase(context, target, databaseId, search));
   }
 
   /** One deployment's build output (ADR 0032), oldest first, read live while the build runs. */
@@ -124,6 +128,21 @@ export class LogsController {
       ),
     );
   }
+}
+
+function logsSearch(query: LogsQueryDto): LogsSearch {
+  if (query.key !== undefined && (query.from === undefined || query.order !== 'oldest'))
+    throw new BadRequestException('key reads forward from from: it needs from and order=oldest.');
+  return {
+    ...logsPeriod(query),
+    text: query.text ?? '',
+    stream: query.stream,
+    instance: query.instance,
+    fromExact: query.from,
+    limit: query.limit ?? 200,
+    order: query.order,
+    key: query.key,
+  };
 }
 
 /** The period a search covers: the last hour by default, 30 days at most. */

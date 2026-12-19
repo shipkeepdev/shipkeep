@@ -17,6 +17,7 @@ import { DatabaseDeletion } from './application/database-deletion';
 import { DatabaseInPlace } from './application/database-in-place';
 import { DatabaseRestores } from './application/database-restores';
 import { DatabaseRuns } from './application/database-runs';
+import { OrganizationDatabases } from './application/organization-databases';
 import {
   DATABASE_ACTIONS,
   DATABASE_PLACES,
@@ -49,6 +50,7 @@ import { DatabaseController } from './interface/database.controller';
     { provide: DATABASE_PLACES, useClass: PrismaDatabasePlaces },
     DatabaseRestores,
     DatabaseDeletion,
+    OrganizationDatabases,
     { provide: DATABASE_TRANSACTION, useExisting: PrismaUnitOfWork },
     { provide: DATABASE_ACTIONS, useExisting: AgentActions },
     DatabaseQueue,

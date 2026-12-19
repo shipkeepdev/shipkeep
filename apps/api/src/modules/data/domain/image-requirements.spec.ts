@@ -12,7 +12,7 @@ const server = (facts: Readonly<Record<string, unknown>> = {}) => ({
   kernel_version: '6.8.0-51-generic',
   ...facts,
 });
-const why = (facts: Readonly<Record<string, unknown>>) => unfit(requires, software, facts);
+const why = (facts: Readonly<Record<string, unknown>>) => unfit(requires, software, facts)?.why;
 
 describe('what an image needs of its server (ADR 0038)', () => {
   it('is the processor it was built for', () => {
@@ -69,6 +69,7 @@ describe('what an image needs of its server (ADR 0038)', () => {
     expect(unfitFor(database, server(), engine({ requires }))).toBeUndefined();
     expect(unfitFor(database, {}, engine({ requires }))).toEqual({
       image,
+      reason: 'processor',
       why: 'has a processor without AVX, which Engine needs',
     });
     expect(unfitFor({ ...database, major: '8.0' }, {}, engine({ requires }))).toBeUndefined();

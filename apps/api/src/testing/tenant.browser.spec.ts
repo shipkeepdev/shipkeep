@@ -1,4 +1,5 @@
 import type { Download, Page } from 'playwright';
+import { v7 as uuidv7 } from 'uuid';
 
 import { browserApp } from './browser-app';
 import {
@@ -15,6 +16,7 @@ import { CONTROL_PLANE_VERSION } from '../modules/fleet/application/agent-upgrad
 import { AGENT_RELEASES, type AgentReleases } from '../modules/fleet/application/ports';
 import { NodeReadoptions } from '../modules/fleet/application/readopt-node';
 import { X509CertificateAuthority } from '../modules/fleet/infrastructure/ca/x509-certificate-authority';
+import { PrismaUnitOfWork } from '../platform/prisma/prisma-unit-of-work';
 import { agentCsr, enrollTestNode } from './enroll-test-node';
 
 const API = '/api/v1/organizations';
@@ -655,6 +657,129 @@ describe('organizations and roles in Chromium', () => {
     await card.getByText(`certificate ${replacing.serial}`).waitFor();
     expect(await card.locator('#readopt-password').count()).toBe(0);
     await accessible(outsider);
+    expect(problems).toEqual([]);
+  });
+
+  // ADR 0038, section 8: what stays on the disk of a server is read before it is removed, and a
+  // volume made since is shown before the name is asked for again.
+  it('removes a server that stores volumes, once each of them was shown', async () => {
+    const session = (await (await owner.context().request.get('/api/v1/auth/session')).json()) as {
+      userId: string;
+    };
+    const stored = await enrollTestNode(
+      { app: fixture.app, organizationId, actors: { owner: { id: session.userId } } },
+      { name: 'edge-stored', facts: { hostname: 'edge-stored.example.com' }, ready: false },
+    );
+    const database = fixture.app.get(PrismaUnitOfWork);
+    const volume = (name: string) =>
+      database.runTenant(organizationId, () =>
+        database.client.volume.create({
+          data: {
+            id: uuidv7(),
+            ...{ organizationId, projectId, environmentId, applicationId, nodeId: stored, name },
+            dockerName: `sk-vol-browser-${name}`,
+            sizeBytes: 5n * 2n ** 30n,
+            usedBytes: 3n * 2n ** 30n,
+            measuredAt: new Date(),
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        }),
+      );
+    await volume('uploads');
+    await owner.goto(`/orgs/${organizationId}/servers`);
+    await owner.getByRole('button', { name: 'Remove edge-stored', exact: true }).focus();
+    await owner.keyboard.press('Enter');
+    const dialog = owner.getByRole('alertdialog');
+    await dialog.getByText('storefront · uploads').waitFor();
+    for (const width of [1280, 390]) {
+      await owner.setViewportSize({ width, height: 900 });
+      await accessible(owner);
+    }
+    await owner.setViewportSize({ width: 1280, height: 900 });
+    await volume('invoices');
+    const remove = async () => {
+      await dialog.locator('#confirm-name').fill('edge-stored');
+      const [answer] = await Promise.all([
+        owner.waitForResponse(
+          (candidate) =>
+            new URL(candidate.url()).pathname === `${API}/${organizationId}/nodes/${stored}/remove`,
+        ),
+        owner.keyboard.press('Enter'),
+      ]);
+      return answer.status();
+    };
+    expect(await remove()).toBe(409);
+    await dialog.getByRole('alert').getByText('The volumes it stores have changed').waitFor();
+    await dialog.getByText('storefront · invoices').waitFor();
+    expect(await dialog.locator('#confirm-name').inputValue()).toBe('');
+    await accessible(owner);
+    expect(await remove()).toBe(204);
+    await dialog.waitFor({ state: 'detached' });
+    expect(problems).toEqual([]);
+  });
+
+  // ADR 0038, section 8: files that nothing uses stay until someone deletes them, each on its name.
+  it('deletes the volumes nothing uses from the page of their environment', async () => {
+    const session = (await (await owner.context().request.get('/api/v1/auth/session')).json()) as {
+      userId: string;
+    };
+    const node = await enrollTestNode(
+      { app: fixture.app, organizationId, actors: { owner: { id: session.userId } } },
+      { name: 'edge-files', facts: { hostname: 'edge-files.example.com' } },
+    );
+    const database = fixture.app.get(PrismaUnitOfWork);
+    const seen = (at: Date, status: 'ready' | 'removed' = 'ready') =>
+      database.runTenant(organizationId, () =>
+        database.client.node.update({ where: { id: node }, data: { lastHeartbeatAt: at, status } }),
+      );
+    await database.runTenant(organizationId, () =>
+      database.client.volume.createMany({
+        data: ['exports', 'archive'].map((name) => ({
+          id: uuidv7(),
+          ...{ organizationId, projectId, environmentId, nodeId: node, name },
+          dockerName: `sk-vol-detached-${name}`,
+          sizeBytes: 5n * 2n ** 30n,
+          usedBytes: 2n * 2n ** 30n,
+          measuredAt: new Date(),
+          detachedAt: new Date(),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })),
+      }),
+    );
+    await owner.goto(`/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}`);
+    const section = owner.locator('section[aria-labelledby="detached-title"]');
+    const dialog = owner.getByRole('alertdialog');
+    const erase = async (name: string, action: string) => {
+      await section.getByRole('button', { name: `Delete ${name}`, exact: true }).focus();
+      await owner.keyboard.press('Enter');
+      await dialog.getByRole('button', { name: action, exact: true }).waitFor();
+      await dialog.locator('#confirm-name').fill(name);
+      await owner.keyboard.press('Enter');
+      await dialog.waitFor({ state: 'detached' });
+    };
+    await section.getByText('exports').waitFor();
+    for (const width of [1280, 390]) {
+      await owner.setViewportSize({ width, height: 900 });
+      await accessible(owner);
+    }
+    await owner.setViewportSize({ width: 1280, height: 900 });
+
+    await seen(new Date(Date.now() - 600_000));
+    await erase('exports', 'Delete the files');
+    await section.getByRole('alert').getByText('Its server is not connected').waitFor();
+    await seen(new Date());
+    await erase('exports', 'Delete the files');
+    await section.getByText('deleting', { exact: true }).waitFor();
+    await accessible(owner);
+
+    await seen(new Date(), 'removed');
+    await owner.reload();
+    await section.getByText('server removed').first().waitFor();
+    await erase('archive', 'Remove the entry');
+    await section.getByRole('status').getByText('The entry of archive is removed.').waitFor();
+    expect(await section.getByText('sk-vol-').count()).toBe(0);
     expect(problems).toEqual([]);
   });
 });

@@ -616,6 +616,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/databases": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listOrganizationDatabases"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/delete": {
         readonly parameters: {
             readonly query?: never;
@@ -1544,6 +1560,38 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/volumes/restore": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["restoreVolumes"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/volumes/restores": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listVolumeRestores"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/github": {
         readonly parameters: {
             readonly query?: never;
@@ -1816,6 +1864,38 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/logs": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["databaseLogs"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/metrics": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["databaseMetrics"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/restart": {
         readonly parameters: {
             readonly query?: never;
@@ -1960,6 +2040,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volume-backups/{backupId}/remove": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["removeVolumeBackup"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes": {
         readonly parameters: {
             readonly query?: never;
@@ -1970,6 +2066,54 @@ export type paths = {
         readonly get: operations["listEnvironmentVolumes"];
         readonly put?: never;
         readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes/{volumeId}/backups": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listVolumeBackups"];
+        readonly put?: never;
+        readonly post: operations["createVolumeBackup"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes/{volumeId}/backups/{backupId}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["getVolumeBackup"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes/{volumeId}/backups/{backupId}/cancel": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["cancelVolumeBackup"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -2407,6 +2551,39 @@ export type components = {
             readonly installationId: number;
             readonly repositoryId: number;
         };
+        readonly ApplicationRestoreDto: {
+            /** Format: uuid */
+            readonly backupId: string;
+            /** Format: date-time */
+            readonly createdAt: string;
+            /**
+             * Format: uuid
+             * @description The deployment that does it, which can be cancelled like another.
+             */
+            readonly deploymentId: string | null;
+            /** Format: date-time */
+            readonly endedAt: string | null;
+            /** @description Why it failed, in words. */
+            readonly failure: string | null;
+            /** Format: uuid */
+            readonly id: string;
+            /**
+             * @description restoring: the data goes into a new volume, and the application runs as before. switching: the deployment starts it on that volume.
+             * @enum {string}
+             */
+            readonly state: "restoring" | "switching" | "redeploying" | "succeeded" | "incomplete" | "failed";
+            /**
+             * Format: uuid
+             * @description The volume it fills; null once that one is deleted.
+             */
+            readonly volumeId: string | null;
+            /** @description The volume it replaces, by its name in the configuration. */
+            readonly volumeName: string;
+        };
+        readonly ApplicationRestoreListDto: {
+            /** @description The last 50, the latest first. */
+            readonly items: readonly components["schemas"]["ApplicationRestoreDto"][];
+        };
         readonly AssignBindingDto: {
             /**
              * Format: email
@@ -2464,10 +2641,16 @@ export type components = {
             readonly targetId: string | null;
         };
         readonly BackupDto: {
+            /**
+             * Format: uuid
+             * @description Null once the application was deleted.
+             */
+            readonly applicationId: string | null;
+            readonly applicationName: string | null;
             /** @description From 1 to 4. */
             readonly attempt: number;
             /** @description What the database had when it was backed up, with memoryBytes and diskBytes: a restore into a new one gives it as much by default. */
-            readonly cpuMillis: number;
+            readonly cpuMillis: number | null;
             /** Format: date-time */
             readonly createdAt: string;
             /**
@@ -2475,22 +2658,24 @@ export type components = {
              * @description Null once the database was deleted.
              */
             readonly databaseId: string | null;
-            readonly databaseName: string;
+            readonly databaseName: string | null;
             readonly destination: components["schemas"]["BackupDestinationDto"];
             /** Format: int64 */
             readonly diskBytes: number;
             /** Format: date-time */
             readonly endedAt: string | null;
-            /** @enum {string} */
-            readonly engine: "postgresql" | "mysql" | "mariadb";
+            /** @enum {string|null} */
+            readonly engine: "postgresql" | "mysql" | "mariadb" | null;
             /** @description Why the last attempt that failed did. Null when none failed, and once the backup succeeded; a cancelled one keeps it. */
             readonly failure: components["schemas"]["BackupFailureDto"] | null;
             /** Format: uuid */
             readonly id: string;
-            readonly major: string;
+            readonly major: string | null;
             /** Format: int64 */
-            readonly memoryBytes: number;
-            /** @description Its restore test. Null when it had none. */
+            readonly memoryBytes: number | null;
+            /** @description The application was paused while its volume was read: the files stood still. */
+            readonly pause: boolean;
+            /** @description Its restore test. Null when it had none, as every backup of a volume. */
             readonly restoreTest: components["schemas"]["RestoreTestDto"] | null;
             /** Format: date-time */
             readonly retryAt: string | null;
@@ -2508,16 +2693,29 @@ export type components = {
              * @enum {string}
              */
             readonly state: "starting" | "copying" | "completing" | "waiting" | "cancelling" | "succeeded" | "failed" | "cancelled";
+            /**
+             * @description What it copied. The fields of the other kind are null: databaseName, engine, major, cpuMillis and memoryBytes, or applicationName and volumeName.
+             * @enum {string}
+             */
+            readonly subject: "database" | "volume";
+            /**
+             * Format: uuid
+             * @description Null once the volume was deleted.
+             */
+            readonly volumeId: string | null;
+            readonly volumeName: string | null;
         };
         readonly BackupFailureDto: {
             /** @description The reason in words. */
             readonly message: string;
             /** @enum {string} */
-            readonly reason: "dump_failed" | "dump_view_broken" | "dump_collection_renamed" | "dump_outlived_changes" | "database_not_ready" | "database_missing" | "database_denied" | "database_stopped" | "copy_running" | "copy_interrupted" | "storage_refused" | "storage_full" | "storage_unreachable" | "storage_untrusted" | "storage_address_refused" | "transfer_unsigned" | "transfer_refused" | "archive_too_large" | "archive_mismatch" | "target_removed" | "server_unreachable" | "agent_outdated" | "backup_failed";
+            readonly reason: "dump_failed" | "dump_view_broken" | "dump_collection_renamed" | "dump_outlived_changes" | "database_not_ready" | "database_missing" | "database_denied" | "database_stopped" | "copy_running" | "copy_interrupted" | "storage_refused" | "storage_full" | "storage_unreachable" | "storage_untrusted" | "storage_address_refused" | "transfer_unsigned" | "transfer_refused" | "archive_too_large" | "archive_mismatch" | "target_removed" | "server_unreachable" | "agent_outdated" | "volume_missing" | "volume_removed" | "volume_changed" | "volume_unsupported" | "pause_failed" | "pause_too_long" | "application_deploying" | "backup_failed";
         };
         readonly BackupListDto: {
             /** @description The last 100, the latest first. A removed one is not listed. */
             readonly items: readonly components["schemas"]["BackupDto"][];
+            /** @description True when there are older ones. */
+            readonly truncated: boolean;
         };
         readonly BackupScheduleDto: {
             /** @description Five fields, in UTC: minute, hour, day of the month, month, day of the week. */
@@ -2540,7 +2738,22 @@ export type components = {
             /** @description The reason in words. */
             readonly message: string;
             /** @enum {string} */
-            readonly reason: "backup_running" | "database_not_running" | "database_restoring" | "database_server_removed" | "backup_target_missing";
+            readonly reason: "backup_running" | "database_not_running" | "database_restoring" | "database_server_removed" | "volume_not_ready" | "volume_server_removed" | "application_deploying" | "backup_target_missing";
+        };
+        readonly BackupStandingDto: {
+            /**
+             * Format: date-time
+             * @description When its last backup that succeeded ended, whatever failed since. Null: never backed up.
+             */
+            readonly lastSucceededAt: string | null;
+            /**
+             * @description never: no good backup yet. current. late: two due times passed since the last good one, or since the schedule was set. unscheduled: a good backup, and no schedule.
+             * @enum {string}
+             */
+            readonly level: "never" | "current" | "late" | "unscheduled";
+            readonly schedule: components["schemas"]["BackupScheduleDto"] | null;
+            /** @description Its server may be copying it: a database is then neither stopped nor changed, and a volume is not deleted. */
+            readonly underway: boolean;
         };
         readonly BackupTargetCreatedDto: {
             /**
@@ -2816,6 +3029,10 @@ export type components = {
             readonly slug: string;
             readonly totp?: string;
         };
+        readonly CreateVolumeBackupDto: {
+            /** @description Pause the application while its volume is read, 15 minutes at most, so that its files stand still: use it for SQLite. As volumes[].backup.pause says when left out, false without one. */
+            readonly pause?: boolean;
+        };
         readonly CurrentSessionDto: {
             /** @description The name the account shows instead of its address; null when it has none. */
             readonly displayName: string | null;
@@ -2841,7 +3058,7 @@ export type components = {
             readonly level: "never" | "current" | "late" | "unscheduled";
             readonly restoreTests: components["schemas"]["RestoreTestsDto"];
             readonly schedule: components["schemas"]["BackupScheduleDto"] | null;
-            /** @description Its server may be copying it: it is then neither stopped nor changed. */
+            /** @description Its server may be copying it: a database is then neither stopped nor changed, and a volume is not deleted. */
             readonly underway: boolean;
         };
         readonly DatabaseContainerDto: {
@@ -2900,9 +3117,25 @@ export type components = {
             readonly updatedAt: string;
             /** @description Why the last update was undone: the database runs the image it had before. */
             readonly updateFailure: string | null;
+            readonly volume: components["schemas"]["DatabaseVolumeDto"];
         };
         readonly DatabaseListDto: {
             readonly items: readonly components["schemas"]["DatabaseDto"][];
+        };
+        readonly DatabaseMetricsDto: {
+            /** @description CPU in use, in cores. */
+            readonly cpu: readonly components["schemas"]["MetricSeriesDto"][];
+            /** Format: date-time */
+            readonly from: string;
+            /** @description False when this installation keeps no metrics: every series is empty. */
+            readonly kept: boolean;
+            /** @description Memory in use, in bytes. */
+            readonly memory: readonly components["schemas"]["MetricSeriesDto"][];
+            /** @enum {string} */
+            readonly range: "1h" | "24h" | "7d" | "30d";
+            readonly stepSeconds: number;
+            /** Format: date-time */
+            readonly to: string;
         };
         readonly DatabaseRestoreDto: {
             /** @description When it is incomplete: the applications that do not reach the database. */
@@ -2933,6 +3166,20 @@ export type components = {
             readonly image: string;
             /** @description The minor version it brings. */
             readonly version: string;
+        };
+        readonly DatabaseVolumeDto: {
+            /** Format: date-time */
+            readonly measuredAt: string | null;
+            readonly name: string;
+            /** @description Where the engine keeps its data in the container. */
+            readonly path: string;
+            /**
+             * @description `high` from 80 % of `diskBytes`, `over` past it.
+             * @enum {string|null}
+             */
+            readonly usage: "ok" | "high" | "over" | null;
+            /** @description What it held at `measuredAt`; null before its server measured it. */
+            readonly usedBytes: number | null;
         };
         readonly DeleteApplicationDto: {
             /** @description Confirmation token for `application.delete` on this application (SPEC 3.6). */
@@ -3512,6 +3759,57 @@ export type components = {
             /** @description Updated account profile; rotated credentials are set only in cookies. */
             readonly session: components["schemas"]["SessionDto"];
         };
+        readonly OrganizationDatabaseDto: {
+            /** @description Its name on the private network of its environment, for life. */
+            readonly address: string;
+            readonly backup: components["schemas"]["DatabaseBackupsDto"];
+            readonly container: components["schemas"]["DatabaseContainerDto"];
+            readonly cpuMillis: number;
+            /** Format: date-time */
+            readonly createdAt: string;
+            readonly diskBytes: number;
+            /** @enum {string} */
+            readonly engine: "postgresql" | "mysql" | "mariadb";
+            readonly environment: components["schemas"]["NamedRefDto"];
+            /** @description Why the last operation failed, when the state is failed. */
+            readonly failure: string | null;
+            /** @description Servers that may still run this database as it was before a restore in place, since they do not answer: applications there may still write to it. Its container is stopped there as soon as they are back. */
+            readonly formerServers: readonly components["schemas"]["DatabaseServerDto"][];
+            /** Format: uuid */
+            readonly id: string;
+            /** @description The official image it runs, by tag and digest. */
+            readonly image: string;
+            readonly major: string;
+            readonly memoryBytes: number;
+            readonly name: string;
+            readonly port: number;
+            readonly project: components["schemas"]["NamedRefDto"];
+            /** @description The last restore of the database, null when none was ever asked. */
+            readonly restore: components["schemas"]["DatabaseRestoreDto"] | null;
+            /** @description Why the last rotation of its password did not finish, with the applications concerned. */
+            readonly rotationFailure: string | null;
+            /** @description What `rotationFailure` says, as a code and a list. */
+            readonly rotationProblem: components["schemas"]["RotationProblemDto"] | null;
+            readonly server: components["schemas"]["DatabaseServerDto"];
+            /**
+             * @description creating, restoring, starting, restarting, stopping, updating, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again.
+             * @enum {string}
+             */
+            readonly state: "creating" | "restoring" | "starting" | "restarting" | "stopping" | "updating" | "rotating" | "switching" | "deleting" | "running" | "stopped" | "failed";
+            /** @description The newer image of its version, to apply with update. Null when it runs it. */
+            readonly update: components["schemas"]["DatabaseUpdateDto"] | null;
+            /** Format: date-time */
+            readonly updatedAt: string;
+            /** @description Why the last update was undone: the database runs the image it had before. */
+            readonly updateFailure: string | null;
+            readonly volume: components["schemas"]["DatabaseVolumeDto"];
+        };
+        readonly OrganizationDatabaseListDto: {
+            /** @description Those this account may read, by name, at most 200. */
+            readonly items: readonly components["schemas"]["OrganizationDatabaseDto"][];
+            /** @description True when there are more than listed. */
+            readonly truncated: boolean;
+        };
         readonly OrganizationDeletionDto: {
             /**
              * Format: date-time
@@ -3584,6 +3882,8 @@ export type components = {
         readonly OrganizationVolumeDto: {
             /** @description The application that uses it; null for a database, or once it is deleted. */
             readonly application: components["schemas"]["NamedRefDto"] | null;
+            /** @description Its backups, and the schedule that volumes[].backup gives it. Null for the volume of a managed database, which shows its own. */
+            readonly backup: components["schemas"]["BackupStandingDto"] | null;
             /** @description The managed database that uses it; null for an application, or once it is deleted. */
             readonly database: components["schemas"]["NamedRefDto"] | null;
             /**
@@ -3620,7 +3920,7 @@ export type components = {
             readonly usedBytes: number | null;
         };
         readonly OrganizationVolumeListDto: {
-            /** @description The fullest first, at most 200. */
+            /** @description The fullest first, at most 200, or 1,000 of one server. */
             readonly items: readonly components["schemas"]["OrganizationVolumeDto"][];
             /** @description True when there are more than listed. */
             readonly truncated: boolean;
@@ -3828,6 +4128,10 @@ export type components = {
             /** @description A confirmation token for `node.container.remove` (SPEC 3.6). */
             readonly confirmation: string;
         };
+        readonly RemoveVolumeBackupDto: {
+            /** @description Confirmation token for `volume_backup.delete` on this backup (SPEC 3.6). */
+            readonly confirmation: string;
+        };
         readonly RemoveVolumeDto: {
             /** @description Confirmation token for `volume.remove` on this volume (SPEC 3.6). */
             readonly confirmation: string;
@@ -3915,7 +4219,7 @@ export type components = {
         };
         readonly RequestConfirmationDto: {
             /** @enum {string} */
-            readonly action: "node.remove" | "node.container.remove" | "application.delete" | "backup.delete" | "backup_target.delete" | "volume.remove" | "database.delete" | "database.restore" | "organization.delete";
+            readonly action: "node.remove" | "node.container.remove" | "application.delete" | "volume.remove" | "database.delete" | "database.restore" | "backup.delete" | "volume_backup.delete" | "volume.restore" | "backup_target.delete" | "organization.delete";
             /** @description The resource's exact current name, typed by the user. */
             readonly name: string;
             readonly target: string;
@@ -4027,6 +4331,17 @@ export type components = {
              * @description When the backup that is tested next is due: the test starts once it has succeeded. Null while they are off.
              */
             readonly nextAt: string | null;
+        };
+        readonly RestoreVolumesDto: {
+            /** @description Confirmation token for `volume.restore` on this application (SPEC 3.6). */
+            readonly confirmation: string;
+            /**
+             * Format: uuid
+             * @description Where the application runs afterwards; the server of its data when left out.
+             */
+            readonly serverId?: string;
+            /** @description The backup that fills each volume. On another server, every volume the application has. */
+            readonly volumes: readonly components["schemas"]["VolumeToRestoreDto"][];
         };
         readonly RotatePasswordDto: {
             /**
@@ -4263,6 +4578,19 @@ export type components = {
              * @enum {string}
              */
             readonly what: "fills" | "failed" | "replaced";
+        };
+        readonly VolumesRestoringDto: {
+            readonly deployment: components["schemas"]["DeploymentDto"];
+            readonly restores: readonly components["schemas"]["ApplicationRestoreDto"][];
+        };
+        readonly VolumeToRestoreDto: {
+            /**
+             * Format: uuid
+             * @description A backup of a volume that succeeded.
+             */
+            readonly backupId: string;
+            /** @description A name of `volumes` in the configuration of the release that serves. */
+            readonly name: string;
         };
         readonly WrittenConfigChangeDto: {
             /** @description The pull request's branch, with via pull_request. */
@@ -5387,6 +5715,27 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["ConfirmationIssuedDto"];
+                };
+            };
+        };
+    };
+    readonly listOrganizationDatabases: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["OrganizationDatabaseListDto"];
                 };
             };
         };
@@ -7127,6 +7476,58 @@ export interface operations {
             };
         };
     };
+    readonly restoreVolumes: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly applicationId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RestoreVolumesDto"];
+            };
+        };
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["VolumesRestoringDto"];
+                };
+            };
+        };
+    };
+    readonly listVolumeRestores: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly applicationId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ApplicationRestoreListDto"];
+                };
+            };
+        };
+    };
     readonly createGithubApplication: {
         readonly parameters: {
             readonly query?: never;
@@ -7156,7 +7557,12 @@ export interface operations {
     };
     readonly listEnvironmentBackups: {
         readonly parameters: {
-            readonly query?: never;
+            readonly query?: {
+                /** @description Only those that deleted databases left, or deleted volumes with subject=volume. Those of live ones would otherwise push them out of the list. */
+                readonly deleted?: "true";
+                /** @description Only those of this kind. Left out: both, or databases with deleted=true. */
+                readonly subject?: "database" | "volume";
+            };
             readonly header?: never;
             readonly path: {
                 readonly environmentId: string;
@@ -7667,6 +8073,71 @@ export interface operations {
             };
         };
     };
+    readonly databaseLogs: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description One hour ago by default. With its offset (`Z` or `±hh:mm`). */
+                readonly from?: string;
+                /** @description The replica, numbered from 0. */
+                readonly instance?: number;
+                /** @description Reading forward from `from`: the key of the last line read at exactly `from`, as the last answer's `next` gave it (#666). The read goes on after it. */
+                readonly key?: string;
+                readonly limit?: number;
+                /** @description `newest` first by default. A live view reads `oldest` first from its last line, and again at once while an answer is full, so that no line is skipped. */
+                readonly order?: "newest" | "oldest";
+                readonly stream?: "stdout" | "stderr";
+                /** @description Text the lines contain, matched with its case. */
+                readonly text?: string;
+                /** @description Now by default. With its offset (`Z` or `±hh:mm`). */
+                readonly to?: string;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["LogsDto"];
+                };
+            };
+        };
+    };
+    readonly databaseMetrics: {
+        readonly parameters: {
+            readonly query?: {
+                readonly range?: "1h" | "24h" | "7d" | "30d";
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DatabaseMetricsDto"];
+                };
+            };
+        };
+    };
     readonly restartDatabase: {
         readonly parameters: {
             readonly query?: never;
@@ -7922,6 +8393,32 @@ export interface operations {
             };
         };
     };
+    readonly removeVolumeBackup: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly backupId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RemoveVolumeBackupDto"];
+            };
+        };
+        readonly responses: {
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     readonly listEnvironmentVolumes: {
         readonly parameters: {
             readonly query?: never;
@@ -7941,6 +8438,108 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["OrganizationVolumeListDto"];
+                };
+            };
+        };
+    };
+    readonly listVolumeBackups: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+                readonly volumeId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["BackupListDto"];
+                };
+            };
+        };
+    };
+    readonly createVolumeBackup: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+                readonly volumeId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["CreateVolumeBackupDto"];
+            };
+        };
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["BackupDto"];
+                };
+            };
+        };
+    };
+    readonly getVolumeBackup: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly backupId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+                readonly volumeId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["BackupDto"];
+                };
+            };
+        };
+    };
+    readonly cancelVolumeBackup: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly backupId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+                readonly volumeId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["BackupDto"];
                 };
             };
         };

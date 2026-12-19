@@ -8,6 +8,7 @@ import { APPLICATION_STORE, type ApplicationStore } from '../../apps/application
 import type { ApplicationTarget } from '../../apps/domain/application';
 import {
   applicationQueries,
+  databaseQueries,
   MAX_QUERY_ENVIRONMENTS,
   nodeQueries,
   organizationQueries,
@@ -50,7 +51,7 @@ export interface OrganizationAnswer extends MetricsAnswer<'requests' | 'duration
 const MAX_SCANNED_ENVIRONMENTS = 2000;
 
 /**
- * Reads metrics back (ADR 0024): an application's with `environment.read`, a server's with
+ * Reads metrics back (ADR 0024): an application's or a managed database's with `environment.read`, a server's with
  * `node.manage`, the organization's requests with `organization.read` over the environments the
  * caller may read with `observability.read`. The query is built from identifiers checked here,
  * for the caller's organization, after the application or the server was found in it.
@@ -66,13 +67,45 @@ export class MetricsQueries {
     @Optional() @Inject(METRICS_STORE) private readonly store: MetricsStore | null,
   ) {}
 
-  async application(
+  application(
     context: SecurityContext,
     target: ApplicationTarget,
     applicationId: string,
     range: Range,
     now = new Date(),
   ): Promise<MetricsAnswer<'cpu' | 'memory' | 'requests' | 'duration'>> {
+    const queries = () => applicationQueries(target.organizationId, applicationId, range);
+    return this.ofEnvironment(context, target, range, now, queries, async () => {
+      if (!(await this.applications.find(target, applicationId)))
+        throw new NotFoundError('application');
+    });
+  }
+
+  /** The same, for a managed database of the environment (ADR 0038). */
+  database(
+    context: SecurityContext,
+    target: ApplicationTarget,
+    databaseId: string,
+    range: Range,
+    now = new Date(),
+  ): Promise<MetricsAnswer<'cpu' | 'memory'>> {
+    const queries = () => databaseQueries(target.organizationId, databaseId, range);
+    return this.ofEnvironment(context, target, range, now, queries, async () => {
+      if (!(await this.targets.databaseExists(target, databaseId)))
+        throw new NotFoundError('database');
+    });
+  }
+
+  /** Authorized before and after the read, which holds neither a lock nor a transaction (#488). */
+  private async ofEnvironment<K extends string>(
+    context: SecurityContext,
+    target: ApplicationTarget,
+    range: Range,
+    now: Date,
+    queries: () => Readonly<Record<K, string>>,
+    /** Runs inside the tenant's transaction, and refuses an owner that is not the environment's. */
+    assertOwner: () => Promise<void>,
+  ): Promise<MetricsAnswer<K>> {
     const scope = {
       organizationId: target.organizationId,
       projectId: target.projectId,
@@ -83,20 +116,12 @@ export class MetricsQueries {
         context,
         async () => {
           await this.access.require(context.userId, 'environment.read', scope);
-          const found = await this.transaction.runTenant(target.organizationId, () =>
-            this.applications.find(target, applicationId),
-          );
-          if (!found) throw new NotFoundError('application');
-          return found;
+          await this.transaction.runTenant(target.organizationId, assertOwner);
         },
         { permission: 'environment.read', target: scope },
       );
-    const found = await authorize();
-    const answer = await this.answer(
-      applicationQueries(target.organizationId, found.id, range),
-      range,
-      now,
-    );
+    await authorize();
+    const answer = await this.answer(queries(), range, now);
     await authorize();
     return answer;
   }

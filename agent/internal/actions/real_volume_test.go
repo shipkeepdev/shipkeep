@@ -390,15 +390,9 @@ func TestRealVolumeIsPausedAndRunsAgain(t *testing.T) {
 		t.Fatal(update)
 	}
 	user := b.uses(itUser, itInto)
-	// The first file is at the same step as the second or one ahead, and either may be caught empty,
-	// between its truncation and its write.
-	var first, second int
-	found := b.inside(user, "echo \"$(cat /data/a)|$(cat /data/b)|\"")
-	steps := strings.Split(found, "|")
-	_, _ = fmt.Sscan(steps[0], &first)
-	_, _ = fmt.Sscan(steps[1], &second)
-	if len(steps) != 3 || first == 0 && second == 0 || first != 0 && second != 0 && first != second && first != second+1 {
-		t.Fatalf("the files moved while they were read: %q", found)
+	// One of the two may be one step ahead, or cut: never more.
+	if found := b.inside(user, "a=$(cat /data/a); b=$(cat /data/b); [ -z \"$a\" ] || [ -z \"$b\" ] || [ $((a - b)) -le 1 ] && [ $((a - b)) -ge 0 ] && echo still"); found != "still\n" {
+		t.Fatalf("the files moved while they were read: %s", found)
 	}
 
 	// Somebody unpauses it in the middle: the backup is not what it says, and fails.

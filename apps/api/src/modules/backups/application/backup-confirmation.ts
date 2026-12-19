@@ -8,9 +8,20 @@ import type {
 } from '../../confirmations/application/ports';
 import type { ConfirmationRequest } from '../../confirmations/domain/confirmation-token';
 
+import { type BackupSubject, copiedName } from '../domain/backup';
+
 import { BACKUP_STORE, type BackupStore } from './ports';
 
-/** `backup.delete` confirms against the name of the database it copies, deleted or not. */
+/** What confirms the removal of a backup: each has the permission that deletes what it copies. */
+export const REMOVAL = {
+  database: 'backup.delete',
+  volume: 'volume_backup.delete',
+} as const satisfies Record<BackupSubject['subject'], string>;
+
+/**
+ * `backup.delete` confirms against the name of the database it copies, deleted or not, and
+ * `volume_backup.delete` against that of the volume.
+ */
 @Injectable()
 export class BackupConfirmation implements ConfirmationTargetResolver, OnModuleInit {
   constructor(
@@ -20,13 +31,14 @@ export class BackupConfirmation implements ConfirmationTargetResolver, OnModuleI
 
   onModuleInit(): void {
     this.targets.register('backup.delete', this);
+    this.targets.register('volume_backup.delete', this);
   }
 
   /** Called inside the requester's tenant transaction. */
-  async resolve({ target }: ConfirmationRequest): Promise<ConfirmationTarget | null> {
+  async resolve({ action, target }: ConfirmationRequest): Promise<ConfirmationTarget | null> {
     const backup = isTenantId(target) ? await this.store.byId(target) : undefined;
-    if (!backup || backup.deletedAt) return null;
-    const { databaseName: name, projectId, environmentId } = backup;
-    return { name, environment: { projectId, environmentId } };
+    if (!backup || backup.deletedAt || action !== REMOVAL[backup.subject]) return null;
+    const { projectId, environmentId } = backup;
+    return { name: copiedName(backup), environment: { projectId, environmentId } };
   }
 }
