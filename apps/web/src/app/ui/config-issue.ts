@@ -46,6 +46,11 @@ const FRENCH: readonly (readonly [RegExp, (match: RegExpExecArray) => string | n
   [/^must NOT be valid$/, () => "n'est pas autorisé ici"],
   [/^must be at most (\d+) CPUs$/, (m) => `doit être au plus ${m[1]} CPU`],
   [/^must be between (\S+) and (\S+)$/, (m) => `doit être entre ${m[1]} et ${m[2]}`],
+  [
+    /^must be 1 with volumes: two containers writing the same files would corrupt them$/,
+    () =>
+      'doit être 1 avec des volumes : deux conteneurs qui écrivent dans les mêmes fichiers les corrompraient',
+  ],
   [/^is too long to be counted$/, () => 'est trop long pour être compté'],
   [/^document exceeds (\d+) bytes$/, (m) => `le document dépasse ${m[1]} octets`],
   [/^invalid YAML$/, () => 'YAML invalide'],
