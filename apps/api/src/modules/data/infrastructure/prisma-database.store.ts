@@ -10,6 +10,8 @@ import {
   stopReason,
 } from '../../deployments/domain/observations';
 import { COPYING } from '../../backups/domain/backup';
+import { storedReason } from '../../backups/domain/backup-schedule';
+import { BACKUP_RETENTIONS } from '../../backups/domain/backup-target';
 import type { DatabaseBackups, DatabaseStore, StoredDatabase } from '../application/ports';
 import {
   type Database,
@@ -100,14 +102,17 @@ export class PrismaDatabaseStore implements DatabaseStore {
 
   async backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>> {
     // One look in a partial index for each, however many backups succeeded or failed.
-    const rows = await this.unitOfWork.client.$queryRaw<(DatabaseBackups & { id: string })[]>`
-      SELECT d.id,
+    const rows = await this.unitOfWork.client.$queryRaw<BackupsRow[]>`
+      SELECT d.id, s.cron, s.keep, s.set_at AS "setAt", s.skipped_at AS "skippedAt",
+        s.skip_reason AS "skipReason",
+        (SELECT t.retention FROM backup_targets t WHERE t.is_default) AS retention,
         (SELECT b.ended_at FROM backups b WHERE b.database_id = d.id AND b.state = 'succeeded'
           ORDER BY b.ended_at DESC LIMIT 1) AS "lastSucceededAt",
         EXISTS (SELECT 1 FROM backups b WHERE b.database_id = d.id AND b.ended_at IS NULL
           AND b.state = ANY(${[...COPYING]}::text[])) AS underway
-      FROM unnest(${[...ids]}::uuid[]) AS d(id)`;
-    return new Map(rows.map(({ id, ...backups }) => [id, backups]));
+      FROM unnest(${[...ids]}::uuid[]) AS d(id)
+        LEFT JOIN backup_schedules s ON s.database_id = d.id`;
+    return new Map(rows.map((row) => [row.id, backupsOf(row)]));
   }
 
   named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]> {
@@ -167,6 +172,28 @@ export class PrismaDatabaseStore implements DatabaseStore {
     const attached = new Map(volumes.map((volume) => [volume.databaseId, volume]));
     return rows.flatMap((row) => stored(row, attached.get(row.id)));
   }
+}
+
+interface BackupsRow extends Pick<DatabaseBackups, 'lastSucceededAt' | 'underway'> {
+  readonly id: string;
+  readonly cron: string | null;
+  readonly keep: number | null;
+  readonly setAt: Date | null;
+  readonly skippedAt: Date | null;
+  readonly skipReason: string | null;
+  readonly retention: string | null;
+}
+function backupsOf({ lastSucceededAt, underway, ...row }: BackupsRow): DatabaseBackups {
+  const { cron, keep, setAt, skippedAt } = row;
+  if (cron === null || keep === null || setAt === null)
+    return { lastSucceededAt, underway, schedule: null };
+  const skipReason = storedReason(row.skipReason) ?? null;
+  const retention = BACKUP_RETENTIONS.find((known) => known === row.retention) ?? null;
+  return {
+    lastSucceededAt,
+    underway,
+    schedule: { cron, keep, setAt, skippedAt, skipReason, retention },
+  };
 }
 
 /** Nothing while a database lacks its place: both are written with it, and go with it. */

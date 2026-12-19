@@ -14,8 +14,11 @@ import { IdentityModule } from '../identity/identity.module';
 import { OperationsModule } from '../operations/operations.module';
 import { TenantAccessModule } from '../organizations/tenant-access.module';
 
+import { BackupAccess } from './application/backup-access';
 import { BackupCommands } from './application/backup-commands';
+import { BackupRequests } from './application/backup-requests';
 import { BackupRuns } from './application/backup-runs';
+import { BackupSchedules } from './application/backup-schedules';
 import { BackupSigner } from './application/backup-signer';
 import { BackupTargetCommands } from './application/backup-target-commands';
 import { BackupTargetConfirmation } from './application/backup-target-confirmation';
@@ -23,6 +26,8 @@ import { BackupUploads } from './application/backup-uploads';
 import {
   BACKUP_ACTIONS,
   BACKUP_KEY_GENERATOR,
+  BACKUP_SCHEDULE_STORE,
+  BACKUP_SCHEDULER,
   BACKUP_STORAGE,
   BACKUP_STORE,
   BACKUP_TARGET_STORE,
@@ -32,7 +37,10 @@ import {
 } from './application/ports';
 import { generateBackupKeys } from './infrastructure/age-keys';
 import { BackupQueue } from './infrastructure/backup-queue';
+import { BackupScheduleQueue } from './infrastructure/backup-schedule-queue';
+import { BackupScheduleWorker } from './infrastructure/backup-schedule-worker';
 import { BackupWorker } from './infrastructure/backup-worker';
+import { PrismaBackupScheduleStore } from './infrastructure/prisma-backup-schedule.store';
 import { PrismaBackupStore } from './infrastructure/prisma-backup.store';
 import { PrismaBackupTargetStore } from './infrastructure/prisma-backup-target.store';
 import { S3BackupStorage } from './infrastructure/s3-backup-storage';
@@ -89,13 +97,20 @@ const COMPLETION_MS = 5 * 60_000;
     { provide: BACKUP_ACTIONS, useExisting: AgentActions },
     BackupQueue,
     { provide: BACKUP_WAKER, useExisting: BackupQueue },
+    { provide: BACKUP_SCHEDULE_STORE, useClass: PrismaBackupScheduleStore },
+    BackupScheduleQueue,
+    { provide: BACKUP_SCHEDULER, useExisting: BackupScheduleQueue },
+    BackupAccess,
+    BackupRequests,
     BackupCommands,
+    BackupSchedules,
+    BackupScheduleWorker,
     BackupSigner,
     BackupRuns,
     BackupWorker,
     { provide: BACKUP_KEY_GENERATOR, useValue: generateBackupKeys },
     { provide: BACKUP_TRANSACTION, useExisting: PrismaUnitOfWork },
   ],
-  exports: [BackupWorker],
+  exports: [BackupWorker, BackupScheduleWorker],
 })
 export class BackupsModule {}

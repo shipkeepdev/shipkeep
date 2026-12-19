@@ -127,6 +127,8 @@ describe('the store of backups with PostgreSQL', () => {
       createdAt: at,
       updatedAt: at,
       endedAt: null,
+      scheduled: false,
+      scheduleId: null,
       ...changes,
     };
     const secret = new Secret(randomBytes(32).toString('hex'));
@@ -236,7 +238,7 @@ describe('the store of backups with PostgreSQL', () => {
     const databases = fixture.app.get<DatabaseStore>(DATABASE_STORE);
     const never = uuidv7();
     const read = () => tenant(() => databases.backups([databaseId, never]));
-    const nothing = { lastSucceededAt: null, underway: false };
+    const nothing = { lastSucceededAt: null, underway: false, schedule: null };
     expect([...(await read())]).toEqual([
       [databaseId, nothing],
       [never, nothing],
@@ -252,7 +254,7 @@ describe('the store of backups with PostgreSQL', () => {
        FROM backups b, generate_series(1, 150) n WHERE b.ended_at = $1`,
       [ended],
     );
-    expect((await read()).get(databaseId)).toEqual({ lastSucceededAt: ended, underway: false });
+    expect((await read()).get(databaseId)).toEqual({ ...nothing, lastSucceededAt: ended });
     const { id } = await recorded({ targetId: null });
     for (const state of BACKUP_STATES) {
       const over = ['succeeded', 'failed', 'cancelled'].includes(state);
@@ -279,7 +281,14 @@ describe('the store of backups with PostgreSQL', () => {
     const foreign = await tenant(() => databases.backups([databaseId]), fixture.foreignId);
     expect(foreign.get(databaseId)).toEqual(nothing);
     const database = `${fixture.environment}/databases`;
-    const shown = { backup: { lastSucceededAt: ended.toISOString(), underway: false } };
+    const shown = {
+      backup: {
+        lastSucceededAt: ended.toISOString(),
+        underway: false,
+        level: 'unscheduled',
+        schedule: null,
+      },
+    };
     expect((await fixture.get(database).expect(200)).body).toMatchObject({ items: [shown] });
     expect((await fixture.get(`${database}/${databaseId}`).expect(200)).body).toMatchObject(shown);
   });

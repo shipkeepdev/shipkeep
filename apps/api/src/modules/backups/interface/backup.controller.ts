@@ -1,8 +1,9 @@
-import { Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -13,13 +14,21 @@ import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.gua
 import { RequireTenant } from '../../identity/interface/route-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { BackupCommands } from '../application/backup-commands';
+import { BackupSchedules } from '../application/backup-schedules';
 import type { BackedUpDatabase } from '../application/ports';
 
-import { BackupDto, backupDto, BackupListDto, BackupPathDto } from './backup.dto';
+import {
+  BackupDto,
+  backupDto,
+  BackupListDto,
+  BackupPathDto,
+  SetBackupScheduleDto,
+} from './backup.dto';
 
 const BACKUPS =
   ':organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backups';
 const BACKUP = `${BACKUPS}/:backupId`;
+const SCHEDULE = BACKUPS.replace(/backups$/, 'backup-schedule');
 
 /** Backups of a managed database (ADR 0038, section 6). No route returns an archive or a key. */
 @ApiTags('backups')
@@ -28,7 +37,10 @@ const BACKUP = `${BACKUPS}/:backupId`;
 @IdentityAttemptLimit('api')
 @Controller('organizations')
 export class BackupController {
-  constructor(private readonly backups: BackupCommands) {}
+  constructor(
+    private readonly backups: BackupCommands,
+    private readonly schedules: BackupSchedules,
+  ) {}
 
   @Get(BACKUPS)
   @RequireTenant('environment.read', 'environment')
@@ -80,6 +92,33 @@ export class BackupController {
     return backupDto(
       await this.backups.cancel(resourceContext(request), database(path), path.backupId),
     );
+  }
+
+  /** Sets when the database is backed up, or changes it. The database answers what it has. */
+  @Post(SCHEDULE)
+  @HttpCode(204)
+  @RequireTenant('deploy.run', 'environment')
+  @AllowApiToken('deploy.run')
+  @ApiNoContentResponse()
+  setBackupSchedule(
+    @Req() request: IdentityRequest,
+    @Param() path: DatabasePathDto,
+    @Body() body: SetBackupScheduleDto,
+  ): Promise<void> {
+    return this.schedules.set(resourceContext(request), database(path), body);
+  }
+
+  /** Removes the schedule. The backups it made stay. */
+  @Post(`${SCHEDULE}/remove`)
+  @HttpCode(204)
+  @RequireTenant('deploy.run', 'environment')
+  @AllowApiToken('deploy.run')
+  @ApiNoContentResponse()
+  removeBackupSchedule(
+    @Req() request: IdentityRequest,
+    @Param() path: DatabasePathDto,
+  ): Promise<void> {
+    return this.schedules.remove(resourceContext(request), database(path));
   }
 }
 

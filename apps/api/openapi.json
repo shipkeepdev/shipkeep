@@ -2957,6 +2957,134 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/backup-schedule": {
+      "post": {
+        "operationId": "setBackupSchedule",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetBackupScheduleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/backup-schedule/remove": {
+      "post": {
+        "operationId": "removeBackupSchedule",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments": {
       "post": {
         "operationId": "deploy",
@@ -10694,6 +10822,10 @@
           "major": {
             "type": "string"
           },
+          "scheduled": {
+            "type": "boolean",
+            "description": "Asked for by a schedule, rather than by a person."
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -10767,6 +10899,7 @@
           "databaseName",
           "engine",
           "major",
+          "scheduled",
           "state",
           "attempt",
           "failure",
@@ -10791,6 +10924,27 @@
         },
         "required": [
           "items"
+        ]
+      },
+      "SetBackupScheduleDto": {
+        "type": "object",
+        "properties": {
+          "cron": {
+            "type": "string",
+            "maxLength": 128,
+            "example": "0 3 * * *",
+            "description": "Five fields, in UTC: minute, hour, day of the month, month, day of the week. At most every 15 minutes, and due within a year."
+          },
+          "keep": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "default": 14,
+            "description": "How many of its successful backups are kept, the latest ones."
+          }
+        },
+        "required": [
+          "cron"
         ]
       },
       "ReleaseDto": {
@@ -13691,6 +13845,80 @@
           "observedAt"
         ]
       },
+      "BackupSkippedDto": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "backup_running",
+              "database_not_running",
+              "database_server_removed",
+              "backup_target_missing"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "The reason in words."
+          }
+        },
+        "required": [
+          "at",
+          "reason",
+          "message"
+        ]
+      },
+      "BackupScheduleDto": {
+        "type": "object",
+        "properties": {
+          "cron": {
+            "type": "string",
+            "description": "Five fields, in UTC: minute, hour, day of the month, month, day of the week."
+          },
+          "keep": {
+            "type": "integer",
+            "description": "Successful backups of the schedule that are kept, when Shipkeep removes them."
+          },
+          "retention": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "shipkeep",
+              "bucket",
+              null
+            ],
+            "description": "Who removes old backups, from the default target: with bucket, keep removes nothing. Null without a target."
+          },
+          "nextRunAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "skipped": {
+            "description": "Why the last due time made no backup. Null once one does.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupSkippedDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "cron",
+          "keep",
+          "retention",
+          "nextRunAt",
+          "skipped"
+        ]
+      },
       "DatabaseBackupsDto": {
         "type": "object",
         "properties": {
@@ -13705,11 +13933,33 @@
           "underway": {
             "type": "boolean",
             "description": "Its server may be copying it: it is then neither stopped nor changed."
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "never",
+              "current",
+              "late",
+              "unscheduled"
+            ],
+            "description": "never: no good backup yet. current. late: two due times passed since the last good one, or since the schedule was set. unscheduled: a good backup, and no schedule."
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupScheduleDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "lastSucceededAt",
-          "underway"
+          "underway",
+          "level",
+          "schedule"
         ]
       },
       "DatabaseDto": {

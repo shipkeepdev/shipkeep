@@ -1,6 +1,8 @@
 import type { Secret } from '@shipkeep/domain';
 
 import type { ObservedState, StopReason } from '../../deployments/domain/observations';
+import type { BackupSchedule } from '../../backups/domain/backup-schedule';
+import type { BackupRetention } from '../../backups/domain/backup-target';
 import type { AgentActions } from '../../fleet/application/agent-actions';
 import type { Database, DatabasePlace, DatabaseState, DatabaseTarget } from '../domain/database';
 
@@ -22,6 +24,12 @@ export interface DatabaseBackups {
   readonly lastSucceededAt: Date | null;
   /** Its server may be copying it: what `copying` answers. */
   readonly underway: boolean;
+  readonly schedule:
+    | (Pick<BackupSchedule, 'cron' | 'keep' | 'setAt' | 'skippedAt' | 'skipReason'> & {
+        /** Of the default target: who removes the old ones. Null without one. */
+        readonly retention: BackupRetention | null;
+      })
+    | null;
 }
 
 export interface DatabaseTransaction {

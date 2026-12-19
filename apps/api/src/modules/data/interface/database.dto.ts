@@ -13,6 +13,10 @@ import {
 } from 'class-validator';
 
 import { ApplicationEnvironmentPathDto } from '../../apps/interface/application.dto';
+import {
+  DatabaseBackupsDto,
+  databaseBackupsDto,
+} from '../../backups/interface/database-backups.dto';
 import { OBSERVED_STATES } from '../../deployments/domain/observations';
 import type { DatabaseView } from '../application/database-commands';
 import {
@@ -114,20 +118,6 @@ export class DatabaseContainerDto {
   @ApiProperty({ type: String, nullable: true }) stopReason!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) observedAt!: string | null;
 }
-export class DatabaseBackupsDto {
-  @ApiProperty({
-    type: String,
-    format: 'date-time',
-    nullable: true,
-    description:
-      'When its last backup that succeeded ended, whatever failed since. Null: never backed up.',
-  })
-  lastSucceededAt!: string | null;
-  @ApiProperty({
-    description: 'Its server may be copying it: it is then neither stopped nor changed.',
-  })
-  underway!: boolean;
-}
 export class DatabaseUpdateDto {
   @ApiProperty({ description: 'The minor version it brings.' }) version!: string;
   @ApiProperty({ description: 'The official image, by tag and digest.' }) image!: string;
@@ -216,10 +206,7 @@ export function databaseDto({
       stopReason: observed?.stopReason ?? null,
       observedAt: observed?.observedAt.toISOString() ?? null,
     },
-    backup: {
-      lastSucceededAt: backup.lastSucceededAt?.toISOString() ?? null,
-      underway: backup.underway,
-    },
+    backup: databaseBackupsDto(backup),
     createdAt: database.createdAt.toISOString(),
     updatedAt: database.updatedAt.toISOString(),
   };

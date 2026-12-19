@@ -2,6 +2,7 @@ import type { Secret } from '@shipkeep/domain';
 
 import type { AgentActions } from '../../fleet/application/agent-actions';
 import type { Backup } from '../domain/backup';
+import type { BackupSchedule } from '../domain/backup-schedule';
 import type {
   BackupCredentials,
   BackupKeyPair,
@@ -164,6 +165,32 @@ export interface BackupStore {
   change(id: string, change: BackupChange, now: Date): Promise<void>;
   /** The random bytes, decrypted, in hexadecimal. */
   secret(backup: Pick<Backup, 'id' | 'organizationId'>): Promise<Secret>;
+}
+
+export const BACKUP_SCHEDULE_STORE = Symbol('BackupScheduleStore');
+/** The schedules of databases, one each. Every method runs inside `runTenant`. */
+export interface BackupScheduleStore {
+  find(id: string): Promise<BackupSchedule | undefined>;
+  /** The schedule, which nobody else changes until the transaction ends. */
+  lock(id: string): Promise<BackupSchedule | undefined>;
+  ofDatabase(databaseId: string): Promise<BackupSchedule | undefined>;
+  insert(schedule: BackupSchedule): Promise<void>;
+  change(
+    id: string,
+    change: Partial<
+      Pick<BackupSchedule, 'cron' | 'keep' | 'setAt' | 'lastRunAt' | 'skippedAt' | 'skipReason'>
+    >,
+  ): Promise<void>;
+  remove(id: string): Promise<void>;
+  /** How many the organization has. */
+  count(organizationId: string): Promise<number>;
+}
+
+export const BACKUP_SCHEDULER = Symbol('BackupScheduler');
+/** Runs a schedule at its times, from the transaction that sets it to the one that removes it. */
+export interface BackupScheduler {
+  start(schedule: Pick<BackupSchedule, 'id' | 'organizationId' | 'cron'>): Promise<void>;
+  stop(id: string): Promise<void>;
 }
 
 export const BACKUP_WAKER = Symbol('BackupWaker');

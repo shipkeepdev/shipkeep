@@ -1640,6 +1640,38 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/backup-schedule": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["setBackupSchedule"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/backup-schedule/remove": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["removeBackupSchedule"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/backups": {
         readonly parameters: {
             readonly query?: never;
@@ -2309,6 +2341,8 @@ export type components = {
             readonly major: string;
             /** Format: date-time */
             readonly retryAt: string | null;
+            /** @description Asked for by a schedule, rather than by a person. */
+            readonly scheduled: boolean;
             /** @description SHA-256 of the archive as its server sent it, encrypted. */
             readonly sha256: string | null;
             /**
@@ -2331,6 +2365,29 @@ export type components = {
         readonly BackupListDto: {
             /** @description The last 100, the latest first. */
             readonly items: readonly components["schemas"]["BackupDto"][];
+        };
+        readonly BackupScheduleDto: {
+            /** @description Five fields, in UTC: minute, hour, day of the month, month, day of the week. */
+            readonly cron: string;
+            /** @description Successful backups of the schedule that are kept, when Shipkeep removes them. */
+            readonly keep: number;
+            /** Format: date-time */
+            readonly nextRunAt: string;
+            /**
+             * @description Who removes old backups, from the default target: with bucket, keep removes nothing. Null without a target.
+             * @enum {string|null}
+             */
+            readonly retention: "shipkeep" | "bucket" | null;
+            /** @description Why the last due time made no backup. Null once one does. */
+            readonly skipped: components["schemas"]["BackupSkippedDto"] | null;
+        };
+        readonly BackupSkippedDto: {
+            /** Format: date-time */
+            readonly at: string;
+            /** @description The reason in words. */
+            readonly message: string;
+            /** @enum {string} */
+            readonly reason: "backup_running" | "database_not_running" | "database_server_removed" | "backup_target_missing";
         };
         readonly BackupTargetCreatedDto: {
             /**
@@ -2621,6 +2678,12 @@ export type components = {
              * @description When its last backup that succeeded ended, whatever failed since. Null: never backed up.
              */
             readonly lastSucceededAt: string | null;
+            /**
+             * @description never: no good backup yet. current. late: two due times passed since the last good one, or since the schedule was set. unscheduled: a good backup, and no schedule.
+             * @enum {string}
+             */
+            readonly level: "never" | "current" | "late" | "unscheduled";
+            readonly schedule: components["schemas"]["BackupScheduleDto"] | null;
             /** @description Its server may be copying it: it is then neither stopped nor changed. */
             readonly underway: boolean;
         };
@@ -3668,6 +3731,18 @@ export type components = {
         readonly SessionsRevokedDto: {
             /** @description How many other sessions were ended. */
             readonly revoked: number;
+        };
+        readonly SetBackupScheduleDto: {
+            /**
+             * @description Five fields, in UTC: minute, hour, day of the month, month, day of the week. At most every 15 minutes, and due within a year.
+             * @example 0 3 * * *
+             */
+            readonly cron: string;
+            /**
+             * @description How many of its successful backups are kept, the latest ones.
+             * @default 14
+             */
+            readonly keep: number;
         };
         readonly SetNodePublicAddressesDto: {
             /** @description The public IPv4 and IPv6 addresses of the node, replacing the current list. Each must be a bare, globally routable address; duplicates are merged and values stored canonical. An empty list clears them. */
@@ -6883,6 +6958,54 @@ export interface operations {
                 content: {
                     readonly "application/json": components["schemas"]["DatabaseDto"];
                 };
+            };
+        };
+    };
+    readonly setBackupSchedule: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["SetBackupScheduleDto"];
+            };
+        };
+        readonly responses: {
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly removeBackupSchedule: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
