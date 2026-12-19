@@ -1800,6 +1800,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/backups/{backupId}/restore": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["restoreInPlace"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/delete": {
         readonly parameters: {
             readonly query?: never;
@@ -2352,6 +2368,18 @@ export type components = {
             /** @description The control plane's version, which agents are upgraded to; null on a development build. */
             readonly version: string | null;
         };
+        readonly ApartApplicationDto: {
+            /** Format: uuid */
+            readonly id: string;
+            /** @description The reason in words. */
+            readonly message: string;
+            readonly name: string;
+            /**
+             * @description volumes: its own are on another server. room: the server of the database cannot take it.
+             * @enum {string}
+             */
+            readonly reason: "deployment_failed" | "maintenance" | "quota" | "volumes" | "room" | "server_away" | "other";
+        };
         readonly ApiScopeDto: {
             /** Format: uuid */
             readonly environmentId?: string;
@@ -2458,6 +2486,39 @@ export type components = {
             readonly fullName: string;
             readonly installationId: number;
             readonly repositoryId: number;
+        };
+        readonly ApplicationRestoreDto: {
+            /** Format: uuid */
+            readonly backupId: string;
+            /** Format: date-time */
+            readonly createdAt: string;
+            /**
+             * Format: uuid
+             * @description The deployment that does it, which can be cancelled like another.
+             */
+            readonly deploymentId: string | null;
+            /** Format: date-time */
+            readonly endedAt: string | null;
+            /** @description Why it failed, in words. */
+            readonly failure: string | null;
+            /** Format: uuid */
+            readonly id: string;
+            /**
+             * @description restoring: the data goes into a new volume, and the application runs as before. switching: the deployment starts it on that volume.
+             * @enum {string}
+             */
+            readonly state: "restoring" | "switching" | "redeploying" | "succeeded" | "incomplete" | "failed";
+            /**
+             * Format: uuid
+             * @description The volume it fills; null once that one is deleted.
+             */
+            readonly volumeId: string | null;
+            /** @description The volume it replaces, by its name in the configuration. */
+            readonly volumeName: string;
+        };
+        readonly ApplicationRestoreListDto: {
+            /** @description The last 50, the latest first. */
+            readonly items: readonly components["schemas"]["ApplicationRestoreDto"][];
         };
         readonly AssignBindingDto: {
             /**
@@ -2609,7 +2670,7 @@ export type components = {
             /** @description The reason in words. */
             readonly message: string;
             /** @enum {string} */
-            readonly reason: "backup_running" | "database_not_running" | "database_server_removed" | "volume_not_ready" | "volume_server_removed" | "application_deploying" | "backup_target_missing";
+            readonly reason: "backup_running" | "database_not_running" | "database_restoring" | "database_server_removed" | "volume_not_ready" | "volume_server_removed" | "application_deploying" | "backup_target_missing";
         };
         readonly BackupTargetCreatedDto: {
             /**
@@ -2941,6 +3002,8 @@ export type components = {
             readonly engine: "postgresql";
             /** @description Why the last operation failed, when the state is failed. */
             readonly failure: string | null;
+            /** @description Servers that may still run this database as it was before a restore in place, since they do not answer: applications there may still write to it. Its container is stopped there as soon as they are back. */
+            readonly formerServers: readonly components["schemas"]["DatabaseServerDto"][];
             /** Format: uuid */
             readonly id: string;
             /** @description The official image it runs, by tag and digest. */
@@ -2957,10 +3020,10 @@ export type components = {
             readonly rotationProblem: components["schemas"]["RotationProblemDto"] | null;
             readonly server: components["schemas"]["DatabaseServerDto"];
             /**
-             * @description creating, restoring, starting, restarting, stopping, updating, rotating and deleting are under way; a new database is restoring until it holds all of its backup; the database keeps running while it rotates. After failed, start tries again.
+             * @description creating, restoring, starting, restarting, stopping, updating, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again.
              * @enum {string}
              */
-            readonly state: "creating" | "restoring" | "starting" | "restarting" | "stopping" | "updating" | "rotating" | "deleting" | "running" | "stopped" | "failed";
+            readonly state: "creating" | "restoring" | "starting" | "restarting" | "stopping" | "updating" | "rotating" | "switching" | "deleting" | "running" | "stopped" | "failed";
             /** @description The newer image of its version, to apply with update. Null when it runs it. */
             readonly update: components["schemas"]["DatabaseUpdateDto"] | null;
             /** Format: date-time */
@@ -2972,21 +3035,23 @@ export type components = {
             readonly items: readonly components["schemas"]["DatabaseDto"][];
         };
         readonly DatabaseRestoreDto: {
+            /** @description When it is incomplete: the applications that do not reach the database. */
+            readonly applications: readonly components["schemas"]["ApartApplicationDto"][];
             /** Format: uuid */
             readonly backupId: string;
             /** Format: date-time */
             readonly createdAt: string;
             /** Format: date-time */
             readonly endedAt: string | null;
-            /** @description Why it failed, in words. */
+            /** @description Why it failed or is incomplete, in words. */
             readonly failure: string | null;
             /** @description It takes the place of the data the database has. */
             readonly inPlace: boolean;
             /**
-             * @description restoring: the data goes into a volume of its own, and nothing else changed. switching, in place only: that volume takes over.
+             * @description restoring: the data goes into a volume of its own, and nothing else changed. In place only: switching, that volume takes over; redeploying, the data serves and the applications out of its reach are deployed again; incomplete, it serves and some of them do not reach it.
              * @enum {string}
              */
-            readonly state: "restoring" | "switching" | "succeeded" | "failed";
+            readonly state: "restoring" | "switching" | "redeploying" | "succeeded" | "incomplete" | "failed";
         };
         readonly DatabaseServerDto: {
             /** Format: uuid */
@@ -3651,6 +3716,8 @@ export type components = {
             readonly project: components["schemas"]["NamedRefDto"];
             /** @description The removal of its data, once asked; the volume goes when it succeeds. */
             readonly removal: components["schemas"]["VolumeRemovalDto"] | null;
+            /** @description Why a detached volume is there, when a restore left it; null for any other. */
+            readonly restore: components["schemas"]["VolumeRestoreDto"] | null;
             /** @description Its server was removed: the data stays on its disk, out of reach. Removing the volume then only forgets it. */
             readonly serverRemoved: boolean;
             /** @description The size it is declared with, which its server keeps room for. Not a limit. */
@@ -3963,7 +4030,7 @@ export type components = {
         };
         readonly RequestConfirmationDto: {
             /** @enum {string} */
-            readonly action: "node.remove" | "node.container.remove" | "application.delete" | "backup.delete" | "volume_backup.delete" | "volume.restore" | "backup_target.delete" | "volume.remove" | "database.delete" | "organization.delete";
+            readonly action: "node.remove" | "node.container.remove" | "application.delete" | "backup.delete" | "volume_backup.delete" | "volume.restore" | "backup_target.delete" | "volume.remove" | "database.delete" | "database.restore" | "organization.delete";
             /** @description The resource's exact current name, typed by the user. */
             readonly name: string;
             readonly target: string;
@@ -4009,6 +4076,17 @@ export type components = {
             /**
              * Format: uuid
              * @description The server that will hold its data. Placement chooses one when left out.
+             */
+            readonly serverId?: string;
+        };
+        readonly RestoreInPlaceDto: {
+            /** @description Confirmation token for `database.restore` on this database (SPEC 3.6). */
+            readonly confirmation: string;
+            /** @description The applications that cannot follow the database to that server, all of those that 409 `applications_left_behind` names and no other. They do not reach it once it is restored. */
+            readonly leavingBehind?: readonly string[];
+            /**
+             * Format: uuid
+             * @description The server that will hold the restored data: its own when left out, or the one placement chooses once its own was removed.
              */
             readonly serverId?: string;
         };
@@ -4244,41 +4322,22 @@ export type components = {
             readonly state: "requested" | "failed";
         };
         readonly VolumeRestoreDto: {
+            /**
+             * Format: date-time
+             * @description When the restore ended, or was asked while it runs.
+             */
+            readonly at: string;
             /** Format: uuid */
             readonly backupId: string;
-            /** Format: date-time */
-            readonly createdAt: string;
             /**
-             * Format: uuid
-             * @description The deployment that does it, which can be cancelled like another.
-             */
-            readonly deploymentId: string | null;
-            /** Format: date-time */
-            readonly endedAt: string | null;
-            /** @description Why it failed, in words. */
-            readonly failure: string | null;
-            /** Format: uuid */
-            readonly id: string;
-            /**
-             * @description restoring: the data goes into a new volume, and the application runs as before. switching: the deployment starts it on that volume.
+             * @description fills: a restore writes to it now. failed: one that failed left it. replaced: it holds what was there before the restored data.
              * @enum {string}
              */
-            readonly state: "restoring" | "switching" | "succeeded" | "failed";
-            /**
-             * Format: uuid
-             * @description The volume it fills; null once that one is deleted.
-             */
-            readonly volumeId: string | null;
-            /** @description The volume it replaces, by its name in the configuration. */
-            readonly volumeName: string;
-        };
-        readonly VolumeRestoreListDto: {
-            /** @description The last 50, the latest first. */
-            readonly items: readonly components["schemas"]["VolumeRestoreDto"][];
+            readonly what: "fills" | "failed" | "replaced";
         };
         readonly VolumesRestoringDto: {
             readonly deployment: components["schemas"]["DeploymentDto"];
-            readonly restores: readonly components["schemas"]["VolumeRestoreDto"][];
+            readonly restores: readonly components["schemas"]["ApplicationRestoreDto"][];
         };
         readonly VolumeToRestoreDto: {
             /**
@@ -7199,7 +7258,7 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["VolumeRestoreListDto"];
+                    readonly "application/json": components["schemas"]["ApplicationRestoreListDto"];
                 };
             };
         };
@@ -7660,6 +7719,35 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["BackupDto"];
+                };
+            };
+        };
+    };
+    readonly restoreInPlace: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly backupId: string;
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RestoreInPlaceDto"];
+            };
+        };
+        readonly responses: {
+            readonly 202: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DatabaseDto"];
                 };
             };
         };

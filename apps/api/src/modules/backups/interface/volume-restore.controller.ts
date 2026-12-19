@@ -18,8 +18,8 @@ import { type RestoredApplication, VolumeRestores } from '../application/volume-
 
 import {
   RestoreVolumesDto,
-  volumeRestoreDto,
-  VolumeRestoreListDto,
+  applicationRestoreDto,
+  ApplicationRestoreListDto,
   VolumesRestoringDto,
 } from './volume-restore.dto';
 
@@ -56,19 +56,19 @@ export class VolumeRestoreController {
       { volumes, serverId },
       new Secret(confirmation),
     );
-    return { deployment: deploymentDto(deployment), restores: restores.map(volumeRestoreDto) };
+    return { deployment: deploymentDto(deployment), restores: restores.map(applicationRestoreDto) };
   }
 
   @Get(`${VOLUMES}/restores`)
   @RequireTenant('environment.read', 'environment')
   @AllowApiToken('environment.read')
-  @ApiOkResponse({ type: VolumeRestoreListDto })
+  @ApiOkResponse({ type: ApplicationRestoreListDto })
   async listVolumeRestores(
     @Req() request: IdentityRequest,
     @Param() path: ApplicationPathDto,
-  ): Promise<VolumeRestoreListDto> {
+  ): Promise<ApplicationRestoreListDto> {
     const items = await this.restores.list(resourceContext(request), application(path));
-    return { items: items.map(volumeRestoreDto) };
+    return { items: items.map(applicationRestoreDto) };
   }
 }
 

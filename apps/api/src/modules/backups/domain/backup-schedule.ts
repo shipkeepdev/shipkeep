@@ -124,6 +124,7 @@ export class BackupScheduleProtectedError extends DomainError {
 const SKIPPED = {
   backup_running: 'The previous backup was still under way.',
   database_not_running: 'The database was not running.',
+  database_restoring: 'A restore in place of the database was under way.',
   database_server_removed: 'The server that holds the data of this database was removed.',
   volume_not_ready: 'The volume was not on its server yet, or was being deleted.',
   volume_server_removed: 'The server that holds this volume was removed.',

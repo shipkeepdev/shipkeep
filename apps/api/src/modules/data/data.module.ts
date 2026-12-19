@@ -14,11 +14,18 @@ import { ConnectionsModule } from './connections.module';
 import { DatabaseCommands } from './application/database-commands';
 import { DatabaseCreation } from './application/database-creation';
 import { DatabaseDeletion } from './application/database-deletion';
+import { DatabaseInPlace } from './application/database-in-place';
 import { DatabaseRestores } from './application/database-restores';
 import { DatabaseRuns } from './application/database-runs';
-import { DATABASE_ACTIONS, DATABASE_TRANSACTION, DATABASE_WAKER } from './application/ports';
+import {
+  DATABASE_ACTIONS,
+  DATABASE_PLACES,
+  DATABASE_TRANSACTION,
+  DATABASE_WAKER,
+} from './application/ports';
 import { DatabaseQueue } from './infrastructure/database-queue';
 import { DatabaseWorker } from './infrastructure/database-worker';
+import { PrismaDatabasePlaces } from './infrastructure/prisma-database-places';
 import { DatabaseController } from './interface/database.controller';
 
 /** Managed databases (ADR 0038): what they are, and the operations that run them. */
@@ -38,6 +45,8 @@ import { DatabaseController } from './interface/database.controller';
   providers: [
     DatabaseCommands,
     DatabaseCreation,
+    DatabaseInPlace,
+    { provide: DATABASE_PLACES, useClass: PrismaDatabasePlaces },
     DatabaseRestores,
     DatabaseDeletion,
     { provide: DATABASE_TRANSACTION, useExisting: PrismaUnitOfWork },

@@ -76,6 +76,7 @@ describe('server view (#264)', () => {
       usedBytes: 6 * GIB,
       application: { id: 'a1', name: 'files' },
       database: null,
+      restore: null,
       project: { id: 'p1', name: 'Shop' },
       environment: { id: 'e1', name: 'production' },
       backup: null,

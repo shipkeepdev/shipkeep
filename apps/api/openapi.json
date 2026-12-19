@@ -3699,7 +3699,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VolumeRestoreListDto"
+                  "$ref": "#/components/schemas/ApplicationRestoreListDto"
                 }
               }
             }
@@ -8253,6 +8253,91 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/backups/{backupId}/restore": {
+      "post": {
+        "operationId": "restoreInPlace",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "backupId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreInPlaceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/start": {
       "post": {
         "operationId": "startDatabase",
@@ -11261,6 +11346,7 @@
               "backup_target.delete",
               "volume.remove",
               "database.delete",
+              "database.restore",
               "organization.delete"
             ]
           },
@@ -12181,7 +12267,7 @@
           "finishedAt"
         ]
       },
-      "VolumeRestoreDto": {
+      "ApplicationRestoreDto": {
         "type": "object",
         "properties": {
           "id": {
@@ -12209,7 +12295,9 @@
             "enum": [
               "restoring",
               "switching",
+              "redeploying",
               "succeeded",
+              "incomplete",
               "failed"
             ],
             "description": "restoring: the data goes into a new volume, and the application runs as before. switching: the deployment starts it on that volume."
@@ -12262,7 +12350,7 @@
           "restores": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/VolumeRestoreDto"
+              "$ref": "#/components/schemas/ApplicationRestoreDto"
             }
           }
         },
@@ -12271,14 +12359,14 @@
           "restores"
         ]
       },
-      "VolumeRestoreListDto": {
+      "ApplicationRestoreListDto": {
         "type": "object",
         "properties": {
           "items": {
             "description": "The last 50, the latest first.",
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/VolumeRestoreDto"
+              "$ref": "#/components/schemas/ApplicationRestoreDto"
             }
           }
         },
@@ -13260,6 +13348,7 @@
             "enum": [
               "backup_running",
               "database_not_running",
+              "database_restoring",
               "database_server_removed",
               "volume_not_ready",
               "volume_server_removed",
@@ -13366,6 +13455,34 @@
           "underway",
           "level",
           "schedule"
+        ]
+      },
+      "VolumeRestoreDto": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string",
+            "enum": [
+              "fills",
+              "failed",
+              "replaced"
+            ],
+            "description": "fills: a restore writes to it now. failed: one that failed left it. replaced: it holds what was there before the restored data."
+          },
+          "backupId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the restore ended, or was asked while it runs."
+          }
+        },
+        "required": [
+          "what",
+          "backupId",
+          "at"
         ]
       },
       "OrganizationVolumeDto": {
@@ -13479,6 +13596,17 @@
                 "type": "null"
               }
             ]
+          },
+          "restore": {
+            "description": "Why a detached volume is there, when a restore left it; null for any other.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolumeRestoreDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -13497,7 +13625,8 @@
           "database",
           "project",
           "environment",
-          "backup"
+          "backup",
+          "restore"
         ]
       },
       "OrganizationVolumeListDto": {
@@ -15424,6 +15553,41 @@
           "observedAt"
         ]
       },
+      "ApartApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "deployment_failed",
+              "maintenance",
+              "quota",
+              "volumes",
+              "room",
+              "server_away",
+              "other"
+            ],
+            "description": "volumes: its own are on another server. room: the server of the database cannot take it."
+          },
+          "message": {
+            "type": "string",
+            "description": "The reason in words."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "reason",
+          "message"
+        ]
+      },
       "DatabaseRestoreDto": {
         "type": "object",
         "properties": {
@@ -15440,17 +15604,26 @@
             "enum": [
               "restoring",
               "switching",
+              "redeploying",
               "succeeded",
+              "incomplete",
               "failed"
             ],
-            "description": "restoring: the data goes into a volume of its own, and nothing else changed. switching, in place only: that volume takes over."
+            "description": "restoring: the data goes into a volume of its own, and nothing else changed. In place only: switching, that volume takes over; redeploying, the data serves and the applications out of its reach are deployed again; incomplete, it serves and some of them do not reach it."
           },
           "failure": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Why it failed, in words."
+            "description": "Why it failed or is incomplete, in words."
+          },
+          "applications": {
+            "description": "When it is incomplete: the applications that do not reach the database.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApartApplicationDto"
+            }
           },
           "createdAt": {
             "type": "string",
@@ -15469,6 +15642,7 @@
           "inPlace",
           "state",
           "failure",
+          "applications",
           "createdAt",
           "endedAt"
         ]
@@ -15515,12 +15689,13 @@
               "stopping",
               "updating",
               "rotating",
+              "switching",
               "deleting",
               "running",
               "stopped",
               "failed"
             ],
-            "description": "creating, restoring, starting, restarting, stopping, updating, rotating and deleting are under way; a new database is restoring until it holds all of its backup; the database keeps running while it rotates. After failed, start tries again."
+            "description": "creating, restoring, starting, restarting, stopping, updating, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again."
           },
           "failure": {
             "type": [
@@ -15592,6 +15767,13 @@
               }
             ]
           },
+          "formerServers": {
+            "description": "Servers that may still run this database as it was before a restore in place, since they do not answer: applications there may still write to it. Its container is stopped there as soon as they are back.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseServerDto"
+            }
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -15622,6 +15804,7 @@
           "container",
           "backup",
           "restore",
+          "formerServers",
           "createdAt",
           "updatedAt"
         ]
@@ -15749,6 +15932,33 @@
         },
         "required": [
           "name"
+        ]
+      },
+      "RestoreInPlaceDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Confirmation token for `database.restore` on this database (SPEC 3.6)."
+          },
+          "serverId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The server that will hold the restored data: its own when left out, or the one placement chooses once its own was removed."
+          },
+          "leavingBehind": {
+            "maxItems": 200,
+            "description": "The applications that cannot follow the database to that server, all of those that 409 `applications_left_behind` names and no other. They do not reach it once it is restored.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "confirmation"
         ]
       },
       "RotatePasswordDto": {

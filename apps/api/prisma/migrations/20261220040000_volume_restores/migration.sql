@@ -20,8 +20,3 @@ CREATE UNIQUE INDEX restores_application_underway_key ON restores(application_id
   WHERE ended_at IS NULL;
 CREATE INDEX restores_application_id_ordinal_idx ON restores(application_id, ordinal DESC);
 CREATE INDEX restores_deployment_id_idx ON restores(deployment_id);
-
--- The deployment that starts an application on its restored data.
-ALTER TABLE deployments DROP CONSTRAINT deployments_trigger_check;
-ALTER TABLE deployments ADD CONSTRAINT deployments_trigger_check
-  CHECK (trigger IN ('manual', 'webhook', 'rollback', 'rotation', 'restore'));

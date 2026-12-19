@@ -159,7 +159,8 @@ export class ApplicationVolumes {
 
   /**
    * Gives each restored volume the name of the one it replaces, which keeps its data under another
-   * one: `set` tells those of two restores apart. Nothing is deleted.
+   * one: `set` tells those of two restores apart. Nothing is deleted. Answers with the previous
+   * volume of each restore that had one.
    */
   async takeOver(
     application: Owner,
@@ -167,19 +168,24 @@ export class ApplicationVolumes {
     set: string,
     actor: Actor,
     now: Date,
-  ): Promise<void> {
+  ): Promise<Map<string, string>> {
     const stored = await this.store.ofApplication(application.id);
-    for (const { name, volumeId } of restoring) {
+    const replaced = new Map<string, string>();
+    for (const { restoreId, name, volumeId } of restoring) {
       const previous = stored.find((volume) => volume.name === name);
       const next = stored.find((volume) => volume.id === volumeId);
       if (!next) throw new Error('a restored volume is gone');
       const aside = `${name}-${set}`;
-      if (previous) await this.store.rename(previous.id, aside, now);
+      if (previous) {
+        await this.store.rename(previous.id, aside, now);
+        replaced.set(restoreId, previous.id);
+      }
       await this.store.rename(volumeId, name, now);
       await this.publish('volume.restored', application, [{ ...next, name }], actor, now, {
         ...(previous ? { previousVolumeId: previous.id, previousName: aside } : {}),
       });
     }
+    return replaced;
   }
 
   /**

@@ -63,7 +63,7 @@ export class RestoreVolumesDto {
   confirmation!: string;
 }
 
-export class VolumeRestoreDto {
+export class ApplicationRestoreDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({ format: 'uuid' }) backupId!: string;
   @ApiProperty({ description: 'The volume it replaces, by its name in the configuration.' })
@@ -93,16 +93,16 @@ export class VolumeRestoreDto {
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) endedAt!: string | null;
 }
-export class VolumeRestoreListDto {
-  @ApiProperty({ type: [VolumeRestoreDto], description: 'The last 50, the latest first.' })
-  items!: VolumeRestoreDto[];
+export class ApplicationRestoreListDto {
+  @ApiProperty({ type: [ApplicationRestoreDto], description: 'The last 50, the latest first.' })
+  items!: ApplicationRestoreDto[];
 }
 export class VolumesRestoringDto {
   @ApiProperty({ type: DeploymentDto }) deployment!: DeploymentDto;
-  @ApiProperty({ type: [VolumeRestoreDto] }) restores!: VolumeRestoreDto[];
+  @ApiProperty({ type: [ApplicationRestoreDto] }) restores!: ApplicationRestoreDto[];
 }
 
-export function volumeRestoreDto(restore: Restore): VolumeRestoreDto {
+export function applicationRestoreDto(restore: Restore): ApplicationRestoreDto {
   return {
     id: restore.id,
     backupId: restore.backupId,

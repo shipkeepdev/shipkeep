@@ -16,8 +16,8 @@ export interface RestoringVolumes {
   asked(restoreId: string, actionId: string, now: Date): Promise<void>;
   /** Their servers have the data: the previous release stops next. */
   restored(deploymentId: string, now: Date): Promise<void>;
-  /** The application runs on it. */
-  succeeded(deploymentId: string, now: Date): Promise<void>;
+  /** The application runs on it. `previous`: the volume each restore replaced, if any. */
+  succeeded(deploymentId: string, previous: ReadonlyMap<string, string>, now: Date): Promise<void>;
 }
 
 /**

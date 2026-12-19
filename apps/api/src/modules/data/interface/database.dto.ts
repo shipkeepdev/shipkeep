@@ -1,5 +1,7 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -18,6 +20,7 @@ import {
   databaseBackupsDto,
 } from '../../backups/interface/database-backups.dto';
 import { RESTORE_STATES } from '../../backups/domain/restore';
+import { APART_REASONS } from '../../deployments/domain/databases';
 import { OBSERVED_STATES } from '../../deployments/domain/observations';
 import type { DatabaseView } from '../application/database-commands';
 import {
@@ -129,6 +132,36 @@ export class RestoreBackupDto extends OmitType(CreateDatabaseDto, ['engine'] as 
   override diskBytes?: number;
 }
 
+export class RestoreInPlaceDto {
+  @ApiProperty({
+    maxLength: 2048,
+    description: 'Confirmation token for `database.restore` on this database (SPEC 3.6).',
+  })
+  @IsString()
+  @Length(1, 2048)
+  confirmation!: string;
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'The server that will hold the restored data: its own when left out, or the one placement chooses once its own was removed.',
+  })
+  @IsOptional()
+  @Matches(UUID)
+  serverId?: string;
+  @ApiPropertyOptional({
+    type: [String],
+    format: 'uuid',
+    maxItems: 200,
+    description:
+      'The applications that cannot follow the database to that server, all of those that 409 `applications_left_behind` names and no other. They do not reach it once it is restored.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @Matches(UUID, { each: true })
+  leavingBehind?: string[];
+}
+
 export class RotatePasswordDto {
   @ApiPropertyOptional({
     description:
@@ -197,6 +230,17 @@ export class RotationProblemDto {
   })
   detail!: string | null;
 }
+export class ApartApplicationDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({
+    enum: APART_REASONS,
+    description:
+      'volumes: its own are on another server. room: the server of the database cannot take it.',
+  })
+  reason!: string;
+  @ApiProperty({ description: 'The reason in words.' }) message!: string;
+}
 export class DatabaseRestoreDto {
   @ApiProperty({ format: 'uuid' }) backupId!: string;
   @ApiProperty({ description: 'It takes the place of the data the database has.' })
@@ -204,11 +248,20 @@ export class DatabaseRestoreDto {
   @ApiProperty({
     enum: RESTORE_STATES,
     description:
-      'restoring: the data goes into a volume of its own, and nothing else changed. switching, in place only: that volume takes over.',
+      'restoring: the data goes into a volume of its own, and nothing else changed. In place only: switching, that volume takes over; redeploying, the data serves and the applications out of its reach are deployed again; incomplete, it serves and some of them do not reach it.',
   })
   state!: string;
-  @ApiProperty({ type: String, nullable: true, description: 'Why it failed, in words.' })
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Why it failed or is incomplete, in words.',
+  })
   failure!: string | null;
+  @ApiProperty({
+    type: [ApartApplicationDto],
+    description: 'When it is incomplete: the applications that do not reach the database.',
+  })
+  applications!: ApartApplicationDto[];
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) endedAt!: string | null;
 }
@@ -224,7 +277,7 @@ export class DatabaseDto {
   @ApiProperty({
     enum: DATABASE_STATES,
     description:
-      'creating, restoring, starting, restarting, stopping, updating, rotating and deleting are under way; a new database is restoring until it holds all of its backup; the database keeps running while it rotates. After failed, start tries again.',
+      'creating, restoring, starting, restarting, stopping, updating, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again.',
   })
   state!: string;
   @ApiProperty({
@@ -270,6 +323,12 @@ export class DatabaseDto {
     description: 'The last restore of the database, null when none was ever asked.',
   })
   restore!: DatabaseRestoreDto | null;
+  @ApiProperty({
+    type: [DatabaseServerDto],
+    description:
+      'Servers that may still run this database as it was before a restore in place, since they do not answer: applications there may still write to it. Its container is stopped there as soon as they are back.',
+  })
+  formerServers!: DatabaseServerDto[];
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
@@ -284,6 +343,7 @@ export function databaseDto({
   address,
   backup,
   restore,
+  formerServers,
 }: DatabaseView): DatabaseDto {
   const image = newerImage(database);
   return {
@@ -319,9 +379,11 @@ export function databaseDto({
       inPlace: restore.inPlace,
       state: restore.state,
       failure: restore.failure,
+      applications: (restore.applications ?? []).map((application) => ({ ...application })),
       createdAt: restore.createdAt.toISOString(),
       endedAt: restore.endedAt?.toISOString() ?? null,
     },
+    formerServers: formerServers.map(({ id, name }) => ({ id, name })),
     createdAt: database.createdAt.toISOString(),
     updatedAt: database.updatedAt.toISOString(),
   };

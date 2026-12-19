@@ -62,7 +62,12 @@ import {
 import { BackupAccess } from './backup-access';
 import { backupEvent } from './backup-requests';
 import { BackupRestores } from './backup-restores';
-import { type BackedUpEnvironment, RESTORE_STORE, type RestoreStore } from './ports';
+import {
+  type BackedUpEnvironment,
+  RESTORE_STORE,
+  type RestoreChange,
+  type RestoreStore,
+} from './ports';
 
 /** The path of an application, as the API names it. */
 export interface RestoredApplication extends BackedUpEnvironment {
@@ -273,7 +278,13 @@ export class VolumeRestores implements RestoringVolumes, OnModuleInit {
       inPlace: true,
       state: 'restoring',
       failure: null,
+      applications: null,
       soiled: false,
+      allocationId: null,
+      previousAllocationId: null,
+      previousVolumeId: null,
+      resumes: false,
+      previousStopped: false,
       actionId: null,
       createdAt: now,
       updatedAt: now,
@@ -311,20 +322,28 @@ export class VolumeRestores implements RestoringVolumes, OnModuleInit {
   }
 
   restored(deploymentId: string, now: Date): Promise<void> {
-    return this.move(deploymentId, { state: 'switching' }, now);
+    return this.move(deploymentId, () => ({ state: 'switching' }), now);
   }
 
-  succeeded(deploymentId: string, now: Date): Promise<void> {
-    return this.move(deploymentId, { state: 'succeeded', endedAt: now }, now);
+  succeeded(deploymentId: string, previous: ReadonlyMap<string, string>, now: Date): Promise<void> {
+    return this.move(
+      deploymentId,
+      (id) => ({
+        state: 'succeeded',
+        previousVolumeId: previous.get(id) ?? null,
+        endedAt: now,
+      }),
+      now,
+    );
   }
 
   private async move(
     deploymentId: string,
-    change: Parameters<RestoreStore['change']>[1],
+    change: (restoreId: string) => RestoreChange,
     now: Date,
   ): Promise<void> {
     for (const { id, endedAt } of await this.store.ofDeployment(deploymentId))
-      if (!endedAt) await this.store.change(id, change, now);
+      if (!endedAt) await this.store.change(id, change(id), now);
   }
 
   /**

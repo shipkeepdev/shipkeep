@@ -84,22 +84,7 @@ export class DatabaseCreation {
     const zone = await this.pipeline.zone(target.environmentId);
     if (zone === undefined) throw WITHOUT_ADDRESS();
     const now = clock();
-    const nodes = await this.pipeline.nodes(organizationId);
-    const networks = await this.networks.choose({ ...target, id }, nodes);
-    const load = await this.pipeline.load(organizationId);
-    const byName = new Map(nodes.map((node) => [node.name, node]));
-    const given = nodes.find((node) => node.id === serverId);
-    if (serverId !== undefined && !given) throw new NotFoundError('node');
-    const server = byName.get(
-      placeDatabase(
-        { id, ...described },
-        schedulableNodes(nodes, load, now).map((node) => ({
-          ...onNetwork(node, networks.get(byName.get(node.name)?.id ?? '')),
-          runsDatabases: runsDatabases(byName.get(node.name)?.facts['agent_version']),
-        })),
-        given?.name,
-      ),
-    ) as NodeView;
+    const { server, give } = await this.choose({ ...target, ...described, id }, serverId, now);
 
     const database: Database = {
       ...target,
@@ -134,11 +119,7 @@ export class DatabaseCreation {
       newPassword(randomBytes(32)),
       now,
     );
-    await this.networks.give(
-      { ...target, id },
-      [{ id: place.allocationId, nodeId: server.id }],
-      networks,
-    );
+    await give(place.allocationId);
     const restore = backup ? await this.restore(database, place.volumeId, backup.id, now) : null;
     await this.events.publish([
       createEvent({
@@ -160,18 +141,55 @@ export class DatabaseCreation {
       }),
     ]);
     await this.waker.wake(organizationId, id);
-    return { stored: { database, place, observed: null, restore }, zone };
+    const stored = { database, place, observed: null, restore, formerServers: [] };
+    return { stored, zone };
   }
 
-  /** Records that the backup goes into that volume, which holds nothing. */
+  /**
+   * The server given, or the one placement chooses for a database of that size, beside all it holds
+   * already. `give` then gives the container recorded there its address, if it has one.
+   */
+  async choose(
+    database: DatabaseTarget & Parameters<typeof placeDatabase>[0],
+    serverId: string | undefined,
+    now: Date,
+  ): Promise<{ server: NodeView; give: (allocationId: string) => Promise<void> }> {
+    const { organizationId, projectId, environmentId, id } = database;
+    const workload = { organizationId, projectId, environmentId, id };
+    const nodes = await this.pipeline.nodes(organizationId);
+    const networks = await this.networks.choose(workload, nodes);
+    const load = await this.pipeline.load(organizationId);
+    const byName = new Map(nodes.map((node) => [node.name, node]));
+    const given = nodes.find((node) => node.id === serverId);
+    if (serverId !== undefined && !given) throw new NotFoundError('node');
+    const server = byName.get(
+      placeDatabase(
+        database,
+        schedulableNodes(nodes, load, now).map((node) => ({
+          ...onNetwork(node, networks.get(byName.get(node.name)?.id ?? '')),
+          runsDatabases: runsDatabases(byName.get(node.name)?.facts['agent_version']),
+        })),
+        given?.name,
+      ),
+    ) as NodeView;
+    const give = (allocationId: string) =>
+      this.networks.give(workload, [{ id: allocationId, nodeId: server.id }], networks);
+    return { server, give };
+  }
+
+  /**
+   * Records that the backup goes into that volume, which holds nothing: that of the container
+   * `allocationId`, beside the one that serves, for a restore in place.
+   */
   async restore(
     { id: databaseId, organizationId, projectId, environmentId }: Database,
     volumeId: string,
     backupId: string,
     now: Date,
+    { id = uuidv7(), allocationId }: { readonly id?: string; readonly allocationId?: string } = {},
   ): Promise<Restore> {
     const restore: Restore = {
-      id: uuidv7(),
+      id,
       organizationId,
       projectId,
       environmentId,
@@ -181,11 +199,17 @@ export class DatabaseCreation {
       deploymentId: null,
       volumeId,
       volumeName: VOLUME_NAME,
-      inPlace: false,
+      inPlace: allocationId !== undefined,
       state: 'restoring',
       failure: null,
+      applications: null,
       soiled: false,
       actionId: null,
+      allocationId: allocationId ?? null,
+      previousAllocationId: null,
+      previousVolumeId: null,
+      resumes: false,
+      previousStopped: false,
       createdAt: now,
       updatedAt: now,
       endedAt: null,

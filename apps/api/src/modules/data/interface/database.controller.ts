@@ -9,7 +9,7 @@ import {
 } from '@nestjs/swagger';
 import { Secret } from '@shipkeep/domain';
 
-import { EnvironmentBackupPathDto } from '../../backups/interface/backup.dto';
+import { BackupPathDto, EnvironmentBackupPathDto } from '../../backups/interface/backup.dto';
 import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
 import { RequireTenant } from '../../identity/interface/route-access';
@@ -28,6 +28,7 @@ import {
   DatabaseListDto,
   DatabasePathDto,
   RestoreBackupDto,
+  RestoreInPlaceDto,
   DeleteDatabaseDto,
   RotatePasswordDto,
 } from './database.dto';
@@ -109,6 +110,30 @@ export class DatabaseController {
       body,
     );
     return databaseDto(databaseView(stored, zone));
+  }
+
+  /**
+   * Restores one of its backups in place of a database, which goes on until the restored data can
+   * take over. Answers once it is recorded.
+   */
+  @Post(`${DATABASE}/backups/:backupId/restore`)
+  @HttpCode(202)
+  @RequireTenant('database.delete', 'environment')
+  @AllowApiToken('database.delete')
+  @ApiAcceptedResponse({ type: DatabaseDto })
+  async restoreInPlace(
+    @Req() request: IdentityRequest,
+    @Param() path: BackupPathDto,
+    @Body() { confirmation, serverId, leavingBehind }: RestoreInPlaceDto,
+  ): Promise<DatabaseDto> {
+    const context = resourceContext(request);
+    const { databaseId, backupId } = path;
+    await this.restores.inPlace(context, { ...target(path), databaseId }, backupId, {
+      confirmation: new Secret(confirmation),
+      ...(serverId === undefined ? {} : { serverId }),
+      ...(leavingBehind === undefined ? {} : { leavingBehind }),
+    });
+    return databaseDto(await this.databases.get(context, target(path), databaseId));
   }
 
   @Post(`${DATABASE}/start`)

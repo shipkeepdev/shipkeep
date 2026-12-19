@@ -261,6 +261,13 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
   const restores = async (path: string) =>
     ((await fixture.get(`${path}/volumes/restores`).expect(200)).body as { items: Restore[] })
       .items;
+  /** Why a detached volume is there, as the organization's list of volumes says it. */
+  const why = async (volumeId: string | null) =>
+    (
+      (await fixture.get(`${fixture.root}/volumes`).expect(200)).body as {
+        items: { id: string; restore: object | null }[];
+      }
+    ).items.find(({ id }) => id === volumeId)?.restore;
   const replicas = async (applicationId: string) =>
     (
       await admin.query<{ node_id: string }>(
@@ -331,6 +338,8 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
     const aside = after.find(({ id }) => id === data.id);
     expect(aside).toMatchObject({ detached: true, docker_name: data.docker_name });
     expect(aside?.name).toMatch(/^data-\d{8}-2$/);
+    expect(await why(data.id)).toMatchObject({ what: 'replaced', backupId });
+    expect(await why(next.id)).toBeNull();
     // Its schedule goes on with the volume the application uses.
     const { rows } = await admin.query('SELECT volume_id FROM backup_schedules');
     expect(rows).toContainEqual({ volume_id: next.id });
@@ -522,6 +531,7 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
       for (const volume of before) expect(after).toContainEqual(volume);
       // What was restored is left detached, for somebody to delete.
       expect(after.find(({ id }) => id === made[0].volumeId)).toMatchObject({ detached: true });
+      expect(await why(made[0].volumeId)).toMatchObject({ what: 'failed', backupId });
       const audited = await auditLog().findMany({
         where: { targetType: 'volume', targetId: made[0].volumeId ?? '' },
         orderBy: { id: 'asc' },

@@ -2,7 +2,13 @@ import { Secret } from '@shipkeep/domain';
 import type { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
-import { BACKUP_TARGET_STORE, type BackupTargetStore } from '../modules/backups/application/ports';
+import {
+  BACKUP_STORE,
+  BACKUP_TARGET_STORE,
+  type BackupStore,
+  type BackupTargetStore,
+} from '../modules/backups/application/ports';
+import type { DatabaseBackup } from '../modules/backups/domain/backup';
 
 import { databaseAllocationRow, databaseRow, insertRow } from './database-rows';
 import { enrollTestNode } from './enroll-test-node';
@@ -71,4 +77,60 @@ export async function storedTarget(
     ),
   );
   return target.id;
+}
+
+/** A good backup of 33 MiB of that database, in the target. */
+export async function storedBackup(
+  fixture: TenantHttpFixture,
+  targetId: string,
+  changes: Partial<DatabaseBackup> = {},
+): Promise<DatabaseBackup> {
+  const at = new Date();
+  const { organizationId, projectId, environmentId } = fixture;
+  const backup: DatabaseBackup = {
+    subject: 'database',
+    applicationId: null,
+    applicationName: null,
+    volumeId: null,
+    volumeName: null,
+    pause: false,
+    id: uuidv7(),
+    organizationId,
+    projectId,
+    environmentId,
+    databaseId: null,
+    databaseName: 'orders-db',
+    engine: 'postgresql',
+    major: '18',
+    cpuMillis: 1000,
+    memoryBytes: 2 ** 30,
+    diskBytes: 10 * 2 ** 30,
+    targetId,
+    endpoint: 'https://s3.example.com',
+    bucket: 'acme-backups',
+    objectKey: 'shipkeep/databases/orders-db/archive.dump.age',
+    state: 'succeeded',
+    failure: null,
+    attempt: 1,
+    cancelledAt: null,
+    retryAt: null,
+    operationId: null,
+    actionId: null,
+    uploadId: 'upload-1',
+    partSizeBytes: 16 * 2 ** 20,
+    sizeBytes: 33 * 2 ** 20,
+    sha256: 'b'.repeat(64),
+    parts: 3,
+    createdAt: at,
+    updatedAt: at,
+    endedAt: at,
+    scheduled: false,
+    scheduleId: null,
+    deletedAt: null,
+    ...changes,
+  };
+  await fixture.database.runTenant(organizationId, () =>
+    fixture.app.get<BackupStore>(BACKUP_STORE).insert(backup, new Secret('c'.repeat(64))),
+  );
+  return backup;
 }

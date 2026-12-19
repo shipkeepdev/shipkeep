@@ -26,7 +26,11 @@ export interface Release {
   readonly createdAt: Date;
 }
 
-/** `rotation`: what serves, deployed again to get the new password of a database (ADR 0038). */
+/**
+ * `rotation`: what serves, deployed again to get the new password of a database (ADR 0038).
+ * `restore`: what serves, deployed again after a restore of data it uses: by the system when its
+ * database moved out of its reach, by a person when its volumes are restored.
+ */
 export const DEPLOYMENT_TRIGGERS = [
   'manual',
   'webhook',

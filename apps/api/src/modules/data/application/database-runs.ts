@@ -38,6 +38,7 @@ import {
   restoreAction,
   stopAction,
 } from './database-actions';
+import { DatabaseInPlace } from './database-in-place';
 import {
   DATABASE_ACTIONS,
   DATABASE_LOGINS,
@@ -48,6 +49,7 @@ import {
   type DatabaseStore,
   type DatabaseTransaction,
   inUse,
+  restoringInPlace,
   type StoredDatabase,
 } from './ports';
 
@@ -101,6 +103,7 @@ export class DatabaseRuns {
     private readonly events: DomainEventBus,
     private readonly applications: DatabaseApplications,
     private readonly backups: BackupRestores,
+    private readonly inPlace: DatabaseInPlace,
     @Inject(RESTORE_STORE) private readonly restores: RestoreStore,
   ) {}
 
@@ -121,8 +124,20 @@ export class DatabaseRuns {
 
   private async round(databaseId: string, now: Date): Promise<'continue' | 'wait' | 'done'> {
     const stored = await this.store.byId(databaseId);
-    if (!stored || !isUnderway(stored.database.state)) return 'done';
+    if (!stored) return 'done';
     const { database, place } = stored;
+    const inPlace = restoringInPlace(stored);
+    switch (inPlace?.state) {
+      case 'restoring':
+        return this.inPlace.beside(stored, inPlace, now);
+      case 'switching':
+        return this.inPlace.switching(stored, inPlace, now);
+      default:
+    }
+    if (!isUnderway(database.state))
+      return inPlace
+        ? this.inPlace.redeploying(stored, inPlace, now)
+        : this.inPlace.evict(stored, now);
     if (place.nodeRemoved)
       return database.state === 'deleting'
         ? this.forget(stored, false, now)
@@ -414,7 +429,8 @@ export class DatabaseRuns {
         occurredAt: now,
       }),
     ]);
-    return 'done';
+    // Then what nothing uses any more.
+    return 'continue';
   }
 }
 

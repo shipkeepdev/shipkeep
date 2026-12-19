@@ -367,7 +367,8 @@ export class PrismaPipelineStore implements PipelineStore {
   async load(organizationId: string, replacing?: ReplacingRelease): Promise<Map<string, NodeLoad>> {
     // One query, so the replaced replicas and the load come from the same snapshot.
     const rows = await this.database.client.allocation.findMany({
-      where: { organizationId, state: 'placed' },
+      // A database's container beside another one, or on its way out, takes its room too.
+      where: { organizationId, state: { not: 'stopped' } },
       select: {
         nodeId: true,
         applicationId: true,
@@ -376,9 +377,15 @@ export class PrismaPipelineStore implements PipelineStore {
         memoryBytes: true,
       },
     });
+    const restores = await this.database.client.restore.findMany({
+      where: { organizationId, endedAt: null },
+      select: { volumeId: true },
+    });
+    const filling = new Set(restores.map(({ volumeId }) => volumeId));
     const volumes = await this.database.client.volume.findMany({
       where: { organizationId },
       select: {
+        id: true,
         nodeId: true,
         sizeBytes: true,
         usedBytes: true,
@@ -391,8 +398,9 @@ export class PrismaPipelineStore implements PipelineStore {
         rows.map((row) => ({ ...row, memoryBytes: Number(row.memoryBytes) })),
         replacing,
       ),
-      volumes.map(({ sizeBytes, usedBytes, ...volume }) => ({
+      volumes.map(({ id, sizeBytes, usedBytes, ...volume }) => ({
         ...volume,
+        filling: filling.has(id),
         sizeBytes: Number(sizeBytes),
         usedBytes: usedBytes === null ? null : Number(usedBytes),
       })),

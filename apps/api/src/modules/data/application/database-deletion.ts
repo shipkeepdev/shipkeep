@@ -19,11 +19,12 @@ import {
   type ResourceSecurityContext as SecurityContext,
 } from '../../identity/application/resource-security-context';
 import { TenantAccess } from '../../organizations/application/tenant-access';
-import { ask, type DatabaseTarget } from '../domain/database';
+import { ask, databaseBusy, type DatabaseTarget } from '../domain/database';
 import { assertDeletable } from '../domain/database-deletion';
 
 import { databaseDeleted } from './database-runs';
 import {
+  beingReplaced,
   DATABASE_STORE,
   DATABASE_TRANSACTION,
   DATABASE_WAKER,
@@ -56,6 +57,8 @@ export class DatabaseDeletion implements ConfirmationTargetResolver, OnModuleIni
 
   onModuleInit(): void {
     this.targets.register('database.delete', this);
+    // The same name is typed for a restore in its place (DatabaseRestores).
+    this.targets.register('database.restore', this);
   }
 
   /** Called inside the requester's tenant transaction: the name to type is the database's. */
@@ -94,6 +97,7 @@ export class DatabaseDeletion implements ConfirmationTargetResolver, OnModuleIni
           const stored = await this.store.find(target, id);
           if (!stored) throw new NotFoundError('database');
           const { database, place } = stored;
+          if (beingReplaced(stored)) throw databaseBusy(database.state);
           const state = ask(database.state, 'delete');
           const now = clock();
           const node = (await this.pipeline.nodes(organizationId)).find(
