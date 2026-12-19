@@ -7,11 +7,11 @@ import { archiveRanges, assertRestorable, restoredTargetRemoved } from '../domai
 
 import {
   type ArchivePlace,
-  type BackedUpEnvironment,
   BACKUP_STORAGE,
   BACKUP_STORE,
   BACKUP_TARGET_STORE,
   BACKUP_TRANSACTION,
+  type BackupScope,
   type BackupStorage,
   type BackupStore,
   type BackupTargetStore,
@@ -50,10 +50,10 @@ export class BackupRestores {
   ) {}
 
   /**
-   * A backup of that environment which can be restored now: neither it nor its target goes until
-   * the transaction ends, and then not before the restore it records has.
+   * A backup found there which can be restored now: neither it nor its target goes until the
+   * transaction ends, and then not before the restore it records has.
    */
-  async restorable(from: BackedUpEnvironment, id: string): Promise<Backup> {
+  async restorable(from: BackupScope, id: string): Promise<Backup> {
     await this.targets.lock(from.organizationId);
     const found = await this.backups.find(from, id);
     const backup = found && (await this.backups.lock(id));
@@ -64,10 +64,12 @@ export class BackupRestores {
   }
 
   /** What its server needs, which holds the key of the target: for an action's payload alone. */
-  async archive(backup: Backup): Promise<RestoredArchive> {
+  async archive(organizationId: string, backupId: string): Promise<RestoredArchive> {
+    const backup = await this.backups.find({ organizationId }, backupId);
+    if (!backup) throw new NotFoundError('backup');
     assertRestorable(backup);
     const { place, identity } = await this.opened(backup);
-    const [range] = archiveRanges(backup, 1, 1) ?? [];
+    const range = archiveRanges(backup, 1, 1)?.[0];
     // A backup that succeeded has both: the table says so.
     if (!range || backup.sizeBytes === null || backup.sha256 === null)
       throw new NotFoundError('backup');

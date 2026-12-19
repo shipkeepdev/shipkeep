@@ -113,8 +113,7 @@ describe('the backup that a restore reads', () => {
 
   it('gives its server the key of its target and what the archive must be, nothing in clear', async () => {
     const backup = await backedUp();
-    const found = await tenant(() => restores().restorable(from(), backup.id));
-    const archive = await tenant(() => restores().archive(found));
+    const archive = await tenant(() => restores().archive(fixture.organizationId, backup.id));
     expect(archive).toEqual({
       s3Target: {
         endpointHost: 's3.example.com',

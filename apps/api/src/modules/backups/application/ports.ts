@@ -133,6 +133,8 @@ export interface BackedUpEnvironment {
 export interface BackedUpDatabase extends BackedUpEnvironment {
   readonly databaseId: string;
 }
+/** An organization, one of its environments, or one database there. */
+export type BackupScope = Pick<BackedUpDatabase, 'organizationId'> & Partial<BackedUpDatabase>;
 /** What a step of a backup writes; what it leaves out stays as it was. */
 export type BackupChange = Partial<
   Pick<
@@ -162,11 +164,11 @@ export interface BackupStore {
   /** The backup, which nobody else changes until the transaction ends. */
   lock(id: string): Promise<Backup | undefined>;
   byId(id: string): Promise<Backup | undefined>;
-  /** One of the environment, or of one of its databases. A removed one is not found. */
-  find(
-    place: BackedUpEnvironment & Partial<BackedUpDatabase>,
-    id: string,
-  ): Promise<Backup | undefined>;
+  /**
+   * One of the organization, of that environment or of that database of its own. A removed one is
+   * not found.
+   */
+  find(place: BackupScope, id: string): Promise<Backup | undefined>;
   /**
    * The latest backups, the last one first, of a database or of the whole environment, where those
    * of deleted databases are found.
