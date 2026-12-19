@@ -144,6 +144,7 @@ export const ACTION_REASONS = [
   'transfer_refused',
   'archive_too_large',
   'restore_failed',
+  'out_of_memory',
   'restore_denied',
   'database_not_empty',
   'archive_missing',
@@ -155,6 +156,7 @@ export const ACTION_REASONS = [
   'archive_unsafe',
   'pause_failed',
   'pause_too_long',
+  'scratch_refused',
   'unknown',
 ] as const;
 export type ActionReason = (typeof ACTION_REASONS)[number];
@@ -210,6 +212,7 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   'the backup does not fit in the parts of one upload': 'archive_too_large',
   // Why a RestoreDatabase failed (ADR 0038, section 7), beside what stops a backup.
   "the database's restore failed": 'restore_failed',
+  'the database ran out of memory': 'out_of_memory',
   "the backup holds what only the engine's administrator may create": 'restore_denied',
   'the database already holds something': 'database_not_empty',
   'the archive is not in the bucket': 'archive_missing',
@@ -222,6 +225,9 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   'the backup holds something no volume may': 'archive_unsafe',
   'the container could not be paused': 'pause_failed',
   'the backup took longer than a container may stay paused': 'pause_too_long',
+  // Why a volume or the container of a restore test was refused (ADR 0038, section 7).
+  'a scratch volume is for restore tests alone, and no other goes without a confirmation':
+    'scratch_refused',
 };
 /** The causes of a failed step: the only reasons an undone (compensated) action is given. */
 const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
@@ -258,6 +264,7 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'transfer_refused',
   'archive_too_large',
   'restore_failed',
+  'out_of_memory',
   'restore_denied',
   'database_not_empty',
   'archive_missing',
@@ -269,6 +276,7 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'archive_unsafe',
   'pause_failed',
   'pause_too_long',
+  'scratch_refused',
 ]);
 
 /**

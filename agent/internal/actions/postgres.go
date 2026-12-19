@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
@@ -97,9 +98,27 @@ COMMIT;
 `
 )
 
-// postgresPresent only asks whether the engine answers and has database.
-func postgresPresent(database string) string {
-	return strings.ReplaceAll(postgresPresence, "{database}", database) + "\\echo done\n"
+// postgresTables asks whether the engine answers and has database, and counts the tables that a dump
+// holds and a restore brings back: those of its schemas, partitions and those of its extensions
+// included, and no temporary one.
+func postgresTables(database string) string {
+	return strings.ReplaceAll(postgresPresence+`\connect "{database}"
+SELECT count(*) AS tables FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'p') AND c.relpersistence <> 't' AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' \gset
+\echo tables :tables
+`, "{database}", database)
+}
+
+// postgresTablesAnswer reads that count.
+func postgresTablesAnswer(output string, code int) (uint32, error) {
+	text, found := strings.CutPrefix(strings.TrimSuffix(output, "\n"), "tables ")
+	if count, err := strconv.ParseUint(text, 10, 32); code == 0 && found && err == nil {
+		return uint32(count), nil
+	}
+	if code == 0 && output == "done\n" {
+		return 0, errors.New("the database client answered another question")
+	}
+	return 0, postgresAnswer(output, code)
 }
 
 // postgresDump is pg_dump as the agent runs it, of one database, for the backup of action (ADR 0038).

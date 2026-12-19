@@ -12,6 +12,7 @@ import type {
 } from '../domain/backup-target';
 import type { StorageFailure, StoredPart } from '../domain/backup-upload';
 import type { ArchiveRange, Restore } from '../domain/restore';
+import type { LastTest, RestoreTest } from '../domain/restore-test';
 
 export const BACKUP_TARGET_STORE = Symbol('BackupTargetStore');
 /** Every method runs inside `runTenant` for the organization. The store encrypts and decrypts. */
@@ -159,6 +160,7 @@ export type BackupChange = Partial<
     | 'sizeBytes'
     | 'sha256'
     | 'parts'
+    | 'tables'
     | 'endedAt'
     | 'deletedAt'
   >
@@ -191,7 +193,7 @@ export interface BackupStore {
   list(place: BackupPlace, limit: number): Promise<Backup[]>;
   /** Whether a backup of it has not ended. */
   underway(owner: BackupOwner): Promise<boolean>;
-  /** Whether a backup to the target, or a restore from it, has not ended. */
+  /** Whether a backup to the target, or a restore or a test that reads from it, has not ended. */
   usesTarget(targetId: string): Promise<boolean>;
   /**
    * The good backups of a schedule beyond the `keep` latest ones, whose archives Shipkeep removes:
@@ -233,9 +235,34 @@ export interface RestoreStore {
   ofDeployment(deploymentId: string): Promise<Restore[]>;
   /** The latest ones of an application, the last one first. */
   ofApplication(applicationId: string, limit: number): Promise<Restore[]>;
-  /** Whether a restore of the backup has not ended: nothing removes it meanwhile. */
+  /** Whether a restore or a test of the backup has not ended: nothing removes it meanwhile. */
   reads(backupId: string): Promise<boolean>;
   change(id: string, change: RestoreChange, now: Date): Promise<void>;
+}
+
+export const RESTORE_TEST_STORE = Symbol('RestoreTestStore');
+/** The restore tests of backups. Every method runs inside `runTenant` for the organization. */
+export interface RestoreTestStore {
+  insert(test: RestoreTest): Promise<void>;
+  /** The test of a backup, which nobody else changes until the transaction ends. */
+  lock(backupId: string): Promise<RestoreTest | undefined>;
+  /** Those of these backups. */
+  of(backupIds: readonly string[]): Promise<Map<string, RestoreTest>>;
+  /** The last one of a database, cleared or not. */
+  last(databaseId: string): Promise<(RestoreTest & LastTest) | undefined>;
+  /** The test that reads its backup with that very action, while it does. */
+  byAction(actionId: string): Promise<RestoreTest | undefined>;
+  change(
+    backupId: string,
+    change: Partial<
+      Pick<RestoreTest, 'state' | 'reason' | 'foundTables' | 'actionId' | 'endedAt' | 'clearedAt'>
+    >,
+    now: Date,
+  ): Promise<void>;
+  /** The backups whose test may have left something on that server. */
+  leftOn(nodeId: string): Promise<string[]>;
+  /** What the volume of a database held when its server last measured it; null before. */
+  usedBytes(databaseId: string): Promise<number | null>;
 }
 
 export const BACKUP_SCHEDULE_STORE = Symbol('BackupScheduleStore');
@@ -251,7 +278,14 @@ export interface BackupScheduleStore {
     change: Partial<
       Pick<
         BackupSchedule,
-        'cron' | 'keep' | 'pause' | 'setAt' | 'lastRunAt' | 'skippedAt' | 'skipReason'
+        | 'cron'
+        | 'keep'
+        | 'pause'
+        | 'restoreTestsSince'
+        | 'setAt'
+        | 'lastRunAt'
+        | 'skippedAt'
+        | 'skipReason'
       >
     >,
   ): Promise<void>;
@@ -271,6 +305,8 @@ export const BACKUP_WAKER = Symbol('BackupWaker');
 /** Runs a backup, with the transaction that asks for it. */
 export interface BackupWaker {
   wake(organizationId: string, backupId: string): Promise<void>;
+  /** Runs its restore test: the one it has, or the one it may be due. */
+  wakeTest(organizationId: string, backupId: string): Promise<void>;
 }
 
 export const BACKUP_ACTIONS = Symbol('BackupActions');

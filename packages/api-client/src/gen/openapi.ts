@@ -2347,7 +2347,7 @@ export type components = {
              */
             readonly outcome: "in_progress" | "succeeded" | "refused" | "failed" | "expired" | "cancelled" | "compensated";
             /** @enum {string|null} */
-            readonly reason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "volume_in_use" | "volume_missing" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "database_not_ready" | "database_missing" | "copy_running" | "dump_failed" | "copy_interrupted" | "storage_refused" | "storage_full" | "storage_unreachable" | "storage_untrusted" | "storage_address_refused" | "transfer_unsigned" | "transfer_refused" | "archive_too_large" | "restore_failed" | "restore_denied" | "database_not_empty" | "archive_missing" | "archive_replaced" | "archive_damaged" | "volume_changed" | "volume_unsupported" | "volume_not_empty" | "archive_unsafe" | "pause_failed" | "pause_too_long" | "unknown" | null;
+            readonly reason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "volume_in_use" | "volume_missing" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "database_not_ready" | "database_missing" | "copy_running" | "dump_failed" | "copy_interrupted" | "storage_refused" | "storage_full" | "storage_unreachable" | "storage_untrusted" | "storage_address_refused" | "transfer_unsigned" | "transfer_refused" | "archive_too_large" | "restore_failed" | "out_of_memory" | "restore_denied" | "database_not_empty" | "archive_missing" | "archive_replaced" | "archive_damaged" | "volume_changed" | "volume_unsupported" | "volume_not_empty" | "archive_unsafe" | "pause_failed" | "pause_too_long" | "scratch_refused" | "unknown" | null;
             readonly result: components["schemas"]["AgentActionResultDto"] | null;
             /** @enum {string} */
             readonly state: "queued" | "pending" | "running" | "succeeded" | "failed" | "cancelled" | "compensating" | "compensated" | "expired";
@@ -2399,7 +2399,7 @@ export type components = {
              * @description Why the agent refused or failed the upgrade, when `reason` is `action_failed`.
              * @enum {string|null}
              */
-            readonly actionReason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "volume_in_use" | "volume_missing" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "database_not_ready" | "database_missing" | "copy_running" | "dump_failed" | "copy_interrupted" | "storage_refused" | "storage_full" | "storage_unreachable" | "storage_untrusted" | "storage_address_refused" | "transfer_unsigned" | "transfer_refused" | "archive_too_large" | "restore_failed" | "restore_denied" | "database_not_empty" | "archive_missing" | "archive_replaced" | "archive_damaged" | "volume_changed" | "volume_unsupported" | "volume_not_empty" | "archive_unsafe" | "pause_failed" | "pause_too_long" | "unknown" | null;
+            readonly actionReason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "volume_in_use" | "volume_missing" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "database_not_ready" | "database_missing" | "copy_running" | "dump_failed" | "copy_interrupted" | "storage_refused" | "storage_full" | "storage_unreachable" | "storage_untrusted" | "storage_address_refused" | "transfer_unsigned" | "transfer_refused" | "archive_too_large" | "restore_failed" | "out_of_memory" | "restore_denied" | "database_not_empty" | "archive_missing" | "archive_replaced" | "archive_damaged" | "volume_changed" | "volume_unsupported" | "volume_not_empty" | "archive_unsafe" | "pause_failed" | "pause_too_long" | "scratch_refused" | "unknown" | null;
             /**
              * Format: uuid
              * @description The server whose turn it was.
@@ -2659,6 +2659,8 @@ export type components = {
             readonly memoryBytes: number | null;
             /** @description The application was paused while its volume was read: the files stood still. */
             readonly pause: boolean;
+            /** @description Its restore test. Null when it had none, as every backup of a volume. */
+            readonly restoreTest: components["schemas"]["RestoreTestDto"] | null;
             /** Format: date-time */
             readonly retryAt: string | null;
             /** @description Asked for by a schedule, rather than by a person. */
@@ -2721,6 +2723,21 @@ export type components = {
             readonly message: string;
             /** @enum {string} */
             readonly reason: "backup_running" | "database_not_running" | "database_restoring" | "database_server_removed" | "volume_not_ready" | "volume_server_removed" | "application_deploying" | "backup_target_missing";
+        };
+        readonly BackupStandingDto: {
+            /**
+             * Format: date-time
+             * @description When its last backup that succeeded ended, whatever failed since. Null: never backed up.
+             */
+            readonly lastSucceededAt: string | null;
+            /**
+             * @description never: no good backup yet. current. late: two due times passed since the last good one, or since the schedule was set. unscheduled: a good backup, and no schedule.
+             * @enum {string}
+             */
+            readonly level: "never" | "current" | "late" | "unscheduled";
+            readonly schedule: components["schemas"]["BackupScheduleDto"] | null;
+            /** @description Its server may be copying it: a database is then neither stopped nor changed, and a volume is not deleted. */
+            readonly underway: boolean;
         };
         readonly BackupTargetCreatedDto: {
             /**
@@ -3020,6 +3037,7 @@ export type components = {
              * @enum {string}
              */
             readonly level: "never" | "current" | "late" | "unscheduled";
+            readonly restoreTests: components["schemas"]["RestoreTestsDto"];
             readonly schedule: components["schemas"]["BackupScheduleDto"] | null;
             /** @description Its server may be copying it: a database is then neither stopped nor changed, and a volume is not deleted. */
             readonly underway: boolean;
@@ -3825,7 +3843,7 @@ export type components = {
             /** @description The application that uses it; null for a database, or once it is deleted. */
             readonly application: components["schemas"]["NamedRefDto"] | null;
             /** @description Its backups, and the schedule that volumes[].backup gives it. Null for the volume of a managed database, which shows its own. */
-            readonly backup: components["schemas"]["DatabaseBackupsDto"] | null;
+            readonly backup: components["schemas"]["BackupStandingDto"] | null;
             /** @description The managed database that uses it; null for an application, or once it is deleted. */
             readonly database: components["schemas"]["NamedRefDto"] | null;
             /**
@@ -4221,6 +4239,59 @@ export type components = {
              */
             readonly serverId?: string;
         };
+        readonly RestoreTestDto: {
+            /** Format: uuid */
+            readonly backupId: string;
+            /** @description It ended, and what it made is still on the server, which keeps its room: it goes as soon as the server answers. */
+            readonly clearing: boolean;
+            /** Format: date-time */
+            readonly endedAt: string | null;
+            /**
+             * Format: int64
+             * @description The tables recorded with the backup. Null when its server could not count them, as when they changed meanwhile: a test that passed compared nothing then.
+             */
+            readonly expectedTables: number | null;
+            /**
+             * Format: int64
+             * @description The tables of the restored data. Null until they are counted.
+             */
+            readonly foundTables: number | null;
+            /** @description The reason in words. */
+            readonly message: string | null;
+            /**
+             * @description Why it failed or was skipped. Null otherwise.
+             * @enum {string|null}
+             */
+            readonly reason: "tables_differ" | "not_counted" | "restore_failed" | "restore_denied" | "archive_missing" | "archive_replaced" | "archive_damaged" | "storage_refused" | "storage_unreachable" | "storage_untrusted" | "storage_address_refused" | "no_cpu" | "no_memory" | "no_disk" | "server_unavailable" | "server_unreachable" | "server_removed" | "agent_outdated" | "image_not_pulled" | "engine_not_started" | "interrupted" | "out_of_memory" | "not_run" | null;
+            /** Format: date-time */
+            readonly startedAt: string;
+            /**
+             * @description running. passed: the backup came back whole. failed: it would not, as things are. skipped: the test did not run, or not to its end, and says nothing of the backup.
+             * @enum {string}
+             */
+            readonly state: "running" | "passed" | "failed" | "skipped";
+        };
+        readonly RestoreTestsDto: {
+            /** @description Set with the schedule. */
+            readonly enabled: boolean;
+            /** @description The last one, whatever it came to. Null when none was ever due. */
+            readonly last: components["schemas"]["RestoreTestDto"] | null;
+            /**
+             * Format: date-time
+             * @description When the last one that passed ended, whatever came since.
+             */
+            readonly lastPassedAt: string | null;
+            /**
+             * @description off. pending: none has passed lately, and none is late. current: one passed. late: two were due since the last one that passed, or since they were enabled, so nothing is proved any more. failed: the last one that ran to its end failed. late and failed are for someone to look at.
+             * @enum {string}
+             */
+            readonly level: "off" | "pending" | "current" | "late" | "failed";
+            /**
+             * Format: date-time
+             * @description When the backup that is tested next is due: the test starts once it has succeeded. Null while they are off.
+             */
+            readonly nextAt: string | null;
+        };
         readonly RestoreVolumesDto: {
             /** @description Confirmation token for `volume.restore` on this application (SPEC 3.6). */
             readonly confirmation: string;
@@ -4295,6 +4366,8 @@ export type components = {
              * @default 14
              */
             readonly keep: number;
+            /** @description Restores one of its good backups into a scratch database every week, on the same server, to see that it comes back. It reads the whole archive from the bucket, which some storages charge for. Left out, it stays as it is: off for a new schedule. */
+            readonly restoreTests?: boolean;
         };
         readonly SetNodePublicAddressesDto: {
             /** @description The public IPv4 and IPv6 addresses of the node, replacing the current list. Each must be a bare, globally routable address; duplicates are merged and values stored canonical. An empty list clears them. */
@@ -4445,7 +4518,7 @@ export type components = {
              * @description Why it failed.
              * @enum {string|null}
              */
-            readonly reason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "volume_in_use" | "volume_missing" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "database_not_ready" | "database_missing" | "copy_running" | "dump_failed" | "copy_interrupted" | "storage_refused" | "storage_full" | "storage_unreachable" | "storage_untrusted" | "storage_address_refused" | "transfer_unsigned" | "transfer_refused" | "archive_too_large" | "restore_failed" | "restore_denied" | "database_not_empty" | "archive_missing" | "archive_replaced" | "archive_damaged" | "volume_changed" | "volume_unsupported" | "volume_not_empty" | "archive_unsafe" | "pause_failed" | "pause_too_long" | "unknown" | null;
+            readonly reason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "volume_in_use" | "volume_missing" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "database_not_ready" | "database_missing" | "copy_running" | "dump_failed" | "copy_interrupted" | "storage_refused" | "storage_full" | "storage_unreachable" | "storage_untrusted" | "storage_address_refused" | "transfer_unsigned" | "transfer_refused" | "archive_too_large" | "restore_failed" | "out_of_memory" | "restore_denied" | "database_not_empty" | "archive_missing" | "archive_replaced" | "archive_damaged" | "volume_changed" | "volume_unsupported" | "volume_not_empty" | "archive_unsafe" | "pause_failed" | "pause_too_long" | "scratch_refused" | "unknown" | null;
             /**
              * @description `requested` until the server answers; `failed` can be asked again.
              * @enum {string}

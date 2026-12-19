@@ -75,6 +75,7 @@ model Organization {
   backupTargets        BackupTarget[]
   backups              Backup[]
   restores             Restore[]
+  restoreTests         RestoreTest[]
   backupSchedules      BackupSchedule[]
   agentUpgrades        AgentUpgrade[]
   externalOperations   ExternalOperation[]
@@ -803,6 +804,8 @@ model Backup {
   sizeBytes      BigInt?      @map("size_bytes")
   sha256         String?      @db.VarChar(64)
   parts          Int?
+  /// What its server counted while it made it; null when it did not, or when they changed.
+  tables         BigInt?
   createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime     @map("updated_at") @db.Timestamptz(6)
   endedAt        DateTime?    @map("ended_at") @db.Timestamptz(6)
@@ -816,6 +819,7 @@ model Backup {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   environment    Environment  @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: NoAction, onUpdate: Restrict, map: "backups_environment_fkey")
   restores       Restore[]
+  test           RestoreTest?
 
   @@unique([organizationId, id])
   @@index([databaseId, ordinal(sort: Desc)])
@@ -873,27 +877,68 @@ model Restore {
   @@map("restores")
 }
 
+/// A good backup of a schedule restored into a scratch database, once a week, to see that it comes back
+/// (ADR 0038, section 7). Row security. It is over once nothing of it is left on the server.
+model RestoreTest {
+  /// A backup is tested once at most.
+  backupId       String       @id @map("backup_id") @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  /// The database that was backed up, until it is deleted.
+  databaseId     String?      @map("database_id") @db.Uuid
+  /// The server of that database, and what the test makes there.
+  nodeId         String       @map("node_id") @db.Uuid
+  container      String       @db.VarChar(63)
+  volume         String       @db.VarChar(63)
+  /// The room it keeps there until it is gone.
+  cpuMillis      Int          @map("cpu_millis")
+  memoryBytes    BigInt       @map("memory_bytes")
+  diskBytes      BigInt       @map("disk_bytes")
+  state          String       @db.VarChar(16)
+  /// Why it failed or was skipped, as a code.
+  reason         String?      @db.VarChar(32)
+  expectedTables BigInt?      @map("expected_tables")
+  foundTables    BigInt?      @map("found_tables")
+  actionId       String?      @map("action_id") @db.Uuid
+  createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @map("updated_at") @db.Timestamptz(6)
+  endedAt        DateTime?    @map("ended_at") @db.Timestamptz(6)
+  /// Since when nothing of it is left on the server.
+  clearedAt      DateTime?    @map("cleared_at") @db.Timestamptz(6)
+  /// The order they were started in, whatever the clock said. An identity column.
+  ordinal        BigInt       @default(autoincrement())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  backup         Backup       @relation(fields: [organizationId, backupId], references: [organizationId, id], onDelete: NoAction, onUpdate: Restrict, map: "restore_tests_backup_fkey")
+
+  @@unique([organizationId, backupId])
+  @@index([databaseId, ordinal(sort: Desc)])
+  @@index([actionId])
+  @@map("restore_tests")
+}
+
 /// When a database or a volume is backed up, in UTC, and how many of those backups are kept (ADR
 /// 0038, section 6). Row security. At most one for each.
 model BackupSchedule {
-  id             String       @id @db.Uuid
-  organizationId String       @map("organization_id") @db.Uuid
-  projectId      String       @map("project_id") @db.Uuid
-  environmentId  String       @map("environment_id") @db.Uuid
+  id                String       @id @db.Uuid
+  organizationId    String       @map("organization_id") @db.Uuid
+  projectId         String       @map("project_id") @db.Uuid
+  environmentId     String       @map("environment_id") @db.Uuid
   /// One of the two. A volume's comes from its application's configuration.
-  databaseId     String?      @unique @map("database_id") @db.Uuid
-  volumeId       String?      @unique @map("volume_id") @db.Uuid
-  pause          Boolean      @default(false)
+  databaseId        String?      @unique @map("database_id") @db.Uuid
+  volumeId          String?      @unique @map("volume_id") @db.Uuid
+  pause             Boolean      @default(false)
   /// Five fields.
-  cron           String       @db.VarChar(128)
-  keep           Int
-  lastRunAt      DateTime?    @map("last_run_at") @db.Timestamptz(6)
+  cron              String       @db.VarChar(128)
+  keep              Int
+  /// Since when one of its good backups goes into a scratch database every week; null while none does.
+  /// Of a database alone.
+  restoreTestsSince DateTime?    @map("restore_tests_since") @db.Timestamptz(6)
+  lastRunAt         DateTime?    @map("last_run_at") @db.Timestamptz(6)
   /// Why its last run was skipped; null once one is not.
-  skippedAt      DateTime?    @map("skipped_at") @db.Timestamptz(6)
-  skipReason     String?      @map("skip_reason") @db.VarChar(32)
-  createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
-  setAt          DateTime     @map("set_at") @db.Timestamptz(6)
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  skippedAt         DateTime?    @map("skipped_at") @db.Timestamptz(6)
+  skipReason        String?      @map("skip_reason") @db.VarChar(32)
+  createdAt         DateTime     @map("created_at") @db.Timestamptz(6)
+  setAt             DateTime     @map("set_at") @db.Timestamptz(6)
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([organizationId, id])
   @@map("backup_schedules")

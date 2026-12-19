@@ -7,6 +7,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
 	"github.com/shipkeepdev/shipkeep/agent/internal/intentlock"
@@ -23,6 +24,8 @@ const (
 	causeRestoreDenied = "restore_denied"
 	// causeDatabaseNotEmpty: a restore never writes over anything.
 	causeDatabaseNotEmpty = "database_not_empty"
+	// causeOutOfMemory: the kernel killed the engine, or one of its processes, at its container's limit.
+	causeOutOfMemory = "out_of_memory"
 	// maxSaid is how much of a tool's last words is looked at.
 	maxSaid = 8 << 10
 )
@@ -86,9 +89,38 @@ func (s *databaseSettings) restore(ctx context.Context, ref, engine, database, i
 		return s.feed(ctx, container.ID, postgresRestore(database, login, id), archive)
 	})
 	if err != nil {
+		var caused causeError
+		if errors.As(err, &caused) && caused.cause == causeRestoreFailed && s.outOfMemory(ctx, container) {
+			err = errors.Join(causeError{cause: causeOutOfMemory}, err)
+		}
 		return journal.Outcome{}, fmt.Errorf("restore the database: %w", err)
 	}
-	return transferOutcome(container.ID, result), nil
+	outcome := transferOutcome(container.ID, result)
+	// Everything is back. A count that fails takes nothing from that.
+	if tables, err := s.tables(ctx, ref, engine, database); err == nil {
+		outcome.Tables = &tables
+	}
+	return outcome, nil
+}
+
+// outOfMemory reports whether a process of the container was killed for memory since it was looked at.
+// Docker learns it a moment after the process is gone. One that was killed before, or a container that
+// started again since, tells nothing.
+func (s *databaseSettings) outOfMemory(ctx context.Context, before docker.Container) bool {
+	if before.State.OOMKilled {
+		return false
+	}
+	for range 3 {
+		if now, err := s.engine.Container(ctx, before.ID); err == nil && now.State.OOMKilled && now.State.StartedAt == before.State.StartedAt {
+			return true
+		}
+		select {
+		case <-time.After(s.poll):
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return false
 }
 
 // copied is the running database ref names, marked as being copied until done.
