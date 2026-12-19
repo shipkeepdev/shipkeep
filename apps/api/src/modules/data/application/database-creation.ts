@@ -201,6 +201,7 @@ export class DatabaseCreation {
       inPlace: allocationId !== undefined,
       state: 'restoring',
       failure: null,
+      applications: null,
       soiled: false,
       actionId: null,
       allocationId: allocationId ?? null,

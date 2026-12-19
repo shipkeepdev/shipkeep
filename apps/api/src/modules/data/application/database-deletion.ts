@@ -24,13 +24,13 @@ import { assertDeletable } from '../domain/database-deletion';
 
 import { databaseDeleted } from './database-runs';
 import {
+  beingReplaced,
   DATABASE_STORE,
   DATABASE_TRANSACTION,
   DATABASE_WAKER,
   type DatabaseStore,
   type DatabaseTransaction,
   type DatabaseWaker,
-  restoringInPlace,
 } from './ports';
 
 /**
@@ -97,7 +97,7 @@ export class DatabaseDeletion implements ConfirmationTargetResolver, OnModuleIni
           const stored = await this.store.find(target, id);
           if (!stored) throw new NotFoundError('database');
           const { database, place } = stored;
-          if (restoringInPlace(stored)) throw databaseBusy(database.state);
+          if (beingReplaced(stored)) throw databaseBusy(database.state);
           const state = ask(database.state, 'delete');
           const now = clock();
           const node = (await this.pipeline.nodes(organizationId)).find(

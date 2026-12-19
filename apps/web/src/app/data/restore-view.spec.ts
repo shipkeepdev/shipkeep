@@ -1,16 +1,17 @@
 import { FR } from '../ui/fr';
 
 import { type Database } from './database-api';
-import { BACKUP, DATABASE } from './database-view.spec-helpers';
+import { BACKUP, DATABASE, RESTORE } from './database-view.spec-helpers';
 import { isRestorable, isUnrestored, restoreNotice } from './restore-view';
 
-const restore = (state: string, inPlace = false): NonNullable<Database['restore']> => ({
-  backupId: BACKUP.id,
+const restore = (
+  state: NonNullable<Database['restore']>['state'],
+  inPlace = false,
+): NonNullable<Database['restore']> => ({
+  ...RESTORE,
+  state,
   inPlace,
-  state: state as 'failed',
   failure: state === 'failed' ? 'The backup was not restored.' : null,
-  createdAt: '2026-12-19T10:00:00.000Z',
-  endedAt: null,
 });
 
 describe('restoring a backup (ADR 0038, section 7)', () => {

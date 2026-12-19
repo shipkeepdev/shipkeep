@@ -127,11 +127,17 @@ export class DatabaseRuns {
     if (!stored) return 'done';
     const { database, place } = stored;
     const inPlace = restoringInPlace(stored);
-    if (inPlace)
-      return database.state === 'switching'
-        ? this.inPlace.switching(stored, inPlace, now)
-        : this.inPlace.beside(stored, inPlace, now);
-    if (!isUnderway(database.state)) return this.inPlace.evict(stored, now);
+    switch (inPlace?.state) {
+      case 'restoring':
+        return this.inPlace.beside(stored, inPlace, now);
+      case 'switching':
+        return this.inPlace.switching(stored, inPlace, now);
+      default:
+    }
+    if (!isUnderway(database.state))
+      return inPlace
+        ? this.inPlace.redeploying(stored, inPlace, now)
+        : this.inPlace.evict(stored, now);
     if (place.nodeRemoved)
       return database.state === 'deleting'
         ? this.forget(stored, false, now)

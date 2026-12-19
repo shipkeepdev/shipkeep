@@ -202,6 +202,7 @@ export type RestoreChange = Partial<
     Restore,
     | 'state'
     | 'failure'
+    | 'applications'
     | 'soiled'
     | 'actionId'
     | 'previousAllocationId'

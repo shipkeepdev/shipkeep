@@ -1,9 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { createEvent, isDomainError, SYSTEM_ACTOR } from '@shipkeep/domain';
+import {
+  createEvent,
+  isDomainError,
+  type PlacementRejection,
+  type Resources,
+  SYSTEM_ACTOR,
+} from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { type NodeStatus, observedStatus } from '../../fleet/domain/node';
 import { OrganizationQuotas } from '../../quotas/application/organization-quotas';
-import type { RedeployRefusal } from '../domain/databases';
+import { type LeftBehind, onServerAway, type RedeployRefusal } from '../domain/databases';
 import { applicationInMaintenance, inMaintenance } from '../domain/maintenance';
 import {
   applicationNotRunning,
@@ -13,13 +20,25 @@ import {
   rollbackDraft,
 } from '../domain/release';
 
+import { ApplicationVolumes } from './application-volumes';
 import {
   type ApplicationOfDatabase,
   DEPLOYMENT_STORE,
   DEPLOYMENT_WAKER,
   type DeploymentStore,
   type DeploymentWaker,
+  PIPELINE_STORE,
+  type PipelineStore,
+  REFERENCED_DATABASES,
+  type ReferencedDatabases,
 } from './ports';
+import { placeRelease } from './release-placement';
+import { WorkloadNetworks } from './workload-networks';
+
+function leftReason(why: PlacementRejection | undefined): LeftBehind['reason'] {
+  if (why === 'volume' || why === 'volumes_split') return 'volumes';
+  return why === 'cpu' || why === 'memory' || why === 'disk' || why === 'surge' ? 'room' : 'other';
+}
 
 /** By the code of the refusal. */
 const REASONS: Partial<Record<string, RedeployRefusal['reason']>> = {
@@ -27,6 +46,11 @@ const REASONS: Partial<Record<string, RedeployRefusal['reason']>> = {
   quota_exceeded: 'quota',
 };
 
+/** Where a database serves, or will. */
+interface DatabaseAt {
+  readonly allocationId: string;
+  readonly nodeId: string;
+}
 interface DatabaseName {
   readonly organizationId: string;
   readonly projectId: string;
@@ -44,12 +68,135 @@ export class DatabaseApplications {
   constructor(
     @Inject(DEPLOYMENT_STORE) private readonly store: DeploymentStore,
     @Inject(DEPLOYMENT_WAKER) private readonly waker: DeploymentWaker,
+    @Inject(PIPELINE_STORE) private readonly pipeline: PipelineStore,
+    @Inject(REFERENCED_DATABASES) private readonly databases: ReferencedDatabases,
+    private readonly networks: WorkloadNetworks,
+    private readonly volumes: ApplicationVolumes,
     private readonly quotas: OrganizationQuotas,
     private readonly events: DomainEventBus,
   ) {}
 
-  using(database: DatabaseName): Promise<ApplicationOfDatabase[]> {
-    return this.store.usingDatabase(database.environmentId, database.name);
+  /** With the last deployment of each that a rotation asked for, or another operation. */
+  using(
+    database: DatabaseName,
+    trigger: 'rotation' | 'restore' = 'rotation',
+  ): Promise<ApplicationOfDatabase[]> {
+    return this.store.usingDatabase(database.environmentId, database.name, trigger);
+  }
+
+  /**
+   * Those that use the database, and whether every replica of each reaches it at that place: on the
+   * same server, or both on the environment's routed network (ADR 0034).
+   */
+  async reaching(
+    database: DatabaseName,
+    place: DatabaseAt,
+    now: Date,
+  ): Promise<
+    (ApplicationOfDatabase & {
+      readonly reaches: boolean;
+      /** The server of one of its replicas, when it does not answer. */
+      readonly away: string | null;
+    })[]
+  > {
+    const users = await this.using(database, 'restore');
+    const replicas = users.flatMap((user) => user.replicas.map((one) => one.allocationId));
+    const routes = await this.networks.routes([place.allocationId, ...replicas], now);
+    const routed = routes.has(place.allocationId);
+    // One that was removed is asked nothing, so it holds nothing back.
+    const away = new Map(
+      (await this.pipeline.nodes(database.organizationId))
+        .filter(
+          (node) => observedStatus({ ...node, status: node.status as NodeStatus }, now) === 'down',
+        )
+        .map((node) => [node.id, node.name]),
+    );
+    return users.map((user) => ({
+      ...user,
+      away: user.replicas.flatMap(({ nodeId }) => away.get(nodeId) ?? []).at(0) ?? null,
+      reaches: user.replicas.every(
+        ({ allocationId, nodeId }) =>
+          nodeId === place.nodeId || (routed && routes.has(allocationId)),
+      ),
+    }));
+  }
+
+  /**
+   * Those that would not follow the database to that place, where it is recorded but does not serve
+   * yet: their volumes are elsewhere, or the server has no room left for them. Told before anything
+   * starts, from the servers as they are now.
+   */
+  async leftBehind(
+    database: DatabaseName,
+    place: DatabaseAt & { readonly nodeName: string },
+    now: Date,
+  ): Promise<LeftBehind[]> {
+    const { organizationId, projectId, environmentId } = database;
+    const apart = (await this.reaching(database, place, now)).filter(({ reaches }) => !reaches);
+    if (!apart.length) return [];
+    const left: LeftBehind[] = [];
+    const nodes = await this.pipeline.nodes(organizationId);
+    const routed = (await this.networks.routes([place.allocationId], now)).size > 0;
+    const moved = {
+      database: {
+        name: database.name,
+        state: 'running' as const,
+        nodeId: place.nodeId,
+        serverName: place.nodeName,
+        serverRemoved: false,
+        allocationId: place.allocationId,
+      },
+      routed,
+    };
+    // What those before it in this list take there.
+    const followed: { readonly nodeId: string; readonly resources: Resources }[] = [];
+    for (const { id, name, away } of apart) {
+      if (away !== null) {
+        left.push({ id, name, ...onServerAway(away) });
+        continue;
+      }
+      const serving = await this.store.serving(id);
+      const release = serving && (await this.store.release(id, serving.releaseId));
+      // It serves nothing yet: the deployment under way is placed where the database is by then.
+      if (!release) continue;
+      if (inMaintenance(serving)) {
+        left.push({ id, name, reason: 'maintenance', message: applicationInMaintenance().message });
+        continue;
+      }
+      const { config } = release;
+      const load = new Map(
+        await this.pipeline.load(organizationId, {
+          applicationId: id,
+          // None of the stored ones: all of them make room for it.
+          releaseId: '',
+          recreate: rollbackDraft(release).plan.recreate === true,
+        }),
+      );
+      for (const { nodeId, resources } of followed) {
+        const held = load.get(nodeId) ?? { cpuMillis: 0, memoryBytes: 0, applications: [] };
+        load.set(nodeId, {
+          ...held,
+          cpuMillis: held.cpuMillis + resources.cpuMillis,
+          memoryBytes: held.memoryBytes + resources.memoryBytes,
+        });
+      }
+      const placed = await placeRelease(
+        { networks: this.networks, volumes: this.volumes, databases: this.databases },
+        { id, organizationId, projectId, environmentId },
+        config,
+        config.scale?.replicas ?? 1,
+        { nodes, load, now },
+        moved,
+      );
+      if ('failure' in placed) {
+        const why = placed.rejections[place.nodeName] as PlacementRejection | undefined;
+        left.push({ id, name, reason: leftReason(why), message: placed.failure });
+        continue;
+      }
+      for (const node of placed.nodes)
+        followed.push({ nodeId: node.id, resources: placed.resources });
+    }
+    return left;
   }
 
   /**
@@ -60,6 +207,7 @@ export class DatabaseApplications {
     database: DatabaseName,
     applicationId: string,
     now: Date,
+    trigger: 'rotation' | 'restore' = 'rotation',
   ): Promise<RedeployRefusal | undefined> {
     let source: Release | undefined;
     let draft: ReleaseDraft;
@@ -79,7 +227,7 @@ export class DatabaseApplications {
     // From here on something is written: one queued at the same moment undoes the whole round,
     // which its worker runs again.
     const release = await this.store.copyRelease(source, null, now);
-    const deployment = release && (await this.store.queue(release, draft, 'rotation', null, now));
+    const deployment = release && (await this.store.queue(release, draft, trigger, null, now));
     if (!deployment) throw deploymentInProgress();
     const event = (type: string, target: string, id: string, payload: object) =>
       createEvent({

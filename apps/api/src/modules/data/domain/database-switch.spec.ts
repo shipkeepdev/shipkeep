@@ -1,6 +1,13 @@
 import type { StepOutcome } from '../../deployments/domain/pipeline';
 
-import { planBeside, planEviction, planSwitch, type Replaced } from './database-switch';
+import {
+  type DatabaseFollower,
+  planBeside,
+  planEviction,
+  planRedeploy,
+  planSwitch,
+  type Replaced,
+} from './database-switch';
 
 const AT = new Date('2026-12-19T12:00:00Z');
 const at = (minutes: number) => new Date(AT.getTime() + minutes * 60_000);
@@ -151,6 +158,68 @@ describe('the switch to the restored volume', () => {
     expect(plan(back, {}, false, at(16))).toEqual({
       kind: 'undone',
       failure: 'The restored database did not accept connections within 10 minutes.',
+    });
+  });
+});
+
+describe('the applications of a database that moved', () => {
+  const user = (name: string, changes: Partial<DatabaseFollower> = {}): DatabaseFollower => ({
+    id: name,
+    name,
+    reaches: false,
+    away: null,
+    deploying: false,
+    redeploy: null,
+    ...changes,
+  });
+  const plan = (
+    users: DatabaseFollower[],
+    refused: Parameters<typeof planRedeploy>[0]['refused'] = new Map(),
+  ) => planRedeploy({ startedAt: AT, users, refused });
+  const done = { startedAt: at(1), error: null };
+
+  it('are deployed again once each, when they do not reach it', () => {
+    expect(plan([user('web'), user('near', { reaches: true })])).toEqual({
+      kind: 'deploy',
+      applications: ['web'],
+    });
+    // Asked by this restore, under way, then ended: there is nothing more to ask.
+    const moving = user('web', { redeploy: done, deploying: true });
+    expect(plan([moving])).toEqual({ kind: 'wait' });
+    expect(plan([user('web', { reaches: true, redeploy: done })])).toEqual({
+      kind: 'settle',
+      left: [],
+    });
+    // The one of an earlier restore does not count.
+    const before = { startedAt: at(-1), error: 'It failed.' };
+    expect(plan([user('web', { redeploy: before })]).kind).toBe('deploy');
+  });
+
+  it('are named with the reason when they do not follow', () => {
+    const failed = { startedAt: at(1), error: 'It is not healthy.' };
+    const refused = new Map([['held', { reason: 'maintenance' as const, message: 'In it.' }]]);
+    expect(
+      plan(
+        [
+          user('web', { redeploy: failed }),
+          user('held'),
+          // Not even waited for: its deployment cannot end before that server is back.
+          user('lost', { away: 'edge-1', deploying: true }),
+        ],
+        refused,
+      ),
+    ).toEqual({
+      kind: 'settle',
+      left: [
+        { id: 'web', name: 'web', reason: 'deployment_failed', message: 'It is not healthy.' },
+        { id: 'held', name: 'held', reason: 'maintenance', message: 'In it.' },
+        {
+          id: 'lost',
+          name: 'lost',
+          reason: 'server_away',
+          message: expect.stringMatching(/edge-1, which does not answer/) as string,
+        },
+      ],
     });
   });
 });

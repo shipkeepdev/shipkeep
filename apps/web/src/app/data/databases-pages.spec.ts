@@ -9,7 +9,7 @@ import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
 import { I18n } from '../ui/i18n';
 
 import { type Database } from './database-api';
-import { BACKUP, DATABASE } from './database-view.spec-helpers';
+import { BACKUP, DATABASE, RESTORE } from './database-view.spec-helpers';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const PROJECT = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
@@ -495,14 +495,7 @@ describe('the Databases pages (ADR 0038)', () => {
         id: DATABASE.id.replace(/1$/, '9'),
         name: 'pg-factures-restore',
         state: 'restoring',
-        restore: {
-          backupId: good.id,
-          inPlace: false,
-          state: 'restoring',
-          failure: null,
-          createdAt: hours(0),
-          endedAt: null,
-        },
+        restore: RESTORE,
       } as const;
       routes[`GET ${E}/databases/${restored.id}`] = () => json(restored);
       routes[`GET ${E}/bindings`] = () => json({ items: [], nextCursor: null });
@@ -534,11 +527,9 @@ describe('the Databases pages (ADR 0038)', () => {
         state: 'failed',
         failure: 'The archive is not in the bucket.',
         restore: {
-          backupId: good.id,
-          inPlace: false,
+          ...RESTORE,
           state: 'failed',
           failure: 'The archive is not in the bucket.',
-          createdAt: hours(1),
           endedAt: hours(0.5),
         },
       };
