@@ -2,34 +2,16 @@ import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { isTenantId } from '@shipkeep/domain';
 
 import { JobQueue } from '../../../platform/jobs/job-queue';
+import { retryDelay, strandedRuns } from '../../../platform/jobs/stranded-runs';
 import { DeploymentPipeline } from '../application/deployment-pipeline';
 
 import { DEPLOYMENT_QUEUE, DeploymentQueue } from './deployment-queue';
 
 /** While agents work, a deployment is checked again at least this often (lost wake-ups). */
 const RECHECK_SECONDS = 15;
-/** A run that failed is tried again after this long, doubling up to `RETRY_MAX_SECONDS`. */
-const RETRY_FIRST_SECONDS = 15;
-const RETRY_MAX_SECONDS = 300;
 /** How often, and how many, deployments whose last run failed for good are woken again. */
 const SWEEP_MS = 5 * 60_000;
 const SWEEP_LIMIT = 500;
-
-/**
- * The deployments whose latest job failed for good: pg-boss gave up on it, and nothing else would
- * run them again. The jobs schema holds no tenant data beyond these identifiers, and each run
- * reads its deployment in its own organization's transaction.
- */
-const STRANDED = `
-  SELECT DISTINCT ON (j.singleton_key) j.data
-  FROM shipkeep_jobs.job j
-  WHERE j.name = $1 AND j.state = 'failed'
-    AND NOT EXISTS (
-      SELECT 1 FROM shipkeep_jobs.job later
-      WHERE later.name = j.name AND later.singleton_key = j.singleton_key
-        AND later.created_on > j.created_on)
-  ORDER BY j.singleton_key, j.created_on DESC
-  LIMIT $2`;
 
 /** Runs deployment pipelines from the queue; started by `main.ts` with the agent gateway. */
 @Injectable()
@@ -87,11 +69,9 @@ export class DeploymentWorker implements OnModuleDestroy {
 
   /** Wakes the deployments whose latest job failed for good; returns how many. */
   async sweep(): Promise<number> {
-    const { rows } = await this.jobs.getDb().executeSql(STRANDED, [DEPLOYMENT_QUEUE, SWEEP_LIMIT]);
     let woken = 0;
-    for (const row of rows as { data?: unknown }[]) {
-      const data = typeof row.data === 'object' && row.data !== null ? row.data : {};
-      const { organizationId, deploymentId } = data as Record<string, unknown>;
+    for (const data of await strandedRuns(this.jobs, DEPLOYMENT_QUEUE, SWEEP_LIMIT)) {
+      const { organizationId, deploymentId } = data;
       if (!isTenantId(organizationId) || !isTenantId(deploymentId)) continue;
       // A finished deployment's run does nothing; an unfinished one resumes.
       await this.queue.wake(organizationId, deploymentId);
@@ -108,8 +88,4 @@ export class DeploymentWorker implements OnModuleDestroy {
       this.logger.warn('stranded deployment sweep failed');
     }
   }
-}
-
-function retryDelay(failures: number): number {
-  return Math.min(RETRY_FIRST_SECONDS * 2 ** Math.min(failures - 1, 10), RETRY_MAX_SECONDS);
 }
