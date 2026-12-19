@@ -9,6 +9,8 @@ export type DomainStatus = Schema<'DomainDto'>;
 export type Replica = Schema<'ReplicaDto'>;
 export type Release = Schema<'ReleaseDto'>;
 export type Volume = Schema<'VolumeDto'>;
+/** Whose log lines are read. */
+export type LogOwner = { readonly applicationId: string } | { readonly databaseId: string };
 export type AgentAction = Schema<'AgentActionDto'>;
 export type DeploymentTimeline = Schema<'DeploymentTimelineDto'>;
 export type DeploymentStep = Schema<'DeploymentStepDto'>;
@@ -213,10 +215,10 @@ export class DeliveryApi extends WorkspaceApi {
       ),
     );
   }
-  /** The application's log lines, newest first (ADR 0029). */
+  /** The log lines of an application or of a managed database, newest first (ADR 0029). */
   async logs(
     environment: EnvironmentRef,
-    applicationId: string,
+    owner: LogOwner,
     query: {
       text?: string;
       stream?: 'stdout' | 'stderr';
@@ -227,10 +229,15 @@ export class DeliveryApi extends WorkspaceApi {
     },
   ): Promise<ApplicationLogs> {
     return this.required(() =>
-      this.client.GET(
-        '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/logs',
-        { params: { path: { ...environment, applicationId }, query } },
-      ),
+      'databaseId' in owner
+        ? this.client.GET(
+            '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/logs',
+            { params: { path: { ...environment, ...owner }, query } },
+          )
+        : this.client.GET(
+            '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/logs',
+            { params: { path: { ...environment, ...owner }, query } },
+          ),
     );
   }
   /** One deployment's build or release task output, oldest first (ADR 0032). */

@@ -1,0 +1,322 @@
+@switch (loading()) {
+  @case ('loading') {
+    <p role="status" class="text-[13px] text-mute2">{{ 'Loading…' | t }}</p>
+  }
+  @case ('missing') {
+    <div class="page">
+      <h1 class="page-title">{{ 'Database not found' | t }}</h1>
+      <p class="text-[13px] text-mute2">
+        {{ 'This database does not exist in this environment, or you cannot see it.' | t }}
+      </p>
+      <a class="btn btn-sm self-start" [routerLink]="['/orgs', organizationId(), 'databases']"
+        ><sk-icon name="database" />{{ 'Databases' | t }}</a
+      >
+    </div>
+  }
+  @case ('failed') {
+    <div class="page">
+      <p role="alert" class="text-[13px] text-mute2">
+        {{ 'This database could not be read.' | t }}
+      </p>
+      <button type="button" class="btn btn-sm self-start" (click)="refresh()">
+        {{ 'Read again' | t }}
+      </button>
+    </div>
+  }
+  @default {
+    @if (database(); as d) {
+      @let s = state();
+      @let busy = runner.busy() || !!runner.cooldown();
+      <div class="flex flex-col gap-[18px]">
+        <div class="page-head">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="grid size-[34px] place-items-center rounded-[9px] border border-line">
+                @if (engine()?.logo; as logo) {
+                  <sk-brand [name]="logo" class="size-[18px] text-fg2" />
+                } @else {
+                  <sk-icon name="database" class="text-[18px] text-fg2" />
+                }
+              </span>
+              <h1 class="page-title">{{ d.name }}</h1>
+              @if (s) {
+                <span class="pill" role="status" [style.color]="s.color"
+                  ><span class="dot" [style.background]="s.color"></span>{{ s.label | t }}</span
+                >
+              }
+            </div>
+            <div class="mt-1.5 max-w-[720px] text-[13px] text-pretty text-mute2">{{ sub() }}</div>
+          </div>
+          <div class="flex flex-wrap gap-2.5">
+            @if (can('restart')) {
+              <button type="button" class="btn" [disabled]="busy" (click)="operate('restart')">
+                <sk-icon name="refresh" />{{ 'Restart' | t }}
+              </button>
+            }
+            @if (can('start')) {
+              <button
+                type="button"
+                class="btn btn-primary"
+                [disabled]="busy"
+                (click)="operate('start')"
+              >
+                <sk-icon name="player-play" />{{ 'Start' | t }}
+              </button>
+            }
+          </div>
+        </div>
+
+        @if (refusal() ?? runner.problem(); as problem) {
+          <div class="alert flex-wrap items-center" role="alert">
+            <span class="min-w-[200px] flex-1">{{ problem | t }}</span>
+            <a class="btn btn-xs" [routerLink]="['/orgs', organizationId(), 'servers']">{{
+              'Servers' | t
+            }}</a>
+          </div>
+        }
+        @if (failure(); as why) {
+          <div class="alert flex-wrap items-center" role="alert">
+            <div class="flex min-w-[200px] flex-1 flex-col gap-1">
+              <span>{{ why }}</span>
+              <span class="text-fg3">{{
+                'Nothing was undone: its data, its address and its server are kept. Starting it tries again from there.'
+                  | t
+              }}</span>
+            </div>
+            <a class="btn btn-xs" [routerLink]="[]" [queryParams]="{ section: 'logs' }">{{
+              'See its logs' | t
+            }}</a>
+          </div>
+        } @else if (s?.down) {
+          <div class="alert flex-wrap items-center" role="alert">
+            <span class="min-w-[200px] flex-1">{{
+              'Its server says that its container stopped by itself. The agent starts it again; its last lines say why.'
+                | t
+            }}</span>
+            <a class="btn btn-xs" [routerLink]="[]" [queryParams]="{ section: 'logs' }">{{
+              'See its logs' | t
+            }}</a>
+          </div>
+        }
+        @if (warning(); as w) {
+          <div class="note note-warn items-center" role="status">
+            <sk-icon name="alert-triangle" class="text-amber" />
+            <span class="min-w-0 flex-1">{{ w.t | t: w.values }}</span>
+          </div>
+        }
+
+        <div class="grid items-start gap-7 md:grid-cols-[210px_minmax(0,1fr)]">
+          <nav
+            class="flex flex-col gap-0.5 max-md:flex-row max-md:overflow-x-auto md:sticky md:top-3"
+            [attr.aria-label]="'Database sections' | t"
+          >
+            @for (x of sections; track x.k) {
+              <div class="flex shrink-0 flex-col">
+                @if (x.head) {
+                  <div class="sidenav-head max-md:hidden">{{ x.head | t }}</div>
+                }
+                <a
+                  class="sidenav-item max-md:whitespace-nowrap"
+                  [class.danger]="x.k === 'danger'"
+                  [routerLink]="[]"
+                  [queryParams]="{ section: x.k }"
+                  [attr.aria-current]="x === section() ? 'page' : null"
+                >
+                  <sk-icon [name]="x.icon" />
+                  <span class="flex-1">{{ x.label | t }}</span>
+                </a>
+              </div>
+            }
+          </nav>
+
+          <div class="flex min-w-0 flex-col gap-4">
+            <h2 class="sec-title pb-1">{{ section().label | t }}</h2>
+            @if (fields().length) {
+              <div class="card px-5 py-1.5">
+                @for (f of fields(); track f.label) {
+                  <div class="field-row">
+                    <div>
+                      <div class="field-label">{{ f.label | t }}</div>
+                      @if (f.hint) {
+                        <div class="field-hint">{{ f.hint | t }}</div>
+                      }
+                    </div>
+                    <div class="field-box font-mono" [attr.title]="f.value">
+                      <!-- Cut where there is a pointer to read the whole of it, else wrapped. -->
+                      <span
+                        class="min-w-0 flex-1 truncate max-sm:wrap-anywhere max-sm:whitespace-normal"
+                        >{{ f.value }}</span
+                      >
+                      @if (f.tag) {
+                        <span class="font-sans text-[10.5px] whitespace-nowrap text-mute">{{
+                          f.tag | t
+                        }}</span>
+                      }
+                    </div>
+                  </div>
+                }
+                @if (section().k === 'connection') {
+                  <div class="field-row">
+                    <div class="field-label">{{ 'Linked apps' | t }}</div>
+                    <div class="field-box flex-wrap">
+                      @for (app of linked(); track app.id; let last = $last) {
+                        <span
+                          ><a
+                            class="underline decoration-[#3A3A40] underline-offset-[3px]"
+                            [routerLink]="['../../applications', app.id]"
+                            >{{ app.name }}</a
+                          >
+                          <span class="ml-1.5 font-mono text-[11.5px] text-mute">{{
+                            app.variables.join(', ')
+                          }}</span
+                          >{{ last ? '' : ',' }}</span
+                        >
+                      } @empty {
+                        <span class="text-dim">{{ (linked() ? 'none yet' : '—') | t }}</span>
+                      }
+                    </div>
+                  </div>
+                } @else if (section().k === 'general') {
+                  <div class="field-row">
+                    <div class="field-label">{{ 'Server' | t }}</div>
+                    <div class="field-box font-mono">
+                      <span class="min-w-0 flex-1 truncate">{{ d.server.name }}</span>
+                    </div>
+                  </div>
+                  <div class="field-row">
+                    <div class="field-label">{{ 'Created' | t }}</div>
+                    <div class="field-box">{{ d.createdAt | localDate: 'mediumDate' }}</div>
+                  </div>
+                }
+              </div>
+            }
+
+            @switch (section().k) {
+              @case ('connection') {
+                <div class="note note-ours">
+                  <sk-icon name="shield-lock" class="text-rose" />
+                  <span>{{
+                    'Linked apps receive the whole address in the variable they name, at their next deployment. The password is never shown in the interface.'
+                      | t
+                  }}</span>
+                </div>
+                <div class="flex flex-col gap-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
+                    <h3 class="text-[14px] font-medium">
+                      {{ "In the application's shipkeep.yml" | t }}
+                    </h3>
+                    <span class="flex items-center gap-3">
+                      <span class="text-[12px] text-mute" role="status">{{
+                        copied() ?? '' | t
+                      }}</span>
+                      <button type="button" class="btn btn-sm" (click)="copy()">
+                        <sk-icon name="copy" />{{ 'Copy' | t }}
+                      </button>
+                    </span>
+                  </div>
+                  <pre class="code-box" aria-label="shipkeep.yml">{{ lines() }}</pre>
+                </div>
+              }
+              @case ('storage') {
+                <div class="card">
+                  <div [class]="columns + ' grid-table th px-[18px] py-[11px] max-sm:hidden'">
+                    <span>{{ 'Volume' | t }}</span
+                    ><span>{{ 'Path' | t }}</span
+                    ><span>{{ 'Size' | t }}</span>
+                  </div>
+                  <div
+                    [class]="
+                      columns +
+                      ' grid-table border-t border-line2 px-[18px] py-3 text-[12.5px] max-sm:border-t-0'
+                    "
+                  >
+                    <span class="truncate font-mono text-fg2">{{ d.volume.name }}</span>
+                    <span class="truncate font-mono text-dim">{{ d.volume.path }}</span>
+                    @if (use(); as u) {
+                      <span
+                        class="flex items-center gap-[7px]"
+                        [class.text-dim]="u.dim"
+                        [style.color]="u.color"
+                      >
+                        @if (u.color) {
+                          <span class="dot" [style.background]="u.color"></span>
+                        }
+                        {{ u.t | t: u.values }}
+                      </span>
+                    }
+                  </div>
+                </div>
+              }
+              @case ('logs') {
+                <sk-application-logs
+                  [environment]="environment()"
+                  [owner]="{ databaseId: d.id }"
+                  [active]="true"
+                />
+              }
+              @case ('metrics') {
+                <sk-database-metrics
+                  [environment]="environment()"
+                  [databaseId]="d.id"
+                  [cores]="d.cpuMillis / 1000"
+                  [memory]="d.memoryBytes"
+                />
+              }
+              @case ('danger') {
+                <!-- Its deletion takes the next row (M5.1f). -->
+                <div
+                  class="overflow-hidden rounded-2xl border border-[rgb(255_92_92/35%)] bg-black"
+                >
+                  <div class="flex items-center justify-between gap-4 px-5 py-4 max-sm:flex-wrap">
+                    <div>
+                      <div class="text-[13.5px]">{{ 'Stop the database' | t }}</div>
+                      <div class="mt-[3px] text-[12px] text-mute2">
+                        {{
+                          (can('stop')
+                            ? 'Linked apps lose their connection. Its data, its address and its place on the server are kept.'
+                            : s?.underway
+                              ? 'An operation is under way.'
+                              : 'It does not run: start it from the top of the page.'
+                          ) | t
+                        }}
+                      </div>
+                    </div>
+                    @if (stopping()) {
+                      <div class="flex flex-wrap gap-2.5">
+                        <button
+                          class="btn btn-danger"
+                          type="button"
+                          [disabled]="busy || !can('stop')"
+                          (click)="operate('stop')"
+                        >
+                          {{ (runner.busy() ? 'Stopping…' : 'Stop it now') | t }}
+                        </button>
+                        <button
+                          class="btn"
+                          type="button"
+                          [disabled]="runner.busy()"
+                          (click)="stopping.set(false)"
+                        >
+                          {{ 'Keep it running' | t }}
+                        </button>
+                      </div>
+                    } @else {
+                      <button
+                        class="btn btn-danger"
+                        type="button"
+                        [disabled]="busy || !can('stop')"
+                        (click)="stopping.set(true)"
+                      >
+                        {{ 'Stop' | t }}
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
+            }
+          </div>
+        </div>
+      </div>
+    }
+  }
+}

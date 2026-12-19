@@ -106,6 +106,12 @@ export const FR: Readonly<Record<string, string>> = {
   '3 servers': '3 serveurs',
   '3. Start shipkeep-agent. It checks the fingerprint, enrolls, then deletes the token.':
     "3. Démarrez shipkeep-agent. Il vérifie l'empreinte, s'inscrit, puis supprime le jeton.",
+  'action deadline exceeded': "l'action n'a pas fini à temps",
+  'action failed': "l'action a échoué",
+  'action not supported by this agent': 'son agent ne connaît pas cette action',
+  'An operation is under way.': 'Une opération est en cours.',
+  'Another operation of this database is under way. Try again once it has ended.':
+    'Une autre opération de cette base est en cours. Réessayez quand elle sera terminée.',
   'API requests this minute': "Requêtes d'API de cette minute",
   Actions: 'Actions',
   'An application exists: deploy it from its page.':
@@ -117,11 +123,16 @@ export const FR: Readonly<Record<string, string>> = {
   'Choose where images come from': "Choisir d'où viennent les images",
   'Another admin becomes an owner, and you become an admin.':
     'Un autre admin devient propriétaire, et vous devenez admin.',
+  closed: 'fermé',
+  Connection: 'Connexion',
+  'Copied.': 'Copié.',
   'Could not be read right now.': 'Impossible à lire pour le moment.',
   'Applications and their configuration are copied, not deployed. Domains, secret values and data stay here: set the secrets in the new environment before deploying.':
     'Les applications et leur configuration sont copiées, sans être déployées. Les domaines, les valeurs des secrets et les données restent ici : définissez les secrets dans le nouvel environnement avant de déployer.',
   'Clone {name}': 'Cloner {name}',
   'Cloning…': 'Clonage…',
+  'Database not found': 'Base introuvable',
+  'Database sections': 'Sections de la base',
   'Deployments in the last hour': 'Déploiements de la dernière heure',
   'Deployments of this organization pull private images with the credentials stored for the registry of the image. A password is encrypted and never shown again: it can only be replaced.':
     "Les déploiements de cette organisation récupèrent les images privées avec les identifiants enregistrés pour le registre de l'image. Un mot de passe est chiffré et n'est plus jamais affiché : il peut seulement être remplacé.",
@@ -133,17 +144,28 @@ export const FR: Readonly<Record<string, string>> = {
   GiB: 'Gio',
   'Images built for your applications, kept in the registry of the control plane. At the limit, deployments that build wait until image retention frees space; rollbacks still work.':
     'Images construites pour vos applications, gardées dans le registre du plan de contrôle. À la limite, les déploiements qui construisent attendent que la rétention des images libère de la place ; les retours arrière fonctionnent toujours.',
+  "In the application's shipkeep.yml": "Dans le shipkeep.yml de l'application",
+  'It does not run: start it from the top of the page.':
+    'Elle ne tourne pas : démarrez-la en haut de la page.',
   'Its administrator creates accounts and resets passwords, on the server that runs Shipkeep.':
     'Son administrateur crée les comptes et réinitialise les mots de passe, sur le serveur qui exécute Shipkeep.',
   'Keep them': 'Les garder',
   KiB: 'Kio',
+  'Linked apps lose their connection. Its data, its address and its place on the server are kept.':
+    'Les apps liées perdront leur connexion. Ses données, son adresse et sa place sur le serveur sont conservées.',
+  'Linked apps receive the whole address in the variable they name, at their next deployment. The password is never shown in the interface.':
+    "Les apps liées reçoivent l'adresse complète dans la variable qu'elles nomment, à leur prochain déploiement. Le mot de passe n'est jamais affiché dans l'interface.",
   'Log lines received today (UTC). Past the limit, new lines are dropped until the day ends; lines already kept stay.':
     "Lignes de logs reçues aujourd'hui (UTC). Au-delà de la limite, les nouvelles lignes sont écartées jusqu'à la fin du jour ; les lignes déjà gardées restent.",
   'Logs today': 'Logs du jour',
   'Lowercase letters, digits and hyphens, starting with a letter.':
     'Lettres minuscules, chiffres et tirets, en commençant par une lettre.',
+  'Managed databases on your servers, reached only from their own environment.':
+    'Bases gérées sur vos serveurs, joignables seulement depuis leur environnement.',
   'Measured {time}': 'Mesuré le {time}',
   MiB: 'Mio',
+  'Never shown: each application that refers to this database receives it.':
+    'Jamais affiché : chaque application qui utilise cette base le reçoit.',
   'New environment name': 'Nom du nouvel environnement',
   'New owner': 'Nouveau propriétaire',
   'No account, or a lost password? Ask the administrator of this installation.':
@@ -151,6 +173,8 @@ export const FR: Readonly<Record<string, string>> = {
   'No active admin among the members read so far.':
     "Aucun admin actif parmi les membres lus jusqu'ici.",
   'no backup': 'aucune',
+  'No database yet.': "Aucune base pour l'instant.",
+  'No port is open on the internet': "Aucun port n'est ouvert sur Internet",
   'No registry yet. Public images need none.':
     "Aucun registre pour l'instant. Les images publiques n'en ont pas besoin.",
   'On a fresh Ubuntu 24.04 server with curl and sudo, run this command, then paste the token when prompted. Docker and Caddy are installed; ports 80 and 443 must be free.':
@@ -167,6 +191,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Ownership transferred. You are now an admin.':
     'Propriété transférée. Vous êtes maintenant admin.',
   'Password or access token': "Mot de passe ou jeton d'accès",
+  Port: 'Port',
+  'Preview database': 'Base de données',
   'Public images need nothing. Store a private registry once; Git sources come later.':
     'Les images publiques ne demandent rien. Enregistrez un registre privé une fois ; les sources Git arrivent plus tard.',
   'Reached at {time}: newer lines are not kept today.':
@@ -185,15 +211,36 @@ export const FR: Readonly<Record<string, string>> = {
     'Les retours arrière ne sont jamais comptés, ni refusés.',
   'Save the credentials': 'Enregistrer les identifiants',
   'Searching…': 'Recherche…',
+  secret: 'secret',
+  'See its logs': 'Voir ses logs',
   'See the volumes': 'Voir les volumes',
   'Servers enrolled in this organization. A removed server no longer counts.':
     'Serveurs enrôlés dans cette organisation. Un serveur retiré ne compte plus.',
+  'The agent of its server is too old to run databases. Upgrade it on the Servers page, then try again.':
+    "L'agent de son serveur est trop ancien pour faire tourner des bases. Mettez-le à jour sur la page Serveurs, puis réessayez.",
   'The command checks the installer and agent checksums. The agent checks the fingerprint, enrolls, then deletes the token.':
     "La commande vérifie les sommes de contrôle de l'installeur et de l'agent. L'agent vérifie l'empreinte, s'enrôle, puis supprime le jeton.",
+  'The container was not created': "Le conteneur n'a pas été créé",
+  'The container was not created: another container already has its name on the server.':
+    "Le conteneur n'a pas été créé : un autre conteneur porte déjà son nom sur le serveur.",
+  'The container was not started': "Le conteneur n'a pas été démarré",
+  'The container was not stopped': "Le conteneur n'a pas été arrêté",
   'The data applications and databases keep on this server, measured about every ten minutes.':
     'Les données que les applications et les bases gardent sur ce serveur, mesurées toutes les dix minutes environ.',
+  'The database did not accept connections within 10 minutes. It may still be recovering from a crash, or its data directory may be damaged: check its logs, then start it again.':
+    "La base n'a pas accepté de connexion en 10 minutes. Elle se remet peut-être encore d'un arrêt brutal, ou son dossier de données est endommagé : consultez ses logs, puis démarrez-la à nouveau.",
+  'the database does not exist in its container': "la base n'existe pas dans son conteneur",
+  "The database's login was not set": "Le compte de la base n'a pas été configuré",
+  "The database's volume was not made on the server":
+    "Le volume de la base n'a pas été créé sur le serveur",
+  'The disk of this database is {percent} % full: {used} of {size}. Past that size, {server} takes nothing new.':
+    'Le disque de cette base est plein à {percent} % : {used} sur {size}. Au-delà de cette taille, {server} ne prend plus rien de nouveau.',
+  "The environment's network was not made on the server":
+    "Le réseau de l'environnement n'a pas été créé sur le serveur",
   'The images of this organization fill its registry quota. Deployments that build wait until image retention frees space; rollbacks still work.':
     'Les images de cette organisation remplissent son quota de registre. Les déploiements qui construisent attendent que la rétention des images libère de la place ; les retours arrière fonctionnent toujours.',
+  'The last operation of this database failed: start it.':
+    'La dernière opération de cette base a échoué : démarrez-la.',
   'The members could not be read. Try again.': "Les membres n'ont pas pu être lus. Réessayez.",
   'The next deployment that must pull a private image from this registry will fail. Containers that already run are not affected.':
     'Le prochain déploiement qui devra récupérer une image privée de ce registre échouera. Les conteneurs déjà en marche ne sont pas touchés.',
@@ -536,6 +583,7 @@ export const FR: Readonly<Record<string, string>> = {
   'created at the next deployment': 'créé au prochain déploiement',
   'Created by': 'Créé par',
   'Created {date}': 'Créé le {date}',
+  creating: 'création',
   'Creating an organization makes you its owner, so it needs your password.':
     'Créer une organisation vous en rend propriétaire : votre mot de passe est demandé.',
   'Creating…': 'Création…',
@@ -548,9 +596,9 @@ export const FR: Readonly<Record<string, string>> = {
   'Dashboards and alerts.': 'Tableaux de bord et alertes.',
   'Dashboards export': 'Export dashboards',
   Data: 'Données',
-  Database: 'Base de données',
+  Database: 'Base',
   'Database backups are not built yet': 'Les sauvegardes de bases ne sont pas encore construites',
-  Databases: 'Bases',
+  Databases: 'Bases de données',
   'Databases stay in place, unless the environment requests a restore from backup.':
     "Les bases restent en place, sauf si l'environnement demande une restauration depuis sauvegarde.",
   Date: 'Date',
@@ -749,13 +797,31 @@ export const FR: Readonly<Record<string, string>> = {
   'Identity and build of the application. Every value comes from its shipkeep.yml.':
     "Identité et build de l'application. Chaque valeur vient de son shipkeep.yml.",
   'If a server fails': 'En cas de panne',
+  'The previous container was not removed': "Le conteneur précédent n'a pas été supprimé",
+  'the server did not answer in time. Check that it is connected, then try again':
+    "le serveur n'a pas répondu à temps. Vérifiez qu'il est connecté, puis réessayez",
+  "The server did not apply the private network set that names this environment's network within 10 minutes. Its agent may refuse it: the server's page says why it cannot serve routed networks.":
+    "Le serveur n'a pas appliqué en 10 minutes le réseau privé de cet environnement. Son agent le refuse peut-être : la page du serveur dit pourquoi il ne peut pas servir de réseau routé.",
+  "The server did not pull the engine's image": "Le serveur n'a pas téléchargé l'image du moteur",
+  'The server that holds the data of this database was removed, so it cannot run.':
+    'Le serveur qui contient les données de cette base a été retiré : elle ne peut pas tourner.',
+  "the server's Docker does not go through its egress proxy":
+    'le Docker du serveur ne passe pas par son proxy de sortie',
   'The usage could not be loaded.': "L'utilisation n'a pas pu être chargée.",
   'The volume {name} has grown {extra} past its {size}. This application keeps running, but {server} takes nothing new until you raise that size in shipkeep.yml and deploy, or remove files.':
     'Le volume {name} dépasse de {extra} ses {size}. Cette application continue de tourner, mais {server} ne prend plus rien de nouveau : augmentez cette taille dans shipkeep.yml et déployez, ou supprimez des fichiers.',
   'The volume {name} is {percent} % full: {used} of {size}. Raise its size in shipkeep.yml and deploy, or remove files.':
     'Le volume {name} est plein à {percent} % : {used} sur {size}. Augmentez sa taille dans shipkeep.yml et déployez, ou supprimez des fichiers.',
+  'the volume is not on the server any more': "le volume n'est plus sur le serveur",
   'This account already owns as many organizations as it may. Ask the operator of this installation for more.':
     "Ce compte possède déjà autant d'organisations qu'il le peut. Demandez-en davantage à l'opérateur de cette installation.",
+  'This database already runs.': 'Cette base tourne déjà.',
+  'This database could not be read.': "Cette base n'a pas pu être lue.",
+  'This database does not exist in this environment, or you cannot see it.':
+    "Cette base n'existe pas dans cet environnement, ou vous ne pouvez pas la voir.",
+  'This database holds {extra} more than its {size}. It keeps running, but {server} takes nothing new until some data is deleted.':
+    'Cette base dépasse de {extra} ses {size}. Elle continue de tourner, mais {server} ne prend plus rien de nouveau tant que des données ne sont pas supprimées.',
+  'This database is stopped.': 'Cette base est arrêtée.',
   'This organization has reached its deployments for this hour. Rollbacks still work.':
     'Cette organisation a atteint ses déploiements pour cette heure. Les retours arrière fonctionnent toujours.',
   'This organization has reached its limit of servers. Remove a server before adding another.':
@@ -776,6 +842,7 @@ export const FR: Readonly<Record<string, string>> = {
     "Ce serveur les fait tourner pour une application de cette organisation, mais aucun déploiement connu ne les y a placés : après la restauration d'une sauvegarde plus ancienne, ils appartiennent à des déploiements que la sauvegarde ne connaît pas. Supprimez-en un une fois vérifié qu'il ne sert plus ; ses volumes restent.",
   'The server removes {name} within a minute.': 'Le serveur supprime {name} dans la minute.',
   Usage: 'Utilisation',
+  'What its server keeps for it': 'Ce que son serveur lui réserve',
   'What this organization uses of each quota. At a limit, new work is refused: nothing that runs is ever stopped.':
     "Ce que cette organisation utilise de chaque quota. À une limite, le nouveau travail est refusé : rien de ce qui tourne n'est jamais arrêté.",
   'You may create {n} more organization on this installation.':
@@ -998,11 +1065,13 @@ export const FR: Readonly<Record<string, string>> = {
   'No server connected yet. Deployments cannot run until one is.':
     'Aucun serveur connecté. Les déploiements ne peuvent pas tourner sans lui.',
   'No server yet. Add one below.': 'Aucun serveur. Ajoutez-en un ci-dessous.',
+  'no space left on the server': "il n'y a plus de place sur le serveur",
   'No token is selected.': 'Aucun jeton sélectionné.',
   'No token is tied to this project. Create one from your account security page.':
     "Aucun jeton n'est lié à ce projet. Créez-en un depuis la page de sécurité de votre compte.",
   'No variable yet. Declare them under env: and secrets: in shipkeep.yml.':
     'Aucune variable. Déclarez-les sous env: et secrets: dans shipkeep.yml.',
+  'none yet': "aucune pour l'instant",
   'Not available yet: this part of Shipkeep is still being built.':
     'Pas encore disponible : cette partie de Shipkeep est en construction.',
   'Not deployed yet.': 'Pas encore déployée.',
@@ -1013,6 +1082,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Nothing matches.': 'Aucun résultat.',
   'Nothing needs attention.': 'Rien à signaler.',
   'Nothing received?': 'Rien reçu ?',
+  'Nothing was undone: its data, its address and its server are kept. Starting it tries again from there.':
+    "Rien n'a été défait : ses données, son adresse et son serveur sont conservés. La démarrer reprend à partir de là.",
   'Nov 3': '3 nov.',
   'Nov 4 02:00': '4 nov. 02:00',
   'Nov 5 02:00': '5 nov. 02:00',
@@ -1341,6 +1412,7 @@ export const FR: Readonly<Record<string, string>> = {
   Slug: 'Slug',
   Source: 'Source',
   Spread: 'Répartition',
+  'stale lease epoch': 'le serveur a changé de bail entre-temps',
   Standard: 'Standard',
   'Start again': 'Recommencer',
   'Start command': 'Commande de démarrage',
@@ -1361,6 +1433,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Stop the application': "Arrêter l'application",
   'Maintenance shows visitors a page while the replicas keep running. Stopping frees the servers and keeps everything else. Deleting cannot be undone.':
     'La maintenance montre une page aux visiteurs pendant que les répliques continuent de tourner. Arrêter libère les serveurs et conserve tout le reste. Supprimer est irréversible.',
+  'Stop the database': 'Arrêter la base',
   'Stopping…': 'Arrêt…',
   Storage: 'Stockage',
   'Stored SSH keys': 'Clés SSH stockées',
@@ -1592,6 +1665,7 @@ export const FR: Readonly<Record<string, string>> = {
   'View diff': 'Voir le diff',
   'Visible to administrators': 'Visible par les administrateurs',
   Volume: 'Volume',
+  'volume {name}': 'volume {name}',
   Volumes: 'Volumes',
   'Volumes and backups': 'Volumes et sauvegardes',
   'No volume: what a container writes is lost when it is replaced, at the next deployment. Declare volumes: in shipkeep.yml to keep files.':
@@ -2209,6 +2283,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Open the App on GitHub': 'Ouvrir l’App sur GitHub',
   'Back to the integrations': 'Retour aux intégrations',
   'From a GitHub repository': 'Depuis un dépôt GitHub',
+  'Its server says that its container stopped by itself. The agent starts it again; its last lines say why.':
+    "Son serveur dit que son conteneur s'est arrêté de lui-même. L'agent le redémarre ; ses dernières lignes disent pourquoi.",
   'Its shipkeep.yml is the configuration. A push to the branch deploys it, unless the environment is protected.':
     'Son shipkeep.yml est la configuration. Un push sur la branche la déploie, sauf si l’environnement est protégé.',
   'Connect GitHub first: an owner creates the GitHub App from the integrations.':

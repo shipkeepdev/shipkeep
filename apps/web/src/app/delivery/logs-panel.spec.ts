@@ -53,7 +53,9 @@ function mount(logs: (query: Query) => Promise<ApplicationLogs>) {
   TestBed.inject(I18n).use('en');
   const fixture = TestBed.createComponent(LogsPanel);
   fixture.componentRef.setInput('environment', environment);
-  fixture.componentRef.setInput('applicationId', '01900000-0000-7000-8000-0000000000a1');
+  fixture.componentRef.setInput('owner', {
+    applicationId: '01900000-0000-7000-8000-0000000000a1',
+  });
   // Not shown: the test drives the reads itself, instead of the live timer.
   fixture.componentRef.setInput('active', false);
   fixture.detectChanges();
