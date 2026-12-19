@@ -455,8 +455,7 @@ export class DeploymentPipeline {
       let request: PlacementRequest;
       let placed: ReturnType<typeof schedule>;
       try {
-        const ids = stored.map((volume) => volume.id);
-        request = placementRequest(application.id, config, ids);
+        request = placementRequest(application.id, config, stored);
         placed = schedule(request, replicas, scheduler, stored);
       } catch (error: unknown) {
         // Same rule as for the planner: a release that cannot be scheduled fails, it is not retried.
@@ -482,6 +481,8 @@ export class DeploymentPipeline {
           now,
         )
       ) {
+        // Its server keeps the sizes it declares from here on: the next placement counts them.
+        await this.volumes.resize(application, config, SYSTEM_ACTOR, now);
         // In the same transaction: a private network set run releases a /27 that no placed
         // replica holds, and an address whose replica is not placed (ADR 0034).
         const replicas = (await this.pipeline.allocations(application.id)).filter(
@@ -863,6 +864,9 @@ export const NO_SERVER = 'no server runs applications; add one on the Servers pa
  * (ADR 0021): lowering its limits or placing it on another server makes room.
  */
 const REJECTIONS: Partial<Record<PlacementRejection, string>> = {
+  disk: 'not enough free disk space, beside what its volumes may still take',
+  volume_over_size:
+    'one of its volumes has grown past its size; raise that size or remove files to place anything new there',
   surge:
     'the old and the new release do not fit together beside the control plane reservation; lower the limits or place the application on another server',
   addresses:
