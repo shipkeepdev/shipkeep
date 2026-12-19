@@ -23,8 +23,9 @@ const DURATION_UNITS: ReadonlyMap<string, number> = new Map([
 /**
  * What the control plane can deploy (SPEC 2.2). The agent refuses a container above 256 CPUs or
  * 1 TiB, and Docker refuses a memory limit below 6 MiB. A disk budget is between 64 MiB and 1 TiB
- * (ADR 0022). `lib/config` holds the same numbers for
- * the Go validator; the shared fixtures keep the two in step.
+ * (ADR 0022), and the size a volume is declared with between 64 MiB and 16 TiB, what an ext4 disk
+ * holds (ADR 0038). `lib/config` holds the same numbers for the Go validator; the shared fixtures
+ * keep the two in step.
  */
 export const RESOURCE_RANGE = {
   maxCpuMillis: 256_000,
@@ -32,6 +33,8 @@ export const RESOURCE_RANGE = {
   maxMemoryBytes: 2 ** 40,
   minDiskBytes: 64 * 2 ** 20,
   maxDiskBytes: 2 ** 40,
+  minVolumeBytes: 64 * 2 ** 20,
+  maxVolumeBytes: 16 * 2 ** 40,
 } as const;
 
 /** `0.5` or `500m` as millicores, which may be a fraction; NaN when it is not a CPU amount. */
@@ -55,6 +58,72 @@ export function durationInMs(text: string): number {
   for (const [, amount, unit] of text.matchAll(/([0-9]+)(ms|s|m|h)/g))
     total += Number(amount) * (DURATION_UNITS.get(unit) ?? NaN);
   return total;
+}
+
+/** A volume's path as the agent takes it: no empty segment, no `.`, no slash at its end. */
+export function volumePath(path: string): string {
+  return `/${path
+    .split('/')
+    .filter((segment) => segment !== '' && segment !== '.')
+    .join('/')}`;
+}
+
+/** What the agent refuses as a place to mount a volume (SPEC 3.3), once the path is read. */
+const UNMOUNTABLE = /\.\.|^\/(?:proc|sys|dev|etc|run|var\/run)(?:\/|$)|^\/$/;
+
+/** Volumes are found again by name, each at a path of its own, and have one writer (ADR 0038). */
+function volumeIssues(config: ShipkeepConfig): ConfigIssue[] {
+  const volumes = config.volumes ?? [];
+  const issues: ConfigIssue[] = [];
+  if (volumes.length && config.deploy?.strategy === 'rolling')
+    issues.push({
+      path: '/deploy/strategy',
+      message:
+        'must be recreate with volumes: two releases writing the same files would corrupt them',
+    });
+  const names = new Set<string>();
+  // A read-only root already has its own /tmp (ADR 0022).
+  const paths = new Set(config.run?.read_only_root ? ['/tmp'] : []);
+  for (const [index, volume] of volumes.entries()) {
+    const at = `/volumes/${String(index)}`;
+    const path = volumePath(volume.path);
+    if (names.has(volume.name))
+      issues.push({ path: `${at}/name`, message: 'is already the name of another volume' });
+    if (UNMOUNTABLE.test(path))
+      issues.push({
+        path: `${at}/path`,
+        message: 'must be outside /proc, /sys, /dev, /etc, /run and /var/run',
+      });
+    else if (paths.has(path)) issues.push({ path: `${at}/path`, message: 'is already mounted' });
+    const size = volume.size === undefined ? undefined : sizeInBytes(volume.size);
+    if (
+      size !== undefined &&
+      !(size >= RESOURCE_RANGE.minVolumeBytes && size <= RESOURCE_RANGE.maxVolumeBytes)
+    )
+      issues.push({ path: `${at}/size`, message: 'must be between 64Mi and 16Ti' });
+    names.add(volume.name);
+    paths.add(path);
+  }
+  return issues;
+}
+
+/**
+ * A variable has one source (ADR 0038): `env`, `secrets` or a database's connection string. Two of
+ * one name would leave it to the container to choose.
+ */
+function variableIssues(config: ShipkeepConfig): ConfigIssue[] {
+  const declared = new Map(Object.keys(config.env ?? {}).map((name) => [name, 'env']));
+  const issues: ConfigIssue[] = [];
+  const declare = (name: string, source: string, path: string) => {
+    const first = declared.get(name);
+    if (first) issues.push({ path, message: `is already declared in ${first}` });
+    else declared.set(name, source);
+  };
+  for (const [index, name] of (config.secrets ?? []).entries())
+    declare(name, 'secrets', `/secrets/${String(index)}`);
+  for (const [index, { env }] of (config.databases ?? []).entries())
+    declare(env, 'databases', `/databases/${String(index)}/env`);
+  return issues;
 }
 
 /**
@@ -86,6 +155,7 @@ export function valueIssues(config: ShipkeepConfig): ConfigIssue[] {
       path: '/scale/replicas',
       message: 'must be 1 with volumes: two containers writing the same files would corrupt them',
     });
+  issues.push(...volumeIssues(config), ...variableIssues(config));
   // Every duration the deployment pipeline reads. A value it cannot count would fail there.
   const check = config.run?.healthcheck;
   const durations: readonly (readonly [string, string | undefined])[] = [
@@ -98,5 +168,23 @@ export function valueIssues(config: ShipkeepConfig): ConfigIssue[] {
   for (const [path, value] of durations)
     if (value !== undefined && !Number.isSafeInteger(durationInMs(value)))
       issues.push({ path, message: 'is too long to be counted' });
+  if (check) {
+    // The agent refuses a probe that could still wait for its answer when the next one is due. It
+    // probes every 5 s and waits 2 s unless told otherwise (SPEC 3.3).
+    const interval = durationInMs(check.interval ?? '5s');
+    const timeout = durationInMs(check.timeout ?? '2s');
+    if (Number.isSafeInteger(interval) && Number.isSafeInteger(timeout) && timeout > interval)
+      issues.push(
+        check.timeout === undefined
+          ? {
+              path: '/run/healthcheck/interval',
+              message: 'must be at least the timeout, 2s by default',
+            }
+          : {
+              path: '/run/healthcheck/timeout',
+              message: 'must be at most the interval, 5s by default',
+            },
+      );
+  }
   return issues;
 }

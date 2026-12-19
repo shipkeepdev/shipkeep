@@ -291,8 +291,8 @@ describe('what leaves the private network (ADR 0034)', () => {
     h.store.subnetRows = [{ nodeId: node(1), index: 0, ...prod }];
     h.store.placedRows = [{ nodeId: node(1), environmentId: env }];
     h.store.addressRows = [
-      { nodeId: node(1), index: 0, host: 2, application: 'api', placed: true, serving: true },
-      { nodeId: node(1), index: 0, host: 3, application: 'api', placed: false, serving: false },
+      { nodeId: node(1), index: 0, host: 2, name: 'api', placed: true, serving: true },
+      { nodeId: node(1), index: 0, host: 3, name: 'api', placed: false, serving: false },
     ];
     return h;
   }
@@ -424,7 +424,7 @@ describe("a server's Hello (ADR 0034)", () => {
     ];
     store.placedRows = [{ nodeId: node(1), environmentId: env }];
     store.addressRows = [
-      { nodeId: node(1), index: 0, host: 2, application: 'api', placed: true, serving: true },
+      { nodeId: node(1), index: 0, host: 2, name: 'api', placed: true, serving: true },
     ];
     await sets.sync(org, NOW);
     queued.length = 0;
@@ -514,7 +514,7 @@ describe('the sets the agent takes (ADR 0034)', () => {
             nodeId: held.id,
             index: subnet,
             host,
-            application: ['api', 'web', 'worker-1'][host % 3] ?? null,
+            name: ['api', 'web', 'worker-1'][host % 3] ?? null,
             placed: true,
             serving: host % 5 !== 0,
           });

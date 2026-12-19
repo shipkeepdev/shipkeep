@@ -54,6 +54,13 @@ const deployment = (state: string, error: string | null = null) => ({
   startedAt: '2026-11-06T09:00:00Z',
   finishedAt: null,
 });
+const volume = {
+  id: '0190f5a8-7b1c-7e2d-8f3a-0000000000d1',
+  name: 'data',
+  nodeId: '0190f5a8-7b1c-7e2d-8f3a-0000000000d2',
+  nodeName: 'edge-1',
+  detachedAt: null,
+};
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -507,6 +514,45 @@ describe('delivery screens', () => {
       sources[0]?.emit({ applicationId: APP });
       await settle();
       expect(card()).not.toContain('Stop previous');
+    });
+
+    it('says before the first deployment with a volume that each one stops the application', async () => {
+      let volumes: unknown[] = [];
+      const config = { ...application.config, volumes: [{ name: 'data', path: '/data' }] };
+      routes = {
+        [`GET ${BASE}/applications/${APP}`]: () => json({ ...application, config }),
+        [`GET ${BASE}/applications/${APP}/deployments`]: () => json({ items: [] }),
+        [`GET ${BASE}/applications/${APP}/volumes`]: () => json({ items: volumes }),
+      };
+      const notice = () => element().querySelector('.note[role=status]')?.textContent ?? '';
+      await harness.navigateByUrl(danger.replace('?section=danger', ''));
+      await settle();
+      expect(notice()).toContain('each deployment stops it for a moment');
+      // Once it has run with its volume, it no longer needs saying.
+      volumes = [volume];
+      sources[0]?.emit({ applicationId: APP });
+      await settle();
+      expect(notice()).toBe('');
+    });
+
+    it('names the volumes that stay when the application is deleted', async () => {
+      const stopped = {
+        ...deployment('succeeded'),
+        stop: true,
+        finishedAt: '2026-11-06T09:01:00Z',
+      };
+      routes = {
+        [`GET ${BASE}/applications/${APP}`]: () => json(application),
+        [`GET ${BASE}/applications/${APP}/deployments`]: () => json({ items: [stopped] }),
+        [`GET ${BASE}/applications/${APP}/replicas`]: () => json({ items: [] }),
+        [`GET ${BASE}/applications/${APP}/volumes`]: () => json({ items: [volume] }),
+      };
+      await harness.navigateByUrl(danger);
+      await settle();
+      await click('Delete');
+      const dialog = element().querySelector('[role=alertdialog]')?.textContent ?? '';
+      expect(dialog).toContain('Its files are kept');
+      expect(dialog).toContain('data · edge-1');
     });
 
     it('keeps the second click of maintenance and stop disabled once a deployment has started', async () => {

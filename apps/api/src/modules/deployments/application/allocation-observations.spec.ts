@@ -75,7 +75,7 @@ function setup(allocations: ObservedAllocation[]) {
 }
 const placed = (observation: ObservedAllocation['observation']): ObservedAllocation => ({
   id: 'a1',
-  applicationId: 'app',
+  owner: { applicationId: 'app' },
   environmentId: 'env',
   container: 'sk-web-1',
   observation,

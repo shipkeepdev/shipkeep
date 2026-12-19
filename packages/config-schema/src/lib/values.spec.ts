@@ -83,6 +83,26 @@ describe('valueIssues', () => {
     expect(issues({ run: { port: 80, healthcheck: { path: '/', interval: '720h' } } })).toEqual([]);
   });
 
+  it('refuses a health check that waits longer than its interval, defaults included', () => {
+    const check = (timing: { interval?: string; timeout?: string }) =>
+      issues({ run: { port: 80, healthcheck: { path: '/', ...timing } } });
+    const tooLong = [
+      { path: '/run/healthcheck/timeout', message: 'must be at most the interval, 5s by default' },
+    ];
+    expect(check({ timeout: '5001ms' })).toEqual(tooLong);
+    expect(check({ interval: '10s', timeout: '1m' })).toEqual(tooLong);
+    expect(check({ interval: '1s' })).toEqual([
+      { path: '/run/healthcheck/interval', message: 'must be at least the timeout, 2s by default' },
+    ]);
+    for (const timing of [
+      {},
+      { timeout: '5s' },
+      { interval: '2s' },
+      { interval: '1m', timeout: '60s' },
+    ])
+      expect(check(timing)).toEqual([]);
+  });
+
   it('refuses a second replica beside volumes, saying why', () => {
     const volumes = [{ name: 'uploads', path: '/app/uploads' }];
     for (const replicas of [2, 100])
@@ -98,6 +118,87 @@ describe('valueIssues', () => {
     expect(issues({ volumes })).toEqual([]);
     expect(issues({ volumes: [], scale: { replicas: 3 } })).toEqual([]);
     expect(issues({ scale: { replicas: 3 } })).toEqual([]);
+  });
+
+  it('refuses an explicit rolling strategy with volumes, saying why (ADR 0038)', () => {
+    const volumes = [{ name: 'uploads', path: '/app/uploads' }];
+    expect(issues({ volumes, deploy: { strategy: 'rolling' } })).toEqual([
+      {
+        path: '/deploy/strategy',
+        message:
+          'must be recreate with volumes: two releases writing the same files would corrupt them',
+      },
+    ]);
+    expect(issues({ volumes, deploy: { strategy: 'recreate' } })).toEqual([]);
+    expect(issues({ volumes, deploy: { drain_timeout: '5s' } })).toEqual([]);
+    expect(issues({ volumes: [], deploy: { strategy: 'rolling' } })).toEqual([]);
+  });
+
+  it('refuses two volumes with one name, or at one path however it is written', () => {
+    const at = (...paths: string[]) =>
+      issues({ volumes: paths.map((path, index) => ({ name: `v${String(index)}`, path })) });
+    expect(
+      issues({
+        volumes: [
+          { name: 'data', path: '/a' },
+          { name: 'cache', path: '/b' },
+          { name: 'data', path: '/c' },
+        ],
+      }),
+    ).toEqual([{ path: '/volumes/2/name', message: 'is already the name of another volume' }]);
+    expect(at('/a', '/a/b', '/ab')).toEqual([]);
+    for (const same of ['/data', '/data/', '//data', '/./data/.'])
+      expect(at('/data', same)).toEqual([
+        { path: '/volumes/1/path', message: 'is already mounted' },
+      ]);
+    // With a read-only root, /tmp is the container's own (ADR 0022).
+    const tmp = { volumes: [{ name: 'scratch', path: '/tmp/' }] };
+    expect(issues(tmp)).toEqual([]);
+    expect(issues({ ...tmp, run: { port: 80, read_only_root: true } })).toEqual([
+      { path: '/volumes/0/path', message: 'is already mounted' },
+    ]);
+    for (const path of ['//proc', '/./etc/app', '/run', '//var/run/x', '//', '/a..b'])
+      expect(at(path)).toEqual([
+        {
+          path: '/volumes/0/path',
+          message: 'must be outside /proc, /sys, /dev, /etc, /run and /var/run',
+        },
+      ]);
+    expect(at('/process', '/runtime', '/var/runner')).toEqual([]);
+  });
+
+  it('bounds the size a volume is declared with', () => {
+    const sized = (...sizes: string[]) =>
+      issues({
+        volumes: sizes.map((size, i) => ({ name: `v-${String(i)}`, path: `/${String(i)}`, size })),
+      });
+    expect(sized('64Mi', '16Ti', '5Gi')).toEqual([]);
+    expect(sized('5Gi', '63Mi', '17Ti')).toEqual(
+      [1, 2].map((i) => ({
+        path: `/volumes/${String(i)}/size`,
+        message: 'must be between 64Mi and 16Ti',
+      })),
+    );
+  });
+
+  it('refuses a variable declared twice, in env, secrets or databases (ADR 0038)', () => {
+    const database = (env: string) => ({ ref: 'orders-db', env });
+    expect(
+      issues({
+        env: { LOG_LEVEL: 'info', TOKEN: 'x' },
+        secrets: ['TOKEN', 'API_KEY'],
+        databases: [database('LOG_LEVEL'), database('API_KEY'), database('URL'), database('URL')],
+      }),
+    ).toEqual([
+      { path: '/secrets/0', message: 'is already declared in env' },
+      { path: '/databases/0/env', message: 'is already declared in env' },
+      { path: '/databases/1/env', message: 'is already declared in secrets' },
+      { path: '/databases/3/env', message: 'is already declared in databases' },
+    ]);
+    // One database may have two names.
+    expect(
+      issues({ env: { A: '1' }, secrets: ['B'], databases: [database('C'), database('D')] }),
+    ).toEqual([]);
   });
 
   it('is part of the validation every consumer runs', () => {

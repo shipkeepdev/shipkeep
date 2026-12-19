@@ -345,11 +345,15 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
           projectId: true,
           environmentId: true,
           applicationId: true,
+          databaseId: true,
           nodeId: true,
           name: true,
           dockerName: true,
           sizeBytes: true,
+          usedBytes: true,
+          measuredAt: true,
           detachedAt: true,
+          madeAt: true,
           createdAt: true,
           updatedAt: true,
         },
@@ -360,10 +364,51 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
       ...row,
       serverId: nodeId,
       sizeBytes: row.sizeBytes.toString(),
+      usedBytes: row.usedBytes?.toString() ?? null,
+      measuredAt: iso(row.measuredAt),
       detachedAt: iso(row.detachedAt),
       createdAt: iso(row.createdAt),
       updatedAt: iso(row.updatedAt),
     })),
+  // What each database is, never what it holds (ADR 0038).
+  database: async (client, organizationId, after, limit) =>
+    (
+      await client.database.findMany({
+        where: { organizationId, ...after },
+        select: {
+          id: true,
+          projectId: true,
+          environmentId: true,
+          name: true,
+          engine: true,
+          major: true,
+          image: true,
+          cpuMillis: true,
+          memoryBytes: true,
+          diskBytes: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map((row) => ({
+      ...row,
+      memoryBytes: row.memoryBytes.toString(),
+      diskBytes: row.diskBytes.toString(),
+      createdAt: iso(row.createdAt),
+      updatedAt: iso(row.updatedAt),
+    })),
+  // The name, never the password (ADR 0038, section 4).
+  database_login: async (client, organizationId, after, limit) =>
+    (
+      await client.databaseLogin.findMany({
+        where: { organizationId, ...after },
+        select: { id: true, databaseId: true, name: true, createdAt: true, retiredAt: true },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map((row) => ({ ...row, createdAt: iso(row.createdAt), retiredAt: iso(row.retiredAt) })),
   audit_event: async (client, organizationId, after, limit) =>
     (
       await client.auditEvent.findMany({

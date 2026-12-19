@@ -1400,6 +1400,8 @@ export const FR: Readonly<Record<string, string>> = {
     "Le serveur n'a pas pu récupérer l'image : il ne reconnaît pas le certificat du registre.",
   'The server did not create the container: the image declares a volume that the configuration does not mount, and with run.read_only_root Docker would give it an unbounded anonymous volume. Declare that path under volumes, or turn off run.read_only_root.':
     "Le serveur n'a pas créé le conteneur : l'image déclare un volume que la configuration ne monte pas, et avec run.read_only_root Docker lui donnerait un volume anonyme sans limite. Déclarez ce chemin sous volumes, ou désactivez run.read_only_root.",
+  'The server no longer has a volume of this application that it made before: its disk was replaced, or the volume was removed there. Nothing was stopped and nothing was started, since the application would start without its data. Restore the disk of that server, or give the volume another name in the configuration to start with it empty.':
+    "Le serveur n'a plus un volume de cette application, qu'il avait pourtant créé : son disque a été remplacé, ou le volume y a été supprimé. Rien n'a été arrêté et rien n'a été démarré, car l'application démarrerait sans ses données. Restaurez le disque de ce serveur, ou donnez un autre nom au volume dans la configuration pour démarrer avec un volume vide.",
   'The server did not create the container: another container already has its name. After a restore from an older backup, it is likely the container of a deployment that the backup does not know, and each such deployment makes one more attempt fail: deploy again until one succeeds. That container then shows as untracked on the page of its server, where it can be removed once you have checked that it is no longer needed.':
     "Le serveur n'a pas créé le conteneur : un autre conteneur porte déjà son nom. Après la restauration d'une sauvegarde plus ancienne, c'est sans doute le conteneur d'un déploiement que la sauvegarde ne connaît pas, et chacun de ces déploiements fait échouer une tentative de plus : redéployez jusqu'à ce qu'une tentative réussisse. Ce conteneur apparaît ensuite comme non suivi sur la page de son serveur, où il peut être supprimé une fois vérifié qu'il ne sert plus.",
   "The server's builder does not answer. To add it, run the installer that set up the server again with --migrate yes: on a server, the command of its Servers page; on the machine of the control plane, the control plane's installer (docs/INSTALL.md, Upgrade). Otherwise, inspect journalctl -u shipkeep-build on that server.":
@@ -1562,8 +1564,26 @@ export const FR: Readonly<Record<string, string>> = {
   'Visible to administrators': 'Visible par les administrateurs',
   Volume: 'Volume',
   'Volumes and backups': 'Volumes et sauvegardes',
-  'Volumes are not supported yet: a container keeps what it writes only until it is replaced, at the next deployment.':
-    "Les volumes ne sont pas encore pris en charge : un conteneur garde ce qu'il écrit seulement jusqu'à son remplacement, au déploiement suivant.",
+  'No volume: what a container writes is lost when it is replaced, at the next deployment. Declare volumes: in shipkeep.yml to keep files.':
+    "Aucun volume : ce qu'un conteneur écrit est perdu quand il est remplacé, au déploiement suivant. Déclarez volumes: dans shipkeep.yml pour garder des fichiers.",
+  'This application keeps files in a volume, so each deployment stops it for a moment: visitors see a maintenance page until the new release is healthy. It then always runs on the same server.':
+    "Cette application garde des fichiers dans un volume : chaque déploiement l'arrête donc un moment, et les visiteurs voient une page de maintenance jusqu'à ce que la nouvelle version réponde. Elle tourne ensuite toujours sur le même serveur.",
+  'Its files are kept: these volumes stay on their servers, and nothing uses them any more.':
+    'Ses fichiers sont conservés : ces volumes restent sur leurs serveurs, et plus rien ne les utilise.',
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: it is not ready.':
+    "Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : il n'est pas prêt.",
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: not enough free CPU.':
+    'Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : pas assez de CPU libre.',
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: not enough free memory.':
+    'Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : pas assez de mémoire libre.',
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: not enough free disk space.':
+    "Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : pas assez d'espace disque libre.",
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: scale.placement.nodes does not name it.':
+    'Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : scale.placement.nodes ne le nomme pas.',
+  'The data of this application is on a server that was removed. It was not started on another one, where it would start without that data. To start it empty, give its volumes other names in the configuration.':
+    "Les données de cette application sont sur un serveur qui a été retiré. Elle n'a pas été démarrée sur un autre, où elle démarrerait sans ces données. Pour la démarrer vide, donnez d'autres noms à ses volumes dans la configuration.",
+  'The volumes of this application are on different servers, so no server can run it with all its data. Remove one of them from the configuration, or give it another name to start with it empty.':
+    "Les volumes de cette application sont sur des serveurs différents : aucun ne peut la faire tourner avec toutes ses données. Retirez l'un d'eux de la configuration, ou donnez-lui un autre nom pour qu'il commence vide.",
   'Volumes mounted into containers. An app with a volume stays attached to its server.':
     'Volumes montés dans les conteneurs. Une app avec volume reste attachée à son serveur.',
   Vulnerabilities: 'Vulnérabilités',
@@ -1667,6 +1687,7 @@ export const FR: Readonly<Record<string, string>> = {
   'disk full': 'disque plein',
   'image volume not declared': "volume d'image non déclaré",
   'egress proxy missing': 'proxy de sortie absent',
+  'volume no longer on the server': 'volume absent du serveur',
   'container name already in use': 'nom de conteneur déjà utilisé',
   'development build, not upgraded': 'build de développement, non mis à jour',
   'already on this version or a later one': 'déjà sur cette version ou une plus récente',
@@ -1679,6 +1700,17 @@ export const FR: Readonly<Record<string, string>> = {
   'builder not answering': 'le builder ne répond pas',
   'database not answering': 'la base de données ne répond pas',
   'database not found in its container': 'base de données absente de son conteneur',
+  'backup or restore running': 'sauvegarde ou restauration en cours',
+  'dump failed': 'échec de la copie de la base',
+  'interrupted by a stop of the agent': 'interrompu par un arrêt de l’agent',
+  'storage refused the backup': 'stockage : sauvegarde refusée',
+  'no space in the bucket': 'plus de place dans le bucket',
+  'storage not answering': 'le stockage ne répond pas',
+  'storage certificate not trusted': 'certificat du stockage non reconnu',
+  'storage address not allowed': 'adresse du stockage non autorisée',
+  'control plane out of reach': 'plan de contrôle injoignable',
+  'backup no longer expected': 'sauvegarde plus attendue',
+  'backup too large': 'sauvegarde trop volumineuse',
   'stopped: disk limit': 'arrêté : limite disque',
   'docker cleanup · 4.2 GiB freed': 'docker cleanup · 4,2 Gio libérés',
   down: 'hors service',

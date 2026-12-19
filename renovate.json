@@ -14,6 +14,18 @@
     "labels": ["security"]
   },
   "postUpdateOptions": ["gomodTidy", "pnpmDedupe"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The database engines the control plane runs (ADR 0038)",
+      "managerFilePatterns": ["/^apps/api/src/modules/data/domain/engine-catalogue\\.ts$/"],
+      "matchStrings": [
+        "'(?<depName>[a-z0-9]+):(?<currentValue>[^@'\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})'"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    }
+  ],
   "packageRules": [
     {
       "matchUpdateTypes": ["minor", "patch"],
@@ -27,6 +39,17 @@
     {
       "matchManagers": ["github-actions"],
       "groupName": "github actions"
+    },
+    {
+      "description": "Minor versions and rebuilds together, apart from the dependencies",
+      "matchFileNames": ["apps/api/src/modules/data/domain/engine-catalogue.ts"],
+      "groupName": "database engines"
+    },
+    {
+      "description": "A database never changes major in place (ADR 0038, section 2)",
+      "matchFileNames": ["apps/api/src/modules/data/domain/engine-catalogue.ts"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     }
   ]
 }

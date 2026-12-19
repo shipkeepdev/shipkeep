@@ -3,6 +3,7 @@ import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
 import { auditLog } from '../../testing/audit-log';
+import { databaseRow, insertRow } from '../../testing/database-rows';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import { IssueJoinToken } from '../fleet/application/issue-join-token';
@@ -24,6 +25,7 @@ describe('organization export against PostgreSQL', () => {
   const DAY = 24 * 3600 * 1000;
   const SECRET_VALUE = 'sk_test_fake_secret_value_7f3a9c';
   const REGISTRY_PASSWORD = 'fake-registry-password-91b2';
+  const DATABASE_CIPHERTEXT = 'fake-database-password-ciphertext-55ae';
   const BACKUP_KEY_ID = 'FAKEKEYFAKEKEY000001';
   const BACKUP_SECRET = 'sk_test_fake_backup_secret';
   const BACKUP_RECIPIENT = `age1pq1${'q'.repeat(1952)}`;
@@ -35,6 +37,7 @@ describe('organization export against PostgreSQL', () => {
     BACKUP_SECRET,
     BACKUP_RECIPIENT,
     BACKUP_IDENTITY,
+    DATABASE_CIPHERTEXT,
   ];
   let bearer = '';
 
@@ -142,6 +145,17 @@ describe('organization export against PostgreSQL', () => {
         new Date(),
       ),
     );
+    // Its database, with its login.
+    const database = databaseRow(fixture);
+    await insertRow(admin, 'databases', database);
+    await insertRow(admin, 'database_logins', {
+      id: uuidv7(),
+      organization_id: fixture.organizationId,
+      database_id: database.id,
+      name: 'app',
+      password_enc: Buffer.from(DATABASE_CIPHERTEXT),
+      created_at: new Date(),
+    });
     // The DPA its owner accepted for it (#711).
     await admin.query(
       `INSERT INTO legal_acceptances (id, user_id, organization_id, document, version, accepted_at)
@@ -171,7 +185,9 @@ describe('organization export against PostgreSQL', () => {
        UNION ALL SELECT encode(password_enc, 'base64') FROM registry_credentials
        UNION ALL SELECT encode(password_enc, 'hex') FROM registry_credentials
        UNION ALL SELECT encode(credentials_enc, 'base64') FROM backup_targets
-       UNION ALL SELECT encode(identity_enc, 'base64') FROM backup_targets`,
+       UNION ALL SELECT encode(identity_enc, 'base64') FROM backup_targets
+       UNION ALL SELECT encode(password_enc, 'base64') FROM database_logins
+       UNION ALL SELECT encode(password_enc, 'hex') FROM database_logins`,
     );
     secretMaterial.push(...stored.rows.map((row) => row.value));
   });
@@ -228,6 +244,7 @@ describe('organization export against PostgreSQL', () => {
       'logs',
       'metrics',
       'secrets',
+      'volumes',
     ]);
     expect(byType('dpa_acceptance')).toEqual([
       expect.objectContaining({
@@ -289,13 +306,34 @@ describe('organization export against PostgreSQL', () => {
         name: 'uploads',
         dockerName: 'sk-web-uploads',
         sizeBytes: '5368709120',
+        usedBytes: null,
+        measuredAt: null,
         detachedAt: null,
+        madeAt: null,
       }),
       expect.objectContaining({
         applicationId: null,
         dockerName: 'sk-old-uploads',
         detachedAt: '2026-12-18T10:00:00.000Z',
       }),
+    ]);
+    expect(byType('database')).toEqual([
+      expect.objectContaining({
+        name: 'billing-db',
+        engine: 'postgresql',
+        major: '18',
+        diskBytes: '10737418240',
+      }),
+    ]);
+    const [login] = byType('database_login');
+    expect(login).toMatchObject({ databaseId: byType('database')[0]?.['id'], name: 'app' });
+    expect(Object.keys(login).sort()).toEqual([
+      'createdAt',
+      'databaseId',
+      'id',
+      'name',
+      'retiredAt',
+      'type',
     ]);
     expect(byType('audit_event').map((event) => event['action'])).toEqual(
       expect.arrayContaining(['organization.created', 'secret.set', 'organization.exported']),

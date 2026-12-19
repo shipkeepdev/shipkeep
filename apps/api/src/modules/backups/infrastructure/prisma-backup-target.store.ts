@@ -148,11 +148,13 @@ export class PrismaBackupTargetStore implements BackupTargetStore {
       updatedAt: now,
     };
     // The credentials that were tested are the ones replaced or kept: compare-and-swap on their
-    // version and on the retention they were tested for.
+    // version and on the retention they were tested for. On the name too: a change writes it back,
+    // and would undo a rename made during its test.
     const updated = await this.database.client.backupTarget.updateMany({
       where: {
         organizationId,
         id: current.id,
+        name: current.name,
         version: current.version,
         retention: current.retention,
       },

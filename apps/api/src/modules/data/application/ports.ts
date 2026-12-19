@@ -1,0 +1,78 @@
+import type { Secret } from '@shipkeep/domain';
+
+import type { ObservedState, StopReason } from '../../deployments/domain/observations';
+import type { AgentActions } from '../../fleet/application/agent-actions';
+import type { Database, DatabasePlace, DatabaseState, DatabaseTarget } from '../domain/database';
+
+/** A database as stored, with its place and what its server last said of its container. */
+export interface StoredDatabase {
+  readonly database: Database;
+  readonly place: DatabasePlace;
+  /** Null until its agent has seen the container. */
+  readonly observed: {
+    readonly state: ObservedState;
+    readonly stopReason: StopReason | null;
+    readonly observedAt: Date;
+  } | null;
+}
+
+export interface DatabaseTransaction {
+  runTenant<T>(organizationId: string, work: () => Promise<T>): Promise<T>;
+}
+export const DATABASE_TRANSACTION = Symbol('DatabaseTransaction');
+
+export const DATABASE_STORE = Symbol('DatabaseStore');
+/** Managed databases. Every method runs inside `runTenant` for their organization. */
+export interface DatabaseStore {
+  /**
+   * Records a database with its container's allocation and its volume, on the server placement
+   * chose. Refused when the environment has an application or a database of that name.
+   */
+  create(database: Database, place: DatabasePlace): Promise<void>;
+  find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined>;
+  byId(id: string): Promise<StoredDatabase | undefined>;
+  list(target: DatabaseTarget): Promise<StoredDatabase[]>;
+  /** Those of the environment with these names, however many it has. */
+  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]>;
+  /**
+   * Moves the database from the state and operation it was read in; false when another change came
+   * first. A new operation has its own number and time.
+   */
+  move(
+    database: Pick<Database, 'id' | 'state' | 'operation'>,
+    to: {
+      readonly state: DatabaseState;
+      readonly failure: string | null;
+      readonly operation?: number;
+    },
+    now: Date,
+  ): Promise<boolean>;
+}
+
+export interface LoginTarget {
+  readonly organizationId: string;
+  readonly environmentId: string;
+  readonly databaseId: string;
+}
+/** A login of a database's engine, with its password decrypted. */
+export interface DatabaseLogin {
+  readonly name: string;
+  readonly password: Secret;
+  /** Since when a rotation replaced it; null for the one in use. */
+  readonly retiredAt: Date | null;
+}
+export const DATABASE_LOGINS = Symbol('DatabaseLogins');
+export interface DatabaseLoginStore {
+  add(target: LoginTarget, name: string, password: Secret, now?: Date): Promise<void>;
+  /** Every login the engine accepts, newest first. */
+  list(target: LoginTarget): Promise<DatabaseLogin[]>;
+}
+
+export const DATABASE_WAKER = Symbol('DatabaseWaker');
+/** Runs a database's operation, with the transaction that asks for it. */
+export interface DatabaseWaker {
+  wake(organizationId: string, databaseId: string): Promise<void>;
+}
+
+export const DATABASE_ACTIONS = Symbol('DatabaseActions');
+export type DatabaseActions = Pick<AgentActions, 'enqueue' | 'expireOverdue'>;

@@ -1,0 +1,146 @@
+import type { ShipkeepConfig } from '@shipkeep/config-schema';
+
+import {
+  addedVolumeBytes,
+  claimVolumes,
+  declaredSizes,
+  dockerVolumeName,
+  namedVolumes,
+  releaseVolumes,
+  type StoredVolume,
+  volumesRefusal,
+} from './volumes';
+
+const GIB = 2 ** 30;
+const APP = '0190f5a8-7b1c-7e2d-8f3a-0123456789ab';
+const config = (...names: string[]): ShipkeepConfig => ({
+  version: 1,
+  name: 'files',
+  build: { type: 'image', image: 'nginx' },
+  run: { port: 80 },
+  volumes: names.map((name) => ({ name, path: `/srv/${name}/` })),
+});
+const stored = (name: string, overrides: Partial<StoredVolume> = {}): StoredVolume => ({
+  id: `id-${name}`,
+  name,
+  dockerName: dockerVolumeName(APP, name),
+  sizeBytes: 5 * GIB,
+  usedBytes: null,
+  measuredAt: null,
+  nodeId: 'n1',
+  serverName: 'edge-1',
+  serverRemoved: false,
+  detachedAt: null,
+  madeAt: new Date(0),
+  ...overrides,
+});
+
+describe('volumes of a release (ADR 0038)', () => {
+  it('names a volume in Docker after the application and the entry, as the agent accepts it', () => {
+    expect(dockerVolumeName(APP, 'uploads')).toBe('sk-vol-0123456789ab-uploads');
+    // The longest name the configuration accepts.
+    expect(dockerVolumeName(APP, `a${'b'.repeat(39)}`)).toMatch(/^sk-[a-z0-9-]{1,60}$/);
+  });
+
+  it('declares 5 GiB for a volume without a size, and asks only for the room it adds', () => {
+    const sized = (...volumes: { name: string; size?: string }[]): ShipkeepConfig => ({
+      ...config(),
+      volumes: volumes.map((volume) => ({ path: `/srv/${volume.name}`, ...volume })),
+    });
+    expect([...declaredSizes(sized({ name: 'a' }, { name: 'b', size: '64Mi' }))]).toEqual([
+      ['a', 5 * GIB],
+      ['b', 64 * 2 ** 20],
+    ]);
+    const added = (size: string, volume?: StoredVolume) =>
+      addedVolumeBytes(sized({ name: 'a', size }), volume ? [volume] : []);
+    // A new one needs all of it; one that exists, what it was not promised yet.
+    expect(added('5Gi')).toBe(5 * GIB);
+    expect(added('5Gi', stored('a'))).toBe(0);
+    expect(added('8Gi', stored('a', { usedBytes: GIB }))).toBe(3 * GIB);
+    expect(added('2Gi', stored('a'))).toBe(0);
+    // Past its size, what it holds is on the disk already: only the rest is asked for.
+    expect(added('8Gi', stored('a', { usedBytes: 7 * GIB }))).toBe(GIB);
+    expect(added('6Gi', stored('a', { usedBytes: 7 * GIB }))).toBe(0);
+  });
+
+  it('mounts a volume only once it is attached on the server of the release', () => {
+    const mounted = (volume: StoredVolume | undefined, nodeId: string | undefined = 'n1') =>
+      releaseVolumes(config('uploads'), volume ? [volume] : [], nodeId)[0]?.dockerName;
+    expect(releaseVolumes(config('uploads'), [stored('uploads')], 'n1')).toEqual([
+      {
+        name: 'uploads',
+        path: '/srv/uploads',
+        dockerName: 'sk-vol-0123456789ab-uploads',
+        made: true,
+      },
+    ]);
+    expect(mounted(undefined)).toBeNull();
+    expect(mounted(stored('uploads', { detachedAt: new Date(0) }))).toBeNull();
+    expect(mounted(stored('uploads'), 'n2')).toBeNull();
+    expect(releaseVolumes(config(), [stored('uploads')], 'n1')).toEqual([]);
+  });
+
+  it('says a volume must exist only once its server said it made it', () => {
+    const made = (volume?: StoredVolume, nodeId = 'n1') =>
+      releaseVolumes(config('uploads'), volume ? [volume] : [], nodeId)[0]?.made;
+    expect(made(stored('uploads'))).toBe(true);
+    expect(made(stored('uploads', { madeAt: null }))).toBe(false);
+    // Not recorded at all: new, or forgotten by a backup older than it. Its data is then found.
+    expect(made()).toBe(false);
+  });
+
+  it('creates the entries seen for the first time and attaches again those that came back', () => {
+    const back = stored('uploads', { detachedAt: new Date(0) });
+    const known = [back, stored('cache'), stored('old', { nodeId: 'n2' })];
+    expect(claimVolumes(config('uploads', 'cache', 'logs'), known, 'n1')).toEqual({
+      create: ['logs'],
+      attach: [back],
+    });
+    expect(namedVolumes(config('uploads', 'logs'), known)).toEqual([back]);
+    // The data of `uploads` is elsewhere: starting here would start without it.
+    expect(() => claimVolumes(config('uploads'), [back], 'n2')).toThrow(
+      expect.objectContaining({ code: 'volumes_not_there' }),
+    );
+  });
+
+  describe('why an application with volumes was placed nowhere', () => {
+    const explain = (why: string) => `<${why}>`;
+
+    it('says nothing while no volume exists', () => {
+      expect(volumesRefusal([], { 'edge-1': 'cpu' }, explain)).toBeUndefined();
+    });
+
+    it('names the server that holds the volumes and what it lacks', () => {
+      const why = (rejection: Parameters<typeof explain>[0]) =>
+        volumesRefusal(
+          [stored('uploads'), stored('cache')],
+          { 'edge-1': rejection as 'cpu', 'edge-2': 'volume' },
+          explain,
+        );
+      expect(why('memory')).toBe(
+        'The volumes of this application are on edge-1, so it runs only there, and that server cannot take it now: not enough free memory.',
+      );
+      expect(why('not_ready')).toContain('cannot take it now: it is not ready.');
+      expect(why('surge')).toContain('cannot take it now: <surge>.');
+      expect(volumesRefusal([stored('uploads')], {}, explain)).toContain(
+        'cannot take it now: it runs no application.',
+      );
+    });
+
+    it('says that the data went with a removed server, or is on several', () => {
+      const removed = stored('cache', { nodeId: 'n2', serverName: 'edge-2', serverRemoved: true });
+      expect(
+        volumesRefusal([stored('uploads'), removed], { 'edge-1': 'volumes_split' }, explain),
+      ).toMatch(/^The data of this application is on a server that was removed\./);
+      const elsewhere = { ...removed, serverRemoved: false };
+      const split = volumesRefusal(
+        [stored('uploads'), elsewhere],
+        { 'edge-1': 'volumes_split', 'edge-2': 'volumes_split' },
+        explain,
+      );
+      expect(split).toMatch(/^The volumes of this application are on different servers,/);
+      // A deployment keeps at most 512 characters of its error.
+      expect(split?.length).toBeLessThan(512);
+    });
+  });
+});

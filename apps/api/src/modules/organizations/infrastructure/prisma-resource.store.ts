@@ -76,20 +76,22 @@ export class PrismaResourceStore implements ResourceStore {
   /**
    * Refuses a change of a name that makes a DNS zone, the environment's or its project's slug,
    * while an environment it covers holds a /27 on a server: its containers there resolve their
-   * siblings in that zone, which the servers would stop serving. Runs under lockZones.
+   * siblings in that zone, which the servers would stop serving. Or while it holds a database,
+   * which keeps its address for its whole life (ADR 0038). Runs under lockZones, which what creates
+   * a database takes too.
    */
   private async keepZones(
     organizationId: string,
     scope: { environmentId: string } | { projectId: string },
   ): Promise<void> {
-    const held = await this.database.client.environmentSubnet.count({
-      where: {
-        organizationId,
-        releasedVersion: null,
-        ...('environmentId' in scope
-          ? { environmentId: scope.environmentId }
-          : { projectId: scope.projectId }),
-      },
+    const { client } = this.database;
+    if ((await client.database.count({ where: { organizationId, ...scope } })) > 0)
+      throw new ConflictError(
+        'name_in_private_network',
+        'This name is part of the address of a database, <database>.<environment>.<project>.internal, which its applications connect to and which never changes.',
+      );
+    const held = await client.environmentSubnet.count({
+      where: { organizationId, releasedVersion: null, ...scope },
     });
     if (held > 0)
       throw new ConflictError(

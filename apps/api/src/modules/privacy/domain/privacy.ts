@@ -35,6 +35,9 @@ export const EXPORT_EXCLUSIONS = {
     'write-only. Their names, hosts and versions are.',
   images:
     'Built images stay on the servers that run them and can be built again from their commits.',
+  volumes:
+    'The files of volumes stay on the servers that hold them, which belong to the organization: ' +
+    'the export names each volume, its server and its name in Docker there.',
   logs: 'Application logs are read through their routes while they are kept (30 days).',
   metrics: 'Metrics are read through their routes while they are kept (30 days).',
   legalTexts:

@@ -153,21 +153,20 @@ describe('deployments over HTTP', () => {
   });
 
   it('refuses a field no deployment applies, also in a configuration saved before', async () => {
-    const volumes = [{ name: 'data', path: '/var/lib/ledger' }];
+    const previews = { enabled: true };
     const base = {
       version: 1,
       name: 'ledger',
       build: { type: 'image', image: 'ghcr.io/acme/ledger:2.0.0' },
       run: { port: 8080 },
     };
-    // An unmounted volume would lose what the application writes there at its next deployment.
     await fixture
-      .post(`${fixture.environment}/applications`, 'owner', { config: { ...base, volumes } })
+      .post(`${fixture.environment}/applications`, 'owner', { config: { ...base, previews } })
       .expect(400)
       .expect((response) => {
         expect(response.body).toMatchObject({
           code: 'unsupported_config_field',
-          details: { field: '/volumes' },
+          details: { field: '/previews' },
         });
       });
     const created = (
@@ -192,7 +191,7 @@ describe('deployments over HTTP', () => {
     try {
       await admin.query('UPDATE applications SET config = config || $2::jsonb WHERE id = $1', [
         created.id,
-        JSON.stringify({ volumes }),
+        JSON.stringify({ previews }),
       ]);
     } finally {
       await admin.end();
@@ -203,7 +202,7 @@ describe('deployments over HTTP', () => {
       .expect((response) => {
         expect(response.body).toMatchObject({
           code: 'unsupported_config_field',
-          details: { field: '/volumes' },
+          details: { field: '/previews' },
         });
       });
     const releases = await fixture.get(`${ledger}/releases`, 'owner').expect(200);

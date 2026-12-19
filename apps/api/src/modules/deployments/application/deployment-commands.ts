@@ -1,5 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { Inject, Injectable } from '@nestjs/common';
+import type { ShipkeepConfig } from '@shipkeep/config-schema';
 import { RemoveContainerSchema, RemoveRouteSchema } from '@shipkeep/proto-ts';
 import { v7 as uuidv7 } from 'uuid';
 import {
@@ -52,7 +53,9 @@ import {
   servesMaintenancePage,
 } from '../domain/maintenance';
 import type { NodeReplica, ReplicaStatus } from '../domain/observations';
+import { assertDatabasesRun } from '../domain/databases';
 import { deploymentSteps, type DeploymentStep, MAX_STEPS } from '../domain/timeline';
+import type { StoredVolume } from '../domain/volumes';
 import {
   applicationNotRunning,
   applicationCleanupPending,
@@ -62,11 +65,13 @@ import {
   type DeploymentRecord,
   deploymentInProgress,
   type Release,
+  type ReleaseDraft,
   releaseDraft,
   rollbackDraft,
   stopDraft,
 } from '../domain/release';
 
+import { ApplicationVolumes } from './application-volumes';
 import {
   ACTION_HISTORY,
   DEPLOYMENT_STEPS,
@@ -85,6 +90,8 @@ import {
   type Leftovers,
   PIPELINE_STORE,
   type PipelineStore,
+  REFERENCED_DATABASES,
+  type ReferencedDatabases,
 } from './ports';
 
 const CANCELLED_BY_USER = 'Cancelled by a user.';
@@ -125,6 +132,8 @@ export class DeploymentCommands {
     @Inject(ACTION_QUEUE) private readonly queue: ActionQueue,
     @Inject(REGISTRY_SERVICE) private readonly registryHost: string,
     private readonly quotas: OrganizationQuotas,
+    private readonly volumes: ApplicationVolumes,
+    @Inject(REFERENCED_DATABASES) private readonly databases: ReferencedDatabases,
   ) {}
 
   /**
@@ -156,11 +165,7 @@ export class DeploymentCommands {
         assertDomainsAvailable(application.config, [this.controlPlaneHost]);
         assertConfigApplied(application.config);
         const draft = releaseDraft(application.config, this.built(application));
-        const set = await this.secrets.list(target);
-        assertSecretsSet(
-          draft.secrets,
-          set.map((secret) => secret.name),
-        );
+        await this.assertReferences(application, draft, application.config);
         const running = await this.store.active(application.id);
         if (running) throw deploymentInProgress(running.state);
         // A new release would start behind the page unseen: leaving maintenance comes first.
@@ -235,15 +240,7 @@ export class DeploymentCommands {
     assertDomainsAvailable(application.config, [this.controlPlaneHost]);
     assertConfigApplied(application.config);
     const draft = releaseDraft(application.config, this.built(application));
-    const set = await this.secrets.list({
-      organizationId: application.organizationId,
-      projectId: application.projectId,
-      environmentId: application.environmentId,
-    });
-    assertSecretsSet(
-      draft.secrets,
-      set.map((secret) => secret.name),
-    );
+    await this.assertReferences(application, draft, application.config);
     if (await this.store.active(application.id)) return 'busy';
     // Past a quota the push is refused like any request, and audited as such (ADR 0037).
     await this.quotas.assertDeployment(application.organizationId, builds(application), now);
@@ -297,11 +294,7 @@ export class DeploymentCommands {
         if (!source) throw new NotFoundError('release');
         assertDomainsAvailable(source.config, [this.controlPlaneHost]);
         const draft = rollbackDraft(source);
-        const set = await this.secrets.list(target);
-        assertSecretsSet(
-          draft.secrets,
-          set.map((secret) => secret.name),
-        );
+        await this.assertReferences(application, draft, source.config);
         const running = await this.store.active(application.id);
         if (running) throw deploymentInProgress(running.state);
         // The older configuration may name a domain another application has claimed since. The
@@ -515,6 +508,8 @@ export class DeploymentCommands {
           context.userId,
           now,
         );
+        // Its data outlives it, detached, on the servers that hold it (ADR 0038, section 8).
+        await this.volumes.detach(application, undefined, resourceActor(context), now);
         if (!(await this.applications.delete(application))) throw new NotFoundError('application');
         await this.events.publish([
           this.event('application.deleted', context, application, application.id, now, {
@@ -527,6 +522,21 @@ export class DeploymentCommands {
     );
     // Committed with the removals it asked for: the deletion itself is refused for now.
     if (outcome === 'cleanup_requested') throw applicationCleanupPending();
+  }
+
+  /** What the release refers to is there: its secrets are set, and its databases run. */
+  private async assertReferences(
+    { organizationId, projectId, environmentId }: ApplicationTarget,
+    draft: ReleaseDraft,
+    config: ShipkeepConfig,
+  ): Promise<void> {
+    const environment = { organizationId, projectId, environmentId };
+    const set = await this.secrets.list(environment);
+    assertSecretsSet(
+      draft.secrets,
+      set.map((secret) => secret.name),
+    );
+    assertDatabasesRun(config, await this.databases.of(environment, config));
   }
 
   /**
@@ -687,6 +697,17 @@ export class DeploymentCommands {
   ): Promise<ReplicaStatus[]> {
     return this.scoped(context, 'environment.read', target, applicationId, (application) =>
       this.observations.forApplication(application.id),
+    );
+  }
+
+  /** The application's volumes, detached ones included (ADR 0038). */
+  volumesOf(
+    context: SecurityContext,
+    target: ApplicationTarget,
+    applicationId: string,
+  ): Promise<StoredVolume[]> {
+    return this.scoped(context, 'environment.read', target, applicationId, (application) =>
+      this.volumes.of(application.id),
     );
   }
 
