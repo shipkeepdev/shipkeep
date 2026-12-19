@@ -354,6 +354,18 @@ describe('the shipkeep CLI against the API', () => {
     expect(expectOk(await cli(['db', 'list', ...target])).stdout).toMatch(
       /orders-db .* 20[0-9-]+ [0-9:]+ UTC/,
     );
+    const restore = ['backup', 'restore', id, '--no-wait', ...target];
+    expect(expectOk(await cli(restore)).stdout).toBe('Database orders-db-restore: restoring\n');
+    const again = await cli(restore);
+    expect(again.stderr).toContain('(database_name_taken)');
+    const inPlace = [...restore, '--in-place', '--confirm', 'orders-db'];
+    expect(expectOk(await cli(inPlace)).stdout).toBe('Restore of orders-db: restoring\n');
+    expect(expectOk(await cli(['db', 'show', 'orders-db', ...target])).stdout).toMatch(
+      /Last restore +restoring/,
+    );
+    const held = await cli(['backup', 'remove', id, '--confirm', 'orders-db', ...target]);
+    expect(held.stderr).toContain('(backup_restoring)');
+    await admin.query("UPDATE restores SET state = 'succeeded', ended_at = now()");
     const misnamed = await cli(['backup', 'remove', id, '--confirm', 'orders', ...target]);
     expect(misnamed.stderr).toContain('(confirmation_name_mismatch)');
     expect(

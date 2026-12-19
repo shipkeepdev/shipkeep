@@ -54,6 +54,7 @@ var Commands = []Command{
 	{Name: "backup list", Summary: "Show the backups of an environment's databases, those of deleted ones included"},
 	{Name: "backup create", Args: "DATABASE", Summary: "Back a database up now, and follow it to its end"},
 	{Name: "backup schedule", Args: "DATABASE", Summary: "Show when a database is backed up, set it with --cron, or --remove it"},
+	{Name: "backup restore", Args: "BACKUP_ID", Summary: "Restore a backup into a new database, or in place with --in-place"},
 	{Name: "backup remove", Args: "BACKUP_ID", Summary: "Delete a backup, given the exact name of its database with --confirm"},
 	{Name: "volume list", Summary: "Show the volumes of an environment, what uses them and their size"},
 	{Name: "volume remove", Args: "VOLUME_ID", Summary: "Delete a detached volume and its data, given its exact name with --confirm"},

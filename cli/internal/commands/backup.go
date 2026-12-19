@@ -128,13 +128,16 @@ func (a *App) backup(ctx context.Context, args []string) error {
 			return a.backupCreate(ctx, name, rest[1:])
 		}
 		return a.backupSchedule(ctx, name, rest[1:])
-	case "remove":
+	case "remove", "restore":
 		if len(rest) == 0 {
-			_, _ = fmt.Fprintln(a.Err, "shipkeep backup remove needs a BACKUP_ID, as shipkeep backup list shows it")
+			_, _ = fmt.Fprintf(a.Err, "shipkeep backup %s needs a BACKUP_ID, as shipkeep backup list shows it\n", command)
 			return errUsage
 		}
 		if !resourceID.MatchString(rest[0]) {
 			return errors.New("the backup ID is not valid")
+		}
+		if command == "restore" {
+			return a.backupRestore(ctx, rest[0], rest[1:])
 		}
 		return a.backupRemove(ctx, rest[0], rest[1:])
 	default:
@@ -369,26 +372,36 @@ func (a *App) backupRemove(ctx context.Context, id string, args []string) error 
 // archiveOf says what becomes of the archive of a backup once it is removed: Shipkeep deletes it only
 // where it is the one that removes archives.
 func archiveOf(ctx context.Context, api *client.Client, path, id string) (string, error) {
+	found, err := findBackup(ctx, api, path, id)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case found == nil:
+		// Too old for either list, so nothing here knows which.
+		return "Its archive goes too, unless the bucket is the one that removes old backups.", nil
+	case found.State != "succeeded":
+		return "It held nothing.", nil
+	case found.Destination.Retention != nil && *found.Destination.Retention == "shipkeep":
+		return "Its archive is deleted from the bucket " + client.Clean(found.Destination.Bucket) + ".", nil
+	default:
+		return "Its archive stays in the bucket " + client.Clean(found.Destination.Bucket) + ".", nil
+	}
+}
+
+// findBackup looks for a backup among the latest of the environment, then among those that deleted
+// databases left; nil when it is older than both lists go.
+func findBackup(ctx context.Context, api *client.Client, path, id string) (*backup, error) {
 	for _, source := range []string{"/backups", "/backups?deleted=true"} {
 		var backups backupList
 		if err := api.Do(ctx, "GET", path+source, nil, &backups); err != nil {
-			return "", err
+			return nil, err
 		}
-		for _, item := range backups.Items {
-			if item.ID != id {
-				continue
-			}
-			retention := item.Destination.Retention
-			switch {
-			case item.State != "succeeded":
-				return "It held nothing.", nil
-			case retention != nil && *retention == "shipkeep":
-				return "Its archive is deleted from the bucket " + client.Clean(item.Destination.Bucket) + ".", nil
-			default:
-				return "Its archive stays in the bucket " + client.Clean(item.Destination.Bucket) + ".", nil
+		for index := range backups.Items {
+			if backups.Items[index].ID == id {
+				return &backups.Items[index], nil
 			}
 		}
 	}
-	// Too old for either list, so nothing here knows which.
-	return "Its archive goes too, unless the bucket is the one that removes old backups.", nil
+	return nil, nil //nolint:nilnil // Not an error: the caller says what it means.
 }

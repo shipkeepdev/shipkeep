@@ -92,6 +92,8 @@ type ProblemError struct {
 	Status int
 	Code   string
 	Detail string
+	// Details is what the answer adds for a program to read, as JSON; nil when it adds nothing.
+	Details json.RawMessage
 }
 
 func (p *ProblemError) Error() string {
@@ -178,9 +180,10 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 
 func problemFrom(status int, data []byte) *ProblemError {
 	var document struct {
-		Code   string `json:"code"`
-		Detail string `json:"detail"`
-		Title  string `json:"title"`
+		Code    string          `json:"code"`
+		Detail  string          `json:"detail"`
+		Title   string          `json:"title"`
+		Details json.RawMessage `json:"details"`
 	}
 	if json.Unmarshal(data, &document) != nil {
 		return &ProblemError{Status: status}
@@ -189,5 +192,5 @@ func problemFrom(status int, data []byte) *ProblemError {
 	if detail == "" {
 		detail = document.Title
 	}
-	return &ProblemError{Status: status, Code: document.Code, Detail: detail}
+	return &ProblemError{Status: status, Code: document.Code, Detail: detail, Details: document.Details}
 }
