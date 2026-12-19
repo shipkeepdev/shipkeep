@@ -139,6 +139,7 @@ model Environment {
 
   secrets      Secret[]
   applications Application[]
+  volumes      Volume[]
 
   @@unique([projectId, name])
   @@unique([organizationId, projectId, id])
@@ -378,6 +379,7 @@ model Node {
   unmatchedContainers   UnmatchedContainer[]
   organization          Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   environmentSubnets    EnvironmentSubnet[]
+  volumes               Volume[]
 
   @@unique([organizationId, name])
   @@unique([organizationId, id])
@@ -675,8 +677,36 @@ model Application {
 
   @@unique([environmentId, name])
   @@unique([organizationId, id])
-  @@index([organizationId, environmentId])
+  @@unique([organizationId, environmentId, id])
   @@map("applications")
+}
+
+/// A volume of an application, on one server (ADR 0038). It outlives its application: detached, it
+/// stays until its own confirmed deletion. Row security. The foreign key to its application, in
+/// the same environment, sets application_id to null when the application is deleted, and a volume
+/// without an application is detached: both are in the migration only.
+model Volume {
+  id             String      @id @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  projectId      String      @map("project_id") @db.Uuid
+  environmentId  String      @map("environment_id") @db.Uuid
+  applicationId  String?     @map("application_id") @db.Uuid
+  nodeId         String      @map("node_id") @db.Uuid
+  /// `volumes[].name` in shipkeep.yml.
+  name           String      @db.VarChar(63)
+  dockerName     String      @map("docker_name") @db.VarChar(63)
+  /// The size it is declared with, not the one measured.
+  sizeBytes      BigInt      @map("size_bytes")
+  detachedAt     DateTime?   @map("detached_at") @db.Timestamptz(6)
+  createdAt      DateTime    @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime    @map("updated_at") @db.Timestamptz(6)
+  environment    Environment @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: Restrict, onUpdate: Restrict, map: "volumes_environment_fkey")
+  node           Node        @relation(fields: [organizationId, nodeId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict, map: "volumes_node_fkey")
+
+  @@unique([applicationId, name])
+  @@unique([nodeId, dockerName])
+  @@index([organizationId, environmentId])
+  @@map("volumes")
 }
 
 /// Immutable; only image_digest may be set once (trigger releases_write_once, column grant).

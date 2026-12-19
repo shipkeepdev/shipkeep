@@ -1,0 +1,10 @@
+version: 1
+name: api
+build:
+  type: image
+  image: ghcr.io/acme/api:1.4.2
+run:
+  port: 8080
+scale:
+  replicas: 3
+volumes: []

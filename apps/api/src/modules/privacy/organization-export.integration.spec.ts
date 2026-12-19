@@ -61,7 +61,10 @@ describe('organization export against PostgreSQL', () => {
       actor: { kind: 'user', id: fixture.actors.owner.id },
     });
     secretMaterial.push(joinToken.value.expose());
-    await enrollTestNode(fixture, { facts: { hostname: 'edge-1' }, ready: false });
+    const nodeId = await enrollTestNode(fixture, {
+      facts: { hostname: 'edge-1' },
+      ready: false,
+    });
     // An application with a release, a deployment and a domain.
     const applicationId = uuidv7();
     const releaseId = uuidv7();
@@ -88,6 +91,23 @@ describe('organization export against PostgreSQL', () => {
       `INSERT INTO domains (id, organization_id, application_id, hostname, created_at)
        VALUES ($1, $2, $3, 'web.example.com', now())`,
       [uuidv7(), fixture.organizationId, applicationId],
+    );
+    // Its volume, and one left by an application deleted since.
+    await admin.query(
+      `INSERT INTO volumes (id, organization_id, project_id, environment_id, application_id,
+         node_id, name, docker_name, size_bytes, detached_at, created_at, updated_at)
+       VALUES ($1, $3, $4, $5, $6, $7, 'uploads', 'sk-web-uploads', 5368709120, NULL, now(), now()),
+         ($2, $3, $4, $5, NULL, $7, 'uploads', 'sk-old-uploads', 1048576,
+           '2026-12-18T10:00:00Z', now(), now())`,
+      [
+        uuidv7(),
+        uuidv7(),
+        fixture.organizationId,
+        fixture.projectId,
+        fixture.environmentId,
+        applicationId,
+        nodeId,
+      ],
     );
     // The DPA its owner accepted for it (#711).
     await admin.query(
@@ -219,6 +239,21 @@ describe('organization export against PostgreSQL', () => {
     expect(byType('deployment')).toHaveLength(1);
     expect(byType('domain')).toEqual([expect.objectContaining({ hostname: 'web.example.com' })]);
     expect(byType('server')).toEqual([expect.objectContaining({ name: 'edge-1' })]);
+    expect(byType('volume')).toEqual([
+      expect.objectContaining({
+        applicationId: byType('application')[0]?.['id'],
+        serverId: byType('server')[0]?.['id'],
+        name: 'uploads',
+        dockerName: 'sk-web-uploads',
+        sizeBytes: '5368709120',
+        detachedAt: null,
+      }),
+      expect.objectContaining({
+        applicationId: null,
+        dockerName: 'sk-old-uploads',
+        detachedAt: '2026-12-18T10:00:00.000Z',
+      }),
+    ]);
     expect(byType('audit_event').map((event) => event['action'])).toEqual(
       expect.arrayContaining(['organization.created', 'secret.set', 'organization.exported']),
     );
