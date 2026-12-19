@@ -5,6 +5,7 @@ import {
   type DeploymentPlan,
   type DeploymentState,
   InvalidInputError,
+  isFinished,
 } from '@shipkeep/domain';
 
 /** An immutable snapshot of an application's configuration and image (SPEC 1, 4). */
@@ -56,15 +57,20 @@ export function releaseDraft(
   built?: { readonly repository: string },
 ): ReleaseDraft {
   const secrets = [...new Set(config.secrets ?? [])].sort();
-  const release = config.release !== undefined;
+  const plan = { release: config.release !== undefined, ...strategy(config) };
   if (config.build?.type === 'image' && config.build.image)
-    return { image: config.build.image, plan: { build: false, release }, secrets };
+    return { image: config.build.image, plan: { build: false, ...plan }, secrets };
   if (config.build && config.build.type !== 'image' && built)
-    return { image: built.repository, plan: { build: true, release }, secrets };
+    return { image: built.repository, plan: { build: true, ...plan }, secrets };
   throw new InvalidInputError(
     'unsupported_application_source',
     'Only image applications, and applications built from their repository, can be deployed.',
   );
+}
+
+/** `deploy.strategy`: whether the previous release stops before the new one starts (ADR 0038). */
+function strategy(config: ShipkeepConfig): Pick<DeploymentPlan, 'recreate'> {
+  return config.deploy?.strategy === 'recreate' ? { recreate: true } : {};
 }
 
 /** The release image a build pushes: the repository, tagged with the release's number. */
@@ -136,7 +142,14 @@ export function pushGivenUp(): ConflictError {
   );
 }
 
+/** `state` is finished for a `recreate` deployment that still puts the previous release back. */
 export function deploymentInProgress(state?: DeploymentState): ConflictError {
+  if (state && isFinished(state))
+    return new ConflictError(
+      'previous_release_restoring',
+      'The last deployment did not succeed, and the previous release is being put back. Retry in a moment; if a server it runs on is lost, remove that server first.',
+      { state },
+    );
   return new ConflictError(
     'deployment_in_progress',
     'Another deployment of this application is still running.',
@@ -157,7 +170,7 @@ export function rollbackDraft(source: Release): ReleaseDraft {
     );
   return {
     image: source.image,
-    plan: { build: false, release: false },
+    plan: { build: false, release: false, ...strategy(source.config) },
     secrets: [...new Set(source.config.secrets ?? [])].sort(),
   };
 }

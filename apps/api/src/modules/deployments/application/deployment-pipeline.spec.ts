@@ -1,5 +1,5 @@
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
-import { ConflictError, type DomainEvent, InvalidInputError, Secret } from '@shipkeep/domain';
+import { ConflictError, type DomainEvent, InvalidInputError, Secret, stop } from '@shipkeep/domain';
 
 import type { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import type { ApplicationStore } from '../../apps/application/ports';
@@ -165,6 +165,11 @@ function world(
       deployment = next;
       return Promise.resolve(true);
     },
+    restored: (next: DeploymentRecord) => {
+      if (!deployment.restoring) return Promise.resolve(false);
+      deployment = next;
+      return Promise.resolve(true);
+    },
   } as unknown as DeploymentStore;
   const pipeline: PipelineStore = {
     application: () =>
@@ -176,9 +181,26 @@ function world(
         repository: null,
         name: 'billing-api',
       }),
-    release: () => Promise.resolve(release),
+    // Any other release is the one before: it served another hostname.
+    release: (id) =>
+      Promise.resolve(
+        id === release.id
+          ? release
+          : {
+              ...release,
+              id,
+              number: 0,
+              config: { ...release.config, domains: ['old.acme.example.com'] },
+            },
+      ),
     allocations: () => Promise.resolve(allocations.filter((a) => !a.stopped)),
-    steps: () => Promise.resolve(new Map(outcomes)),
+    // Like the store: an action that has not ended is there too.
+    steps: () =>
+      Promise.resolve(
+        new Map(
+          [...queued.keys()].map((key) => [key, outcomes.get(key) ?? { state: 'queued' as const }]),
+        ),
+      ),
     place: (_org, _app, releaseId, replicas) => {
       if (allocations.some((a) => a.releaseId === releaseId)) return Promise.resolve(false);
       allocations = [
@@ -352,12 +374,16 @@ function world(
       givenAt = new Date(NOW.getTime() - ms);
     },
     cancel() {
-      deployment = {
-        ...deployment,
-        state: 'cancelled',
-        finishedAt: NOW,
-        error: 'Cancelled by a user.',
-      };
+      const { deployment: cancelled } = stop(deployment, 'cancelled', 'Cancelled by a user.', NOW);
+      deployment = { ...deployment, ...cancelled };
+    },
+    /** A server is removed: what it had not finished will never end. */
+    removeServer(nodeId: string) {
+      allocations = allocations.map((a) =>
+        a.nodeId === nodeId ? { ...a, serverRemoved: true } : a,
+      );
+      for (const [key, action] of queued)
+        if (action.nodeId === nodeId && !outcomes.has(key)) outcomes.set(key, { state: 'expired' });
     },
   };
 }
@@ -1196,6 +1222,226 @@ describe('DeploymentPipeline', () => {
       );
       expect(w.deployment.state).toBe('queued');
     });
+  });
+
+  describe('deploy.strategy: recreate (ADR 0038)', () => {
+    const OTHER = '0190f5a8-7b1c-7e2d-8f3a-00000000000b';
+    const serving = (index: number, nodeId = NODE): StoredAllocation => ({
+      id: `alloc-serving-${String(index)}`,
+      releaseId: '0190f5a8-7b1c-7e2d-8f3a-00000000000e',
+      index,
+      nodeId,
+      container: `sk-billing-api-0123456789ab-r0-${String(index)}`,
+      port: 3000,
+      ...DEFAULT_LIMITS,
+    });
+    const recreating = (options: Parameters<typeof world>[0] = {}) =>
+      world({
+        config: { ...config, deploy: { strategy: 'recreate' } },
+        plan: { build: false, release: false, recreate: true },
+        serving: [serving(0)],
+        ...options,
+      });
+    type W = ReturnType<typeof world>;
+    /** Runs until the deployment waits for a step whose key holds `until`, or to its end. */
+    const drive = async (w: W, until?: string) => {
+      for (let round = 0; round < 30; round++) {
+        if ((await w.subject.run(ORG, w.deployment.id, () => NOW)) === 'done') return;
+        if (until && [...w.queued.keys()].some((key) => key.includes(until))) return;
+        w.agentsFinish();
+      }
+      throw new Error('the deployment did not end');
+    };
+    const steps = (w: W) => [...w.queued.keys()].map((key) => key.split(':').slice(2).join(':'));
+    const ended = (w: W) =>
+      w.events.filter((e) => /^deployment\.(failed|restored)$/.test(e.type)).map((e) => e.payload);
+
+    it('stops the previous release before the new one starts, then removes it', async () => {
+      const w = recreating();
+      await drive(w);
+      expect(w.deployment).toMatchObject({ state: 'succeeded', error: null });
+      expect([...w.queued.values()].map((a) => a.kind)).toEqual([
+        'ensureNetwork',
+        'pullImage',
+        'upsertRoute',
+        'stopContainer',
+        'createContainer',
+        'startContainer',
+        'healthCheck',
+        'upsertRoute',
+        'removeContainer',
+      ]);
+      const page = [...w.queued.values()].find((a) => a.kind === 'upsertRoute')?.action;
+      expect(page?.case === 'upsertRoute' && page.value.route).toMatchObject({
+        hosts: ['old.acme.example.com'],
+        maintenance: true,
+        upstreams: [],
+      });
+      expect(w.allocations.map((a) => a.stopped)).toEqual([true, false]);
+    });
+
+    it('takes the room of the release it stops, also beside the control plane', async () => {
+      const facts = {
+        architecture: 'amd64',
+        cpu_count: 2,
+        memory_bytes: 2 ** 31,
+        reserved_cpu_millis: 1000,
+        reserved_memory_bytes: 2 ** 30,
+      };
+      const node = {
+        id: NODE,
+        name: 'cp',
+        status: 'ready',
+        lastHeartbeatAt: NOW,
+        labels: {},
+        facts,
+      };
+      const w = recreating({ nodes: [node] });
+      await drive(w);
+      expect(w.deployment.state).toBe('succeeded');
+    });
+
+    it('fails, holds the application, and frees it once the previous release is back', async () => {
+      // The secret goes away while the previous release is stopped: nothing can be created.
+      const w = recreating({ secrets: [] });
+      await drive(w, ':restart:');
+      expect(w.deployment).toMatchObject({
+        state: 'failed',
+        restoring: true,
+        error: 'A secret the release references is not set.',
+      });
+      // The new release keeps its replicas placed until then: its servers may still hold them.
+      expect(w.allocations.map((a) => a.stopped)).toEqual([false, false]);
+      w.agentsFinish();
+      await drive(w);
+      expect(steps(w).slice(-2)).toEqual([
+        'restart:sk-billing-api-0123456789ab-r0-0',
+        `restore:${NODE}`,
+      ]);
+      expect(w.deployment).toMatchObject({ state: 'failed', restoring: false });
+      expect(w.allocations.map((a) => a.stopped)).toEqual([false, true]);
+      expect(ended(w)).toMatchObject([{ routing: 'restore_previous' }, { outcome: 'complete' }]);
+      expect(w.released).toContain(APP);
+      // Woken again, it does nothing more.
+      const before = w.queued.size;
+      expect(await w.subject.run(ORG, w.deployment.id, () => NOW)).toBe('done');
+      expect([w.queued.size, ended(w).length]).toEqual([before, 2]);
+    });
+
+    it('puts the previous release back when a value is only read after it stopped (#314)', async () => {
+      const w = recreating({
+        config: {
+          ...config,
+          deploy: { strategy: 'recreate' },
+          run: { port: 3000, healthcheck: { path: '/health', interval: `${'9'.repeat(29)}h` } },
+        },
+      });
+      await drive(w);
+      expect(w.deployment).toMatchObject({
+        state: 'failed',
+        restoring: false,
+        error: 'The duration value is invalid.',
+      });
+      expect(steps(w).slice(-3)).toEqual([
+        'cleanup:0',
+        'restart:sk-billing-api-0123456789ab-r0-0',
+        `restore:${NODE}`,
+      ]);
+    });
+
+    it('puts the previous release back after a cancellation, once what was under way has ended', async () => {
+      const w = recreating();
+      await drive(w, ':start:');
+      w.cancel();
+      const before = w.queued.size;
+      expect(await w.subject.run(ORG, w.deployment.id, () => NOW)).toBe('wait');
+      expect(w.queued.size).toBe(before);
+      w.agentsFinish();
+      await drive(w);
+      expect(steps(w).slice(before)).toEqual([
+        'cleanup:0',
+        'restart:sk-billing-api-0123456789ab-r0-0',
+        `restore:${NODE}`,
+      ]);
+      expect(w.deployment).toMatchObject({
+        state: 'cancelled',
+        restoring: false,
+        error: 'Cancelled by a user.',
+      });
+    });
+
+    it('says so when the previous release did not come back', async () => {
+      const w = recreating({ secrets: [] });
+      await drive(w, ':restart:');
+      for (let round = 0; round < 10 && w.deployment.restoring; round++) {
+        for (const key of w.queued.keys())
+          if (key.includes(':restart:')) w.outcomes.set(key, { state: 'compensated' });
+        await w.subject.run(ORG, w.deployment.id, () => NOW);
+      }
+      expect(w.deployment).toMatchObject({
+        state: 'failed',
+        restoring: false,
+        error:
+          'A secret the release references is not set. The previous release could not be put back: check its server, then deploy again.',
+      });
+      expect(ended(w)).toMatchObject([{}, { outcome: 'incomplete' }]);
+    });
+
+    it('asks nothing of a server that was removed, and does not wait for it', async () => {
+      const nodes = [NODE, OTHER].map((id, index) => ({
+        id,
+        name: `edge-${String(index + 1)}`,
+        status: 'ready',
+        lastHeartbeatAt: NOW,
+        labels: {},
+        facts: READY_FACTS,
+      }));
+      // Removed before the deployment: the replica it held is replaced, not stopped.
+      const before = recreating({ nodes, serving: [serving(0), serving(1, OTHER)] });
+      before.removeServer(OTHER);
+      await drive(before);
+      expect(before.deployment.state).toBe('succeeded');
+      expect(
+        [...before.queued.values()].some((a) => a.nodeId === OTHER && a.kind === 'stopContainer'),
+      ).toBe(false);
+      expect(
+        before.allocations.filter((a) => a.id.startsWith('alloc-serving')).every((a) => a.stopped),
+      ).toBe(true);
+
+      // Removed while the new release starts there: the previous one comes back elsewhere.
+      const during = recreating({
+        nodes,
+        config: {
+          ...config,
+          deploy: { strategy: 'recreate' },
+          scale: { replicas: 1, placement: { nodes: ['edge-2'] } },
+        },
+      });
+      await drive(during, ':start:');
+      during.removeServer(OTHER);
+      during.cancel();
+      await drive(during);
+      expect(steps(during).some((step) => step.startsWith('cleanup'))).toBe(false);
+      expect(steps(during).slice(-2)).toEqual([
+        'restart:sk-billing-api-0123456789ab-r0-0',
+        `restore:${NODE}`,
+      ]);
+      expect(during.deployment.restoring).toBe(false);
+    });
+  });
+
+  it('asks nothing of a removed server when a rolling deployment fails on it', async () => {
+    const w = world();
+    for (let round = 0; round < 10; round++) {
+      await w.subject.run(ORG, w.deployment.id, () => NOW);
+      if ([...w.queued.keys()].some((key) => key.includes(':start:'))) break;
+      w.agentsFinish();
+    }
+    w.removeServer(NODE);
+    expect(await w.subject.run(ORG, w.deployment.id, () => NOW)).toBe('done');
+    expect(w.deployment.error).toBe('Step start expired.');
+    expect([...w.queued.keys()].some((key) => key.includes(':cleanup:'))).toBe(false);
+    expect(w.allocations.every((a) => a.stopped)).toBe(true);
   });
 
   it('fails cleanly when the image cannot be resolved', async () => {

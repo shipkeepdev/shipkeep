@@ -41,6 +41,7 @@ export interface Leftovers {
 export const DEPLOYMENT_STORE = Symbol('DeploymentStore');
 /** Every method runs inside `runTenant` for the application's organization. */
 export interface DeploymentStore {
+  /** The deployment that holds the application: an unfinished one, or one still restoring. */
   active(applicationId: string): Promise<DeploymentRecord | undefined>;
   /**
    * What a server that is not removed may still hold of the application (#474): `underway` when
@@ -88,6 +89,11 @@ export interface DeploymentStore {
   list(applicationId: string): Promise<DeploymentRecord[]>;
   releases(applicationId: string): Promise<Release[]>;
   /**
+   * Records that a `restoring` deployment has put the previous release back, with what it says
+   * about it; false when it already was (ADR 0038).
+   */
+  restored(deployment: DeploymentRecord, now: Date): Promise<boolean>;
+  /**
    * Locks the deployment's row until the transaction ends and returns its state, undefined when
    * it no longer exists. A transition waits for the lock, so the state cannot change meanwhile.
    */
@@ -102,6 +108,8 @@ export interface StoredAllocation extends Allocation {
   readonly releaseId: string;
   readonly cpuMillis: number;
   readonly memoryBytes: number;
+  /** Its server was removed: nothing can be asked of it, and it holds nothing any more. */
+  readonly serverRemoved?: boolean;
 }
 
 export const PIPELINE_STORE = Symbol('PipelineStore');
@@ -122,7 +130,10 @@ export interface PipelineStore {
   /** Records the resolved digest once; false when one was already recorded. */
   recordDigest(releaseId: string, digest: string): Promise<boolean>;
   release(releaseId: string): Promise<Release | undefined>;
-  /** Outcomes of the deployment's agent actions, by idempotency key. */
+  /**
+   * Outcomes of the deployment's agent actions, by idempotency key. One that a removed server had
+   * not finished reads as expired.
+   */
   steps(deploymentId: string): Promise<Map<string, StepOutcome>>;
   nodes(organizationId: string): Promise<NodeView[]>;
   /**

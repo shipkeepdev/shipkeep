@@ -310,6 +310,12 @@ describe('the machine that hosts the control plane (ADR 0021)', () => {
       placed: false,
       rejections: { cp: 'surge' },
     });
+    // With `recreate` the old release stops first: the new one takes its room (ADR 0038).
+    const first = nodeLoads([replica('release-1')], { ...replacing, recreate: true });
+    expect(placeReplica(bigger, schedulableNodes([shared], first, NOW))).toEqual({
+      placed: true,
+      node: 'cp',
+    });
   });
 
   it('keeps the usual rule on a node without a reservation', () => {

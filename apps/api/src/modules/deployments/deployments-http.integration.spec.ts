@@ -179,11 +179,11 @@ describe('deployments over HTTP', () => {
     await fixture
       .post(`${ledger}/config`, 'owner', {
         expectedConfigSha: created.configSha,
-        config: { ...base, deploy: { strategy: 'recreate' } },
+        config: { ...base, deploy: { keep_images: 5 } },
       })
       .expect(400)
       .expect((response) => {
-        expect(response.body).toMatchObject({ details: { field: '/deploy/strategy' } });
+        expect(response.body).toMatchObject({ details: { field: '/deploy/keep_images' } });
       });
 
     // A configuration stored before the refusal existed is refused when deployed.
