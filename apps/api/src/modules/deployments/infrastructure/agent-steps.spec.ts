@@ -312,6 +312,7 @@ describe('agent compatibility vectors', () => {
       'healthCheck',
       'removeContainer',
       'startContainer',
+      'healthCheck',
       'upsertRoute',
     ]);
     // The release task and the replica mount the volume made before them.
