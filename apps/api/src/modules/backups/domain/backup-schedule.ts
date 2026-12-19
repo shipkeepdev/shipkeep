@@ -25,6 +25,11 @@ export interface BackupSchedule {
   readonly databaseId: string;
   readonly cron: string;
   readonly keep: number;
+  /**
+   * Since when one of its good backups goes into a scratch database every week, to see that it comes
+   * back; null while none does.
+   */
+  readonly restoreTestsSince: Date | null;
   /** When its last due time was dealt with, by a backup or by skipping it. */
   readonly lastRunAt: Date | null;
   /** Why its last run was skipped; both null once one is not. */

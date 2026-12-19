@@ -4,6 +4,7 @@ import type { ObservedState, StopReason } from '../../deployments/domain/observa
 import type { BackupSchedule } from '../../backups/domain/backup-schedule';
 import type { BackupRetention } from '../../backups/domain/backup-target';
 import type { Restore } from '../../backups/domain/restore';
+import type { LastTest, RestoreTest, TestedSoFar } from '../../backups/domain/restore-test';
 import type { AgentActions } from '../../fleet/application/agent-actions';
 import type { Database, DatabasePlace, DatabaseState, DatabaseTarget } from '../domain/database';
 import type { RotationProblem } from '../domain/database-rotation';
@@ -52,11 +53,18 @@ export interface DatabaseBackups {
   /** Its server may be copying it: what `copying` answers. */
   readonly underway: boolean;
   readonly schedule:
-    | (Pick<BackupSchedule, 'cron' | 'keep' | 'setAt' | 'skippedAt' | 'skipReason'> & {
+    | (Pick<
+        BackupSchedule,
+        'cron' | 'keep' | 'restoreTestsSince' | 'setAt' | 'skippedAt' | 'skipReason'
+      > & {
         /** Of the default target: who removes the old ones. Null without one. */
         readonly retention: BackupRetention | null;
       })
     | null;
+  readonly tests: TestedSoFar & {
+    /** Its last restore test, ended or not. */
+    readonly last: (RestoreTest & LastTest) | null;
+  };
 }
 
 export interface DatabaseTransaction {

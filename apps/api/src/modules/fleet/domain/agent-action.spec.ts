@@ -87,6 +87,7 @@ describe('summarizeAction', () => {
       "the control plane refused the backup's parts, or signed other ones": 'transfer_refused',
       'the backup does not fit in the parts of one upload': 'archive_too_large',
       "the database's restore failed": 'restore_failed',
+      'the database ran out of memory': 'out_of_memory',
       "the backup holds what only the engine's administrator may create": 'restore_denied',
       'the database already holds something': 'database_not_empty',
       'the archive is not in the bucket': 'archive_missing',

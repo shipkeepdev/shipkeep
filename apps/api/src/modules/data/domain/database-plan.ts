@@ -208,6 +208,8 @@ const CAUSES: Partial<Record<ActionReason, string>> = {
   ...PULL_FAILURES,
   volume_missing:
     'The server no longer has the volume of this database: its disk was replaced, or the volume was removed there. Nothing was started, since the database would start empty. Restore the disk of that server, then start it again.',
+  out_of_memory:
+    'The database ran out of memory while the backup was restored, and nothing of it was kept. This says nothing of the backup: restore it into a database with more memory.',
   container_name_taken:
     'The container was not created: another container already has its name on the server.',
 };

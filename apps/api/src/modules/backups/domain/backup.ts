@@ -100,6 +100,8 @@ export interface Backup {
   readonly sizeBytes: number | null;
   readonly sha256: string | null;
   readonly parts: number | null;
+  /** The tables its server counted, which a restore brings back; null when it could not. */
+  readonly tables: number | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly endedAt: Date | null;

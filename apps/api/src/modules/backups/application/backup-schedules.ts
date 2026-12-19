@@ -61,7 +61,12 @@ export class BackupSchedules {
   set(
     context: SecurityContext,
     path: BackedUpDatabase,
-    input: { readonly cron: string; readonly keep?: number | undefined },
+    input: {
+      readonly cron: string;
+      readonly keep?: number | undefined;
+      /** Left out: as it is, or off for a new schedule. */
+      readonly restoreTests?: boolean | undefined;
+    },
     now = new Date(),
   ): Promise<void> {
     const cron = backupCron(input.cron, now);
@@ -77,7 +82,10 @@ export class BackupSchedules {
       if (!(await this.targets.list(organizationId)).some(({ isDefault }) => isDefault))
         throw backupTargetMissing();
       const current = await this.store.ofDatabase(databaseId);
-      if (current?.cron === cron && current.keep === keep) return;
+      const tested = current?.restoreTestsSince ?? null;
+      const restoreTests = input.restoreTests ?? tested !== null;
+      const sameTimes = current?.cron === cron && current.keep === keep;
+      if (sameTimes && (tested !== null) === restoreTests) return;
       if (current) await this.assertProtected(context, path);
       const schedule: BackupSchedule = {
         lastRunAt: null,
@@ -92,15 +100,25 @@ export class BackupSchedules {
         databaseId,
         cron,
         keep,
-        setAt: now,
+        restoreTestsSince: restoreTests ? (tested ?? now) : null,
+        // What a backup is late from: its times, not what is done with it afterwards.
+        setAt: sameTimes ? current.setAt : now,
       };
-      if (current) await this.store.change(current.id, { cron, keep, setAt: now });
+      const { setAt, restoreTestsSince } = schedule;
+      if (current) await this.store.change(current.id, { cron, keep, restoreTestsSince, setAt });
       else await this.store.insert(schedule);
       await this.scheduler.start(schedule);
       await this.publish('set', schedule, stored.database.name, resourceActor(context), now, {
         cron,
         keep,
-        ...(current ? { previousCron: current.cron, previousKeep: current.keep } : {}),
+        restoreTests,
+        ...(current
+          ? {
+              previousCron: current.cron,
+              previousKeep: current.keep,
+              previousRestoreTests: tested !== null,
+            }
+          : {}),
       });
     });
   }
