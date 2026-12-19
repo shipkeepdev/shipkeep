@@ -1,6 +1,6 @@
 # Installing Shipkeep
 
-> **Status: a prerelease, exercised on one machine, not yet on a public server.** Installing the control plane on a single machine, deploying an application, backing up and restoring have run with the published artifacts of [`v0.1.0-alpha.5`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-alpha.5), without an email account, and so has the upgrade from `v0.1.0-alpha.3` with a separate server (see [What has been tested](#what-has-been-tested)). A rollback and a restart of the server's container were run with `v0.1.0-alpha.1`. Neither a real server, a public certificate nor a real mail provider has been tried. Use it on servers you can afford to lose, and please [report](https://github.com/shipkeepdev/shipkeep/issues) where it breaks.
+> **Status: a prerelease, exercised in a test lab, not yet on a public server.** Installing the control plane alone or on a single machine, adding servers, deploying an application, upgrading from the release before, and the private network between two servers have run with the published artifacts of [`v0.1.0-beta.3`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.3), in containers that stand for machines (see [What has been tested](#what-has-been-tested)). Backing up and restoring ran with earlier prereleases. Neither a real server, a public certificate nor a real mail provider has been tried. Use it on servers you can afford to lose, and please [report](https://github.com/shipkeepdev/shipkeep/issues) where it breaks.
 
 A Shipkeep installation has two kinds of machines:
 
@@ -596,6 +596,17 @@ rm -rf -- "$dir"
 Docker stays installed. The installer then runs again as on a new machine.
 
 ## What has been tested
+
+With the published artifacts of `v0.1.0-beta.3`, on 19 December 2026, in Ubuntu 24.04 containers with systemd (amd64):
+
+- The bundle's signature checks out against the release workflow of the tag, and is refused under another version's identity. The image is public, and its tag names the digest written in the bundle.
+- The upgrade from `v0.1.0-beta.2`, on a control plane with two separate servers running an application with a replica on each, following [Upgrade](#upgrade): the bundle's signature checked on the machine, a backup with the new `backup.sh`, then `docker compose up -d`. **Upgrade agents** took the three agents to `0.1.0-beta.3`. Each server asked the application for a page five times a second, through its own Caddy: none of about 2,500 requests per server failed.
+- The private network, with `--migrate yes` on the installation command of both servers. Docker restarts once, as this page says: one request per server failed at that moment. Both servers then joined the WireGuard network, and the next deployment moved the application to it. From a container on one server, the application's internal name gave both replicas, and the one on the other server answered, with the caller's own address. The name of another environment did not resolve.
+- With the control plane stopped, the application, the internal names and the traffic between servers kept working, and an agent restarted meanwhile brought them all back. A server restarted whole came back by itself, with its application and the private network.
+- A new single machine installed from this bundle with `--build-disk 5`: its agent, Caddy, the egress proxy and the builder started, and an application with two replicas answers through its Caddy.
+- The operator's `usage report` and `audit system`.
+
+The test name was not public, so each Caddy used its internal certificate authority, set by hand: the only change made outside this page. Nightly backups to a real S3 storage were not part of this run.
 
 With the published artifacts of `v0.1.0-beta.2`, on 2 December 2026, in Ubuntu 24.04 containers with systemd (amd64):
 
