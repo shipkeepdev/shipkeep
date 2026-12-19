@@ -222,4 +222,57 @@ describe('an application with a volume on a real server', () => {
       `sk-vol-${applicationId.slice(-12)}-data`,
     ]);
   }, 120_000);
+
+  it('deletes the data once its own confirmation is spent, and never under a container', async () => {
+    const name = `sk-vol-${applicationId.slice(-12)}-data`;
+    interface Listed {
+      readonly id: string;
+      readonly removal: { readonly state: string; readonly reason: string | null } | null;
+    }
+    const listed = async () =>
+      (
+        (await fixture.get(`${fixture.environment}/volumes`, 'owner').expect(200)).body as {
+          items: Listed[];
+        }
+      ).items;
+    const volume = (await listed()).at(0);
+    if (!volume) throw new Error('the volume is not listed');
+    const remove = async () => {
+      const confirmed = await fixture
+        .post(`${fixture.root}/confirmations`, 'owner', {
+          action: 'volume.remove',
+          target: volume.id,
+          name: 'data',
+        })
+        .expect(201);
+      await fixture
+        .post(`${fixture.environment}/volumes/${volume.id}/remove`, 'owner', {
+          confirmation: (confirmed.body as { token: string }).token,
+        })
+        .expect(202);
+    };
+    // Something mounts it, a copy for example: Docker keeps it, whatever was confirmed.
+    const user = await server.docker.createContainer({
+      Image: 'busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec',
+      Cmd: ['true'],
+      HostConfig: { Binds: [`${name}:/data`] },
+    });
+    try {
+      await remove();
+      await until(
+        'the server refuses',
+        async () => (await listed()).at(0)?.removal?.state === 'failed',
+      );
+      expect((await listed()).at(0)?.removal).toMatchObject({ reason: 'volume_in_use' });
+    } finally {
+      await user.remove();
+    }
+    await server.docker.getVolume(name).inspect();
+
+    await remove();
+    await until('the volume is gone', async () => (await listed()).length === 0);
+    await expect(server.docker.getVolume(name).inspect()).rejects.toMatchObject({
+      statusCode: 404,
+    });
+  }, 120_000);
 });

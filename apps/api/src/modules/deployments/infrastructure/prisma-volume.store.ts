@@ -1,12 +1,17 @@
 import { Injectable } from '@nestjs/common';
 
-import type { Volume } from '../../../platform/prisma/generated/client';
+import type { AgentAction, Volume } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { NewVolume, VolumeFilter, VolumeStore } from '../application/ports';
+import type { AgentActionState } from '../../fleet/domain/agent-action';
+import type { NodeStatus } from '../../fleet/domain/node';
+import type { NewVolume, RemovableVolume, VolumeFilter, VolumeStore } from '../application/ports';
 import { fullest, type OwnedVolume, type StoredVolume } from '../domain/volumes';
 
-/** What a stored volume says, and the server it is on. */
-const ON_SERVER = { node: { select: { name: true, status: true } } } as const;
+/** What a stored volume says, the server it is on and how its removal goes. */
+const ON_SERVER = {
+  node: { select: { name: true, status: true } },
+  removal: { select: { state: true, error: true, deadline: true, createdAt: true } },
+} as const;
 
 @Injectable()
 export class PrismaVolumeStore implements VolumeStore {
@@ -23,7 +28,7 @@ export class PrismaVolumeStore implements VolumeStore {
 
   async ofOrganization(
     organizationId: string,
-    { nodeId, usage }: VolumeFilter,
+    { nodeId, environmentId, usage }: VolumeFilter,
     limit: number,
   ): Promise<OwnedVolume[]> {
     const { client } = this.database;
@@ -31,17 +36,25 @@ export class PrismaVolumeStore implements VolumeStore {
       where: {
         organizationId,
         nodeId,
+        environmentId,
         ...(usage ? { usedBytes: { not: null }, node: { status: { not: 'removed' } } } : {}),
       },
       select: { id: true, name: true, sizeBytes: true, usedBytes: true, detachedAt: true },
     });
     // The level is the domain's to tell, so it is not told again in SQL: one short row per volume
     // is read, as each placement does, and the rest of them for those that are listed.
-    const ids = fullest(sizes.map(measured), usage)
-      .slice(0, limit)
-      .map((volume) => volume.id);
+    return this.owned(
+      fullest(sizes.map(measured), usage)
+        .slice(0, limit)
+        .map((volume) => volume.id),
+    );
+  }
+
+  /** These volumes, in this order, with whose they are. */
+  private async owned(ids: readonly string[]): Promise<OwnedVolume[]> {
+    const { client } = this.database;
     const rows = await client.volume.findMany({
-      where: { id: { in: ids } },
+      where: { id: { in: [...ids] } },
       include: {
         ...ON_SERVER,
         environment: {
@@ -87,8 +100,13 @@ export class PrismaVolumeStore implements VolumeStore {
     });
   }
 
+  async lockOfApplication(applicationId: string): Promise<void> {
+    await this.database.client.$queryRaw`
+      SELECT id FROM volumes WHERE application_id = ${applicationId}::uuid ORDER BY id FOR UPDATE`;
+  }
+
   async attach(ids: readonly string[], now: Date): Promise<void> {
-    await this.mark(ids, null, now);
+    await this.mark(ids, { detachedAt: null, removalActionId: null }, now);
   }
 
   async resize(id: string, sizeBytes: number, now: Date): Promise<void> {
@@ -99,13 +117,66 @@ export class PrismaVolumeStore implements VolumeStore {
   }
 
   async detach(ids: readonly string[], now: Date): Promise<void> {
-    await this.mark(ids, now, now);
+    await this.mark(ids, { detachedAt: now }, now);
   }
 
-  private async mark(ids: readonly string[], detachedAt: Date | null, now: Date): Promise<void> {
+  async find(organizationId: string, id: string): Promise<OwnedVolume | undefined> {
+    const found = await this.database.client.volume.findFirst({
+      where: { id, organizationId },
+      select: { id: true },
+    });
+    return found ? (await this.owned([found.id])).at(0) : undefined;
+  }
+
+  async lock(
+    { organizationId, projectId, environmentId }: Parameters<VolumeStore['lock']>[0],
+    id: string,
+  ): Promise<RemovableVolume | undefined> {
+    const { client } = this.database;
+    const locked = await client.$queryRaw<{ nodeId: string }[]>`
+      SELECT node_id AS "nodeId" FROM volumes
+      WHERE id = ${id}::uuid AND organization_id = ${organizationId}::uuid
+        AND project_id = ${projectId}::uuid AND environment_id = ${environmentId}::uuid
+      FOR UPDATE`;
+    const nodeId = locked.at(0)?.nodeId;
+    if (nodeId === undefined) return undefined;
+    const volume = (await this.owned([id])).at(0);
+    const node = await client.node.findUnique({
+      where: { id: nodeId },
+      select: { status: true, lastHeartbeatAt: true },
+    });
+    return volume && node
+      ? { volume, server: { ...node, status: node.status as NodeStatus } }
+      : undefined;
+  }
+
+  async askRemoval(id: string, removalActionId: string, now: Date): Promise<void> {
+    await this.mark([id], { removalActionId }, now);
+  }
+
+  async removedBy(organizationId: string, actionId: string): Promise<OwnedVolume | undefined> {
+    const found = await this.database.client.volume.findFirst({
+      where: { organizationId, removalActionId: actionId },
+      select: { id: true },
+    });
+    return found ? (await this.owned([found.id])).at(0) : undefined;
+  }
+
+  async delete(id: string): Promise<boolean> {
+    const deleted = await this.database.client.volume.deleteMany({
+      where: { id, detachedAt: { not: null } },
+    });
+    return deleted.count === 1;
+  }
+
+  private async mark(
+    ids: readonly string[],
+    data: { readonly detachedAt?: Date | null; readonly removalActionId?: string | null },
+    now: Date,
+  ): Promise<void> {
     await this.database.client.volume.updateMany({
       where: { id: { in: [...ids] } },
-      data: { detachedAt, updatedAt: now },
+      data: { ...data, updatedAt: now },
     });
   }
 }
@@ -122,7 +193,10 @@ function measured<T extends { readonly sizeBytes: bigint; readonly usedBytes: bi
 }
 
 function storedVolume(
-  row: Volume & { readonly node: { readonly name: string; readonly status: string } },
+  row: Volume & {
+    readonly node: { readonly name: string; readonly status: string };
+    readonly removal: Pick<AgentAction, 'state' | 'error' | 'deadline' | 'createdAt'> | null;
+  },
 ): StoredVolume {
   const { id, name, dockerName, sizeBytes, usedBytes, measuredAt, nodeId, detachedAt } =
     measured(row);
@@ -137,5 +211,11 @@ function storedVolume(
     serverName: row.node.name,
     serverRemoved: row.node.status === 'removed',
     detachedAt,
+    removal: row.removal && {
+      askedAt: row.removal.createdAt,
+      deadline: row.removal.deadline,
+      state: row.removal.state as AgentActionState,
+      error: row.removal.error,
+    },
   };
 }

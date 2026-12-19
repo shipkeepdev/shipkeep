@@ -270,15 +270,21 @@ export class DeploymentPipeline {
         // Placement may wait for a lock: it reads the time itself, once it holds it.
         return this.place(loaded, decision.replicas, clock);
       case 'claim_volumes':
-        await this.tenant(application, () =>
-          this.volumes.claim(
-            application,
-            context.release.config,
-            decision.nodeId,
-            SYSTEM_ACTOR,
-            now,
-          ),
-        );
+        try {
+          await this.tenant(application, () =>
+            this.volumes.claim(
+              application,
+              context.release.config,
+              decision.nodeId,
+              SYSTEM_ACTOR,
+              now,
+            ),
+          );
+        } catch (error: unknown) {
+          // A volume elsewhere, or one being deleted: nothing has stopped yet.
+          if (!isDomainError(error)) throw error;
+          return this.fail(loaded, error.message, now);
+        }
         return 'continue';
       case 'run':
         if (decision.steps.length) {

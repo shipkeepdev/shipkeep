@@ -15,6 +15,7 @@ import { SecretsModule } from '../secrets/secrets.module';
 
 import { AllocationObservations } from './application/allocation-observations';
 import { ApplicationVolumes } from './application/application-volumes';
+import { VolumeCommands } from './application/volume-commands';
 import { VOLUME_USAGE_STORE, VolumeUsage } from './application/volume-usage';
 import { DeploymentCommands } from './application/deployment-commands';
 import { PushDeployments } from './application/push-deployments';
@@ -35,6 +36,7 @@ import {
   PIPELINE_STORE,
   PRIVATE_ADDRESS_STORE,
   PRIVATE_NETWORK_STORE,
+  VOLUME_COPIES,
   VOLUME_STORE,
 } from './application/ports';
 import { DeploymentQueue } from './infrastructure/deployment-queue';
@@ -61,6 +63,7 @@ import { ExecSocket } from './interface/exec-socket';
 import { UntrackedContainers } from './application/untracked-containers';
 import { NodeReplicasController } from './interface/node-replicas.controller';
 import { OrganizationVolumesController } from './interface/organization-volumes.controller';
+import { VolumesController } from './interface/volumes.controller';
 import { QuotasModule } from '../quotas/quotas.module';
 import { LegalModule } from '../legal/legal.module';
 
@@ -85,6 +88,7 @@ import { LegalModule } from '../legal/legal.module';
     DeploymentController,
     NodeReplicasController,
     OrganizationVolumesController,
+    VolumesController,
     ExecSessionController,
   ],
   providers: [
@@ -109,6 +113,8 @@ import { LegalModule } from '../legal/legal.module';
     { provide: DEPLOYMENT_WAKER, useExisting: DeploymentQueue },
     { provide: VOLUME_STORE, useClass: PrismaVolumeStore },
     ApplicationVolumes,
+    VolumeCommands,
+    { provide: VOLUME_COPIES, useExisting: AgentActions },
     DeploymentPipeline,
     SuspendedDeployments,
     { provide: OBSERVATION_STORE, useClass: PrismaObservationStore },
@@ -125,6 +131,8 @@ import { LegalModule } from '../legal/legal.module';
   exports: [
     DEPLOYMENT_STORE,
     IMAGE_RESOLVER,
+    // The deletion of a database asks it before it removes the volume (ADR 0038, section 8).
+    VOLUME_COPIES,
     DeploymentWorker,
     PushWorker,
     ImageRetentionWorker,

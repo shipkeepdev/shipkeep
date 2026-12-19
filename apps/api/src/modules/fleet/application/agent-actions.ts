@@ -64,6 +64,8 @@ const WHILE_SUSPENDED: ReadonlySet<ActionKind> = new Set<ActionKind>([
   'configurePeers',
   'configurePrivateNetwork',
 ]);
+/** The actions that read or write a whole volume, which is not removed meanwhile. */
+const COPIES: readonly ActionKind[] = ['backupVolume', 'restoreVolume'];
 /** Largest history page; callers may ask for one more row to learn whether another page exists. */
 export const MAX_HISTORY_PAGE = 100;
 /** Most actions one deployment's timeline lists; callers may ask for one more. */
@@ -182,6 +184,26 @@ export class AgentActions {
         this.event('queued', record, input.actor, { idempotencyKey: record.idempotencyKey }),
       ]);
       return { id: record.id, created: true };
+    });
+  }
+
+  /**
+   * Whether the node copies this volume now, to a bucket or from one. Runs inside the caller's
+   * `runTenant`, with the volume's row locked: what asks for a copy locks it too.
+   */
+  async copying(
+    organizationId: string,
+    nodeId: string,
+    volume: string,
+    now: Date,
+  ): Promise<boolean> {
+    const copies = await this.store.unfinished(organizationId, nodeId, COPIES, now);
+    return copies.some(({ payload }) => {
+      const { action } = fromBinary(ActionRequestSchema, payload);
+      return (
+        (action.case === 'backupVolume' || action.case === 'restoreVolume') &&
+        action.value.volume === volume
+      );
     });
   }
 

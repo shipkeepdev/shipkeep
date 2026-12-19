@@ -57,6 +57,7 @@ describe('registered tenant routes for every role', () => {
       .replace(':environmentId', fixture.environmentId)
       .replace(':membershipId', fixture.actors.member.membershipId)
       .replace(':nodeId', nodeId)
+      .replace(':volumeId', nodeId)
       .replace(':applicationId', route.method === 'POST' ? 'invalid' : applicationId)
       .replace(':deploymentId', route.method === 'POST' ? 'invalid' : deploymentId)
       // Removing registry credentials accepts no body either: an invalid id stops it at validation.

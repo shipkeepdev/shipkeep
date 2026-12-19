@@ -117,6 +117,8 @@ describe('the volumes of an organization over HTTP', () => {
       measuredAt: '2026-12-19T10:00:00.000Z',
       usage: 'over',
       detachedAt: null,
+      serverRemoved: false,
+      removal: null,
       application: { id: applicationId, name: 'files' },
       database: null,
       project: { id: fixture.projectId, name: expect.any(String) as string },

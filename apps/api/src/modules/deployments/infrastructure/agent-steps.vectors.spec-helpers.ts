@@ -120,6 +120,7 @@ export function plannedActions(
         serverName: 'edge-1',
         serverRemoved: false,
         detachedAt: null,
+        removal: null,
       }));
     if (decision.kind === 'advance')
       deployment = { ...deployment, ...advance(deployment, new Date(0)) };

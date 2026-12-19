@@ -4,6 +4,7 @@ import type { RegistryLogin } from '../../registries/domain/registry-credential'
 
 import type { Application } from '../../apps/domain/application';
 import type { AgentActionView } from '../../fleet/domain/agent-action';
+import type { NodeRecord } from '../../fleet/domain/node';
 import type {
   AddressKey,
   HeldAddress,
@@ -200,7 +201,20 @@ export interface NewVolume {
 
 export interface VolumeFilter {
   readonly nodeId?: string;
+  readonly environmentId?: string;
   readonly usage?: 'high';
+}
+
+/** A volume whose removal is asked, and what tells whether its server can answer. */
+export interface RemovableVolume {
+  readonly volume: OwnedVolume;
+  readonly server: Pick<NodeRecord, 'status' | 'lastHeartbeatAt'>;
+}
+
+export const VOLUME_COPIES = Symbol('VolumeCopies');
+/** The copies of volumes under way on servers (AgentActions); runs inside `runTenant`. */
+export interface VolumeCopies {
+  copying(organizationId: string, nodeId: string, dockerName: string, now: Date): Promise<boolean>;
 }
 
 export const VOLUME_STORE = Symbol('VolumeStore');
@@ -223,9 +237,24 @@ export interface VolumeStore {
     volumes: readonly NewVolume[],
     now: Date,
   ): Promise<void>;
+  /** Until the transaction ends, no removal of the application's volumes is asked, and back. */
+  lockOfApplication(applicationId: string): Promise<void>;
+  /** Forgets a removal that failed: the volume is used again. */
   attach(ids: readonly string[], now: Date): Promise<void>;
   resize(id: string, sizeBytes: number, now: Date): Promise<void>;
   detach(ids: readonly string[], now: Date): Promise<void>;
+  /** Run under `runTenant(organizationId)`: a volume, whatever uses it. */
+  find(organizationId: string, id: string): Promise<OwnedVolume | undefined>;
+  /** A volume of this environment, locked until the transaction ends. */
+  lock(
+    environment: Pick<PipelineApplication, 'organizationId' | 'projectId' | 'environmentId'>,
+    id: string,
+  ): Promise<RemovableVolume | undefined>;
+  askRemoval(id: string, actionId: string, now: Date): Promise<void>;
+  /** The volume this action was asked to remove, when it still is the last one asked. */
+  removedBy(organizationId: string, actionId: string): Promise<OwnedVolume | undefined>;
+  /** Deletes the record of a detached volume. False when it is used, or gone. */
+  delete(id: string): Promise<boolean>;
 }
 
 export const OBSERVATION_STORE = Symbol('ObservationStore');

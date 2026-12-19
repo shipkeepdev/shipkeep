@@ -2,6 +2,7 @@ import { type ShipkeepConfig, volumePath } from '@shipkeep/config-schema';
 import { ConflictError, type PlacementRejection, usageLevel } from '@shipkeep/domain';
 
 import { sizeBytes } from './container-plan';
+import { type RemovalAsked, volumeRemoval } from './volume-removal';
 
 /** What `volumes[].size` is when it is left out (ADR 0038, section 9). */
 export const DEFAULT_VOLUME_SIZE = '5Gi';
@@ -23,6 +24,8 @@ export interface StoredVolume {
   readonly serverRemoved: boolean;
   /** Since when no release of the application mounts it. */
   readonly detachedAt: Date | null;
+  /** The removal of its data that was last asked, once its deletion was confirmed. */
+  readonly removal: RemovalAsked | null;
 }
 
 interface Named {
@@ -130,15 +133,22 @@ export function addedVolumeBytes(config: ShipkeepConfig, stored: readonly Stored
 /**
  * What the application needs before its release mounts its volumes on `nodeId`: the entries seen
  * for the first time are created there, the detached ones attached again. Refuses a volume whose
- * data is on another server, where placement should have put the release.
+ * data is on another server, where placement should have put the release, and one whose data is
+ * being deleted: its server may remove it at any moment.
  */
 export function claimVolumes(
   config: ShipkeepConfig,
   stored: readonly StoredVolume[],
   nodeId: string,
+  now: Date,
 ): { readonly create: readonly string[]; readonly attach: readonly StoredVolume[] } {
   const named = namedVolumes(config, stored);
   if (named.some((volume) => volume.nodeId !== nodeId)) throw volumesNotThere();
+  if (named.some((volume) => volumeRemoval(volume.removal, now)?.state === 'requested'))
+    throw new ConflictError(
+      'volume_being_removed',
+      'A volume of this application is being deleted, as it was asked. Nothing was started. Deploy again once it is gone, to start with a new one.',
+    );
   const known = new Set(named.map((volume) => volume.name));
   return {
     create: (config.volumes ?? []).map(({ name }) => name).filter((name) => !known.has(name)),
