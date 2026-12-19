@@ -39,9 +39,10 @@ import { DatabasePassword } from './database-password';
 import {
   configLines,
   connectionUrl,
+  coresText,
   databaseState,
   databaseWarning,
-  ENGINE_DATABASE,
+  engineDatabase,
   engineOf,
   failureSentences,
   linkedApplications,
@@ -51,6 +52,7 @@ import {
   refusalOf,
   rotationView,
 } from './database-view';
+import { formerServers, goesOn, isUnrestored, restoreNotice, SERVES } from './restore-view';
 
 type SectionKey =
   'general' | 'connection' | 'backups' | 'storage' | 'limits' | 'logs' | 'metrics' | 'danger';
@@ -174,6 +176,29 @@ export class DatabasePage {
     const failure = this.database()?.failure;
     return failure ? { text: this.sentences(failure), kept: failureSentences(failure).kept } : null;
   });
+  /** Something goes on: it is read again soon. */
+  private readonly soon = computed(() => {
+    const database = this.database();
+    return database !== null && (this.state()?.underway === true || goesOn(database));
+  });
+  /** It was created from a backup that it does not hold yet. */
+  protected readonly unrestored = computed(() => {
+    const database = this.database();
+    return database !== null && isUnrestored(database);
+  });
+  protected readonly restoring = computed(() => {
+    const database = this.database();
+    return database && restoreNotice(database);
+  });
+  /** Restored data serves in place of other data, which is kept. */
+  protected readonly replaced = computed(() => {
+    const restore = this.database()?.restore;
+    return restore?.inPlace === true && SERVES.has(restore.state);
+  });
+  protected readonly former = computed(() => {
+    const database = this.database();
+    return database && formerServers(database);
+  });
   /**
    * What did not hold while the database still runs: an update undone, a password not wholly
    * changed. Not beside a failure, which would contradict them.
@@ -196,6 +221,11 @@ export class DatabasePage {
         }
       : { text: rotationFailure, detail: null, applications: [], next: 'retry' as const };
   });
+  /** An ordinary change of password is under way: after a leak, one that cuts takes its place. */
+  protected readonly canCut = computed(() => {
+    const database = this.database();
+    return database?.state === 'rotating' && !database.rotationImmediate;
+  });
   protected readonly newer = computed(() => {
     const database = this.database();
     return database && this.can('update') ? newerVersion(database) : null;
@@ -207,13 +237,13 @@ export class DatabasePage {
   protected readonly fields = computed((): readonly Field[] => {
     const database = this.database();
     if (!database) return [];
-    const { cpuMillis, memoryBytes, diskBytes } = database;
+    const { cpuMillis, memoryBytes, dataMemoryBytes, diskBytes } = database;
     switch (this.section().k) {
       case 'general':
         return [
           { label: 'Name', value: database.name },
           { label: 'Image', value: database.image.replace(/@.*$/, '') },
-          { label: 'Database', value: ENGINE_DATABASE },
+          { label: 'Database', value: engineDatabase(database.engine) },
           { label: 'User', value: LOGIN },
           {
             label: 'Password',
@@ -236,8 +266,17 @@ export class DatabasePage {
         ];
       case 'limits':
         return [
-          { label: 'CPU', value: this.cores(cpuMillis) },
+          { label: 'CPU', value: coresText(this.i18n, cpuMillis) },
           { label: 'Memory', value: this.i18n.size(memoryBytes) },
+          ...(dataMemoryBytes === null
+            ? []
+            : [
+                {
+                  label: 'Room for data',
+                  hint: 'Its data stays in memory. Once this is full, it refuses writes and still reads.',
+                  value: this.i18n.size(dataMemoryBytes),
+                },
+              ]),
           { label: 'Disk', hint: 'What its server keeps for it', value: this.i18n.size(diskBytes) },
         ];
       default:
@@ -291,7 +330,7 @@ export class DatabasePage {
           void this.refresh();
           if (this.environmentName() === null || this.applications() === null) void this.around();
         },
-        this.state()?.underway ? UNDERWAY_MS : IDLE_MS,
+        this.soon() ? UNDERWAY_MS : IDLE_MS,
       );
       onCleanup(() => {
         clearInterval(timer);
@@ -426,19 +465,11 @@ export class DatabasePage {
   }
 
   /** A failure of the control plane, each of its parts in the interface's language. */
-  private sentences(failure: string): string {
+  protected sentences(failure: string): string {
     const colon = this.i18n.language() === 'fr' ? ' : ' : ': ';
     return failureSentences(failure)
       .sentences.map((parts) => parts.map((part) => this.i18n.t(part)).join(colon))
       .map((text) => (text.endsWith('.') ? text : `${text}.`))
       .join(' ');
-  }
-
-  private cores(cpuMillis: number): string {
-    const value = (cpuMillis / 1000).toLocaleString(
-      this.i18n.language() === 'fr' ? 'fr-FR' : 'en-US',
-      { maximumFractionDigits: 3 },
-    );
-    return this.i18n.t(cpuMillis <= 1000 ? '{n} core' : '{n} cores', { n: value });
   }
 }

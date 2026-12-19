@@ -77,6 +77,28 @@ describe('identity keyboard access in Chromium', () => {
     }
   });
 
+  it('reaches the empty table of a new Overview, which a phone has to scroll', async () => {
+    const context = await fixture.newContext();
+    const page: Page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'keyboard-overview@example.com');
+      await page.goto('/orgs');
+      await page.locator('#organization-name').fill('Keyboard overview');
+      await page.locator('#organization-slug').fill('keyboard-overview');
+      await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);
+      await submit(page, 'Create organization', '/api/v1/organizations', 201);
+      await page.getByText('No deployment yet.', { exact: true }).waitFor();
+      await page.setViewportSize({ width: 390, height: 1000 });
+      const table = page.getByRole('region', { name: 'Table of the recent deployments' });
+      await expect.poll(() => table.getAttribute('tabindex')).toBe('0');
+      await accessible(page);
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await expect.poll(() => page.locator('sk-overview-page [tabindex="0"]').count()).toBe(0);
+    } finally {
+      await context.close();
+    }
+  });
+
   it('exposes narrow token-table actions and supports keyboard scrolling after resize', async () => {
     const context = await fixture.newContext();
     const page: Page = await context.newPage();

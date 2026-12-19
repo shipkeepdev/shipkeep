@@ -9,7 +9,8 @@ import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
 import { I18n } from '../ui/i18n';
 
 import { type Database } from './database-api';
-import { BACKUP, DATABASE } from './database-view.spec-helpers';
+import { BACKUP, DATABASE, ENGINES, RESTORE, RESTORE_TEST } from './database-view.spec-helpers';
+import { VOLUME_BACKUP } from './volume-backup-view.spec-helpers';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const PROJECT = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
@@ -58,6 +59,7 @@ describe('the Databases pages (ADR 0038)', () => {
       [`GET ${O}/databases`]: () => json({ items: [placed(database)], truncated: false }),
       [`GET ${E}/databases/${DATABASE.id}`]: () => json(database),
       [`GET ${E}/databases/${DATABASE.id}/logs`]: () => json({ kept: true, lines: [] }),
+      [`GET ${E}/database-engines`]: () => json({ items: ENGINES }),
       [`GET ${E}/applications`]: () =>
         page([
           {
@@ -276,7 +278,8 @@ describe('the Databases pages (ADR 0038)', () => {
       answer = (request) =>
         request.json().then((value: unknown) => {
           body = value;
-          database = { ...DATABASE, state: 'rotating' };
+          const { immediately } = value as { immediately: boolean };
+          database = { ...DATABASE, state: 'rotating', rotationImmediate: immediately };
           return json(database);
         });
     });
@@ -300,8 +303,65 @@ describe('the Databases pages (ADR 0038)', () => {
         expect(body).toEqual({ immediately });
         expect(element().querySelector('.pill')?.textContent).toContain('changing its password');
         expect(button('Change')).toBeUndefined();
+        // Only a change that leaves the old password for a while can still be cut short.
+        expect(button('It leaked') === undefined).toBe(immediately);
       }
       expect(sent.every((call) => call.endsWith('/rotate-password'))).toBe(true);
+    });
+
+    it('can still be cut short while it changes without cutting', async () => {
+      database = { ...DATABASE, state: 'rotating' };
+      await open(detail);
+      await press('It leaked');
+      expect(text()).toContain('A change is under way, and the old password still works.');
+      expect(element().querySelector('#password-keep')).toBeNull();
+      // Nothing to choose: one way is left.
+      expect(element().querySelector('#password-leak')).toBeNull();
+      expect(document.activeElement?.textContent).toContain('The password leaked');
+      await press('Let the change go on');
+      expect(text()).not.toContain('The password leaked');
+      await press('It leaked');
+      await press('Change the password');
+      expect(body).toEqual({ immediately: true });
+      expect(button('It leaked')).toBeUndefined();
+    });
+
+    it('says that MySQL and MariaDB keep the connections that are open', async () => {
+      const open_ = 'Connections already open with it stay open';
+      await open(detail);
+      await press('Change');
+      expect(text()).not.toContain(open_);
+      database = { ...DATABASE, engine: 'mariadb', major: '11.8', port: 3306 };
+      await open(`/orgs/${ORG}/databases`);
+      await open(detail);
+      expect(text()).toContain('MariaDB 11.8 · Client Lumen · production');
+      await press('Change');
+      expect(text()).toContain(open_);
+      await open(`${detail}?section=connection`);
+      expect(text()).toContain('mysql://app:•••@pg-factures.production.lumen.internal:3306/app');
+    });
+
+    it('says how much of its memory the data of Redis may fill, and what happens then', async () => {
+      TestBed.inject(I18n).use('fr');
+      const full = 'Une fois cette place pleine, les écritures sont refusées';
+      await open(`${detail}?section=limits`);
+      expect(text()).not.toContain(full);
+      database = {
+        ...DATABASE,
+        engine: 'redis',
+        major: '8.2',
+        port: 6379,
+        dataMemoryBytes: Math.floor(0.33 * 2 ** 30),
+      };
+      await open(`/orgs/${ORG}/databases`);
+      await open(`${detail}?section=limits`);
+      expect(text()).toContain('Redis 8.2');
+      expect(text()).toContain(full);
+      expect(text()).toContain('338');
+      // It does not say which password opened a connection either.
+      await open(detail);
+      await press('Modifier');
+      expect(text()).toContain('Les connexions déjà ouvertes');
     });
 
     it('names the apps that still have the old one, with a way to finish', async () => {
@@ -463,8 +523,163 @@ describe('the Databases pages (ADR 0038)', () => {
       expect(text()).toContain('Only the first 200 databases are listed, by name.');
       expect(text()).toContain('no schedule');
       expect(element().querySelector('ul[aria-label="Backups"]')).toBeNull();
-      // Restoring does not exist yet: nothing promises it.
-      expect(text()).not.toContain('Restore');
+    });
+
+    it('restores the one chosen in the list, in the panel beside it', async () => {
+      const failed = { ...good, id: 'b4', state: 'failed', sizeBytes: null } as const;
+      const gone = { ...good, id: 'b5', destination: { ...good.destination, targetId: null } };
+      const other = { ...database, id: DATABASE.id.replace(/1$/, '2'), name: 'zz-archives' };
+      backups = [good, failed, gone];
+      routes[`GET ${O}/databases`] = () =>
+        json({ items: [placed(database), placed(other)], truncated: false });
+      routes[`GET ${E}/databases/${other.id}/backups`] = () => json({ items: [] });
+      await open(`/orgs/${ORG}/databases`);
+      const panel = () =>
+        element().querySelector('[aria-labelledby=restore-title]')?.textContent ?? '';
+      expect(panel()).toContain('Choose a backup');
+      // One that failed holds nothing, and nobody can read a storage that was removed.
+      const lines = [...element().querySelectorAll('ul[aria-label="Backups"] li')];
+      expect(lines.map((line) => line.textContent.includes('Restore'))).toEqual([
+        true,
+        false,
+        false,
+      ]);
+      await press('Restore');
+      expect(panel()).toContain('Backup of');
+      expect(button('Create pg-factures-restore')).toBeDefined();
+      // Given up and chosen again at once, before the page is drawn in between.
+      button('Cancel')?.click();
+      button('Restore')?.click();
+      await settle();
+      expect(button('Create pg-factures-restore')).toBeDefined();
+      element()
+        .querySelector<HTMLButtonElement>('button[aria-label="Backups of zz-archives"]')
+        ?.click();
+      await settle();
+      expect(panel()).toContain('Choose a backup');
+    });
+
+    it('restores one under its line, and opens the new database while it is filled', async () => {
+      const restored = {
+        ...database,
+        id: DATABASE.id.replace(/1$/, '9'),
+        name: 'pg-factures-restore',
+        state: 'restoring',
+        restore: RESTORE,
+      } as const;
+      routes[`GET ${E}/databases/${restored.id}`] = () => json(restored);
+      routes[`GET ${E}/bindings`] = () => json({ items: [], nextCursor: null });
+      routes[`POST ${E}/backups/${good.id}/restore`] = () => json(restored, 201);
+      await open(`${detail}?section=backups`);
+      const line = () => element().querySelector('ul[aria-label="Backups"] li');
+      // The destructive one steps back: an icon, after the one people come for.
+      expect(
+        [...(line()?.querySelectorAll('button') ?? [])].map((one) => one.textContent.trim()),
+      ).toEqual(['Restore', 'Delete']);
+      await press('Restore');
+      expect(line()?.querySelector('[aria-labelledby=restore-title]')).not.toBeNull();
+      await press('Delete');
+      expect(line()?.querySelector('[aria-labelledby=restore-title]')).toBeNull();
+      await press('Keep the backup');
+      await press('Restore');
+      await press('Create pg-factures-restore');
+      expect(sent).toEqual([`POST ${E}/backups/${good.id}/restore`]);
+      expect(element().querySelector('h1')?.textContent).toBe('pg-factures-restore');
+      expect(text()).toContain('being restored');
+      expect(text()).toContain('It is being filled with its backup');
+      expect(button('Restart')).toBeUndefined();
+    });
+
+    it('restores one in place, then says where it stands at the top of the page', async () => {
+      routes[`GET ${E}/bindings`] = () => json({ items: [], nextCursor: null });
+      const bodies: unknown[] = [];
+      answer = async (request) => {
+        bodies.push(await request.json());
+        if (request.url.endsWith('/confirmations')) return json({ id: 'c', token: 'tk' }, 201);
+        database = { ...database, restore: { ...RESTORE, inPlace: true } };
+        return json(database, 202);
+      };
+      await open(`${detail}?section=backups`);
+      expect(text()).toContain('A restore goes into a new database by default');
+      await press('Restore');
+      await press('In place');
+      const name = element().querySelector<HTMLInputElement>('#restore-name');
+      if (!name) throw new Error('missing name');
+      name.value = 'pg-factures';
+      name.dispatchEvent(new Event('input'));
+      harness.fixture.detectChanges();
+      await press('Restore in place');
+      expect(bodies).toEqual([
+        { action: 'database.restore', target: DATABASE.id, name: 'pg-factures' },
+        { confirmation: 'tk' },
+      ]);
+      expect(sent.at(-1)).toBe(`POST ${B}/${good.id}/restore`);
+      expect(text()).toContain('A backup is being restored beside it');
+      // It runs, and nothing else can be asked of it.
+      expect(text()).toContain('live');
+      expect(button('Restart')).toBeUndefined();
+      expect(button('Back up')).toBeUndefined();
+    });
+
+    it('says what a restore in place left undone, with the server it left behind', async () => {
+      database = {
+        ...database,
+        restore: {
+          ...RESTORE,
+          inPlace: true,
+          state: 'incomplete',
+          failure: 'secret words',
+          applications: [
+            { id: APP, name: 'api-facturation', reason: 'volumes', message: 'secret words' },
+          ],
+        },
+        formerServers: [{ id: 'n9', name: 'srv-old-1' }],
+      };
+      await open(detail);
+      expect(text()).toContain('srv-old-1 does not answer, and may still run this database');
+      expect(text()).toMatch(/api-facturation\s*its volumes are on another server/);
+      expect(text()).not.toContain('secret words');
+      expect(button('Back up')).toBeDefined();
+      await open(`${detail}?section=storage`);
+      const there = [...element().querySelectorAll('a')].find(
+        (one) => one.textContent === 'See it there',
+      );
+      expect(there?.getAttribute('href')).toBe(
+        `/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}`,
+      );
+      database = {
+        ...database,
+        formerServers: [],
+        restore: {
+          ...RESTORE,
+          inPlace: true,
+          state: 'failed',
+          failure: 'The backup was not restored: the archive is not in the bucket.',
+        },
+      };
+      await open(`/orgs/${ORG}/servers`);
+      await open(detail);
+      expect(text()).toContain('did not hold: this database has the data it had.');
+      expect(text()).toContain('the archive is not in the bucket.');
+    });
+
+    it('says in French that a restore failed, and what starting the database does', async () => {
+      TestBed.inject(I18n).use('fr');
+      database = {
+        ...database,
+        state: 'failed',
+        failure: 'The archive is not in the bucket.',
+        restore: {
+          ...RESTORE,
+          state: 'failed',
+          failure: 'The archive is not in the bucket.',
+          endedAt: hours(0.5),
+        },
+      };
+      await open(detail);
+      expect(alert()).toContain('La démarrer restaure sa sauvegarde de nouveau, depuis le début.');
+      expect(alert()).not.toContain('ses données');
+      expect(button('Démarrer')).toBeDefined();
     });
 
     it('makes one now, follows it and can give it up', async () => {
@@ -530,8 +745,13 @@ describe('the Databases pages (ADR 0038)', () => {
       await settle();
       // The page reads the database again meanwhile: what was chosen stays.
       database = { ...database };
+      // Proposed with its cost, and off until someone wants it.
+      expect(text()).toContain('some storages charge for that');
+      const tests = element().querySelector<HTMLInputElement>('#schedule-tests');
+      expect(tests?.checked).toBe(false);
+      tests?.click();
       await press('Save the schedule');
-      expect(body).toEqual({ cron: '30 23 * * 0', keep: 14 });
+      expect(body).toEqual({ cron: '30 23 * * 0', keep: 14, restoreTests: true });
       expect(sent).toEqual([`POST ${E}/databases/${DATABASE.id}/backup-schedule`]);
       expect(element().querySelector('form')).toBeNull();
     });
@@ -614,19 +834,29 @@ describe('the Databases pages (ADR 0038)', () => {
             of('pg-ancienne-1', 'o1'),
             of('pg-ancienne-1', 'o2'),
             of('pg-ancienne-2', 'o3'),
-            // One of a volume, which this page has no name for.
-            { ...of('files-data', 'o4'), subject: 'volume', databaseName: null, engine: null },
+            // Asked for apart too, in a list of its own.
+            {
+              ...VOLUME_BACKUP,
+              id: 'v1',
+              volumeId: null,
+              applicationId: null,
+              destination: { ...good.destination, objectKey: 'volumes/shop-uploads-1/x.tar.age' },
+            },
           ],
           truncated: true,
         });
       await open(`/orgs/${ORG}/databases`);
       // Asked for apart: those of live databases would fill the list (the API's own test).
       expect(asked).toContain(`${E}/backups?deleted=true`);
+      expect(asked).toContain(`${E}/backups?deleted=true&subject=volume`);
       const section = () => element().querySelector('[aria-labelledby=orphans-title]');
       const rows = [...(section()?.querySelectorAll('li') ?? [])].map((row) =>
         row.textContent.replace(/\s+/g, ' '),
       );
-      expect(rows).toHaveLength(2);
+      expect(rows).toHaveLength(3);
+      expect(section()?.querySelector('h2')?.textContent).toContain('databases and volumes');
+      // Its archive goes back into an application, from that one's page.
+      expect(rows[2]).toContain('web · uploads Volume · Client Lumen · production · 1 good backup');
       expect(rows[0]).toContain('PostgreSQL 18 · Client Lumen · production · 2 good backups');
       expect(rows[1]).toContain('1 good backup');
       expect(section()?.textContent).toContain(
@@ -636,6 +866,13 @@ describe('the Databases pages (ADR 0038)', () => {
       expect(section()?.querySelectorAll('ul ul li')).toHaveLength(2);
       // Who does not administer the environment reads them, without a button that fails.
       expect(button('Delete')).toBeUndefined();
+      const restore = [...(section()?.querySelectorAll('button') ?? [])].find(
+        (one) => one.textContent.trim() === 'Restore',
+      );
+      restore?.click();
+      await settle();
+      expect(section()?.textContent).toContain('is created with its data');
+      expect(button('Create pg-ancienne-restore')).toBeDefined();
       routes[`GET ${E}/backups`] = () => json({}, 503);
       await open(`/orgs/${ORG}/servers`);
       await open(`/orgs/${ORG}/databases`);
@@ -686,6 +923,77 @@ describe('the Databases pages (ADR 0038)', () => {
     });
   });
 
+  describe('its restore tests (ADR 0038, section 7)', () => {
+    const B = `${E}/databases/${DATABASE.id}/backups`;
+    const schedule = {
+      cron: '0 2 * * *',
+      keep: 14,
+      retention: 'shipkeep' as const,
+      nextRunAt: '2026-12-20T02:00:00Z',
+      skipped: null,
+    };
+    const stand = (
+      restoreTests: Partial<Database['backup']['restoreTests']>,
+      restoreTest: typeof BACKUP.restoreTest,
+    ) => {
+      database = {
+        ...database,
+        backup: {
+          ...DATABASE.backup,
+          level: 'current',
+          lastSucceededAt: BACKUP.endedAt,
+          schedule,
+          restoreTests: { ...DATABASE.backup.restoreTests, enabled: true, ...restoreTests },
+        },
+      };
+      routes[`GET ${B}`] = () => json({ items: [{ ...BACKUP, restoreTest }] });
+    };
+
+    it('show that a backup came back', async () => {
+      stand({ level: 'current', lastPassedAt: new Date().toISOString() }, RESTORE_TEST);
+      await open(`${detail}?section=backups`);
+      expect(text()).toContain('every week, the last test passed just now');
+      expect(text()).toContain('encrypted, verified');
+      expect(element().querySelector('[role=alert]')).toBeNull();
+      await open(`/orgs/${ORG}/databases`);
+      expect(text()).toContain('encrypted, verified');
+    });
+
+    it('say in red, in French, that one would not, and why, in the words of the page', async () => {
+      TestBed.inject(I18n).use('fr');
+      const failed = {
+        ...RESTORE_TEST,
+        state: 'failed',
+        reason: 'archive_missing',
+        message: 'secret words',
+      } as const;
+      stand({ level: 'failed', last: failed }, failed);
+      await open(`${detail}?section=backups`);
+      const alert = element().querySelector('[role=alert]')?.textContent;
+      expect(alert).toContain('La dernière sauvegarde testée ne reviendrait pas');
+      expect(alert).toContain("L'archive n'est plus dans le bucket.");
+      expect(element().querySelector('ul[aria-label="Sauvegardes"]')?.textContent).toContain(
+        'ne reviendrait pas',
+      );
+      expect(text()).not.toContain('secret words');
+    });
+
+    it('tell that one was not run, and what its server still holds, without alarm', async () => {
+      const skipped = {
+        ...RESTORE_TEST,
+        state: 'skipped',
+        reason: 'no_memory',
+        clearing: true,
+      } as const;
+      stand({ level: 'pending', nextAt: '2026-12-20T02:00:00Z', last: skipped }, skipped);
+      await open(`${detail}?section=backups`);
+      expect(text()).toContain('The last test was not run. The server had no memory left');
+      expect(text()).toContain('It goes by itself.');
+      expect(text()).toContain('stored, encrypted');
+      expect(element().querySelector('[role=alert]')).toBeNull();
+    });
+  });
+
   describe('creating one', () => {
     const type = (id: string, value: string) => {
       const field = element().querySelector<HTMLInputElement | HTMLSelectElement>(
@@ -731,6 +1039,119 @@ describe('the Databases pages (ADR 0038)', () => {
         diskBytes: 10 * 2 ** 30,
       });
       expect(element().querySelector('h1')?.textContent).toBe('pg-factures');
+    });
+
+    it('offers each engine with its own versions and least memory, the one asked for chosen', async () => {
+      let body: unknown;
+      answer = (request) =>
+        request.json().then((value: unknown) => {
+          body = value;
+          return json({ ...DATABASE, engine: 'mariadb', state: 'creating' }, 201);
+        });
+      const chosen = () =>
+        element().querySelector<HTMLInputElement>('input[name=database-engine]:checked')?.id;
+      const versions = () =>
+        [...element().querySelectorAll('#database-version option')].map((one) => one.textContent);
+      await open(`/orgs/${ORG}/databases/new?engine=mysql`);
+      expect(chosen()).toBe('database-engine-mysql');
+      expect(versions()).toEqual(['9.7', '8.4']);
+      expect(element().querySelector<HTMLInputElement>('#database-name')?.placeholder).toBe(
+        'mysql-boutique',
+      );
+      expect(text()).toContain('From 0.5 to 1024');
+      type('name', 'ma-base');
+      type('memoryGib', '0.25');
+      await press('Create the database');
+      expect(sent).toEqual([]);
+      expect(element().querySelector('#database-memoryGib')?.getAttribute('aria-invalid')).toBe(
+        'true',
+      );
+      // MariaDB runs with that much, and its versions replace MySQL's.
+      element().querySelector<HTMLInputElement>('#database-engine-mariadb')?.click();
+      await settle();
+      expect(versions()).toEqual(['12.3', '11.8']);
+      expect(element().querySelector<HTMLInputElement>('#database-version')?.value).toBe('12.3');
+      await press('Create the database');
+      expect(body).toMatchObject({
+        name: 'ma-base',
+        engine: 'mariadb',
+        major: '12.3',
+        memoryBytes: 2 ** 28,
+      });
+    });
+
+    it('says what Redis holds of the memory chosen, and gives its disk what that takes', async () => {
+      let body: unknown;
+      answer = (request) =>
+        request.json().then((value: unknown) => {
+          body = value;
+          return json({ ...DATABASE, engine: 'redis', state: 'creating' }, 201);
+        });
+      const disk = () => element().querySelector<HTMLInputElement>('#database-diskGib');
+      await open(`/orgs/${ORG}/databases/new?engine=redis`);
+      expect(text()).toContain('Redis keeps its data in memory: 338');
+      expect(text()).toContain('it refuses writes and still reads');
+      expect(disk()?.value).toBe('10');
+      // Nobody chose the disk: it follows.
+      type('memoryGib', '16');
+      await settle();
+      expect(text()).toContain('Redis keeps its data in memory: 5.3');
+      expect(disk()?.value).toBe('22');
+      expect(text()).toContain('From 22 to 1024');
+      // Somebody did: it stays, and is refused.
+      type('diskGib', '21');
+      type('name', 'sessions');
+      await press('Create the database');
+      expect(sent).toEqual([]);
+      expect(disk()?.getAttribute('aria-invalid')).toBe('true');
+      type('diskGib', '22');
+      await press('Create the database');
+      expect(body).toMatchObject({
+        engine: 'redis',
+        memoryBytes: 2 ** 34,
+        diskBytes: 22 * 2 ** 30,
+      });
+      // The other engines say nothing of it.
+      await open(`/orgs/${ORG}/databases/new?engine=mysql`);
+      expect(text()).not.toContain('keeps its data in memory');
+    });
+
+    it('creates nothing while the engines are not read, and reads them again when asked', async () => {
+      const engines = routes[`GET ${E}/database-engines`];
+      routes[`GET ${E}/database-engines`] = () => json({}, 503);
+      await open(`/orgs/${ORG}/databases/new?engine=unheard-of`);
+      expect(alert()).toContain('The engines could not be read.');
+      expect(button('Create the database')?.disabled).toBe(true);
+      if (engines) routes[`GET ${E}/database-engines`] = engines;
+      await press('Try again');
+      expect(alert()).toBe('');
+      expect(element().querySelectorAll('input[name=database-engine]')).toHaveLength(4);
+      // One that is not offered is not chosen.
+      expect(
+        element().querySelector<HTMLInputElement>('#database-engine-postgresql')?.checked,
+      ).toBe(true);
+      expect(button('Create the database')?.disabled).toBe(false);
+    });
+
+    it('is where the cards of a new resource lead, each with its engine', async () => {
+      await open(`/orgs/${ORG}/new`);
+      for (const [name, engine] of [
+        ['MySQL', 'mysql'],
+        ['MariaDB', 'mariadb'],
+        ['Redis', 'redis'],
+        ['PostgreSQL', 'postgresql'],
+      ]) {
+        await open(`/orgs/${ORG}/new`);
+        const card = [...element().querySelectorAll('sk-brand')]
+          .map((logo) => logo.closest('.rounded-2xl'))
+          .find((one) => one?.querySelector('.font-medium')?.textContent.trim().startsWith(name));
+        expect(card?.textContent).toContain('available');
+        card?.querySelector('button')?.click();
+        await settle();
+        expect(
+          element().querySelector<HTMLInputElement>(`#database-engine-${engine}`)?.checked,
+        ).toBe(true);
+      }
     });
 
     it('sends nothing the control plane would refuse, and says what it accepts', async () => {

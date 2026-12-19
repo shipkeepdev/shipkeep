@@ -403,8 +403,8 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M5.1e** `databases` in `shipkeep.yml`: the connection string as a secret, placement beside the database.
   - [x] **M5.1f** Deletion, password rotation, minor updates.
   - [x] **M5.1g** The Databases pages and the CLI.
-  - [ ] **M5.1h** MariaDB and MySQL, with their dumps and restores (**action**).
-  - [ ] **M5.1i** Redis, the same (**action**).
+  - [x] **M5.1h** MariaDB and MySQL, with their dumps and restores (**action**).
+  - [x] **M5.1i** Redis, the same (**action**).
   - [ ] **M5.1j** MongoDB, the same (**action**).
   - Acceptance: each engine created, connected from an app, restarted without data loss.
 - [ ] **M5.2 Backup targets and backups** (C + A + W, #229). Depends: M5.1d; M5.2a and M5.2b depend on nothing.
@@ -421,7 +421,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - A restore in place goes into a new volume beside the old one, then switches, on a confirmation; the agent refuses a target that holds data (ADR 0038, which amends ADR 0013).
   - [x] **M5.3a** `RestoreDatabase` for PostgreSQL (**action**).
   - [x] **M5.3b** Restore into a new database on any server, and in place.
-  - [ ] **M5.3c** Restores in the web and the CLI.
+  - [x] **M5.3c** Restores in the web and the CLI.
   - [x] **M5.3d** `BackupVolume` and `RestoreVolume`, and moving an application with a volume (**action**).
   - [x] **M5.3e** Weekly restore tests in scratch volumes (**action**).
   - [ ] **M5.3f** Guides, a restore by hand with the recovery key, acceptance on real servers. On AWS itself, check that S3 compares the `Content-MD5` of a part, which its signed address does not cover.

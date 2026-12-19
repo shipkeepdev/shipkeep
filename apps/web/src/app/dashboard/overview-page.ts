@@ -8,6 +8,7 @@ import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
 import { ShellContext } from '../shell/shell-context';
 import { Count, I18n, T, type TextValues } from '../ui/i18n';
+import { ScrollRegion } from '../ui/scroll-region';
 import { OverviewStore } from '../workspace/overview-store';
 import {
   ageSeconds,
@@ -56,7 +57,7 @@ const DAY = 24 * 60 * 60 * 1000;
 /** 01 Overview: what runs, what is wrong and what happened, for the whole organization. */
 @Component({
   selector: 'sk-overview-page',
-  imports: [Count, Icon, RequestsChart, RouterLink, T],
+  imports: [Count, Icon, RequestsChart, RouterLink, ScrollRegion, T],
   providers: [OverviewStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './overview-page.html',
