@@ -43,13 +43,20 @@ export class PrismaDatabaseStore implements DatabaseStore {
     private readonly envelope: EnvelopeService,
   ) {}
 
-  async create(database: Database, place: DatabasePlace): Promise<void> {
+  async create(database: Database, place: DatabasePlace, administrator?: Secret): Promise<void> {
     const { client } = this.unitOfWork;
     // A new database has had no rotation.
     const { memoryBytes, diskBytes, rotationProblem: _, ...columns } = database;
     const { organizationId, projectId, environmentId, createdAt, updatedAt } = database;
     const insertion = client.database.createMany({
-      data: { ...columns, memoryBytes: BigInt(memoryBytes), diskBytes: BigInt(diskBytes) },
+      data: {
+        ...columns,
+        memoryBytes: BigInt(memoryBytes),
+        diskBytes: BigInt(diskBytes),
+        administratorPasswordEnc: administrator
+          ? await this.encrypted(database, 'administrator', administrator)
+          : null,
+      },
     });
     await insertion.catch(nameTaken);
     await client.allocation.createMany({
@@ -171,14 +178,16 @@ export class PrismaDatabaseStore implements DatabaseStore {
     return moved.count === 1;
   }
 
+  async administrator(database: Owned): Promise<Secret | undefined> {
+    const row = await this.unitOfWork.client.database.findFirst({
+      where: { id: database.id },
+      select: { administratorPasswordEnc: true },
+    });
+    return this.decrypted(database, 'administrator', row?.administratorPasswordEnc);
+  }
+
   async keepConfirmation(database: Database, token: Secret): Promise<void> {
-    const removalConfirmationEnc = new Uint8Array(
-      await this.envelope.encryptFor(
-        scope(database),
-        purpose(database),
-        Buffer.from(token.expose(), 'utf8'),
-      ),
-    );
+    const removalConfirmationEnc = await this.encrypted(database, 'deletion', token);
     await this.unitOfWork.client.database.updateMany({
       where: { id: database.id, state: 'deleting' },
       data: { removalConfirmationEnc },
@@ -190,13 +199,29 @@ export class PrismaDatabaseStore implements DatabaseStore {
       where: { id: database.id },
       select: { removalConfirmationEnc: true },
     });
-    if (!row?.removalConfirmationEnc) return undefined;
-    const token = await this.envelope.decryptFor(
-      scope(database),
-      purpose(database),
-      Buffer.from(row.removalConfirmationEnc),
+    return this.decrypted(database, 'deletion', row?.removalConfirmationEnc);
+  }
+
+  private async encrypted(
+    database: Owned,
+    what: Purpose,
+    value: Secret,
+  ): Promise<Uint8Array<ArrayBuffer>> {
+    const bytes = Buffer.from(value.expose(), 'utf8');
+    return new Uint8Array(
+      await this.envelope.encryptFor(scope(database), purpose(database, what), bytes),
     );
-    return new Secret(token.toString('utf8'));
+  }
+
+  private async decrypted(
+    database: Owned,
+    what: Purpose,
+    value: Uint8Array | null | undefined,
+  ): Promise<Secret | undefined> {
+    if (!value) return undefined;
+    const bytes = Buffer.from(value);
+    const text = await this.envelope.decryptFor(scope(database), purpose(database, what), bytes);
+    return new Secret(text.toString('utf8'));
   }
 
   async delete(id: string, now: Date): Promise<void> {
@@ -330,11 +355,14 @@ function backupsOf(
   };
 }
 
-function scope({ environmentId }: Database): string {
+/** What is kept encrypted with a database: each value opens for its own use and its own row alone. */
+type Owned = Pick<Database, 'id' | 'environmentId'>;
+type Purpose = 'administrator' | 'deletion';
+function scope({ environmentId }: Owned): string {
   return `environment:${environmentId}`;
 }
-function purpose({ id }: Database): string {
-  return `database-deletion:${id}`;
+function purpose({ id }: Owned, what: Purpose): string {
+  return `database-${what}:${id}`;
 }
 
 /** Nothing while a database lacks its place: both are written with it, and go with it. */
@@ -345,7 +373,15 @@ function stored(
   restore: Restore | null,
   formerServers: StoredDatabase['formerServers'],
 ): StoredDatabase[] {
-  const { allocations, memoryBytes, diskBytes, removalConfirmationEnc: _, ...columns } = row;
+  const {
+    allocations,
+    memoryBytes,
+    diskBytes,
+    // Neither leaves this store but by the method that is named for it.
+    removalConfirmationEnc: _confirmation,
+    administratorPasswordEnc: _administrator,
+    ...columns
+  } = row;
   const [allocation] = allocations as (Row['allocations'][number] | undefined)[];
   if (!allocation || volume === undefined) return [];
   const { observation, node } = allocation;

@@ -77,9 +77,15 @@ export const DATABASE_STORE = Symbol('DatabaseStore');
 export interface DatabaseStore {
   /**
    * Records a database with its container's allocation and its volume, on the server placement
-   * chose. Refused when the environment has an application or a database of that name.
+   * chose. Refused when the environment has an application or a database of that name. `administrator`
+   * is the password of its engine's, where that one has any.
    */
-  create(database: Database, place: DatabasePlace): Promise<void>;
+  create(database: Database, place: DatabasePlace, administrator?: Secret): Promise<void>;
+  /**
+   * The password of its engine's administrator, where that one has any: for the actions on the
+   * database alone. It is drawn with the database, and a rotation leaves it.
+   */
+  administrator(database: Pick<Database, 'id' | 'environmentId'>): Promise<Secret | undefined>;
   find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined>;
   byId(id: string): Promise<StoredDatabase | undefined>;
   list(target: DatabaseTarget): Promise<StoredDatabase[]>;

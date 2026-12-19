@@ -215,17 +215,23 @@ describe('a restore test of a backup (ADR 0038, section 7)', () => {
 
   it('takes little room: one processor, 1 GiB, and the disk that the data takes', () => {
     const large = { cpuMillis: 8000, memoryBytes: 64 * GiB, diskBytes: 500 * GiB };
-    expect(scratchSize(large, 3 * GiB, GiB / 4)).toEqual({
+    const least = (memoryBytes: number, diskBytes = 0) => ({ memoryBytes, diskBytes });
+    expect(scratchSize(large, 3 * GiB, least(GiB / 4))).toEqual({
       cpuMillis: 1000,
       memoryBytes: GiB,
       diskBytes: 4 * GiB,
     });
     const small = { cpuMillis: 250, memoryBytes: GiB / 4, diskBytes: GiB };
-    expect(scratchSize(small, GiB, GiB / 4)).toEqual(small);
-    expect(scratchSize(small, null, GiB / 2)).toEqual({ ...small, memoryBytes: GiB / 2 });
-    expect(scratchSize(large, null, 2 * GiB)).toMatchObject({
+    expect(scratchSize(small, GiB, least(GiB / 4))).toEqual(small);
+    expect(scratchSize(small, null, least(GiB / 2))).toEqual({ ...small, memoryBytes: GiB / 2 });
+    expect(scratchSize(large, null, least(2 * GiB))).toMatchObject({
       memoryBytes: 2 * GiB,
       diskBytes: 500 * GiB,
+    });
+    // One that loads its data in memory, from a file.
+    expect(scratchSize(large, 3 * GiB, least(64 * GiB, 7 * GiB))).toMatchObject({
+      memoryBytes: 64 * GiB,
+      diskBytes: 7 * GiB,
     });
     expect(
       (['cpu', 'memory', 'disk', 'volume_over_size', 'not_ready'] as const).map(noRoom),

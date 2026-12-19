@@ -20,8 +20,8 @@ export type RestoreTestState = (typeof RESTORE_TEST_STATES)[number];
 
 /** Why one failed: as it is now, this backup would not come back, or not whole. */
 const FAILED = {
-  tables_differ: 'The restored data does not have as many tables as the backup recorded.',
-  not_counted: 'The restored database did not answer when its tables were counted.',
+  tables_differ: 'The restored data does not have as many tables, or keys, as the backup recorded.',
+  not_counted: 'The restored database did not answer when what it holds was counted.',
   restore_failed: 'The engine refused what the backup holds.',
   restore_denied: "The backup holds what only the engine's administrator may create.",
   archive_missing: 'The archive is not in the bucket any more.',
@@ -48,7 +48,7 @@ const SKIPPED = {
   engine_not_started: 'The scratch database did not accept connections.',
   interrupted: "The server's agent stopped during the test.",
   out_of_memory:
-    'The scratch database ran out of memory: a test gives it 1 GiB at most. The backup may well come back into a database with more.',
+    'The scratch database ran out of memory: a test gives it 1 GiB at most, or all that the database had where its data is in memory. The backup may well come back into a database with more.',
   not_run: 'The test could not be run on the server.',
 } as const;
 const TEXTS = { ...FAILED, ...SKIPPED };
@@ -165,18 +165,21 @@ export function restoreTestLevel(
 /**
  * The room of a scratch database, which serves nobody: never more than one processor and 1 GiB, so
  * that it takes little from what runs there, but for an engine that needs more to start; and the disk
- * that the data takes now, with 1 GiB for what the engine writes while it is filled. All the disk the
- * database was given, before its server measured it.
+ * that the data takes now, with 1 GiB for what the engine writes while it is filled, or what it needs to
+ * restore. All the disk the database was given, before its server measured it.
  */
 export function scratchSize(
   { cpuMillis, memoryBytes, diskBytes }: Pick<Backup, 'cpuMillis' | 'memoryBytes' | 'diskBytes'>,
   usedBytes: number | null,
-  leastMemoryBytes: number,
+  least: { readonly memoryBytes: number; readonly diskBytes: number },
 ): Pick<RestoreTest, 'cpuMillis' | 'memoryBytes' | 'diskBytes'> {
   return {
     cpuMillis: Math.min(cpuMillis, 1000),
-    memoryBytes: Math.max(Math.min(memoryBytes, GiB), leastMemoryBytes),
-    diskBytes: usedBytes === null ? diskBytes : Math.min(diskBytes, usedBytes + GiB),
+    memoryBytes: Math.max(Math.min(memoryBytes, GiB), least.memoryBytes),
+    diskBytes:
+      usedBytes === null
+        ? diskBytes
+        : Math.max(Math.min(diskBytes, usedBytes + GiB), least.diskBytes),
   };
 }
 
@@ -338,7 +341,7 @@ function lastRound(steps: ReadonlyMap<string, StepOutcome>, step: string) {
 function reasonOf(step: TestStep, { state, reason }: StepOutcome): RestoreTestReason {
   if (state === 'expired' || state === 'cancelled') return 'server_unreachable';
   if (step === 'probe') return reason && TOO_OLD.has(reason) ? 'agent_outdated' : 'not_run';
-  if (reason === 'disk_full') return 'no_disk';
+  if (reason === 'disk_full' || reason === 'restore_no_room') return 'no_disk';
   if (reason === 'out_of_memory') return 'out_of_memory';
   if (step === 'pull') return 'image_not_pulled';
   if (reason === 'database_not_ready') return 'engine_not_started';

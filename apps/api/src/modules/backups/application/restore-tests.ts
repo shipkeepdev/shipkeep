@@ -22,8 +22,9 @@ import {
 import { DATABASE_STORE, type DatabaseStore } from '../../data/application/ports';
 import { ENGINE_LOGIN, newPassword, runsDatabases } from '../../data/domain/database';
 import { refusal } from '../../data/domain/database-placement';
-import { databaseToRestore } from '../../data/domain/database-restore';
+import { databaseToRestore, restoreRoomBytes } from '../../data/domain/database-restore';
 import { ENGINES } from '../../data/domain/engine-catalogue';
+import { engineRuntime } from '../../data/domain/engine-runtime';
 import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
 import { type NodeView, schedulableNodes } from '../../deployments/domain/placement';
 import { MAX_ACTION_LIFETIME_MS } from '../../fleet/domain/agent-action';
@@ -154,7 +155,8 @@ export class RestoreTests {
     const archive = await this.restores.archive(organizationId, backupId).catch(refused);
     if (!archive) return this.end(test, backup, NOT_RUN, now);
     const deadline = new Date(now.getTime() + MAX_ACTION_LIFETIME_MS);
-    const action = restoreAction(backup, test, archive, await this.login(backup));
+    const login = await this.login(backup);
+    const action = restoreAction(backup, test, archive, login, await this.administrator(backup));
     const actionId = await this.ask(test, key, action, now, deadline);
     await this.tests.change(backupId, { actionId }, now);
     return WAIT;
@@ -179,8 +181,7 @@ export class RestoreTests {
     if (!backup) return 'done';
 
     const { nodeId } = stored.place;
-    const least = ENGINES.find(({ id }) => id === backup.engine)?.minMemoryBytes ?? 0;
-    const size = scratchSize(backup, await this.tests.usedBytes(databaseId), least);
+    const size = scratchSize(backup, await this.tests.usedBytes(databaseId), leastRoom(backup));
     const reason =
       engineImage(backup) === undefined
         ? 'not_run'
@@ -236,7 +237,12 @@ export class RestoreTests {
       case 'probe':
         return eraseScratchAction(test);
       case 'configure':
-        return configureAction(backup, test, [await this.login(backup)]);
+        return configureAction(
+          backup,
+          test,
+          [await this.login(backup)],
+          await this.administrator(backup),
+        );
       default: {
         const image = engineImage(backup);
         if (image === undefined) return undefined;
@@ -267,11 +273,21 @@ export class RestoreTests {
    * once the test is over, and is written nowhere else.
    */
   private async login(backup: Backup): Promise<{ name: string; password: Secret }> {
+    return { name: ENGINE_LOGIN, password: await this.password(backup, 'login') };
+  }
+
+  /** That of its engine's administrator, where it has one: made the same way, and another one. */
+  private async administrator(backup: Backup): Promise<Secret | undefined> {
+    return engineRuntime(backup.engine).administered
+      ? this.password(backup, 'administrator')
+      : undefined;
+  }
+
+  private async password(backup: Backup, of: 'login' | 'administrator'): Promise<Secret> {
     const drawn = await this.backups.secret(backup);
-    const bytes = createHmac('sha256', drawn.expose())
-      .update(`restore-test:login:${backup.id}`)
-      .digest();
-    return { name: ENGINE_LOGIN, password: newPassword(bytes) };
+    return newPassword(
+      createHmac('sha256', drawn.expose()).update(`restore-test:${of}:${backup.id}`).digest(),
+    );
   }
 
   private async ask(
@@ -341,6 +357,18 @@ function clearing(step: ClearingStep, test: RestoreTest): ActionRequest['action'
     case 'erase':
       return eraseScratchAction(test);
   }
+}
+
+/**
+ * What the engine needs to take that backup in: the memory it starts with, or all that the database had
+ * where the data itself is in memory; and the disk its restore fills.
+ */
+function leastRoom(backup: Backup): { memoryBytes: number; diskBytes: number } {
+  const engine = ENGINES.find(({ id }) => id === backup.engine);
+  return {
+    memoryBytes: engine?.dataMemoryPercent ? backup.memoryBytes : (engine?.minMemoryBytes ?? 0),
+    diskBytes: engine ? restoreRoomBytes(engine.id, backup.sizeBytes ?? 0) : 0,
+  };
 }
 
 /** The image a restore of that backup would run; undefined once this release has none for it. */

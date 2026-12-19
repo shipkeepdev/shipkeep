@@ -193,6 +193,8 @@ export class BackupRuns {
         engine: agentEngine(backup.engine),
         containerId: stored.place.container,
         database: ENGINE_DATABASE,
+        administratorPassword:
+          (await this.databases.administrator(stored.database))?.expose() ?? '',
         s3Target: {
           endpointHost: new URL(part.url.expose()).host,
           objectKey,
