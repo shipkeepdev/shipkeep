@@ -307,6 +307,35 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
       createdAt: iso(row.createdAt),
       lastHeartbeatAt: iso(row.lastHeartbeatAt),
     })),
+  // Where each volume is and its declared size, never what it holds (ADR 0038).
+  volume: async (client, organizationId, after, limit) =>
+    (
+      await client.volume.findMany({
+        where: { organizationId, ...after },
+        select: {
+          id: true,
+          projectId: true,
+          environmentId: true,
+          applicationId: true,
+          nodeId: true,
+          name: true,
+          dockerName: true,
+          sizeBytes: true,
+          detachedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map(({ nodeId, ...row }) => ({
+      ...row,
+      serverId: nodeId,
+      sizeBytes: row.sizeBytes.toString(),
+      detachedAt: iso(row.detachedAt),
+      createdAt: iso(row.createdAt),
+      updatedAt: iso(row.updatedAt),
+    })),
   audit_event: async (client, organizationId, after, limit) =>
     (
       await client.auditEvent.findMany({

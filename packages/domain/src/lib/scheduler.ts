@@ -24,7 +24,7 @@ export interface SchedulableNode {
   readonly usedPorts: readonly number[];
   /** Apps with at least one replica on the node. */
   readonly apps: readonly string[];
-  /** Volumes stored on the node. */
+  /** Ids of the volumes stored on the node. */
   readonly volumes: readonly string[];
   /**
    * Free disk the node last reported, in bytes (ADR 0022); undefined when it reported none, in
@@ -63,8 +63,13 @@ export interface PlacementRequest {
   readonly spread: 'node' | 'none';
   /** Optional allow-list of node names (`placement.nodes`). Empty means any node. */
   readonly nodes: readonly string[];
-  /** Stateful workloads: pinned to the node that stores this volume, if any node does. */
-  readonly volume?: string;
+  /**
+   * Ids of the workload's volumes that exist already (ADR 0038): only a node that stores all of
+   * them can take it. A volume it declares for the first time is left out, since it is created
+   * where the workload is placed. One that no node stores, because its server is gone, leaves the
+   * workload unplaced: elsewhere it would start on an empty volume.
+   */
+  readonly volumes?: readonly string[];
 }
 
 export type PlacementRejection =
@@ -78,6 +83,7 @@ export type PlacementRejection =
   | 'disk'
   | 'ports'
   | 'volume'
+  | 'volumes_split'
   | 'addresses'
   | 'private_network';
 
@@ -92,7 +98,9 @@ export function describeRejection(code: PlacementRejection, nodeName: string): s
     case 'not_allowed':
       return `${nodeName} is outside the allowed node list`;
     case 'volume':
-      return `${nodeName} does not have the required volume`;
+      return `${nodeName} holds none of the workload's volumes`;
+    case 'volumes_split':
+      return `${nodeName} holds only some of the workload's volumes, which must all be on one server`;
     case 'cpu':
       return `${nodeName} does not have enough free CPU`;
     case 'memory':
@@ -133,13 +141,10 @@ export function placeReplica(
     if (names.has(node.name)) throw invalid('Node names must be unique.');
     names.add(node.name);
   }
-  const pinned =
-    request.volume !== undefined &&
-    nodes.some((node) => request.volume !== undefined && node.volumes.includes(request.volume));
   const rejections: Record<string, PlacementRejection> = {};
   const eligible: SchedulableNode[] = [];
   for (const node of nodes) {
-    const rejection = reject(request, node, pinned);
+    const rejection = reject(request, node);
     if (rejection) rejections[node.name] = rejection;
     else eligible.push(node);
   }
@@ -189,18 +194,17 @@ export function placeReplicas(
   return { nodes: placed, unplaced: 0 };
 }
 
-function reject(
-  request: PlacementRequest,
-  node: SchedulableNode,
-  pinned: boolean,
-): PlacementRejection | undefined {
+function reject(request: PlacementRequest, node: SchedulableNode): PlacementRejection | undefined {
+  // First, since nothing else about a node could make up for a missing volume: the reasons then
+  // name the server that stores the volumes, and why it cannot take the workload.
+  const volumes = request.volumes ?? [];
+  const stored = volumes.filter((volume) => node.volumes.includes(volume)).length;
+  if (stored < volumes.length) return stored === 0 ? 'volume' : 'volumes_split';
   if (node.status !== 'ready') return 'not_ready';
   if (!request.architectures.includes(node.architecture)) return 'architecture';
   if (Object.entries(request.labels).some(([key, value]) => node.labels[key] !== value))
     return 'labels';
   if (request.nodes.length > 0 && !request.nodes.includes(node.name)) return 'not_allowed';
-  if (pinned && request.volume !== undefined && !node.volumes.includes(request.volume))
-    return 'volume';
   // A capacity of zero means the node reported none: it has no room, even for a replica that
   // reserves nothing. It is a reason to skip the node, never to refuse the others.
   if (
@@ -269,6 +273,8 @@ function assertRequest(request: PlacementRequest): void {
     !optionalAmount(request.diskBytes) ||
     !request.ports.every(validPort) ||
     new Set(request.ports).size !== request.ports.length ||
+    request.volumes?.includes('') ||
+    new Set(request.volumes).size !== (request.volumes?.length ?? 0) ||
     (spread !== 'node' && spread !== 'none')
   )
     throw invalid('Invalid placement request.');

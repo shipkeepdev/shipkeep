@@ -38,7 +38,8 @@ describe('describeRejection', () => {
     ['architecture', 'has an architecture the image does not support'],
     ['labels', 'does not have the required labels'],
     ['not_allowed', 'is outside the allowed node list'],
-    ['volume', 'does not have the required volume'],
+    ['volume', "holds none of the workload's volumes"],
+    ['volumes_split', "holds only some of the workload's volumes, which must all be on one server"],
     ['cpu', 'does not have enough free CPU'],
     ['memory', 'does not have enough free memory'],
     ['surge', 'cannot fit both releases alongside the control plane reservation'],
@@ -112,26 +113,6 @@ describe('SPEC 6 scheduler examples', () => {
     });
   });
 
-  it('pins stateful workloads to the node holding their volume, wherever ranking would go', () => {
-    const nodes = [
-      node('fresh'),
-      node('holder', { reserved: { cpuMillis: 3000, memoryBytes: 6 * GiB }, volumes: ['db-data'] }),
-    ];
-    expect(placeReplica({ ...request, volume: 'db-data' }, nodes)).toEqual({
-      placed: true,
-      node: 'holder',
-    });
-    expect(placeReplica({ ...request, volume: 'new-volume' }, nodes)).toEqual({
-      placed: true,
-      node: 'fresh',
-    });
-    const full = [node('fresh'), node('holder', { status: 'down', volumes: ['db-data'] })];
-    expect(placeReplica({ ...request, volume: 'db-data' }, full)).toEqual({
-      placed: false,
-      rejections: { fresh: 'volume', holder: 'not_ready' },
-    });
-  });
-
   it('spreads replicas, accounts for each placement and reports what does not fit', () => {
     const result = placeReplicas({ ...request, ports: [8080] }, 3, [node('a'), node('b')]);
     // The third replica is refused for the port its two siblings took, in that state.
@@ -198,7 +179,13 @@ function random(seed: number): () => number {
 }
 function cluster(next: () => number): { request: PlacementRequest; nodes: SchedulableNode[] } {
   const pick = <T>(values: readonly T[]): T => values[Math.floor(next() * values.length)];
-  const nodes = Array.from({ length: 1 + Math.floor(next() * 8) }, (_, index) =>
+  const size = 1 + Math.floor(next() * 8);
+  // Each volume is on one node, or on none when its server is gone.
+  const homes = ['data', 'uploads', 'cache'].map((volume) => ({
+    volume,
+    home: next() < 0.9 ? Math.floor(next() * Math.min(size, 3)) : undefined,
+  }));
+  const nodes = Array.from({ length: size }, (_, index) =>
     node(`node-${String(index)}`, {
       status: pick(['ready', 'ready', 'ready', 'suspect', 'down']),
       architecture: pick(['amd64', 'amd64', 'arm64']),
@@ -210,7 +197,7 @@ function cluster(next: () => number): { request: PlacementRequest; nodes: Schedu
       },
       usedPorts: next() < 0.3 ? [443] : [],
       apps: next() < 0.4 ? ['api'] : [],
-      volumes: next() < 0.2 ? ['data'] : [],
+      volumes: homes.filter(({ home }) => home === index).map(({ volume }) => volume),
     }),
   );
   return {
@@ -221,7 +208,9 @@ function cluster(next: () => number): { request: PlacementRequest; nodes: Schedu
       labels: next() < 0.5 ? { region: pick(['eu', 'us']) } : {},
       ports: next() < 0.3 ? [443] : [],
       spread: pick(['node', 'none'] as const),
-      ...(next() < 0.3 ? { volume: 'data' } : {}),
+      ...(next() < 0.4
+        ? { volumes: homes.map(({ volume }) => volume).filter(() => next() < 0.6) }
+        : {}),
     },
   };
 }
@@ -233,18 +222,12 @@ function shuffled<T>(values: readonly T[], next: () => number): T[] {
   }
   return copy;
 }
-function fits(
-  request: PlacementRequest,
-  candidate: SchedulableNode,
-  all: readonly SchedulableNode[],
-) {
-  const pinned =
-    request.volume !== undefined && all.some((n) => n.volumes.includes(request.volume ?? ''));
+function fits(request: PlacementRequest, candidate: SchedulableNode) {
   return (
     candidate.status === 'ready' &&
     request.architectures.includes(candidate.architecture) &&
     Object.entries(request.labels).every(([key, value]) => candidate.labels[key] === value) &&
-    (!pinned || candidate.volumes.includes(request.volume ?? '')) &&
+    (request.volumes ?? []).every((volume) => candidate.volumes.includes(volume)) &&
     candidate.reserved.cpuMillis + request.resources.cpuMillis <= candidate.capacity.cpuMillis &&
     candidate.reserved.memoryBytes + request.resources.memoryBytes <=
       candidate.capacity.memoryBytes &&
@@ -259,16 +242,52 @@ describe('SPEC 6 scheduler properties', () => {
       const { request: wanted, nodes } = cluster(next);
       const decision = placeReplica(wanted, nodes);
       expect(placeReplica(wanted, shuffled(nodes, next)), `seed ${String(seed)}`).toEqual(decision);
-      const fitting = nodes.filter((candidate) => fits(wanted, candidate, nodes));
+      const fitting = nodes.filter((candidate) => fits(wanted, candidate));
       if (!decision.placed) {
         expect(fitting, `seed ${String(seed)}`).toEqual([]);
         continue;
       }
       const chosen = nodes.find((candidate) => candidate.name === decision.node);
-      expect(chosen && fits(wanted, chosen, nodes), `seed ${String(seed)}`).toBe(true);
+      expect(chosen && fits(wanted, chosen), `seed ${String(seed)}`).toBe(true);
       if (wanted.spread === 'node' && fitting.some((candidate) => !candidate.apps.includes('api')))
         expect(chosen?.apps.includes('api'), `seed ${String(seed)}`).toBe(false);
     }
+  });
+
+  it('keeps a workload with its volumes, and blames them only where they are missing', () => {
+    let placed = 0;
+    let split = 0;
+    for (let seed = 1; seed <= 500; seed++) {
+      const next = random(seed);
+      const { request: wanted, nodes } = cluster(next);
+      const volumes = wanted.volumes ?? [];
+      const decision = placeReplica(wanted, nodes);
+      // In whatever order they are named.
+      expect(
+        placeReplica({ ...wanted, volumes: shuffled(volumes, next) }, nodes),
+        `seed ${String(seed)}`,
+      ).toEqual(decision);
+      if (volumes.length === 0) continue;
+      const held = (candidate: SchedulableNode | undefined) =>
+        volumes.filter((volume) => candidate?.volumes.includes(volume)).length;
+      if (decision.placed) {
+        placed++;
+        const chosen = nodes.find((candidate) => candidate.name === decision.node);
+        expect(held(chosen), `seed ${String(seed)}`).toBe(volumes.length);
+        continue;
+      }
+      for (const candidate of nodes) {
+        const why = decision.rejections[candidate.name];
+        const count = held(candidate);
+        if (count === 0) expect(why, `seed ${String(seed)}`).toBe('volume');
+        else if (count < volumes.length) expect(why, `seed ${String(seed)}`).toBe('volumes_split');
+        else expect(['volume', 'volumes_split'], `seed ${String(seed)}`).not.toContain(why);
+        split += Number(why === 'volumes_split');
+      }
+    }
+    // The generator reaches both outcomes.
+    expect(placed).toBeGreaterThan(10);
+    expect(split).toBeGreaterThan(10);
   });
 
   it('never overcommits a node across replicas', () => {
@@ -288,6 +307,72 @@ describe('SPEC 6 scheduler properties', () => {
           ).toBeLessThanOrEqual(candidate.capacity.memoryBytes);
       }
     }
+  });
+});
+
+describe('volumes (ADR 0038)', () => {
+  const holder = (overrides: Partial<SchedulableNode> = {}) =>
+    node('holder', {
+      reserved: { cpuMillis: 3000, memoryBytes: 6 * GiB },
+      volumes: ['uploads', 'cache', 'of-another-app'],
+      ...overrides,
+    });
+  const stateful = { ...request, volumes: ['uploads', 'cache'] };
+
+  it('pins a workload to the server that holds all its volumes, wherever ranking would go', () => {
+    expect(placeReplica(stateful, [node('fresh'), holder()])).toEqual({
+      placed: true,
+      node: 'holder',
+    });
+    // Without a volume that exists already, it is placed like any other.
+    for (const volumes of [undefined, []])
+      expect(
+        placeReplica({ ...request, ...(volumes && { volumes }) }, [node('fresh'), holder()]),
+      ).toEqual({ placed: true, node: 'fresh' });
+  });
+
+  it('says which server holds the volumes and why it cannot take the workload', () => {
+    for (const [overrides, why] of [
+      [{ status: 'down' }, 'not_ready'],
+      [{ reserved: { cpuMillis: 4000, memoryBytes: 0 } }, 'cpu'],
+      [{ reserved: { cpuMillis: 0, memoryBytes: 8 * GiB } }, 'memory'],
+    ] as const)
+      // The other server says it lacks the volumes before anything else about it.
+      expect(
+        placeReplica(stateful, [node('other', { status: 'suspect' }), holder(overrides)]),
+      ).toEqual({ placed: false, rejections: { other: 'volume', holder: why } });
+  });
+
+  it('places nothing when the volumes are on different servers', () => {
+    const nodes = [
+      node('edge-1', { volumes: ['uploads'] }),
+      node('edge-2', { volumes: ['cache'], status: 'down' }),
+      node('edge-3'),
+    ];
+    expect(placeReplica(stateful, nodes)).toEqual({
+      placed: false,
+      rejections: { 'edge-1': 'volumes_split', 'edge-2': 'volumes_split', 'edge-3': 'volume' },
+    });
+    expect(placeReplicas(stateful, 1, nodes)).toMatchObject({ nodes: [], unplaced: 1 });
+  });
+
+  it('never starts a workload without a volume whose server is gone', () => {
+    // Elsewhere it would start on an empty volume, as if its data had never existed.
+    expect(placeReplica(stateful, [node('edge-1'), node('edge-2')])).toEqual({
+      placed: false,
+      rejections: { 'edge-1': 'volume', 'edge-2': 'volume' },
+    });
+    expect(placeReplica(stateful, [node('edge-1', { volumes: ['uploads'] })])).toEqual({
+      placed: false,
+      rejections: { 'edge-1': 'volumes_split' },
+    });
+  });
+
+  it('refuses volumes without an id or named twice', () => {
+    for (const volumes of [[''], ['uploads', 'uploads']])
+      expect(() => placeReplica({ ...request, volumes }, [holder()])).toThrow(
+        'Invalid placement request.',
+      );
   });
 });
 
