@@ -19,6 +19,7 @@ import { Collection } from '../workspace/collection';
 
 import { BackupPanel } from './backup-panel';
 import { lastBackup } from './backup-view';
+import { OrphanBackups } from './orphan-backups';
 import { type Database, DatabaseApi } from './database-api';
 import { databaseState, engineOf } from './database-view';
 
@@ -35,7 +36,7 @@ const UNDERWAY_MS = 3_000;
 /** 04 Databases: the managed databases of every environment this account reads (ADR 0038). */
 @Component({
   selector: 'sk-databases-page',
-  imports: [BackupPanel, Brand, Icon, RouterLink, T],
+  imports: [BackupPanel, Brand, Icon, OrphanBackups, RouterLink, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page">
@@ -135,13 +136,14 @@ const UNDERWAY_MS = 3_000;
           >
         </div>
       }
+      <sk-orphan-backups [organizationId]="organizationId()" />
     </div>
   `,
 })
 export class DatabasesPage {
   private readonly api = inject(DatabaseApi);
   private readonly shell = inject(ShellContext);
-  private readonly organizationId = computed(() => this.shell.organizationId() ?? '');
+  protected readonly organizationId = computed(() => this.shell.organizationId() ?? '');
   protected readonly create = computed(() => ['/orgs', this.organizationId(), 'databases', 'new']);
   protected readonly list = new Collection<Row>(() => this.read());
   protected readonly rows = computed(() =>

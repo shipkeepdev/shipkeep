@@ -8,6 +8,8 @@ import {
   backupState,
   cronOf,
   FAILURES,
+  isLastGood,
+  keptText,
   lastBackup,
   LEVELS,
   placeOf,
@@ -76,6 +78,30 @@ describe('where a backup stands', () => {
     expect(backupState({ ...failed, failure: { reason: 'new' } }).why).toBe('The backup failed.');
     // What an earlier attempt met no longer matters once the backup is there.
     expect(backupState({ ...failed, state: 'succeeded' }).why).toBeNull();
+  });
+});
+
+describe('what outlives a database', () => {
+  const failed = { ...BACKUP, id: 'b9', state: 'failed' } as const;
+  it('counts the good ones alone, and says when there may be more', () => {
+    expect(keptText([])).toBeNull();
+    expect(keptText([failed])).toBeNull();
+    expect(keptText([BACKUP, failed])).toEqual({
+      t: '{n} good backup stays in the bucket {bucket}.',
+      values: { n: 1, bucket: 'atelier-nord-backups' },
+    });
+    expect(keptText([BACKUP, BACKUP])?.t).toBe('{n} good backups stay in the bucket {bucket}.');
+    const many = keptText([failed, ...Array.from({ length: 99 }, () => BACKUP)]);
+    expect(many).toMatchObject({
+      t: expect.stringContaining('At least') as string,
+      values: { n: 99 },
+    });
+  });
+
+  it('knows the last good one, which nothing would replace', () => {
+    expect(isLastGood(BACKUP, [BACKUP, failed])).toBe(true);
+    expect(isLastGood(BACKUP, [BACKUP, { ...BACKUP, id: 'b2' }])).toBe(false);
+    expect(isLastGood(failed, [BACKUP, failed])).toBe(false);
   });
 });
 

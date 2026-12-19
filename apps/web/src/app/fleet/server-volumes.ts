@@ -47,9 +47,7 @@ import { type ServerVolume, type ServerVolumeList } from './fleet-api';
                   @if (r.link) {
                     <a
                       [routerLink]="r.link"
-                      [queryParams]="
-                        r.volume.detachedAt ? {} : { tab: 'config', section: 'storage' }
-                      "
+                      [queryParams]="r.params"
                       class="truncate font-mono after:absolute after:inset-0"
                       >{{ r.volume.name }}</a
                     >
@@ -104,10 +102,14 @@ export class ServerVolumes {
       use: volumeUse(volume),
       owner: volumeOwner(volume),
       link: this.link(volume),
+      // A detached one is listed on its environment's page itself.
+      params: volume.detachedAt
+        ? {}
+        : { ...(volume.database ? {} : { tab: 'config' }), section: 'storage' },
     })),
   );
 
-  /** Where it can be acted on: its application, or its environment once nothing uses it. */
+  /** Where it can be acted on: what uses it, or its environment once nothing does. */
   private link(volume: ServerVolume): readonly string[] | null {
     const environment = [
       '/orgs',
@@ -118,6 +120,7 @@ export class ServerVolumes {
       volume.environment.id,
     ];
     if (volume.detachedAt) return environment;
+    if (volume.database) return [...environment, 'databases', volume.database.id];
     return volume.application && [...environment, 'applications', volume.application.id];
   }
 }
