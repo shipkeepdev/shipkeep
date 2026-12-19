@@ -25,9 +25,13 @@ import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
 
+import { backupState } from './backup-view';
 import { isRestorable } from './restore-view';
 import { type VolumeBackup, VolumeApi } from './volume-api';
 import { restoreRequest, volumeRefusalOf } from './volume-backup-view';
+
+/** How often the backups are read again while one is under way. */
+const UNDERWAY_MS = 3_000;
 
 /** The application whose volumes are restored, as its page knows it. */
 export interface RestoredApplication {
@@ -47,12 +51,9 @@ export interface RestoredApplication {
   imports: [Icon, RouterLink, T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(keydown.escape)': 'close()' },
   template: `
-    <section
-      class="card flex min-w-0 flex-col gap-3 p-5"
-      aria-labelledby="volume-restore-title"
-      (keydown.escape)="close()"
-    >
+    <section class="card flex min-w-0 flex-col gap-3 p-5" aria-labelledby="volume-restore-title">
       <h3
         #heading
         id="volume-restore-title"
@@ -174,16 +175,26 @@ export interface RestoredApplication {
             </div>
           }
           @if (missing(); as m) {
-            <div class="note note-warn" role="status">
+            <div class="note note-warn flex-wrap items-center" role="status">
               <sk-icon name="alert-triangle" class="text-amber" />
-              <span>{{ m.t | t: m.values }}</span>
+              <span class="min-w-[200px] flex-1">{{ m.t | t: m.values }}</span>
+              @if (m.backUp.length) {
+                <button
+                  type="button"
+                  class="btn btn-xs"
+                  [disabled]="busy()"
+                  (click)="backUp(m.backUp)"
+                >
+                  {{ 'Back up now' | t }}
+                </button>
+              }
             </div>
           }
           @if (moves() && application().domains.length) {
-            <div class="note" role="status">
-              <sk-icon name="world" class="text-mute" />
+            <div class="note note-warn" role="status">
+              <sk-icon name="world" class="text-amber" />
               <span>{{
-                'Afterwards, point these domains at the new server: {domains}. Shipkeep changes no DNS record.'
+                'Afterwards, point these domains at the new server: {domains}. Until then, nobody reaches the app. Shipkeep changes no DNS record.'
                   | t: { domains: application().domains.join(', ') }
               }}</span>
             </div>
@@ -255,6 +266,8 @@ export class VolumeRestore {
   protected readonly administers = signal<boolean | null>(null);
   private readonly backups = signal<ReadonlyMap<string, readonly VolumeBackup[]> | null>(null);
   private readonly left = signal<readonly VolumeBackup[]>([]);
+  /** The volumes a backup is under way of. */
+  private readonly going = signal<ReadonlySet<string>>(new Set());
   protected readonly unread = signal(false);
   /** Volume name → the backup that fills it; '' leaves it as it is. */
   protected readonly chosen = signal<ReadonlyMap<string, string>>(new Map());
@@ -306,24 +319,34 @@ export class VolumeRestore {
   private readonly wanted = computed(() =>
     restoreRequest(this.chosen(), this.moves() ? this.serverId() || 'none' : ''),
   );
-  /** What an application that moves still lacks: a backup to choose, or to make first. */
-  protected readonly missing = computed((): Text | null => {
-    const names = this.serverId() ? this.wanted().missing : [];
-    const none = (this.choices() ?? [])
-      .filter(({ name, own, left }) => names.includes(name) && !own.length && !left.length)
-      .map(({ name }) => name);
-    if (none.length)
-      return {
-        t: 'On another server, the app takes a backup of every volume, and there is none yet of: {volumes}. Back up first.',
-        values: { volumes: none.join(', ') },
-      };
-    return names.length
-      ? {
-          t: 'On another server, the app takes a backup of every volume. Choose one for: {volumes}.',
-          values: { volumes: names.join(', ') },
-        }
-      : null;
-  });
+  /** What an application that moves still lacks: a backup to make first, or to choose. */
+  protected readonly missing = computed(
+    (): (Text & { readonly backUp: readonly string[] }) | null => {
+      const names = this.serverId() ? this.wanted().missing : [];
+      if (!names.length) return null;
+      const going = names.filter((name) => this.going().has(name));
+      if (going.length)
+        return {
+          t: 'A backup of {volumes} is under way. The app can move once it has ended.',
+          values: { volumes: going.join(', ') },
+          backUp: [],
+        };
+      const none = (this.choices() ?? [])
+        .filter(({ name, own, left }) => names.includes(name) && !own.length && !left.length)
+        .map(({ name }) => name);
+      return none.length
+        ? {
+            t: 'On another server, the app takes a backup of every volume, and there is none yet of: {volumes}. Back up first.',
+            values: { volumes: none.join(', ') },
+            backUp: none,
+          }
+        : {
+            t: 'On another server, the app takes a backup of every volume. Choose one for: {volumes}.',
+            values: { volumes: names.join(', ') },
+            backUp: [],
+          };
+    },
+  );
   protected readonly facts = computed((): readonly Text[] => {
     const { running } = this.application();
     const target = this.others().find(({ id }) => id === this.serverId());
@@ -353,11 +376,11 @@ export class VolumeRestore {
         : []),
     ];
   });
+  protected readonly busy = computed(() => this.runner.busy() || !!this.runner.cooldown());
   /** Exact: no trimming or case folding, so a lookalike never confirms. */
   protected readonly ready = computed(
     () =>
-      !this.runner.busy() &&
-      !this.runner.cooldown() &&
+      !this.busy() &&
       this.typed() === this.application().name &&
       this.wanted().request !== null &&
       (!this.moves() || this.serverId() !== ''),
@@ -371,6 +394,13 @@ export class VolumeRestore {
       // The volumes are read again every few seconds: what was chosen stays.
       this.key();
       untracked(() => void this.read());
+    });
+    effect((onCleanup) => {
+      if (!this.going().size) return;
+      const timer = setInterval(() => void this.read(true), UNDERWAY_MS);
+      onCleanup(() => {
+        clearInterval(timer);
+      });
     });
     effect(() => {
       const environment = this.environment();
@@ -401,7 +431,11 @@ export class VolumeRestore {
   /** To another server, the latest backup of each volume that had none chosen. */
   protected go(serverId: string): void {
     this.serverId.set(serverId);
-    if (!serverId) return;
+    if (serverId) this.fill();
+  }
+
+  /** The latest backup of each volume that had none chosen. */
+  private fill(): void {
     this.chosen.update(
       (chosen) =>
         new Map(
@@ -413,7 +447,21 @@ export class VolumeRestore {
     );
   }
 
-  protected async read(): Promise<void> {
+  /** Makes the backups that a move lacks, each as its configuration says; they are then chosen. */
+  protected async backUp(names: readonly string[]): Promise<void> {
+    const ids = this.volumes().flatMap(({ id, name }) => (names.includes(name) ? [id] : []));
+    this.refusal.set(null);
+    this.runner.reset();
+    const outcome = await this.runner.run({ backUp: ids }, async () => {
+      for (const id of ids) await this.api.backUp(this.environment(), id);
+    });
+    if (!outcome.ok) this.explain();
+    this.asked.emit();
+    await this.read(true);
+  }
+
+  /** Reads the backups; `again` keeps what was chosen. */
+  protected async read(again = false): Promise<void> {
     const [key, environment, volumes] = [this.key(), this.environment(), this.volumes()];
     this.unread.set(false);
     try {
@@ -423,13 +471,23 @@ export class VolumeRestore {
           ({ items }) => items.filter(isRestorable),
           () => [],
         ),
-        ...volumes.map(async ({ id }) =>
-          (await this.api.backups(environment, id)).filter(isRestorable),
-        ),
+        ...volumes.map(({ id }) => this.api.backups(environment, id)),
       ]);
       if (key !== this.key()) return;
+      const usable = lists.map((backups) => backups.filter(isRestorable));
+      this.going.set(
+        new Set(
+          volumes.flatMap(({ name }, index) =>
+            lists[index].some((backup) => backupState(backup).underway) ? [name] : [],
+          ),
+        ),
+      );
       this.left.set(left);
-      this.backups.set(new Map(volumes.map(({ id }, index) => [id, lists[index]])));
+      this.backups.set(new Map(volumes.map(({ id }, index) => [id, usable[index]])));
+      if (again) {
+        if (this.serverId()) this.fill();
+        return;
+      }
       const opened = this.backup();
       this.chosen.set(
         new Map(
@@ -440,7 +498,7 @@ export class VolumeRestore {
                 ? opened.id
                 : ''
               : // To move, the latest of each is what a person wants unless they say otherwise.
-                (lists[index].at(0)?.id ?? ''),
+                (usable[index].at(0)?.id ?? ''),
           ]),
         ),
       );
@@ -460,11 +518,7 @@ export class VolumeRestore {
       this.api.restore(environment, id, name, request),
     );
     if (!outcome.ok) {
-      const known = volumeRefusalOf(this.runner.problemCode());
-      if (!known) return;
-      // Nothing was recorded, and no confirmation spent: the next try is a new one.
-      this.refusal.set(known);
-      this.runner.reset();
+      this.explain();
       return;
     }
     this.asked.emit();
@@ -481,5 +535,13 @@ export class VolumeRestore {
       'deployments',
       outcome.value.deployment.id,
     ]);
+  }
+
+  /** Nothing was recorded, and no confirmation spent: the next try is a new one. */
+  private explain(): void {
+    const known = volumeRefusalOf(this.runner.problemCode());
+    if (!known) return;
+    this.refusal.set(known);
+    this.runner.reset();
   }
 }

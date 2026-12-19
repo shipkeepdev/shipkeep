@@ -1269,12 +1269,14 @@ export const FR: Readonly<Record<string, string>> = {
   'Left as it is: no backup yet': 'Laissé comme il est : pas encore de sauvegarde',
   'On another server, the app takes a backup of every volume, and there is none yet of: {volumes}. Back up first.':
     "Sur un autre serveur, l'application emporte une sauvegarde de chaque volume, et il n'y en a pas encore de : {volumes}. Sauvegardez d'abord.",
+  'A backup of {volumes} is under way. The app can move once it has ended.':
+    "Une sauvegarde de {volumes} est en cours. L'application peut partir une fois qu'elle est terminée.",
   'Leave it as it is': 'Le laisser comme il est',
   'From deleted volumes': 'De volumes supprimés',
   'On another server, the app takes a backup of every volume. Choose one for: {volumes}.':
     "Sur un autre serveur, l'application emporte une sauvegarde de chaque volume. Choisissez-en une pour : {volumes}.",
-  'Afterwards, point these domains at the new server: {domains}. Shipkeep changes no DNS record.':
-    'Ensuite, faites pointer ces domaines vers le nouveau serveur : {domains}. Shipkeep ne change aucun enregistrement DNS.',
+  'Afterwards, point these domains at the new server: {domains}. Until then, nobody reaches the app. Shipkeep changes no DNS record.':
+    "Ensuite, faites pointer ces domaines vers le nouveau serveur : {domains}. D'ici là, personne ne joint l'application. Shipkeep ne change aucun enregistrement DNS.",
   'Move the app': "Déplacer l'application",
   'The app goes on while the backups are brought back into new volumes. It is then deployed on them, and visitors see its maintenance page meanwhile.':
     "L'application continue pendant que les sauvegardes reviennent dans de nouveaux volumes. Elle est ensuite déployée dessus, et les visiteurs voient sa page de maintenance pendant ce temps.",

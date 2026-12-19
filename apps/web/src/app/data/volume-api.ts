@@ -41,11 +41,14 @@ export class VolumeApi extends WorkspaceApi {
     );
     return { items: items.filter(ofVolume), truncated };
   }
-  /** Records a backup: its server makes it after the answer. `pause` freezes the app meanwhile. */
-  async backUp(environment: EnvironmentRef, volumeId: string, pause: boolean): Promise<void> {
+  /**
+   * Records a backup: its server makes it after the answer. `pause` freezes the app meanwhile; left
+   * out, as its configuration says.
+   */
+  async backUp(environment: EnvironmentRef, volumeId: string, pause?: boolean): Promise<void> {
     await this.required(() =>
       this.client.POST(`${VOLUME}/backups`, {
-        body: { pause },
+        body: pause === undefined ? {} : { pause },
         params: { path: { ...environment, volumeId } },
       }),
     );

@@ -31,10 +31,8 @@ export function backupCell(
     return { plan: { ...planText(backup.schedule.cron), ...(color ? { color } : {}) }, last };
   }
   // A deployment is what makes a schedule of the file run.
-  return {
-    plan: { t: declared.backup ? 'from the next deployment on' : 'no backup', dim: true },
-    last,
-  };
+  const t = declared.backup ? 'from the next deployment on' : last ? 'no schedule' : 'no backup';
+  return { plan: { t, dim: true }, last };
 }
 
 /** What a person asks, from the backup chosen for each volume; '' leaves one as it is. */

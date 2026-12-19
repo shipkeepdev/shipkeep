@@ -51,6 +51,7 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
     };
   });
   afterEach(() => {
+    vi.useRealTimers();
     localStorage.removeItem('shipkeep-lang');
     document.body.replaceChildren();
   });
@@ -79,6 +80,10 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
                 items: [of('old', uploads, { volumeId: null, applicationName: 'old-web' })],
                 truncated: false,
               }),
+            backUp: (_environment: unknown, id: string, pause?: boolean) => {
+              sent.push([id, pause]);
+              return Promise.resolve();
+            },
             restore: (...asked: unknown[]) => {
               sent.push(asked.slice(1));
               return refuse
@@ -118,6 +123,7 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
     return {
       root,
       set,
+      settle,
       find,
       write,
       navigate,
@@ -186,6 +192,7 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
   });
 
   it('takes the latest of the others once another server is chosen, and says which has none', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     stored['v2'] = [];
     const panel = await open(of('u1', uploads));
     await panel.write('volume-restore-name', 'web');
@@ -193,6 +200,18 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
     expect(panel.value('restore-of-uploads')).toBe('u1');
     expect(panel.text()).toContain('there is none yet of: cache. Back up first.');
     expect(panel.find('Move the app')?.disabled).toBe(true);
+    stored['v2'] = [of('c2', cache, { state: 'copying', endedAt: null })];
+    await panel.press('Back up now');
+    // With the pause its configuration asks for, whatever that is.
+    expect(sent).toEqual([['v2', undefined]]);
+    expect(panel.text()).toContain('A backup of cache is under way. The app can move once it');
+    expect(panel.find('Back up now')).toBeUndefined();
+    stored['v2'] = [of('c2', cache)];
+    vi.advanceTimersByTime(3000);
+    await panel.settle();
+    expect(panel.value('restore-of-cache')).toBe('c2');
+    expect(panel.value('restore-of-uploads')).toBe('u1');
+    expect(panel.find('Move the app')?.disabled).toBe(false);
     await panel.write('volume-restore-server', '');
     expect(panel.text()).not.toContain('On another server');
     expect(panel.find('Restore in place')?.disabled).toBe(false);

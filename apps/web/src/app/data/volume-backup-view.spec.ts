@@ -73,8 +73,8 @@ describe('the backups of a volume in the list of an application (ADR 0038, secti
         declared,
         volume({ ...none, level: 'unscheduled', lastSucceededAt: hours(3) }),
         NOW,
-      ).last,
-    ).toMatchObject({ values: { n: 3 } });
+      ),
+    ).toMatchObject({ plan: { t: 'no schedule' }, last: { values: { n: 3 } } });
   });
 });
 

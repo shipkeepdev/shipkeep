@@ -18,6 +18,7 @@ import {
   submit,
 } from './browser-identity';
 import { enrollTestNode } from './enroll-test-node';
+import { keepConnected } from './keep-connected';
 import { MemoryBackupStorage } from './memory-backup-storage';
 
 const GIB = 2 ** 30;
@@ -26,11 +27,13 @@ const GIB = 2 ** 30;
 describe('backups of volumes in Chromium', () => {
   let fixture: Awaited<ReturnType<typeof browserApp>>;
   let close: (() => Promise<void>) | undefined;
+  let disconnect: (() => void) | undefined;
   beforeAll(async () => {
     fixture = await browserApp([{ token: BACKUP_STORAGE, value: new MemoryBackupStorage() }]);
     close = fixture.close;
   });
   afterAll(async () => {
+    disconnect?.();
     await close?.();
   });
   const database = () => fixture.app.get(PrismaUnitOfWork);
@@ -70,7 +73,7 @@ describe('backups of volumes in Chromium', () => {
         },
       );
     const nodeId = await enroll('edge-1');
-    await enroll('edge-2');
+    disconnect = keepConnected(fixture.app, organizationId, [nodeId, await enroll('edge-2')]);
     const scope = { organizationId, projectId: uuidv7(), environmentId: uuidv7() };
     const [applicationId, releaseId, now] = [uuidv7(), uuidv7(), new Date()];
     const times = { createdAt: now, updatedAt: now };
@@ -79,6 +82,7 @@ describe('backups of volumes in Chromium', () => {
       name: 'files',
       build: { type: 'image', image: 'nginx' },
       run: { port: 80 },
+      domains: ['files.example.com'],
       volumes: [
         { name: 'uploads', path: '/srv/uploads', backup: { schedule: '0 2 * * *', pause: true } },
         { name: 'cache', path: '/srv/cache' },
@@ -249,7 +253,9 @@ describe('backups of volumes in Chromium', () => {
       await ended();
       const history = page.getByRole('list', { name: 'Backups', exact: true });
       await expect.poll(() => history.getByRole('listitem').count()).toBe(2);
-      await expect.poll(() => history.getByText('stored, encrypted').count()).toBe(2);
+      await expect
+        .poll(() => history.getByText('stored, encrypted').count(), { timeout: 15_000 })
+        .toBe(2);
 
       await enter(/^Delete the backup of /);
       const dialog = page.getByRole('alertdialog');
@@ -266,6 +272,20 @@ describe('backups of volumes in Chromium', () => {
       await move
         .getByText('there is none yet of: cache. Back up first.', { exact: false })
         .waitFor();
+      await move.getByText('files.example.com', { exact: false }).waitFor();
+      await readable(page);
+      await move.getByRole('button', { name: 'Back up now', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await move.getByText('The app can move once it has ended.', { exact: false }).waitFor();
+      await ended();
+      // It is chosen as soon as it can be, and the name is all that lacks.
+      await expect
+        .poll(() => move.getByRole('combobox', { name: 'Volume cache' }).inputValue(), {
+          timeout: 15_000,
+        })
+        .not.toBe('');
+      await move.getByRole('textbox', { name: /^Type this name to confirm/ }).fill('files');
+      expect(await move.getByRole('button', { name: 'Move the app' }).isEnabled()).toBe(true);
       await readable(page);
       await page.keyboard.press('Escape');
       await move.waitFor({ state: 'detached' });

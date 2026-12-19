@@ -19,6 +19,7 @@ import {
   submit,
 } from './browser-identity';
 import { enrollTestNode } from './enroll-test-node';
+import { keepConnected } from './keep-connected';
 import { MemoryBackupStorage } from './memory-backup-storage';
 
 // Browser-only globals, inside callbacks serialized into Chromium.
@@ -31,11 +32,13 @@ const GIB = 2 ** 30;
 describe('managed databases in Chromium', () => {
   let fixture: Awaited<ReturnType<typeof browserApp>>;
   let close: (() => Promise<void>) | undefined;
+  const disconnects: (() => void)[] = [];
   beforeAll(async () => {
     fixture = await browserApp([{ token: BACKUP_STORAGE, value: new MemoryBackupStorage() }]);
     close = fixture.close;
   });
   afterAll(async () => {
+    for (const disconnect of disconnects) disconnect();
     await close?.();
   });
 
@@ -62,6 +65,7 @@ describe('managed databases in Chromium', () => {
         },
       },
     );
+    disconnects.push(keepConnected(fixture.app, organizationId, [nodeId]));
     const scope = { organizationId, projectId: uuidv7(), environmentId: uuidv7() };
     await database().runTenant(organizationId, async () => {
       const { client } = database();
