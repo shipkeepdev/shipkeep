@@ -116,6 +116,21 @@ describe('the last 14 days', () => {
     expect(bars.at(-1)?.day).toBe(new Date(NOW).getDate());
   });
 
+  it('counts days by the calendar, also over a clock change', () => {
+    vi.stubEnv('TZ', 'Europe/Paris');
+    try {
+      // Clocks went back on 25 October 2026: that day has 25 hours.
+      const now = Date.parse('2026-10-27T12:00:00Z');
+      const before = { ...BACKUP, createdAt: '2026-10-20T00:30:00Z', sizeBytes: 100 };
+      const after = { ...BACKUP, createdAt: '2026-10-25T23:30:00Z', sizeBytes: 100 };
+      const bars = backupBars([after, before], now);
+      expect(bars.map(({ day }) => day)).toEqual(Array.from({ length: 14 }, (_, i) => 14 + i));
+      expect(bars.filter(({ kind }) => kind !== 'none').map(({ day }) => day)).toEqual([20, 26]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('keeps a small backup visible, and draws nothing without any', () => {
     const tiny = { ...BACKUP, createdAt: at(30), endedAt: at(30), sizeBytes: 1 };
     const big = { ...BACKUP, createdAt: at(1), endedAt: at(1), sizeBytes: 10_000 };
