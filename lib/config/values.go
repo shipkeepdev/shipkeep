@@ -10,14 +10,17 @@ import (
 
 // What the control plane can deploy (SPEC 2.2). The agent refuses a container above 256 CPUs or
 // 1 TiB, and Docker refuses a memory limit below 6 MiB. A disk budget is between 64 MiB and 1 TiB
-// (ADR 0022). packages/config-schema holds the same
-// numbers for the TypeScript validator; the shared fixtures keep the two in step.
+// (ADR 0022), and the size a volume is declared with between 64 MiB and 16 TiB, what an ext4 disk
+// holds (ADR 0038). packages/config-schema holds the same numbers for the TypeScript validator; the
+// shared fixtures keep the two in step.
 const (
 	maxCPUMillis   = 256_000
 	minMemoryBytes = 6 << 20
 	maxMemoryBytes = 1 << 40
 	minDiskBytes   = 64 << 20
 	maxDiskBytes   = 1 << 40
+	minVolumeBytes = 64 << 20
+	maxVolumeBytes = 16 << 40
 	// maxCountable is the largest whole number of milliseconds the control plane counts exactly
 	// (JavaScript's Number.MAX_SAFE_INTEGER).
 	maxCountable = 1<<53 - 1
@@ -104,6 +107,7 @@ func valueIssues(document any) []Issue {
 		issues = append(issues, Issue{Path: "/scale/replicas", Message: "must be 1 with volumes: two containers writing the same files would corrupt them"})
 	}
 	issues = append(issues, volumeIssues(document)...)
+	issues = append(issues, variableIssues(document)...)
 	// Every duration the deployment pipeline reads. A value it cannot count would fail there.
 	for _, path := range [][]string{
 		{"run", "healthcheck", "interval"},
@@ -154,7 +158,41 @@ func volumeIssues(document any) []Issue {
 		} else if paths[target] {
 			issues = append(issues, Issue{Path: at + "/path", Message: "is already mounted"})
 		}
+		if size, ok := text(volume, "size"); ok {
+			if bytes := sizeInBytes(size); !(bytes >= minVolumeBytes && bytes <= maxVolumeBytes) {
+				issues = append(issues, Issue{Path: at + "/size", Message: "must be between 64Mi and 16Ti"})
+			}
+		}
 		names[name], paths[target] = true, true
+	}
+	return issues
+}
+
+// variableIssues checks that a variable has one source (ADR 0038): env, secrets or a database's
+// connection string. Two of one name would leave it to the container to choose.
+func variableIssues(document any) []Issue {
+	var issues []Issue
+	declared := map[string]string{}
+	declare := func(name, source, path string) {
+		if first, twice := declared[name]; twice {
+			issues = append(issues, Issue{Path: path, Message: "is already declared in " + first})
+			return
+		}
+		declared[name] = source
+	}
+	env, _ := at(document, "env").(map[string]any)
+	for name := range env {
+		declare(name, "env", "")
+	}
+	secrets, _ := at(document, "secrets").([]any)
+	for index, secret := range secrets {
+		name, _ := secret.(string)
+		declare(name, "secrets", "/secrets/"+strconv.Itoa(index))
+	}
+	databases, _ := at(document, "databases").([]any)
+	for index, database := range databases {
+		name, _ := text(database, "env")
+		declare(name, "databases", "/databases/"+strconv.Itoa(index)+"/env")
 	}
 	return issues
 }

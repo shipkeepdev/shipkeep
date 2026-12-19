@@ -496,6 +496,9 @@ export const shipkeepSchema = {
           "path": {
             "$ref": "#/$defs/containerPath"
           },
+          "size": {
+            "$ref": "#/$defs/size"
+          },
           "backup": {
             "type": "object",
             "additionalProperties": false,
@@ -532,7 +535,7 @@ export const shipkeepSchema = {
             "$ref": "#/$defs/resourceName"
           },
           "env": {
-            "description": "Secret name that receives the connection string.",
+            "description": "Environment variable that receives the connection string of the database.",
             "$ref": "#/$defs/envName"
           }
         }

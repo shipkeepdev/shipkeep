@@ -33,8 +33,8 @@ export interface RealServer {
   watch(applicationId: string): Promise<{ changes: Change[]; stop: () => void }>;
   /** The containers in Docker of an application, or of another `owner`, running or not. */
   containers(id: string, owner?: string): Promise<{ id: string; name: string; state: string }[]>;
-  /** Has `close` remove what the agent makes for a database. */
-  adopt(databaseId: string): void;
+  /** Has `close` remove what the agent makes for an application, or for another `owner`. */
+  adopt(id: string, owner?: string): void;
   /** Stops the agent and starts it again, on the state it left, as a reboot does. */
   restartAgent(): Promise<void>;
   /** The agent's log, for a failed test. */
@@ -155,7 +155,7 @@ export async function realServer(input: {
       containers,
       log: () => output,
       close,
-      adopt: (databaseId) => owners.add(`${DATABASE_OWNER}=${databaseId}`),
+      adopt: (id, owner = OWNER) => owners.add(`${owner}=${id}`),
       restartAgent: async () => {
         await stop();
         agent = start();

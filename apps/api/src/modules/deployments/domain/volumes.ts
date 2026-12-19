@@ -1,11 +1,10 @@
 import { type ShipkeepConfig, volumePath } from '@shipkeep/config-schema';
 import { ConflictError, type PlacementRejection } from '@shipkeep/domain';
 
-/**
- * The size a volume is recorded with: what placement will reserve for it (ADR 0038, section 9).
- * `volumes[].size` comes with that reservation (M5.0d).
- */
-export const DEFAULT_VOLUME_BYTES = 5 * 2 ** 30;
+import { sizeBytes } from './container-plan';
+
+/** What `volumes[].size` is when it is left out (ADR 0038, section 9). */
+export const DEFAULT_VOLUME_SIZE = '5Gi';
 
 /** A volume of an application as stored, attached or not. */
 export interface StoredVolume {
@@ -13,6 +12,11 @@ export interface StoredVolume {
   /** `volumes[].name`: a release finds its volumes again by it. */
   readonly name: string;
   readonly dockerName: string;
+  /** Its declared size, which its server keeps room for. */
+  readonly sizeBytes: number;
+  /** What it held at `measuredAt`; both null before its server measured it. */
+  readonly usedBytes: number | null;
+  readonly measuredAt: Date | null;
   /** The server that holds its data; it never changes. */
   readonly nodeId: string;
   readonly serverName: string;
@@ -60,6 +64,36 @@ export function namedVolumes(
   return stored.filter((volume) => names.has(volume.name));
 }
 
+/** The size a release declares each of its volumes with, by name. */
+export function declaredSizes(config: ShipkeepConfig): Map<string, number> {
+  return new Map(
+    (config.volumes ?? []).map(({ name, size }) => [
+      name,
+      sizeBytes(size ?? DEFAULT_VOLUME_SIZE, 'volume size'),
+    ]),
+  );
+}
+
+/** What a volume has not used yet of `size`: all of it before it was measured. */
+export function unusedBytes(volume: Pick<StoredVolume, 'usedBytes'>, size: number): number {
+  return Math.max(0, size - (volume.usedBytes ?? 0));
+}
+
+/**
+ * The room a release's volumes take that nothing promises yet: the whole size of those it
+ * creates, and what it adds to what the others have not used.
+ */
+export function addedVolumeBytes(config: ShipkeepConfig, stored: readonly StoredVolume[]): number {
+  let added = 0;
+  for (const [name, size] of declaredSizes(config)) {
+    const volume = stored.find((candidate) => candidate.name === name);
+    added += volume
+      ? Math.max(0, unusedBytes(volume, size) - unusedBytes(volume, volume.sizeBytes))
+      : size;
+  }
+  return added;
+}
+
 /**
  * What the application needs before its release mounts its volumes on `nodeId`: the entries seen
  * for the first time are created there, the detached ones attached again. Refuses a volume whose
@@ -86,8 +120,9 @@ export function volumesNotThere(): ConflictError {
   );
 }
 
-/** What a server that holds the volumes lacks, in words; others keep their own explanation. */
-const LACKS: Partial<Record<PlacementRejection, string>> = {
+/** What the one server an application can run on lacks, in words; others keep their own. */
+export const LACKS: Partial<Record<PlacementRejection, string>> = {
+  volume: 'the volumes of the application are on another one',
   not_ready: 'it is not ready',
   cpu: 'not enough free CPU',
   memory: 'not enough free memory',

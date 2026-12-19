@@ -37,6 +37,15 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 				{Path: "/deploy/drain_timeout", Message: "is too long to be counted"},
 			},
 		},
+		"a variable declared twice": {
+			"env:\n  LOG_LEVEL: info\n  TOKEN: x\nsecrets: [TOKEN, API_KEY]\ndatabases:\n  - { ref: orders-db, env: LOG_LEVEL }\n  - { ref: orders-db, env: API_KEY }\n  - { ref: orders-db, env: URL }\n  - { ref: orders-db, env: URL }\n",
+			[]config.Issue{
+				{Path: "/secrets/0", Message: "is already declared in env"},
+				{Path: "/databases/0/env", Message: "is already declared in env"},
+				{Path: "/databases/1/env", Message: "is already declared in secrets"},
+				{Path: "/databases/3/env", Message: "is already declared in databases"},
+			},
+		},
 		"two replicas on one volume": {
 			"scale:\n  replicas: 2\nvolumes:\n  - name: uploads\n    path: /app/uploads\n",
 			[]config.Issue{{Path: "/scale/replicas", Message: "must be 1 with volumes: two containers writing the same files would corrupt them"}},
@@ -56,6 +65,13 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 		"two volumes at one path": {
 			"volumes:\n  - name: data\n    path: /data\n  - name: cache\n    path: //data/./\n",
 			[]config.Issue{{Path: "/volumes/1/path", Message: "is already mounted"}},
+		},
+		"a volume too small, and one too large": {
+			"volumes:\n  - name: data\n    path: /data\n    size: 63Mi\n  - name: cache\n    path: /cache\n    size: 17Ti\n",
+			[]config.Issue{
+				{Path: "/volumes/0/size", Message: "must be between 64Mi and 16Ti"},
+				{Path: "/volumes/1/size", Message: "must be between 64Mi and 16Ti"},
+			},
 		},
 		"a path the agent refuses, written otherwise": {
 			"volumes:\n  - name: data\n    path: //proc/app\n  - name: cache\n    path: /./\n  - name: dots\n    path: /a..b\n",
@@ -80,13 +96,14 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 		})
 	}
 	for name, extra := range map[string]string{
-		"no resources":     "",
-		"smallest limits":  "resources:\n  cpu: 1m\n  memory: '6291456'\n",
-		"largest limits":   "resources:\n  cpu: 256000m\n  memory: 1Ti\n",
-		"a month of drain": "deploy:\n  drain_timeout: 720h\n",
-		"one writer":       "scale:\n  replicas: 1.0\nvolumes:\n  - name: uploads\n    path: /app/uploads\n",
-		"volumes apart":    "volumes:\n  - name: data\n    path: /data\n  - name: tmp\n    path: /tmp\n  - name: runner\n    path: /runner\ndeploy:\n  strategy: recreate\n",
-		"no volume":        "scale:\n  replicas: 3\nvolumes: []\n",
+		"no resources":            "",
+		"smallest limits":         "resources:\n  cpu: 1m\n  memory: '6291456'\n",
+		"largest limits":          "resources:\n  cpu: 256000m\n  memory: 1Ti\n",
+		"a month of drain":        "deploy:\n  drain_timeout: 720h\n",
+		"one writer":              "scale:\n  replicas: 1.0\nvolumes:\n  - name: uploads\n    path: /app/uploads\n",
+		"volumes apart":           "volumes:\n  - name: data\n    path: /data\n  - name: tmp\n    path: /tmp\n  - name: runner\n    path: /runner\ndeploy:\n  strategy: recreate\n",
+		"one database, two names": "env: { A: '1' }\nsecrets: [B]\ndatabases:\n  - { ref: orders-db, env: C }\n  - { ref: orders-db, env: D }\n",
+		"no volume":               "scale:\n  replicas: 3\nvolumes: []\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
