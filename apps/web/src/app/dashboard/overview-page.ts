@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject } from '@a
 import { RouterLink } from '@angular/router';
 
 import { type AuditEvent } from '../audit/audit-api';
+import { size, WARN_PERCENT } from '../delivery/volume-view';
 import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
 import { ShellContext } from '../shell/shell-context';
@@ -13,6 +14,7 @@ import {
   bytes,
   clock,
   deploymentStatus,
+  diskUse,
   duration,
   GREEN,
   leftLive,
@@ -37,13 +39,15 @@ interface Kpi {
 
 interface Alert {
   readonly title: string;
-  readonly titleValues: Readonly<Record<string, string>>;
+  readonly titleValues: Readonly<Record<string, string | number>>;
   readonly sub: string;
   readonly subValues?: Readonly<Record<string, string | number>>;
   readonly color: string;
   readonly at: string;
 }
 
+/** Volumes named one by one; the others are counted. */
+const NAMED_VOLUMES = 5;
 const DAY = 24 * 60 * 60 * 1000;
 
 /** 01 Overview: what runs, what is wrong and what happened, for the whole organization. */
@@ -149,13 +153,13 @@ export class OverviewPage {
   protected readonly tiles = computed(() =>
     (this.store.nodes() ?? []).slice(0, 6).map((node) => {
       const facts = node.facts as Record<string, unknown>;
-      const disk = typeof facts['disk_bytes'] === 'number' ? facts['disk_bytes'] : 0;
-      const free = typeof facts['disk_free_bytes'] === 'number' ? facts['disk_free_bytes'] : 0;
+      const disk = diskUse(facts);
       const cpus = typeof facts['cpu_count'] === 'number' ? facts['cpu_count'] : null;
       return {
         node,
         status: nodeStatus(node.status),
-        disk: disk ? percent(disk - free, disk) : null,
+        disk: disk?.percent ?? null,
+        diskHigh: !!disk && disk.percent >= WARN_PERCENT,
         spec: [cpus ? `${String(cpus)} CPU` : null, bytes(facts['memory_bytes'])]
           .filter(Boolean)
           .join(' · '),
@@ -188,7 +192,46 @@ export class OverviewPage {
         color: n.status === 'down' ? RED : AMBER,
         at: n.lastHeartbeatAt ? clock(n.lastHeartbeatAt) : '',
       }));
-    return [...failed, ...nodes];
+    // A removed server's last disk concerns nobody any more.
+    const disks = (this.store.nodes() ?? []).flatMap((n): Alert[] => {
+      const disk = n.status === 'removed' ? null : diskUse(n.facts);
+      if (!disk || disk.percent < WARN_PERCENT) return [];
+      return [
+        {
+          title: '{name}: disk {percent} % full',
+          titleValues: { name: n.name, percent: disk.percent },
+          sub: '{free} left of {total}',
+          subValues: { free: size(disk.free), total: size(disk.total) },
+          color: AMBER,
+          at: '',
+        },
+      ];
+    });
+    const full = this.store.fullVolumes();
+    const volumes = full.slice(0, NAMED_VOLUMES).map((v): Alert => {
+      const over = v.usage === 'over';
+      const used = v.usedBytes ?? 0;
+      return {
+        title: over ? '{name}: volume past its size' : '{name}: volume {percent} % full',
+        titleValues: {
+          name: [v.application?.name, v.name].filter(Boolean).join(' · '),
+          percent: percent(used, v.sizeBytes),
+        },
+        sub: over ? '{used} of {size} · {server} takes nothing new' : '{used} of {size} · {server}',
+        subValues: { used: size(used), size: size(v.sizeBytes), server: v.nodeName },
+        color: over ? RED : AMBER,
+        at: v.measuredAt ? clock(v.measuredAt) : '',
+      };
+    });
+    if (full.length > NAMED_VOLUMES)
+      volumes.push({
+        title: '{n} more volumes from 80 % of their size',
+        titleValues: { n: full.length - NAMED_VOLUMES },
+        sub: 'Each server lists its own under Resources',
+        color: AMBER,
+        at: '',
+      });
+    return [...failed, ...nodes, ...volumes, ...disks];
   });
 
   /** "1 project · 2 environments · 0 servers", each count with the form its language gives it. */

@@ -1,6 +1,22 @@
 // French texts of the interface, keyed by the English source text. English is the source language
 // (CLAUDE.md); the French copy comes from the design. A text without an entry shows in English.
 export const FR: Readonly<Record<string, string>> = {
+  '{free} left of {total}': '{free} libres sur {total}',
+  '{n} more volumes from 80 % of their size': '{n} autres volumes à partir de 80 % de leur taille',
+  '{name}: disk {percent} % full': '{name} : disque plein à {percent} %',
+  '{name}: volume {percent} % full': '{name} : volume plein à {percent} %',
+  '{name}: volume past its size': '{name} : volume au-delà de sa taille',
+  '{names} has grown past its size. What runs here keeps running, but this server takes nothing new until that size is raised or files are removed.':
+    '{names} a dépassé sa taille. Ce qui tourne ici continue de tourner, mais ce serveur ne prend plus rien de nouveau : il faut augmenter cette taille ou supprimer des fichiers.',
+  '{names} have grown past their size. What runs here keeps running, but this server takes nothing new until those sizes are raised or files are removed.':
+    '{names} ont dépassé leur taille. Ce qui tourne ici continue de tourner, mais ce serveur ne prend plus rien de nouveau : il faut augmenter ces tailles ou supprimer des fichiers.',
+  "{percent} % of this server's disk is used, {free} left. Free some room: a release that does not fit is not placed here, and builds and image pulls fail once the disk is full.":
+    "Le disque de ce serveur est utilisé à {percent} %, il reste {free}. Libérez de la place : une version qui n'y tient pas n'est pas placée ici, et les builds et les téléchargements d'images échouent une fois le disque plein.",
+  '{size}, not measured yet': '{size}, pas encore mesuré',
+  '{used} of {size}': '{used} sur {size}',
+  '{used} of {size} · {server}': '{used} sur {size} · {server}',
+  '{used} of {size} · {server} takes nothing new':
+    '{used} sur {size} · {server} ne prend plus rien de nouveau',
   '+{n} more': '+{n} de plus',
   ', expires': ', expire le',
   ", then review your changes. Saving does not deploy them. Reference secrets by name; keep their values in the environment's Secrets section.":
@@ -95,6 +111,7 @@ export const FR: Readonly<Record<string, string>> = {
   'An application exists: deploy it from its page.':
     'Une application existe : déployez-la depuis sa page.',
   'An application is deployed.': 'Une application est déployée.',
+  'application deleted': 'application supprimée',
   'As the image names it, with its port if it has one. Docker Hub is docker.io.':
     "Tel que l'image le nomme, avec son port s'il en a un. Docker Hub s'écrit docker.io.",
   B: 'o',
@@ -144,6 +161,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Only an owner can hand over ownership.': 'Seul un propriétaire peut transférer la propriété.',
   'Only owners and administrators of the organization manage registry credentials.':
     "Seuls les propriétaires et les administrateurs de l'organisation gèrent les identifiants de registre.",
+  'Only the 200 fullest volumes are listed.': 'Seuls les 200 volumes les plus remplis sont listés.',
   'Ownership goes to an admin. Make a member an admin first.':
     "La propriété revient à un admin. Faites d'abord d'un membre un admin.",
   'Ownership transferred. You are now an admin.':
@@ -167,10 +185,13 @@ export const FR: Readonly<Record<string, string>> = {
     'Les retours arrière ne sont jamais comptés, ni refusés.',
   'Save the credentials': 'Enregistrer les identifiants',
   'Searching…': 'Recherche…',
+  'See the volumes': 'Voir les volumes',
   'Servers enrolled in this organization. A removed server no longer counts.':
     'Serveurs enrôlés dans cette organisation. Un serveur retiré ne compte plus.',
   'The command checks the installer and agent checksums. The agent checks the fingerprint, enrolls, then deletes the token.':
     "La commande vérifie les sommes de contrôle de l'installeur et de l'agent. L'agent vérifie l'empreinte, s'enrôle, puis supprime le jeton.",
+  'The files applications keep on this server, measured about every ten minutes.':
+    'Les fichiers que les applications gardent sur ce serveur, mesurés toutes les dix minutes environ.',
   'The images of this organization fill its registry quota. Deployments that build wait until image retention frees space; rollbacks still work.':
     'Les images de cette organisation remplissent son quota de registre. Les déploiements qui construisent attendent que la rétention des images libère de la place ; les retours arrière fonctionnent toujours.',
   'The members could not be read. Try again.': "Les membres n'ont pas pu être lus. Réessayez.",
@@ -512,6 +533,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Create projects': 'Créer des projets',
   'Create {name}-restore': 'Créer {name}-restore',
   Created: 'Créée',
+  'created at the next deployment': 'créé au prochain déploiement',
   'Created by': 'Créé par',
   'Created {date}': 'Créé le {date}',
   'Creating an organization makes you its owner, so it needs your password.':
@@ -519,6 +541,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Creating…': 'Création…',
   Critical: 'Critiques',
   'Current password': 'Mot de passe actuel',
+  detached: 'détaché',
   DNS: 'DNS',
   'Daily 02:00 · 30 d retention': 'Quotidienne 02:00 · rétention 30 j',
   'Danger zone': 'Zone de danger',
@@ -587,6 +610,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Each code works only once.': "Chaque code ne fonctionne qu'une fois.",
   'Each organization owns its servers, projects and members.':
     'Chaque organisation possède ses serveurs, ses projets et ses membres.',
+  'Each server lists its own under Resources': 'Chaque serveur liste les siens dans Ressources',
   Edit: 'Modifiez',
   'Edit shipkeep.yml': 'Modifier shipkeep.yml',
   'Edit the public addresses of {name}': 'Modifier les adresses publiques de {name}',
@@ -726,6 +750,10 @@ export const FR: Readonly<Record<string, string>> = {
     "Identité et build de l'application. Chaque valeur vient de son shipkeep.yml.",
   'If a server fails': 'En cas de panne',
   'The usage could not be loaded.': "L'utilisation n'a pas pu être chargée.",
+  'The volume {name} has grown {extra} past its {size}. This application keeps running, but {server} takes nothing new until you raise that size in shipkeep.yml and deploy, or remove files.':
+    'Le volume {name} dépasse de {extra} ses {size}. Cette application continue de tourner, mais {server} ne prend plus rien de nouveau : augmentez cette taille dans shipkeep.yml et déployez, ou supprimez des fichiers.',
+  'The volume {name} is {percent} % full: {used} of {size}. Raise its size in shipkeep.yml and deploy, or remove files.':
+    'Le volume {name} est plein à {percent} % : {used} sur {size}. Augmentez sa taille dans shipkeep.yml et déployez, ou supprimez des fichiers.',
   'This account already owns as many organizations as it may. Ask the operator of this installation for more.':
     "Ce compte possède déjà autant d'organisations qu'il le peut. Demandez-en davantage à l'opérateur de cette installation.",
   'This organization has reached its deployments for this hour. Rollbacks still work.':
@@ -1561,6 +1589,7 @@ export const FR: Readonly<Record<string, string>> = {
   'View diff': 'Voir le diff',
   'Visible to administrators': 'Visible par les administrateurs',
   Volume: 'Volume',
+  Volumes: 'Volumes',
   'Volumes and backups': 'Volumes et sauvegardes',
   'No volume: what a container writes is lost when it is replaced, at the next deployment. Declare volumes: in shipkeep.yml to keep files.':
     "Aucun volume : ce qu'un conteneur écrit est perdu quand il est remplacé, au déploiement suivant. Déclarez volumes: dans shipkeep.yml pour garder des fichiers.",
