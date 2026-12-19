@@ -89,7 +89,7 @@
         {{
           (bucket()
             ? 'the bucket removes old backups itself'
-            : 'the {n} latest of the schedule, and every one a person asked for'
+            : 'the {n} latest automatic ones, and every one made by hand'
           ) | t: { n: s.keep }
         }}
       </div>

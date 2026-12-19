@@ -99,7 +99,7 @@ const FIRST = '0 2 * * *';
           <span id="schedule-kept" class="field-hint mt-0">{{
             (bucket()
               ? 'The bucket removes old backups itself: this number changes nothing.'
-              : 'The latest ones of the schedule. One a person asked for is never removed by it.'
+              : 'Backups made by hand are never removed.'
             ) | t
           }}</span>
         </div>

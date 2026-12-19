@@ -337,7 +337,7 @@ describe('managed databases in Chromium', () => {
       await readable(page);
       await page.keyboard.press('Enter');
       await page.getByText('every Monday at 03:30 UTC', { exact: true }).waitFor();
-      await page.getByText('the 8 latest of the schedule', { exact: false }).waitFor();
+      await page.getByText('the 8 latest automatic ones', { exact: false }).waitFor();
       // This account owns the organization, so it may also take the schedule away.
       await enter('Remove the schedule');
       await page.getByText('Those it made stay', { exact: false }).waitFor();

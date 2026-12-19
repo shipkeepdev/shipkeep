@@ -229,8 +229,8 @@ export const FR: Readonly<Record<string, string>> = {
   'The backups could not be read.': "Les sauvegardes n'ont pas pu être lues.",
   'No backup yet.': 'Aucune sauvegarde pour le moment.',
   'Backed up on {n} of the last 14 days': 'Sauvegardée {n} jours sur les 14 derniers',
-  'Made by the schedule': 'Faite par la planification',
-  'Asked by a person': 'Demandée par une personne',
+  automatic: 'automatique',
+  'made by hand': 'faite à la main',
   'Cancel the backup of {at}': 'Annuler la sauvegarde du {at}',
   'The next try starts at {at}.': 'Le prochain essai commence le {at}.',
   copying: 'copie en cours',
@@ -255,8 +255,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Backups kept': 'Sauvegardes gardées',
   'The bucket removes old backups itself: this number changes nothing.':
     'Le bucket retire lui-même les anciennes sauvegardes : ce nombre ne change rien.',
-  'The latest ones of the schedule. One a person asked for is never removed by it.':
-    'Les dernières de la planification. Elle ne retire jamais celles demandées par une personne.',
+  'Backups made by hand are never removed.':
+    'Les sauvegardes faites à la main ne sont jamais supprimées.',
   'Save the schedule': 'Enregistrer la planification',
   'Next one: {at}, your time': 'Prochaine : {at}, à votre heure',
   'Change the schedule': 'Modifier la planification',
@@ -264,8 +264,8 @@ export const FR: Readonly<Record<string, string>> = {
   'An administrator of this environment changes the schedule and the retention.':
     'Un administrateur de cet environnement modifie la planification et la rétention.',
   'the bucket removes old backups itself': 'le bucket retire lui-même les anciennes sauvegardes',
-  'the {n} latest of the schedule, and every one a person asked for':
-    'les {n} dernières de la planification, et toutes celles demandées par une personne',
+  'the {n} latest automatic ones, and every one made by hand':
+    'les {n} dernières automatiques, et toutes celles faites à la main',
   Destination: 'Destination',
   'the storage this organization uses by default':
     'le stockage que cette organisation utilise par défaut',
