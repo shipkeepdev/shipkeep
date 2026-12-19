@@ -11,11 +11,22 @@ const backup1 = "0190f5a8-7b1c-7e2d-8f3a-0123456789f1"
 
 func aBackup(state string, changes map[string]any) map[string]any {
 	made := map[string]any{
-		"id": backup1, "databaseName": "orders-db", "state": state, "scheduled": true,
+		"id": backup1, "subject": "database", "databaseName": "orders-db", "applicationName": nil, "volumeName": nil, "state": state, "scheduled": true,
 		"failure": nil, "retryAt": nil, "sizeBytes": nil,
 		"destination": map[string]any{"retention": "shipkeep", "bucket": "acme-backups"},
 		"createdAt":   "2026-12-19T02:00:00.000Z",
 	}
+	for key, value := range changes {
+		made[key] = value
+	}
+	return made
+}
+
+// aVolumeBackup is one of the volume data of files, as the control plane answers it.
+func aVolumeBackup(state string, changes map[string]any) map[string]any {
+	made := aBackup(state, map[string]any{
+		"subject": "volume", "databaseName": nil, "applicationName": "files", "volumeName": "data",
+	})
 	for key, value := range changes {
 		made[key] = value
 	}
@@ -70,7 +81,8 @@ func TestBackupsAreListedWithWhatHappened(t *testing.T) {
 		"scheduled": false, "retryAt": "2026-12-19T02:05:00Z",
 		"failure": map[string]any{"reason": "storage_unreachable", "message": "The storage did not answer."},
 	})
-	long := listOf(waiting, good)
+	orphan := aVolumeBackup("succeeded", map[string]any{"applicationName": nil, "volumeName": "old\x1b[2Jfiles"})
+	long := listOf(waiting, good, aVolumeBackup("copying", nil), orphan)
 	long["truncated"] = true
 	h := backupServer(t, nil, map[string][]any{
 		"GET " + base + "/backups":              {long},
@@ -82,11 +94,13 @@ func TestBackupsAreListedWithWhatHappened(t *testing.T) {
 		lines []string
 	}{
 		{nil, []string{
-			"orders-db 2026-12-19 02:00 UTC hand - " + backup1 + " waiting: The storage did not answer. Next try 2026-12-19 02:05 UTC.",
-			"orders-db 2026-12-19 02:00 UTC schedule 3Gi " + backup1 + " succeeded",
+			"database orders-db - 2026-12-19 02:00 UTC hand - " + backup1 + " waiting: The storage did not answer. Next try 2026-12-19 02:05 UTC.",
+			"database orders-db - 2026-12-19 02:00 UTC schedule 3Gi " + backup1 + " succeeded",
+			"volume data files 2026-12-19 02:00 UTC schedule - " + backup1 + " copying",
+			"volume old[2Jfiles - 2026-12-19 02:00 UTC schedule - " + backup1 + " succeeded",
 		}},
-		{[]string{"--deleted"}, []string{"old-db 2026-12-19 02:00 UTC schedule - " + backup1 + " succeeded"}},
-		{[]string{"--database", "orders-db"}, []string{"orders-db 2026-12-19 02:00 UTC schedule 3Gi " + backup1 + " succeeded"}},
+		{[]string{"--deleted"}, []string{"database old-db - 2026-12-19 02:00 UTC schedule - " + backup1 + " succeeded"}},
+		{[]string{"--database", "orders-db"}, []string{"database orders-db - 2026-12-19 02:00 UTC schedule 3Gi " + backup1 + " succeeded"}},
 	} {
 		h.out.Reset()
 		if code := h.run(backupArgs("list", one.args...)...); code != 0 {
@@ -100,7 +114,7 @@ func TestBackupsAreListedWithWhatHappened(t *testing.T) {
 			t.Fatalf("%v: %q, want %q", one.args, lines, one.lines)
 		}
 	}
-	if !strings.Contains(h.err.String(), "Only the 2 latest are shown.") {
+	if !strings.Contains(h.err.String(), "Only the 4 latest are shown.") {
 		t.Fatalf("err = %q", h.err.String())
 	}
 }
@@ -232,6 +246,30 @@ func TestABackupIsRemovedOnTheNameOfItsDatabase(t *testing.T) {
 		if body := h.bodies["POST "+base+"/backups/"+backup1+"/remove"]; body != `{"confirmation":"tk"}` {
 			t.Fatalf("%s: body = %s", name, body)
 		}
+	}
+}
+
+// The two kinds have their own confirmation and their own route: the other one would answer 404.
+func TestABackupOfAVolumeIsRemovedOnTheNameOfItsVolume(t *testing.T) {
+	t.Parallel()
+	removal := "POST " + base + "/volume-backups/" + backup1 + "/remove"
+	confirmations := "POST /api/v1/organizations/" + org + "/confirmations"
+	h := backupServer(t, nil, map[string][]any{
+		confirmations:              {map[string]any{"token": "tk"}},
+		"GET " + base + "/backups": {listOf(aBackup("succeeded", map[string]any{"id": db1}), aVolumeBackup("succeeded", nil))},
+		removal:                    {nil},
+	})
+	if code := h.run(backupArgs("remove "+backup1, "--confirm", "data")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	if out := h.out.String(); !strings.Contains(out, "Backup of data removed. Its archive is deleted from the bucket acme-backups.") {
+		t.Fatalf("out = %q", out)
+	}
+	if body := h.bodies[confirmations]; body != `{"action":"volume_backup.delete","name":"data","target":"`+backup1+`"}` {
+		t.Fatalf("confirmation = %s", body)
+	}
+	if body := h.bodies[removal]; body != `{"confirmation":"tk"}` {
+		t.Fatalf("body = %s", body)
 	}
 }
 
