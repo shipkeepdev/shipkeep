@@ -40,6 +40,16 @@ describe('what a database can do in each state (ADR 0038)', () => {
     }
   });
 
+  it('asks nothing of one that goes on while a backup is restored beside it', () => {
+    const of = (state: 'restoring' | 'switching' | 'redeploying', inPlace = true) =>
+      databaseState({ ...DATABASE, restore: { state, inPlace } });
+    for (const state of ['restoring', 'switching'] as const)
+      expect(of(state)).toMatchObject({ label: 'live', underway: true, actions: [] });
+    // The restored data serves: its applications follow meanwhile.
+    expect(of('redeploying')).toMatchObject({ underway: false });
+    expect(of('redeploying').actions).toContain('backup');
+  });
+
   it('shows the name of a state it does not know, with nothing to press', () => {
     for (const state of ['hibernating', 'constructor'])
       expect(databaseState({ ...DATABASE, state })).toMatchObject({
@@ -157,6 +167,8 @@ describe('what went wrong', () => {
       'backup_target_unreadable',
       'backup_major_newer',
       'backup_restoring',
+      'database_unrestored',
+      'database_restoring',
     ]) {
       const text = refusalOf(code);
       expect(text && FR[text], code).toBeTruthy();
@@ -192,6 +204,14 @@ describe('what went wrong', () => {
         [
           ['The container was not started', 'no space left on the server'],
           ['The previous version did not come back either', 'The container was not started'],
+        ],
+        true,
+      ],
+      [
+        'The restored database did not accept connections within 10 minutes. The database as it was did not come back either: The container was not started.',
+        [
+          ['The restored database did not accept connections within 10 minutes.'],
+          ['The database as it was did not come back either', 'The container was not started'],
         ],
         true,
       ],

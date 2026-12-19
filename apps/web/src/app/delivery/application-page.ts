@@ -41,6 +41,8 @@ import { AgentActionsPanel } from './agent-actions-panel';
 import { LogsPanel } from './logs-panel';
 import { TerminalPanel } from './terminal-panel';
 import { ApplicationDanger } from './application-danger';
+import { ApplicationVolumes } from '../data/application-volumes';
+import { type DeclaredVolume } from '../data/volume-backup-view';
 import { configSection } from './config-sections';
 import { volumeWarning } from './volume-view';
 import { ConfigurationEditor } from './configuration-editor';
@@ -113,6 +115,7 @@ const IDLE_POLL_MS = 60_000;
 @Component({
   selector: 'sk-application-page',
   imports: [
+    ApplicationVolumes,
     AgentActionsPanel,
     LogsPanel,
     TerminalPanel,
@@ -345,6 +348,13 @@ const IDLE_POLL_MS = 60_000;
                 [applicationId]="current.id"
                 [revision]="reloads()"
                 [deploymentLabels]="deploymentLabels()"
+              />
+            } @else if (section() === 'storage') {
+              <sk-application-volumes
+                [environment]="environment()"
+                [application]="stored()"
+                [declared]="declaredVolumes()"
+                [revision]="reloads()"
               />
             } @else if (section() === 'danger') {
               <sk-application-danger
@@ -741,7 +751,6 @@ export class ApplicationPage {
         secrets: this.secrets(),
         domains: this.domains.items(),
         replicas: this.replicas.items(),
-        volumes: this.volumes.state() === 'ready' ? this.volumes.items() : null,
         now: this.drawnAt(),
       }) ?? { title: key, desc: '', blocks: [] }
     );
@@ -835,6 +844,18 @@ export class ApplicationPage {
   );
   protected readonly volumes = new Collection<Volume>(() =>
     this.api.volumes(this.environment(), this.applicationId()),
+  );
+  /** What its storage section knows of it. */
+  protected readonly stored = computed(() => ({
+    id: this.applicationId(),
+    name: this.application()?.name ?? '',
+    running: this.replicas.items().length > 0,
+    domains: this.domains.items().map(({ hostname }) => hostname),
+  }));
+  protected readonly declaredVolumes = computed(
+    () =>
+      (this.application()?.config as { volumes?: readonly DeclaredVolume[] } | undefined)
+        ?.volumes ?? [],
   );
   /** Its volumes from 80 % of their size (ADR 0038, section 9); null when there are none. */
   protected readonly volumeWarnings = computed(() => {

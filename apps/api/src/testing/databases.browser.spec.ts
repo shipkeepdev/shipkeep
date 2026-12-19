@@ -19,6 +19,7 @@ import {
   submit,
 } from './browser-identity';
 import { enrollTestNode } from './enroll-test-node';
+import { keepConnected } from './keep-connected';
 import { MemoryBackupStorage } from './memory-backup-storage';
 
 // Browser-only globals, inside callbacks serialized into Chromium.
@@ -31,11 +32,13 @@ const GIB = 2 ** 30;
 describe('managed databases in Chromium', () => {
   let fixture: Awaited<ReturnType<typeof browserApp>>;
   let close: (() => Promise<void>) | undefined;
+  const disconnects: (() => void)[] = [];
   beforeAll(async () => {
     fixture = await browserApp([{ token: BACKUP_STORAGE, value: new MemoryBackupStorage() }]);
     close = fixture.close;
   });
   afterAll(async () => {
+    for (const disconnect of disconnects) disconnect();
     await close?.();
   });
 
@@ -62,6 +65,7 @@ describe('managed databases in Chromium', () => {
         },
       },
     );
+    disconnects.push(keepConnected(fixture.app, organizationId, [nodeId]));
     const scope = { organizationId, projectId: uuidv7(), environmentId: uuidv7() };
     await database().runTenant(organizationId, async () => {
       const { client } = database();
@@ -381,10 +385,68 @@ describe('managed databases in Chromium', () => {
       await page.getByLabel('How often', { exact: true }).selectOption({ label: 'Every week' });
       await page.getByLabel('Day', { exact: true }).selectOption({ label: 'Monday' });
       await page.getByLabel('Time (UTC)', { exact: true }).fill('03:30');
+      const tests = page.getByRole('checkbox', { name: /^Restore one into a scratch database/ });
+      expect(await tests.isChecked()).toBe(false);
+      await tests.focus();
+      await page.keyboard.press('Space');
       await page.getByLabel('Backups kept', { exact: true }).fill('8');
       await readable(page);
       await page.keyboard.press('Enter');
       await page.getByText('every Monday at 03:30 UTC', { exact: true }).waitFor();
+      await page.getByText('every week, the next test comes with', { exact: false }).waitFor();
+      const [backup] = await database().runTenant(organizationId, () =>
+        database().client.backup.findMany({ where: { databaseId: id } }),
+      );
+      // Its server made the backup, then could not read it back, then could.
+      const tested = (state: string, reason: string | null) =>
+        database().runTenant(organizationId, async () => {
+          const { client } = database();
+          const now = new Date();
+          await client.backup.update({
+            where: { id: backup.id },
+            data: {
+              state: 'succeeded',
+              uploadId: 'upload-fixture',
+              sizeBytes: BigInt(GIB),
+              sha256: 'a'.repeat(64),
+              parts: 64,
+              endedAt: now,
+            },
+          });
+          const result = { state, reason, expectedTables: 12n, endedAt: now, clearedAt: now };
+          const name = `sk-test-${backup.id.slice(-12)}`;
+          await client.restoreTest.upsert({
+            where: { backupId: backup.id },
+            update: result,
+            create: {
+              ...result,
+              backupId: backup.id,
+              organizationId,
+              databaseId: id,
+              nodeId: place.nodeId,
+              container: name,
+              volume: name,
+              cpuMillis: 1000,
+              memoryBytes: BigInt(GIB),
+              diskBytes: BigInt(GIB),
+              createdAt: now,
+              updatedAt: now,
+            },
+          });
+        });
+      await tested('failed', 'archive_missing');
+      await page.reload();
+      await page
+        .getByRole('alert')
+        .getByText('The archive is not in the bucket any more.', { exact: false })
+        .waitFor();
+      await history.getByText('would not come back', { exact: true }).waitFor();
+      await readable(page);
+      await tested('passed', null);
+      await page.reload();
+      await history.getByText('encrypted, verified', { exact: true }).waitFor();
+      await page.getByText('every week, the last test passed just now', { exact: true }).waitFor();
+      await readable(page);
       await page.getByText('the 8 latest automatic ones', { exact: false }).waitFor();
       // This account owns the organization, so it may also take the schedule away.
       await enter('Remove the schedule');
@@ -478,10 +540,10 @@ describe('managed databases in Chromium', () => {
       await expect
         .poll(() => page.evaluate<string>('document.activeElement.id'))
         .toBe('restore-title');
-      await page.keyboard.press('Tab');
-      expect(await page.evaluate<string>('document.activeElement.textContent.trim()')).toBe(
-        'Change its name, place or size',
-      );
+      for (const next of ['To a new database', 'In place', 'Change its name, place or size']) {
+        await page.keyboard.press('Tab');
+        expect(await page.evaluate<string>('document.activeElement.textContent.trim()')).toBe(next);
+      }
       await readable(page);
       await page.keyboard.press('Enter');
       await panel.getByLabel('Name', { exact: true }).waitFor();
@@ -513,6 +575,69 @@ describe('managed databases in Chromium', () => {
       await page.keyboard.press('Enter');
       await page.getByRole('heading', { name: 'pg-ancienne', level: 1 }).waitFor();
       await status.getByText('being restored', { exact: true }).waitFor();
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('restores a backup in place of a database on its name, from the keyboard', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'restores-in-place@example.com');
+      const place = await organization(page, 'atelier-in-place');
+      const { organizationId, projectId, environmentId } = place;
+      const databaseId = await add(place, 'pg-factures');
+      const targetId = await addStorage(organizationId);
+      await addBackup(place, { databaseId, databaseName: 'pg-factures', targetId });
+      await page.goto(
+        `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}/databases/${databaseId}?section=backups`,
+      );
+      const enter = async (name: string | RegExp) => {
+        await page.getByRole('button', { name, exact: true }).focus();
+        await page.keyboard.press('Enter');
+      };
+      await enter(/^Restore the backup of /);
+      await enter('In place');
+      const panel = page.getByRole('region', { name: 'Restoring', exact: true });
+      await panel.getByText('edge-1 needs room for both', { exact: false }).waitFor();
+      await readable(page);
+      const name = panel.getByRole('textbox', { name: /^Type this name to confirm/ });
+      await name.fill('pg-facture');
+      await page.keyboard.press('Enter');
+      expect(await panel.getByRole('button', { name: 'Restore in place' }).isDisabled()).toBe(true);
+      await name.fill('pg-factures');
+      await readable(page);
+      await page.keyboard.press('Enter');
+      const status = page.getByRole('status');
+      await status.getByText('A backup is being restored beside it', { exact: false }).waitFor();
+      await status.getByText('live', { exact: true }).waitFor();
+      expect(await page.getByRole('button', { name: 'Restart', exact: true }).count()).toBe(0);
+      await readable(page);
+
+      // Its server answers: it did not hold, then it did and one application stayed behind.
+      const ends = (data: Record<string, unknown>) =>
+        database().runTenant(organizationId, () =>
+          database().client.restore.updateMany({
+            where: { databaseId },
+            data: { endedAt: new Date(), ...data },
+          }),
+        );
+      await ends({
+        state: 'failed',
+        failure: 'The backup was not restored: the archive is not in the bucket.',
+      });
+      await page.reload();
+      await status
+        .getByText('did not hold: this database has the data it had.', { exact: false })
+        .waitFor();
+      await page.getByRole('button', { name: 'Restart', exact: true }).waitFor();
+      await readable(page);
+      const left = { id: uuidv7(), name: 'worker-mails', reason: 'volumes', message: 'unused' };
+      await ends({ state: 'incomplete', failure: 'unused', applications: [left] });
+      await page.reload();
+      await status.getByText('its volumes are on another server', { exact: true }).waitFor();
+      await readable(page);
     } finally {
       await context.close();
     }

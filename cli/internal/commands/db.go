@@ -46,6 +46,12 @@ type database struct {
 		UsedBytes *int64 `json:"usedBytes"`
 	} `json:"volume"`
 	Backup databaseBackups `json:"backup"`
+	// Restore is the last one; nil when none was ever asked.
+	Restore *restore `json:"restore"`
+	// FormerServers may still run it as it was before a restore, since they do not answer.
+	FormerServers []struct {
+		Name string `json:"name"`
+	} `json:"formerServers"`
 }
 
 // What the API accepts, checked first: these values are sent, and the name is printed in lines to
@@ -170,11 +176,7 @@ func (a *App) dbCreate(ctx context.Context, name string, args []string) error {
 	set := a.flags("db create")
 	where := a.targetFlags(set)
 	engine := set.String("engine", "postgresql", "postgresql, mysql, mariadb or redis: shipkeep db engines shows what is offered")
-	version := set.String("version", "", "version of the engine, such as 18 or 8.4; by default the newest one offered")
-	cpu := set.String("cpu", "", "CPU limit, such as 500m or 2; by default 1")
-	memory := set.String("memory", "", "memory limit, such as 512Mi or 4Gi; by default 1Gi")
-	disk := set.String("disk", "", "what its server keeps for its data, such as 20Gi; by default 10Gi, or more for a large Redis")
-	server := set.String("server", "", "server ID; by default Shipkeep chooses the server")
+	describe := describedBy(set, "the newest one offered", "1", "1Gi", "10Gi, or more for a large Redis", "Shipkeep chooses the server")
 	noWait, timeout := a.dbWaitFlags(set)
 	if err := parse(set, args); err != nil {
 		return err
@@ -182,36 +184,11 @@ func (a *App) dbCreate(ctx context.Context, name string, args []string) error {
 	if !engineID.MatchString(*engine) {
 		return errors.New("--engine is the name of an engine, such as mysql")
 	}
-	body := map[string]any{"name": name, "engine": *engine}
-	if *version != "" {
-		if !engineVersion.MatchString(*version) {
-			return errors.New("--version is a number, such as 18 or 8.4")
-		}
-		body["major"] = *version
+	body, err := describe()
+	if err != nil {
+		return err
 	}
-	if *server != "" {
-		if !resourceID.MatchString(*server) {
-			return errors.New("--server is not a valid ID")
-		}
-		body["serverId"] = *server
-	}
-	for _, amount := range []struct {
-		flag, value, key string
-		read             func(string) (int64, bool)
-	}{
-		{"--cpu", *cpu, "cpuMillis", config.CPUMillis},
-		{"--memory", *memory, "memoryBytes", config.SizeBytes},
-		{"--disk", *disk, "diskBytes", config.SizeBytes},
-	} {
-		if amount.value == "" {
-			continue
-		}
-		value, ok := amount.read(amount.value)
-		if !ok {
-			return fmt.Errorf("%s is not an amount as shipkeep.yml writes it, such as 500m of CPU or 2Gi", amount.flag)
-		}
-		body[amount.key] = value
-	}
+	body["name"], body["engine"] = name, *engine
 	api, path, err := a.reach(where)
 	if err != nil {
 		return err
@@ -222,6 +199,49 @@ func (a *App) dbCreate(ctx context.Context, name string, args []string) error {
 	}
 	_, err = a.followDatabase(ctx, api, path, created, *noWait, *timeout)
 	return err
+}
+
+// describedBy adds the flags that say what a new database is, each with its default in words, and
+// returns what reads them: what is left out is left to the control plane.
+func describedBy(set *flag.FlagSet, newest, cores, bytes, stored, place string) func() (map[string]any, error) {
+	version := set.String("version", "", "version of the engine, such as 18 or 8.4; by default "+newest)
+	cpu := set.String("cpu", "", "CPU limit, such as 500m or 2; by default "+cores)
+	memory := set.String("memory", "", "memory limit, such as 512Mi or 4Gi; by default "+bytes)
+	disk := set.String("disk", "", "what its server keeps for its data, such as 20Gi; by default "+stored)
+	server := set.String("server", "", "server ID; by default "+place)
+	return func() (map[string]any, error) {
+		body := map[string]any{}
+		if *version != "" {
+			if !engineVersion.MatchString(*version) {
+				return nil, errors.New("--version is a number, such as 18 or 8.4")
+			}
+			body["major"] = *version
+		}
+		if *server != "" {
+			if !resourceID.MatchString(*server) {
+				return nil, errors.New("--server is not a valid ID")
+			}
+			body["serverId"] = *server
+		}
+		for _, amount := range []struct {
+			flag, value, key string
+			read             func(string) (int64, bool)
+		}{
+			{"--cpu", *cpu, "cpuMillis", config.CPUMillis},
+			{"--memory", *memory, "memoryBytes", config.SizeBytes},
+			{"--disk", *disk, "diskBytes", config.SizeBytes},
+		} {
+			if amount.value == "" {
+				continue
+			}
+			value, ok := amount.read(amount.value)
+			if !ok {
+				return nil, fmt.Errorf("%s is not an amount as shipkeep.yml writes it, such as 500m of CPU or 2Gi", amount.flag)
+			}
+			body[amount.key] = value
+		}
+		return body, nil
+	}
 }
 
 func (a *App) dbShow(ctx context.Context, name string, args []string) error {
@@ -253,11 +273,17 @@ func (a *App) dbShow(ctx context.Context, name string, args []string) error {
 	if found.RotationFailure != nil {
 		_, _ = fmt.Fprintf(table, "Last password change\t%s\n", client.Clean(*found.RotationFailure))
 	}
+	if found.Restore != nil {
+		_, _ = fmt.Fprintf(table, "Last restore\t%s\n", found.Restore.last())
+	}
+	for _, former := range found.FormerServers {
+		_, _ = fmt.Fprintf(table, "Left behind\t%s does not answer, and may still run it as it was before the restore\n", client.Clean(former.Name))
+	}
 	address := client.Clean(found.Address)
 	_, _ = fmt.Fprintf(table, "Server\t%s\nCPU\t%dm\nMemory\t%s\nDisk\t%s\nAddress\t%s\nURL\t%s\n",
 		client.Clean(found.Server.Name), found.CPUMillis, found.memory(), found.disk(),
 		address, fmt.Sprintf("%s://app:***@%s:%d/%s", found.scheme(), address, found.Port, found.database()))
-	_, _ = fmt.Fprintf(table, "Last backup\t%s\nBackup schedule\t%s\n", found.Backup.last(), found.Backup.plan())
+	_, _ = fmt.Fprintf(table, "Last backup\t%s\nBackup schedule\t%s\nRestore tests\t%s\n", found.Backup.last(), found.Backup.plan(), found.Backup.RestoreTests.stand())
 	if err := table.Flush(); err != nil {
 		return fmt.Errorf("write the table: %w", err)
 	}
@@ -385,12 +411,7 @@ func (a *App) followDatabase(
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	every := a.PollEvery
-	if every <= 0 {
-		every = defaultPollEvery
-	}
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
+	reads := a.watch(api, path+"/databases/"+asked.ID, "database "+name+": its server goes on, and shipkeep db show "+name+" tells where it stands")
 	for last := asked; ; {
 		switch last.State {
 		case "running", "stopped":
@@ -401,16 +422,8 @@ func (a *App) followDatabase(
 			}
 			return last, errors.New("the operation failed")
 		}
-		select {
-		case <-ctx.Done():
-			return last, fmt.Errorf("stopped following database %s while %s: its server goes on", name, client.Clean(last.State))
-		case <-ticker.C:
-		}
 		var next database
-		if err := api.Do(ctx, "GET", path+"/databases/"+asked.ID, nil, &next); err != nil {
-			if ctx.Err() != nil {
-				continue // The loop reports why following stopped.
-			}
+		if err := reads.next(ctx, &next); err != nil {
 			return last, err
 		}
 		if next.State != last.State {

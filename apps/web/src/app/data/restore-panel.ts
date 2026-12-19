@@ -24,7 +24,7 @@ import { MutationRunner } from '../identity/mutation-runner';
 import { I18n, T } from '../ui/i18n';
 import { recoverOnEdit } from '../workspace/form-recovery';
 
-import { type Backup, DatabaseApi, type Engine } from './database-api';
+import { type Backup, type Database, DatabaseApi, type Engine } from './database-api';
 import { DatabaseFields } from './database-fields';
 import {
   type CreationRefusal,
@@ -38,15 +38,23 @@ import {
 } from './database-form';
 import { DatabaseRefusal } from './database-refusal';
 import { coresText, databaseLink, earlierVersion, refusalOf } from './database-view';
+import { RestoreInPlace } from './restore-in-place';
+
+type Mode = 'new' | 'place';
+/** The first asks for nothing, since it replaces nothing. */
+const MODES: readonly { readonly key: Mode; readonly label: string }[] = [
+  { key: 'new', label: 'To a new database' },
+  { key: 'place', label: 'In place' },
+];
 
 /**
- * Restores the backup chosen into a new database, as designed (ADR 0038, section 7): like the one
- * that was backed up unless told otherwise, in any environment, on any server. Nothing is replaced,
- * so nothing is confirmed.
+ * Restores the backup chosen, as designed (ADR 0038, section 7). Into a new database unless told
+ * otherwise: like the one that was backed up, or changed first, in any environment, on any server.
+ * Nothing is replaced, so nothing is confirmed. In place is `RestoreInPlace`.
  */
 @Component({
   selector: 'sk-restore-panel',
-  imports: [DatabaseFields, DatabaseRefusal, ReactiveFormsModule, T],
+  imports: [DatabaseFields, DatabaseRefusal, ReactiveFormsModule, RestoreInPlace, T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -58,66 +66,90 @@ import { coresText, databaseLink, earlierVersion, refusalOf } from './database-v
         <p class="text-[13px] leading-[1.55] text-fg3">
           {{ 'Backup of' | t }} <span class="font-mono text-fg">{{ at() }}</span>
         </p>
-        <form [formGroup]="form" (ngSubmit)="create()" class="flex flex-col gap-3">
-          <p class="text-[12.5px] leading-[1.55] text-pretty text-fg3">
-            {{
-              (b.databaseId
-                ? 'A new database {name} is created beside it. Nothing is overwritten.'
-                : 'A new database {name} is created with its data. Nothing is overwritten.'
-              ) | t: { name: name() }
-            }}
-          </p>
-          @if (editing()) {
-            <sk-database-fields
-              [form]="form"
-              [places]="places()"
-              [engine]="b.engine"
-              [versions]="versions()"
-              [kind]="engine()"
-              [minMemoryGib]="minMemoryGib()"
-            />
-          } @else {
-            <p class="text-[12px] leading-[1.55] text-mute2">
-              @for (part of summary(); track $index) {
-                @if ($index) {
-                  ·
-                }
-                <span class="whitespace-nowrap">{{ part }}</span>
-              }
-            </p>
-            <button type="button" class="btn btn-xs self-start" (click)="editing.set(true)">
-              {{ 'Change its name, place or size' | t }}
-            </button>
-          }
-          @if (refusal(); as r) {
-            <sk-database-refusal [refusal]="r" [organizationId]="environment().organizationId" />
-          } @else if (runner.problem(); as problem) {
-            <div class="alert" role="alert">{{ problem | t }}</div>
-          }
-          <div class="flex flex-wrap gap-2.5">
-            <button
-              type="submit"
-              class="btn btn-sm btn-primary"
-              [disabled]="runner.busy() || !!runner.cooldown()"
-            >
-              <span class="max-w-[240px] truncate">{{
-                (runner.busy()
-                  ? 'Creating…'
-                  : form.controls.name.valid
-                    ? 'Create {name}'
-                    : 'Create the database'
-                ) | t: { name: name() }
-              }}</span>
-            </button>
-            <button type="button" class="btn btn-sm" [disabled]="runner.busy()" (click)="close()">
-              {{ 'Cancel' | t }}
-            </button>
+        @if (database()) {
+          <div class="seg" role="group" [attr.aria-label]="'Where to restore it' | t">
+            @for (m of modes; track m.key) {
+              <button
+                type="button"
+                class="flex-1 text-[12px]!"
+                [attr.aria-pressed]="mode() === m.key"
+                (click)="mode.set(m.key)"
+              >
+                {{ m.label | t }}
+              </button>
+            }
           </div>
-        </form>
+        }
+        @if (place(); as of) {
+          <sk-restore-in-place
+            [environment]="environment()"
+            [backup]="b"
+            [database]="of"
+            (changed)="changed.emit()"
+            (closed)="close()"
+          />
+        } @else {
+          <form [formGroup]="form" (ngSubmit)="create()" class="flex flex-col gap-3">
+            <p class="text-[12.5px] leading-[1.55] text-pretty text-fg3">
+              {{
+                (b.databaseId
+                  ? 'A new database {name} is created beside it. Nothing is overwritten.'
+                  : 'A new database {name} is created with its data. Nothing is overwritten.'
+                ) | t: { name: name() }
+              }}
+            </p>
+            @if (editing()) {
+              <sk-database-fields
+                [form]="form"
+                [places]="places()"
+                [engine]="b.engine"
+                [versions]="versions()"
+                [kind]="engine()"
+                [minMemoryGib]="minMemoryGib()"
+              />
+            } @else {
+              <p class="text-[12px] leading-[1.55] text-mute2">
+                @for (part of summary(); track $index) {
+                  @if ($index) {
+                    ·
+                  }
+                  <span class="whitespace-nowrap">{{ part }}</span>
+                }
+              </p>
+              <button type="button" class="btn btn-xs self-start" (click)="editing.set(true)">
+                {{ 'Change its name, place or size' | t }}
+              </button>
+            }
+            @if (refusal(); as r) {
+              <sk-database-refusal [refusal]="r" [organizationId]="environment().organizationId" />
+            } @else if (runner.problem(); as problem) {
+              <div class="alert" role="alert">{{ problem | t }}</div>
+            }
+            <div class="flex flex-wrap gap-2.5">
+              <button
+                type="submit"
+                class="btn btn-sm btn-primary"
+                [disabled]="runner.busy() || !!runner.cooldown()"
+              >
+                <span class="max-w-[240px] truncate">{{
+                  (runner.busy()
+                    ? 'Creating…'
+                    : form.controls.name.valid
+                      ? 'Create {name}'
+                      : 'Create the database'
+                  ) | t: { name: name() }
+                }}</span>
+              </button>
+              <button type="button" class="btn btn-sm" [disabled]="runner.busy()" (click)="close()">
+                {{ 'Cancel' | t }}
+              </button>
+            </div>
+          </form>
+        }
       } @else {
         <p class="text-[13px] leading-[1.55] text-pretty text-mute2">
           {{
-            'Choose a backup. It is restored into a new database, beside the one there is: nothing is overwritten.'
+            'Choose a backup. Restoring to a new database is safe; restoring in place requires confirmation.'
               | t
           }}
         </p>
@@ -136,7 +168,15 @@ export class RestorePanel {
   readonly environment = input.required<EnvironmentRef>();
   /** The one chosen; without it, the panel says what it is for. */
   readonly backup = input.required<Backup | null>();
+  /** The one it comes from, whose place it can take; null once that one is deleted. */
+  readonly database = input<Database | null>(null);
   readonly closed = output();
+  /** A backup or a restore in place was asked: the database says where it stands. */
+  readonly changed = output();
+
+  protected readonly modes = MODES;
+  protected readonly mode = signal<Mode>('new');
+  protected readonly place = computed(() => (this.mode() === 'place' ? this.database() : null));
 
   protected readonly form = databaseForm();
   protected readonly editing = signal(false);
@@ -252,6 +292,7 @@ export class RestorePanel {
   }
 
   private start(backup: Backup | null): void {
+    this.mode.set('new');
     this.editing.set(false);
     this.refusal.set(null);
     this.runner.reset();

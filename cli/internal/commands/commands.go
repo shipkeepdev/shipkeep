@@ -55,8 +55,11 @@ var Commands = []Command{
 	{Name: "backup list", Summary: "Show the backups of an environment, of its databases and its volumes, deleted or not"},
 	{Name: "backup create", Args: "DATABASE", Summary: "Back a database up now, and follow it to its end"},
 	{Name: "backup schedule", Args: "DATABASE", Summary: "Show when a database is backed up, set it with --cron, or --remove it"},
+	{Name: "backup restore", Args: "BACKUP_ID", Summary: "Restore a backup into a new database, or in place with --in-place"},
 	{Name: "backup remove", Args: "BACKUP_ID", Summary: "Delete a backup, given the exact name of its database or volume with --confirm"},
 	{Name: "volume list", Summary: "Show the volumes of an environment, what uses them and their size"},
+	{Name: "volume backup", Args: "VOLUME_ID", Summary: "Back a volume up now, and follow it to its end"},
+	{Name: "volume restore", Args: "APPLICATION", Summary: "Restore an application's volumes from backups, or move it with them to another --server"},
 	{Name: "volume remove", Args: "VOLUME_ID", Summary: "Delete a detached volume and its data, given its exact name with --confirm"},
 	{Name: "server remove", Args: "SERVER_ID", Summary: "Remove a server, given its exact name with --confirm"},
 }
@@ -89,6 +92,8 @@ type App struct {
 	ReadSecret func(prompt string) (string, error)
 	// PollEvery is how often a deployment is checked; zero means the default.
 	PollEvery time.Duration
+	// Patience is how long a follow goes on without a good answer; zero means the default.
+	Patience time.Duration
 }
 
 // New returns an App bound to the process's own streams and environment.

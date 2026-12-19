@@ -107,7 +107,6 @@ export const BACKUP: Backup = {
   },
   sizeBytes: 2.1 * 2 ** 30,
   sha256: 'a'.repeat(64),
-  restoreTest: null,
   createdAt: '2026-12-19T02:00:00.000Z',
   endedAt: '2026-12-19T02:01:48.000Z',
 };
@@ -121,4 +120,17 @@ export const RESTORE: NonNullable<Database['restore']> = {
   applications: [],
   createdAt: '2026-12-19T10:00:00.000Z',
   endedAt: null,
+};
+
+/** A restore test of that backup that passed, as the API answers it. */
+export const RESTORE_TEST: NonNullable<Backup['restoreTest']> = {
+  backupId: BACKUP.id,
+  state: 'passed',
+  reason: null,
+  message: null,
+  expectedTables: 12,
+  foundTables: 12,
+  clearing: false,
+  startedAt: '2026-12-19T02:02:00.000Z',
+  endedAt: '2026-12-19T02:04:00.000Z',
 };
