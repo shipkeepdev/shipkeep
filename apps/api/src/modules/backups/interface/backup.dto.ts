@@ -91,6 +91,14 @@ export class BackupDto {
   @ApiProperty() databaseName!: string;
   @ApiProperty({ enum: ENGINES.map(({ id }) => id) }) engine!: string;
   @ApiProperty() major!: string;
+  @ApiProperty({
+    type: 'integer',
+    description:
+      'What the database had when it was backed up, with memoryBytes and diskBytes: a restore into a new one gives it as much by default.',
+  })
+  cpuMillis!: number;
+  @ApiProperty({ type: 'integer', format: 'int64' }) memoryBytes!: number;
+  @ApiProperty({ type: 'integer', format: 'int64' }) diskBytes!: number;
   @ApiProperty({ description: 'Asked for by a schedule, rather than by a person.' })
   scheduled!: boolean;
   @ApiProperty({
@@ -141,6 +149,9 @@ export function backupDto(backup: BackupView): BackupDto {
     databaseName: backup.databaseName,
     engine: backup.engine,
     major: backup.major,
+    cpuMillis: backup.cpuMillis,
+    memoryBytes: backup.memoryBytes,
+    diskBytes: backup.diskBytes,
     scheduled: backup.scheduled,
     state: backup.cancelledAt && !backup.endedAt ? 'cancelling' : backup.state,
     attempt: backup.attempt,

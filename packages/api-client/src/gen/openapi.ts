@@ -1592,6 +1592,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/backups/{backupId}/restore": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["restoreBackup"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/bindings": {
         readonly parameters: {
             readonly query?: never;
@@ -2406,6 +2422,8 @@ export type components = {
         readonly BackupDto: {
             /** @description From 1 to 4. */
             readonly attempt: number;
+            /** @description What the database had when it was backed up, with memoryBytes and diskBytes: a restore into a new one gives it as much by default. */
+            readonly cpuMillis: number;
             /** Format: date-time */
             readonly createdAt: string;
             /**
@@ -2415,6 +2433,8 @@ export type components = {
             readonly databaseId: string | null;
             readonly databaseName: string;
             readonly destination: components["schemas"]["BackupDestinationDto"];
+            /** Format: int64 */
+            readonly diskBytes: number;
             /** Format: date-time */
             readonly endedAt: string | null;
             /** @enum {string} */
@@ -2424,6 +2444,8 @@ export type components = {
             /** Format: uuid */
             readonly id: string;
             readonly major: string;
+            /** Format: int64 */
+            readonly memoryBytes: number;
             /** Format: date-time */
             readonly retryAt: string | null;
             /** @description Asked for by a schedule, rather than by a person. */
@@ -2808,16 +2830,18 @@ export type components = {
             readonly memoryBytes: number;
             readonly name: string;
             readonly port: number;
+            /** @description The last restore of the database, null when none was ever asked. */
+            readonly restore: components["schemas"]["DatabaseRestoreDto"] | null;
             /** @description Why the last rotation of its password did not finish, with the applications concerned. */
             readonly rotationFailure: string | null;
             /** @description What `rotationFailure` says, as a code and a list. */
             readonly rotationProblem: components["schemas"]["RotationProblemDto"] | null;
             readonly server: components["schemas"]["DatabaseServerDto"];
             /**
-             * @description creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again.
+             * @description creating, restoring, starting, restarting, stopping, updating, rotating and deleting are under way; a new database is restoring until it holds all of its backup; the database keeps running while it rotates. After failed, start tries again.
              * @enum {string}
              */
-            readonly state: "creating" | "starting" | "restarting" | "stopping" | "updating" | "rotating" | "deleting" | "running" | "stopped" | "failed";
+            readonly state: "creating" | "restoring" | "starting" | "restarting" | "stopping" | "updating" | "rotating" | "deleting" | "running" | "stopped" | "failed";
             /** @description The newer image of its version, to apply with update. Null when it runs it. */
             readonly update: components["schemas"]["DatabaseUpdateDto"] | null;
             /** Format: date-time */
@@ -2827,6 +2851,23 @@ export type components = {
         };
         readonly DatabaseListDto: {
             readonly items: readonly components["schemas"]["DatabaseDto"][];
+        };
+        readonly DatabaseRestoreDto: {
+            /** Format: uuid */
+            readonly backupId: string;
+            /** Format: date-time */
+            readonly createdAt: string;
+            /** Format: date-time */
+            readonly endedAt: string | null;
+            /** @description Why it failed, in words. */
+            readonly failure: string | null;
+            /** @description It takes the place of the data the database has. */
+            readonly inPlace: boolean;
+            /**
+             * @description restoring: the data goes into a volume of its own, and nothing else changed. switching, in place only: that volume takes over.
+             * @enum {string}
+             */
+            readonly state: "restoring" | "switching" | "succeeded" | "failed";
         };
         readonly DatabaseServerDto: {
             /** Format: uuid */
@@ -3806,6 +3847,45 @@ export type components = {
             /** Format: password */
             readonly password: string;
             readonly token: string;
+        };
+        readonly RestoreBackupDto: {
+            /**
+             * @description What the backed up database had, when left out.
+             * @default 1000
+             */
+            readonly cpuMillis: number;
+            /**
+             * @description What the backed up database had, when left out.
+             * @default 10737418240
+             */
+            readonly diskBytes: number;
+            /**
+             * Format: uuid
+             * @description The environment of the new database, in that project: the backup's when left out. Deploying there is needed, and in the backup's own environment.
+             */
+            readonly environmentId?: string;
+            /**
+             * @description The backup's major version when left out, or a later one. It never changes.
+             * @enum {string}
+             */
+            readonly major?: "18" | "17" | "16";
+            /**
+             * @description What the backed up database had, when left out.
+             * @default 1073741824
+             */
+            readonly memoryBytes: number;
+            /** @description Unique in its environment, applications included: it is part of its address. */
+            readonly name: string;
+            /**
+             * Format: uuid
+             * @description The project of the new database: the backup's when left out.
+             */
+            readonly projectId?: string;
+            /**
+             * Format: uuid
+             * @description The server that will hold its data. Placement chooses one when left out.
+             */
+            readonly serverId?: string;
         };
         readonly RotatePasswordDto: {
             /**
@@ -6963,6 +7043,34 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    readonly restoreBackup: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly backupId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RestoreBackupDto"];
+            };
+        };
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DatabaseDto"];
+                };
             };
         };
     };

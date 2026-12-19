@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { JobsModule } from '../../platform/jobs/jobs.module';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
+import { BackupsModule } from '../backups/backups.module';
 import { ConfirmationsModule } from '../confirmations/confirmations.module';
 import { DeploymentsModule } from '../deployments/deployments.module';
 import { AgentActions } from '../fleet/application/agent-actions';
@@ -11,7 +12,9 @@ import { TenantAccessModule } from '../organizations/tenant-access.module';
 
 import { ConnectionsModule } from './connections.module';
 import { DatabaseCommands } from './application/database-commands';
+import { DatabaseCreation } from './application/database-creation';
 import { DatabaseDeletion } from './application/database-deletion';
+import { DatabaseRestores } from './application/database-restores';
 import { DatabaseRuns } from './application/database-runs';
 import { DATABASE_ACTIONS, DATABASE_TRANSACTION, DATABASE_WAKER } from './application/ports';
 import { DatabaseQueue } from './infrastructure/database-queue';
@@ -24,6 +27,8 @@ import { DatabaseController } from './interface/database.controller';
     IdentityModule,
     TenantAccessModule,
     ConnectionsModule,
+    // A restore reads a backup. Backups need the stored databases alone, not this module.
+    BackupsModule,
     ConfirmationsModule,
     DeploymentsModule,
     FleetModule,
@@ -32,6 +37,8 @@ import { DatabaseController } from './interface/database.controller';
   controllers: [DatabaseController],
   providers: [
     DatabaseCommands,
+    DatabaseCreation,
+    DatabaseRestores,
     DatabaseDeletion,
     { provide: DATABASE_TRANSACTION, useExisting: PrismaUnitOfWork },
     { provide: DATABASE_ACTIONS, useExisting: AgentActions },

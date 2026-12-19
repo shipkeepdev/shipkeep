@@ -17,7 +17,7 @@ export class PrismaRestoreStore implements RestoreStore {
     const row = await this.database.client.restore.findFirst({
       where: { actionId, state: 'restoring' },
     });
-    return row ? shown(row) : undefined;
+    return row ? storedRestore(row) : undefined;
   }
 
   async reads(backupId: string): Promise<boolean> {
@@ -32,7 +32,7 @@ export class PrismaRestoreStore implements RestoreStore {
   }
 }
 
-function shown({ ordinal: _order, ...row }: Row): Restore {
+export function storedRestore({ ordinal: _order, ...row }: Row): Restore {
   return {
     ...row,
     // The column's CHECK holds the same list.
