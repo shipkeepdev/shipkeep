@@ -109,6 +109,7 @@ const LIMIT = 200;
         <div
           class="max-h-[440px] overflow-auto px-4 py-3 font-mono text-[12px] leading-[1.85]"
           role="log"
+          tabindex="0"
           aria-live="off"
           [attr.aria-label]="'Logs' | t"
         >
