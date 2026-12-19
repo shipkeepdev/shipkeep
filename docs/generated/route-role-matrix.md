@@ -151,3 +151,12 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | GET | `/ready` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/registry/token` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/webhooks/github/:organizationId` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
+
+## Asked by the command itself
+
+These routes let in who the table says, then need a stronger permission: 403, with who can.
+
+| Route | Permission | When |
+| --- | --- | --- |
+| `POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backup-schedule` | database.delete | to change the schedule there is; not for the first one |
+| `POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backup-schedule/remove` | database.delete | always |

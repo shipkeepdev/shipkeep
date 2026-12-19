@@ -13,6 +13,7 @@ import {
   backupCron,
   backupKeep,
   type BackupSchedule,
+  BackupScheduleProtectedError,
   ranJustNow,
   skipReason,
 } from '../domain/backup-schedule';
@@ -35,8 +36,9 @@ import {
 const PATIENCE = 30;
 
 /**
- * When a database is backed up (ADR 0038, section 6, M5.2e). Setting and removing a schedule follow
- * the rule of a deployment, like the backups it asks for. Each due time makes one backup, or is
+ * When a database is backed up (ADR 0038, section 6, M5.2e). Setting the first schedule follows the
+ * rule of a deployment, like the backups it asks for; changing or removing one takes the permission
+ * to delete the database. Each due time makes one backup, or is
  * skipped and says why; what came due while the control plane was away is made up for by one.
  */
 @Injectable()
@@ -76,6 +78,7 @@ export class BackupSchedules {
         throw backupTargetMissing();
       const current = await this.store.ofDatabase(databaseId);
       if (current?.cron === cron && current.keep === keep) return;
+      if (current) await this.assertProtected(context, path);
       const schedule: BackupSchedule = {
         lastRunAt: null,
         skippedAt: null,
@@ -109,12 +112,19 @@ export class BackupSchedules {
       const stored = await this.databases.find(path, path.databaseId);
       const schedule = stored && (await this.store.ofDatabase(path.databaseId));
       if (!schedule) throw new NotFoundError('backup_schedule');
+      await this.assertProtected(context, path);
       await this.store.remove(schedule.id);
       await this.scheduler.stop(schedule.id);
       const { cron, keep } = schedule;
       const actor = resourceActor(context);
       await this.publish('removed', schedule, stored.database.name, actor, now, { cron, keep });
     });
+  }
+
+  /** See `BackupScheduleProtectedError`. */
+  private async assertProtected(context: SecurityContext, path: BackedUpDatabase): Promise<void> {
+    if (!(await this.access.allows(context, 'database.delete', path)))
+      throw new BackupScheduleProtectedError();
   }
 
   /**

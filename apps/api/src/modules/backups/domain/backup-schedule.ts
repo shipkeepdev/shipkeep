@@ -1,4 +1,4 @@
-import { ConflictError, InvalidInputError } from '@shipkeep/domain';
+import { ConflictError, DomainError, InvalidInputError } from '@shipkeep/domain';
 import { CronExpressionParser } from 'cron-parser';
 
 const MINUTE = 60_000;
@@ -96,6 +96,22 @@ export function backupKeep(keep: number | undefined): number {
  */
 export function ranJustNow({ lastRunAt }: Pick<BackupSchedule, 'lastRunAt'>, now: Date): boolean {
   return lastRunAt !== null && Math.abs(+now - +lastRunAt) < (MIN_INTERVAL_MS * 2) / 3;
+}
+
+/**
+ * A schedule decides which backups are kept, so changing or removing it takes the permission that
+ * removes one. Otherwise whoever may deploy, or holds such a token, could empty a database and then
+ * have retention remove its good backups. Setting the first one takes away nothing.
+ */
+export class BackupScheduleProtectedError extends DomainError {
+  readonly kind = 'forbidden' as const;
+  readonly code = 'backup_schedule_protected';
+
+  constructor() {
+    super(
+      'This database already has a backup schedule, which decides the backups that are kept. Only an administrator of the environment, of its project or of the organization can change or remove it.',
+    );
+  }
 }
 
 /** Why a run of a schedule makes no backup, by the code a person would be refused with. */
