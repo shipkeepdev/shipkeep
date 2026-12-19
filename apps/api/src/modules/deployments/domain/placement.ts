@@ -9,7 +9,7 @@ import {
 import { observedStatus } from '../../fleet/domain/node';
 
 import { diskBudget, resourceLimits } from './container-plan';
-import { addedVolumeBytes, type StoredVolume, unusedBytes } from './volumes';
+import { addedVolumeBytes, declaredSizes, type StoredVolume, unusedBytes } from './volumes';
 
 /** What placement needs from a node record. */
 export interface NodeView {
@@ -232,6 +232,39 @@ export function withVolumes(
 }
 
 /**
+ * The volumes that placed releases declare and that are not recorded yet. Each is once its release
+ * gets to it, after its image is pulled: until then, its room is promised by the placement itself,
+ * and given back with it. Those of `placing` are left out, since its own request asks for them.
+ */
+export function unrecordedVolumes(
+  placed: readonly {
+    readonly nodeId: string;
+    readonly applicationId: string | null;
+    readonly config: ShipkeepConfig | null;
+  }[],
+  recorded: readonly { readonly applicationId: string | null; readonly name: string }[],
+  placing?: string,
+): PlacedVolume[] {
+  const key = (applicationId: string, name: string) => `${applicationId} ${name}`;
+  const known = new Set(
+    recorded.flatMap(({ applicationId, name }) =>
+      applicationId ? [key(applicationId, name)] : [],
+    ),
+  );
+  const volumes = new Map<string, PlacedVolume>();
+  for (const { nodeId, applicationId, config } of placed) {
+    if (!applicationId || !config || applicationId === placing) continue;
+    for (const [name, declared] of declaredSizes(config)) {
+      const id = key(applicationId, name);
+      if (known.has(id)) continue;
+      const sizeBytes = Math.max(declared, volumes.get(id)?.sizeBytes ?? 0);
+      volumes.set(id, { nodeId, sizeBytes, usedBytes: null, applicationId, detachedAt: null });
+    }
+  }
+  return [...volumes.values()];
+}
+
+/**
  * The placement request of an image application's replicas (SPEC 2 `scale`, `resources`). It
  * reserves the limits the containers run under, defaults included. `stored` are those of its
  * volumes that exist already: they decide its server, and the others need their room (ADR 0038).
@@ -247,6 +280,9 @@ export function placementRequest(
     resources: resourceLimits(config),
     diskBytes: diskBudget(config),
     volumeBytes: addedVolumeBytes(config, stored),
+    ...((config.volumes ?? []).some(({ name }) => !stored.some((volume) => volume.name === name))
+      ? { newVolumes: true }
+      : {}),
     labels: Object.fromEntries(
       Object.entries(config.scale?.placement?.labels ?? {}).filter(
         (entry): entry is [string, string] => typeof entry[1] === 'string',
