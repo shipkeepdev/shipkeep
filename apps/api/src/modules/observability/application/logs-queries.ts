@@ -14,6 +14,7 @@ import {
   type LogCursor,
   type LogLine,
   logLineOf,
+  type LogOwner,
   logsQuery,
   forwardPage,
   type OutputLine,
@@ -47,7 +48,23 @@ export interface LogsAnswer {
 /** How far behind the control plane an agent's clock may be when an action's output is read. */
 const CLOCK_MARGIN_MS = 3_600_000;
 
-/** Searches an application's logs (ADR 0029), for a person who may read its environment. */
+/** What a person searches for, and over which period. */
+export interface LogsSearch {
+  readonly text: string;
+  readonly stream?: 'stdout' | 'stderr' | undefined;
+  readonly instance?: number | undefined;
+  readonly from: Date;
+  readonly fromExact?: string | undefined;
+  readonly to: Date;
+  readonly limit: number;
+  readonly order?: 'newest' | 'oldest' | undefined;
+  readonly key?: string | undefined;
+}
+
+/**
+ * Searches the logs of an application or of a managed database (ADR 0029, 0038), for a person who
+ * may read its environment.
+ */
 @Injectable()
 export class LogsQueries {
   constructor(
@@ -60,21 +77,38 @@ export class LogsQueries {
     private readonly volume: LogVolume,
   ) {}
 
-  async search(
+  search(
     context: SecurityContext,
     target: ApplicationTarget,
     applicationId: string,
-    search: {
-      text: string;
-      stream?: 'stdout' | 'stderr' | undefined;
-      instance?: number | undefined;
-      from: Date;
-      fromExact?: string | undefined;
-      to: Date;
-      limit: number;
-      order?: 'newest' | 'oldest' | undefined;
-      key?: string | undefined;
-    },
+    search: LogsSearch,
+  ): Promise<LogsAnswer> {
+    return this.read(context, target, { applicationId }, search, async () => {
+      if (!(await this.applications.find(target, applicationId)))
+        throw new NotFoundError('application');
+    });
+  }
+
+  /** The same, for a managed database of the environment (ADR 0038). */
+  searchDatabase(
+    context: SecurityContext,
+    target: ApplicationTarget,
+    databaseId: string,
+    search: LogsSearch,
+  ): Promise<LogsAnswer> {
+    return this.read(context, target, { databaseId }, search, async () => {
+      if (!(await this.targets.databaseExists(target, databaseId)))
+        throw new NotFoundError('database');
+    });
+  }
+
+  private async read(
+    context: SecurityContext,
+    target: ApplicationTarget,
+    owner: LogOwner,
+    search: LogsSearch,
+    /** Runs inside the tenant's transaction, and refuses an owner that is not the environment's. */
+    assertOwner: () => Promise<void>,
   ): Promise<LogsAnswer> {
     const scope = {
       organizationId: target.organizationId,
@@ -90,20 +124,19 @@ export class LogsQueries {
         async () => {
           await this.access.require(context.userId, 'environment.read', scope);
           return this.transaction.runTenant(target.organizationId, async () => {
-            const found = await this.applications.find(target, applicationId);
-            if (!found) throw new NotFoundError('application');
-            return { found, gap: await this.volume.gap(target.organizationId) };
+            await assertOwner();
+            return this.volume.gap(target.organizationId);
           });
         },
         { permission: 'environment.read', target: scope },
       );
-    const { found, gap } = await authorize();
+    const gap = await authorize();
     const store = this.store;
     if (!store) return { kept: false, lines: [] };
     const notKept = gap && gap.from < search.to && gap.until > search.from ? gap : undefined;
     // A failure of the store is a 503 whose text never names the store's (the store says so).
     const records = await store.query(
-      logsQuery({ organizationId: target.organizationId, applicationId: found.id, ...search }),
+      logsQuery({ organizationId: target.organizationId, ...owner, ...search }),
       search.limit,
     );
     await authorize();

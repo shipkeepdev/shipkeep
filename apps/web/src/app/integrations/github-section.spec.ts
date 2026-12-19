@@ -6,7 +6,7 @@ import { ShellContext } from '../shell/shell-context';
 import { I18n } from '../ui/i18n';
 
 import { type GithubApp, GithubApi, type GithubRepositories } from './github-api';
-import { IntegrationsPage } from './integrations-page';
+import { GithubSection } from './github-section';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const app: GithubApp = {
@@ -47,14 +47,14 @@ function setup(options: {
     ),
   };
   TestBed.configureTestingModule({
-    imports: [IntegrationsPage],
+    imports: [GithubSection],
     providers: [
       { provide: GithubApi, useValue: api },
       { provide: ShellContext, useValue: { role: signal(options.role ?? 'owner') } },
     ],
   });
   TestBed.inject(I18n).use('en');
-  const fixture = TestBed.createComponent(IntegrationsPage);
+  const fixture = TestBed.createComponent(GithubSection);
   fixture.componentRef.setInput('organizationId', ORG);
   const root = () => fixture.nativeElement as HTMLElement;
   const settle = async () => {
@@ -77,7 +77,7 @@ function setup(options: {
   };
 }
 
-describe('the integrations page', () => {
+describe('the Git sources of the integrations page', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     for (const form of document.querySelectorAll('body > form')) form.remove();

@@ -262,9 +262,12 @@ func (c *Client) ResizeExec(ctx context.Context, id string, cols, rows uint32) e
 // ExecState is what Docker reports of an exec: whether its command still runs, its exit code
 // once it ended, and the host process id while it runs (0 otherwise).
 type ExecState struct {
-	Running  bool `json:"Running"`
-	ExitCode int  `json:"ExitCode"`
-	Pid      int  `json:"Pid"`
+	Running bool
+	// Exited says that the command ended and that Docker knows its code. Without it, an ExitCode of 0
+	// may only be one that Docker does not have.
+	Exited   bool
+	ExitCode int
+	Pid      int
 }
 
 // InspectExec reads the state of the exec id.
@@ -272,9 +275,17 @@ func (c *Client) InspectExec(ctx context.Context, id string) (ExecState, error) 
 	if !execID.MatchString(id) {
 		return ExecState{}, errors.New("invalid docker exec id")
 	}
-	var state ExecState
-	if err := c.do(ctx, http.MethodGet, "/exec/"+id+"/json", nil, &state); err != nil {
+	var found struct {
+		Running  bool `json:"Running"`
+		ExitCode *int `json:"ExitCode"`
+		Pid      int  `json:"Pid"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/exec/"+id+"/json", nil, &found); err != nil {
 		return ExecState{}, err
+	}
+	state := ExecState{Running: found.Running, Pid: found.Pid}
+	if found.ExitCode != nil {
+		state.ExitCode, state.Exited = *found.ExitCode, !found.Running
 	}
 	return state, nil
 }

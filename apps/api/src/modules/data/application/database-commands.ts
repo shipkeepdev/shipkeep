@@ -149,7 +149,8 @@ export class DatabaseCommands {
         nodeId: server.id,
       });
       await this.waker.wake(organizationId, id);
-      return { database, place, observed: null, address: `${database.name}.${zone}` };
+      const volume = { usedBytes: null, measuredAt: null };
+      return { database, place, observed: null, volume, address: `${database.name}.${zone}` };
     });
   }
 
