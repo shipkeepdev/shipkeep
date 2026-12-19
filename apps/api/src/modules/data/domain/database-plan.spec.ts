@@ -46,6 +46,41 @@ describe('the steps of a database (ADR 0038)', () => {
       expect(run(state)).toEqual(RUN);
   });
 
+  it('are none on a server that cannot run the engine, which is said at once', () => {
+    const why = 'The server edge-1 runs a kernel it does not start on.';
+    const sure = { unfit: { why, sure: true } };
+    for (const state of ['creating', 'starting', 'restarting', 'restoring'] as const)
+      expect(planDatabase(context(state, {}, sure), AT), state).toEqual({
+        kind: 'settle',
+        failure: why,
+      });
+    // Nothing of the update was done: the database is as it was.
+    expect(planDatabase(context('updating', {}, sure), AT)).toEqual({
+      kind: 'settle',
+      failure: null,
+      undone: why,
+    });
+    // It is stopped all the same, and an operation that has begun goes on to its own end.
+    expect(planDatabase(context('stopping', {}, sure), AT)).toMatchObject({ step: 'stop' });
+    expect(planDatabase(context('starting', { network: {} }, sure), AT)).toMatchObject({
+      kind: 'ask',
+      step: 'pull',
+    });
+  });
+
+  it('say why the engine did not answer, when its server may be the reason', () => {
+    const why = 'The server edge-1 runs a kernel it does not start on.';
+    const doubt = { unfit: { why, sure: false } };
+    expect(planDatabase(context('starting', {}, doubt), AT)).toMatchObject({ kind: 'ask' });
+    const started = Object.fromEntries(RUN.slice(0, -1).map((step) => [step, { endedAt: AT }]));
+    const configure = { state: 'failed', reason: 'database_not_ready', endedAt: AT } as const;
+    const late = new Date(+AT + 10 * 60_000);
+    expect(planDatabase(context('starting', { ...started, configure }, doubt), late)).toEqual({
+      kind: 'settle',
+      failure: `The database did not accept connections within 10 minutes. ${why}`,
+    });
+  });
+
   describe('of an update to a newer image of its version', () => {
     const before = (step: string) =>
       Object.fromEntries(RUN.slice(0, RUN.indexOf(step)).map((name) => [name, {}]));

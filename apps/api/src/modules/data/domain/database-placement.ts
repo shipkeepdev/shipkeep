@@ -10,7 +10,11 @@ import {
 import { agentsWithoutDatabases, type Database, LAYER_BYTES } from './database';
 
 /** A server as placement sees it, with whether its agent runs databases. */
-export type DatabaseServer = SchedulableNode & { readonly runsDatabases: boolean };
+export type DatabaseServer = SchedulableNode & {
+  readonly runsDatabases: boolean;
+  /** Why this engine cannot run there, whatever its room, after the server's name. */
+  readonly unfit?: string | undefined;
+};
 
 type SizedDatabase = Pick<Database, 'id' | 'cpuMillis' | 'memoryBytes' | 'diskBytes'>;
 
@@ -29,12 +33,14 @@ export function placeDatabase(
 ): string {
   const wanted = servers.filter((server) => given === undefined || server.name === given);
   const outdated = wanted.filter((server) => !server.runsDatabases).map(({ name }) => name);
-  const able = wanted.filter((server) => server.runsDatabases);
+  const unfit = wanted.filter((server) => server.runsDatabases && server.unfit !== undefined);
+  const able = wanted.filter((server) => server.runsDatabases && server.unfit === undefined);
   const placed = placeReplica(request(database), able);
   if (placed.placed) return placed.node;
-  if (!able.length && outdated.length) throw agentsWithoutDatabases(outdated);
+  if (outdated.length && outdated.length === wanted.length) throw agentsWithoutDatabases(outdated);
   const reasons = [
     ...Object.entries(placed.rejections).map(([node, why]) => describeRejection(why, node)),
+    ...unfit.map((server) => `${server.name} ${server.unfit ?? ''}`),
     ...outdated.map((node) => `${node} has an agent too old to run databases: upgrade it`),
   ];
   throw new ConflictError(

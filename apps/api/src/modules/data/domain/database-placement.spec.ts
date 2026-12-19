@@ -71,6 +71,28 @@ describe('the server of a new database (ADR 0038)', () => {
     });
   });
 
+  it('is one whose machine the engine runs on, and the others say what they lack', () => {
+    const why = 'has a processor without AVX, which MongoDB needs';
+    const old = server('edge-1', { unfit: why });
+    expect(refusal([old, server('edge-2')])).toBe('edge-2');
+    for (const given of [undefined, 'edge-1'])
+      expect(refusal([old], given)).toEqual({
+        code: 'database_not_placed',
+        message: `No server can run this database: edge-1 ${why}.`,
+      });
+    // Each with its own reason, however empty it is.
+    expect(
+      refusal([
+        old,
+        server('edge-2', { status: 'down' }),
+        server('edge-3', { runsDatabases: false }),
+      ]),
+    ).toEqual({
+      code: 'database_not_placed',
+      message: `No server can run this database: edge-2 is not ready; edge-1 ${why}; edge-3 has an agent too old to run databases: upgrade it.`,
+    });
+  });
+
   it('says so when there is none', () => {
     expect(refusal([])).toMatchObject({
       code: 'database_not_placed',

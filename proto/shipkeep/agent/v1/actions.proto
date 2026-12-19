@@ -667,6 +667,13 @@ message NodeFacts {
   // CIDR with its host part at zero, none inside another, in address order; at most 64, the lowest
   // kept. Empty from an agent that predates them.
   repeated string private_prefixes = 17;
+  // The kernel.org version that Ubuntu built its kernel from, such as `7.0.14` for
+  // `7.0.0-38-generic`: kernel_version keeps the first number of a series for as long as it lasts.
+  // Empty on any other system, and from an agent that predates it.
+  string kernel_upstream_version = 18;
+  // What the processor has, among what a database engine can need (ADR 0038): `avx` on amd64,
+  // `armv8.2-a` on arm64. Empty without it, and from an agent that predates it.
+  repeated string cpu_features = 19;
 }
 
 // What a machine is for (ADR 0028). The installer sets it in the agent's local configuration;

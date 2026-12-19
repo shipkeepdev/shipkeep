@@ -3735,8 +3735,15 @@ type NodeFacts struct {
 	// CIDR with its host part at zero, none inside another, in address order; at most 64, the lowest
 	// kept. Empty from an agent that predates them.
 	PrivatePrefixes []string `protobuf:"bytes,17,rep,name=private_prefixes,json=privatePrefixes,proto3" json:"private_prefixes,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The kernel.org version that Ubuntu built its kernel from, such as `7.0.14` for
+	// `7.0.0-38-generic`: kernel_version keeps the first number of a series for as long as it lasts.
+	// Empty on any other system, and from an agent that predates it.
+	KernelUpstreamVersion string `protobuf:"bytes,18,opt,name=kernel_upstream_version,json=kernelUpstreamVersion,proto3" json:"kernel_upstream_version,omitempty"`
+	// What the processor has, among what a database engine can need (ADR 0038): `avx` on amd64,
+	// `armv8.2-a` on arm64. Empty without it, and from an agent that predates it.
+	CpuFeatures   []string `protobuf:"bytes,19,rep,name=cpu_features,json=cpuFeatures,proto3" json:"cpu_features,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *NodeFacts) Reset() {
@@ -3884,6 +3891,20 @@ func (x *NodeFacts) GetRole() NodeRole {
 func (x *NodeFacts) GetPrivatePrefixes() []string {
 	if x != nil {
 		return x.PrivatePrefixes
+	}
+	return nil
+}
+
+func (x *NodeFacts) GetKernelUpstreamVersion() string {
+	if x != nil {
+		return x.KernelUpstreamVersion
+	}
+	return ""
+}
+
+func (x *NodeFacts) GetCpuFeatures() []string {
+	if x != nil {
+		return x.CpuFeatures
 	}
 	return nil
 }
@@ -4724,7 +4745,7 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\rcosign_bundle\x18\x03 \x01(\v2\x1f.shipkeep.agent.v1.CosignBundleR\fcosignBundle\x1a<\n" +
 	"\x0eImageRefsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x86\x05\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe1\x05\n" +
 	"\tNodeFacts\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12\x1d\n" +
@@ -4745,7 +4766,9 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\x13reserved_cpu_millis\x18\x0e \x01(\rR\x11reservedCpuMillis\x122\n" +
 	"\x15reserved_memory_bytes\x18\x0f \x01(\x04R\x13reservedMemoryBytes\x12/\n" +
 	"\x04role\x18\x10 \x01(\x0e2\x1b.shipkeep.agent.v1.NodeRoleR\x04role\x12)\n" +
-	"\x10private_prefixes\x18\x11 \x03(\tR\x0fprivatePrefixes\"\xb4\x01\n" +
+	"\x10private_prefixes\x18\x11 \x03(\tR\x0fprivatePrefixes\x126\n" +
+	"\x17kernel_upstream_version\x18\x12 \x01(\tR\x15kernelUpstreamVersion\x12!\n" +
+	"\fcpu_features\x18\x13 \x03(\tR\vcpuFeatures\"\xb4\x01\n" +
 	"\x11HealthCheckResult\x12\x18\n" +
 	"\ahealthy\x18\x01 \x01(\bR\ahealthy\x123\n" +
 	"\x15consecutive_successes\x18\x02 \x01(\rR\x14consecutiveSuccesses\x121\n" +
