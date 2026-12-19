@@ -174,7 +174,7 @@ message ContainerSpec {
   uint64 shm_bytes = 23;
   // The engine of a managed database (ADR 0038), unspecified for any other container. The agent
   // records it as the label `sk.database`, and runs an engine's own client in no container without
-  // it. PostgreSQL only for now; refused for a release task.
+  // it. PostgreSQL, MySQL and MariaDB for now; refused for a release task.
   DatabaseEngine database_engine = 24;
 }
 
@@ -473,12 +473,17 @@ message RestoreDatabase {
   string confirmation_token = 6 [debug_redact = true];
   // Size of the archive as it was sent, encrypted.
   uint64 expected_size_bytes = 7;
+  // MySQL and MariaDB only, and required there: the login of the application, as ConfigureDatabase
+  // made it. The restore runs under it, and these engines let no one else in without its password.
+  // Refused for PostgreSQL, whose agent finds a login that needs none inside the container.
+  DatabaseLogin login = 8;
 }
 
 // One login of a managed database (ADR 0038).
 message DatabaseLogin {
   // `^[a-z][a-z0-9_]{0,30}$`, and no name the engine or the agent keeps: for PostgreSQL, `postgres`,
-  // `public`, `none`, `pg_...` and `<database>_owner`.
+  // `public`, `none`, `pg_...` and `<database>_owner`; for MySQL and MariaDB, `root`, `mysql`,
+  // `mariadb`, `healthcheck`, `event_scheduler`, `public`, `none`, `current_...` and `shipkeep_...`.
   string name = 1;
   // 43 ASCII letters and digits: 32 random bytes in base 62. Nothing in it needs escaping.
   string password = 2 [debug_redact = true];
@@ -488,15 +493,22 @@ message DatabaseLogin {
 // own client does it as an exec in the database's container, with fixed arguments. Any other login
 // of the engine but its administrator is closed, and its sessions end. Repeating it changes nothing.
 message ConfigureDatabase {
-  // The engine the container was created with (`ContainerSpec.database_engine`). PostgreSQL only
-  // for now.
+  // The engine the container was created with (`ContainerSpec.database_engine`). PostgreSQL, MySQL
+  // and MariaDB for now.
   DatabaseEngine engine = 1;
   string container_id = 2;
   // The database the logins own, which exists already: `^[a-z][a-z0-9_]{0,30}$`, and not one of the
   // engine's own.
   string database = 3;
-  // The whole set, never a difference: 1 login, or 2 while a password is rotated, with distinct
-  // names.
+  // The whole set, never a difference: 1 login, or 2 while a password is rotated.
+  //
+  // PostgreSQL: two logins have distinct names. MySQL and MariaDB: they have one name and two
+  // passwords, and are then one login that accepts both, the first being its new one. The other form
+  // is refused for each engine.
+  //
+  // MySQL and MariaDB do not say which password opened a session. The open sessions of a login whose
+  // password changes stay when one of its passwords was accepted before, and end when none was: a
+  // leaked password is replaced by a single new one.
   repeated DatabaseLogin logins = 4;
 }
 

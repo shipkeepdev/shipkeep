@@ -118,11 +118,11 @@ func containerConfig(spec *agentv1.ContainerSpec, workloads Workloads) (string, 
 		labels[ProbePortLabel] = strconv.FormatUint(uint64(port), 10)
 	}
 	if engine := spec.GetDatabaseEngine(); engine != agentv1.DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED {
-		name, known := databaseEngines[engine]
-		if !known {
+		known, found := databaseEngines[engine]
+		if !found {
 			return "", docker.ContainerConfig{}, errInput
 		}
-		labels[DatabaseLabel] = name
+		labels[DatabaseLabel] = known.name()
 	}
 	host := docker.HostConfig{
 		NetworkMode: spec.GetNetwork(),

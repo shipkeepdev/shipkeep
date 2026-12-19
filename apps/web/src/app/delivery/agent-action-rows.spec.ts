@@ -148,6 +148,7 @@ describe('agent action rows', () => {
   it('says why a backup failed, in French too (ADR 0038)', () => {
     const labels = {
       dump_failed: 'dump failed',
+      dump_view_broken: 'a view of the database is broken',
       copy_interrupted: 'interrupted by a stop of the agent',
       storage_refused: 'storage refused the backup',
       storage_full: 'no space in the bucket',
