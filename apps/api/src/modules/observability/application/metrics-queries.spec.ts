@@ -18,6 +18,7 @@ const accounts = {
 const targets: MetricsTargets = {
   onNode: () => Promise.resolve({ containers: [], hosts: [] }),
   actionsOnNode: () => Promise.resolve([]),
+  databaseExists: () => Promise.resolve(true),
   nodeExists: () => Promise.resolve(true),
   deploymentStart: () => Promise.resolve(undefined),
   environments: () =>

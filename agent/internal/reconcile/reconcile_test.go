@@ -87,3 +87,31 @@ func TestPassRestartsOnlyManagedContainersThatShouldRun(t *testing.T) {
 		t.Fatal("accepted an invalid container name")
 	}
 }
+
+// #738: a pass that follows another within the same millisecond, here under a clock that does not
+// move, records what it finds: a container stopped in between is no error.
+func TestAPassRightAfterAnotherRecordsWhatChanged(t *testing.T) {
+	store, err := journal.Open(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	ctx, now := context.Background(), time.Now()
+	e := &engine{containers: map[string]docker.Container{"sk-app-1": container("sk-app-1", true, true)}}
+	r := Reconciler{Engine: e, State: store, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
+	for _, step := range []struct {
+		running bool
+		want    string
+	}{{true, "STATE_RUNNING"}, {false, "STATE_EXITED"}} {
+		if err := store.SetIntent(ctx, "sk-app-1", step.running, now); err != nil {
+			t.Fatal(err)
+		}
+		e.containers["sk-app-1"] = container("sk-app-1", true, step.running)
+		if err := r.Pass(ctx); err != nil {
+			t.Fatalf("the pass that finds %s: %v", step.want, err)
+		}
+		if status, _, err := store.Actual(ctx, "sk-app-1"); err != nil || status.GetState().String() != step.want {
+			t.Fatalf("recorded %v (%v), want %s", status, err, step.want)
+		}
+	}
+}

@@ -91,6 +91,7 @@ type handlerOptions struct {
 	upgrader        *Upgrader
 	exec            *execSettings
 	databases       *databaseSettings
+	archiver        Archiver
 	builds          *buildSettings
 	tasks           *taskOutput
 	mesh            Mesh
@@ -186,7 +187,7 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 			return releaseTask(engine, req, settings.workloads, settings.tasks)
 		}, Result: releaseResult},
 		"remove_volume": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
-			return removeVolume(engine, confirmations, req.GetRemoveVolume())
+			return removeVolume(engine, confirmations, settings.locks, req.GetRemoveVolume())
 		}, Result: resourceResult},
 		"ensure_network": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
 			return ensureNetwork(engine, req.GetEnsureNetwork(), settings.privateNetwork)
@@ -217,6 +218,11 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 	}
 	if settings.databases != nil {
 		handlers["configure_database"] = settings.databases.handler()
+		if settings.archiver != nil {
+			databases := *settings.databases
+			databases.archiver, databases.locks = settings.archiver, settings.locks
+			handlers["dump_database"] = databases.dumpHandler()
+		}
 	}
 	return handlers
 }
@@ -514,7 +520,7 @@ const causeVolumeInUse = "volume_in_use"
 
 // removeVolume deletes a managed volume after spending a confirmation for exactly that volume.
 // The token is checked for shape here and verified and spent in the first journaled step.
-func removeVolume(engine Engine, confirmations Confirmer, action *agentv1.RemoveVolume) (journal.Plan, error) {
+func removeVolume(engine Engine, confirmations Confirmer, locks *intentlock.Locks, action *agentv1.RemoveVolume) (journal.Plan, error) {
 	name, token := action.GetName(), action.GetConfirmationToken()
 	if !resourceName.MatchString(name) || confirmations == nil || !confirm.Wellformed(token) {
 		return journal.Plan{}, errInput
@@ -525,6 +531,10 @@ func removeVolume(engine Engine, confirmations Confirmer, action *agentv1.Remove
 			// fails and a new confirmation is required.
 			Name: "confirm",
 			Apply: func(ctx context.Context) (journal.Outcome, error) {
+				// Asked here too, so that a refusal does not spend the token.
+				if locks.Copying(volumeLock(name)) {
+					return journal.Outcome{}, causeError{cause: causeCopyRunning}
+				}
 				if err := confirmations.Consume(ctx, token, "volume.remove", name); err != nil {
 					return journal.Outcome{}, fmt.Errorf("confirmation: %w", err)
 				}
@@ -536,6 +546,14 @@ func removeVolume(engine Engine, confirmations Confirmer, action *agentv1.Remove
 			Name:      "remove",
 			RetrySafe: true,
 			Apply: func(ctx context.Context) (journal.Outcome, error) {
+				release, err := locks.Lock(ctx, volumeLock(name))
+				if err != nil {
+					return journal.Outcome{}, err
+				}
+				defer release()
+				if locks.Copying(volumeLock(name)) {
+					return journal.Outcome{}, causeError{cause: causeCopyRunning}
+				}
 				existing, err := engine.Volume(ctx, name)
 				switch {
 				case errors.Is(err, docker.ErrNotFound):

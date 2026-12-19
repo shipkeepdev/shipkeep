@@ -100,6 +100,19 @@ export class PrismaAgentActionStore implements AgentActionStore {
     return row !== null;
   }
 
+  async unfinishedKind(
+    organizationId: string,
+    nodeId: string,
+    id: string,
+    now: Date,
+  ): Promise<string | undefined> {
+    const found = await this.database.client.agentAction.findFirst({
+      where: { organizationId, nodeId, id, state: { in: UNFINISHED }, deadline: { gt: now } },
+      select: { kind: true },
+    });
+    return found?.kind;
+  }
+
   async hasUnfinished(
     organizationId: string,
     nodeId: string,

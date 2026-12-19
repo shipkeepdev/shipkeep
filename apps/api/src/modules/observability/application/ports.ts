@@ -1,6 +1,12 @@
 import type { ActionTarget, LogRecord } from '../domain/logs';
 import type { ContainerTarget, HostTarget } from '../domain/metrics';
 
+export interface EnvironmentTarget {
+  readonly organizationId: string;
+  readonly projectId: string;
+  readonly environmentId: string;
+}
+
 export const METRICS_TARGETS = Symbol('MetricsTargets');
 /** The workloads a node runs, from the control plane's records. Runs inside `runTenant`. */
 export interface MetricsTargets {
@@ -23,6 +29,8 @@ export interface MetricsTargets {
     nodeId: string,
     actionIds: readonly string[],
   ): Promise<ActionTarget[]>;
+  /** Whether the managed database is in this environment (ADR 0038). */
+  databaseExists(target: EnvironmentTarget, databaseId: string): Promise<boolean>;
   /** Whether the node belongs to the organization. */
   nodeExists(organizationId: string, nodeId: string): Promise<boolean>;
   /** When a deployment of this application started; undefined when it is not one of its. */

@@ -148,7 +148,10 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 
 **Encryption.**
 
-- Each target has an age X25519 key pair, made by the control plane. The server gets the public key for a backup, and the identity only inside a restore, over mTLS. It keeps neither.
+- Each target has an age **hybrid post-quantum** key pair (ML-KEM-768 with X25519: `age1pq1…`, `AGE-SECRET-KEY-PQ-1…`), made by the control plane.
+  - Backups stay in a bucket for years, and a target never changes its key. age [says that its X25519 keys are no longer enough](https://age-encryption.org/pq-warning) for such files: whoever copies one today could open it once a quantum computer exists. Its later versions will refuse to encrypt to them by default.
+  - Opening an archive by hand takes **age 1.3 or rage 0.13, or later**. Distributions still package older ones, Ubuntu 24.04 among them. The public key has 1,959 characters; the recovery key has 77.
+- The server gets the public key for a backup, and the identity only inside a restore, over mTLS. It keeps neither.
 - **The control plane keeps the identity** through `EnvelopeService`, so that restores and restore tests run without a person.
 - **The user gets it too, once,** when the target is created: the _recovery key_. Without it, losing the control plane loses every backup. With it, `age` and the engine's own tools restore an archive without Shipkeep.
 - **Who can do what:**
