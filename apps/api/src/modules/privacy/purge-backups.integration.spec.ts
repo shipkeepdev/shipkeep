@@ -215,21 +215,51 @@ describe('purges and backups against PostgreSQL', () => {
     const requested = (client: Client) =>
       client.query<{ at: Date }>('SELECT shipkeep_deletion_requested_at() AS at');
 
-    it('dates a request that held the lock first before the start, which waits for its commit', async () => {
+    it('has a start wait for the commit of a request that held the lock first', async () => {
       const [request, backup] = [await connect(), await connect()];
       try {
         await request.query('BEGIN');
-        const at = (await requested(request)).rows.at(0)?.at;
+        expect((await requested(request)).rows.at(0)?.at).toBeInstanceOf(Date);
         const start = started(backup);
         // The start waits for the request's transaction: its dump will hold the request.
         await expect.poll(waiting, { timeout: 10_000 }).toBe(1);
+        const committing = (
+          await request.query<{ now: Date }>(
+            "SELECT date_trunc('milliseconds', clock_timestamp()) AS now",
+          )
+        ).rows.at(0)?.now;
         await request.query('COMMIT');
+        // It takes its time once it holds the lock. That time is not always later than the
+        // request's, which is rounded up where a start is rounded down (the next test).
         const run = (await start).rows.at(0)?.started;
-        expect(at).toBeInstanceOf(Date);
-        expect(run?.getTime()).toBeGreaterThan(at?.getTime() ?? Infinity);
+        expect(run?.getTime()).toBeGreaterThanOrEqual(committing?.getTime() ?? Infinity);
       } finally {
         await request.end();
         await backup.end();
+      }
+    });
+
+    it('counts a run for a request only when it began later, never in the same millisecond', async () => {
+      const client = await connect();
+      try {
+        await client.query('BEGIN');
+        // Ahead of every other run, so that this one alone decides; nothing of it is kept.
+        await client.query(
+          `INSERT INTO backup_runs (id, started_at, succeeded_at)
+           SELECT gen_random_uuid(), at, at FROM (SELECT date_trunc('hour', now()) + interval '2 hours' AS at) t`,
+        );
+        const counts = (
+          await client.query<{ before: boolean; same: boolean; after: boolean }>(
+            `SELECT shipkeep_backed_up_since(at - interval '1 millisecond') AS before,
+               shipkeep_backed_up_since(at) AS same,
+               shipkeep_backed_up_since(at + interval '1 millisecond') AS after
+             FROM (SELECT date_trunc('hour', now()) + interval '2 hours' AS at) t`,
+          )
+        ).rows.at(0);
+        expect(counts).toEqual({ before: true, same: false, after: false });
+      } finally {
+        await client.query('ROLLBACK');
+        await client.end();
       }
     });
 
