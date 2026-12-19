@@ -22,21 +22,31 @@ export class PrismaObservationStore implements ObservationStore {
   async placedOnNode(organizationId: string, nodeId: string): Promise<ObservedAllocation[]> {
     const rows = await this.database.client.allocation.findMany({
       where: { organizationId, nodeId, state: 'placed' },
-      include: { observation: true, application: { select: { environmentId: true } } },
+      include: {
+        observation: true,
+        application: { select: { id: true, environmentId: true } },
+        database: { select: { id: true, environmentId: true } },
+      },
     });
-    return rows.map((row) => ({
-      id: row.id,
-      applicationId: row.applicationId,
-      environmentId: row.application.environmentId,
-      container: row.container,
-      observation: row.observation
-        ? {
-            state: observedState(row.observation.state),
-            stopReason: stopReason(row.observation.stopReason ?? ''),
-            observedAt: row.observation.observedAt,
-          }
-        : null,
-    }));
+    return rows.flatMap((row) => {
+      const owner = row.application ?? row.database;
+      if (!owner) return [];
+      return [
+        {
+          id: row.id,
+          owner: row.application ? { applicationId: owner.id } : { databaseId: owner.id },
+          environmentId: owner.environmentId,
+          container: row.container,
+          observation: row.observation
+            ? {
+                state: observedState(row.observation.state),
+                stopReason: stopReason(row.observation.stopReason ?? ''),
+                observedAt: row.observation.observedAt,
+              }
+            : null,
+        },
+      ];
+    });
   }
 
   async forApplication(applicationId: string): Promise<ReplicaStatus[]> {
@@ -46,7 +56,9 @@ export class PrismaObservationStore implements ObservationStore {
       orderBy: [{ releaseId: 'desc' }, { replica: 'asc' }],
       take: 200,
     });
-    return rows.map(replica);
+    return rows.flatMap(({ releaseId, ...row }) =>
+      releaseId === null ? [] : [replica({ ...row, releaseId })],
+    );
   }
 
   async onNode(
@@ -60,7 +72,8 @@ export class PrismaObservationStore implements ObservationStore {
     });
     if (!node) return undefined;
     const rows = await this.database.client.allocation.findMany({
-      where: { organizationId, nodeId, state: 'placed' },
+      // Replicas only: a database's container is listed as a database (M5.1g).
+      where: { organizationId, nodeId, state: 'placed', applicationId: { not: null } },
       include: {
         observation: true,
         application: {
@@ -76,21 +89,27 @@ export class PrismaObservationStore implements ObservationStore {
       orderBy: [{ application: { name: 'asc' } }, { replica: 'asc' }, { id: 'asc' }],
       take: limit,
     });
-    return rows.map((row) => ({
-      id: row.id,
-      releaseId: row.releaseId,
-      replica: row.replica,
-      container: row.container,
-      cpuMillis: row.cpuMillis,
-      memoryBytes: Number(row.memoryBytes),
-      placedAt: row.createdAt,
-      application: { id: row.application.id, name: row.application.name },
-      project: { ...row.application.environment.project },
-      environment: { id: row.application.environment.id, name: row.application.environment.name },
-      state: row.observation ? observedState(row.observation.state) : null,
-      stopReason: row.observation ? stopReason(row.observation.stopReason ?? '') : null,
-      observedAt: row.observation?.observedAt ?? null,
-    }));
+    return rows.flatMap(({ application, releaseId, ...row }) => {
+      if (!application || releaseId === null) return [];
+      const { environment } = application;
+      return [
+        {
+          id: row.id,
+          releaseId,
+          replica: row.replica,
+          container: row.container,
+          cpuMillis: row.cpuMillis,
+          memoryBytes: Number(row.memoryBytes),
+          placedAt: row.createdAt,
+          application: { id: application.id, name: application.name },
+          project: { ...environment.project },
+          environment: { id: environment.id, name: environment.name },
+          state: row.observation ? observedState(row.observation.state) : null,
+          stopReason: row.observation ? stopReason(row.observation.stopReason ?? '') : null,
+          observedAt: row.observation?.observedAt ?? null,
+        },
+      ];
+    });
   }
 
   async unmatchedOnNode(organizationId: string, nodeId: string): Promise<UnmatchedContainer[]> {
