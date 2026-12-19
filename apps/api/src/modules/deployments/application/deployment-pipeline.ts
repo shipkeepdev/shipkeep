@@ -280,6 +280,11 @@ export class DeploymentPipeline {
           ),
         );
         return 'continue';
+      case 'volumes_made':
+        await this.tenant(application, () =>
+          this.volumes.made(application, context.release.config, SYSTEM_ACTOR, now),
+        );
+        return 'continue';
       case 'run':
         if (decision.steps.length) {
           // A build fetches its repository with a token of the organization's GitHub App, minted
