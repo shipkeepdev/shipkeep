@@ -5,6 +5,7 @@ export const DEPLOYMENT_STATES = [
   'queued',
   'building',
   'built',
+  'stopping',
   'releasing',
   'scheduling',
   'starting',
@@ -22,6 +23,7 @@ const PIPELINE: readonly DeploymentState[] = [
   'queued',
   'building',
   'built',
+  'stopping',
   'releasing',
   'scheduling',
   'starting',
@@ -30,6 +32,18 @@ const PIPELINE: readonly DeploymentState[] = [
   'draining',
   'succeeded',
 ];
+/**
+ * Where a deployment that stops the previous release first (`plan.recreate`) may have stopped it
+ * without serving the new one yet: ending there, it starts the previous one again (ADR 0038).
+ */
+const PREVIOUS_MAY_BE_STOPPED: ReadonlySet<DeploymentState> = new Set([
+  'stopping',
+  'releasing',
+  'scheduling',
+  'starting',
+  'health_checking',
+  'switching',
+]);
 const FINISHED: ReadonlySet<DeploymentState> = new Set([
   'succeeded',
   'failed',
@@ -55,6 +69,11 @@ export interface DeploymentPlan {
    * or the replicas again.
    */
   readonly maintenance?: MaintenanceChange;
+  /**
+   * True when the previous release stops before the new one starts (`deploy.strategy: recreate`,
+   * ADR 0038), in `stopping`. Otherwise the new one starts beside it and `stopping` is skipped.
+   */
+  readonly recreate?: boolean;
 }
 
 export const MAINTENANCE_CHANGES = ['enter', 'leave'] as const;
@@ -67,6 +86,11 @@ export interface Deployment {
   readonly startedAt: Date;
   readonly finishedAt: Date | null;
   readonly error: string | null;
+  /**
+   * True while a failed or cancelled `recreate` deployment puts the previous release back. It
+   * holds its application until then: no other deployment may start beside either release.
+   */
+  readonly restoring?: boolean;
 }
 
 /** How a stopped deployment leaves traffic (SPEC 5.1). */
@@ -89,6 +113,7 @@ export function nextState(state: DeploymentState, plan: DeploymentPlan): Deploym
     if (plan.stop && candidate !== 'draining' && candidate !== 'succeeded') continue;
     if (plan.maintenance && candidate !== 'switching' && candidate !== 'succeeded') continue;
     if (!plan.build && (candidate === 'building' || candidate === 'built')) continue;
+    if (!plan.recreate && candidate === 'stopping') continue;
     if (!plan.release && candidate === 'releasing') continue;
     return candidate;
   }
@@ -103,7 +128,8 @@ export function advance(deployment: Deployment, now: Date): Deployment {
 /**
  * Stops an unfinished deployment as failed or cancelled. Routing is untouched before
  * `switching`, restored to the previous upstreams during it, and already serving the new release
- * once draining began.
+ * once draining began. With `recreate`, the previous release may be stopped from `stopping` on:
+ * until the switch is over, the deployment then keeps `restoring` it.
  */
 export function stop(
   deployment: Deployment,
@@ -112,16 +138,37 @@ export function stop(
   now: Date,
 ): { deployment: Deployment; routing: RoutingOutcome } {
   if (isFinished(deployment.state)) throw invalidTransition(deployment.state, outcome);
+  const restoring =
+    deployment.plan.recreate === true && PREVIOUS_MAY_BE_STOPPED.has(deployment.state);
   const routing: RoutingOutcome =
-    deployment.state === 'switching'
+    restoring || deployment.state === 'switching'
       ? 'restore_previous'
       : deployment.state === 'draining'
         ? 'new_release_serving'
         : 'untouched';
   return {
-    deployment: { ...deployment, state: outcome, finishedAt: now, error: boundedError(error) },
+    deployment: {
+      ...deployment,
+      state: outcome,
+      finishedAt: now,
+      error: boundedError(error),
+      ...(restoring ? { restoring } : {}),
+    },
     routing,
   };
+}
+
+/**
+ * Ends the restoration of a `recreate` deployment: the application takes deployments again.
+ * `problem` says what did not come back, after the reason the deployment ended.
+ */
+export function restored(deployment: Deployment, problem: string | null): Deployment {
+  if (!deployment.restoring) throw invalidTransition(deployment.state, 'finish restoring');
+  if (problem === null) return { ...deployment, restoring: false };
+  const room = MAX_ERROR - problem.length - 1;
+  const why = deployment.error ?? '';
+  const cut = why.length > room ? `${why.slice(0, room - 1)}…` : why;
+  return { ...deployment, restoring: false, error: boundedError(`${cut} ${problem}`) };
 }
 
 /** Marks a succeeded deployment as superseded by a rollback to an earlier release. */

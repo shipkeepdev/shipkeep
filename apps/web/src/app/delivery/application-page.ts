@@ -75,6 +75,12 @@ const STEPS: readonly { label: string; states: readonly string[] }[] = [
   { label: 'Health check', states: ['health_checking'] },
   { label: 'Switchover', states: ['switching', 'draining'] },
 ];
+/** With `deploy.strategy: recreate`, the previous release stops first (ADR 0038). */
+const RECREATE_STEPS: typeof STEPS = [
+  ...STEPS.slice(0, 2),
+  { label: 'Stop previous', states: ['stopping'] },
+  ...STEPS.slice(2),
+];
 /** A stop goes from the queue straight to removing what runs (SPEC 5.1). */
 const STOP_STEPS: typeof STEPS = [
   { label: 'Queued', states: ['queued'] },
@@ -358,7 +364,10 @@ const IDLE_POLL_MS = 60_000;
                   <a class="btn btn-xs" [routerLink]="['deployments', d.id]">{{ 'Details' | t }}</a>
                 </span>
               </div>
-              <div class="grid grid-cols-6 gap-1.5 max-sm:grid-cols-3 max-sm:gap-y-4">
+              <div
+                class="grid gap-1.5 max-sm:grid-cols-3 max-sm:gap-y-4"
+                [class]="pipeline().length > 6 ? 'grid-cols-7' : 'grid-cols-6'"
+              >
                 @for (s of pipeline(); track s.label) {
                   <div class="flex min-w-0 flex-col gap-2.5">
                     <div class="h-1 rounded-full" [style.background]="s.bar"></div>
@@ -738,7 +747,9 @@ export class ApplicationPage {
     if (!d) return [];
     const done = d.state === 'succeeded' || d.state === 'rolled_back';
     const kind = deploymentKind(d);
-    const steps = kind === 'stop' ? STOP_STEPS : kind === 'deploy' ? STEPS : MAINTENANCE_STEPS;
+    const deploySteps = d.recreate ? RECREATE_STEPS : STEPS;
+    const steps =
+      kind === 'stop' ? STOP_STEPS : kind === 'deploy' ? deploySteps : MAINTENANCE_STEPS;
     const at = steps.findIndex((step) => step.states.includes(d.state));
     return steps.map((step, i) => {
       const past = done || (at >= 0 && i < at);

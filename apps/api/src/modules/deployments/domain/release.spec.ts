@@ -31,6 +31,21 @@ describe('releaseDraft', () => {
     });
   });
 
+  it('stops the previous release first with deploy.strategy: recreate (ADR 0038)', () => {
+    const recreate = config({ deploy: { strategy: 'recreate' } });
+    expect(releaseDraft(recreate).plan).toEqual({ build: false, release: false, recreate: true });
+    const built = config({ build: { type: 'dockerfile' }, deploy: { strategy: 'recreate' } });
+    expect(releaseDraft(built, { repository: 'cp.example.com/o/a' }).plan).toEqual({
+      build: true,
+      release: false,
+      recreate: true,
+    });
+    expect(releaseDraft(config({ deploy: { strategy: 'rolling' } })).plan).toEqual({
+      build: false,
+      release: false,
+    });
+  });
+
   it('lists each referenced secret once, sorted', () => {
     expect(releaseDraft(config({ secrets: ['STRIPE_KEY', 'DATABASE_URL'] })).secrets).toEqual([
       'DATABASE_URL',
@@ -70,6 +85,15 @@ describe('deploymentInProgress', () => {
     });
     expect(deploymentInProgress().details).toBeUndefined();
   });
+
+  it('says when the last deployment ended but still puts the previous release back', () => {
+    for (const state of ['failed', 'cancelled'] as const)
+      expect(deploymentInProgress(state)).toMatchObject({
+        kind: 'conflict',
+        code: 'previous_release_restoring',
+        details: { state },
+      });
+  });
 });
 
 describe('rollback', () => {
@@ -106,6 +130,13 @@ describe('rollback', () => {
       image: 'ghcr.io/acme/billing:1.4.2',
       plan: { build: false, release: false },
       secrets: ['A', 'B'],
+    });
+    // Its own strategy applies, not the one of the release it replaces (ADR 0038).
+    const recreate = config({ deploy: { strategy: 'recreate' } });
+    expect(rollbackDraft(release({ config: recreate })).plan).toEqual({
+      build: false,
+      release: false,
+      recreate: true,
     });
   });
 

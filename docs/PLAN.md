@@ -389,7 +389,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
 
 - [ ] **M5.0 Persistent volumes** (C + A + W). Depends: M3.7. Issue #732.
   - [x] **M5.0a** The `volumes` table; one replica for an application with volumes; placement on the server that holds them.
-  - [ ] **M5.0b** `deploy.strategy: recreate`: the previous container stops before the new one starts, behind the maintenance page, and starts again on a failure.
+  - [x] **M5.0b** `deploy.strategy: recreate`: the previous container stops before the new one starts, behind the maintenance page, and starts again on a failure.
   - [ ] **M5.0c** `volumes` applied by the pipeline.
   - [ ] **M5.0d** Volume sizes reported by the agent, reserved by placement, with warnings.
   - [ ] **M5.0e** Detached volumes and their confirmed deletion (API, web, CLI).
