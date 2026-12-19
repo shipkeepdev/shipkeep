@@ -59,6 +59,8 @@ export class EngineDto {
   @ApiProperty({ type: 'integer' }) port!: number;
   @ApiProperty({ type: 'integer', description: 'The least memory a database of it takes.' })
   minMemoryBytes!: number;
+  @ApiProperty({ type: 'integer', description: 'The least disk a database of it takes.' })
+  minDiskBytes!: number;
   @ApiProperty({
     type: 'integer',
     nullable: true,
@@ -83,19 +85,22 @@ export class EngineListDto {
 /** The catalogue, for whoever creates a database. */
 export function engineListDto(): EngineListDto {
   return {
-    items: ENGINES.map(({ id, name, license, minMemoryBytes, dataMemoryPercent, versions }) => ({
-      id,
-      name,
-      license,
-      port: engineRuntime(id).port,
-      minMemoryBytes,
-      dataMemoryPercent,
-      leastDiskPercent: leastDiskPercent(id) ?? null,
-      versions: versions.map(({ major, image }) => ({
-        major,
-        version: imageVersion(image) ?? major,
-      })),
-    })),
+    items: ENGINES.map(
+      ({ id, name, license, minMemoryBytes, minDiskBytes, dataMemoryPercent, versions }) => ({
+        id,
+        name,
+        license,
+        port: engineRuntime(id).port,
+        minMemoryBytes,
+        minDiskBytes: minDiskBytes ?? DATABASE_LIMITS.diskBytes.min,
+        dataMemoryPercent,
+        leastDiskPercent: leastDiskPercent(id) ?? null,
+        versions: versions.map(({ major, image }) => ({
+          major,
+          version: imageVersion(image) ?? major,
+        })),
+      }),
+    ),
   };
 }
 
@@ -224,7 +229,7 @@ export class RestoreInPlaceDto {
 export class RotatePasswordDto {
   @ApiPropertyOptional({
     description:
-      'After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after.',
+      'After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after. In MongoDB, a backup under way is cancelled first, and the old password works until its server has stopped it.',
     default: false,
   })
   @IsOptional()
@@ -395,6 +400,11 @@ export class DatabaseDto {
     description: 'What `rotationFailure` says, as a code and a list.',
   })
   rotationProblem!: RotationProblemDto | null;
+  @ApiProperty({
+    description:
+      'True while a rotation of its password waits for the end of a backup, since its engine (MongoDB) changes no login meanwhile. With `immediately`, the backup is cancelled instead.',
+  })
+  rotationWaits!: boolean;
   @ApiProperty({ description: 'Its name on the private network of its environment, for life.' })
   address!: string;
   @ApiProperty({ type: 'integer' }) port!: number;
@@ -455,6 +465,10 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
       ...database.rotationProblem,
       applications: [...database.rotationProblem.applications],
     },
+    rotationWaits:
+      database.state === 'rotating' &&
+      backup.underway &&
+      engineRuntime(database.engine).configuresAlone === true,
     address,
     port: engineRuntime(database.engine).port,
     server: { id: place.nodeId, name: place.nodeName },

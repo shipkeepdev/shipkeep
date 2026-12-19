@@ -4,6 +4,7 @@ import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
 import { auditLog } from '../../testing/audit-log';
+import { storedTarget } from '../../testing/backed-up-database';
 import { insertRow } from '../../testing/database-rows';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
@@ -394,5 +395,72 @@ describe('the rotation of a database password with PostgreSQL', () => {
       expect(others).toEqual([]);
       expect(administrator).toMatch(engine === 'redis' ? /^[0-9A-Za-z]{43}$/ : /^$/);
     }
+  });
+
+  it('waits for the end of a backup of MongoDB, and gives it up after a leak', async () => {
+    await admin.query('UPDATE nodes SET facts = facts || $1::jsonb', [
+      { cpu_features: 'avx', kernel_version: '6.8.0-51-generic' },
+    ]);
+    await storedTarget(fixture);
+    const created = await fixture
+      .post(`${fixture.environment}/databases`, 'owner', {
+        name: 'shop-mongodb',
+        engine: 'mongodb',
+        cpuMillis: 100,
+      })
+      .expect(201);
+    expect(created.body).toMatchObject({ port: 27017, memoryBytes: 2 ** 30, rotationWaits: false });
+    const { id } = created.body as { id: string };
+    path = `${fixture.environment}/databases/${id}`;
+    login = { ...login, databaseId: id };
+    expect(await agent()).toEqual({ outcome: 'done', sets: [['app']] });
+    const backup = async () =>
+      ((await fixture.post(`${path}/backups`, 'owner', {}).expect(201)).body as { id: string }).id;
+    const ended = (one: string) =>
+      admin.query(
+        "UPDATE backups SET state = 'failed', failure = 'backup_failed', ended_at = now() WHERE id = $1",
+        [one],
+      );
+
+    const first = await backup();
+    expect((await rotate().expect(200)).body).toMatchObject({
+      state: 'rotating',
+      rotationWaits: true,
+    });
+    // However long it lasts.
+    await admin.query(
+      "UPDATE databases SET operation_at = now() - interval '5 hours' WHERE id = $1",
+      [id],
+    );
+    expect(await agent()).toEqual({ outcome: 'wait', sets: [] });
+    await ended(first);
+    expect(await agent()).toEqual({ outcome: 'done', sets: [['app_2', 'app'], ['app_2']] });
+    expect(await read()).toMatchObject({ state: 'running', rotationWaits: false });
+
+    const second = await backup();
+    const given = async () =>
+      (
+        await admin.query<{ at: Date | null }>(
+          'SELECT cancelled_at AS at FROM backups WHERE id = $1',
+          [second],
+        )
+      ).rows[0].at;
+    expect((await rotate({ immediately: true }).expect(200)).body).toMatchObject({
+      rotationWaits: true,
+    });
+    expect(await given()).toBeNull();
+    expect(await agent()).toEqual({ outcome: 'wait', sets: [] });
+    const at = await given();
+    expect(at).not.toBeNull();
+    // Once, and the old password works until its server has stopped.
+    expect(await agent()).toEqual({ outcome: 'wait', sets: [] });
+    expect(await given()).toEqual(at);
+    const events = await auditLog().findMany({
+      where: { action: 'database.backup_cancel_requested' },
+    });
+    expect(events).toHaveLength(1);
+    await ended(second);
+    expect(await agent()).toEqual({ outcome: 'done', sets: [['app']] });
+    expect(await logins()).toHaveLength(1);
   });
 });

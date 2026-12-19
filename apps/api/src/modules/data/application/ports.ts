@@ -89,6 +89,8 @@ export interface DatabaseStore {
    * `lock` first, no backup starts in between.
    */
   copying(id: string): Promise<boolean>;
+  /** Whether a backup may be reading it, and when the last one ended. */
+  lastCopy(id: string): Promise<{ readonly underway: boolean; readonly endedAt: Date | null }>;
   /** Those of each of these databases. */
   backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>>;
   /** Those of the environment with these names, however many it has. */

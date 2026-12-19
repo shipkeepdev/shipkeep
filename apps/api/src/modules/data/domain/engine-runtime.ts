@@ -14,14 +14,21 @@ export interface EngineRuntime {
   /** The engine's usual port. */
   readonly port: number;
   /** How the address an application gets starts. */
-  readonly scheme: 'postgresql' | 'mysql' | 'redis';
+  readonly scheme: 'postgresql' | 'mysql' | 'redis' | 'mongodb';
   /** The database in that address: its name, or its number where they have none. */
   readonly database: string;
+  /** What that address ends with, for an engine whose drivers must be told more. */
+  readonly options?: string;
   /**
    * Where the official image keeps its data, which its volume is mounted at. Anywhere else, the data
    * would be in an anonymous volume and go with the container.
    */
   readonly dataPath: (major: string) => string;
+  /**
+   * Another volume that the image declares and that nothing uses: in memory, since Docker would make
+   * an anonymous one again with each container.
+   */
+  readonly emptyPath?: string;
   /**
    * What the image reads once, when the volume is empty. No password is in it: the administrator has
    * none that anyone knows and answers inside the container alone, or gets it over `ConfigureDatabase`
@@ -29,7 +36,7 @@ export interface EngineRuntime {
    */
   readonly env: (database: string) => readonly { readonly name: string; readonly value: string }[];
   /** The engine's own command, with the settings of its size; none for the image's own. */
-  readonly command: (memoryBytes: number) => readonly string[];
+  readonly command: (memoryBytes: number, diskBytes: number) => readonly string[];
   /** The size of /dev/shm, where Docker gives 64 MiB; undefined for Docker's. */
   readonly sharedMemoryBytes: (memoryBytes: number) => number | undefined;
   /** What a rotation adds beside what is in use: another login, or another password of the same. */
@@ -48,6 +55,11 @@ export interface EngineRuntime {
    * room twice (SPEC 3.3).
    */
   readonly restoresFromFile: boolean;
+  /**
+   * Whether its logins stay as they are while a backup reads it: the dump would hold the change, and
+   * no restore could write that back. A rotation then waits for the end of the backup.
+   */
+  readonly configuresAlone?: boolean;
 }
 
 const POSTGRESQL: EngineRuntime = {
@@ -192,11 +204,54 @@ const REDIS: EngineRuntime = {
   restoresFromFile: true,
 };
 
+/**
+ * The size of MongoDB's oplog, in the megabytes its option counts: a tenth of the disk, between the
+ * least that it takes and the most that it gives itself. A dump may last as long as the oplog holds
+ * what is written meanwhile (SPEC 5.4).
+ */
+export function oplogMegabytes(diskBytes: number): number {
+  return Math.min(Math.max(Math.floor(diskBytes / 10 / MiB), 990), 50_000);
+}
+
+const MONGODB: EngineRuntime = {
+  port: 27017,
+  scheme: 'mongodb',
+  database: ENGINE_DATABASE,
+  // It is a set of one member, which has an address inside its container alone: a driver that looks
+  // for the members of the set would go there.
+  options: '?directConnection=true',
+  dataPath: () => '/data/db',
+  emptyPath: '/data/configdb',
+  env: () => [],
+  command: (_memoryBytes, diskBytes) => [
+    'mongod',
+    // Only a replica set has the oplog that makes a dump of one instant.
+    '--replSet',
+    'shipkeep',
+    // The agent writes it before the first start.
+    '--keyFile',
+    '/data/db/shipkeep.key',
+    '--bind_ip_all',
+    '--oplogSize',
+    String(oplogMegabytes(diskBytes)),
+    // Without a line for each connection.
+    '--quiet',
+  ],
+  sharedMemoryBytes: () => undefined,
+  rotates: 'login',
+  restoresWhole: false,
+  restoresWithLogin: false,
+  administered: false,
+  restoresFromFile: false,
+  configuresAlone: true,
+};
+
 const RUNTIMES: Readonly<Record<EngineId, EngineRuntime>> = {
   postgresql: POSTGRESQL,
   mysql: MYSQL,
   mariadb: MARIADB,
   redis: REDIS,
+  mongodb: MONGODB,
 };
 
 /** A stored engine as one of the catalogue: the database refuses any other. */

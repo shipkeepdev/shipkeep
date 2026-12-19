@@ -143,7 +143,7 @@ describe('a new database', () => {
     [{ name: 'ab' }, 'invalid_database_name'],
     [{ name: 'localhost' }, 'invalid_database_name'],
     [{ name: 'sk-db' }, 'invalid_database_name'],
-    [{ engine: 'mongodb' }, 'invalid_database_engine'],
+    [{ engine: 'cassandra' }, 'invalid_database_engine'],
     [{ major: '15' }, 'invalid_database_version'],
     [{ engine: 'mysql', major: '18' }, 'invalid_database_version'],
     [{ engine: 'mysql', major: '9.8' }, 'invalid_database_version'],
@@ -154,6 +154,8 @@ describe('a new database', () => {
     [{ engine: 'redis', memoryBytes: GiB / 4 }, 'invalid_database_size'],
     [{ engine: 'redis', diskBytes: GiB }, 'invalid_database_size'],
     [{ engine: 'redis', memoryBytes: 16 * GiB, diskBytes: 21 * GiB }, 'invalid_database_size'],
+    [{ engine: 'mongodb', memoryBytes: GiB - 1 }, 'invalid_database_size'],
+    [{ engine: 'mongodb', diskBytes: 5 * GiB - 1 }, 'invalid_database_size'],
   ])('refuses %j', (change, code) => {
     const refused = () => newDatabase({ name: 'billing-db', engine: 'postgresql', ...change });
     expect(refused).toThrow(expect.objectContaining({ code }) as Error);
@@ -212,6 +214,10 @@ describe('a new database', () => {
     // Its databases have numbers.
     expect(to('redis').expose()).toBe(
       'redis://app:fixture@billing-db.production.shop.internal:6379/0',
+    );
+    // Its set has an address inside the container alone.
+    expect(to('mongodb').expose()).toBe(
+      'mongodb://app:fixture@billing-db.production.shop.internal:27017/app?directConnection=true',
     );
   });
 

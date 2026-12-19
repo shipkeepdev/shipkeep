@@ -12355,6 +12355,7 @@
               "mysql",
               "mariadb",
               "redis",
+              "mongodb",
               null
             ]
           },
@@ -16318,7 +16319,8 @@
               "postgresql",
               "mysql",
               "mariadb",
-              "redis"
+              "redis",
+              "mongodb"
             ]
           },
           "major": {
@@ -16404,6 +16406,10 @@
                 "type": "null"
               }
             ]
+          },
+          "rotationWaits": {
+            "type": "boolean",
+            "description": "True while a rotation of its password waits for the end of a backup, since its engine (MongoDB) changes no login meanwhile. With `immediately`, the backup is cancelled instead."
           },
           "address": {
             "type": "string",
@@ -16473,6 +16479,7 @@
           "updateFailure",
           "rotationFailure",
           "rotationProblem",
+          "rotationWaits",
           "address",
           "port",
           "server",
@@ -16523,7 +16530,8 @@
               "postgresql",
               "mysql",
               "mariadb",
-              "redis"
+              "redis",
+              "mongodb"
             ]
           },
           "major": {
@@ -16610,6 +16618,10 @@
               }
             ]
           },
+          "rotationWaits": {
+            "type": "boolean",
+            "description": "True while a rotation of its password waits for the end of a backup, since its engine (MongoDB) changes no login meanwhile. With `immediately`, the backup is cancelled instead."
+          },
           "address": {
             "type": "string",
             "description": "Its name on the private network of its environment, for life."
@@ -16672,6 +16684,7 @@
           "updateFailure",
           "rotationFailure",
           "rotationProblem",
+          "rotationWaits",
           "address",
           "port",
           "server",
@@ -16724,7 +16737,8 @@
               "postgresql",
               "mysql",
               "mariadb",
-              "redis"
+              "redis",
+              "mongodb"
             ]
           },
           "name": {
@@ -16740,6 +16754,10 @@
           "minMemoryBytes": {
             "type": "integer",
             "description": "The least memory a database of it takes."
+          },
+          "minDiskBytes": {
+            "type": "integer",
+            "description": "The least disk a database of it takes."
           },
           "dataMemoryPercent": {
             "type": [
@@ -16769,6 +16787,7 @@
           "license",
           "port",
           "minMemoryBytes",
+          "minDiskBytes",
           "dataMemoryPercent",
           "leastDiskPercent",
           "versions"
@@ -16802,7 +16821,8 @@
               "postgresql",
               "mysql",
               "mariadb",
-              "redis"
+              "redis",
+              "mongodb"
             ]
           },
           "major": {
@@ -16816,7 +16836,9 @@
               "8.4",
               "12.3",
               "11.8",
-              "8.2"
+              "8.2",
+              "9.0",
+              "8.0"
             ]
           },
           "cpuMillis": {
@@ -16869,7 +16891,9 @@
               "8.4",
               "12.3",
               "11.8",
-              "8.2"
+              "8.2",
+              "9.0",
+              "8.0"
             ]
           },
           "cpuMillis": {
@@ -16945,7 +16969,7 @@
         "properties": {
           "immediately": {
             "type": "boolean",
-            "description": "After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after.",
+            "description": "After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after. In MongoDB, a backup under way is cancelled first, and the old password works until its server has stopped it.",
             "default": false
           }
         }

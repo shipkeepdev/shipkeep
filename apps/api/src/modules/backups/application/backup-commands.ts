@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConflictError, NotFoundError, type Secret } from '@shipkeep/domain';
 
-import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { ConfirmationVerifier } from '../../confirmations/application/confirmation-verifier';
 import { DATABASE_STORE, type DatabaseStore } from '../../data/application/ports';
 import { VOLUME_STORE, type VolumeStore } from '../../deployments/application/ports';
@@ -15,24 +14,21 @@ import { backupRestoring } from '../domain/restore';
 import type { RestoreTest } from '../domain/restore-test';
 
 import { BackupAccess } from './backup-access';
+import { BackupCancellations } from './backup-cancellations';
 import { REMOVAL } from './backup-confirmation';
 import { BackupRemovals } from './backup-removals';
-import { backupEvent, BackupRequests } from './backup-requests';
+import { BackupRequests } from './backup-requests';
 import {
-  BACKUP_ACTIONS,
   type BackedUpDatabase,
   type BackedUpEnvironment,
   type BackedUpVolume,
   BACKUP_SCHEDULE_STORE,
   BACKUP_STORE,
   BACKUP_TARGET_STORE,
-  BACKUP_WAKER,
-  type BackupActions,
   type BackupPlace,
   type BackupScheduleStore,
   type BackupStore,
   type BackupTargetStore,
-  type BackupWaker,
   RESTORE_STORE,
   RESTORE_TEST_STORE,
   type RestoreStore,
@@ -62,8 +58,6 @@ export class BackupCommands {
   constructor(
     @Inject(BACKUP_STORE) private readonly store: BackupStore,
     @Inject(BACKUP_TARGET_STORE) private readonly targets: BackupTargetStore,
-    @Inject(BACKUP_WAKER) private readonly waker: BackupWaker,
-    @Inject(BACKUP_ACTIONS) private readonly actions: Pick<BackupActions, 'cancel'>,
     @Inject(DATABASE_STORE) private readonly databases: DatabaseStore,
     @Inject(VOLUME_STORE) private readonly volumes: Pick<VolumeStore, 'find'>,
     @Inject(BACKUP_SCHEDULE_STORE) private readonly schedules: Pick<BackupScheduleStore, 'of'>,
@@ -71,9 +65,9 @@ export class BackupCommands {
     @Inject(RESTORE_TEST_STORE) private readonly tests: Pick<RestoreTestStore, 'of'>,
     private readonly requests: BackupRequests,
     private readonly removals: BackupRemovals,
+    private readonly cancellations: BackupCancellations,
     private readonly confirmations: ConfirmationVerifier,
     private readonly access: BackupAccess,
-    private readonly events: DomainEventBus,
   ) {}
 
   /**
@@ -114,15 +108,7 @@ export class BackupCommands {
       found(await this.store.find(path, id));
       const backup = found(await this.store.lock(id));
       assertCancellable(backup);
-      if (backup.cancelledAt) return this.view(backup);
-      await this.store.change(id, { cancelledAt: now }, now);
-      if (backup.actionId !== null)
-        await this.actions.cancel(backup.organizationId, backup.actionId, now);
-      await this.events.publish([
-        backupEvent('backup_cancel_requested', backup, resourceActor(context), now),
-      ]);
-      await this.waker.wake(path.organizationId, id);
-      return this.view({ ...backup, cancelledAt: now, updatedAt: now });
+      return this.view(await this.cancellations.giveUp(backup, resourceActor(context), now));
     });
   }
 
