@@ -44,6 +44,7 @@ const LABELS: Readonly<Record<BearerPermission, string>> = {
   'environment.update': 'Change environment settings',
   'deploy.run': 'Change applications and deploy them',
   'secret.write': 'Set and remove secrets',
+  'volume.delete': 'Delete volumes and their data',
   'database.delete': 'Delete databases and their data',
 };
 /**

@@ -392,7 +392,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M5.0b** `deploy.strategy: recreate`: the previous container stops before the new one starts, behind the maintenance page, and starts again on a failure.
   - [x] **M5.0c** `volumes` applied by the pipeline.
   - [x] **M5.0d** Volume sizes reported by the agent, reserved by placement, with warnings.
-  - [ ] **M5.0e** Detached volumes and their confirmed deletion (API, web, CLI).
+  - [ ] **M5.0e** Detached volumes and their confirmed deletion (API, web, CLI). The API is done; the CLI and the dialogs are left.
   - Acceptance: an application's files survive a deployment, a rollback and a reboot without the control plane.
 - [ ] **M5.1 Managed databases** (C + A + W, #228). Depends: M5.0, M3.7; M4.2 only to reach a database from another server.
   - PostgreSQL, MySQL, MariaDB, MongoDB, Redis with versions, credentials as secrets, connection string injection.
@@ -401,7 +401,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M5.1c** The engine catalogue, pinned by digest, and the databases' tables.
   - [x] **M5.1d** Create, start, stop and restart a database; its name on the environment's network.
   - [x] **M5.1e** `databases` in `shipkeep.yml`: the connection string as a secret, placement beside the database.
-  - [ ] **M5.1f** Deletion, password rotation, minor updates.
+  - [x] **M5.1f** Deletion, password rotation, minor updates.
   - [ ] **M5.1g** The Databases pages and the CLI.
   - [ ] **M5.1h** MariaDB and MySQL, with their dumps and restores (**action**).
   - [ ] **M5.1i** Redis, the same (**action**).

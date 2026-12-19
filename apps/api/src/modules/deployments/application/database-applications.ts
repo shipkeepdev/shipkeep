@@ -3,6 +3,7 @@ import { createEvent, isDomainError, SYSTEM_ACTOR } from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { OrganizationQuotas } from '../../quotas/application/organization-quotas';
+import type { RedeployRefusal } from '../domain/databases';
 import { applicationInMaintenance, inMaintenance } from '../domain/maintenance';
 import {
   applicationNotRunning,
@@ -19,6 +20,12 @@ import {
   type DeploymentStore,
   type DeploymentWaker,
 } from './ports';
+
+/** By the code of the refusal. */
+const REASONS: Partial<Record<string, RedeployRefusal['reason']>> = {
+  application_in_maintenance: 'maintenance',
+  quota_exceeded: 'quota',
+};
 
 interface DatabaseName {
   readonly organizationId: string;
@@ -53,7 +60,7 @@ export class DatabaseApplications {
     database: DatabaseName,
     applicationId: string,
     now: Date,
-  ): Promise<string | undefined> {
+  ): Promise<RedeployRefusal | undefined> {
     let source: Release | undefined;
     let draft: ReleaseDraft;
     try {
@@ -67,7 +74,7 @@ export class DatabaseApplications {
       await this.quotas.assertDeployment(database.organizationId, false, now);
     } catch (error: unknown) {
       if (!isDomainError(error)) throw error;
-      return error.message;
+      return { reason: REASONS[error.code] ?? 'other', message: error.message };
     }
     // From here on something is written: one queued at the same moment undoes the whole round,
     // which its worker runs again.

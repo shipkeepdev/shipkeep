@@ -1,6 +1,11 @@
 import type { StepOutcome } from '../../deployments/domain/pipeline';
 
-import { type DatabaseUser, planRotation, type RotationContext } from './database-rotation';
+import {
+  type DatabaseUser,
+  planRotation,
+  type RotationContext,
+  rotationProblem,
+} from './database-rotation';
 
 const AT = new Date('2026-12-19T12:00:00Z');
 const at = (minutes: number) => new Date(AT.getTime() + minutes * 60_000);
@@ -96,9 +101,19 @@ describe('the rotation of a password (ADR 0038, section 4)', () => {
     // What was asked by an earlier rotation is asked again.
     const before = [user('web', { rotation: { startedAt: at(-5), error: 'x' } })];
     expect(planRotation(context({ users: before }), at(4))).toMatchObject({ kind: 'deploy' });
-    const refused = new Map([['id-api', 'It is in maintenance.']]);
+    const refused = new Map([
+      ['id-api', { reason: 'maintenance', message: 'It is in maintenance.' } as const],
+    ]);
     expect(planRotation(context({ users, refused }), at(4))).toEqual({
       kind: 'settle',
+      problem: {
+        code: 'applications_left',
+        applications: [
+          { name: 'web', reason: 'deployment_failed' },
+          { name: 'api', reason: 'maintenance' },
+        ],
+        detail: null,
+      },
       failure:
         'The previous password still works, since these applications use it: web (No node can run it.), api (It is in maintenance.). Deploy them, then rotate again to remove it.',
     });
@@ -108,6 +123,12 @@ describe('the rotation of a password (ADR 0038, section 4)', () => {
     const logins = { pending: true, givenFrom: at(-600), old: false };
     expect(planRotation(context({ logins, steps: { configure: failed } }), at(1))).toEqual({
       kind: 'settle',
+      problem: {
+        code: 'password_not_set',
+        applications: [],
+        // As a failed start says it, for who reads the code alone.
+        detail: "The database's login was not set.",
+      },
       failure: expect.stringMatching(/^The new password was not set/) as string,
     });
     // Nor does the old one go when its removal is refused.
@@ -115,6 +136,11 @@ describe('the rotation of a password (ADR 0038, section 4)', () => {
       planRotation(context({ steps: { configure: {}, 'retire:configure': failed } }), at(4)),
     ).toEqual({
       kind: 'settle',
+      problem: {
+        code: 'old_password_kept',
+        applications: [],
+        detail: "The database's login was not set.",
+      },
       failure: expect.stringMatching(/^The previous password was not removed/) as string,
     });
   });
@@ -136,6 +162,13 @@ describe('the rotation of a password (ADR 0038, section 4)', () => {
     });
   });
 
+  it('after a leak, does not say that the old one works when nobody knows', () => {
+    const logins = { pending: true, givenFrom: at(-600), old: false };
+    expect(
+      planRotation(context({ cuts: true, logins, steps: { configure: failed } }), at(1)),
+    ).toMatchObject({ problem: { code: 'password_unknown' } });
+  });
+
   it('after a leak, removes the old one first and then deploys', () => {
     const logins = { pending: true, givenFrom: at(-600), old: false };
     const users = [user('web')];
@@ -151,8 +184,28 @@ describe('the rotation of a password (ADR 0038, section 4)', () => {
     const stuck = [user('web', { rotation: { startedAt: at(2), error: 'It failed.' } })];
     expect(planRotation(context({ cuts: true, logins: given, users: stuck }), at(4))).toEqual({
       kind: 'settle',
+      problem: {
+        code: 'applications_cut',
+        applications: [{ name: 'web', reason: 'deployment_failed' }],
+        detail: null,
+      },
       failure:
         'The previous password no longer works, and these applications still use it: web (It failed.). Deploy them.',
     });
   });
+});
+
+it('reads a stored problem back, and nothing that it does not know', () => {
+  const problem = {
+    code: 'applications_left',
+    applications: [{ name: 'web', reason: 'quota' }],
+    detail: null,
+  };
+  expect(rotationProblem(JSON.parse(JSON.stringify(problem)))).toEqual(problem);
+  // Of a later release: the sentence beside it still says what happened.
+  expect(rotationProblem({ ...problem, code: 'moved' })).toBeNull();
+  expect(
+    rotationProblem({ ...problem, applications: [{ name: 'web', reason: 'moved' }, 1, null] }),
+  ).toMatchObject({ applications: [{ name: 'web', reason: 'other' }] });
+  for (const value of [null, 'x', []]) expect(rotationProblem(value)).toBeNull();
 });

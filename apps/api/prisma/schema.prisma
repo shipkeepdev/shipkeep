@@ -600,6 +600,7 @@ model AgentAction {
   updatedAt      DateTime  @map("updated_at") @db.Timestamptz(6)
   completedAt    DateTime? @map("completed_at") @db.Timestamptz(6)
   node           Node      @relation(fields: [organizationId, nodeId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict)
+  removedVolume  Volume?
 
   @@unique([nodeId, idempotencyKey])
   @@index([organizationId, nodeId, state])
@@ -692,28 +693,31 @@ model Application {
 /// owner at most, and is detached without one; a database has one attached volume: all this is in
 /// the migration only.
 model Volume {
-  id             String      @id @db.Uuid
-  organizationId String      @map("organization_id") @db.Uuid
-  projectId      String      @map("project_id") @db.Uuid
-  environmentId  String      @map("environment_id") @db.Uuid
-  applicationId  String?     @map("application_id") @db.Uuid
-  databaseId     String?     @map("database_id") @db.Uuid
-  nodeId         String      @map("node_id") @db.Uuid
+  id              String       @id @db.Uuid
+  organizationId  String       @map("organization_id") @db.Uuid
+  projectId       String       @map("project_id") @db.Uuid
+  environmentId   String       @map("environment_id") @db.Uuid
+  applicationId   String?      @map("application_id") @db.Uuid
+  databaseId      String?      @map("database_id") @db.Uuid
+  nodeId          String       @map("node_id") @db.Uuid
   /// `volumes[].name` in shipkeep.yml.
-  name           String      @db.VarChar(63)
-  dockerName     String      @map("docker_name") @db.VarChar(63)
+  name            String       @db.VarChar(63)
+  dockerName      String       @map("docker_name") @db.VarChar(63)
   /// The size it is declared with, not the one measured.
-  sizeBytes      BigInt      @map("size_bytes")
+  sizeBytes       BigInt       @map("size_bytes")
   /// What it held at `measuredAt`, as its server measured it; both null before.
-  usedBytes      BigInt?     @map("used_bytes")
-  measuredAt     DateTime?   @map("measured_at") @db.Timestamptz(6)
-  detachedAt     DateTime?   @map("detached_at") @db.Timestamptz(6)
+  usedBytes       BigInt?      @map("used_bytes")
+  measuredAt      DateTime?    @map("measured_at") @db.Timestamptz(6)
+  detachedAt      DateTime?    @map("detached_at") @db.Timestamptz(6)
   /// Since when its server is known to have it: missing there later, it took its data with it.
-  madeAt         DateTime?   @map("made_at") @db.Timestamptz(6)
-  createdAt      DateTime    @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime    @map("updated_at") @db.Timestamptz(6)
-  environment    Environment @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: Restrict, onUpdate: Restrict, map: "volumes_environment_fkey")
-  node           Node        @relation(fields: [organizationId, nodeId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict, map: "volumes_node_fkey")
+  madeAt          DateTime?    @map("made_at") @db.Timestamptz(6)
+  /// The agent action last asked to remove its data; the row goes once it succeeded.
+  removalActionId String?      @unique @map("removal_action_id") @db.Uuid
+  createdAt       DateTime     @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @map("updated_at") @db.Timestamptz(6)
+  environment     Environment  @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: Restrict, onUpdate: Restrict, map: "volumes_environment_fkey")
+  node            Node         @relation(fields: [organizationId, nodeId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict, map: "volumes_node_fkey")
+  removal         AgentAction? @relation(fields: [removalActionId], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "volumes_removal_action_id_fkey")
 
   @@unique([applicationId, name])
   @@unique([databaseId, name])
@@ -830,37 +834,41 @@ model BackupSchedule {
 /// A managed database of an environment (ADR 0038): one container, one volume, on one server. Row
 /// security. Its name is no application's of the environment either: triggers in the migration.
 model Database {
-  id              String          @id @db.Uuid
-  organizationId  String          @map("organization_id") @db.Uuid
-  projectId       String          @map("project_id") @db.Uuid
-  environmentId   String          @map("environment_id") @db.Uuid
-  name            String          @db.VarChar(40)
-  engine          String          @db.VarChar(16)
-  major           String          @db.VarChar(8)
+  id                     String          @id @db.Uuid
+  organizationId         String          @map("organization_id") @db.Uuid
+  projectId              String          @map("project_id") @db.Uuid
+  environmentId          String          @map("environment_id") @db.Uuid
+  name                   String          @db.VarChar(40)
+  engine                 String          @db.VarChar(16)
+  major                  String          @db.VarChar(8)
   /// The catalogue's image it runs, by digest.
-  image           String          @db.VarChar(512)
-  cpuMillis       Int             @map("cpu_millis")
-  memoryBytes     BigInt          @map("memory_bytes")
-  diskBytes       BigInt          @map("disk_bytes")
-  state           String          @db.VarChar(16)
+  image                  String          @db.VarChar(512)
+  cpuMillis              Int             @map("cpu_millis")
+  memoryBytes            BigInt          @map("memory_bytes")
+  diskBytes              BigInt          @map("disk_bytes")
+  state                  String          @db.VarChar(16)
   /// Why its last operation failed; set exactly when its state is `failed`.
-  failure         String?         @db.VarChar(512)
+  failure                String?         @db.VarChar(512)
   /// Counts its operations: the actions of each one have keys of their own.
-  operation       Int
-  operationAt     DateTime        @map("operation_at") @db.Timestamptz(6)
+  operation              Int
+  operationAt            DateTime        @map("operation_at") @db.Timestamptz(6)
   /// Set while an update is under way: the image it goes back to when the newer one does not run.
-  previousImage   String?         @map("previous_image") @db.VarChar(512)
+  previousImage          String?         @map("previous_image") @db.VarChar(512)
   /// Why the last update was undone, until the next one.
-  updateFailure   String?         @map("update_failure") @db.VarChar(512)
+  updateFailure          String?         @map("update_failure") @db.VarChar(512)
   /// The rotation under way, or the last one, removes the old password before anything else.
-  rotationCuts    Boolean         @default(false) @map("rotation_cuts")
+  rotationCuts           Boolean         @default(false) @map("rotation_cuts")
   /// Why the last rotation did not finish, until the next one.
-  rotationFailure String?         @map("rotation_failure") @db.VarChar(512)
-  createdAt       DateTime        @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime        @map("updated_at") @db.Timestamptz(6)
-  environment     Environment     @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: Restrict, onUpdate: Restrict, map: "databases_environment_fkey")
-  logins          DatabaseLogin[]
-  allocations     Allocation[]
+  rotationFailure        String?         @map("rotation_failure") @db.VarChar(512)
+  /// The same as a code and a list of applications (RotationProblem).
+  rotationProblem        Json?           @map("rotation_problem")
+  /// While it is deleted: the confirmation its server checks, encrypted, until its step is asked.
+  removalConfirmationEnc Bytes?          @map("removal_confirmation_enc")
+  createdAt              DateTime        @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime        @map("updated_at") @db.Timestamptz(6)
+  environment            Environment     @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: Restrict, onUpdate: Restrict, map: "databases_environment_fkey")
+  logins                 DatabaseLogin[]
+  allocations            Allocation[]
 
   @@unique([environmentId, name])
   @@unique([organizationId, id])

@@ -5,6 +5,7 @@ import type { BackupSchedule } from '../../backups/domain/backup-schedule';
 import type { BackupRetention } from '../../backups/domain/backup-target';
 import type { AgentActions } from '../../fleet/application/agent-actions';
 import type { Database, DatabasePlace, DatabaseState, DatabaseTarget } from '../domain/database';
+import type { RotationProblem } from '../domain/database-rotation';
 
 /** A database as stored, with its place and what its server last said of its container. */
 export interface StoredDatabase {
@@ -75,9 +76,21 @@ export interface DatabaseStore {
       readonly updateFailure?: string | null;
       readonly rotationCuts?: boolean;
       readonly rotationFailure?: string | null;
+      readonly rotationProblem?: RotationProblem | null;
     },
     now: Date,
   ): Promise<boolean>;
+  /**
+   * Keeps the confirmation its server checks before it removes the volume, encrypted, until the
+   * deletion ends.
+   */
+  keepConfirmation(database: Database, token: Secret): Promise<void>;
+  confirmation(database: Database): Promise<Secret | undefined>;
+  /**
+   * Deletes a database that is `deleting`, with its logins, its place and the record of the volume
+   * it ran on. Those a restore left beside it stay, detached and without an owner.
+   */
+  delete(id: string, now: Date): Promise<void>;
   /** Records that its server has the volume it runs on; its id the first time, then nothing. */
   volumeMade(databaseId: string, now: Date): Promise<string | undefined>;
 }
