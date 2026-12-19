@@ -46,6 +46,7 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 - **A failure before the switch** removes the new container, starts the previous one again and puts its route back. What the release command or the new version already wrote to the volume stays: a rollback changes the code, never the data. The deployment page says it.
 - `deploy.strategy: recreate` becomes available to any application.
 - **Placement.** The first deployment chooses the server and creates the volumes there. Later ones are pinned to it. Moving an application is a restore on another server (section 7).
+- **A volume that is gone is never replaced by an empty one.** After a disk is replaced, Docker has no volume of that name and would make a new one, and the application would start without its data, as if all was well. Once its server has a volume, the control plane asks for it as one that must exist, and a deployment that finds it gone starts nothing and says what to do.
 - **Removing an entry from the file deletes nothing.** The volume becomes _detached_: listed with its size, attached again if the entry comes back, and deleted only as section 8 says.
 
 ### 2. A managed database
@@ -216,7 +217,7 @@ Each pull request marked "action" below carries the `security-review` label and 
 
 - `ContainerSpec`: `network_aliases` (at most 2, on an ordinary network only, each a label or a name under `.internal`) and `shm_bytes` (PostgreSQL needs more than Docker's 64 MiB; counted in the memory limit).
 - `ConfigureDatabase`, a new action: engine, container, database, the whole set of logins. Names match `^[a-z][a-z0-9_]{0,30}$`, passwords a fixed alphabet and length, so that nothing in the SQL needs escaping.
-- `EnsureVolume.scratch`, `BackupVolume.pause`.
+- `EnsureVolume.must_exist`: the server made the volume before, so an agent that does not find it creates nothing and fails with `volume_missing`. `EnsureVolume.scratch`, `BackupVolume.pause`.
 - `S3Target`: the public key, the identity (redacted), the first line of the archive (redacted), the part size. `presigned_url` and `encryption_key_ref` are deprecated and stay unset.
 - `TransferResult`: the number of parts and the counts for restore tests.
 - `gateway.proto`: `SignTransfer`, and the volumes' sizes in state reports.

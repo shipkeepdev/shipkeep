@@ -83,6 +83,26 @@ describe('valueIssues', () => {
     expect(issues({ run: { port: 80, healthcheck: { path: '/', interval: '720h' } } })).toEqual([]);
   });
 
+  it('refuses a health check that waits longer than its interval, defaults included', () => {
+    const check = (timing: { interval?: string; timeout?: string }) =>
+      issues({ run: { port: 80, healthcheck: { path: '/', ...timing } } });
+    const tooLong = [
+      { path: '/run/healthcheck/timeout', message: 'must be at most the interval, 5s by default' },
+    ];
+    expect(check({ timeout: '5001ms' })).toEqual(tooLong);
+    expect(check({ interval: '10s', timeout: '1m' })).toEqual(tooLong);
+    expect(check({ interval: '1s' })).toEqual([
+      { path: '/run/healthcheck/interval', message: 'must be at least the timeout, 2s by default' },
+    ]);
+    for (const timing of [
+      {},
+      { timeout: '5s' },
+      { interval: '2s' },
+      { interval: '1m', timeout: '60s' },
+    ])
+      expect(check(timing)).toEqual([]);
+  });
+
   it('refuses a second replica beside volumes, saying why', () => {
     const volumes = [{ name: 'uploads', path: '/app/uploads' }];
     for (const replicas of [2, 100])

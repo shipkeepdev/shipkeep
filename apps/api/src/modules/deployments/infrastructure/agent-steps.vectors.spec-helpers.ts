@@ -2,7 +2,7 @@ import type { ShipkeepConfig } from '@shipkeep/config-schema';
 import type { ActionRequest } from '@shipkeep/proto-ts';
 import { advance, Secret, stop } from '@shipkeep/domain';
 
-import { containerName } from '../domain/container-plan';
+import { containerName, healthPlan } from '../domain/container-plan';
 import {
   plan,
   type PipelineContext,
@@ -96,6 +96,7 @@ export function plannedActions(
       previous,
       previousHosts: ['api.acme.example.com'],
       serving: previous,
+      servingHealth: healthPlan(CONFIG),
       volumes: options.recreate
         ? releaseVolumes({ ...CONFIG, volumes }, stored, allocations[0]?.nodeId)
         : [],
@@ -120,6 +121,8 @@ export function plannedActions(
         serverName: 'edge-1',
         serverRemoved: false,
         detachedAt: null,
+        // Attached again: the server made it for an earlier release, so it must be there.
+        madeAt: new Date(0),
       }));
     if (decision.kind === 'advance')
       deployment = { ...deployment, ...advance(deployment, new Date(0)) };
@@ -199,6 +202,7 @@ export function maintenanceActions(): ActionRequest['action'][] {
         previous: serving,
         previousHosts: ['api.acme.example.com'],
         serving,
+        servingHealth: null,
         volumes: [],
         steps,
       });

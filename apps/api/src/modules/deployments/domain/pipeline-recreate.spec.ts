@@ -1,7 +1,7 @@
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
 import { advance, type DeploymentState, restored, stop } from '@shipkeep/domain';
 
-import { containerName } from './container-plan';
+import { containerName, healthPlan } from './container-plan';
 import {
   type Allocation,
   type PipelineContext,
@@ -97,7 +97,11 @@ class World {
     readonly previousHosts: readonly string[] = config.domains ? [OLD_HOST] : [],
     readonly serving: readonly Allocation[] = previous,
   ) {
-    this.volumes = (config.volumes ?? []).map((volume) => ({ ...volume, dockerName: null }));
+    this.volumes = (config.volumes ?? []).map((volume) => ({
+      ...volume,
+      dockerName: null,
+      made: false,
+    }));
     this.deployment = {
       id: '0190f5a8-7b1c-7e2d-8f3a-00000000000d',
       organizationId: '0190f5a8-7b1c-7e2d-8f3a-00000000000e',
@@ -137,6 +141,7 @@ class World {
       previous: this.previous,
       previousHosts: this.previousHosts,
       serving: this.serving,
+      servingHealth: healthPlan(this.config),
       volumes: this.volumes,
       steps: new Map([...this.outcomes]),
     };
@@ -159,6 +164,12 @@ class World {
       case 'claim_volumes':
         expect(decision.nodeId).toBe(NODES[0]);
         this.volumes = this.volumes.map((v) => ({ ...v, dockerName: `sk-vol-${v.name}` }));
+        return true;
+      case 'volumes_made':
+        // Recorded on the word of the servers alone.
+        if (this.volumes.some((v) => !this.made.has(v.dockerName ?? '')))
+          throw new Error('recorded a volume no server made');
+        this.volumes = this.volumes.map((v) => ({ ...v, made: true }));
         return true;
       case 'run':
         for (const step of decision.steps) {
@@ -416,6 +427,35 @@ describe('a recreate deployment (ADR 0038)', () => {
     ]);
   });
 
+  it('asks for a volume its server made before as one that must exist, and starts nothing without it', () => {
+    const ensured = (world: World) =>
+      [...world.asked.values()].flatMap(({ step }) =>
+        step.kind === 'ensure_volume' ? [[step.volume, step.mustExist]] : [],
+      );
+    // Never made: the server may create them. One it made before: it may not.
+    expect(ensured(simulate(new World(withVolumes)))).toEqual([
+      ['sk-vol-uploads', false],
+      ['sk-vol-cache', false],
+    ]);
+    const world = new World(withVolumes);
+    world.volumes = world.volumes.map((volume) => ({
+      ...volume,
+      dockerName: `sk-vol-${volume.name}`,
+      made: volume.name === 'uploads',
+    }));
+    while (world.deployment.state !== 'failed' && world.decide())
+      for (const asked of world.unsettled())
+        if (asked.step.kind === 'ensure_volume')
+          world.set({ ...asked, state: 'compensated' }, { reason: 'volume_missing' });
+        else world.finish(asked);
+    expect(ensured(world)).toEqual([['sk-vol-uploads', true]]);
+    expect(world.deployment.error).toBe(
+      'The server no longer has a volume of this application that it made before: its disk was replaced, or the volume was removed there. Nothing was stopped and nothing was started, since the application would start without its data. Restore the disk of that server, or give the volume another name in the configuration to start with it empty.',
+    );
+    expect(world.log.some((step) => /^(page|stop|task|create|start)/.test(step))).toBe(false);
+    simulate(world).expectPrevious('a volume is gone');
+  });
+
   it('never makes a container without its data, nor two replicas with volumes', () => {
     const world = new World(withVolumes);
     while (world.deployment.state !== 'releasing') {
@@ -522,6 +562,33 @@ describe('a recreate deployment (ADR 0038)', () => {
     world.finish({ step: running.step, state: 'running' });
     simulate(world);
     world.expectPrevious('task');
+  });
+
+  it('checks the previous release behind the page before it gives its routes back', () => {
+    const steps = (config: ShipkeepConfig, recheck?: StepState) => {
+      const world = simulate(new World(config), (step) =>
+        step.kind === 'start_container' && step.key.includes(':start:')
+          ? { state: 'failed' }
+          : recheck && step.key.includes(':recheck:')
+            ? { state: recheck }
+            : undefined,
+      );
+      world.expectPrevious(`recheck ${recheck ?? 'healthy'}`);
+      return [...world.asked.keys()]
+        .map((key) => key.split(':')[2] ?? '')
+        .filter((name) => ['restart', 'recheck', 'restore'].includes(name));
+    };
+    const all = ['restart', 'restart', 'recheck', 'recheck', 'restore', 'restore'];
+    expect(steps(full)).toEqual(all);
+    // It serves as it did before, also when its check fails or nobody heard of its end.
+    for (const state of ['failed', 'compensated', 'expired'] as const)
+      expect(steps(full, state), state).toEqual(all);
+    // Nothing to wait for without a health check, and no visitor to keep waiting without a route.
+    expect(steps({ ...full, run: { port: 3000 } })).toEqual(
+      all.filter((name) => name !== 'recheck'),
+    );
+    const { domains: _none, ...internal } = full;
+    expect(steps(internal)).toEqual(['restart', 'restart']);
   });
 
   it('removes a release task whose end no one knows, before the previous release starts', () => {
