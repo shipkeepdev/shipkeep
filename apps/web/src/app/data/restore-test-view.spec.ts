@@ -51,6 +51,18 @@ describe('restore tests (ADR 0038, section 7)', () => {
     expect(view.grave).toBeUndefined();
     expect(view.skipped).toBe(TEST_REASONS.get('no_disk'));
     expect(view.why).toBeUndefined();
+    // The last test did not run, so the one that passed is not called the last test.
+    expect(view.t).toBe('every week, the last one that passed is {n} d old');
+    expect(view.values).toEqual({ n: 3 });
+    expect(FR[view.t]).toBe('chaque semaine, le dernier réussi date de {n} j');
+    // A reason of a later version: still not run.
+    const odd = { ...last, reason: 'odd' as 'not_run' };
+    const later = testsView(
+      tests({ level: 'current', lastPassedAt: '2026-12-16T12:00:00Z', last: odd }),
+      NOW,
+    );
+    expect(later.t).toBe(view.t);
+    expect(later.skipped).toBe(TEST_REASONS.get('not_run'));
     expect(testedState({ ...BACKUP, restoreTest: last })).toBeNull();
     // One that passed has no reason to give.
     expect(testsView(tests({ level: 'current', last: RESTORE_TEST }), NOW).why).toBeUndefined();

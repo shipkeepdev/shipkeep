@@ -1376,10 +1376,13 @@ export const FR: Readonly<Record<string, string>> = {
   'would not come back': 'ne reviendrait pas',
   'It came back. How many tables it should have was not recorded, so nothing was compared.':
     "Elle est revenue. Le nombre de tables attendu n'avait pas été noté : rien n'a été comparé.",
+  'every week': 'chaque semaine',
   'every week, no test has ended yet': "chaque semaine, aucun test n'est encore terminé",
   'every week, the next test comes with the backup of {at}':
     'chaque semaine, le prochain test vient avec la sauvegarde du {at}',
   'every week, the last test passed {age}': 'chaque semaine, le dernier test a réussi {age}',
+  'every week, the last one that passed is {n} d old':
+    'chaque semaine, le dernier réussi date de {n} j',
   'every week, but no test has passed lately':
     "chaque semaine, mais aucun test n'a réussi dernièrement",
   'every week, and the last backup tested would not come back':

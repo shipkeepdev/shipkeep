@@ -93,6 +93,7 @@ func (r *restoreTests) stand() string {
 		return "off"
 	}
 	text := "every week"
+	skipped := r.Last != nil && r.Last.State == "skipped"
 	switch {
 	case r.Level == "failed":
 		text += ", and the last backup tested would not come back"
@@ -101,12 +102,14 @@ func (r *restoreTests) stand() string {
 		}
 	case r.Level == "late":
 		text += ", but no test has passed lately"
+	case r.LastPassedAt != nil && skipped:
+		text += ", the last one that passed ended " + moment(*r.LastPassedAt)
 	case r.LastPassedAt != nil:
 		text += ", the last test passed " + moment(*r.LastPassedAt)
 	case r.NextAt != nil:
 		text += ", the next test comes with the backup of " + moment(*r.NextAt)
 	}
-	if r.Last != nil && r.Last.State == "skipped" {
+	if skipped {
 		text += ". The last test was not run: " + r.Last.message()
 	}
 	return text

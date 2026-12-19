@@ -335,7 +335,11 @@ func TestRestoreTestsSayHowTheyStandAndWhatTheyProve(t *testing.T) {
 		{"every week, the next test comes with the backup of 2026-12-20 02:00 UTC", map[string]any{
 			"enabled": true, "level": "pending", "nextAt": "2026-12-20T02:00:00Z",
 		}},
-		{"every week, the last test passed 2026-12-16 02:05 UTC. The last test was not run: " + noRoom, map[string]any{
+		{"every week, the last test passed 2026-12-16 02:05 UTC", map[string]any{
+			"enabled": true, "level": "current", "lastPassedAt": ended, "last": map[string]any{"state": "passed"},
+		}},
+		// The last test did not run, so the one that passed is not called the last test.
+		{"every week, the last one that passed ended 2026-12-16 02:05 UTC. The last test was not run: " + noRoom, map[string]any{
 			"enabled": true, "level": "current", "lastPassedAt": ended,
 			"last": map[string]any{"state": "skipped", "message": noRoom},
 		}},

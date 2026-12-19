@@ -1,7 +1,7 @@
 import { AMBER, BLUE, GREEN, RED, shortDate, type Status } from '../dashboard/format';
 import { type Text } from '../delivery/deployment-view';
 
-import { ago } from './backup-view';
+import { ago, DAY } from './backup-view';
 import { type AnyBackup, type Database } from './database-api';
 
 type Tests = Database['backup']['restoreTests'];
@@ -99,12 +99,14 @@ export function testsView(tests: Tests, now = Date.now()): TestsView {
   const { last, lastPassedAt } = tests;
   const reason = last?.reason ? TEST_REASONS.get(last.reason) : undefined;
   // One that was skipped says nothing of a backup: its reason never stands for what failed before.
-  const skipped = reason && last?.state === 'skipped' ? { skipped: reason } : {};
+  const skipped =
+    last?.state === 'skipped'
+      ? { skipped: reason ?? 'The test could not be run on the server.' }
+      : {};
   switch (tests.level) {
     case 'current':
       return {
-        t: 'every week, the last test passed {age}',
-        ...(lastPassedAt === null ? {} : { age: ago(lastPassedAt, now) }),
+        ...passed(lastPassedAt, now, skipped.skipped !== undefined),
         color: GREEN,
         ...skipped,
       };
@@ -128,6 +130,13 @@ export function testsView(tests: Tests, now = Date.now()): TestsView {
     default:
       return { t: 'off' };
   }
+}
+/** The last one that passed, which is not the last test when that one was not run. */
+function passed(at: string | null, now: number, notTheLast: boolean): TestsView {
+  if (at === null) return { t: 'every week' };
+  if (!notTheLast) return { t: 'every week, the last test passed {age}', age: ago(at, now) };
+  const n = Math.max(0, Math.floor((now - Date.parse(at)) / DAY));
+  return { t: 'every week, the last one that passed is {n} d old', values: { n } };
 }
 const pending = (nextAt: string | null): Text =>
   nextAt === null
