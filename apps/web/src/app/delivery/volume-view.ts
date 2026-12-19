@@ -12,6 +12,18 @@ export const size = (value: number): string => bytes(value) ?? '0 MiB';
 /** The share from which the interface warns, of a volume's size or of a server's disk, in %. */
 export const WARN_PERCENT = HIGH_USAGE * 100;
 
+interface Owned {
+  readonly name: string;
+  readonly application: { readonly name: string } | null;
+  readonly database: { readonly name: string } | null;
+}
+/** Whose volume it is; undefined once that application or database is deleted. */
+export const volumeOwner = (volume: Owned): string | undefined =>
+  volume.application?.name ?? volume.database?.name;
+/** A volume among others: two applications can each have one named `data`. */
+export const volumeTitle = (volume: Owned): string =>
+  [volumeOwner(volume), volume.name].filter(Boolean).join(' · ');
+
 /** What a volume holds against its declared size, and the color that warns about it. */
 export function volumeUse(
   volume: Pick<Volume, 'sizeBytes' | 'usedBytes' | 'usage'>,

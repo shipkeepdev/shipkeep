@@ -111,7 +111,6 @@ export const FR: Readonly<Record<string, string>> = {
   'An application exists: deploy it from its page.':
     'Une application existe : déployez-la depuis sa page.',
   'An application is deployed.': 'Une application est déployée.',
-  'application deleted': 'application supprimée',
   'As the image names it, with its port if it has one. Docker Hub is docker.io.':
     "Tel que l'image le nomme, avec son port s'il en a un. Docker Hub s'écrit docker.io.",
   B: 'o',
@@ -190,8 +189,8 @@ export const FR: Readonly<Record<string, string>> = {
     'Serveurs enrôlés dans cette organisation. Un serveur retiré ne compte plus.',
   'The command checks the installer and agent checksums. The agent checks the fingerprint, enrolls, then deletes the token.':
     "La commande vérifie les sommes de contrôle de l'installeur et de l'agent. L'agent vérifie l'empreinte, s'enrôle, puis supprime le jeton.",
-  'The files applications keep on this server, measured about every ten minutes.':
-    'Les fichiers que les applications gardent sur ce serveur, mesurés toutes les dix minutes environ.',
+  'The data applications and databases keep on this server, measured about every ten minutes.':
+    'Les données que les applications et les bases gardent sur ce serveur, mesurées toutes les dix minutes environ.',
   'The images of this organization fill its registry quota. Deployments that build wait until image retention frees space; rollbacks still work.':
     'Les images de cette organisation remplissent son quota de registre. Les déploiements qui construisent attendent que la rétention des images libère de la place ; les retours arrière fonctionnent toujours.',
   'The members could not be read. Try again.': "Les membres n'ont pas pu être lus. Réessayez.",
@@ -1007,6 +1006,7 @@ export const FR: Readonly<Record<string, string>> = {
     'Pas encore disponible : cette partie de Shipkeep est en construction.',
   'Not deployed yet.': 'Pas encore déployée.',
   'Not enabled': 'Non activé',
+  'nothing any more': 'plus rien',
   'Nothing has been recorded in this organization yet.':
     "Rien n'a encore été enregistré dans cette organisation.",
   'Nothing matches.': 'Aucun résultat.',

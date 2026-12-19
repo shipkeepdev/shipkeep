@@ -11921,7 +11921,18 @@
             "description": "Since when no release mounts it; null while the application uses it."
           },
           "application": {
-            "description": "Null once its application is deleted.",
+            "description": "The application that uses it; null for a database, or once it is deleted.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedRefDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "database": {
+            "description": "The managed database that uses it; null for an application, or once it is deleted.",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/NamedRefDto"
@@ -11949,6 +11960,7 @@
           "usage",
           "detachedAt",
           "application",
+          "database",
           "project",
           "environment"
         ]

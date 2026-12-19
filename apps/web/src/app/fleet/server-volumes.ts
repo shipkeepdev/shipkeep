@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import { volumeUse } from '../delivery/volume-view';
+import { volumeOwner, volumeUse } from '../delivery/volume-view';
 import { Icon } from '../shell/icon';
 import { T } from '../ui/i18n';
 
@@ -22,7 +22,8 @@ import { type ServerVolumeList } from './fleet-api';
           <h2 id="server-volumes-title" class="sec-title">{{ 'Volumes' | t }}</h2>
           <p class="sec-desc">
             {{
-              'The files applications keep on this server, measured about every ten minutes.' | t
+              'The data applications and databases keep on this server, measured about every ten minutes.'
+                | t
             }}
           </p>
         </div>
@@ -31,7 +32,7 @@ import { type ServerVolumeList } from './fleet-api';
             <div [class]="columns + ' grid-table th px-[18px] py-[11px]'">
               <span>{{ 'Volume' | t }}</span
               ><span>{{ 'Size' | t }}</span
-              ><span>{{ 'Application' | t }}</span
+              ><span>{{ 'Used by' | t }}</span
               ><span>{{ 'Project' | t }}</span>
             </div>
             @for (r of rows(); track r.volume.id) {
@@ -67,10 +68,10 @@ import { type ServerVolumeList } from './fleet-api';
                   }
                   <span class="truncate">{{ r.use.t | t: r.use.values }}</span>
                 </span>
-                @if (r.volume.application; as application) {
-                  <span class="truncate text-fg2">{{ application.name }}</span>
+                @if (r.owner) {
+                  <span class="truncate text-fg2">{{ r.owner }}</span>
                 } @else {
-                  <span class="truncate text-dim">{{ 'application deleted' | t }}</span>
+                  <span class="truncate text-dim">{{ 'nothing any more' | t }}</span>
                 }
                 <span class="truncate text-fg3"
                   >{{ r.volume.project.name }} · {{ r.volume.environment.name }}</span
@@ -99,6 +100,7 @@ export class ServerVolumes {
     (this.volumes()?.items ?? []).map((volume) => ({
       volume,
       use: volumeUse(volume),
+      owner: volumeOwner(volume),
       // The application's page does not list a detached one.
       link: !volume.detachedAt &&
         volume.application && [

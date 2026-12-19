@@ -18,6 +18,7 @@ describe('the volumes of an organization over HTTP', () => {
   let nodeId: string;
   let otherNode: string;
   let applicationId: string;
+  let databaseId: string;
   const names = (body: unknown) => (body as Listed).items.map(({ name }) => name);
 
   beforeAll(async () => {
@@ -45,6 +46,21 @@ describe('the volumes of an organization over HTTP', () => {
     // Its application is deleted, and nothing writes there any more.
     await volume('orphan', { node: nodeId, used: 5 * GIB });
     await volume('mail', { node: otherNode, used: 4 * GIB, application: applicationId });
+    databaseId = uuidv7();
+    await admin.query(
+      `INSERT INTO databases (id, organization_id, project_id, environment_id, name, engine, major,
+         image, cpu_millis, memory_bytes, disk_bytes, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, 'orders', 'postgresql', '18', $5, 1000, 1073741824, 10737418240,
+         now(), now())`,
+      [
+        databaseId,
+        fixture.organizationId,
+        fixture.projectId,
+        fixture.environmentId,
+        `docker.io/library/postgres:18.4@sha256:${'d'.repeat(64)}`,
+      ],
+    );
+    await volume('data', { node: nodeId, used: 2 * GIB, database: databaseId });
   });
   afterAll(async () => {
     await admin.end();
@@ -53,16 +69,22 @@ describe('the volumes of an organization over HTTP', () => {
 
   async function volume(
     name: string,
-    { node, used, application }: { node: string; used: number | null; application?: string },
+    {
+      node,
+      used,
+      application,
+      database,
+    }: { node: string; used: number | null; application?: string; database?: string },
   ): Promise<void> {
     const id = uuidv7();
     await admin.query(
       `INSERT INTO volumes (id, organization_id, project_id, environment_id, node_id,
          application_id, name, docker_name, size_bytes, used_bytes, measured_at, detached_at,
-         created_at, updated_at)
+         created_at, updated_at, database_id)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
          CASE WHEN $10::bigint IS NULL THEN NULL ELSE '2026-12-19T10:00:00Z'::timestamptz END,
-         CASE WHEN $6::uuid IS NULL THEN '2026-12-18T10:00:00Z'::timestamptz END, now(), now())`,
+         CASE WHEN coalesce($6::uuid, $11::uuid) IS NULL THEN '2026-12-18T10:00:00Z'::timestamptz END,
+         now(), now(), $11)`,
       [
         id,
         fixture.organizationId,
@@ -74,6 +96,7 @@ describe('the volumes of an organization over HTTP', () => {
         `sk-vol-${id.slice(-12)}-${name}`,
         5 * GIB,
         used,
+        database ?? null,
       ],
     );
   }
@@ -82,8 +105,8 @@ describe('the volumes of an organization over HTTP', () => {
     const { body } = await fixture
       .get(`${fixture.root}/volumes?nodeId=${nodeId}`, 'admin')
       .expect(200);
-    expect(names(body)).toEqual(['uploads', 'orphan', 'cache', 'fresh']);
-    const [uploads, orphan, , fresh] = (body as Listed).items;
+    expect(names(body)).toEqual(['uploads', 'orphan', 'data', 'cache', 'fresh']);
+    const [uploads, orphan, data, , fresh] = (body as Listed).items;
     expect(uploads).toEqual({
       id: expect.any(String) as string,
       name: 'uploads',
@@ -95,10 +118,20 @@ describe('the volumes of an organization over HTTP', () => {
       usage: 'over',
       detachedAt: null,
       application: { id: applicationId, name: 'files' },
+      database: null,
       project: { id: fixture.projectId, name: expect.any(String) as string },
       environment: { id: fixture.environmentId, name: expect.any(String) as string },
     });
-    expect(orphan).toMatchObject({ application: null, detachedAt: '2026-12-18T10:00:00.000Z' });
+    expect(orphan).toMatchObject({
+      application: null,
+      database: null,
+      detachedAt: '2026-12-18T10:00:00.000Z',
+    });
+    expect(data).toMatchObject({
+      application: null,
+      database: { id: databaseId, name: 'orders' },
+      detachedAt: null,
+    });
     expect(fresh).toMatchObject({ usedBytes: null, measuredAt: null, usage: null });
     expect((body as Listed).truncated).toBe(false);
   });

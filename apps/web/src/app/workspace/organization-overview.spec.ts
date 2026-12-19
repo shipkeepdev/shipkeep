@@ -244,6 +244,7 @@ describe('organization overview', () => {
       usedBytes: used * GIB,
       usage: used > 5 ? 'over' : 'high',
       application: { id: APP, name: 'storefront' },
+      database: null,
       project: { id: PROJECT, name: 'Billing' },
       environment: { id: ENV, name: 'production' },
     });

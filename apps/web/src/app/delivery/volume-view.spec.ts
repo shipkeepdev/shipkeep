@@ -1,5 +1,5 @@
 import { DEFAULT_VOLUME } from './volume-view.spec-helpers';
-import { volumeUse, volumeWarning } from './volume-view';
+import { volumeTitle, volumeUse, volumeWarning } from './volume-view';
 
 const GIB = 2 ** 30;
 
@@ -37,6 +37,18 @@ describe('what a volume holds (ADR 0038, section 9)', () => {
       t: expect.stringContaining('{server} takes nothing new') as string,
       values: { name: 'uploads', extra: '1 MiB', size: '5 GiB', server: 'edge-1' },
     });
+  });
+
+  it('is named after what it belongs to', () => {
+    const [application, database] = [
+      { id: 'a', name: 'shop' },
+      { id: 'b', name: 'orders' },
+    ];
+    const title = (owner: object) =>
+      volumeTitle({ name: 'data', application: null, database: null, ...owner });
+    expect(title({ application })).toBe('shop · data');
+    expect(title({ database })).toBe('orders · data');
+    expect(title({})).toBe('data');
   });
 
   it('warns about none that nothing mounts: it does not grow, and closes no server', () => {

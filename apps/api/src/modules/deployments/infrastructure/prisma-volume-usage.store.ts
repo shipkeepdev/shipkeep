@@ -19,6 +19,7 @@ export class PrismaVolumeUsageStore implements VolumeUsageStore {
         projectId: true,
         environmentId: true,
         applicationId: true,
+        databaseId: true,
         name: true,
         dockerName: true,
         sizeBytes: true,

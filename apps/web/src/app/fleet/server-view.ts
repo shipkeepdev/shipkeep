@@ -9,7 +9,7 @@ import {
   type Status,
 } from '../dashboard/format';
 
-import { size, WARN_PERCENT } from '../delivery/volume-view';
+import { size, volumeTitle, WARN_PERCENT } from '../delivery/volume-view';
 
 import { type FleetNode, type NodeReplica, type ServerVolume } from './fleet-api';
 
@@ -233,9 +233,7 @@ const NAMED_VOLUMES = 3;
 function overSize(volumes: readonly ServerVolume[]): Text[] {
   const over = volumes.filter((volume) => volume.usage === 'over' && !volume.detachedAt);
   if (!over.length) return [];
-  const names = over
-    .slice(0, NAMED_VOLUMES)
-    .map((volume) => [volume.application?.name, volume.name].filter(Boolean).join(' · '));
+  const names = over.slice(0, NAMED_VOLUMES).map(volumeTitle);
   if (over.length > NAMED_VOLUMES) names.push(`+${String(over.length - NAMED_VOLUMES)}`);
   return [
     {

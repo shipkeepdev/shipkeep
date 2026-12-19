@@ -29,9 +29,16 @@ export class OrganizationVolumeDto extends VolumeDto {
   @ApiProperty({
     type: NamedRefDto,
     nullable: true,
-    description: 'Null once its application is deleted.',
+    description: 'The application that uses it; null for a database, or once it is deleted.',
   })
   application!: NamedRefDto | null;
+  @ApiProperty({
+    type: NamedRefDto,
+    nullable: true,
+    description:
+      'The managed database that uses it; null for an application, or once it is deleted.',
+  })
+  database!: NamedRefDto | null;
   @ApiProperty({ type: NamedRefDto }) project!: NamedRefDto;
   @ApiProperty({ type: NamedRefDto }) environment!: NamedRefDto;
 }
@@ -44,6 +51,7 @@ export class OrganizationVolumeListDto {
 export function organizationVolumeDto(volume: OwnedVolume): OrganizationVolumeDto {
   return Object.assign(volumeDto(volume), {
     application: volume.application && { ...volume.application },
+    database: volume.database && { ...volume.database },
     project: { ...volume.project },
     environment: { ...volume.environment },
   });

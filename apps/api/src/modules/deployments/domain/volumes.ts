@@ -31,8 +31,9 @@ interface Named {
 }
 /** A volume with whose it is, as its server's page and the Overview show it. */
 export interface OwnedVolume extends StoredVolume {
-  /** Null for a database's, and once its application is deleted. */
+  /** Both null once the one it belonged to is deleted: it is then detached. */
   readonly application: Named | null;
+  readonly database: Named | null;
   readonly project: Named;
   readonly environment: Named;
 }

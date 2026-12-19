@@ -124,11 +124,26 @@ describe('server page (#264)', () => {
 
   it('lists its volumes with what each holds, and says what closes it (ADR 0038)', async () => {
     const { application, project, environment } = replica;
-    const volume = { ...DEFAULT_VOLUME, nodeId: NODE, application, project, environment };
+    const volume = {
+      ...DEFAULT_VOLUME,
+      nodeId: NODE,
+      application,
+      database: null,
+      project,
+      environment,
+    };
     const items = [
       { ...volume, id: 'v1', usedBytes: 6 * 2 ** 30, usage: 'over' },
       { ...volume, id: 'v2', name: 'cache', usedBytes: null, measuredAt: null, usage: null },
       { ...volume, id: 'v3', name: 'old', application: null, detachedAt: '2026-12-18T10:00:00Z' },
+      // A database's: named, without a page to open yet, and never called deleted.
+      {
+        ...volume,
+        id: 'v5',
+        name: 'data',
+        application: null,
+        database: { id: 'd1', name: 'orders' },
+      },
       // Its application is there, and its page does not list a detached volume: no link.
       { ...volume, id: 'v4', name: 'unused', detachedAt: '2026-12-18T10:00:00Z' },
     ];
@@ -141,8 +156,8 @@ describe('server page (#264)', () => {
     const text = section?.textContent.replace(/\s+/g, ' ') ?? '';
     expect(text).toContain('6 GiB of 5 GiB');
     expect(text).toContain('5 GiB, not measured yet');
-    expect(text).toMatch(/old\s*detached/);
-    expect(text).toContain('application deleted');
+    expect(text).toMatch(/data\s*3.4 GiB of 5 GiB\s*orders/);
+    expect(text).toMatch(/old\s*detached\s*3.4 GiB of 5 GiB\s*nothing any more/);
     const links = [...(section?.querySelectorAll('a') ?? [])];
     expect(links.map((a) => a.textContent)).toEqual(['uploads', 'cache']);
     expect(links[0]?.getAttribute('href')).toBe(

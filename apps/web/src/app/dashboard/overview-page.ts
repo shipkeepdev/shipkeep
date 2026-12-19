@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject } from '@a
 import { RouterLink } from '@angular/router';
 
 import { type AuditEvent } from '../audit/audit-api';
-import { size, WARN_PERCENT } from '../delivery/volume-view';
+import { size, volumeTitle, WARN_PERCENT } from '../delivery/volume-view';
 import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
 import { ShellContext } from '../shell/shell-context';
@@ -214,7 +214,7 @@ export class OverviewPage {
       return {
         title: over ? '{name}: volume past its size' : '{name}: volume {percent} % full',
         titleValues: {
-          name: [v.application?.name, v.name].filter(Boolean).join(' · '),
+          name: volumeTitle(v),
           percent: percent(used, v.sizeBytes),
         },
         sub: over ? '{used} of {size} · {server} takes nothing new' : '{used} of {size} · {server}',

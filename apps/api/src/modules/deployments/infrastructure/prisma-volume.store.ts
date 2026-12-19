@@ -53,12 +53,17 @@ export class PrismaVolumeStore implements VolumeStore {
       where: { id: { in: rows.flatMap((row) => row.applicationId ?? []) } },
       select: { id: true, name: true },
     });
+    const databases = await client.database.findMany({
+      where: { id: { in: rows.flatMap((row) => row.databaseId ?? []) } },
+      select: { id: true, name: true },
+    });
     return ids.flatMap((id) => {
       const row = rows.find((candidate) => candidate.id === id);
       if (!row) return [];
       const { project, ...environment } = row.environment;
       const application = applications.find(({ id }) => id === row.applicationId) ?? null;
-      return [{ ...storedVolume(row), application, project, environment }];
+      const database = databases.find(({ id }) => id === row.databaseId) ?? null;
+      return [{ ...storedVolume(row), application, database, project, environment }];
     });
   }
 

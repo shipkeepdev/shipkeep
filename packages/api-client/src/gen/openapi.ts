@@ -2851,8 +2851,10 @@ export type components = {
             readonly quotas: readonly components["schemas"]["QuotaUsageDto"][];
         };
         readonly OrganizationVolumeDto: {
-            /** @description Null once its application is deleted. */
+            /** @description The application that uses it; null for a database, or once it is deleted. */
             readonly application: components["schemas"]["NamedRefDto"] | null;
+            /** @description The managed database that uses it; null for an application, or once it is deleted. */
+            readonly database: components["schemas"]["NamedRefDto"] | null;
             /**
              * Format: date-time
              * @description Since when no release mounts it; null while the application uses it.
