@@ -59,6 +59,9 @@ var failureTexts = withTransferTexts(map[string]string{
 	causeDatabaseMissing:            "the database does not exist in its container",
 	causeCopyRunning:                intentlock.ErrCopying.Error(),
 	causeDumpFailed:                 "the database's dump failed",
+	causeRestoreFailed:              "the database's restore failed",
+	causeRestoreDenied:              "the backup holds what only the engine's administrator may create",
+	causeDatabaseNotEmpty:           "the database already holds something",
 	causeCopyInterrupted:            "the agent stopped during the backup or the restore",
 })
 

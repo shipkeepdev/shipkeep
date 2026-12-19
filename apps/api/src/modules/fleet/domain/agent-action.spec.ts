@@ -83,6 +83,12 @@ describe('summarizeAction', () => {
       "the control plane gave no address for the backup's parts": 'transfer_unsigned',
       "the control plane refused the backup's parts, or signed other ones": 'transfer_refused',
       'the backup does not fit in the parts of one upload': 'archive_too_large',
+      "the database's restore failed": 'restore_failed',
+      "the backup holds what only the engine's administrator may create": 'restore_denied',
+      'the database already holds something': 'database_not_empty',
+      'the archive is not in the bucket': 'archive_missing',
+      "the archive in the bucket is not this backup's": 'archive_replaced',
+      'the archive is cut short, or was changed': 'archive_damaged',
     } as const;
     for (const [error, reason] of Object.entries(causes)) {
       // A failed step is usually undone, so its action ends compensated.
