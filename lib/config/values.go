@@ -124,7 +124,28 @@ func valueIssues(document any) []Issue {
 			issues = append(issues, Issue{Path: pointer, Message: "is too long to be counted"})
 		}
 	}
-	return issues
+	return append(issues, healthCheckIssues(document)...)
+}
+
+// healthCheckIssues refuses what the agent refuses: a probe that could still wait for its answer
+// when the next one is due. It probes every 5 s and waits 2 s unless told otherwise (SPEC 3.3).
+func healthCheckIssues(document any) []Issue {
+	interval, timeout := 5_000.0, 2_000.0
+	if written, ok := text(document, "run", "healthcheck", "interval"); ok {
+		interval = durationInMs(written)
+	}
+	written, ok := text(document, "run", "healthcheck", "timeout")
+	if ok {
+		timeout = durationInMs(written)
+	}
+	switch {
+	case !(timeout > interval && timeout <= maxCountable):
+		return nil
+	case ok:
+		return []Issue{{Path: "/run/healthcheck/timeout", Message: "must be at most the interval, 5s by default"}}
+	default:
+		return []Issue{{Path: "/run/healthcheck/interval", Message: "must be at least the timeout, 2s by default"}}
+	}
 }
 
 // unmountable is what the agent refuses as a place to mount a volume (SPEC 3.3), once cleaned.
