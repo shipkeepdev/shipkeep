@@ -77,6 +77,7 @@ pnpm dev:infra:reset   # stop them and delete the data volumes
 pnpm lint              # ESLint + TypeScript typecheck
 pnpm test              # TypeScript unit tests (vitest)
 pnpm test:integration  # API/PostgreSQL + real Go daemon TLS/restart/revocation tests
+pnpm test:server       # API + the Go agent, this machine's Docker and Caddy (Linux only)
 pnpm exec playwright install --with-deps chromium  # one-time browser/system setup
 pnpm test:browser      # production web build + HTTPS, disposable Postgres and local TLS SMTP
 go test ./agent/... ./cli/... ./lib/...
