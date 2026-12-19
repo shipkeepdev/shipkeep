@@ -1,0 +1,249 @@
+import { ConflictError, InvalidInputError, Secret } from '@shipkeep/domain';
+
+import { compareVersions, parseReleaseVersion } from '../../fleet/domain/agent-upgrade';
+
+import { ENGINES } from './engine-catalogue';
+
+/**
+ * What a managed database does (ADR 0038, section 2). An operation is under way in the first four:
+ * it ends in `running`, `stopped`, or `failed` with its reason.
+ */
+export const DATABASE_STATES = [
+  'creating',
+  'starting',
+  'restarting',
+  'stopping',
+  'running',
+  'stopped',
+  'failed',
+] as const;
+export type DatabaseState = (typeof DATABASE_STATES)[number];
+export type UnderwayState = Extract<
+  DatabaseState,
+  'creating' | 'starting' | 'restarting' | 'stopping'
+>;
+const UNDERWAY: ReadonlySet<DatabaseState> = new Set<UnderwayState>([
+  'creating',
+  'starting',
+  'restarting',
+  'stopping',
+]);
+
+export interface DatabaseTarget {
+  readonly organizationId: string;
+  readonly projectId: string;
+  readonly environmentId: string;
+}
+
+/** A managed database as stored, with its container's place and its volume. */
+export interface Database extends DatabaseTarget {
+  readonly id: string;
+  readonly name: string;
+  readonly engine: string;
+  readonly major: string;
+  /** The catalogue's image it runs, by tag and digest. */
+  readonly image: string;
+  readonly cpuMillis: number;
+  readonly memoryBytes: number;
+  readonly diskBytes: number;
+  readonly state: DatabaseState;
+  /** Why the last operation failed; null in every other state. */
+  readonly failure: string | null;
+  /** Counts its operations: each one asks its server under keys of its own. */
+  readonly operation: number;
+  readonly operationAt: Date;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+/** Where its one container runs. */
+export interface DatabasePlace {
+  readonly allocationId: string;
+  readonly nodeId: string;
+  readonly nodeName: string;
+  readonly nodeRemoved: boolean;
+  readonly container: string;
+  /** Its volume's name in Docker, on that server. */
+  readonly volume: string;
+}
+
+export function isUnderway(state: DatabaseState): state is UnderwayState {
+  return UNDERWAY.has(state);
+}
+
+export type DatabaseOperation = 'start' | 'stop' | 'restart';
+
+/**
+ * The state an operation asked by a person puts the database in. A failed database starts or stops
+ * again: whatever its last operation left, the next one puts its container right.
+ */
+export function ask(state: DatabaseState, operation: DatabaseOperation): UnderwayState {
+  if (isUnderway(state))
+    throw new ConflictError(
+      'database_busy',
+      'Another operation of this database is under way. Try again once it has ended.',
+      { state },
+    );
+  const refused = (message: string) => new ConflictError(`database_${state}`, message, { state });
+  if (operation === 'start') {
+    if (state === 'running') throw refused('The database already runs.');
+    return 'starting';
+  }
+  if (state === 'stopped')
+    throw refused(
+      operation === 'stop'
+        ? 'The database is already stopped.'
+        : 'The database is stopped: start it.',
+    );
+  if (operation === 'stop') return 'stopping';
+  if (state === 'failed') throw refused('The last operation of the database failed: start it.');
+  return 'restarting';
+}
+
+/** Where an operation that went well leaves the database. */
+export function outcomeOf(state: UnderwayState): 'running' | 'stopped' {
+  return state === 'stopping' ? 'stopped' : 'running';
+}
+
+/** What a person chooses for a new database; anything left out takes the ADR's default. */
+export interface DatabaseRequest {
+  readonly name: string;
+  readonly engine: string;
+  readonly major?: string;
+  readonly cpuMillis?: number;
+  readonly memoryBytes?: number;
+  readonly diskBytes?: number;
+}
+
+const MiB = 2 ** 20;
+const GiB = 2 ** 30;
+/** The agent takes at most 256 CPUs and 1 TiB; PostgreSQL's own defaults need 256 MiB. */
+export const DATABASE_LIMITS = {
+  cpuMillis: { min: 100, max: 256_000, default: 1000 },
+  memoryBytes: { min: 256 * MiB, max: 1024 * GiB, default: GiB },
+  diskBytes: { min: GiB, max: 1024 * GiB, default: 10 * GiB },
+} as const;
+
+/** As an application's: both are names on the environment's network. */
+export const DATABASE_NAME = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
+
+export type NewDatabase = Pick<
+  Database,
+  'name' | 'engine' | 'major' | 'image' | 'cpuMillis' | 'memoryBytes' | 'diskBytes'
+>;
+
+/** The database a request describes, its image taken from the catalogue. */
+export function newDatabase(request: DatabaseRequest): NewDatabase {
+  const invalid = (code: string, message: string) => new InvalidInputError(code, message);
+  if (!DATABASE_NAME.test(request.name))
+    throw invalid(
+      'invalid_database_name',
+      'A database name has 3 to 40 lowercase letters, digits and hyphens, starts with a letter and does not end with a hyphen.',
+    );
+  const engine = ENGINES.find(({ id }) => id === request.engine);
+  if (!engine) throw invalid('invalid_database_engine', 'This engine is not offered.');
+  const version =
+    request.major === undefined
+      ? engine.versions[0]
+      : engine.versions.find(({ major }) => major === request.major);
+  if (!version)
+    throw invalid(
+      'invalid_database_version',
+      `${engine.name} is offered in versions ${engine.versions.map(({ major }) => major).join(', ')}.`,
+    );
+  const amount = (name: keyof typeof DATABASE_LIMITS) => {
+    const limit = DATABASE_LIMITS[name];
+    const value = request[name] ?? limit.default;
+    if (!Number.isSafeInteger(value) || value < limit.min || value > limit.max)
+      throw invalid(
+        'invalid_database_size',
+        `${name} is a whole number from ${String(limit.min)} to ${String(limit.max)}.`,
+      );
+    return value;
+  };
+  return {
+    name: request.name,
+    engine: engine.id,
+    major: version.major,
+    image: version.image,
+    cpuMillis: amount('cpuMillis'),
+    memoryBytes: amount('memoryBytes'),
+    diskBytes: amount('diskBytes'),
+  };
+}
+
+/** The database and the login the engine holds for applications (ADR 0038, section 4). */
+export const ENGINE_DATABASE = 'app';
+export const ENGINE_LOGIN = 'app';
+/**
+ * What its container may write outside its volume (ADR 0022): next to nothing, since the engine
+ * keeps its data and its temporary files on the volume.
+ */
+export const LAYER_BYTES = GiB;
+/** The engine's usual port. */
+export const DATABASE_PORT = 5432;
+
+/**
+ * Where the official image keeps its data, which its volume is mounted at: PostgreSQL 18 moved it.
+ * Anywhere else, the data would be in an anonymous volume and go with the container.
+ */
+export function dataPath(major: string): string {
+  return Number(major) >= 18 ? '/var/lib/postgresql' : '/var/lib/postgresql/data';
+}
+
+/**
+ * What parallel queries share memory through, where Docker gives 64 MiB: a quarter of the memory,
+ * which it counts in, up to 1 GiB.
+ */
+export function sharedMemoryBytes(memoryBytes: number): number {
+  return Math.min(Math.max(Math.floor(memoryBytes / 4), 64 * MiB), GiB);
+}
+
+const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+/** 62^43 is just above 2^256: 32 random bytes always fit, and are always written this long. */
+const PASSWORD_LENGTH = 43;
+
+/** 32 random bytes written in letters and digits, which need no escaping anywhere. */
+export function newPassword(random: Uint8Array): Secret {
+  let value = random.reduce((sum, byte) => sum * 256n + BigInt(byte), 0n);
+  let text = '';
+  for (let index = 0; index < PASSWORD_LENGTH; index++) {
+    text = (ALPHABET[Number(value % 62n)] ?? '') + text;
+    value /= 62n;
+  }
+  return new Secret(text);
+}
+
+/** Its volume's name among its own: a restore adds others (ADR 0038, section 7). */
+export const VOLUME_NAME = 'data';
+
+/** Its container's name, which no replica's looks like. */
+export function databaseContainer(database: Pick<Database, 'id' | 'name'>): string {
+  return `sk-${database.name.slice(0, 24)}-${database.id.slice(-12)}-db`;
+}
+
+/** The last release whose agent knows neither a database's container nor `ConfigureDatabase`. */
+const LAST_AGENT_WITHOUT_DATABASES = parseReleaseVersion('0.1.0-beta.3');
+
+/**
+ * Whether an agent of this version runs managed databases. `dev` is one built from source, as
+ * development and the tests run it; no server installed from a release reports it.
+ */
+export function runsDatabases(agentVersion: unknown): boolean {
+  const version = parseReleaseVersion(agentVersion);
+  return (
+    agentVersion === 'dev' ||
+    (version !== null &&
+      LAST_AGENT_WITHOUT_DATABASES !== null &&
+      compareVersions(version, LAST_AGENT_WITHOUT_DATABASES) > 0)
+  );
+}
+
+/** Nothing new is asked of an older agent: it is named, for a person to upgrade it. */
+export function agentsWithoutDatabases(servers: readonly string[]): ConflictError {
+  return new ConflictError(
+    'agent_upgrade_required',
+    `The agent of ${servers.join(', ')} is too old to run databases. Upgrade it on the Servers page, then try again.`,
+    { servers },
+  );
+}

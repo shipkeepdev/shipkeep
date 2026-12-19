@@ -51,16 +51,11 @@ func (postgresEngine) dump(database, action string) docker.ExecConfig {
 	return postgresDump(database, action)
 }
 
-// endDump takes any answer: an engine that does not answer has no session left either.
 func (postgresEngine) endDump(ctx context.Context, client databaseClient, action string) error {
-	_, _, err := client.run(ctx, []byte(postgresEndDump(action)))
-	return err
+	return postgresAsk(ctx, client, []byte(postgresEndDump(action)))
 }
 
-// restoresUnder refuses a login: the agent finds one, and needs no password of it.
-func (postgresEngine) restoresUnder(login *databaseLogin) bool { return login == nil }
-
-func (postgresEngine) restore(ctx context.Context, client databaseClient, database string, _ *databaseLogin, action string) (docker.ExecConfig, error) {
+func (postgresEngine) restore(ctx context.Context, client databaseClient, database, action string) (docker.ExecConfig, error) {
 	output, code, err := client.run(ctx, []byte(postgresEmpty(database)))
 	if err != nil {
 		return docker.ExecConfig{}, err
@@ -72,9 +67,8 @@ func (postgresEngine) restore(ctx context.Context, client databaseClient, databa
 	return postgresRestore(database, login, action), nil
 }
 
-func (postgresEngine) endRestore(ctx context.Context, client databaseClient, database string, _ *databaseLogin, action string) error {
-	_, _, err := client.run(ctx, []byte(postgresEndRestore(database, action)))
-	return err
+func (postgresEngine) endRestore(ctx context.Context, client databaseClient, database, action string) error {
+	return postgresAsk(ctx, client, []byte(postgresEndRestore(database, action)))
 }
 
 // postgresAsk runs a script that ends with `done`, and nothing else.
@@ -208,11 +202,15 @@ func postgresDump(database, action string) docker.ExecConfig {
 func postgresDumpName(action string) string { return "shipkeep-dump-" + action }
 
 // postgresEndDump ends the sessions of one dump. An application can take that name for its own
-// sessions, which are not the administrator's and stay.
+// sessions, which are not the administrator's and stay. It says done once there is none left: one that
+// is still there after five seconds makes it say waiting.
 func postgresEndDump(action string) string {
-	return "SELECT count(pg_terminate_backend(pid, 5000)) AS ended FROM pg_stat_activity WHERE usename = session_user AND application_name = '" +
-		postgresDumpName(action) + "' \\gset\n\\echo done\n"
+	return "SELECT count(*) FILTER (WHERE NOT pg_terminate_backend(pid, 5000)) > 0 AS staying FROM pg_stat_activity WHERE usename = session_user AND application_name = '" +
+		postgresDumpName(action) + "' \\gset\n" + postgresEnded
 }
+
+// postgresEnded is the last word of a script that ends the sessions of a copy.
+const postgresEnded = "\\if :staying\n\\echo waiting\n\\else\n\\echo done\n\\endif\n"
 
 // postgresHolds is whether the database the client is in holds anything. Every kind of object has its
 // own catalog, and those PostgreSQL made itself have a lower number (FirstNormalObjectId). A session
@@ -282,16 +280,15 @@ func postgresRestore(database, login, action string) docker.ExecConfig {
 // postgresEndRestore ends the session of one restore. What a backup runs may have renamed it, so every
 // session ends, but the administrator's, of a database that still holds nothing: what a transaction
 // that did not end wrote is not seen. A database that holds something is at work, and nobody in it is
-// disturbed by a restore that was refused.
+// disturbed by a restore that was refused. It ends with done or waiting, as postgresEndDump does.
 func postgresEndRestore(database, action string) string {
-	return strings.NewReplacer("{database}", database, "{session}", postgresRestoreName(action)).Replace(`SELECT count(pg_terminate_backend(pid, 5000)) AS ended FROM pg_stat_activity WHERE datname = '{database}' AND usename <> session_user AND application_name = '{session}' \gset
+	return strings.NewReplacer("{database}", database, "{session}", postgresRestoreName(action)).Replace(`SELECT count(*) FILTER (WHERE NOT pg_terminate_backend(pid, 5000)) > 0 AS staying FROM pg_stat_activity WHERE datname = '{database}' AND usename <> session_user AND application_name = '{session}' \gset
 \connect "{database}"
 ` + postgresHolds + `\if :holding
 \else
-SELECT count(pg_terminate_backend(pid, 5000)) AS ended FROM pg_stat_activity WHERE datname = '{database}' AND usename <> session_user \gset
+SELECT count(*) FILTER (WHERE NOT pg_terminate_backend(pid, 5000)) > 0 AS staying FROM pg_stat_activity WHERE datname = '{database}' AND usename <> session_user \gset
 \endif
-\echo done
-`)
+` + postgresEnded)
 }
 
 // postgresRestoreName names the session of one restore in the engine.

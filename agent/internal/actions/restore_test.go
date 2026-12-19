@@ -36,6 +36,10 @@ type restoreEngine struct {
 	*fakeDatabase
 	asked psqlRun
 	run   restoreRun
+	// ending are the answers to the script that ends what a restore left, the last one again and again.
+	ending []psqlRun
+	// code is how the last psql ended.
+	code int
 
 	mu     sync.Mutex
 	events []string
@@ -54,7 +58,7 @@ type restoreRun struct {
 }
 
 func newRestoreEngine(run restoreRun) *restoreEngine {
-	return &restoreEngine{fakeDatabase: fakeEngineOf(ready), run: run, asked: psqlRun{stdout: "login app\n"}}
+	return &restoreEngine{fakeDatabase: fakeEngineOf(ready), run: run, asked: psqlRun{stdout: "login app\n"}, ending: []psqlRun{ready}}
 }
 
 func (e *restoreEngine) note(event string) {
@@ -80,7 +84,8 @@ func (e *restoreEngine) CreateExec(ctx context.Context, ref string, config docke
 func (e *restoreEngine) StartExec(ctx context.Context, instance docker.ExecInstance) (AttachedExec, error) {
 	if instance.ID != strings.Repeat("d", 64) {
 		e.note("psql")
-		return &fakePsql{ctx: ctx, engine: e.fakeDatabase, run: e.asked}, nil
+		e.code = e.asked.code
+		return &restorePsql{fakePsql: &fakePsql{ctx: ctx, engine: e.fakeDatabase, run: e.asked}, engine: e}, nil
 	}
 	e.note("pg_restore")
 	if e.startErr != nil {
@@ -92,13 +97,28 @@ func (e *restoreEngine) StartExec(ctx context.Context, instance docker.ExecInsta
 func (e *restoreEngine) InspectExec(_ context.Context, id string) (docker.ExecState, error) {
 	switch {
 	case id != strings.Repeat("d", 64):
-		return docker.ExecState{Exited: true, ExitCode: e.asked.code}, nil
+		return docker.ExecState{Exited: true, ExitCode: e.code}, nil
 	case e.run.endless:
 		return docker.ExecState{Running: true}, nil
 	case e.run.unknown:
 		return docker.ExecState{}, nil
 	}
 	return docker.ExecState{Exited: true, ExitCode: e.run.code}, nil
+}
+
+// restorePsql answers the script that ends a restore apart from the one that comes before it.
+type restorePsql struct {
+	*fakePsql
+	engine *restoreEngine
+}
+
+func (p *restorePsql) CloseStdin() error {
+	if strings.Contains(p.input.String(), "pg_terminate_backend") {
+		p.run = p.engine.ending[0]
+		p.engine.code = p.run.code
+		p.engine.ending = p.engine.ending[min(1, len(p.engine.ending)-1):]
+	}
+	return p.fakePsql.CloseStdin()
 }
 
 // fakeRestore ends once its input did, or when its run says so.
@@ -209,7 +229,7 @@ func restoreRequest(key string) *agentv1.ActionRequest {
 }
 
 func restoreDispatcher(store Executor, engine ExecEngine, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
-	settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 20 * time.Millisecond, poll: time.Millisecond, ending: 20 * time.Millisecond, archiver: archiver, locks: locks}
+	settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 20 * time.Millisecond, poll: time.Millisecond, ending: 20 * time.Millisecond, closing: 20 * time.Millisecond, archiver: archiver, locks: locks}
 	return &Dispatcher{Journal: store, Epoch: func() uint64 { return 3 }, Handlers: map[string]Handler{"restore_database": settings.restoreHandler()}}
 }
 
@@ -329,6 +349,21 @@ func TestRestoreDatabaseSaysWhyItFailed(t *testing.T) {
 	engine := newRestoreEngine(restoreRun{code: 1, after: 5})
 	if update := restore(t, engine, &fakeLibrary{pieces: backup, waits: true}, restoreRequest("restore:wait")); update.GetError() != failed {
 		t.Fatalf("update = %v", update)
+	}
+}
+
+// A restore that failed has not ended while PostgreSQL may still hold its session, as a dump's.
+func TestRestoreDatabaseWaitsForTheEndOfItsSession(t *testing.T) {
+	still := psqlRun{stdout: "waiting\n"}
+	for want, ending := range map[agentv1.OperationState][]psqlRun{
+		agentv1.OperationState_OPERATION_STATE_COMPENSATED:  {{code: 2}, still, ready},
+		agentv1.OperationState_OPERATION_STATE_COMPENSATING: {still},
+	} {
+		engine := newRestoreEngine(restoreRun{code: 1})
+		engine.ending = ending
+		if update := restore(t, engine, &fakeLibrary{pieces: backup}, restoreRequest("restore:stays")); update.GetState() != want {
+			t.Errorf("%v: %v after %v", want, update, engine.seen())
+		}
 	}
 }
 

@@ -39,38 +39,36 @@ func restoreDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (jo
 	if err != nil {
 		return journal.Plan{}, err
 	}
-	var login *databaseLogin
-	if action.GetLogin() != nil {
-		valid, err := validLogin(engine, action.GetLogin())
-		if err != nil {
-			return journal.Plan{}, err
-		}
-		login = &valid
-	}
 	backup, err := transfer.NewRestore(id, action.GetS3Target(), action.GetExpectedSizeBytes(), action.GetExpectedSha256())
-	if err != nil || !containerRef.MatchString(ref) || !validDatabase(engine, database) || !engine.restoresUnder(login) ||
+	if err != nil || !containerRef.MatchString(ref) || !validDatabase(engine, database) ||
 		!strings.HasPrefix(backup.Subject(), engine.name()+"-") {
 		return journal.Plan{}, errInput
 	}
+	// idle: this process ran the step, and never got to the tool. One that stopped tells the next nothing.
+	idle := false
 	return journal.Plan{Version: "restore-database-v1", Lane: journal.CopyLane, Steps: []journal.Step{{
 		Name: "restore",
 		// What the first run left is not known: nothing is ever restored over it.
 		RetrySafe:   false,
 		Interrupted: causeCopyInterrupted,
 		Apply: func(ctx context.Context) (journal.Outcome, error) {
-			return settings.restore(ctx, ref, engine, database, login, id, backup)
+			idle = true
+			return settings.restore(ctx, ref, engine, database, id, backup, func() { idle = false })
 		},
 		Compensate: func(ctx context.Context) error {
+			if idle {
+				return nil
+			}
 			return settings.endCopy(ctx, ref, engine, func(ctx context.Context, client databaseClient) error {
-				return engine.endRestore(ctx, client, database, login, id)
+				return engine.endRestore(ctx, client, database, id)
 			})
 		},
 	}}}, nil
 }
 
 // restore marks the database as being copied, asks whether it is ready and empty, then gives it the
-// backup.
-func (s *databaseSettings) restore(ctx context.Context, ref string, engine databaseEngine, database string, login *databaseLogin, id string, backup transfer.Restore) (journal.Outcome, error) {
+// backup. It calls begins just before the engine's tool does.
+func (s *databaseSettings) restore(ctx context.Context, ref string, engine databaseEngine, database, id string, backup transfer.Restore, begins func()) (journal.Outcome, error) {
 	container, done, err := s.copied(ctx, ref, engine)
 	if err != nil {
 		return journal.Outcome{}, err
@@ -78,12 +76,13 @@ func (s *databaseSettings) restore(ctx context.Context, ref string, engine datab
 	defer done()
 	var tool docker.ExecConfig
 	if _, err := s.ask(ctx, ref, engine, func(ctx context.Context, client databaseClient) (err error) {
-		tool, err = engine.restore(ctx, client, database, login, id)
-		return err //nolint:wrapcheck // the engine's own cause
+		tool, err = engine.restore(ctx, client, database, id)
+		return err
 	}); err != nil {
 		return journal.Outcome{}, err
 	}
 	result, err := s.archiver.Download(ctx, backup, func(ctx context.Context, archive io.ReadCloser) error {
+		begins()
 		return s.feed(ctx, container.ID, tool, engine.restoreCause, archive)
 	})
 	if err != nil {
