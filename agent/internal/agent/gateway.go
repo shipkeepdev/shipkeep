@@ -160,6 +160,8 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 	// Sessions end with this gateway run, each saying so, before the journal closes.
 	defer sessions.Close()
 	options = append(options, actions.WithExec(actions.DockerExec(engine), execStreams{streams}, sessions))
+	// The logins of managed databases, set by the engine's own client in its container (ADR 0038).
+	options = append(options, actions.WithDatabases(actions.DockerExec(engine)))
 	// Builds with the server's rootless BuildKit (ADR 0030), in their own lane (ADR 0032). Their
 	// output goes on the log stream, never to the agent's own log, and so does release tasks'.
 	buildOutput := logship.NewBuildOutput()

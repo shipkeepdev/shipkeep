@@ -8550,6 +8550,8 @@
               "build_failed",
               "build_timeout",
               "builder_unavailable",
+              "database_not_ready",
+              "database_missing",
               "unknown",
               null
             ],
@@ -11128,7 +11130,8 @@
               "upgradeAgent",
               "stopStatefulWorkloads",
               "upgradeControlPlane",
-              "configurePrivateNetwork"
+              "configurePrivateNetwork",
+              "configureDatabase"
             ],
             "description": "The typed action (SPEC 3.3)."
           },
@@ -11203,6 +11206,8 @@
               "build_failed",
               "build_timeout",
               "builder_unavailable",
+              "database_not_ready",
+              "database_missing",
               "unknown",
               null
             ]
