@@ -12734,7 +12734,7 @@
         "type": "object",
         "properties": {
           "items": {
-            "description": "The fullest first, at most 200.",
+            "description": "The fullest first, at most 200, or 1,000 of one server.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OrganizationVolumeDto"
