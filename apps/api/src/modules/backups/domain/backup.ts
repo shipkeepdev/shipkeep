@@ -44,7 +44,7 @@ const FAILURES = {
     'The server no longer has this volume: its disk was replaced, or the volume was removed there.',
   volume_removed: 'The volume was deleted, or its server was removed.',
   volume_changed:
-    'Files of the volume went away while they were read. Set backup.pause in the configuration, or back it up when it is quieter.',
+    'Files of the volume were removed or cut short while they were read. Set backup.pause in the configuration, or back it up when it is quieter.',
   volume_unsupported:
     'The volume holds something that no backup keeps, such as a device: remove it, then try again.',
   pause_failed: 'The server could not pause the application.',
