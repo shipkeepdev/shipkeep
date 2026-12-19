@@ -29,8 +29,8 @@ export class PrismaMetricsTargets implements MetricsTargets {
       select: {
         container: true,
         replica: true,
-        applicationId: true,
-        application: { select: { projectId: true, environmentId: true } },
+        application: { select: { id: true, projectId: true, environmentId: true } },
+        database: { select: { id: true, projectId: true, environmentId: true } },
       },
     });
     // A domain counts only when its application is placed on this node: a node never reports
@@ -50,13 +50,20 @@ export class PrismaMetricsTargets implements MetricsTargets {
         })
       : [];
     return {
-      containers: placed.map((row) => ({
-        container: row.container,
-        replica: row.replica,
-        applicationId: row.applicationId,
-        projectId: row.application.projectId,
-        environmentId: row.application.environmentId,
-      })),
+      containers: placed.flatMap(({ application, database, container, replica }) => {
+        const owner = application ?? database;
+        if (!owner) return [];
+        const { id, projectId, environmentId } = owner;
+        return [
+          {
+            container,
+            replica,
+            projectId,
+            environmentId,
+            ...(application ? { applicationId: id } : { databaseId: id }),
+          },
+        ];
+      }),
       hosts: domains.map((row) => ({
         hostname: row.hostname,
         applicationId: row.applicationId,

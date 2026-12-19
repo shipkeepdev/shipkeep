@@ -29,7 +29,7 @@ func postgresClient() docker.ExecConfig {
 	}}
 }
 
-// The script, in four parts. {database}, {owner}, {login} and {logins} are names of databaseName's
+// The script, in five parts. {database}, {owner}, {login} and {logins} are names of databaseName's
 // grammar, and {verifier} base64 and fixed characters: nothing in them needs escaping.
 //
 // A role that cannot log in owns the database, and every session of a login starts in that role
@@ -38,13 +38,7 @@ func postgresClient() docker.ExecConfig {
 const (
 	// The image initializes a new volume with a temporary server, which listens on the socket alone
 	// and lacks the database: it is not ready.
-	//
-	// A login can change its own password, and so lock its own row in an open transaction: with a
-	// leaked one, that would hold up its removal forever. The sessions of the logins that go, and
-	// any that holds such a lock, are told to end first. The locks that follow wait for them, ahead
-	// of whoever comes after. They also make a client left by an agent that stopped and the one of
-	// its next run take turns.
-	postgresBegin = `SELECT current_setting('listen_addresses') = '' AS starting \gset
+	postgresPresence = `SELECT current_setting('listen_addresses') = '' AS starting \gset
 \if :starting
 \echo starting
 \quit
@@ -54,7 +48,13 @@ SELECT NOT EXISTS (SELECT FROM pg_database WHERE datname = '{database}') AS miss
 \echo missing
 \quit
 \endif
-BEGIN;
+`
+	// A login can change its own password, and so lock its own row in an open transaction: with a
+	// leaked one, that would hold up its removal forever. The sessions of the logins that go, and
+	// any that holds such a lock, are told to end first. The locks that follow wait for them, ahead
+	// of whoever comes after. They also make a client left by an agent that stopped and the one of
+	// its next run take turns.
+	postgresBegin = `BEGIN;
 SELECT count(pg_terminate_backend(pid)) AS ended FROM pg_stat_activity WHERE usename <> session_user AND (usename NOT IN ({logins}) OR pid IN (SELECT pid FROM pg_locks WHERE mode <> 'AccessShareLock' AND relation IN ('pg_authid'::regclass, 'pg_database'::regclass, 'pg_db_role_setting'::regclass))) \gset
 LOCK TABLE pg_authid, pg_database, pg_db_role_setting IN SHARE ROW EXCLUSIVE MODE;
 SELECT 'CREATE ROLE "{owner}"' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{owner}') \gexec
@@ -96,6 +96,35 @@ COMMIT;
 `
 )
 
+// postgresPresent only asks whether the engine answers and has database.
+func postgresPresent(database string) string {
+	return strings.ReplaceAll(postgresPresence, "{database}", database) + "\\echo done\n"
+}
+
+// postgresDump is pg_dump as the agent runs it, of one database, for the backup of action (ADR 0038).
+// It connects as postgresClient does, as the administrator: every table is in it, whatever policies or
+// owners the application gave them. Nothing of the application's is called, since pg_dump reads
+// tables and catalogs only. It waits five minutes for a table that is locked, then fails.
+func postgresDump(database, action string) docker.ExecConfig {
+	return docker.ExecConfig{User: "postgres", Argv: []string{
+		"pg_dump", "--format=custom", "--no-owner", "--no-privileges", "--no-password", "--lock-wait-timeout=300000",
+		"--dbname=host=/var/run/postgresql user=postgres dbname=" + database + " connect_timeout=5 application_name=" + postgresDumpName(action) + " " +
+			"options='-c role=none -c search_path=pg_catalog -c statement_timeout=0 -c lock_timeout=0 -c idle_in_transaction_session_timeout=0 " +
+			"-c log_statement=none -c log_min_error_statement=panic -c log_min_duration_statement=-1'",
+	}}
+}
+
+// postgresDumpName names the sessions of one dump in the engine.
+func postgresDumpName(action string) string { return "shipkeep-dump-" + action }
+
+// postgresEndDump ends the sessions of one dump. An application can take that name for its own
+// sessions, which are not the administrator's and stay. It says done once there is none left: one that
+// is still there after five seconds makes it say waiting.
+func postgresEndDump(action string) string {
+	return "SELECT count(*) FILTER (WHERE NOT pg_terminate_backend(pid, 5000)) > 0 AS staying FROM pg_stat_activity WHERE usename = session_user AND application_name = '" +
+		postgresDumpName(action) + "' \\gset\n\\if :staying\n\\echo waiting\n\\else\n\\echo done\n\\endif\n"
+}
+
 // postgresOwner is the role that owns database.
 func postgresOwner(database string) string { return database + "_owner" }
 
@@ -118,7 +147,7 @@ func postgresScript(database string, logins []databaseLogin) ([]byte, error) {
 	}
 	fill := strings.NewReplacer("{database}", database, "{owner}", owner, "{logins}", strings.Join(names, ", "))
 	var script strings.Builder
-	_, _ = fill.WriteString(&script, postgresBegin)
+	_, _ = fill.WriteString(&script, postgresPresence+postgresBegin)
 	for _, login := range logins {
 		salt := make([]byte, 16)
 		_, _ = rand.Read(salt) // never fails (crypto/rand)

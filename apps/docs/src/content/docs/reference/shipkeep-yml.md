@@ -241,9 +241,9 @@ Names of secrets injected as environment variables. Values live in the control p
 
 ## `volumes`
 
-**Type:** list of object, at most 50 items.
+**Type:** list of object, at most 15 items.
 
-> Refused for now: volumes are not mounted yet, so what an application wrote there would be lost at its next deployment. An empty list is accepted.
+> Files that outlive the container: they are kept through deployments, rollbacks and restarts. A volume is created on the server of the first deployment, and the application then runs there. It has one replica, and each deployment stops it for a moment (`deploy.strategy`). Removing an entry deletes nothing: the volume stays on its server, and is mounted again if the entry comes back.
 
 ### `volumes[].name`
 
@@ -251,15 +251,29 @@ Names of secrets injected as environment variables. Values live in the control p
 
 Name of a volume, database or node.
 
+> The application finds its volume again by this name: another name is another volume, empty.
+
 ### `volumes[].path`
 
-**Type:** string, matches `^/`, at most 4096 characters. **Required.**
+**Type:** string, matches `^/`, at most 1024 characters. **Required.**
 
-Absolute path inside the container. No parent directory segments; not under /proc, /sys, /dev, /etc or /var/run.
+Absolute path inside the container. No parent directory segments; not under /proc, /sys, /dev, /etc, /run or /var/run.
+
+> Where the volume is mounted, in the release command too. When the volume is empty, Docker copies there what the image holds at this path, with its owner.
+
+### `volumes[].size`
+
+**Type:** string, matches `^[0-9]+(Ki|Mi|Gi|Ti|K|M|G|T)?$`, at most 32 characters. **Default:** `5Gi`.
+
+Kubernetes-style size, for example 512Mi or 2Gi. A bare number is bytes. Zero is not a size.
+
+> What the volume is expected to hold, between `64Mi` and `16Ti`. The server keeps that room for it: a deployment is refused where it is not free. Nothing stops a volume from growing past its size, so Shipkeep measures it about every ten minutes and warns from 80 %. Past its size, the application keeps running, and its server takes no new application until you raise the size, with a deployment, or remove files.
 
 ### `volumes[].backup`
 
 **Type:** object.
+
+> Refused for now: there is nowhere to send a backup yet. Copy what matters elsewhere yourself.
 
 ### `volumes[].backup.schedule`
 
@@ -275,7 +289,7 @@ Five-field cron expression.
 
 **Type:** list of object, at most 20 items.
 
-> Refused for now: managed databases are planned. An empty list is accepted.
+> Each entry gives the application the connection string of a managed database of its environment. The database must exist and run when you deploy. Unless the servers are joined by the private network, the application runs on the server of its databases.
 
 ### `databases[].ref`
 
@@ -287,7 +301,9 @@ Managed database in the same environment.
 
 **Type:** string, matches `^[A-Z_][A-Z0-9_]*$`, at most 256 characters. **Required.**
 
-Secret name that receives the connection string.
+Environment variable that receives the connection string of the database.
+
+> Shipkeep sets this variable, so the name must not be in `env` or `secrets` too. Its value is hidden in the logs, like a secret.
 
 ## `previews`
 
@@ -319,9 +335,9 @@ Go-style duration, for example 30s, 10m, 72h or 1m30s.
 
 ### `deploy.strategy`
 
-**Type:** one of `rolling`, `recreate`. **Default:** `rolling`.
+**Type:** one of `rolling`, `recreate`. **Default:** `rolling`, or `recreate` with `volumes`.
 
-> With `rolling`, the default, the new replicas start, the traffic switches, then the previous ones stop. With `recreate`, the previous ones stop first, so two releases never run together: visitors see a maintenance page from then until the new release is healthy. The image is built and pulled before anything stops. When the deployment fails or is cancelled before the switch, the previous release starts again.
+> With `rolling`, the default, the new replicas start, the traffic switches, then the previous ones stop. With `recreate`, the previous ones stop first, so two releases never run together: visitors see a maintenance page from then until the new release is healthy. The image is built and pulled before anything stops. When the deployment fails or is cancelled before the switch, the previous release starts again. An application with `volumes` always uses `recreate`, and an explicit `rolling` is refused: two releases would write the same files.
 
 ### `deploy.drain_timeout`
 

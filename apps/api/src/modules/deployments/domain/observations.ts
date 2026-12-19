@@ -33,9 +33,12 @@ export interface ReportedContainer {
 }
 
 /** A placed replica on the reporting node, with what was last observed for it. */
+/** What runs in an allocation's container: an application's replica, or a database (ADR 0038). */
+export type AllocationOwner = { readonly applicationId: string } | { readonly databaseId: string };
+
 export interface ObservedAllocation {
   readonly id: string;
-  readonly applicationId: string;
+  readonly owner: AllocationOwner;
   readonly environmentId: string;
   readonly container: string;
   readonly observation: {
@@ -47,7 +50,7 @@ export interface ObservedAllocation {
 
 export interface ObservationChange {
   readonly allocationId: string;
-  readonly applicationId: string;
+  readonly owner: AllocationOwner;
   readonly environmentId: string;
   readonly container: string;
   /** Null once the container is gone. */
@@ -86,7 +89,7 @@ export function observationChanges(
       continue;
     changes.push({
       allocationId: allocation.id,
-      applicationId: allocation.applicationId,
+      owner: allocation.owner,
       environmentId: allocation.environmentId,
       container: allocation.container,
       containerId: container?.containerId ?? null,

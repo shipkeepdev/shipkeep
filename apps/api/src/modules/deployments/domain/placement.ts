@@ -1,9 +1,15 @@
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
-import type { PlacementRequest, Resources, SchedulableNode } from '@shipkeep/domain';
+import {
+  type PlacementRequest,
+  type Resources,
+  type SchedulableNode,
+  usageLevel,
+} from '@shipkeep/domain';
 
 import { observedStatus } from '../../fleet/domain/node';
 
 import { diskBudget, resourceLimits } from './container-plan';
+import { addedVolumeBytes, declaredSizes, type StoredVolume, unusedBytes } from './volumes';
 
 /** What placement needs from a node record. */
 export interface NodeView {
@@ -31,6 +37,16 @@ export interface NodeLoad {
    * when there are some; they count again on a node with a control plane reservation (ADR 0021).
    */
   readonly replaced?: Resources;
+  /** Its volumes, an application's or a database's (ADR 0038, section 9). */
+  readonly volumes?: VolumeLoad;
+}
+
+/** What the volumes of a node take of its disk, beside what they hold already. */
+export interface VolumeLoad {
+  /** What they have not used yet of their declared sizes, which the node keeps for them. */
+  readonly unusedBytes: number;
+  /** One that is mounted holds more than its declared size. */
+  readonly overSize: boolean;
 }
 
 /**
@@ -95,15 +111,24 @@ export function schedulableNodes(
         volumes: [],
         // A node that reported no free disk is not checked (ADR 0022).
         ...withDiskFree(diskFree(node.facts['disk_free_bytes'])),
+        ...(used?.volumes
+          ? {
+              diskReservedBytes: used.volumes.unusedBytes,
+              volumeOverSize: used.volumes.overSize,
+            }
+          : {}),
       };
     });
 }
 
-/** A placed, unstopped replica, as the load of its node needs it. */
+/**
+ * A placed, unstopped allocation, as the load of its node needs it. A database's has no application
+ * and no release (ADR 0038): it keeps its reservation whatever is deployed.
+ */
 export interface PlacedReplica {
   readonly nodeId: string;
-  readonly applicationId: string;
-  readonly releaseId: string;
+  readonly applicationId: string | null;
+  readonly releaseId: string | null;
   readonly cpuMillis: number;
   readonly memoryBytes: number;
 }
@@ -144,9 +169,10 @@ export function nodeLoads(
     loads.set(replica.nodeId, {
       cpuMillis: current.cpuMillis + (replaced ? 0 : replica.cpuMillis),
       memoryBytes: current.memoryBytes + (replaced ? 0 : replica.memoryBytes),
-      applications: current.applications.includes(replica.applicationId)
-        ? current.applications
-        : [...current.applications, replica.applicationId],
+      applications:
+        replica.applicationId === null || current.applications.includes(replica.applicationId)
+          ? current.applications
+          : [...current.applications, replica.applicationId],
       ...(beside || current.replaced
         ? {
             replaced: {
@@ -160,16 +186,101 @@ export function nodeLoads(
   return loads;
 }
 
+/** A stored volume, as the load of its node needs it. */
+export interface PlacedVolume {
+  readonly nodeId: string;
+  readonly sizeBytes: number;
+  /** Null before its server measured it: all of its size is then kept. */
+  readonly usedBytes: number | null;
+  /** Null for a database's, and once the application is deleted: then it is detached. */
+  readonly applicationId: string | null;
+  readonly detachedAt: Date | null;
+}
+
+/**
+ * Adds the volumes of each node to its load, a database's like an application's. A detached one
+ * keeps its room while its application exists, so that a rollback which brings its entry back
+ * always finds it; nothing writes again to one without an owner. Nor does a detached one past its
+ * size close the node: it does not grow, and no configuration names it to raise that size.
+ */
+export function withVolumes(
+  loads: ReadonlyMap<string, NodeLoad>,
+  volumes: readonly PlacedVolume[],
+): Map<string, NodeLoad> {
+  const all = new Map(loads);
+  for (const { nodeId, ...volume } of volumes) {
+    const attached = volume.detachedAt === null;
+    const promised = attached || volume.applicationId !== null;
+    const load = all.get(nodeId) ?? { cpuMillis: 0, memoryBytes: 0, applications: [] };
+    const { unusedBytes: before, overSize } = load.volumes ?? { unusedBytes: 0, overSize: false };
+    all.set(nodeId, {
+      ...load,
+      volumes: {
+        // Past what a number counts exactly, the scheduler would refuse the node's load itself.
+        unusedBytes: Math.min(
+          Number.MAX_SAFE_INTEGER,
+          before + (promised ? unusedBytes(volume, volume.sizeBytes) : 0),
+        ),
+        overSize:
+          overSize || (attached && usageLevel(volume.usedBytes, volume.sizeBytes) === 'over'),
+      },
+    });
+  }
+  return all;
+}
+
+/**
+ * The volumes that placed releases declare and that are not recorded yet. Each is once its release
+ * gets to it, after its image is pulled: until then, its room is promised by the placement itself,
+ * and given back with it. Those of `placing` are left out, since its own request asks for them.
+ */
+export function unrecordedVolumes(
+  placed: readonly {
+    readonly nodeId: string;
+    readonly applicationId: string | null;
+    readonly config: ShipkeepConfig | null;
+  }[],
+  recorded: readonly { readonly applicationId: string | null; readonly name: string }[],
+  placing?: string,
+): PlacedVolume[] {
+  const key = (applicationId: string, name: string) => `${applicationId} ${name}`;
+  const known = new Set(
+    recorded.flatMap(({ applicationId, name }) =>
+      applicationId ? [key(applicationId, name)] : [],
+    ),
+  );
+  const volumes = new Map<string, PlacedVolume>();
+  for (const { nodeId, applicationId, config } of placed) {
+    if (!applicationId || !config || applicationId === placing) continue;
+    for (const [name, declared] of declaredSizes(config)) {
+      const id = key(applicationId, name);
+      if (known.has(id)) continue;
+      const sizeBytes = Math.max(declared, volumes.get(id)?.sizeBytes ?? 0);
+      volumes.set(id, { nodeId, sizeBytes, usedBytes: null, applicationId, detachedAt: null });
+    }
+  }
+  return [...volumes.values()];
+}
+
 /**
  * The placement request of an image application's replicas (SPEC 2 `scale`, `resources`). It
- * reserves the limits the containers run under, defaults included.
+ * reserves the limits the containers run under, defaults included. `stored` are those of its
+ * volumes that exist already: they decide its server, and the others need their room (ADR 0038).
  */
-export function placementRequest(applicationId: string, config: ShipkeepConfig): PlacementRequest {
+export function placementRequest(
+  applicationId: string,
+  config: ShipkeepConfig,
+  stored: readonly StoredVolume[] = [],
+): PlacementRequest {
   return {
     app: applicationId,
     architectures: ARCHITECTURES,
     resources: resourceLimits(config),
     diskBytes: diskBudget(config),
+    volumeBytes: addedVolumeBytes(config, stored),
+    ...((config.volumes ?? []).some(({ name }) => !stored.some((volume) => volume.name === name))
+      ? { newVolumes: true }
+      : {}),
     labels: Object.fromEntries(
       Object.entries(config.scale?.placement?.labels ?? {}).filter(
         (entry): entry is [string, string] => typeof entry[1] === 'string',
@@ -178,6 +289,7 @@ export function placementRequest(applicationId: string, config: ShipkeepConfig):
     ports: [],
     spread: config.scale?.placement?.spread ?? 'node',
     nodes: config.scale?.placement?.nodes ?? [],
+    volumes: stored.map((volume) => volume.id),
   };
 }
 

@@ -62,27 +62,22 @@ export interface ApplicationConfig {
 
 /**
  * What the schema describes but no deployment applies yet (SPEC 2.2). Each is refused rather than
- * ignored, so that a configuration never says something Shipkeep does not do: a volume that is not
- * mounted loses what the application writes there at its next deployment. Leaving a field out, or
+ * ignored, so that a configuration never says something Shipkeep does not do. Leaving a field out, or
  * saying what is already done (an empty list, `previews.enabled: false`), is accepted.
  */
 const UNAPPLIED: readonly {
-  readonly field: string;
+  /** The JSON pointer of what is refused. */
+  readonly field: string | ((config: ShipkeepConfig) => string);
   readonly what: string;
   readonly why: string;
   readonly present: (config: ShipkeepConfig) => boolean;
 }[] = [
   {
-    field: '/volumes',
-    what: 'volumes',
-    why: 'nothing would be mounted, and what the application writes there would be lost at its next deployment.',
-    present: (config) => (config.volumes?.length ?? 0) > 0,
-  },
-  {
-    field: '/databases',
-    what: 'databases',
-    why: 'managed databases are planned.',
-    present: (config) => (config.databases?.length ?? 0) > 0,
+    field: (config) =>
+      `/volumes/${String(config.volumes?.findIndex((volume) => volume.backup) ?? 0)}/backup`,
+    what: 'volumes[].backup',
+    why: 'there is nowhere to send a backup yet, and one that never runs must not look like one.',
+    present: (config) => config.volumes?.some((volume) => volume.backup) ?? false,
   },
   {
     field: '/previews',
@@ -105,7 +100,7 @@ export function assertConfigApplied(config: ShipkeepConfig): void {
     throw new InvalidInputError(
       'unsupported_config_field',
       `${unapplied.what} is not supported yet: ${unapplied.why}`,
-      { field: unapplied.field },
+      { field: typeof unapplied.field === 'string' ? unapplied.field : unapplied.field(config) },
     );
 }
 

@@ -188,17 +188,36 @@ message RegistryCredentials {
   google.protobuf.Timestamp expires_at = 4;
 }
 
-// Pre-signed S3 target for one backup or restore operation (SPEC section 10).
+// The archive of one backup or restore in an S3-compatible bucket (ADR 0038, section 6). It holds no
+// credential and no URL: SignTransfer gives the URLs, a few at a time.
 message S3Target {
-  // Host of the configured S3 endpoint; pre-signed URLs must point to it.
+  // The one host the signed URLs name, `host` or `host:port`, with the bucket in it when the
+  // storage takes it there. The agent connects to no other.
   string endpoint_host = 1;
-  // Pre-signed URL for upload (backup) or download (restore).
-  string presigned_url = 2 [debug_redact = true];
-  // Object key, for display and audit.
+  // Deprecated: one URL cannot carry a large archive. Never set.
+  string presigned_url = 2 [
+    deprecated = true,
+    debug_redact = true
+  ];
+  // Object key. The path of every signed URL ends with it.
   string object_key = 3;
-  google.protobuf.Timestamp expires_at = 4;
-  // Reference to the client-side encryption key (age recipient or identity) held by the agent.
-  string encryption_key_ref = 5;
+  // Deprecated with `presigned_url`, whose end it was. Never set.
+  google.protobuf.Timestamp expires_at = 4 [deprecated = true];
+  // Deprecated: the agent holds no key of a target. Never set.
+  string encryption_key_ref = 5 [deprecated = true];
+  // The target's age public key, for a backup: a hybrid one, post-quantum, `age1pq1...`, of exactly
+  // 1,959 characters. An X25519 key (`age1...`) is refused.
+  string recipient = 6;
+  // The target's age identity, `AGE-SECRET-KEY-PQ-1...`, for a restore alone. The agent never keeps
+  // it.
+  string identity = 7 [debug_redact = true];
+  // The archive's first line, inside the encryption, without its line break:
+  // `shipkeep-backup 1 <backup id> <subject> <64 hexadecimal digits>`, where the subject is
+  // `volume` or an engine and its major such as `postgresql-18`, and the digits are the 32 random
+  // bytes drawn for this backup. A restore refuses an archive that starts otherwise.
+  string first_line = 8 [debug_redact = true];
+  // Size of every part but the last, for a backup: 16 to 64 whole MiB.
+  uint64 part_size_bytes = 9;
 }
 
 // Managed database engines.
@@ -360,6 +379,9 @@ message EnsureVolume {
   // `^sk-[a-z0-9-]{1,60}$`
   string name = 1;
   map<string, string> labels = 2;
+  // The server already made this volume: when it is gone, create nothing and fail, since an empty
+  // one would stand in for lost data (ADR 0038). An agent that does not know the field creates it.
+  bool must_exist = 3;
 }
 
 // Remove a Shipkeep-managed named volume. Destructive: needs a confirmation token.
@@ -645,8 +667,11 @@ message ActionResult {
 
   // Backup or restore outcome.
   message TransferResult {
+    // Size and SHA-256 of the archive as stored, encrypted.
     uint64 size_bytes = 1;
     string sha256 = 2;
     google.protobuf.Duration duration = 3;
+    // Parts of the upload, for a backup.
+    uint32 parts = 4;
   }
 }

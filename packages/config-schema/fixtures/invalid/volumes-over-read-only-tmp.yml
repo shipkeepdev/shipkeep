@@ -1,0 +1,10 @@
+version: 1
+name: files
+build:
+  type: dockerfile
+run:
+  port: 3000
+  read_only_root: true
+volumes:
+  - name: scratch
+    path: /tmp

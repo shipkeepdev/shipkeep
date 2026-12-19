@@ -49,7 +49,7 @@ type ComposeExposeElem struct {
 }
 
 // Absolute path inside the container. No parent directory segments; not under
-// /proc, /sys, /dev, /etc or /var/run.
+// /proc, /sys, /dev, /etc, /run or /var/run.
 type ContainerPath string
 
 // CPU limit in cores ("0.5") or millicores ("500m"), greater than zero.
@@ -59,7 +59,7 @@ type Cpu string
 type Cron string
 
 type Databases []struct {
-	// Secret name that receives the connection string.
+	// Environment variable that receives the connection string of the database.
 	Env EnvName `json:"env" yaml:"env" mapstructure:"env"`
 
 	// Managed database in the same environment.
@@ -275,6 +275,9 @@ type Volumes []struct {
 
 	// Path corresponds to the JSON schema field "path".
 	Path ContainerPath `json:"path" yaml:"path" mapstructure:"path"`
+
+	// Size corresponds to the JSON schema field "size".
+	Size *Size `json:"size,omitempty,omitzero" yaml:"size,omitempty" mapstructure:"size,omitempty"`
 }
 
 type VolumesElemBackup struct {

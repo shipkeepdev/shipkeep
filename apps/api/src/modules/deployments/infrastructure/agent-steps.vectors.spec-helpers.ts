@@ -1,7 +1,8 @@
+import type { ShipkeepConfig } from '@shipkeep/config-schema';
 import type { ActionRequest } from '@shipkeep/proto-ts';
 import { advance, Secret, stop } from '@shipkeep/domain';
 
-import { containerName } from '../domain/container-plan';
+import { containerName, healthPlan } from '../domain/container-plan';
 import {
   plan,
   type PipelineContext,
@@ -9,13 +10,27 @@ import {
   type StepOutcome,
 } from '../domain/pipeline';
 import type { DeploymentRecord } from '../domain/release';
+import { dockerVolumeName, releaseVolumes, type StoredVolume } from '../domain/volumes';
 
 import { agentAction } from './agent-steps';
+
+const CONFIG: ShipkeepConfig = {
+  version: 1,
+  name: 'billing-api',
+  build: { type: 'image', image: 'ghcr.io/acme/billing:1.4.2' },
+  run: { port: 3000, command: ['node', 'main.js'], healthcheck: { path: '/health' } },
+  release: { command: ['node', 'migrate.js'] },
+  // No `resources`: the vectors carry the default limits, which the agent must accept.
+  domains: ['api.acme.example.com'],
+  env: { LOG_LEVEL: 'info' },
+  secrets: ['DATABASE_URL'],
+};
 
 /**
  * Every action a full pipeline run sends, for the agent compatibility test. Test-only fixture:
  * fixed identifiers, a fixture secret, and fake outcomes for each step. With `recreate`, the
- * previous release stops first, then starts again because the new one is not healthy (ADR 0038).
+ * previous release stops first, then starts again because the new one is not healthy, and its
+ * containers mount a volume (ADR 0038).
  */
 export function plannedActions(
   options: { routed?: boolean; recreate?: boolean } = {},
@@ -63,6 +78,8 @@ export function plannedActions(
         : {}),
     },
   ];
+  const volumes = [{ name: 'uploads', path: '/app/uploads' }];
+  let stored: StoredVolume[] = [];
   for (let round = 0; round < 50; round++) {
     const context: PipelineContext = {
       deployment,
@@ -73,22 +90,16 @@ export function plannedActions(
         image: 'ghcr.io/acme/billing:1.4.2',
         commitSha: null,
         pinnedImage: `ghcr.io/acme/billing@sha256:${'c'.repeat(64)}`,
-        config: {
-          version: 1,
-          name: 'billing-api',
-          build: { type: 'image', image: 'ghcr.io/acme/billing:1.4.2' },
-          run: { port: 3000, command: ['node', 'main.js'], healthcheck: { path: '/health' } },
-          release: { command: ['node', 'migrate.js'] },
-          // No `resources`: the vectors carry the default limits, which the agent must accept.
-          domains: ['api.acme.example.com'],
-          env: { LOG_LEVEL: 'info' },
-          secrets: ['DATABASE_URL'],
-        },
+        config: { ...CONFIG, ...(options.recreate ? { volumes } : {}) },
       },
       allocations,
       previous,
       previousHosts: ['api.acme.example.com'],
       serving: previous,
+      servingHealth: healthPlan(CONFIG),
+      volumes: options.recreate
+        ? releaseVolumes({ ...CONFIG, volumes }, stored, allocations[0]?.nodeId)
+        : [],
       steps,
     };
     const decision = plan(context);
@@ -98,6 +109,21 @@ export function plannedActions(
         ...deployment,
         ...stop(deployment, 'failed', decision.reason, new Date(0)).deployment,
       };
+    if (decision.kind === 'claim_volumes')
+      stored = volumes.map(({ name }) => ({
+        id: name,
+        name,
+        dockerName: dockerVolumeName(application.id, name),
+        sizeBytes: 5 * 2 ** 30,
+        usedBytes: null,
+        measuredAt: null,
+        nodeId: decision.nodeId,
+        serverName: 'edge-1',
+        serverRemoved: false,
+        detachedAt: null,
+        // Attached again: the server made it for an earlier release, so it must be there.
+        madeAt: new Date(0),
+      }));
     if (decision.kind === 'advance')
       deployment = { ...deployment, ...advance(deployment, new Date(0)) };
     if (decision.kind === 'run')
@@ -176,6 +202,8 @@ export function maintenanceActions(): ActionRequest['action'][] {
         previous: serving,
         previousHosts: ['api.acme.example.com'],
         serving,
+        servingHealth: null,
+        volumes: [],
         steps,
       });
       if (decision.kind === 'done') break;
