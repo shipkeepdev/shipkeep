@@ -5,7 +5,12 @@ import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { AgentActionState } from '../../fleet/domain/agent-action';
 import type { NodeStatus } from '../../fleet/domain/node';
 import type { NewVolume, RemovableVolume, VolumeFilter, VolumeStore } from '../application/ports';
-import { fullest, type OwnedVolume, type StoredVolume } from '../domain/volumes';
+import {
+  fullest,
+  type OwnedVolume,
+  type StoredVolume,
+  type VolumeRestore,
+} from '../domain/volumes';
 
 /** What a stored volume says, the server it is on and how its removal goes. */
 const ON_SERVER = {
@@ -70,14 +75,35 @@ export class PrismaVolumeStore implements VolumeStore {
       where: { id: { in: rows.flatMap((row) => row.databaseId ?? []) } },
       select: { id: true, name: true },
     });
+    const restores = await this.restores(rows.filter((row) => row.detachedAt).map(({ id }) => id));
     return ids.flatMap((id) => {
       const row = rows.find((candidate) => candidate.id === id);
       if (!row) return [];
       const { project, ...environment } = row.environment;
       const application = applications.find(({ id }) => id === row.applicationId) ?? null;
       const database = databases.find(({ id }) => id === row.databaseId) ?? null;
-      return [{ ...storedVolume(row), application, database, project, environment }];
+      const restore = restores.get(id) ?? null;
+      return [{ ...storedVolume(row), application, database, project, environment, restore }];
     });
+  }
+
+  /** The last restore that each of these detached volumes has to do with. */
+  private async restores(ids: readonly string[]): Promise<Map<string, VolumeRestore>> {
+    if (!ids.length) return new Map();
+    const among = { in: [...ids] };
+    const rows = await this.database.client.restore.findMany({
+      where: { OR: [{ volumeId: among }, { previousVolumeId: among }] },
+      orderBy: { ordinal: 'asc' },
+    });
+    const found = new Map<string, VolumeRestore>();
+    // The last one of each wins: what a restore brought may be replaced by the next.
+    for (const { volumeId, previousVolumeId, backupId, state, endedAt, createdAt } of rows) {
+      const at = endedAt ?? createdAt;
+      if (volumeId && (endedAt === null || state === 'failed'))
+        found.set(volumeId, { what: endedAt ? 'failed' : 'fills', backupId, at });
+      if (previousVolumeId) found.set(previousVolumeId, { what: 'replaced', backupId, at });
+    }
+    return found;
   }
 
   async create(
@@ -146,7 +172,10 @@ export class PrismaVolumeStore implements VolumeStore {
       select: { status: true, lastHeartbeatAt: true },
     });
     const restores = await client.restore.count({
-      where: { endedAt: null, OR: [{ volumeId: id }, { previousVolumeId: id }] },
+      where: {
+        state: { in: ['restoring', 'switching'] },
+        OR: [{ volumeId: id }, { previousVolumeId: id }],
+      },
     });
     return volume && node
       ? {

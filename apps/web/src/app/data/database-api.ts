@@ -3,6 +3,8 @@ import { Injectable } from '@angular/core';
 import { type EnvironmentRef, type MetricsRange } from '../delivery/delivery-api';
 import { type Schema, WorkspaceApi } from '../workspace/workspace-api';
 
+import { type Place } from './database-form';
+
 export type Database = Schema<'DatabaseDto'>;
 /** A database with its project and its environment, as a list across them gives it. */
 export type PlacedDatabase = Schema<'OrganizationDatabaseDto'>;
@@ -26,6 +28,13 @@ export class DatabaseApi extends WorkspaceApi {
         params: { path: { organizationId } },
       }),
     );
+  }
+  /** The environments a database can go in, by project. */
+  async databasePlaces(organizationId: string): Promise<readonly Place[]> {
+    return (await this.places(organizationId)).map(({ project, environment }) => ({
+      key: `${project.id}/${environment.id}`,
+      label: `${project.name} · ${environment.name}`,
+    }));
   }
   async databases(environment: EnvironmentRef): Promise<readonly Database[]> {
     return (
@@ -152,6 +161,22 @@ export class DatabaseApi extends WorkspaceApi {
       this.client.POST(
         '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/backups/{backupId}/remove',
         { body: { confirmation: token }, params: { path: { ...environment, backupId } } },
+      ),
+    );
+  }
+  /**
+   * Restores it into a new database, as the one backed up unless `body` says otherwise (ADR 0038,
+   * section 7). Its server fills it after the answer.
+   */
+  restore(
+    environment: EnvironmentRef,
+    backupId: string,
+    body: Schema<'RestoreBackupDto'>,
+  ): Promise<Database> {
+    return this.required(() =>
+      this.client.POST(
+        '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/backups/{backupId}/restore',
+        { body, params: { path: { ...environment, backupId } } },
       ),
     );
   }

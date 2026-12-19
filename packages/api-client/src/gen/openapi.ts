@@ -2336,6 +2336,18 @@ export type components = {
             /** @description The control plane's version, which agents are upgraded to; null on a development build. */
             readonly version: string | null;
         };
+        readonly ApartApplicationDto: {
+            /** Format: uuid */
+            readonly id: string;
+            /** @description The reason in words. */
+            readonly message: string;
+            readonly name: string;
+            /**
+             * @description volumes: its own are on another server. room: the server of the database cannot take it.
+             * @enum {string}
+             */
+            readonly reason: "deployment_failed" | "maintenance" | "quota" | "volumes" | "room" | "server_away" | "other";
+        };
         readonly ApiScopeDto: {
             /** Format: uuid */
             readonly environmentId?: string;
@@ -2956,21 +2968,23 @@ export type components = {
             readonly to: string;
         };
         readonly DatabaseRestoreDto: {
+            /** @description When it is incomplete: the applications that do not reach the database. */
+            readonly applications: readonly components["schemas"]["ApartApplicationDto"][];
             /** Format: uuid */
             readonly backupId: string;
             /** Format: date-time */
             readonly createdAt: string;
             /** Format: date-time */
             readonly endedAt: string | null;
-            /** @description Why it failed, in words. */
+            /** @description Why it failed or is incomplete, in words. */
             readonly failure: string | null;
             /** @description It takes the place of the data the database has. */
             readonly inPlace: boolean;
             /**
-             * @description restoring: the data goes into a volume of its own, and nothing else changed. switching, in place only: that volume takes over.
+             * @description restoring: the data goes into a volume of its own, and nothing else changed. In place only: switching, that volume takes over; redeploying, the data serves and the applications out of its reach are deployed again; incomplete, it serves and some of them do not reach it.
              * @enum {string}
              */
-            readonly state: "restoring" | "switching" | "succeeded" | "failed";
+            readonly state: "restoring" | "switching" | "redeploying" | "succeeded" | "incomplete" | "failed";
         };
         readonly DatabaseServerDto: {
             /** Format: uuid */
@@ -3047,7 +3061,7 @@ export type components = {
             /** @description True for a stop: nothing is started, and the routes and running replicas are removed. */
             readonly stop: boolean;
             /** @enum {string} */
-            readonly trigger: "manual" | "webhook" | "rollback" | "rotation";
+            readonly trigger: "manual" | "webhook" | "rollback" | "rotation" | "restore";
         };
         readonly DeploymentListDto: {
             /** @description Most recent first, at most 50. */
@@ -3719,6 +3733,8 @@ export type components = {
             readonly project: components["schemas"]["NamedRefDto"];
             /** @description The removal of its data, once asked; the volume goes when it succeeds. */
             readonly removal: components["schemas"]["VolumeRemovalDto"] | null;
+            /** @description Why a detached volume is there, when a restore left it; null for any other. */
+            readonly restore: components["schemas"]["VolumeRestoreDto"] | null;
             /** @description Its server was removed: the data stays on its disk, out of reach. Removing the volume then only forgets it. */
             readonly serverRemoved: boolean;
             /** @description The size it is declared with, which its server keeps room for. Not a limit. */
@@ -4079,6 +4095,8 @@ export type components = {
         readonly RestoreInPlaceDto: {
             /** @description Confirmation token for `database.restore` on this database (SPEC 3.6). */
             readonly confirmation: string;
+            /** @description The applications that cannot follow the database to that server, all of those that 409 `applications_left_behind` names and no other. They do not reach it once it is restored. */
+            readonly leavingBehind?: readonly string[];
             /**
              * Format: uuid
              * @description The server that will hold the restored data: its own when left out, or the one placement chooses once its own was removed.
@@ -4304,6 +4322,20 @@ export type components = {
              * @enum {string}
              */
             readonly state: "requested" | "failed";
+        };
+        readonly VolumeRestoreDto: {
+            /**
+             * Format: date-time
+             * @description When the restore ended, or was asked while it runs.
+             */
+            readonly at: string;
+            /** Format: uuid */
+            readonly backupId: string;
+            /**
+             * @description fills: a restore writes to it now. failed: one that failed left it. replaced: it holds what was there before the restored data.
+             * @enum {string}
+             */
+            readonly what: "fills" | "failed" | "replaced";
         };
         readonly WrittenConfigChangeDto: {
             /** @description The pull request's branch, with via pull_request. */

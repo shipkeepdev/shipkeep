@@ -166,6 +166,7 @@
     <sk-backup-history
       [backups]="list"
       [cancellable]="true"
+      [restoresIn]="environment()"
       [removableIn]="administers() ? environment() : null"
       [busy]="runner.busy()"
       (cancelled)="cancel($event)"

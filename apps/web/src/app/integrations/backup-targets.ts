@@ -81,6 +81,10 @@ const REFUSALS: Readonly<Record<string, string>> = {
   backup_target_name_taken: 'Another storage has this name. Choose another one.',
   backup_target_limit_reached: 'This organization already has 20 storages. Delete one first.',
   backup_target_is_default: 'This is the default storage. Make another one the default first.',
+  backup_target_in_use:
+    'A backup is written there, or restored from there. Deleting the storage waits until it ends.',
+  backup_target_scheduled:
+    'Databases are backed up there on a schedule. Remove their schedules, or add another storage and make it the default, first.',
   backup_target_changed: 'This storage changed in the meantime. The list is up to date: try again.',
 };
 /** The answer was lost: the storage may exist, and nobody has its recovery key. */

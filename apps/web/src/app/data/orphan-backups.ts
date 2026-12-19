@@ -81,6 +81,7 @@ interface Left {
                   <sk-backup-history
                     [backups]="r.backups"
                     [chart]="false"
+                    [restoresIn]="r.environment"
                     [removableIn]="r.administers ? r.environment : null"
                     (removed)="load()"
                   />

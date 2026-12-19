@@ -96,7 +96,11 @@
           <div class="alert flex-wrap items-center" role="alert">
             <div class="flex min-w-[200px] flex-1 max-sm:basis-full flex-col gap-1">
               <span>{{ why.text }}</span>
-              @if (why.kept) {
+              @if (unrestored()) {
+                <span class="text-fg3">{{
+                  'Starting it restores its backup again, from the beginning.' | t
+                }}</span>
+              } @else if (why.kept) {
                 <span class="text-fg3">{{
                   'Nothing was undone: its data, its address and its server are kept. Starting it tries again from there.'
                     | t
@@ -116,6 +120,12 @@
             <a class="btn btn-xs" [routerLink]="[]" [queryParams]="{ section: 'logs' }">{{
               'See its logs' | t
             }}</a>
+          </div>
+        }
+        @if (restoring(); as r) {
+          <div class="note" role="status">
+            <sk-icon name="history" class="text-mute" />
+            <span>{{ r.t | t: r.values }}</span>
           </div>
         }
         @if (undone(); as why) {
