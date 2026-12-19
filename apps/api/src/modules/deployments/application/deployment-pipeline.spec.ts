@@ -224,6 +224,7 @@ function world(
       ),
     allocations: () => Promise.resolve(allocations.filter((a) => !a.stopped)),
     // Like the store: an action that has not ended is there too.
+    stepsUnder: () => Promise.resolve(new Map()),
     steps: () =>
       Promise.resolve(
         new Map(

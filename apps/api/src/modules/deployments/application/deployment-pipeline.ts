@@ -5,6 +5,7 @@ import {
   type DomainEvent,
   isDomainError,
   isFinished,
+  type PlacementRejection,
   type PlacementRequest,
   placeReplicas,
   restored,
@@ -47,7 +48,7 @@ import {
   plan,
   recovery,
 } from '../domain/pipeline';
-import { placementRequest, REJECTIONS, NO_SERVER, schedulableNodes } from '../domain/placement';
+import { placementRequest, schedulableNodes } from '../domain/placement';
 import type { DeploymentRecord, Release } from '../domain/release';
 import { namedVolumes, releaseVolumes, type StoredVolume, volumesRefusal } from '../domain/volumes';
 import {
@@ -838,6 +839,23 @@ function schedule(
     failure: `No node can run replica ${String(replicas - placed.unplaced + 1)} of ${String(replicas)} (${reasons}).`,
   };
 }
+
+/** The reason when no node can take an application at all. */
+export const NO_SERVER = 'no server runs applications; add one on the Servers page';
+
+/**
+ * Rejections that need more words than their name. On the machine that hosts the control plane, a
+ * redeployment that does not fit beside the release it replaces is refused before it starts
+ * (ADR 0021): lowering its limits or placing it on another server makes room.
+ */
+const REJECTIONS: Partial<Record<PlacementRejection, string>> = {
+  surge:
+    'the old and the new release do not fit together beside the control plane reservation; lower the limits or place the application on another server',
+  addresses:
+    'no private address is left there for this environment: it has 29 per server, the replicas being replaced keep theirs until the switch, and those of stopped containers are freed once every server has applied the latest private network set; place some replicas on another server',
+  private_network:
+    "the environment runs there on its routed network, which the server cannot serve now (its page says why), and a replica on its plain network would be cut off from the environment's other containers",
+};
 
 function reason(error: unknown, fallback: string): string {
   return isDomainError(error) ? error.message : fallback;
