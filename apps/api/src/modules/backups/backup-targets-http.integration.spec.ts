@@ -1,5 +1,5 @@
 import { ConflictError, Secret } from '@shipkeep/domain';
-import { Decrypter, Encrypter, identityToRecipient } from 'age-encryption';
+import { Decrypter, Encrypter, generateX25519Identity, identityToRecipient } from 'age-encryption';
 import { Client } from 'pg';
 
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
@@ -149,7 +149,8 @@ describe('backup targets over HTTP', () => {
     ]);
 
     // The recovery key is the identity of the public key servers will encrypt to.
-    expect(recoveryKey).toMatch(/^AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}$/);
+    expect(recoveryKey).toMatch(/^AGE-SECRET-KEY-PQ-1[02-9AC-HJ-NP-Z]{58}$/);
+    expect(target.publicKey).toMatch(/^age1pq1[02-9ac-hj-np-z]{1952}$/);
     expect(await identityToRecipient(recoveryKey)).toBe(target.publicKey);
     const encrypter = new Encrypter();
     encrypter.addRecipient(target.publicKey);
@@ -398,6 +399,27 @@ describe('backup targets over HTTP', () => {
     ]);
   });
 
+  it('stores a hybrid post-quantum key only, at its exact length', async () => {
+    const { target } = await create();
+    const set = (recipient: string) =>
+      admin.query('UPDATE backup_targets SET recipient = $1 WHERE id = $2', [recipient, target.id]);
+    const x25519 = await identityToRecipient(await generateX25519Identity());
+    expect(x25519).toMatch(/^age1[02-9ac-hj-np-z]{58}$/);
+    for (const recipient of [
+      x25519,
+      target.publicKey.slice(0, -1),
+      target.publicKey.toUpperCase(),
+      target.publicKey.replace('age1pq1', 'age1tag'),
+      // Letters Bech32 leaves out.
+      `age1pq1${'b'.repeat(1952)}`,
+    ])
+      await expect(set(recipient), recipient.slice(0, 12)).rejects.toMatchObject({
+        code: '23514',
+      });
+    await expect(set(`${target.publicKey}q`)).rejects.toMatchObject({ code: '22001' });
+    await set(target.publicKey);
+  });
+
   it('bounds how many an organization has', async () => {
     const { target } = await create();
     for (let i = 1; i < MAX_BACKUP_TARGETS; i++)
@@ -432,7 +454,7 @@ describe('backup targets over HTTP', () => {
       [second.id, first.id],
     );
     await expect(identity(second.id)).rejects.toBeInstanceOf(ConflictError);
-    expect((await identity(first.id))?.expose()).toMatch(/^AGE-SECRET-KEY-1/);
+    expect((await identity(first.id))?.expose()).toMatch(/^AGE-SECRET-KEY-PQ-1/);
 
     // Row security: another organization sees and changes nothing, with the runtime role.
     const runtime = new Client({ connectionString: fixture.databaseUrl });

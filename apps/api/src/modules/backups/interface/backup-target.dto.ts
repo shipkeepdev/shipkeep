@@ -139,8 +139,9 @@ export class BackupTargetDto {
   @ApiProperty({ type: 'integer', description: 'Incremented each time they are replaced.' })
   credentialsVersion!: number;
   @ApiProperty({
-    example: 'age1…',
-    description: 'The age public key the backups of this target are encrypted to.',
+    example: 'age1pq1…',
+    description:
+      'The age public key the backups of this target are encrypted to: hybrid post-quantum, 1959 characters.',
   })
   publicKey!: string;
   @ApiProperty({ format: 'date-time', description: 'When the credentials last passed the test.' })
@@ -154,9 +155,9 @@ export class BackupTargetsListDto {
 export class BackupTargetCreatedDto {
   @ApiProperty({ type: BackupTargetDto }) target!: BackupTargetDto;
   @ApiProperty({
-    example: 'AGE-SECRET-KEY-1…',
+    example: 'AGE-SECRET-KEY-PQ-1…',
     description:
-      'The recovery key: the age identity that reads every backup of this target. Shown once, by this answer alone.',
+      'The recovery key: the age identity that reads every backup of this target, with age 1.3 or later. Shown once, by this answer alone.',
   })
   recoveryKey!: string;
 }

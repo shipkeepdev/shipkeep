@@ -1,7 +1,5 @@
 import { Module } from '@nestjs/common';
-import { Secret } from '@shipkeep/domain';
 
-import { newIdentity } from '../../platform/backup/instance-backup';
 import { AppConfig } from '../../platform/config/app-config';
 import { GuardedHttps } from '../../platform/net/guarded-https';
 import { addressPolicy } from '../../platform/net/private-networks';
@@ -17,8 +15,8 @@ import {
   BACKUP_TARGET_STORE,
   BACKUP_TARGET_TESTER,
   BACKUP_TRANSACTION,
-  type BackupKeyGenerator,
 } from './application/ports';
+import { generateBackupKeys } from './infrastructure/age-keys';
 import { PrismaBackupTargetStore } from './infrastructure/prisma-backup-target.store';
 import { S3TargetTester } from './infrastructure/s3-target-tester';
 import { BackupTargetController } from './interface/backup-target.controller';
@@ -42,13 +40,7 @@ import { BackupTargetController } from './interface/backup-target.controller';
         ),
       inject: [AppConfig],
     },
-    {
-      provide: BACKUP_KEY_GENERATOR,
-      useValue: (async () => {
-        const { identity, recipient } = await newIdentity();
-        return { identity: new Secret(identity), recipient };
-      }) satisfies BackupKeyGenerator,
-    },
+    { provide: BACKUP_KEY_GENERATOR, useValue: generateBackupKeys },
     { provide: BACKUP_TRANSACTION, useExisting: PrismaUnitOfWork },
   ],
 })

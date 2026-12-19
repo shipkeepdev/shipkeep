@@ -9472,8 +9472,8 @@
           },
           "publicKey": {
             "type": "string",
-            "example": "age1…",
-            "description": "The age public key the backups of this target are encrypted to."
+            "example": "age1pq1…",
+            "description": "The age public key the backups of this target are encrypted to: hybrid post-quantum, 1959 characters."
           },
           "testedAt": {
             "type": "string",
@@ -9598,8 +9598,8 @@
           },
           "recoveryKey": {
             "type": "string",
-            "example": "AGE-SECRET-KEY-1…",
-            "description": "The recovery key: the age identity that reads every backup of this target. Shown once, by this answer alone."
+            "example": "AGE-SECRET-KEY-PQ-1…",
+            "description": "The recovery key: the age identity that reads every backup of this target, with age 1.3 or later. Shown once, by this answer alone."
           }
         },
         "required": [
