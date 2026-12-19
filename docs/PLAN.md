@@ -404,7 +404,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - Acceptance: each engine created, connected from an app, restarted without data loss.
 - [ ] **M5.2 Backup targets and backups** (C + A + W, #229). Depends: M5.1d; M5.2a and M5.2b depend on nothing.
   - S3 targets tested on save; DB dumps and volume backups with client-side encryption; schedules and retention.
-  - [ ] **M5.2a** Backup targets, their keys and the recovery key.
+  - [x] **M5.2a** Backup targets, their keys and the recovery key.
   - [x] **M5.2b** The agent's encrypted multipart transfer, with parts signed one batch at a time (**action**).
   - [x] **M5.2c** `DumpDatabase` for PostgreSQL (**action**).
   - [ ] **M5.2d** "Back up now", retries, visible failures.
