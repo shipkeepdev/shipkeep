@@ -145,6 +145,7 @@ import { LegalModule } from '../legal/legal.module';
     // Backups copy applications' volumes, and restores deploy them (ADR 0038, sections 6 and 7).
     VOLUME_STORE,
     VolumeRestoring,
+    ApplicationVolumes,
     DEPLOYMENT_WAKER,
     // Managed databases are placed, addressed and run like replicas (ADR 0038).
     PIPELINE_STORE,

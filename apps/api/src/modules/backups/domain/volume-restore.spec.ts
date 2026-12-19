@@ -75,9 +75,7 @@ describe('the server of a restore in place', () => {
     expect(restore('data-20261219-2')).toBe('volume_not_in_release');
     expect(restore('data', 'data')).toBe('volume_named_twice');
     expect(
-      code(() =>
-        restoringServer({ version: 1, name: 'x' } as ShipkeepConfig, [], { volumes: from('data') }),
-      ),
+      code(() => restoringServer({ version: 1, name: 'x' }, [], { volumes: from('data') })),
     ).toBe('volume_not_in_release');
   });
 

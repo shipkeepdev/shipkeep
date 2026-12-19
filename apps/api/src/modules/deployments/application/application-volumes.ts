@@ -16,6 +16,7 @@ import {
 } from '../domain/volumes';
 
 import {
+  type NewVolume,
   type PipelineApplication,
   VOLUME_STORE,
   type VolumeFilter,
@@ -126,6 +127,34 @@ export class ApplicationVolumes {
       now,
     );
     await this.publish('volume.made', application, made, actor, now);
+  }
+
+  /** Records volumes that a restore fills, beside those the application has. */
+  async add(
+    application: Owner,
+    volumes: readonly NewVolume[],
+    actor: Actor,
+    now: Date,
+  ): Promise<void> {
+    await this.store.create(application, volumes, now);
+    await this.publish('volume.created', application, volumes, actor, now);
+  }
+
+  /** Detaches those of these volumes that the application did not take: their data stays. */
+  async abandon(
+    application: Owner,
+    ids: readonly string[],
+    actor: Actor,
+    now: Date,
+  ): Promise<void> {
+    const left = (await this.store.ofApplication(application.id)).filter(
+      (volume) => volume.detachedAt === null && ids.includes(volume.id),
+    );
+    await this.store.detach(
+      left.map((volume) => volume.id),
+      now,
+    );
+    await this.publish('volume.detached', application, left, actor, now);
   }
 
   /**

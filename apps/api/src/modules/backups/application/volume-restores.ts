@@ -7,6 +7,7 @@ import {
   type DomainEvent,
   NotFoundError,
   type Secret,
+  SYSTEM_ACTOR,
 } from '@shipkeep/domain';
 import { type ActionRequest, RestoreVolumeSchema } from '@shipkeep/proto-ts';
 import { v7 as uuidv7 } from 'uuid';
@@ -26,6 +27,7 @@ import {
   VOLUME_STORE,
   type VolumeStore,
 } from '../../deployments/application/ports';
+import { ApplicationVolumes } from '../../deployments/application/application-volumes';
 import {
   type RestoringVolumes,
   VolumeRestoring,
@@ -83,7 +85,8 @@ export class VolumeRestores implements RestoringVolumes, OnModuleInit {
     @Inject(DEPLOYMENT_STORE) private readonly deployments: DeploymentStore,
     @Inject(DEPLOYMENT_WAKER) private readonly waker: DeploymentWaker,
     @Inject(PIPELINE_STORE) private readonly pipeline: PipelineStore,
-    @Inject(VOLUME_STORE) private readonly volumes: VolumeStore,
+    @Inject(VOLUME_STORE) private readonly volumes: Pick<VolumeStore, 'ofApplication'>,
+    private readonly applicationVolumes: ApplicationVolumes,
     private readonly restoring: VolumeRestoring,
     private readonly backups: BackupRestores,
     private readonly confirmations: ConfirmationVerifier,
@@ -138,7 +141,15 @@ export class VolumeRestores implements RestoringVolumes, OnModuleInit {
         release && (await this.deployments.queue(release, draft, 'restore', context.userId, now));
       if (!deployment) throw deploymentInProgress();
       const actor = resourceActor(context);
-      const restores = await this.record(application, source, deployment, nodeId, backups, now);
+      const restores = await this.record(
+        application,
+        source,
+        deployment,
+        nodeId,
+        backups,
+        actor,
+        now,
+      );
       await this.publish(application, release, deployment, actor, now, {
         restoreOf: source.number,
         confirmationId,
@@ -181,14 +192,14 @@ export class VolumeRestores implements RestoringVolumes, OnModuleInit {
     return found;
   }
 
-  /** The release that serves, or the last one of an application that is stopped. */
+  /** The release that serves, or the last one that did of an application that is stopped. */
   private async source({ id }: Application): Promise<Release> {
     const serving = await this.deployments.serving(id);
     if (inMaintenance(serving)) throw applicationInMaintenance();
-    const release = serving
-      ? await this.deployments.release(id, serving.releaseId)
-      : await this.deployments.latestRelease(id);
-    if (!release?.imageDigest)
+    const last =
+      serving ?? (await this.deployments.list(id)).find(({ state }) => state === 'succeeded');
+    const release = last && (await this.deployments.release(id, last.releaseId));
+    if (!release)
       throw new ConflictError(
         'application_never_deployed',
         'This application was never deployed: deploy it once, then restore its data.',
@@ -229,12 +240,13 @@ export class VolumeRestores implements RestoringVolumes, OnModuleInit {
     deployment: DeploymentRecord,
     nodeId: string,
     backups: readonly { readonly name: string; readonly backup: VolumeBackup }[],
+    actor: Actor,
     now: Date,
   ): Promise<Restore[]> {
     const { organizationId, projectId, environmentId, id: applicationId } = application;
     const sizes = declaredSizes(config);
     const made = backups.map(({ name, backup }) => ({ name, backup, volumeId: uuidv7() }));
-    await this.volumes.create(
+    await this.applicationVolumes.add(
       application,
       made.map(({ name, backup, volumeId }) => ({
         id: volumeId,
@@ -244,6 +256,7 @@ export class VolumeRestores implements RestoringVolumes, OnModuleInit {
         dockerName: dockerVolumeName(applicationId, volumeId.slice(-12)),
         sizeBytes: sizes.get(name) ?? backup.diskBytes,
       })),
+      actor,
       now,
     );
     const restores = made.map(({ name, backup, volumeId }): Restore => ({
@@ -315,8 +328,8 @@ export class VolumeRestores implements RestoringVolumes, OnModuleInit {
   }
 
   /**
-   * A deployment that ended otherwise leaves the application on the data it had. What it had
-   * restored stays too, detached, until somebody deletes it: nothing here deletes data.
+   * A deployment that ended otherwise leaves the application on the data it had. What it had restored
+   * stays too, detached, until somebody deletes it: nothing here deletes data.
    */
   private async onEvent({ type, target, occurredAt: now }: DomainEvent): Promise<void> {
     if (type !== 'deployment.failed' && type !== 'deployment.cancelled') return;
@@ -329,10 +342,14 @@ export class VolumeRestores implements RestoringVolumes, OnModuleInit {
         { state: 'failed', failure, soiled: actionId !== null, endedAt: now },
         now,
       );
-    await this.volumes.detach(
-      left.flatMap(({ volumeId }) => volumeId ?? []),
-      now,
-    );
+    const [{ organizationId, projectId, environmentId, applicationId }] = left;
+    if (applicationId)
+      await this.applicationVolumes.abandon(
+        { organizationId, projectId, environmentId, id: applicationId },
+        left.flatMap(({ volumeId }) => volumeId ?? []),
+        SYSTEM_ACTOR,
+        now,
+      );
   }
 
   private publish(

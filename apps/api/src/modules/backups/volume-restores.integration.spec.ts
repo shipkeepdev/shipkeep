@@ -137,6 +137,7 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
   async function backedUp(
     owner: { readonly id: string; readonly name: string },
     volume: Volume,
+    environmentId = fixture.environmentId,
   ): Promise<string> {
     const now = new Date();
     const id = uuidv7();
@@ -153,7 +154,7 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
           id,
           organizationId: fixture.organizationId,
           projectId: fixture.projectId,
-          environmentId: fixture.environmentId,
+          environmentId,
           diskBytes: 2 ** 30,
           targetId,
           endpoint: 'https://s3.example.com',
@@ -195,9 +196,11 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
     app: { readonly id: string; readonly name: string; readonly path: string },
     given: Readonly<Record<string, string>>,
     more: object = {},
+    actor: TenantActor = 'owner',
   ) {
-    const { token } = (await confirm(app.id, app.name).expect(201)).body as { token: string };
-    return fixture.post(`${app.path}/volumes/restore`, 'owner', {
+    const confirmed = await confirm(app.id, app.name, actor).expect(201);
+    const { token } = confirmed.body as { token: string };
+    return fixture.post(`${app.path}/volumes/restore`, actor, {
       volumes: Object.entries(given).map(([name, backupId]) => ({ name, backupId })),
       confirmation: token,
       ...more,
@@ -389,10 +392,107 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
     expect(await replicas(app.id)).toEqual([there]);
   });
 
+  it('brings an application back on another server when its own was lost', async () => {
+    const app = await application();
+    const before = await volumes(app.id);
+    const given = {
+      data: await backedUp(app, named(before, 'data')),
+      cache: await backedUp(app, named(before, 'cache')),
+    };
+    await admin.query("UPDATE nodes SET status = 'removed' WHERE id = $1", [here]);
+    try {
+      expect((await ask(app, given)).body).toMatchObject({ code: 'restore_needs_server' });
+      const { deployment } = (await ask(app, given, { serverId: there })).body as Asked;
+      expect(await finish(app.path, deployment.id)).toMatchObject({
+        state: 'succeeded',
+        error: null,
+      });
+      expect(await replicas(app.id)).toEqual([there]);
+      const after = await volumes(app.id);
+      for (const name of ['data', 'cache'])
+        expect(named(after, name)).toMatchObject({ node_id: there, detached: false });
+      const { rows } = await admin.query(
+        'SELECT id FROM agent_actions WHERE node_id = $1 AND idempotency_key LIKE $2',
+        [here, `d:${deployment.id}:%`],
+      );
+      expect(rows).toEqual([]);
+    } finally {
+      await admin.query("UPDATE nodes SET status = 'ready' WHERE id = $1", [here]);
+    }
+  });
+
+  it('takes the data of another environment only for whoever may deploy there', async () => {
+    const app = await application();
+    const before = await volumes(app.id);
+    const created = await fixture
+      .post(`${fixture.project}/environments`, 'owner', { name: 'elsewhere' })
+      .expect(201);
+    const elsewhere = (created.body as { id: string }).id;
+    const backupId = await backedUp(app, named(before, 'data'), elsewhere);
+    const asked = () => ask(app, { data: backupId }, {}, 'environmentAdmin');
+    expect((await asked()).body).toMatchObject({ code: 'backup_not_found' });
+    // It is a protected environment, as any new one: its developers read it, and deploy nothing.
+    const binding = uuidv7();
+    const { organizationId, projectId, actors } = fixture;
+    const { membershipId } = actors.environmentAdmin;
+    await tenant(() =>
+      fixture.database.client.roleBinding.create({
+        data: {
+          id: binding,
+          organizationId,
+          projectId,
+          environmentId: elsewhere,
+          membershipId,
+          role: 'viewer',
+        },
+      }),
+    );
+    const bind = (role: string) =>
+      admin.query('UPDATE role_bindings SET role = $2 WHERE id = $1', [binding, role]);
+    for (const role of ['viewer', 'developer']) {
+      await bind(role);
+      expect((await asked()).body).toMatchObject({ code: 'backup_not_found' });
+    }
+    expect(await restores(app.path)).toEqual([]);
+    await bind('admin');
+    const { status, body } = await asked();
+    expect(status).toBe(201);
+    const { deployment } = body as Asked;
+    expect(await finish(app.path, deployment.id)).toMatchObject({ state: 'succeeded' });
+    // The audit log of the environment it comes from says where it went.
+    const [left] = await auditLog().findMany({
+      where: {
+        action: 'volume.backup_restore_requested',
+        metadata: { path: ['backupId'], equals: backupId },
+      },
+    });
+    expect(left.metadata).toMatchObject({
+      environmentId: elsewhere,
+      intoEnvironmentId: fixture.environmentId,
+      intoApplicationId: app.id,
+    });
+  });
+
   it('changes nothing when it fails, before or after the data is there', async () => {
     const app = await application();
     const before = await volumes(app.id);
     const backupId = await backedUp(app, named(before, 'data'));
+    // Its server has no room for both: said by the placement, before anything is asked of it.
+    const room = (bytes: number | null) =>
+      admin.query(
+        `UPDATE nodes SET facts = jsonb_set(facts, '{disk_free_bytes}', $2::jsonb) WHERE id = $1`,
+        [here, JSON.stringify(bytes)],
+      );
+    await room(2 ** 30);
+    const { deployment: crowded } = (await ask(app, { data: backupId })).body as Asked;
+    expect((await serve(crowded.id)).log).toEqual([]);
+    await room(null);
+    const { body: full } = await fixture.get(`${app.path}/deployments/${crowded.id}`).expect(200);
+    expect(full).toMatchObject({
+      state: 'failed',
+      error: expect.stringContaining('not enough free disk space') as string,
+    });
+
     for (const [refuse, soiled] of [
       [{ data: 'the archive is cut short, or was changed' }, true],
       [{ volume: 'action failed' }, false],
@@ -422,6 +522,15 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
       for (const volume of before) expect(after).toContainEqual(volume);
       // What was restored is left detached, for somebody to delete.
       expect(after.find(({ id }) => id === made[0].volumeId)).toMatchObject({ detached: true });
+      const audited = await auditLog().findMany({
+        where: { targetType: 'volume', targetId: made[0].volumeId ?? '' },
+        orderBy: { id: 'asc' },
+      });
+      expect(audited.map(({ action }) => action)).toEqual([
+        'volume.created',
+        ...(step === 'volume' ? [] : ['volume.made']),
+        'volume.detached',
+      ]);
       expect(await replicas(app.id)).toEqual([here]);
     }
     // An ordinary deployment runs on the data it always had.
@@ -431,6 +540,31 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
     expect(
       created?.case === 'createContainer' && mounts(created.value).map(([source]) => source),
     ).toEqual(['data', 'cache'].map((name) => named(before, name).docker_name));
+  });
+
+  it('starts a stopped application again on its restored data', async () => {
+    const app = await application();
+    const before = await volumes(app.id);
+    const backupId = await backedUp(app, named(before, 'data'));
+    // A deployment that fails, then a stop: the release that served is the one that comes back.
+    const broken = await fixture.post(`${app.path}/deployments`, 'owner', {}).expect(201);
+    await serve((broken.body as Asked).deployment.id, { refuse: { pull: 'action failed' } });
+    const stop = await fixture.post(`${app.path}/stop`, 'owner', {}).expect(201);
+    await serve((stop.body as { id: string }).id);
+    expect(await replicas(app.id)).toEqual([]);
+    const { deployment } = (await ask(app, { data: backupId })).body as Asked;
+    expect(await finish(app.path, deployment.id)).toMatchObject({ state: 'succeeded' });
+    expect(await replicas(app.id)).toEqual([here]);
+    expect(named(await volumes(app.id), 'data').id).not.toBe(named(before, 'data').id);
+    // One that was never deployed has no release to start.
+    const fresh = await fixture
+      .post(`${fixture.environment}/applications`, 'owner', { config: config('never-deployed') })
+      .expect(201);
+    const { id } = fresh.body as { id: string };
+    const never = { id, name: 'never-deployed', path: `${fixture.environment}/applications/${id}` };
+    expect((await ask(never, { data: backupId })).body).toMatchObject({
+      code: 'application_never_deployed',
+    });
   });
 
   it('is given up like any deployment, and its server then gets no more addresses', async () => {
@@ -479,7 +613,7 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
       [{ data: '../../etc' }, {}, 400, undefined],
       [{}, {}, 400, undefined],
     ] as const) {
-      const answer = await ask(app, given as Readonly<Record<string, string>>, more);
+      const answer = await ask(app, given, more);
       expect([answer.status, code && (answer.body as { code: string }).code]).toEqual([
         status,
         code,
