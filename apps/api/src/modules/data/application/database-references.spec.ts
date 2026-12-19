@@ -27,9 +27,11 @@ const login = (password: string, retiredAt: Date | null = null): DatabaseLogin =
 function references(logins: Record<string, DatabaseLogin[]> = {}) {
   let reads = 0;
   const store = {
-    list: () => {
+    named: (_environment: unknown, names: readonly string[]) => {
       reads++;
-      return Promise.resolve([stored('main'), stored('audit'), stored('other')]);
+      return Promise.resolve(
+        ['main', 'audit', 'other'].filter((name) => names.includes(name)).map(stored),
+      );
     },
   } as unknown as DatabaseStore;
   const loginStore = {

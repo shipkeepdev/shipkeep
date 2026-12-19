@@ -98,6 +98,15 @@ describe('applications and databases over HTTP with PostgreSQL', () => {
     }
     expect((await admin.query('SELECT 1 FROM deployments')).rowCount).toBe(0);
     await becomes('running');
+    // However many databases the environment has, which its list does not all show.
+    const others = await admin.query(
+      `INSERT INTO databases
+       SELECT (jsonb_populate_record(d, jsonb_build_object(
+                'id', gen_random_uuid(), 'name', 'early-' || n))).*
+       FROM databases d, generate_series(1, 200) n WHERE d.id = $1`,
+      [database],
+    );
+    expect(others.rowCount).toBe(200);
     await fixture.post(deployments, 'owner', {}).expect(201);
   });
 

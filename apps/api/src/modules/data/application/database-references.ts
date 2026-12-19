@@ -61,11 +61,9 @@ export class DatabaseReferences implements ReferencedDatabases {
     { organizationId, projectId, environmentId }: DatabaseTarget,
     config: ShipkeepConfig,
   ): Promise<Map<string, StoredDatabase>> {
-    const names = new Set(databaseReferences(config).map(({ ref }) => ref));
-    if (!names.size) return new Map();
-    const all = await this.store.list({ organizationId, projectId, environmentId });
-    return new Map(
-      all.filter(({ database }) => names.has(database.name)).map((one) => [one.database.name, one]),
-    );
+    const names = [...new Set(databaseReferences(config).map(({ ref }) => ref))];
+    if (!names.length) return new Map();
+    const found = await this.store.named({ organizationId, projectId, environmentId }, names);
+    return new Map(found.map((one) => [one.database.name, one]));
   }
 }
