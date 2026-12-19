@@ -20,6 +20,7 @@ import {
   type DatabaseTarget,
   VOLUME_NAME,
 } from '../domain/database';
+import { rotationProblem } from '../domain/database-rotation';
 
 const MAX_LISTED = 200;
 const ROW = {
@@ -39,7 +40,8 @@ export class PrismaDatabaseStore implements DatabaseStore {
 
   async create(database: Database, place: DatabasePlace): Promise<void> {
     const { client } = this.unitOfWork;
-    const { memoryBytes, diskBytes, ...columns } = database;
+    // A new database has had no rotation.
+    const { memoryBytes, diskBytes, rotationProblem: _, ...columns } = database;
     const { organizationId, projectId, environmentId, createdAt, updatedAt } = database;
     const insertion = client.database.createMany({
       data: { ...columns, memoryBytes: BigInt(memoryBytes), diskBytes: BigInt(diskBytes) },
@@ -112,6 +114,8 @@ export class PrismaDatabaseStore implements DatabaseStore {
         updateFailure: to.updateFailure,
         rotationCuts: to.rotationCuts,
         rotationFailure: to.rotationFailure,
+        rotationProblem:
+          to.rotationProblem === null ? Prisma.DbNull : (to.rotationProblem as object | undefined),
         // Of the deletion that just ended, if any.
         removalConfirmationEnc: null,
         updatedAt: now,
@@ -214,6 +218,7 @@ function stored(
       database: {
         ...columns,
         state: databaseState(row.state),
+        rotationProblem: rotationProblem(row.rotationProblem),
         memoryBytes: Number(memoryBytes),
         diskBytes: Number(diskBytes),
       },

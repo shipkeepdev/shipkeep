@@ -17,6 +17,12 @@ export interface ReferencedDatabase {
   readonly allocationId: string;
 }
 
+/** Why an application cannot be deployed again now: a closed reason, and the sentence. */
+export interface RedeployRefusal {
+  readonly reason: 'maintenance' | 'quota' | 'other';
+  readonly message: string;
+}
+
 /** Those a sentence says another way. */
 const STATES: Partial<Record<DatabaseState, string>> = {
   creating: 'being created',

@@ -23,6 +23,7 @@ import {
   imageVersion,
   newerImage,
 } from '../domain/database';
+import { ROTATION_PROBLEMS, ROTATION_REASONS } from '../domain/database-rotation';
 import { ENGINES } from '../domain/engine-catalogue';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -135,6 +136,26 @@ export class DatabaseUpdateDto {
   @ApiProperty({ description: 'The minor version it brings.' }) version!: string;
   @ApiProperty({ description: 'The official image, by tag and digest.' }) image!: string;
 }
+export class RotationApplicationDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ enum: ROTATION_REASONS, description: 'Why it still has the old password.' })
+  reason!: string;
+}
+export class RotationProblemDto {
+  @ApiProperty({
+    enum: ROTATION_PROBLEMS,
+    description:
+      '`password_not_set`: the current password works. `password_unknown`: after a leak, its server did not say whether the new one was set. `applications_left`: the old one works, since these applications use it. `applications_cut`: it does not, and they still use it. `old_password_kept`: no application uses it, and it was not removed.',
+  })
+  code!: string;
+  @ApiProperty({ type: [RotationApplicationDto] }) applications!: RotationApplicationDto[];
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'What its server answered, in the words of `failure`.',
+  })
+  detail!: string | null;
+}
 export class DatabaseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
@@ -175,6 +196,12 @@ export class DatabaseDto {
       'Why the last rotation of its password did not finish, with the applications concerned.',
   })
   rotationFailure!: string | null;
+  @ApiProperty({
+    type: RotationProblemDto,
+    nullable: true,
+    description: 'What `rotationFailure` says, as a code and a list.',
+  })
+  rotationProblem!: RotationProblemDto | null;
   @ApiProperty({ description: 'Its name on the private network of its environment, for life.' })
   address!: string;
   @ApiProperty({ type: 'integer' }) port!: number;
@@ -203,6 +230,10 @@ export function databaseDto({ database, place, observed, address }: DatabaseView
     update: image === null ? null : { version: imageVersion(image) ?? database.major, image },
     updateFailure: database.updateFailure,
     rotationFailure: database.rotationFailure,
+    rotationProblem: database.rotationProblem && {
+      ...database.rotationProblem,
+      applications: [...database.rotationProblem.applications],
+    },
     address,
     port: DATABASE_PORT,
     server: { id: place.nodeId, name: place.nodeName },

@@ -7,11 +7,12 @@ import { PIPELINE_STORE, type PipelineStore } from '../../deployments/applicatio
 import { parseConfirmationToken } from '../../confirmations/domain/confirmation-token';
 import { DatabaseApplications } from '../../deployments/application/database-applications';
 import { WorkloadNetworks } from '../../deployments/application/workload-networks';
+import type { RedeployRefusal } from '../../deployments/domain/databases';
 import type { StepOutcome } from '../../deployments/domain/pipeline';
 import { type Database, isUnderway, outcomeOf, VOLUME_NAME } from '../domain/database';
 import { CONFIRMATION_PASSED, type DeletionStep, planDeletion } from '../domain/database-deletion';
 import { planDatabase } from '../domain/database-plan';
-import { planRotation } from '../domain/database-rotation';
+import { planRotation, type RotationProblem } from '../domain/database-rotation';
 
 import {
   configureAction,
@@ -230,7 +231,7 @@ export class DatabaseRuns {
       },
       steps,
     };
-    const refused = new Map<string, string>();
+    const refused = new Map<string, RedeployRefusal>();
     for (;;) {
       const users = await this.applications.using(database);
       const decision = planRotation({ ...context, users, refused }, now);
@@ -264,7 +265,9 @@ export class DatabaseRuns {
         case 'settle':
           // One the engine did not take was never given to anyone.
           await this.logins.forget(target, 'pending');
-          return this.settle(database, null, now, decision.failure ?? undefined);
+          return decision.failure === null
+            ? this.settle(database, null, now)
+            : this.settle(database, null, now, decision.failure, decision.problem);
       }
     }
   }
@@ -295,6 +298,7 @@ export class DatabaseRuns {
     failure: string | null,
     now: Date,
     undone?: string,
+    problem?: RotationProblem,
   ): Promise<'continue' | 'done'> {
     if (!isUnderway(database.state)) return 'done';
     const state = failure === null ? outcomeOf(database.state) : ('failed' as const);
@@ -314,7 +318,12 @@ export class DatabaseRuns {
       state,
       failure: failure?.slice(0, MAX_FAILURE) ?? null,
       ...update,
-      ...(rotating ? { rotationFailure: undone?.slice(0, MAX_FAILURE) ?? null } : {}),
+      ...(rotating
+        ? {
+            rotationFailure: undone?.slice(0, MAX_FAILURE) ?? null,
+            rotationProblem: problem ?? null,
+          }
+        : {}),
     };
     // Moved meanwhile: the next round reads it again.
     if (!(await this.store.move(database, to, now))) return 'continue';

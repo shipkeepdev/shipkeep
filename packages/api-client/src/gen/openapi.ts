@@ -2450,6 +2450,8 @@ export type components = {
             readonly port: number;
             /** @description Why the last rotation of its password did not finish, with the applications concerned. */
             readonly rotationFailure: string | null;
+            /** @description What `rotationFailure` says, as a code and a list. */
+            readonly rotationProblem: components["schemas"]["RotationProblemDto"] | null;
             readonly server: components["schemas"]["DatabaseServerDto"];
             /**
              * @description creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again.
@@ -3443,6 +3445,24 @@ export type components = {
              * @default false
              */
             readonly immediately: boolean;
+        };
+        readonly RotationApplicationDto: {
+            readonly name: string;
+            /**
+             * @description Why it still has the old password.
+             * @enum {string}
+             */
+            readonly reason: "deployment_failed" | "maintenance" | "quota" | "other";
+        };
+        readonly RotationProblemDto: {
+            readonly applications: readonly components["schemas"]["RotationApplicationDto"][];
+            /**
+             * @description `password_not_set`: the current password works. `password_unknown`: after a leak, its server did not say whether the new one was set. `applications_left`: the old one works, since these applications use it. `applications_cut`: it does not, and they still use it. `old_password_kept`: no application uses it, and it was not removed.
+             * @enum {string}
+             */
+            readonly code: "password_not_set" | "password_unknown" | "applications_left" | "applications_cut" | "old_password_kept";
+            /** @description What its server answered, in the words of `failure`. */
+            readonly detail: string | null;
         };
         readonly SecretDto: {
             /** Format: date-time */

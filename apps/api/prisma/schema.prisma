@@ -751,6 +751,8 @@ model Database {
   rotationCuts           Boolean         @default(false) @map("rotation_cuts")
   /// Why the last rotation did not finish, until the next one.
   rotationFailure        String?         @map("rotation_failure") @db.VarChar(512)
+  /// The same as a code and a list of applications (RotationProblem).
+  rotationProblem        Json?           @map("rotation_problem")
   /// While it is deleted: the confirmation its server checks, encrypted, until its step is asked.
   removalConfirmationEnc Bytes?          @map("removal_confirmation_enc")
   createdAt              DateTime        @map("created_at") @db.Timestamptz(6)

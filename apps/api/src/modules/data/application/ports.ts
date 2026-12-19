@@ -3,6 +3,7 @@ import type { Secret } from '@shipkeep/domain';
 import type { ObservedState, StopReason } from '../../deployments/domain/observations';
 import type { AgentActions } from '../../fleet/application/agent-actions';
 import type { Database, DatabasePlace, DatabaseState, DatabaseTarget } from '../domain/database';
+import type { RotationProblem } from '../domain/database-rotation';
 
 /** A database as stored, with its place and what its server last said of its container. */
 export interface StoredDatabase {
@@ -50,6 +51,7 @@ export interface DatabaseStore {
       readonly updateFailure?: string | null;
       readonly rotationCuts?: boolean;
       readonly rotationFailure?: string | null;
+      readonly rotationProblem?: RotationProblem | null;
     },
     now: Date,
   ): Promise<boolean>;

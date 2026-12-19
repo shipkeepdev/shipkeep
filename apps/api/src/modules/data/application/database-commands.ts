@@ -126,6 +126,7 @@ export class DatabaseCommands {
         updateFailure: null,
         rotationCuts: false,
         rotationFailure: null,
+        rotationProblem: null,
         createdAt: now,
         updatedAt: now,
       };
@@ -218,6 +219,7 @@ export class DatabaseCommands {
         operation: database.operation + 1,
         rotationCuts: immediately,
         rotationFailure: null,
+        rotationProblem: null,
       };
       if (!(await this.store.move(database, next, now))) ask(state, 'rotate');
       const logins = await this.logins.list({ ...target, databaseId: id });

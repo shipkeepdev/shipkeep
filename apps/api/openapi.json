@@ -12950,6 +12950,62 @@
           "image"
         ]
       },
+      "RotationApplicationDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "deployment_failed",
+              "maintenance",
+              "quota",
+              "other"
+            ],
+            "description": "Why it still has the old password."
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ]
+      },
+      "RotationProblemDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "password_not_set",
+              "password_unknown",
+              "applications_left",
+              "applications_cut",
+              "old_password_kept"
+            ],
+            "description": "`password_not_set`: the current password works. `password_unknown`: after a leak, its server did not say whether the new one was set. `applications_left`: the old one works, since these applications use it. `applications_cut`: it does not, and they still use it. `old_password_kept`: no application uses it, and it was not removed."
+          },
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RotationApplicationDto"
+            }
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What its server answered, in the words of `failure`."
+          }
+        },
+        "required": [
+          "code",
+          "applications",
+          "detail"
+        ]
+      },
       "DatabaseServerDto": {
         "type": "object",
         "properties": {
@@ -13090,6 +13146,17 @@
             ],
             "description": "Why the last rotation of its password did not finish, with the applications concerned."
           },
+          "rotationProblem": {
+            "description": "What `rotationFailure` says, as a code and a list.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RotationProblemDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "address": {
             "type": "string",
             "description": "Its name on the private network of its environment, for life."
@@ -13126,6 +13193,7 @@
           "update",
           "updateFailure",
           "rotationFailure",
+          "rotationProblem",
           "address",
           "port",
           "server",

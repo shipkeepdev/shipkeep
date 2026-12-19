@@ -2,6 +2,7 @@ import { ConflictError, InvalidInputError, Secret } from '@shipkeep/domain';
 
 import { compareVersions, parseReleaseVersion } from '../../fleet/domain/agent-upgrade';
 
+import type { RotationProblem } from './database-rotation';
 import { ENGINES } from './engine-catalogue';
 
 /**
@@ -66,6 +67,7 @@ export interface Database extends DatabaseTarget {
   readonly rotationCuts: boolean;
   /** Why the last rotation did not finish, until the next one. */
   readonly rotationFailure: string | null;
+  readonly rotationProblem: RotationProblem | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
