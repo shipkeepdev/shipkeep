@@ -392,7 +392,11 @@ function restorePrevious(context: PipelineContext): PipelineDecision {
   const back = context.serving.filter(
     (replica) => !restarted.refused.has(restart(replica)) && asked(`page:${replica.nodeId}`),
   );
-  const checks = healthChecks(context, back);
+  // One that never stopped answers already, and its health check would start by waiting.
+  const checks = healthChecks(
+    context,
+    back.filter((replica) => asked(`stop:${replica.container}`)),
+  );
   const unasked = checks.filter((step) => !context.steps.has(step.key));
   if (unasked.length) return { kind: 'run', steps: unasked };
   // Only its end counts: a release that does not answer serves as it did before.
