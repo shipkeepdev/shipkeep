@@ -1793,7 +1793,7 @@ export type components = {
              * @description The typed action (SPEC 3.3).
              * @enum {string}
              */
-            readonly kind: "ensureNetwork" | "pullImage" | "buildImage" | "createContainer" | "startContainer" | "stopContainer" | "removeContainer" | "ensureVolume" | "removeVolume" | "healthCheck" | "upsertRoute" | "removeRoute" | "runReleaseTask" | "execSession" | "backupVolume" | "restoreVolume" | "dumpDatabase" | "restoreDatabase" | "configurePeers" | "collectFacts" | "upgradeAgent" | "stopStatefulWorkloads" | "upgradeControlPlane" | "configurePrivateNetwork";
+            readonly kind: "ensureNetwork" | "pullImage" | "buildImage" | "createContainer" | "startContainer" | "stopContainer" | "removeContainer" | "ensureVolume" | "removeVolume" | "healthCheck" | "upsertRoute" | "removeRoute" | "runReleaseTask" | "execSession" | "backupVolume" | "restoreVolume" | "dumpDatabase" | "restoreDatabase" | "configurePeers" | "collectFacts" | "upgradeAgent" | "stopStatefulWorkloads" | "upgradeControlPlane" | "configurePrivateNetwork" | "configureDatabase";
             /** Format: uuid */
             readonly nodeId: string;
             readonly nodeName: string;
@@ -1803,7 +1803,7 @@ export type components = {
              */
             readonly outcome: "in_progress" | "succeeded" | "refused" | "failed" | "expired" | "cancelled" | "compensated";
             /** @enum {string|null} */
-            readonly reason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "unknown" | null;
+            readonly reason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "database_not_ready" | "database_missing" | "unknown" | null;
             readonly result: components["schemas"]["AgentActionResultDto"] | null;
             /** @enum {string} */
             readonly state: "queued" | "pending" | "running" | "succeeded" | "failed" | "cancelled" | "compensating" | "compensated" | "expired";
@@ -1855,7 +1855,7 @@ export type components = {
              * @description Why the agent refused or failed the upgrade, when `reason` is `action_failed`.
              * @enum {string|null}
              */
-            readonly actionReason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "unknown" | null;
+            readonly actionReason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "database_not_ready" | "database_missing" | "unknown" | null;
             /**
              * Format: uuid
              * @description The server whose turn it was.
@@ -2229,6 +2229,8 @@ export type components = {
              * @enum {string|null}
              */
             readonly maintenance: "enter" | "leave" | null;
+            /** @description True when the previous release stops before the new one starts (`deploy.strategy: recreate`, ADR 0038): the deployment then goes through `stopping`. */
+            readonly recreate: boolean;
             /** @description True when a release command runs before the switch. */
             readonly release: boolean;
             /** Format: uuid */
@@ -2236,7 +2238,7 @@ export type components = {
             /** Format: date-time */
             readonly startedAt: string;
             /** @enum {string} */
-            readonly state: "queued" | "building" | "built" | "releasing" | "scheduling" | "starting" | "health_checking" | "switching" | "draining" | "succeeded" | "failed" | "cancelled" | "rolled_back";
+            readonly state: "queued" | "building" | "built" | "stopping" | "releasing" | "scheduling" | "starting" | "health_checking" | "switching" | "draining" | "succeeded" | "failed" | "cancelled" | "rolled_back";
             /** @description True for a stop: nothing is started, and the routes and running replicas are removed. */
             readonly stop: boolean;
             /** @enum {string} */
@@ -2253,11 +2255,11 @@ export type components = {
              */
             readonly at: string;
             /** @enum {string|null} */
-            readonly from: "queued" | "building" | "built" | "releasing" | "scheduling" | "starting" | "health_checking" | "switching" | "draining" | "succeeded" | "failed" | "cancelled" | "rolled_back" | null;
+            readonly from: "queued" | "building" | "built" | "stopping" | "releasing" | "scheduling" | "starting" | "health_checking" | "switching" | "draining" | "succeeded" | "failed" | "cancelled" | "rolled_back" | null;
             /** @description For `failed`. */
             readonly reason: string | null;
             /** @enum {string} */
-            readonly to: "queued" | "building" | "built" | "releasing" | "scheduling" | "starting" | "health_checking" | "switching" | "draining" | "succeeded" | "failed" | "cancelled" | "rolled_back";
+            readonly to: "queued" | "building" | "built" | "stopping" | "releasing" | "scheduling" | "starting" | "health_checking" | "switching" | "draining" | "succeeded" | "failed" | "cancelled" | "rolled_back";
         };
         readonly DeploymentTimelineDto: {
             /** @description Agent actions the deployment requested, oldest first, at most 200. */

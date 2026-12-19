@@ -139,7 +139,8 @@ export class PrismaObservationStore implements ObservationStore {
              EXISTS (
                SELECT 1 FROM deployments d
                WHERE d.application_id = a.id
-                 AND d.state NOT IN ('succeeded', 'failed', 'cancelled', 'rolled_back')
+                 AND (d.restoring
+                   OR d.state NOT IN ('succeeded', 'failed', 'cancelled', 'rolled_back'))
              ) AS deploying
       FROM applications a
       WHERE a.organization_id = ${organizationId}::uuid

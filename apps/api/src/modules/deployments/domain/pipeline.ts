@@ -97,6 +97,12 @@ export interface PipelineContext {
    * them, since a deployment can change `domains` (issue #485). Empty when nothing was routed.
    */
   readonly previousHosts: readonly string[];
+  /**
+   * Those of `previous` that serve: the replicas of its newest release. A release whose draining
+   * failed leaves its older ones placed, stopped or not: a `recreate` deployment that ends before
+   * its switch starts the serving ones again, and only those (ADR 0038).
+   */
+  readonly serving: readonly Allocation[];
   /** Outcomes of this deployment's agent actions, by idempotency key. */
   readonly steps: ReadonlyMap<string, StepOutcome>;
 }
@@ -161,7 +167,9 @@ export type PipelineDecision =
   | { readonly kind: 'run'; readonly steps: readonly PipelineStep[] }
   /** The current stage is complete: move the aggregate to its next state. */
   | { readonly kind: 'advance' }
-  | { readonly kind: 'fail'; readonly reason: string };
+  | { readonly kind: 'fail'; readonly reason: string }
+  /** A `recreate` deployment has put the previous release back, or gave up and says so. */
+  | { readonly kind: 'restored'; readonly problem: string | null };
 
 type Progress =
   | { readonly status: 'done' }
@@ -169,6 +177,12 @@ type Progress =
   | { readonly status: 'failed'; readonly reason: string };
 
 const IN_FLIGHT: ReadonlySet<StepState> = new Set(['queued', 'pending', 'running']);
+/** An action that may still act on its server, or undo what it did. */
+const UNSETTLED: ReadonlySet<StepState> = new Set([...IN_FLIGHT, 'compensating']);
+/** The steps that start or stop a container, or change a route. */
+const ACTING: ReadonlySet<string> = new Set(['page', 'stop', 'task', 'create', 'start', 'route']);
+/** How many refusals of one step a restoration takes before it gives up on it. */
+const MAX_REFUSALS = 5;
 const MAX_DRAIN_MS = 5 * 60_000;
 const STOP_TIMEOUT_MS = 10_000;
 const HEALTH_GRACE_MS = 2 * 60_000;
@@ -182,7 +196,8 @@ const DEFAULT_RELEASE_TIMEOUT_MS = 10 * 60_000;
  */
 export function plan(context: PipelineContext): PipelineDecision {
   const { deployment, release } = context;
-  if (isFinished(deployment.state)) return { kind: 'done' };
+  if (isFinished(deployment.state))
+    return deployment.restoring ? restorePrevious(context) : { kind: 'done' };
   const failure = failedStep(context);
   if (failure) return { kind: 'fail', reason: failure };
   switch (deployment.state) {
@@ -199,6 +214,8 @@ export function plan(context: PipelineContext): PipelineDecision {
       return decide(context, build(context));
     case 'built':
       return { kind: 'advance' };
+    case 'stopping':
+      return decide(context, stopPrevious(context));
     case 'releasing':
       return decide(context, releaseTask(context));
     case 'scheduling':
@@ -227,50 +244,219 @@ export function recovery(context: PipelineContext, routing: RoutingOutcome): Pip
   if (routing === 'new_release_serving') return [];
   const steps: PipelineStep[] = [];
   if (routing === 'restore_previous') {
-    // The route as it was: the previous release's hostnames, not this release's (issue #485).
     const hosts = context.previousHosts;
     const previous = byNode(context.previous);
     const added = byNode(context.allocations);
     // Leaving maintenance was interrupted: the page goes back on every node, as it was.
     const page = context.deployment.plan.maintenance === 'leave';
     if (hosts.length)
-      for (const [nodeId, replicas] of previous)
-        steps.push({
-          kind: 'upsert_route',
-          key: key(context, `restore:${nodeId}`),
-          nodeId,
-          routeId: context.application.id,
-          hosts: [...hosts],
-          upstreams: page
-            ? []
-            : replicas.map((replica) => ({ container: replica.container, port: replica.port })),
-          drainMs: 0,
-          ...(page ? { maintenance: true } : {}),
-        });
+      for (const [nodeId, replicas] of previous) {
+        const route = restoreRoute(context, nodeId, page ? [] : replicas);
+        steps.push(page ? { ...route, maintenance: true } : route);
+      }
     // A node the switch may have routed loses that route when it had none before: it hosts only
     // new replicas, or nothing was routed before this deployment.
     for (const nodeId of added.keys())
-      if (!hosts.length || !previous.has(nodeId))
-        steps.push({
-          kind: 'remove_route',
-          key: key(context, `unroute-new:${nodeId}`),
+      if (!hosts.length || !previous.has(nodeId)) steps.push(unrouteNew(context, nodeId));
+  }
+  return [...steps, ...createdReplicas(context)];
+}
+
+/**
+ * A `recreate` deployment on its way to the release command (ADR 0038): the new release is placed
+ * and its image pulled while the previous one still serves; the maintenance page takes the routes
+ * once the requests under way have drained; then every previous replica stops. They are kept, and
+ * removed once the new release serves.
+ */
+function stopPrevious(context: PipelineContext): Progress | PipelineDecision {
+  const image = context.release.pinnedImage;
+  if (!image) return { status: 'failed', reason: 'The image is not resolved.' };
+  if (!context.allocations.length) return place(context);
+  const prepared = all(
+    context.allocations.map(
+      (allocation) =>
+        networkWait(context, allocation, `net:${allocation.nodeId}`) ??
+        chain(context, prepare(context, allocation, image)),
+    ),
+  );
+  if (prepared.status !== 'done') return prepared;
+  const routed = context.previousHosts.length ? byNode(context.serving).keys() : [];
+  const pages = all(
+    [...routed].map((nodeId) =>
+      chain(context, [
+        {
+          kind: 'upsert_route',
+          key: key(context, `page:${nodeId}`),
           nodeId,
           routeId: context.application.id,
-          drainMs: 0,
-        });
+          hosts: [...context.previousHosts],
+          upstreams: [],
+          drainMs: drainMs(context),
+          maintenance: true,
+        },
+      ]),
+    ),
+  );
+  if (pages.status !== 'done') return pages;
+  return all(context.previous.map((replica) => chain(context, [stopReplica(context, replica)])));
+}
+
+/**
+ * Puts the previous release back after a `recreate` deployment that failed or was cancelled before
+ * its switch was over (ADR 0038), from what its steps did, so that it resumes after any restart:
+ * 1. the actions under way end: one could still start a container of the new release;
+ * 2. the new release goes: its routes where nothing was routed before, its task, its replicas;
+ * 3. the previous replicas that were asked to stop start again;
+ * 4. their routes come back, on the servers that were asked for the page.
+ * Each waits for the one before it, so the two releases never run together.
+ */
+function restorePrevious(context: PipelineContext): PipelineDecision {
+  const asked = (step: string) => context.steps.has(key(context, step));
+  for (const [stepKey, { state }] of context.steps)
+    if (UNSETTLED.has(state) && ACTING.has(stepName(context, stepKey) ?? ''))
+      return { kind: 'run', steps: [] };
+
+  const removed = attempt(context, [
+    ...[...byNode(context.allocations).keys()]
+      .filter((nodeId) => asked(`route:${nodeId}`) && !asked(`page:${nodeId}`))
+      .map((nodeId) => unrouteNew(context, nodeId)),
+    ...interruptedTask(context),
+    ...createdReplicas(context),
+  ]);
+  if (removed.steps) return { kind: 'run', steps: removed.steps };
+  // The new release may still run: starting the previous one beside it could be worse.
+  if (removed.refused.size) return { kind: 'restored', problem: NOT_RESTORED };
+
+  const restart = (replica: Allocation) => key(context, `restart:${replica.container}`);
+  const restarted = attempt(
+    context,
+    context.serving
+      .filter((replica) => asked(`stop:${replica.container}`))
+      .map((replica) => ({
+        kind: 'start_container',
+        key: restart(replica),
+        nodeId: replica.nodeId,
+        containerId: replica.container,
+      })),
+  );
+  if (restarted.steps) return { kind: 'run', steps: restarted.steps };
+
+  // The replicas that came back serve, also when another one did not.
+  const routed = attempt(
+    context,
+    [...byNode(context.serving.filter((replica) => !restarted.refused.has(restart(replica))))]
+      .filter(([nodeId]) => asked(`page:${nodeId}`))
+      .map(([nodeId, replicas]) => restoreRoute(context, nodeId, replicas)),
+  );
+  if (routed.steps) return { kind: 'run', steps: routed.steps };
+  const problem = restarted.refused.size || routed.refused.size ? NOT_RESTORED : null;
+  return { kind: 'restored', problem };
+}
+
+const NOT_RESTORED =
+  'The previous release could not be put back: check its server, then deploy again.';
+
+/**
+ * Asks for each step until it succeeds. One its server was too late for (`expired`, after it was
+ * out of reach) is asked again without limit, one it refused `MAX_REFUSALS` times, each time under
+ * a new key. `steps` holds what is left to ask, or nothing while the servers work, and is absent
+ * once every step has succeeded or been given up, by key in `refused`.
+ */
+function attempt(
+  context: PipelineContext,
+  wanted: readonly PipelineStep[],
+): { readonly steps?: readonly PipelineStep[]; readonly refused: ReadonlySet<string> } {
+  const refused = new Set<string>();
+  const missing: PipelineStep[] = [];
+  let waiting = false;
+  for (const step of wanted) {
+    let refusals = 0;
+    for (let round = 1; ; round++) {
+      const next = round === 1 ? step.key : `${step.key}:r${String(round)}`;
+      const state = context.steps.get(next)?.state;
+      if (state === 'succeeded') break;
+      if (refusals === MAX_REFUSALS) {
+        refused.add(step.key);
+        break;
+      }
+      if (state === undefined) missing.push({ ...step, key: next });
+      if (state === undefined || UNSETTLED.has(state)) {
+        waiting = true;
+        break;
+      }
+      if (state !== 'expired') refusals++;
+    }
   }
-  for (const allocation of context.allocations)
-    if (
-      context.steps.get(key(context, `create:${String(allocation.index)}`))?.state === 'succeeded'
+  return waiting ? { steps: missing, refused } : { refused };
+}
+
+/** The release task's container, when no one knows that the task ended and left nothing. */
+function interruptedTask(context: PipelineContext): PipelineStep[] {
+  const state = context.steps.get(key(context, 'task'))?.state;
+  const first = context.allocations.find((allocation) => allocation.index === 0);
+  if (!first || (state !== 'failed' && state !== 'expired')) return [];
+  const container = containerName(context.application, context.release.number, 'release');
+  return [
+    {
+      kind: 'remove_container',
+      key: key(context, `remove:${container}`),
+      nodeId: first.nodeId,
+      container,
+    },
+  ];
+}
+
+/** The new replicas that were created. They never served, so a forced removal loses nothing. */
+function createdReplicas(context: PipelineContext): PipelineStep[] {
+  return context.allocations
+    .filter(
+      ({ index }) =>
+        context.steps.get(key(context, `create:${String(index)}`))?.state === 'succeeded',
     )
-      // These replicas never served traffic, so a forced removal loses nothing.
-      steps.push({
-        kind: 'remove_container',
-        key: key(context, `cleanup:${String(allocation.index)}`),
-        nodeId: allocation.nodeId,
-        container: allocation.container,
-      });
-  return steps;
+    .map((allocation) => ({
+      kind: 'remove_container',
+      key: key(context, `cleanup:${String(allocation.index)}`),
+      nodeId: allocation.nodeId,
+      container: allocation.container,
+    }));
+}
+
+/** Removes the route a switch added on a server where nothing was routed before. */
+function unrouteNew(context: PipelineContext, nodeId: string): PipelineStep {
+  return {
+    kind: 'remove_route',
+    key: key(context, `unroute-new:${nodeId}`),
+    nodeId,
+    routeId: context.application.id,
+    drainMs: 0,
+  };
+}
+
+/** The route as it was: the previous release's hostnames, not this release's (issue #485). */
+function restoreRoute(
+  context: PipelineContext,
+  nodeId: string,
+  replicas: readonly Allocation[],
+): Extract<PipelineStep, { kind: 'upsert_route' }> {
+  return {
+    kind: 'upsert_route',
+    key: key(context, `restore:${nodeId}`),
+    nodeId,
+    routeId: context.application.id,
+    hosts: [...context.previousHosts],
+    upstreams: replicas.map((replica) => ({ container: replica.container, port: replica.port })),
+    drainMs: 0,
+  };
+}
+
+function stopReplica(context: PipelineContext, replica: Allocation): PipelineStep {
+  return {
+    kind: 'stop_container',
+    key: key(context, `stop:${replica.container}`),
+    nodeId: replica.nodeId,
+    container: replica.container,
+    timeoutMs: STOP_TIMEOUT_MS,
+  };
 }
 
 function decide(context: PipelineContext, progress: Progress | PipelineDecision): PipelineDecision {
@@ -327,10 +513,8 @@ function releaseTask(context: PipelineContext): Progress | PipelineDecision {
   if (!first) return place(context);
   const image = context.release.pinnedImage;
   if (!image) return { status: 'failed', reason: 'The image is not resolved.' };
-  if (waitsForItsNetwork(first) && !context.steps.has(key(context, 'task')))
-    return first.routed?.waitedOut
-      ? { status: 'failed', reason: NETWORK_NOT_NAMED }
-      : { status: 'pending', steps: [] };
+  const wait = networkWait(context, first, 'task');
+  if (wait) return wait;
   return chain(context, [
     ...prepare(context, first, image),
     {
@@ -359,20 +543,26 @@ const NETWORK_NOT_NAMED =
 
 /**
  * A replica on a routed network waits until its server holds a private network set that names
- * the network's /27: the agent creates no routed network its set does not name (ADR 0034).
+ * the network's /27: the agent creates no routed network its set does not name (ADR 0034). The
+ * wait is over once `step` was asked for.
  */
-function waitsForItsNetwork(allocation: Allocation): boolean {
-  return allocation.routed !== undefined && !allocation.routed.named;
+function networkWait(
+  context: PipelineContext,
+  { routed }: Allocation,
+  step: string,
+): Progress | undefined {
+  if (!routed || routed.named || context.steps.has(key(context, step))) return undefined;
+  return routed.waitedOut
+    ? { status: 'failed', reason: NETWORK_NOT_NAMED }
+    : { status: 'pending', steps: [] };
 }
 
 function replica(context: PipelineContext, allocation: Allocation): Progress {
   const image = context.release.pinnedImage;
   if (!image) return { status: 'failed', reason: 'The image is not resolved.' };
   const create = key(context, `create:${String(allocation.index)}`);
-  if (waitsForItsNetwork(allocation) && !context.steps.has(create))
-    return allocation.routed?.waitedOut
-      ? { status: 'failed', reason: NETWORK_NOT_NAMED }
-      : { status: 'pending', steps: [] };
+  const wait = networkWait(context, allocation, `create:${String(allocation.index)}`);
+  if (wait) return wait;
   const prepared = chain(context, [
     ...prepare(context, allocation, image),
     {
@@ -481,19 +671,14 @@ function drain(context: PipelineContext): Progress {
           key: key(context, `unroute:${nodeId}`),
           nodeId,
           routeId: context.application.id,
-          drainMs: drainMs(context),
+          // With `recreate` it serves the maintenance page: nothing is under way.
+          drainMs: context.deployment.plan.recreate ? 0 : drainMs(context),
         },
       ]),
     );
   const stops = context.previous.map((replica) =>
     chain(context, [
-      {
-        kind: 'stop_container',
-        key: key(context, `stop:${replica.container}`),
-        nodeId: replica.nodeId,
-        container: replica.container,
-        timeoutMs: STOP_TIMEOUT_MS,
-      },
+      stopReplica(context, replica),
       // Stopped replicas would pile up on disk; a rollback deploys new containers anyway.
       {
         kind: 'remove_container',
@@ -526,16 +711,16 @@ function all(progress: readonly Progress[]): Progress {
 
 /** Any final, unsuccessful outcome of this deployment's actions stops it (SPEC 5.1). */
 function failedStep(context: PipelineContext): string | undefined {
-  const prefix = key(context, '');
   for (const [stepKey, outcome] of context.steps) {
-    if (!stepKey.startsWith(prefix) || IN_FLIGHT.has(outcome.state)) continue;
+    const step = stepName(context, stepKey);
+    if (step === undefined || IN_FLIGHT.has(outcome.state)) continue;
     if (outcome.state === 'succeeded') {
       if (outcome.exitCode !== undefined && outcome.exitCode !== 0)
         return `The release command exited with code ${String(outcome.exitCode)}.`;
       if (outcome.healthy === false) return 'A replica did not become healthy.';
       continue;
     }
-    const step = stepKey.slice(prefix.length).split(':')[0] ?? 'step';
+    if (step === 'page' && outcome.reason === 'invalid_input') return AGENT_WITHOUT_PAGE;
     const pull = step === 'pull' && outcome.reason ? PULL_FAILURES[outcome.reason] : undefined;
     if (pull) return pull;
     const built = step === 'build' && outcome.reason ? BUILD_FAILURES[outcome.reason] : undefined;
@@ -547,6 +732,10 @@ function failedStep(context: PipelineContext): string | undefined {
   }
   return undefined;
 }
+
+/** An agent from before the maintenance page (ADR 0025): it refuses a route without upstream. */
+const AGENT_WITHOUT_PAGE =
+  'The server refused the maintenance page, which visitors see while a recreate deployment replaces the release: its agent is too old. Update it, then deploy again.';
 
 /** A read-only root refused because the image declares a volume nothing mounts (ADR 0022). */
 const IMAGE_VOLUME_UNDECLARED =
@@ -645,6 +834,12 @@ function domains(config: ShipkeepConfig): string[] {
 
 function drainMs(context: PipelineContext): number {
   return Math.min(durationMs(context.release.config.deploy?.drain_timeout, 30_000), MAX_DRAIN_MS);
+}
+
+/** The name of one of this deployment's steps, without what it is about: `stop` of `stop:sk-…`. */
+function stepName(context: PipelineContext, stepKey: string): string | undefined {
+  const prefix = key(context, '');
+  return stepKey.startsWith(prefix) ? stepKey.slice(prefix.length).split(':')[0] : undefined;
 }
 
 /** Idempotency key of a deployment step: `d:<deployment>:<step>` (agent grammar, ≤ 128). */

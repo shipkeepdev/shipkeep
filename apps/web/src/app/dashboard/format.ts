@@ -55,6 +55,9 @@ export function deploymentStatus(
       return { label: 'cancelled', color: GREY };
     case 'rolled_back':
       return { label: 'rolled back', color: AMBER };
+    case 'stopping':
+      // Not the application: the release a `recreate` deployment replaces (ADR 0038).
+      return { label: 'stopping the previous release', color: BLUE };
     case 'health_checking':
       return { label: 'health check', color: BLUE };
     default:

@@ -6,6 +6,7 @@ import {
   type DeploymentState,
   isActive,
   nextState,
+  restored,
   rollBack,
   stop,
 } from './deployment.js';
@@ -60,6 +61,85 @@ describe('SPEC 5.1 deployment state machine', () => {
     expect(walk({ build: false, release: true })).toEqual(
       expect.not.arrayContaining(['building', 'built']),
     );
+  });
+
+  describe('a deployment that stops the previous release first (recreate, ADR 0038)', () => {
+    const recreate = { build: true, release: true, recreate: true };
+    const window = [
+      'stopping',
+      'releasing',
+      'scheduling',
+      'starting',
+      'health_checking',
+      'switching',
+    ] as const;
+
+    it('stops it before the release command, and no other plan does', () => {
+      expect(walk(recreate)).toEqual([
+        'queued',
+        'building',
+        'built',
+        'stopping',
+        'releasing',
+        'scheduling',
+        'starting',
+        'health_checking',
+        'switching',
+        'draining',
+        'succeeded',
+      ]);
+      expect(walk({ build: false, release: false, recreate: true })).toEqual([
+        'queued',
+        'stopping',
+        'scheduling',
+        'starting',
+        'health_checking',
+        'switching',
+        'draining',
+        'succeeded',
+      ]);
+      for (const plan of plans) expect(walk(plan)).not.toContain('stopping');
+      // A stop or a maintenance change replaces no release, whatever the rest of the plan says.
+      for (const only of [{ stop: true }, { maintenance: 'enter' as const }])
+        expect(walk({ ...recreate, ...only })).not.toContain('stopping');
+    });
+
+    it('puts the previous release back when it ends between its stop and the switch', () => {
+      for (const state of DEPLOYMENT_STATES.filter(isActive))
+        for (const outcome of ['failed', 'cancelled'] as const) {
+          const ended = stop(deployment(state, recreate), outcome, 'x', now);
+          const holds = (window as readonly DeploymentState[]).includes(state);
+          expect(ended.deployment.restoring ?? false, state).toBe(holds);
+          expect(ended.routing, state).toBe(
+            holds ? 'restore_previous' : state === 'draining' ? 'new_release_serving' : 'untouched',
+          );
+          // With a rolling plan the previous release never stopped: nothing is to start again.
+          expect(stop(deployment(state), outcome, 'x', now).deployment).not.toHaveProperty(
+            'restoring',
+          );
+        }
+    });
+
+    it('ends the restoration once, and says when the previous release did not come back', () => {
+      const failed = stop(deployment('starting', recreate), 'failed', 'Too slow.', now).deployment;
+      expect(restored(failed, null)).toMatchObject({
+        state: 'failed',
+        restoring: false,
+        error: 'Too slow.',
+      });
+      expect(restored(failed, 'It did not start again.').error).toBe(
+        'Too slow. It did not start again.',
+      );
+      const cancelled = stop(deployment('starting', recreate), 'cancelled', null, now).deployment;
+      expect(restored(cancelled, 'It did not start again.').error).toBe('It did not start again.');
+      // The reason it failed is cut before what follows it: both stay readable.
+      const long = stop(deployment('starting', recreate), 'failed', 'x'.repeat(600), now);
+      const error = restored(long.deployment, 'It did not start again.').error ?? '';
+      expect(error).toHaveLength(512);
+      expect(error.endsWith('… It did not start again.')).toBe(true);
+      for (const other of [deployment('starting', recreate), restored(failed, null)])
+        expect(() => restored(other, null)).toThrow('cannot finish restoring');
+    });
   });
 
   it('only drains for a stop: nothing is built, released, placed or started', () => {
