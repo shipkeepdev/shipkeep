@@ -64,12 +64,21 @@ describe('a managed database on a real server', () => {
     });
   }, 300_000);
   afterAll(async () => {
-    await (server as RealServer | undefined)?.close();
-    await (fixture as typeof fixture | undefined)?.close();
-    await (logs as typeof logs | undefined)?.stop();
-    for (const [name, value] of Object.entries(previous))
-      if (value === undefined) Reflect.deleteProperty(process.env, name);
-      else process.env[name] = value;
+    try {
+      await (server as RealServer | undefined)?.close();
+    } finally {
+      try {
+        await (fixture as typeof fixture | undefined)?.close();
+      } finally {
+        try {
+          await (logs as typeof logs | undefined)?.stop();
+        } finally {
+          for (const [name, value] of Object.entries(previous))
+            if (value === undefined) Reflect.deleteProperty(process.env, name);
+            else process.env[name] = value;
+        }
+      }
+    }
   }, 120_000);
 
   async function until(what: string, ready: () => Promise<boolean>): Promise<void> {

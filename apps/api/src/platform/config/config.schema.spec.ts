@@ -163,6 +163,17 @@ describe('parseConfig', () => {
       expect(() => parseConfig({ ...minimal, [name]: value }), `${name}=${value}`).toThrow(name);
   });
 
+  it('opens to backup storages only the private networks the operator lists (ADR 0038)', () => {
+    const read = (value: string) =>
+      parseConfig({ ...minimal, SHIPKEEP_BACKUP_PRIVATE_NETWORKS: value })
+        .SHIPKEEP_BACKUP_PRIVATE_NETWORKS;
+    expect(parseConfig(minimal).SHIPKEEP_BACKUP_PRIVATE_NETWORKS).toBeUndefined();
+    expect(read('')).toBeUndefined();
+    expect(read('192.168.10.0/24, 10.0.0.5/32')).toEqual(['192.168.10.0/24', '10.0.0.5/32']);
+    for (const value of ['true', '0.0.0.0/0', '127.0.0.1/32', '169.254.169.254/32', '10.0.0.5'])
+      expect(() => read(value), value).toThrow(/SHIPKEEP_BACKUP_PRIVATE_NETWORKS/);
+  });
+
   it('coerces and bounds numbers', () => {
     expect(parseConfig({ ...minimal, API_PORT: '8080' }).API_PORT).toBe(8080);
     expect(() => parseConfig({ ...minimal, API_PORT: '70000' })).toThrow(/API_PORT/);

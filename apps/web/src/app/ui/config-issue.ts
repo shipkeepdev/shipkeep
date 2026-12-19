@@ -59,6 +59,7 @@ const FRENCH: readonly (readonly [RegExp, (match: RegExpExecArray) => string | n
   [/^is already the name of another volume$/, () => "est déjà le nom d'un autre volume"],
   [/^is already mounted$/, () => 'est déjà monté'],
   [/^must be outside (\/.+) and (\/\S+)$/, (m) => `doit être hors de ${m[1]} et ${m[2]}`],
+  [/^is already declared in (env|secrets|databases)$/, (m) => `est déjà une variable de ${m[1]}`],
   [
     /^must be at most the interval, (\w+) by default$/,
     (m) => `doit être au plus l'intervalle, ${m[1]} par défaut`,
@@ -67,7 +68,6 @@ const FRENCH: readonly (readonly [RegExp, (match: RegExpExecArray) => string | n
     /^must be at least the timeout, (\w+) by default$/,
     (m) => `doit être au moins le délai d'attente, ${m[1]} par défaut`,
   ],
-  [/^is already declared in (env|secrets|databases)$/, (m) => `est déjà une variable de ${m[1]}`],
   [/^is too long to be counted$/, () => 'est trop long pour être compté'],
   [/^document exceeds (\d+) bytes$/, (m) => `le document dépasse ${m[1]} octets`],
   [/^invalid YAML$/, () => 'YAML invalide'],

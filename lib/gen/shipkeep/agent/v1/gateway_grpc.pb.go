@@ -28,6 +28,7 @@ const (
 	AgentGatewayService_Connect_FullMethodName          = "/shipkeep.agent.v1.AgentGatewayService/Connect"
 	AgentGatewayService_ExecStream_FullMethodName       = "/shipkeep.agent.v1.AgentGatewayService/ExecStream"
 	AgentGatewayService_ShipLogs_FullMethodName         = "/shipkeep.agent.v1.AgentGatewayService/ShipLogs"
+	AgentGatewayService_SignTransfer_FullMethodName     = "/shipkeep.agent.v1.AgentGatewayService/SignTransfer"
 )
 
 // AgentGatewayServiceClient is the client API for AgentGatewayService service.
@@ -44,6 +45,9 @@ type AgentGatewayServiceClient interface {
 	ExecStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ExecStreamRequest, ExecStreamResponse], error)
 	// Container logs, in acknowledged batches (ADR 0029). Opened after Welcome says they are kept.
 	ShipLogs(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ShipLogsRequest, ShipLogsResponse], error)
+	// URLs of the next parts of a running copy (ADR 0038). It answers only for an unfinished backup or
+	// restore action of the calling node, and NOT_FOUND otherwise: a node never learns of another's.
+	SignTransfer(ctx context.Context, in *SignTransferRequest, opts ...grpc.CallOption) (*SignTransferResponse, error)
 }
 
 type agentGatewayServiceClient struct {
@@ -113,6 +117,16 @@ func (c *agentGatewayServiceClient) ShipLogs(ctx context.Context, opts ...grpc.C
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type AgentGatewayService_ShipLogsClient = grpc.BidiStreamingClient[ShipLogsRequest, ShipLogsResponse]
 
+func (c *agentGatewayServiceClient) SignTransfer(ctx context.Context, in *SignTransferRequest, opts ...grpc.CallOption) (*SignTransferResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SignTransferResponse)
+	err := c.cc.Invoke(ctx, AgentGatewayService_SignTransfer_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentGatewayServiceServer is the server API for AgentGatewayService service.
 // All implementations must embed UnimplementedAgentGatewayServiceServer
 // for forward compatibility.
@@ -127,6 +141,9 @@ type AgentGatewayServiceServer interface {
 	ExecStream(grpc.BidiStreamingServer[ExecStreamRequest, ExecStreamResponse]) error
 	// Container logs, in acknowledged batches (ADR 0029). Opened after Welcome says they are kept.
 	ShipLogs(grpc.BidiStreamingServer[ShipLogsRequest, ShipLogsResponse]) error
+	// URLs of the next parts of a running copy (ADR 0038). It answers only for an unfinished backup or
+	// restore action of the calling node, and NOT_FOUND otherwise: a node never learns of another's.
+	SignTransfer(context.Context, *SignTransferRequest) (*SignTransferResponse, error)
 	mustEmbedUnimplementedAgentGatewayServiceServer()
 }
 
@@ -151,6 +168,9 @@ func (UnimplementedAgentGatewayServiceServer) ExecStream(grpc.BidiStreamingServe
 }
 func (UnimplementedAgentGatewayServiceServer) ShipLogs(grpc.BidiStreamingServer[ShipLogsRequest, ShipLogsResponse]) error {
 	return status.Errorf(codes.Unimplemented, "method ShipLogs not implemented")
+}
+func (UnimplementedAgentGatewayServiceServer) SignTransfer(context.Context, *SignTransferRequest) (*SignTransferResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SignTransfer not implemented")
 }
 func (UnimplementedAgentGatewayServiceServer) mustEmbedUnimplementedAgentGatewayServiceServer() {}
 func (UnimplementedAgentGatewayServiceServer) testEmbeddedByValue()                             {}
@@ -230,6 +250,24 @@ func _AgentGatewayService_ShipLogs_Handler(srv interface{}, stream grpc.ServerSt
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type AgentGatewayService_ShipLogsServer = grpc.BidiStreamingServer[ShipLogsRequest, ShipLogsResponse]
 
+func _AgentGatewayService_SignTransfer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SignTransferRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentGatewayServiceServer).SignTransfer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentGatewayService_SignTransfer_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentGatewayServiceServer).SignTransfer(ctx, req.(*SignTransferRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentGatewayService_ServiceDesc is the grpc.ServiceDesc for AgentGatewayService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -244,6 +282,10 @@ var AgentGatewayService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RenewCertificate",
 			Handler:    _AgentGatewayService_RenewCertificate_Handler,
+		},
+		{
+			MethodName: "SignTransfer",
+			Handler:    _AgentGatewayService_SignTransfer_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
