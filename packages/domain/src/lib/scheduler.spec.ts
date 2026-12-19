@@ -40,6 +40,7 @@ describe('describeRejection', () => {
     ['not_allowed', 'is outside the allowed node list'],
     ['volume', "holds none of the workload's volumes"],
     ['volumes_split', "holds only some of the workload's volumes, which must all be on one server"],
+    ['databases', 'does not reach the databases the workload refers to'],
     ['cpu', 'does not have enough free CPU'],
     ['memory', 'does not have enough free memory'],
     ['surge', 'cannot fit both releases alongside the control plane reservation'],
@@ -377,6 +378,22 @@ describe('volumes (ADR 0038)', () => {
       expect(() => placeReplica({ ...request, volumes }, [holder()])).toThrow(
         'Invalid placement request.',
       );
+  });
+});
+
+describe('the databases a workload refers to (ADR 0038)', () => {
+  it('keep it where it reaches them, whatever else the other servers offer', () => {
+    const far = node('far', { databasesUnreachable: true });
+    const near = node('near', { reserved: { cpuMillis: 3000, memoryBytes: 6 * GiB } });
+    expect(placeReplica(request, [far, near])).toEqual({ placed: true, node: 'near' });
+    // The reason that matters about a server that is out of reach is that one, once its volumes
+    // would be there.
+    expect(
+      placeReplica({ ...request, volumes: ['data'] }, [
+        node('far', { databasesUnreachable: true, status: 'down', volumes: ['data'] }),
+        near,
+      ]),
+    ).toEqual({ placed: false, rejections: { far: 'databases', near: 'volume' } });
   });
 });
 

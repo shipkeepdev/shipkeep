@@ -199,6 +199,17 @@ export function sharedMemoryBytes(memoryBytes: number): number {
   return Math.min(Math.max(Math.floor(memoryBytes / 4), 64 * MiB), GiB);
 }
 
+/** What an application connects with: never shown, logged or stored, only injected. */
+export function connectionString(
+  database: Pick<Database, 'name'>,
+  zone: string,
+  login: { readonly name: string; readonly password: Secret },
+): Secret {
+  return new Secret(
+    `postgresql://${login.name}:${login.password.expose()}@${database.name}.${zone}:${String(DATABASE_PORT)}/${ENGINE_DATABASE}`,
+  );
+}
+
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 /** 62^43 is just above 2^256: 32 random bytes always fit, and are always written this long. */
 const PASSWORD_LENGTH = 43;
