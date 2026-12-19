@@ -172,6 +172,10 @@ message ContainerSpec {
   // Size of the container's `/dev/shm` in bytes (ADR 0038). Zero means Docker's 64 MiB; otherwise
   // between 64 MiB and `resources.memory_bytes`, since what it holds counts in the memory limit.
   uint64 shm_bytes = 23;
+  // The engine of a managed database (ADR 0038), unspecified for any other container. The agent
+  // records it as the label `sk.database`, and runs an engine's own client in no container without
+  // it. PostgreSQL only for now; refused for a release task.
+  DatabaseEngine database_engine = 24;
 }
 
 // Short-lived credentials for a registry pull or push.
@@ -440,6 +444,31 @@ message RestoreDatabase {
   string database = 4;
   string expected_sha256 = 5;
   string confirmation_token = 6 [debug_redact = true];
+}
+
+// One login of a managed database (ADR 0038).
+message DatabaseLogin {
+  // `^[a-z][a-z0-9_]{0,30}$`, and no name the engine or the agent keeps: for PostgreSQL, `postgres`,
+  // `public`, `none`, `pg_...` and `<database>_owner`.
+  string name = 1;
+  // 43 ASCII letters and digits: 32 random bytes in base 62. Nothing in it needs escaping.
+  string password = 2 [debug_redact = true];
+}
+
+// Make the logins of a managed database exactly this set, and nothing else (ADR 0038). The engine's
+// own client does it as an exec in the database's container, with fixed arguments. Any other login
+// of the engine but its administrator is closed, and its sessions end. Repeating it changes nothing.
+message ConfigureDatabase {
+  // The engine the container was created with (`ContainerSpec.database_engine`). PostgreSQL only
+  // for now.
+  DatabaseEngine engine = 1;
+  string container_id = 2;
+  // The database the logins own, which exists already: `^[a-z][a-z0-9_]{0,30}$`, and not one of the
+  // engine's own.
+  string database = 3;
+  // The whole set, never a difference: 1 login, or 2 while a password is rotated, with distinct
+  // names.
+  repeated DatabaseLogin logins = 4;
 }
 
 // Replace the WireGuard peer set of the node.

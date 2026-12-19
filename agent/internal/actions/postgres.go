@@ -1,0 +1,170 @@
+package actions
+
+import (
+	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"strings"
+
+	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
+)
+
+// postgresClient is psql as the agent runs it, always with these arguments (ADR 0038). It runs as
+// the image's `postgres` account and connects through the container's own socket, where the official
+// image asks the administrator for no password. The options come before the settings an application
+// can give its own database: the session stays the administrator's, and calls nothing the
+// application created. They also keep the statements, and the verifiers they carry, out of the
+// server's log, whatever that server logs.
+func postgresClient() docker.ExecConfig {
+	return docker.ExecConfig{User: "postgres", Argv: []string{
+		"psql", "--no-psqlrc", "--no-password", "--quiet", "--no-align", "--tuples-only",
+		"--set=ON_ERROR_STOP=1", "--set=VERBOSITY=sqlstate", "--file=-",
+		"--dbname=host=/var/run/postgresql user=postgres dbname=postgres connect_timeout=5 application_name=shipkeep " +
+			"options='-c role=none -c search_path=pg_catalog -c default_transaction_read_only=off -c client_min_messages=warning " +
+			"-c lock_timeout=10s -c statement_timeout=30s " +
+			"-c log_statement=none -c log_min_error_statement=panic -c log_min_duration_statement=-1'",
+	}}
+}
+
+// The script, in four parts. {database}, {owner}, {login} and {logins} are names of databaseName's
+// grammar, and {verifier} base64 and fixed characters: nothing in them needs escaping.
+//
+// A role that cannot log in owns the database, and every session of a login starts in that role
+// (`ALTER ROLE … SET role`). Two logins thus own the same tables while a password is rotated, and a
+// login leaves nothing behind when it goes.
+const (
+	// The image initializes a new volume with a temporary server, which listens on the socket alone
+	// and lacks the database: it is not ready.
+	//
+	// A login can change its own password, and so lock its own row in an open transaction: with a
+	// leaked one, that would hold up its removal forever. The sessions of the logins that go, and
+	// any that holds such a lock, are told to end first. The locks that follow wait for them, ahead
+	// of whoever comes after. They also make a client left by an agent that stopped and the one of
+	// its next run take turns.
+	postgresBegin = `SELECT current_setting('listen_addresses') = '' AS starting \gset
+\if :starting
+\echo starting
+\quit
+\endif
+SELECT NOT EXISTS (SELECT FROM pg_database WHERE datname = '{database}') AS missing \gset
+\if :missing
+\echo missing
+\quit
+\endif
+BEGIN;
+SELECT count(pg_terminate_backend(pid)) AS ended FROM pg_stat_activity WHERE usename <> session_user AND (usename NOT IN ({logins}) OR pid IN (SELECT pid FROM pg_locks WHERE mode <> 'AccessShareLock' AND relation IN ('pg_authid'::regclass, 'pg_database'::regclass, 'pg_db_role_setting'::regclass))) \gset
+LOCK TABLE pg_authid, pg_database, pg_db_role_setting IN SHARE ROW EXCLUSIVE MODE;
+SELECT 'CREATE ROLE "{owner}"' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{owner}') \gexec
+ALTER ROLE "{owner}" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
+`
+	postgresLogin = `SELECT 'CREATE ROLE "{login}"' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{login}') \gexec
+ALTER ROLE "{login}" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT CONNECTION LIMIT -1 VALID UNTIL 'infinity' PASSWORD '{verifier}';
+GRANT "{owner}" TO "{login}" WITH ADMIN FALSE, INHERIT TRUE, SET TRUE;
+ALTER ROLE "{login}" SET role = '{owner}';
+`
+	// No login reaches another database, and any other login but the administrator is closed, its
+	// sessions included: after a leak, they must not outlive their password. They are ended twice:
+	// one that PostgreSQL let in just before the commit is not listed at once, and none gets in after.
+	postgresCommit = `ALTER DATABASE "{database}" OWNER TO "{owner}";
+SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', datname) FROM pg_database WHERE datname <> '{database}' \gexec
+SELECT count(*) > 0 AS closing FROM pg_roles WHERE rolcanlogin AND rolname <> session_user AND rolname NOT IN ({logins}) \gset
+SELECT format('ALTER ROLE %I NOLOGIN PASSWORD NULL', rolname) FROM pg_roles WHERE rolcanlogin AND rolname <> session_user AND rolname NOT IN ({logins}) \gexec
+COMMIT;
+\if :closing
+SELECT count(pg_terminate_backend(pid, 5000)) AS ended FROM pg_stat_activity WHERE usename <> session_user AND usename NOT IN ({logins}) \gset
+SELECT pg_sleep(1) AS waited \gset
+SELECT count(pg_terminate_backend(pid, 5000)) AS ended FROM pg_stat_activity WHERE usename <> session_user AND usename NOT IN ({logins}) \gset
+\endif
+SELECT count(*) > 0 AS closed FROM pg_auth_members m JOIN pg_roles o ON o.oid = m.roleid JOIN pg_roles r ON r.oid = m.member WHERE o.rolname = '{owner}' AND NOT r.rolcanlogin \gset
+`
+	// A login this action made earlier, a member of the owner, is then removed: the owner takes what
+	// it owned itself, and it stays, closed, when something outside this database depends on it.
+	// This is the only part that enters the application's database.
+	postgresEnd = `\if :closed
+\connect "{database}"
+BEGIN;
+CREATE TEMPORARY VIEW closed AS SELECT r.oid, r.rolname FROM pg_auth_members m JOIN pg_roles o ON o.oid = m.roleid JOIN pg_roles r ON r.oid = m.member WHERE o.rolname = '{owner}' AND NOT r.rolcanlogin;
+SELECT format('REASSIGN OWNED BY %I TO %I', rolname, '{owner}') FROM closed \gexec
+SELECT format('DROP OWNED BY %I', rolname) FROM closed \gexec
+SELECT format('DROP ROLE %I', rolname) FROM closed WHERE NOT EXISTS (SELECT FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass AND refobjid = closed.oid) \gexec
+COMMIT;
+\endif
+\echo done
+`
+)
+
+// postgresOwner is the role that owns database.
+func postgresOwner(database string) string { return database + "_owner" }
+
+// postgresKeeps names the roles and databases that are PostgreSQL's own or Shipkeep's administrator.
+func postgresKeeps(name string) bool {
+	switch name {
+	case "postgres", "template0", "template1", "public", "none":
+		return true
+	default:
+		return strings.HasPrefix(name, "pg_")
+	}
+}
+
+// postgresScript is what psql gets on its standard input, with a new verifier for each password.
+func postgresScript(database string, logins []databaseLogin) ([]byte, error) {
+	owner := postgresOwner(database)
+	names := make([]string, 0, len(logins))
+	for _, login := range logins {
+		names = append(names, "'"+login.name+"'")
+	}
+	fill := strings.NewReplacer("{database}", database, "{owner}", owner, "{logins}", strings.Join(names, ", "))
+	var script strings.Builder
+	_, _ = fill.WriteString(&script, postgresBegin)
+	for _, login := range logins {
+		salt := make([]byte, 16)
+		_, _ = rand.Read(salt) // never fails (crypto/rand)
+		verifier, err := scramVerifier(login.password.Expose(), salt)
+		if err != nil {
+			return nil, err
+		}
+		_, _ = strings.NewReplacer("{login}", login.name, "{owner}", owner, "{verifier}", verifier).WriteString(&script, postgresLogin)
+	}
+	_, _ = fill.WriteString(&script, postgresCommit+postgresEnd)
+	return []byte(script.String()), nil
+}
+
+// postgresAnswer reads how psql ended. Only the script's last word with a clean exit is a success:
+// psql also exits with 0 at the end of a script that was cut. It exits with 2 when it has no
+// connection, and with 3 when a statement failed.
+func postgresAnswer(output string, code int) error {
+	switch {
+	case code == 0 && output == "done\n":
+		return nil
+	case code == 0 && output == "missing\n":
+		return causeError{cause: causeDatabaseMissing}
+	case code == 2 || code == 0 && output == "starting\n":
+		return errDatabaseStarting
+	default:
+		return fmt.Errorf("the database client ended with code %d", code)
+	}
+}
+
+// scramIterations is PostgreSQL's own default (scram_iterations). More would only slow each new
+// connection: nobody guesses 32 random bytes.
+const scramIterations = 4096
+
+// scramVerifier is what PostgreSQL stores of a password (RFC 5803, SCRAM-SHA-256): it checks the
+// password and cannot be turned back into it. Letters and digits need no SASLprep.
+func scramVerifier(password string, salt []byte) (string, error) {
+	salted, err := pbkdf2.Key(sha256.New, password, salt, scramIterations, sha256.Size)
+	if err != nil {
+		return "", fmt.Errorf("derive the password's verifier: %w", err)
+	}
+	sign := func(label string) []byte {
+		mac := hmac.New(sha256.New, salted)
+		_, _ = mac.Write([]byte(label))
+		return mac.Sum(nil)
+	}
+	stored := sha256.Sum256(sign("Client Key"))
+	encode := base64.StdEncoding.EncodeToString
+	return fmt.Sprintf("SCRAM-SHA-256$%d:%s$%s:%s", scramIterations, encode(salt), encode(stored[:]), encode(sign("Server Key"))), nil
+}
