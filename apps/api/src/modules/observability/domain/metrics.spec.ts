@@ -88,6 +88,32 @@ describe('validMeasures', () => {
 });
 
 describe('samples', () => {
+  it("labels a managed database's series with the database (ADR 0038)", () => {
+    const [sample] = samples(
+      { node: undefined, containers: [container], hosts: [] },
+      { organizationId: 'o1', nodeId: 'n1' },
+      [
+        {
+          container: container.name,
+          replica: 0,
+          projectId: PROJECT,
+          environmentId: ENV,
+          databaseId: 'd1',
+        },
+      ],
+      [],
+    );
+    expect(sample.labels).toEqual({
+      organization_id: 'o1',
+      node_id: 'n1',
+      project_id: PROJECT,
+      environment_id: ENV,
+      database_id: 'd1',
+      replica: '0',
+      container: container.name,
+    });
+  });
+
   it('labels every sample from the node and the targets the control plane found', () => {
     const out = samples(
       measures(),

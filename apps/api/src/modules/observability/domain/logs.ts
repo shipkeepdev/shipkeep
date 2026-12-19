@@ -52,7 +52,9 @@ export interface LogRecord {
   readonly org: string;
   readonly project: string;
   readonly env: string;
-  readonly app: string;
+  /** The application, or the managed database (ADR 0038): a line has one of the two. */
+  readonly app?: string;
+  readonly db?: string;
   /** The replica, or `build` or `release` for an action's output. */
   readonly instance: string;
   readonly node: string;
@@ -135,7 +137,9 @@ export function logRecords(
       org: scope.organizationId,
       project: owner.labels.projectId,
       env: owner.labels.environmentId,
-      app: owner.labels.applicationId,
+      ...('databaseId' in owner.labels
+        ? { db: owner.labels.databaseId }
+        : { app: owner.labels.applicationId }),
       instance: owner.instance,
       node: scope.nodeId,
       stream: owner.stream,

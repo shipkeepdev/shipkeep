@@ -1,6 +1,11 @@
 // Private addresses (ADR 0034): an environment's /27 on a server, and its containers' addresses.
 
-import { createEvent, type DomainEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
+import {
+  createEvent,
+  type DomainEvent,
+  type SchedulableNode,
+  SYSTEM_ACTOR,
+} from '@shipkeep/domain';
 
 import { FIRST_CONTAINER_HOST, LAST_CONTAINER_HOST } from '../../fleet/domain/wireguard';
 
@@ -53,6 +58,15 @@ export function serverNetwork(
   }
   if (block === undefined || on?.plainNeighbour) return { kind: 'plain' };
   return { kind: 'routed', block, freeAddresses: on?.subnetLeft === false ? 0 : hosts };
+}
+
+/** A server as placement sees it, with what the environment's network leaves there. */
+export function onNetwork(
+  node: SchedulableNode,
+  network: ServerNetwork | undefined,
+): SchedulableNode {
+  if (network?.kind === 'routed') return { ...node, freeAddresses: network.freeAddresses };
+  return network?.kind === 'unready' ? { ...node, privateNetworkUnready: true } : node;
 }
 
 /** An environment got a /27 on a server: its network there will take it. */

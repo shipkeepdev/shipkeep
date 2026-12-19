@@ -17,6 +17,7 @@ import { dockerVolumeName, type StoredVolume } from '../domain/volumes';
 import { ApplicationVolumes } from './application-volumes';
 import { DeploymentPipeline } from './deployment-pipeline';
 import type { PrivateAddresses } from './private-addresses';
+import { WorkloadNetworks } from './workload-networks';
 import type {
   ActionQueue,
   DeploymentStore,
@@ -223,6 +224,7 @@ function world(
       ),
     allocations: () => Promise.resolve(allocations.filter((a) => !a.stopped)),
     // Like the store: an action that has not ended is there too.
+    stepsUnder: () => Promise.resolve(new Map()),
     steps: () =>
       Promise.resolve(
         new Map(
@@ -356,8 +358,7 @@ function world(
     'cp.example.com',
     // Nothing is built here: no build token to take.
     { buildToken: () => Promise.resolve(undefined), clearBuildToken: () => Promise.resolve(false) },
-    addresses,
-    options.pool ?? '',
+    new WorkloadNetworks(pipeline, addresses, options.pool ?? ''),
     new ApplicationVolumes(volumeStore, bus),
   );
 
@@ -1346,8 +1347,9 @@ describe('DeploymentPipeline', () => {
       expect(w.allocations.map((a) => a.stopped)).toEqual([false, false]);
       w.agentsFinish();
       await drive(w);
-      expect(steps(w).slice(-2)).toEqual([
+      expect(steps(w).slice(-3)).toEqual([
         'restart:sk-billing-api-0123456789ab-r0-0',
+        'recheck:sk-billing-api-0123456789ab-r0-0',
         `restore:${NODE}`,
       ]);
       expect(w.deployment).toMatchObject({ state: 'failed', restoring: false });
@@ -1374,6 +1376,7 @@ describe('DeploymentPipeline', () => {
         restoring: false,
         error: 'The duration value is invalid.',
       });
+      // The release that served has the same value: it comes back without its check.
       expect(steps(w).slice(-3)).toEqual([
         'cleanup:0',
         'restart:sk-billing-api-0123456789ab-r0-0',
@@ -1393,6 +1396,7 @@ describe('DeploymentPipeline', () => {
       expect(steps(w).slice(before)).toEqual([
         'cleanup:0',
         'restart:sk-billing-api-0123456789ab-r0-0',
+        'recheck:sk-billing-api-0123456789ab-r0-0',
         `restore:${NODE}`,
       ]);
       expect(w.deployment).toMatchObject({
@@ -1454,8 +1458,9 @@ describe('DeploymentPipeline', () => {
       during.cancel();
       await drive(during);
       expect(steps(during).some((step) => step.startsWith('cleanup'))).toBe(false);
-      expect(steps(during).slice(-2)).toEqual([
+      expect(steps(during).slice(-3)).toEqual([
         'restart:sk-billing-api-0123456789ab-r0-0',
+        'recheck:sk-billing-api-0123456789ab-r0-0',
         `restore:${NODE}`,
       ]);
       expect(during.deployment.restoring).toBe(false);
