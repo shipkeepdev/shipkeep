@@ -205,7 +205,11 @@ export function withVolumes(
     all.set(nodeId, {
       ...load,
       volumes: {
-        unusedBytes: before + unusedBytes(volume, volume.sizeBytes),
+        // Past what a number counts exactly, the scheduler would refuse the node's load itself.
+        unusedBytes: Math.min(
+          Number.MAX_SAFE_INTEGER,
+          before + unusedBytes(volume, volume.sizeBytes),
+        ),
         overSize: overSize || usageLevel(volume.usedBytes, volume.sizeBytes) === 'over',
       },
     });

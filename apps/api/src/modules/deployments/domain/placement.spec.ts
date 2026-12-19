@@ -171,6 +171,13 @@ describe('withVolumes (ADR 0038, section 9)', () => {
     });
   });
 
+  it('stays an exact number, however many volumes a node was given', () => {
+    const many = Array.from({ length: 600 }, () => volume('id-edge-1', 16 * 1024 * GiB, null));
+    expect(withVolumes(new Map(), many).get('id-edge-1')?.volumes?.unusedBytes).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+  });
+
   it('gives them to the scheduler: a volume is placed where its size is left', () => {
     const facts = { architecture: 'amd64', cpu_count: 2, memory_bytes: 4 * GiB };
     const nodes = schedulableNodes(
