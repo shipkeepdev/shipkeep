@@ -93,9 +93,9 @@ describe('the databases of an organization over HTTP', () => {
       backup: { level: 'never' },
     });
     // Each one as its own route gives it.
-    const [own] = (await fixture.get(path(places['zz-db']), 'owner').expect(200)).body
-      .items as unknown[];
-    expect(items[2]).toMatchObject(own as object);
+    const own = await fixture.get(path(places['zz-db']), 'owner').expect(200);
+    expect(own.body).toMatchObject({ items: [{ name: 'zz-db' }] });
+    expect({ items: [items[2]] }).toMatchObject(own.body as object);
   });
 
   it('gives each person exactly those whose environment they may read', async () => {
