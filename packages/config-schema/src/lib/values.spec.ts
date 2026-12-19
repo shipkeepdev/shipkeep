@@ -83,6 +83,23 @@ describe('valueIssues', () => {
     expect(issues({ run: { port: 80, healthcheck: { path: '/', interval: '720h' } } })).toEqual([]);
   });
 
+  it('refuses a second replica beside volumes, saying why', () => {
+    const volumes = [{ name: 'uploads', path: '/app/uploads' }];
+    for (const replicas of [2, 100])
+      expect(issues({ volumes, scale: { replicas } })).toEqual([
+        {
+          path: '/scale/replicas',
+          message:
+            'must be 1 with volumes: two containers writing the same files would corrupt them',
+        },
+      ]);
+    expect(issues({ volumes, scale: { replicas: 1 } })).toEqual([]);
+    expect(issues({ volumes, scale: {} })).toEqual([]);
+    expect(issues({ volumes })).toEqual([]);
+    expect(issues({ volumes: [], scale: { replicas: 3 } })).toEqual([]);
+    expect(issues({ scale: { replicas: 3 } })).toEqual([]);
+  });
+
   it('is part of the validation every consumer runs', () => {
     expect(validateShipkeepConfig({ ...base, resources: { memory: '5Mi' } })).toEqual({
       ok: false,

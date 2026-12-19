@@ -28,6 +28,9 @@ GRANT SELECT,INSERT,UPDATE ON confirmation_tokens,agent_actions TO shipkeep_runt
 -- deployments, allocations and observations go by cascade only: the API never deletes them itself.
 GRANT SELECT,INSERT,UPDATE,DELETE ON applications TO shipkeep_runtime;
 GRANT SELECT,INSERT,UPDATE ON deployments,allocations,allocation_observations TO shipkeep_runtime;
+-- A volume's row says where an application's data is (ADR 0038): recorded, detached and attached
+-- again. Deleting one comes with its confirmed command (M5.0e), and its grant with it.
+GRANT SELECT,INSERT,UPDATE ON volumes TO shipkeep_runtime;
 -- A node's unknown certificate is refreshed in place, and goes once an administrator registers it.
 GRANT SELECT,INSERT,UPDATE,DELETE ON node_readoptions TO shipkeep_runtime;
 -- A node's unmatched containers are replaced as its reports change (#501), and go with the node.

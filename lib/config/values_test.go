@@ -37,6 +37,14 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 				{Path: "/deploy/drain_timeout", Message: "is too long to be counted"},
 			},
 		},
+		"two replicas on one volume": {
+			"scale:\n  replicas: 2\nvolumes:\n  - name: uploads\n    path: /app/uploads\n",
+			[]config.Issue{{Path: "/scale/replicas", Message: "must be 1 with volumes: two containers writing the same files would corrupt them"}},
+		},
+		"replicas written as a float": {
+			"scale:\n  replicas: 1e2\nvolumes:\n  - name: uploads\n    path: /app/uploads\n",
+			[]config.Issue{{Path: "/scale/replicas", Message: "must be 1 with volumes: two containers writing the same files would corrupt them"}},
+		},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -56,6 +64,8 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 		"smallest limits":  "resources:\n  cpu: 1m\n  memory: '6291456'\n",
 		"largest limits":   "resources:\n  cpu: 256000m\n  memory: 1Ti\n",
 		"a month of drain": "deploy:\n  drain_timeout: 720h\n",
+		"one writer":       "scale:\n  replicas: 1.0\nvolumes:\n  - name: uploads\n    path: /app/uploads\n",
+		"no volume":        "scale:\n  replicas: 3\nvolumes: []\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

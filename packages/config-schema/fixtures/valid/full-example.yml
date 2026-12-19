@@ -27,7 +27,7 @@ resources:
   memory: 512Mi
 
 scale:
-  replicas: 2
+  replicas: 1
   placement:
     spread: node
     labels: { region: eu }

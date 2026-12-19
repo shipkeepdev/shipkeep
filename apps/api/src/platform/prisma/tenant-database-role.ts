@@ -21,6 +21,7 @@ export const TENANT_TABLES = [
   'agent_actions',
   'secrets',
   'applications',
+  'volumes',
   'releases',
   'deployments',
   'allocations',
