@@ -44,9 +44,15 @@ export interface DatabaseStore {
       readonly state: DatabaseState;
       readonly failure: string | null;
       readonly operation?: number;
+      /** Left out, they stay as they are. */
+      readonly image?: string;
+      readonly previousImage?: string | null;
+      readonly updateFailure?: string | null;
     },
     now: Date,
   ): Promise<boolean>;
+  /** Records that its server has the volume it runs on; its id the first time, then nothing. */
+  volumeMade(databaseId: string, now: Date): Promise<string | undefined>;
 }
 
 export interface LoginTarget {

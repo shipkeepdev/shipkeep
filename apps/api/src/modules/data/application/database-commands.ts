@@ -31,6 +31,7 @@ import {
   type DatabaseTarget,
   ENGINE_LOGIN,
   newDatabase,
+  newerImage,
   newPassword,
   runsDatabases,
   VOLUME_NAME,
@@ -120,6 +121,8 @@ export class DatabaseCommands {
         failure: null,
         operation: 1,
         operationAt: now,
+        previousImage: null,
+        updateFailure: null,
         createdAt: now,
         updatedAt: now,
       };
@@ -130,6 +133,7 @@ export class DatabaseCommands {
         nodeRemoved: false,
         container: databaseContainer(database),
         volume: dockerVolumeName(id, VOLUME_NAME),
+        volumeMade: false,
       };
       await this.store.create(database, place);
       await this.logins.add(
@@ -153,7 +157,10 @@ export class DatabaseCommands {
     });
   }
 
-  /** Starts, stops or restarts a database; its server does it after this answers. */
+  /**
+   * Starts, stops, restarts or updates a database; its server does it after this answers. An update
+   * replaces its container with the catalogue's newer image of the same major.
+   */
   operate(
     context: SecurityContext,
     target: DatabaseTarget,
@@ -166,11 +173,19 @@ export class DatabaseCommands {
       const state = ask(database.state, operation);
       if (place.nodeRemoved) throw SERVER_REMOVED();
       if (operation !== 'stop') await this.assertAgent(target.organizationId, place.nodeId);
-      const next = { state, failure: null, operation: database.operation + 1 };
+      const image = operation === 'update' ? newerImage(database) : null;
+      if (operation === 'update' && image === null) throw UP_TO_DATE();
+      const next = {
+        state,
+        failure: null,
+        operation: database.operation + 1,
+        ...(image === null ? {} : { image, previousImage: database.image, updateFailure: null }),
+      };
       // Another operation came first: what it left is read again and refused as such.
       if (!(await this.store.move(database, next, now))) ask(state, operation);
       await this.publish(`${operation}_requested`, context, database, now, {
         from: database.state,
+        ...(image === null ? {} : { fromImage: database.image, toImage: image }),
       });
       await this.waker.wake(target.organizationId, id);
       return this.found(target, id);
@@ -254,6 +269,11 @@ const WITHOUT_ADDRESS = () =>
   new ConflictError(
     'environment_without_address',
     "A database is reached at <database>.<environment>.<project>.internal, and the name of this environment or its project's slug cannot be part of an address: each starts with a letter and has at most 40 lowercase letters, digits and hyphens. Rename it, then create the database.",
+  );
+const UP_TO_DATE = () =>
+  new ConflictError(
+    'database_up_to_date',
+    'The database already runs the newest image that this control plane offers for its version.',
   );
 const SERVER_REMOVED = () =>
   new ConflictError(

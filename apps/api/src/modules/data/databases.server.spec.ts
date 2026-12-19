@@ -12,6 +12,7 @@ import { IssueJoinToken } from '../fleet/application/issue-join-token';
 import { AgentGateway } from '../fleet/interface/agent-gateway';
 
 import { DATABASE_LOGINS, type DatabaseLoginStore } from './application/ports';
+import { ENGINES } from './domain/engine-catalogue';
 import { DatabaseWorker } from './infrastructure/database-worker';
 
 /**
@@ -197,6 +198,41 @@ describe('a managed database on a real server', () => {
     await operate('start', 'running');
     expect(await rows()).toEqual({ code: 0, out: 'kept' });
   }, 240_000);
+
+  it('is updated to the newer image of its version, with its data', async () => {
+    const version = async () => (await sql('SHOW server_version')).out.split(' ')[0];
+    const newest: { image: string } = ENGINES[0].versions[0];
+    const { image } = newest;
+    // It runs the minor before the catalogue's, as after an upgrade of the control plane.
+    const older =
+      'postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42';
+    const admin = new Client({ connectionString: fixture.databaseUrl });
+    await admin.connect();
+    await admin.query('UPDATE databases SET image = $2 WHERE id = $1', [database.id, older]);
+    await admin.end();
+    await operate('restart', 'running');
+    expect(await version()).toBe('18.6');
+    await operate('update', 'running');
+    expect(await version()).toBe('18.7');
+    expect(await rows()).toEqual({ code: 0, out: 'kept' });
+
+    // The next one is an image that runs nothing: by then the container is gone, and the image it
+    // had comes back.
+    newest.image =
+      'gcr.io/distroless/static:18.99@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a';
+    try {
+      await operate('update', 'running');
+    } finally {
+      newest.image = image;
+    }
+    const after = await fixture.get(path).expect(200);
+    expect(after.body).toMatchObject({
+      image,
+      updateFailure: expect.stringMatching(/^The container was not created/) as string,
+    });
+    expect(await version()).toBe('18.7');
+    expect(await rows()).toEqual({ code: 0, out: 'kept' });
+  }, 600_000);
 
   describe('with an application that refers to it', () => {
     let application: string;

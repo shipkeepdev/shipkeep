@@ -7,8 +7,10 @@ import {
   dataPath,
   DATABASE_STATES,
   type DatabaseOperation,
+  imageVersion,
   isUnderway,
   newDatabase,
+  newerImage,
   newPassword,
   outcomeOf,
   runsDatabases,
@@ -22,7 +24,7 @@ describe('the operations of a database (ADR 0038)', () => {
     const table = Object.fromEntries(
       DATABASE_STATES.map((state) => [
         state,
-        (['start', 'stop', 'restart'] as DatabaseOperation[]).map((operation) => {
+        (['start', 'stop', 'restart', 'update'] as DatabaseOperation[]).map((operation) => {
           try {
             return ask(state, operation);
           } catch (error: unknown) {
@@ -31,23 +33,53 @@ describe('the operations of a database (ADR 0038)', () => {
         }),
       ]),
     );
-    const busy = ['database_busy', 'database_busy', 'database_busy'];
+    const busy = ['database_busy', 'database_busy', 'database_busy', 'database_busy'];
     expect(table).toEqual({
       creating: busy,
       starting: busy,
       restarting: busy,
       stopping: busy,
-      running: ['database_running', 'stopping', 'restarting'],
-      stopped: ['starting', 'database_stopped', 'database_stopped'],
+      updating: busy,
+      running: ['database_running', 'stopping', 'restarting', 'updating'],
+      // Its update would start it: that is asked first.
+      stopped: ['starting', 'database_stopped', 'database_stopped', 'database_stopped'],
       // A creation or an operation that failed is tried again, or given up.
-      failed: ['starting', 'stopping', 'database_failed'],
+      failed: ['starting', 'stopping', 'database_failed', 'database_failed'],
     });
     expect(DATABASE_STATES.filter(isUnderway).map(outcomeOf)).toEqual([
       'running',
       'running',
       'running',
       'stopped',
+      'running',
     ]);
+  });
+});
+
+describe('the newer image of a database (ADR 0038)', () => {
+  const digest = (letter: string) => `@sha256:${letter.repeat(64)}`;
+  const runs = (major: string, image: string) =>
+    newerImage({ engine: 'postgresql', major, image })?.replace(/@.*/, '');
+
+  it('is the one of the catalogue for its major, when that one is later', () => {
+    expect(runs('18', `postgres:18.6-trixie${digest('a')}`)).toMatch(/^postgres:18\.\d+-trixie$/);
+    expect(runs('16', `postgres:16.9-trixie${digest('a')}`)).toMatch(/^postgres:16\.\d+-trixie$/);
+    // The same version, built again with the fixes of its base image.
+    const { image } = newDatabase({ name: 'orders-db', engine: 'postgresql', major: '17' });
+    expect(newerImage({ engine: 'postgresql', major: '17', image })).toBeNull();
+    expect(
+      newerImage({ engine: 'postgresql', major: '17', image: image.replace(/@.*/, digest('a')) }),
+    ).toBe(image);
+  });
+
+  it('is none after a control plane went back to an older release, nor for a major it left', () => {
+    expect(runs('18', `postgres:18.99-trixie${digest('a')}`)).toBeUndefined();
+    expect(runs('15', `postgres:15.1-trixie${digest('a')}`)).toBeUndefined();
+  });
+
+  it('is named by its version', () => {
+    expect(imageVersion(`postgres:18.7-trixie${digest('a')}`)).toBe('18.7');
+    expect(imageVersion(`postgres${digest('a')}`)).toBeNull();
   });
 });
 

@@ -6771,6 +6771,72 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/update": {
+      "post": {
+        "operationId": "updateDatabase",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/metrics": {
       "get": {
         "operationId": "applicationMetrics",
@@ -12108,6 +12174,23 @@
           "websocketPath"
         ]
       },
+      "DatabaseUpdateDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The minor version it brings."
+          },
+          "image": {
+            "type": "string",
+            "description": "The official image, by tag and digest."
+          }
+        },
+        "required": [
+          "version",
+          "image"
+        ]
+      },
       "DatabaseServerDto": {
         "type": "object",
         "properties": {
@@ -12207,11 +12290,12 @@
               "starting",
               "restarting",
               "stopping",
+              "updating",
               "running",
               "stopped",
               "failed"
             ],
-            "description": "creating, starting, restarting and stopping are under way. After failed, start tries again."
+            "description": "creating, starting, restarting, stopping and updating are under way. After failed, start tries again."
           },
           "failure": {
             "type": [
@@ -12219,6 +12303,24 @@
               "null"
             ],
             "description": "Why the last operation failed, when the state is failed."
+          },
+          "update": {
+            "description": "The newer image of its version, to apply with update. Null when it runs it.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseUpdateDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updateFailure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last update was undone: the database runs the image it had before."
           },
           "address": {
             "type": "string",
@@ -12253,6 +12355,8 @@
           "diskBytes",
           "state",
           "failure",
+          "update",
+          "updateFailure",
           "address",
           "port",
           "server",
