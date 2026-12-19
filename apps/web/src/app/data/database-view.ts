@@ -415,9 +415,10 @@ export const SIZES = {
 
 /** Whether a version comes before another, number by number: 9.7 before 11.8. */
 export function earlierVersion(version: string, than: string): boolean {
-  const [a, b] = [version, than].map((text) => text.split('.').map(Number));
-  for (let index = 0; index < Math.max(a?.length ?? 0, b?.length ?? 0); index++) {
-    const difference = (a?.[index] ?? 0) - (b?.[index] ?? 0);
+  const numbers = (text: string) => text.split('.').map(Number);
+  const [a, b] = [numbers(version), numbers(than)];
+  for (let index = 0; index < Math.max(a.length, b.length); index++) {
+    const difference = (a[index] ?? 0) - (b[index] ?? 0);
     if (difference !== 0) return difference < 0;
   }
   return false;
