@@ -1,13 +1,21 @@
 // Run with: node --test tools/ci/check-database-images.test.mjs
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { checkImage, checkImages } from './check-database-images.mjs';
+import { catalogueImages, checkImage, checkImages } from './check-database-images.mjs';
 
-const platform = (architecture, os = 'linux') => ({ platform: { os, architecture } });
+/** A platform's image, as Docker's official images describe themselves in an index. */
+const platform = (architecture, { os = 'linux', version = '18.7', release = 'trixie' } = {}) => ({
+  platform: { os, architecture },
+  annotations: {
+    'org.opencontainers.image.version': version,
+    'org.opencontainers.image.base.name': `debian:${release}-slim`,
+  },
+});
 const index = (...manifests) => JSON.stringify({ schemaVersion: 2, manifests });
-const both = index(platform('amd64'), platform('arm64'), platform('unknown', 'unknown'));
+const both = index(platform('amd64'), platform('arm64'), platform('unknown', { os: 'unknown' }));
 const digestOf = (body) => `sha256:${createHash('sha256').update(body).digest('hex')}`;
 const pinned = (body) => `postgres:18.7-trixie@${digestOf(body)}`;
 
@@ -33,10 +41,10 @@ test('accepts an image present for both architectures', async () => {
 });
 
 test('refuses a digest that is gone, or lacks an architecture', async () => {
-  const amd64 = index(platform('amd64'), platform('arm64', 'windows'));
+  const amd64 = index(platform('amd64'), platform('arm64', { os: 'windows' }));
   const single = JSON.stringify({ schemaVersion: 2, config: {}, layers: [] });
   for (const [answer, image, problem] of [
-    [() => new Response('{}', { status: 404 }), pinned(both), /answered 404/],
+    [() => new Response('{}', { status: 404 }), pinned(both), /is not on Docker Hub/],
     [() => new Response(amd64), pinned(amd64), /no linux\/arm64/],
     [() => new Response(single), pinned(single), /no linux\/amd64, linux\/arm64/],
     [() => new Response(both), pinned(amd64), /not the content of its digest/],
@@ -48,6 +56,28 @@ test('refuses a digest that is gone, or lacks an architecture', async () => {
   }
 });
 
+test('refuses the digest of another version or Debian release than its tag says', async () => {
+  const of = (options) => index(platform('amd64'), platform('arm64', options));
+  for (const body of [
+    of({ version: '17.12' }),
+    of({ version: '18.6' }),
+    of({ release: 'bookworm' }),
+    of({ version: null }),
+    index({ platform: { os: 'linux', architecture: 'amd64' } }, platform('arm64')),
+  ]) {
+    const result = await checkImage(pinned(body), hub(() => new Response(body)).options);
+    assert.equal(result?.failed, true);
+    assert.match(result.message, /is not 18\.7-trixie/);
+  }
+  // Another release than the official default is in the version too.
+  const bookworm = index(
+    platform('amd64', { version: '18.7-bookworm', release: 'bookworm' }),
+    platform('arm64', { version: '18.7-bookworm', release: 'bookworm' }),
+  );
+  const image = `postgres:18.7-bookworm@${digestOf(bookworm)}`;
+  assert.equal(await checkImage(image, hub(() => new Response(bookworm)).options), undefined);
+});
+
 test('refuses an image that is not an official one pinned by tag and digest', async () => {
   for (const image of ['postgres:18', `postgres@${digestOf(both)}`, `evil.example/${pinned(both)}`])
     assert.match((await checkImage(image, {})).message, /not pinned by tag and digest/);
@@ -55,6 +85,8 @@ test('refuses an image that is not an official one pinned by tag and digest', as
 
 test('says nothing about the image when Docker Hub does not answer', async () => {
   for (const answer of [
+    () => new Response('', { status: 401 }),
+    () => new Response('', { status: 403 }),
     () => new Response('', { status: 429 }),
     () => new Response('', { status: 503 }),
     () => {
@@ -66,6 +98,20 @@ test('says nothing about the image when Docker Hub does not answer', async () =>
     assert.equal(result?.failed, false);
     // Tried three times, each with a new token.
     assert.equal(requests.length, 6);
+  }
+});
+
+test('blames the token service, not the image, when it gives no token', async () => {
+  for (const token of [new Response('', { status: 403 }), new Response('{}')]) {
+    const asked = [];
+    const fetch = (url) => {
+      asked.push(url);
+      return Promise.resolve(token.clone());
+    };
+    const result = await checkImage(pinned(both), { fetch, delays: [] });
+    assert.equal(result?.failed, false);
+    assert.match(result.message, /gave no token/);
+    assert.equal(asked.length, 1);
   }
 });
 
@@ -86,4 +132,27 @@ test('fails for a wrong image only, and for an empty catalogue', async () => {
   assert.equal(await run([pinned(both)], () => new Response('', { status: 404 })), false);
   assert.match(lines.at(-1), /^::error::/);
   assert.equal(await run([], () => new Response(both)), false);
+});
+
+test('Renovate finds every image of the catalogue, and never proposes another major', () => {
+  const { customManagers, packageRules } = JSON.parse(readFileSync('renovate.json', 'utf8'));
+  const file = 'apps/api/src/modules/data/domain/engine-catalogue.ts';
+  const manager = customManagers.find(({ managerFilePatterns }) =>
+    managerFilePatterns.some((pattern) => new RegExp(pattern.slice(1, -1)).test(file)),
+  );
+  const source = readFileSync(file, 'utf8');
+  const found = manager.matchStrings.flatMap((pattern) =>
+    [...source.matchAll(new RegExp(pattern, 'g'))].map(
+      ({ groups }) => `${groups.depName}:${groups.currentValue}@${groups.currentDigest}`,
+    ),
+  );
+  const images = catalogueImages();
+  assert.ok(images.length > 0);
+  assert.deepEqual(found, images);
+  assert.ok(
+    packageRules.some(
+      ({ matchFileNames, matchUpdateTypes, enabled }) =>
+        matchFileNames?.includes(file) && matchUpdateTypes?.includes('major') && enabled === false,
+    ),
+  );
 });
