@@ -45,22 +45,26 @@ var defaultWaits = waits{
 // addresses holds the signed addresses of the next parts, and asks for more as they are needed.
 type addresses struct {
 	client *Client
-	job    Job
+	action string
+	// last is the last part there can be.
+	last int
+	// allowed checks one part's address, and reads the upload it belongs to.
+	allowed func(raw string, part int) (*url.URL, string, error)
 	// next are those of the parts from first on, until until.
 	next  []secret.String
 	first int
 	until time.Time
-	// upload is the one every address must belong to, known from the first.
+	// upload is the one every address of a backup must belong to, known from the first.
 	upload string
 }
 
-// of is the address of part, checked against the job.
+// of is the address of part, checked against the copy.
 func (a *addresses) of(ctx context.Context, part int) (*url.URL, error) {
 	signed, err := a.signed(ctx, part)
 	if err != nil {
 		return nil, err
 	}
-	address, upload, err := a.job.allowed(signed.Expose(), part)
+	address, upload, err := a.allowed(signed.Expose(), part)
 	if err != nil || a.upload != "" && upload != a.upload {
 		return nil, ErrSigning
 	}
@@ -75,11 +79,11 @@ func (a *addresses) signed(ctx context.Context, part int) (secret.String, error)
 	if index := part - a.first; index >= 0 && index < len(a.next) && time.Now().Before(a.until) {
 		return a.next[index], nil
 	}
-	count := min(partsAtOnce, a.job.maxParts-part+1)
+	count := min(partsAtOnce, a.last-part+1)
 	patience := time.Now().Add(a.client.waits.patience)
 	for pause := a.client.waits.sign; ; pause = min(2*pause, a.client.waits.signMax) {
 		asked := time.Now()
-		answer, err := a.client.signer.SignTransfer(ctx, a.job.action, uint32(part), uint32(count)) //nolint:gosec // at most maxParts
+		answer, err := a.client.signer.SignTransfer(ctx, a.action, uint32(part), uint32(count)) //nolint:gosec // at most maxParts
 		if err == nil {
 			validity := answer.GetValidFor()
 			if len(answer.GetParts()) != count || validity.CheckValid() != nil || validity.AsDuration() <= expiryMargin || validity.AsDuration() > maxValidity {

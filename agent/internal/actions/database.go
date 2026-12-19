@@ -136,9 +136,14 @@ func databaseLogins(action *agentv1.ConfigureDatabase) ([]databaseLogin, error) 
 	return logins, nil
 }
 
-// configure runs the engine's client with the script in the database's container, and waits for a
-// database that starts.
+// configure runs a script that ends with `done`, and nothing else.
 func (s *databaseSettings) configure(ctx context.Context, ref, engine string, script func() ([]byte, error)) (journal.Outcome, error) {
+	return s.ask(ctx, ref, engine, script, postgresAnswer)
+}
+
+// ask runs the engine's client with the script in the database's container, and waits for a database
+// that starts. answer reads what it printed and its exit code.
+func (s *databaseSettings) ask(ctx context.Context, ref, engine string, script func() ([]byte, error), answer func(output string, code int) error) (journal.Outcome, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	patience := time.Now().Add(s.readiness)
@@ -155,7 +160,7 @@ func (s *databaseSettings) configure(ctx context.Context, ref, engine string, sc
 		if err != nil {
 			return journal.Outcome{}, err
 		}
-		if err = postgresAnswer(output, code); err == nil {
+		if err = answer(output, code); err == nil {
 			return journal.Outcome{ResourceID: container.ID}, nil
 		}
 		if !errors.Is(err, errDatabaseStarting) {

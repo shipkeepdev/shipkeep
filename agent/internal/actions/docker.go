@@ -222,6 +222,7 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 			databases := *settings.databases
 			databases.archiver, databases.locks = settings.archiver, settings.locks
 			handlers["dump_database"] = databases.dumpHandler()
+			handlers["restore_database"] = databases.restoreHandler()
 		}
 	}
 	return handlers
