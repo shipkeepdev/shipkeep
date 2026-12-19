@@ -126,8 +126,16 @@ describe('applicationConfig', () => {
 
   it('refuses what the schema describes but no deployment applies yet, instead of ignoring it', () => {
     const refusals: [Record<string, unknown>, string][] = [
-      // An unmounted volume loses what the application writes there at its next deployment.
-      [{ volumes: [{ name: 'data', path: '/var/lib/app' }] }, '/volumes'],
+      // A backup that never runs must not look like one.
+      [
+        {
+          volumes: [
+            { name: 'cache', path: '/var/cache/app' },
+            { name: 'data', path: '/var/lib/app', backup: { schedule: '0 3 * * *' } },
+          ],
+        },
+        '/volumes/1/backup',
+      ],
       [{ databases: [{ ref: 'main', env: 'DATABASE_URL' }] }, '/databases'],
       [{ previews: { enabled: true } }, '/previews'],
       [{ previews: { ttl: '72h' } }, '/previews'],
@@ -142,6 +150,7 @@ describe('applicationConfig', () => {
     // Saying what is already done, or nothing, is fine.
     for (const fields of [
       { volumes: [] },
+      { volumes: [{ name: 'data', path: '/var/lib/app' }] },
       { databases: [] },
       { previews: { enabled: false } },
       { deploy: { strategy: 'rolling', drain_timeout: '30s' } },

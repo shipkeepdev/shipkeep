@@ -1,0 +1,172 @@
+import { Client } from 'pg';
+
+import { auditLog } from '../../testing/audit-log';
+import { enrollTestNode } from '../../testing/enroll-test-node';
+import { tenantHttpFixture } from '../../testing/tenant-http';
+
+import { DeploymentPipeline } from './application/deployment-pipeline';
+
+/**
+ * The volumes of an application over its releases (ADR 0038, #732), with the real pipeline and
+ * PostgreSQL. What its files go through on a real server is in volumes-real-server.
+ */
+describe('volumes of an application with PostgreSQL', () => {
+  const NOW = new Date();
+  let fixture: Awaited<ReturnType<typeof tenantHttpFixture>>;
+  let admin: Client;
+  let first: string;
+
+  beforeAll(async () => {
+    fixture = await tenantHttpFixture();
+    const server = (name: string) =>
+      enrollTestNode(fixture, {
+        name,
+        facts: { architecture: 'amd64', cpu_count: 8, memory_bytes: 2 ** 34 },
+        heartbeatAt: NOW,
+      });
+    first = await server('edge-a');
+    await server('edge-b');
+    admin = new Client({ connectionString: fixture.databaseUrl });
+    await admin.connect();
+  });
+  afterAll(async () => {
+    await admin.end();
+    await fixture.close();
+  });
+
+  const config = (name: string, volumes: readonly string[], server?: string) => ({
+    version: 1,
+    name,
+    build: { type: 'image', image: `ghcr.io/acme/files@sha256:${'c'.repeat(64)}` },
+    run: { port: 3000 },
+    volumes: volumes.map((volume) => ({ name: volume, path: `/srv/${volume}` })),
+    ...(server ? { scale: { placement: { nodes: [server] } } } : {}),
+  });
+  async function create(name: string, volumes: readonly string[]): Promise<string> {
+    const created = await fixture
+      .post(`${fixture.environment}/applications`, 'owner', {
+        config: config(name, volumes, 'edge-a'),
+      })
+      .expect(201);
+    return (created.body as { id: string }).id;
+  }
+  /** Deploys, with the servers succeeding at everything, and answers how it ended. */
+  async function deploy(
+    id: string,
+    next?: object,
+  ): Promise<{ state: string; error: string | null }> {
+    const path = `${fixture.environment}/applications/${id}`;
+    if (next) {
+      const { configSha } = (await fixture.get(path, 'owner').expect(200)).body as {
+        configSha: string;
+      };
+      await fixture
+        .post(`${path}/config`, 'owner', { expectedConfigSha: configSha, config: next })
+        .expect(200);
+    }
+    const queued = await fixture.post(`${path}/deployments`, 'owner', {}).expect(201);
+    const deploymentId = (queued.body as { deployment: { id: string } }).deployment.id;
+    const pipeline = fixture.app.get(DeploymentPipeline);
+    for (let round = 0; round < 20; round++) {
+      if ((await pipeline.run(fixture.organizationId, deploymentId, () => NOW)) === 'done') break;
+      await admin.query(
+        `UPDATE agent_actions SET state = 'succeeded', completed_at = now(), updated_at = now(),
+           result = jsonb_build_object('containerId', md5(idempotency_key))
+         WHERE deployment_id = $1 AND state = 'queued'`,
+        [deploymentId],
+      );
+    }
+    return (await fixture.get(`${path}/deployments/${deploymentId}`, 'owner').expect(200)).body as {
+      state: string;
+      error: string | null;
+    };
+  }
+  const volumes = async (id: string) =>
+    (
+      await admin.query<{ name: string; node_id: string; docker_name: string; detached: boolean }>(
+        `SELECT name, node_id, docker_name, detached_at IS NOT NULL AS detached FROM volumes
+         WHERE application_id = $1 ORDER BY name`,
+        [id],
+      )
+    ).rows;
+  const audited = async (id: string) =>
+    (
+      await auditLog().findMany({
+        where: { targetType: 'volume' },
+        orderBy: { id: 'asc' },
+      })
+    )
+      .filter((event) => (event.metadata as { applicationId?: string }).applicationId === id)
+      .map((event) => [event.action, (event.metadata as { name?: string }).name]);
+
+  it('creates, detaches and attaches again the same volume, on the same server', async () => {
+    const id = await create('files', ['uploads', 'cache']);
+    expect(await deploy(id)).toMatchObject({ state: 'succeeded' });
+    const uploads = {
+      name: 'uploads',
+      node_id: first,
+      docker_name: `sk-vol-${id.slice(-12)}-uploads`,
+      detached: false,
+    };
+    expect(await volumes(id)).toMatchObject([{ name: 'cache', detached: false }, uploads]);
+
+    // Removed from the file: detached once the release without it serves, and kept.
+    expect(await deploy(id, config('files', ['cache']))).toMatchObject({ state: 'succeeded' });
+    expect(await volumes(id)).toMatchObject([
+      { name: 'cache', detached: false },
+      { ...uploads, detached: true },
+    ]);
+    expect(await deploy(id, config('files', ['cache', 'uploads']))).toMatchObject({
+      state: 'succeeded',
+    });
+    expect(await volumes(id)).toMatchObject([{ name: 'cache', detached: false }, uploads]);
+    expect(await audited(id)).toEqual([
+      ['volume.created', 'uploads'],
+      ['volume.created', 'cache'],
+      ['volume.detached', 'uploads'],
+      ['volume.attached', 'uploads'],
+    ]);
+    // Nothing ever asked a server to remove one.
+    const removals = await admin.query("SELECT 1 FROM agent_actions WHERE kind = 'removeVolume'");
+    expect(removals.rowCount).toBe(0);
+  });
+
+  it('says why an application cannot leave the server of its data', async () => {
+    const id = await create('pinned', ['data']);
+    await deploy(id);
+    const moved = await deploy(id, config('pinned', ['data'], 'edge-b'));
+    expect(moved).toMatchObject({
+      state: 'failed',
+      error:
+        'The volumes of this application are on edge-a, so it runs only there, and that server cannot take it now: scale.placement.nodes does not name it.',
+    });
+    // The release that served still does, with its volume.
+    expect(await volumes(id)).toMatchObject([{ name: 'data', detached: false }]);
+  });
+
+  it('refuses on save two releases or two names on the same files, and a backup that never runs', async () => {
+    const base = config('refused', ['data']);
+    for (const [change, path] of [
+      [{ deploy: { strategy: 'rolling' } }, '/deploy/strategy'],
+      [{ volumes: [...base.volumes, ...base.volumes] }, '/volumes/1/name'],
+    ] as const) {
+      const refused = await fixture
+        .post(`${fixture.environment}/applications`, 'owner', { config: { ...base, ...change } })
+        .expect(400);
+      expect(refused.body).toMatchObject({
+        code: 'invalid_application_config',
+        details: { issues: expect.arrayContaining([expect.objectContaining({ path })]) as unknown },
+      });
+    }
+    const backup = { schedule: '0 3 * * *' };
+    const refused = await fixture
+      .post(`${fixture.environment}/applications`, 'owner', {
+        config: { ...base, volumes: [{ name: 'data', path: '/data', backup }] },
+      })
+      .expect(400);
+    expect(refused.body).toMatchObject({
+      code: 'unsupported_config_field',
+      details: { field: '/volumes/0/backup' },
+    });
+  });
+});
