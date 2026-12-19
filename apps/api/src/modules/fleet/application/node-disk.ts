@@ -31,16 +31,9 @@ export class NodeDisk implements OnModuleInit {
     // from a tampered one.
     if (total <= 0 || !Number.isSafeInteger(total) || free < 0 || free > total) return;
     const { organizationId, nodeId } = identity;
-    await this.transaction.runTenant(organizationId, async () => {
-      const node = await this.nodes.findById(organizationId, nodeId);
-      if (!node || node.status === 'removed') return;
-      // The same measurement comes in every report: nothing is written then.
-      if (node.facts['disk_bytes'] === total && node.facts['disk_free_bytes'] === free) return;
-      await this.nodes.updateFacts(organizationId, nodeId, {
-        ...node.facts,
-        disk_bytes: total,
-        disk_free_bytes: free,
-      });
-    });
+    // The same measurement comes in every report: nothing is written then.
+    await this.transaction.runTenant(organizationId, () =>
+      this.nodes.mergeFacts(organizationId, nodeId, { disk_bytes: total, disk_free_bytes: free }),
+    );
   }
 }

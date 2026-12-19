@@ -121,11 +121,14 @@ export function schedulableNodes(
     });
 }
 
-/** A placed, unstopped replica, as the load of its node needs it. */
+/**
+ * A placed, unstopped allocation, as the load of its node needs it. A database's has no application
+ * and no release (ADR 0038): it keeps its reservation whatever is deployed.
+ */
 export interface PlacedReplica {
   readonly nodeId: string;
-  readonly applicationId: string;
-  readonly releaseId: string;
+  readonly applicationId: string | null;
+  readonly releaseId: string | null;
   readonly cpuMillis: number;
   readonly memoryBytes: number;
 }
@@ -166,9 +169,10 @@ export function nodeLoads(
     loads.set(replica.nodeId, {
       cpuMillis: current.cpuMillis + (replaced ? 0 : replica.cpuMillis),
       memoryBytes: current.memoryBytes + (replaced ? 0 : replica.memoryBytes),
-      applications: current.applications.includes(replica.applicationId)
-        ? current.applications
-        : [...current.applications, replica.applicationId],
+      applications:
+        replica.applicationId === null || current.applications.includes(replica.applicationId)
+          ? current.applications
+          : [...current.applications, replica.applicationId],
       ...(beside || current.replaced
         ? {
             replaced: {

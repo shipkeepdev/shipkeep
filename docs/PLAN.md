@@ -398,8 +398,8 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - PostgreSQL, MySQL, MariaDB, MongoDB, Redis with versions, credentials as secrets, connection string injection.
   - [x] **M5.1a** `network_aliases` and `shm_bytes` in the container spec (**action**).
   - [x] **M5.1b** `ConfigureDatabase` for PostgreSQL (**action**).
-  - [ ] **M5.1c** The engine catalogue, pinned by digest, and the databases' tables.
-  - [ ] **M5.1d** Create, start, stop and restart a database; its name on the environment's network.
+  - [x] **M5.1c** The engine catalogue, pinned by digest, and the databases' tables.
+  - [x] **M5.1d** Create, start, stop and restart a database; its name on the environment's network.
   - [ ] **M5.1e** `databases` in `shipkeep.yml`: the connection string as a secret, placement beside the database.
   - [ ] **M5.1f** Deletion, password rotation, minor updates.
   - [ ] **M5.1g** The Databases pages and the CLI.
@@ -410,7 +410,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
 - [ ] **M5.2 Backup targets and backups** (C + A + W, #229). Depends: M5.1d; M5.2a and M5.2b depend on nothing.
   - S3 targets tested on save; DB dumps and volume backups with client-side encryption; schedules and retention.
   - [ ] **M5.2a** Backup targets, their keys and the recovery key.
-  - [ ] **M5.2b** The agent's encrypted multipart transfer, with parts signed one batch at a time (**action**).
+  - [x] **M5.2b** The agent's encrypted multipart transfer, with parts signed one batch at a time (**action**).
   - [ ] **M5.2c** `DumpDatabase` for PostgreSQL (**action**).
   - [ ] **M5.2d** "Back up now", retries, visible failures.
   - [ ] **M5.2e** Schedules, missed runs, retention.

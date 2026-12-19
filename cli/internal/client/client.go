@@ -68,12 +68,23 @@ func New(base *url.URL, token secret.String) *Client {
 		base:  base,
 		token: token,
 		http: &http.Client{
+			Transport: transport(),
 			// Never follow a redirect: it could carry the token elsewhere, and the API sends none.
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
 		},
 	}
+}
+
+// transport has the standard settings and connections of its own. Whoever closes the idle connections
+// of the shared one, as every httptest.Server.Close does, can lose the empty answer of another
+// request: net/http puts its connection back just before it delivers that answer.
+func transport() http.RoundTripper {
+	if shared, ok := http.DefaultTransport.(*http.Transport); ok {
+		return shared.Clone()
+	}
+	return http.DefaultTransport
 }
 
 // ProblemError is an RFC 9457 error answer from the API.

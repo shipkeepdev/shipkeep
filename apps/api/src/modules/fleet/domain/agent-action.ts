@@ -130,6 +130,7 @@ export const ACTION_REASONS = [
   'builder_unavailable',
   'database_not_ready',
   'database_missing',
+  'copy_running',
   'unknown',
 ] as const;
 export type ActionReason = (typeof ACTION_REASONS)[number];
@@ -168,6 +169,8 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   // Why a ConfigureDatabase failed (ADR 0038).
   'the database does not accept connections': 'database_not_ready',
   'the database does not exist in its container': 'database_missing',
+  // Why a stop or a removal was refused (ADR 0038).
+  'a backup or a restore of it is running': 'copy_running',
 };
 /** The causes of a failed step: the only reasons an undone (compensated) action is given. */
 const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
@@ -190,6 +193,7 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'builder_unavailable',
   'database_not_ready',
   'database_missing',
+  'copy_running',
 ]);
 
 /**

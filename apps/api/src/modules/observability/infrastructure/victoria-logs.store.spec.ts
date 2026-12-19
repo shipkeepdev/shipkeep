@@ -49,7 +49,7 @@ describe('the VictoriaLogs store', () => {
     const { store: logs, seen } = await store(204);
     await logs.write([record, { ...record, _msg: 'second' }]);
     expect(seen.url).toBe(
-      '/insert/jsonline?_stream_fields=org%2Capp%2Cinstance%2Cstream&_time_field=_time&_msg_field=_msg',
+      '/insert/jsonline?_stream_fields=org%2Capp%2Cdb%2Cinstance%2Cstream&_time_field=_time&_msg_field=_msg',
     );
     expect(seen.body?.split('\n').map((line) => JSON.parse(line) as unknown)).toEqual([
       record,

@@ -198,18 +198,40 @@ jobs:
             echo "SHIPKEEP_IT_BUILD_REPOSITORY=https://github.com/$REPOSITORY.git"
             echo "SHIPKEEP_IT_BUILD_COMMIT=$COMMIT"
           } >> "$GITHUB_ENV"
-      - name: Containers, routes and logs against Docker and Caddy
-        run: go test -tags integration -count=1 -v -run '^TestReal' ./agent/internal/actions/ ./agent/internal/docker/ ./agent/internal/logship/
+      - name: Start an S3 storage on the loopback
+        # ADR 0038: backups go over HTTPS only, so it has a certificate of its own, which the test trusts.
+        run: |
+          mkdir -p "$RUNNER_TEMP/s3"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj /CN=sk-it-s3 \
+            -addext subjectAltName=IP:127.0.0.1 -keyout "$RUNNER_TEMP/s3/key.pem" -out "$RUNNER_TEMP/s3/cert.pem"
+          chmod 644 "$RUNNER_TEMP/s3/key.pem"
+          image=$(sed -n "s/^ *'\(versity\/versitygw:[^']*\)';$/\1/p" apps/api/src/testing/s3-storage.ts)
+          test -n "$image"
+          docker run -d --name sk-it-s3 -p 127.0.0.1:7070:7070 -v "$RUNNER_TEMP/s3:/tls:ro" "$image" \
+            --access testaccess --secret testsecret-testsecret --cert /tls/cert.pem --key /tls/key.pem posix /tmp
+          for _ in $(seq 1 30); do
+            curl -s -o /dev/null --cacert "$RUNNER_TEMP/s3/cert.pem" https://127.0.0.1:7070/ && break
+            sleep 1
+          done
+          {
+            echo "SHIPKEEP_IT_S3=https://127.0.0.1:7070"
+            echo "SHIPKEEP_IT_S3_CA=$RUNNER_TEMP/s3/cert.pem"
+            echo "SHIPKEEP_IT_S3_KEY=testaccess"
+            echo "SHIPKEEP_IT_S3_SECRET=testsecret-testsecret"
+          } >> "$GITHUB_ENV"
+      - name: Containers, routes, logs and backups against Docker, Caddy and the storage
+        run: go test -tags integration -count=1 -v -run '^TestReal' ./agent/internal/actions/ ./agent/internal/docker/ ./agent/internal/logship/ ./agent/internal/transfer/
       # Alone, after the others: its parallel builds kept Docker from answering their calls for over
       # 30 seconds when go test ran the packages side by side (#517).
       - name: Builds against BuildKit
         run: go test -tags integration -count=1 -v -run '^TestReal' ./agent/internal/buildkit/
-      - name: Caddy, BuildKit and registry logs
+      - name: Caddy, BuildKit, registry and storage logs
         if: failure()
         run: |
           docker logs sk-it-caddy
           docker logs sk-it-buildkit
           docker logs sk-it-registry
+          docker logs sk-it-s3
 
   generated-code:
     name: Generated code is up to date
@@ -263,8 +285,9 @@ jobs:
           go-version-file: agent/go.mod
       - run: pnpm install --frozen-lockfile
       # ADR 0038: on its own, since nx hides the lines of a task that succeeds. They say what an
-      # application's files went through, with the agent of this commit, Docker and Caddy.
-      - name: An application's files on a real server
+      # application's files and a database went through, with the agent of this commit, Docker and
+      # Caddy.
+      - name: An application's files and a database on a real server
         run: pnpm test:server
       - run: pnpm test:integration
 

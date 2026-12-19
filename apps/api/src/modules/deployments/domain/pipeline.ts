@@ -104,6 +104,8 @@ export interface PipelineContext {
    * its switch starts the serving ones again, and only those (ADR 0038).
    */
   readonly serving: readonly Allocation[];
+  /** The health check of the release they run, when it has one. */
+  readonly servingHealth: HealthPlan | null;
   /** The release's volumes, on the server of its one replica (ADR 0038). */
   readonly volumes: readonly ReleaseVolume[];
   /** Outcomes of this deployment's agent actions, by idempotency key. */
@@ -340,7 +342,8 @@ function ensureVolumes(context: PipelineContext): Progress | PipelineDecision {
  * 1. the actions under way end: one could still start a container of the new release;
  * 2. the new release goes: its routes where nothing was routed before, its task, its replicas;
  * 3. the previous replicas that were asked to stop start again;
- * 4. their routes come back, on the servers that were asked for the page.
+ * 4. their health is checked while the page still shows, since they take a moment to answer;
+ * 5. their routes come back, on the servers that were asked for the page, healthy or not.
  * Each waits for the one before it, so the two releases never run together.
  */
 function restorePrevious(context: PipelineContext): PipelineDecision {
@@ -375,15 +378,37 @@ function restorePrevious(context: PipelineContext): PipelineDecision {
   if (restarted.steps) return { kind: 'run', steps: restarted.steps };
 
   // The replicas that came back serve, also when another one did not.
+  const back = context.serving.filter(
+    (replica) => !restarted.refused.has(restart(replica)) && asked(`page:${replica.nodeId}`),
+  );
+  const checks = healthChecks(context, back);
+  const unasked = checks.filter((step) => !context.steps.has(step.key));
+  if (unasked.length) return { kind: 'run', steps: unasked };
+  // Only its end counts: a release that does not answer serves as it did before.
+  if (checks.some((step) => UNSETTLED.has(context.steps.get(step.key)?.state ?? 'queued')))
+    return { kind: 'run', steps: [] };
+
   const routed = attempt(
     context,
-    [...byNode(context.serving.filter((replica) => !restarted.refused.has(restart(replica))))]
-      .filter(([nodeId]) => asked(`page:${nodeId}`))
-      .map(([nodeId, replicas]) => restoreRoute(context, nodeId, replicas)),
+    [...byNode(back)].map(([nodeId, replicas]) => restoreRoute(context, nodeId, replicas)),
   );
   if (routed.steps) return { kind: 'run', steps: routed.steps };
   const problem = restarted.refused.size || routed.refused.size ? NOT_RESTORED : null;
   return { kind: 'restored', problem };
+}
+
+/** One health check per replica that started again, as its own deployment made it. */
+function healthChecks(context: PipelineContext, back: readonly Allocation[]): PipelineStep[] {
+  const health = context.servingHealth;
+  if (!health) return [];
+  return back.map((replica) => ({
+    kind: 'health_check',
+    key: key(context, `recheck:${replica.container}`),
+    nodeId: replica.nodeId,
+    containerId: replica.container,
+    health,
+    deadlineMs: healthDeadlineMs(health),
+  }));
 }
 
 const NOT_RESTORED =
@@ -578,7 +603,7 @@ function releaseTask(context: PipelineContext): Progress | PipelineDecision {
 /** How long a replica waits for its server to hold a set that names its network (ADR 0034). */
 export const NETWORK_WAIT_MS = 10 * 60_000;
 
-const NETWORK_NOT_NAMED =
+export const NETWORK_NOT_NAMED =
   "The server did not apply the private network set that names this environment's network within 10 minutes. Its agent may refuse it: the server's page says why it cannot serve routed networks.";
 
 /**
@@ -639,9 +664,13 @@ function health(context: PipelineContext, allocation: Allocation): Progress {
       nodeId: allocation.nodeId,
       containerId,
       health: probe,
-      deadlineMs: Math.min(probe.startPeriodMs + HEALTH_GRACE_MS, MAX_HEALTH_DEADLINE_MS),
+      deadlineMs: healthDeadlineMs(probe),
     },
   ]);
+}
+
+function healthDeadlineMs(health: HealthPlan): number {
+  return Math.min(health.startPeriodMs + HEALTH_GRACE_MS, MAX_HEALTH_DEADLINE_MS);
 }
 
 function switchRoutes(context: PipelineContext): Progress {
@@ -789,7 +818,7 @@ const CONTAINER_NAME_TAKEN =
   'The server did not create the container: another container already has its name. After a restore from an older backup, it is likely the container of a deployment that the backup does not know, and each such deployment makes one more attempt fail: deploy again until one succeeds. That container then shows as untracked on the page of its server, where it can be removed once you have checked that it is no longer needed.';
 
 /** What a failed pull says, by cause: what happened, in words that tell what to check. */
-const PULL_FAILURES: Partial<Record<ActionReason, string>> = {
+export const PULL_FAILURES: Partial<Record<ActionReason, string>> = {
   registry_denied:
     'The server could not pull the image: the registry refused it. The image is private, the stored credentials are wrong, or it does not exist.',
   image_not_found: 'The server could not pull the image: the registry does not have it.',

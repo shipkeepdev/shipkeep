@@ -136,6 +136,8 @@ export interface PipelineStore {
    * not finished reads as expired.
    */
   steps(deploymentId: string): Promise<Map<string, StepOutcome>>;
+  /** The same for the actions whose key starts with `prefix`, such as a database's operation. */
+  stepsUnder(prefix: string): Promise<Map<string, StepOutcome>>;
   nodes(organizationId: string): Promise<NodeView[]>;
   /**
    * The unreleased private address of each of these replicas that has one (ADR 0034), by
@@ -146,8 +148,8 @@ export interface PipelineStore {
   /** The zone of an environment's names; undefined when a slug is not one the agent takes. */
   zone(environmentId: string): Promise<string | undefined>;
   /**
-   * How the environment stands on each server where it holds a /27 or runs another application
-   * than this one, or where /27s are taken, by node id (ADR 0034). A server left out holds none
+   * How the environment stands on each server where it holds a /27 or runs a database or another
+   * application than this one, or where /27s are taken, by node id (ADR 0034). A server left out holds none
    * of its replicas and has /27s left.
    */
   environmentNetworks(
