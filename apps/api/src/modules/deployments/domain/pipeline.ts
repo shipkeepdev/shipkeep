@@ -614,7 +614,7 @@ function releaseTask(context: PipelineContext): Progress | PipelineDecision {
 /** How long a replica waits for its server to hold a set that names its network (ADR 0034). */
 export const NETWORK_WAIT_MS = 10 * 60_000;
 
-const NETWORK_NOT_NAMED =
+export const NETWORK_NOT_NAMED =
   "The server did not apply the private network set that names this environment's network within 10 minutes. Its agent may refuse it: the server's page says why it cannot serve routed networks.";
 
 /**
@@ -837,7 +837,7 @@ const VOLUME_MISSING =
   'The server no longer has a volume of this application that it made before: its disk was replaced, or the volume was removed there. Nothing was stopped and nothing was started, since the application would start without its data. Restore the disk of that server, or give the volume another name in the configuration to start with it empty.';
 
 /** What a failed pull says, by cause: what happened, in words that tell what to check. */
-const PULL_FAILURES: Partial<Record<ActionReason, string>> = {
+export const PULL_FAILURES: Partial<Record<ActionReason, string>> = {
   registry_denied:
     'The server could not pull the image: the registry refused it. The image is private, the stored credentials are wrong, or it does not exist.',
   image_not_found: 'The server could not pull the image: the registry does not have it.',
