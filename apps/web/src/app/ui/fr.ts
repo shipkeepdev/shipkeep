@@ -1545,6 +1545,28 @@ export const FR: Readonly<Record<string, string>> = {
   'It is stopped. Starting it deploys again the version it ran before the stop.':
     "Elle est arrêtée. La démarrer redéploie la version qu'elle exécutait avant l'arrêt.",
   'It has no running replica.': "Elle n'a aucune réplique en marche.",
+  'The license of MongoDB (SSPL) is not an open source one. It asks nothing of apps that keep their data there, but does of whoever offers MongoDB itself to others as a service.':
+    "La licence de MongoDB (SSPL) n'est pas open source. Elle ne demande rien aux applications qui y gardent leurs données, mais engage ceux qui proposent MongoDB lui-même à d'autres comme un service.",
+  'A backup is under way: the change begins once it has ended. The old password then works until each of them has been deployed again with the new one.':
+    "Une sauvegarde est en cours : le changement commence une fois qu'elle est terminée. L'ancien mot de passe marche ensuite jusqu'à ce que chacune ait été redéployée avec le nouveau.",
+  'The backup under way is cancelled first. The old password is then refused, and linked apps are without the database until they have been deployed again, which starts right after.':
+    "La sauvegarde en cours est d'abord annulée. L'ancien mot de passe est ensuite refusé, et les applications liées sont sans la base jusqu'à leur redéploiement, qui commence juste après.",
+  'The change waits for the end of a backup, and the old password still works. The backup is cancelled instead, then every password there is gets refused, and another one is made. Linked apps are without the database until they have been deployed again, which starts right after.':
+    "Le changement attend la fin d'une sauvegarde, et l'ancien mot de passe marche encore. La sauvegarde est annulée à la place, puis tous les mots de passe existants sont refusés, et un autre est créé. Les applications liées sont sans la base jusqu'à leur redéploiement, qui commence juste après.",
+  'The backup under way is being cancelled. The old password works until its server has stopped it, 15 minutes at most.':
+    "La sauvegarde en cours est en train d'être annulée. L'ancien mot de passe marche jusqu'à ce que son serveur l'ait arrêtée, 15 minutes au plus.",
+  'The change of the password waits for the end of the backup under way.':
+    'Le changement de mot de passe attend la fin de la sauvegarde en cours.',
+  'A collection was renamed during the backup, as an aggregation that ends with $out does, and the backup could not go on.':
+    "Une collection a été renommée pendant la sauvegarde, comme le fait une agrégation qui finit par $out, et la sauvegarde n'a pas pu continuer.",
+  'The backup lasted longer than the database keeps its latest changes, so it could not end at one instant. Back it up when less is written to it, or use a database with a larger disk.':
+    "La sauvegarde a duré plus longtemps que la base ne garde ses derniers changements, et n'a donc pas pu finir à un instant précis. Sauvegardez-la quand elle reçoit moins d'écritures, ou utilisez une base avec un plus grand disque.",
+  'The restored data does not have as many collections as the backup recorded.':
+    "Les données restaurées n'ont pas autant de collections que la sauvegarde en avait noté.",
+  'The restored database did not answer when its collections were counted.':
+    "La base restaurée n'a pas répondu quand ses collections ont été comptées.",
+  'It came back. How many collections it should have was not recorded, so nothing was compared.':
+    "Elle est revenue. Le nombre de collections qu'elle devrait avoir n'a pas été noté, rien n'a donc été comparé.",
   'its processor lacks AVX, or ARMv8.2-A, which this engine needs':
     "son processeur n'a pas AVX, ou ARMv8.2-A, dont ce moteur a besoin",
   'this engine does not start on its kernel: start the server on another one':

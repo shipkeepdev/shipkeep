@@ -61,6 +61,7 @@ const engine = (
   license,
   port,
   minMemoryBytes,
+  minDiskBytes: 2 ** 30,
   dataMemoryPercent: null,
   leastDiskPercent: null,
   versions: majors.map((major) => ({ major, version: `${major}.1` })),
@@ -74,6 +75,10 @@ export const ENGINES: readonly Engine[] = [
     ...engine('redis', 'Redis', 'AGPL-3.0', 6379, 2 ** 29, '8.2'),
     dataMemoryPercent: 33,
     leastDiskPercent: 132,
+  },
+  {
+    ...engine('mongodb', 'MongoDB', 'SSPL-1.0', 27017, 2 ** 30, '9.0', '8.0'),
+    minDiskBytes: 5 * 2 ** 30,
   },
 ];
 

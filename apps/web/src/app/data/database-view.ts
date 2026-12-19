@@ -97,8 +97,14 @@ const ENGINES: ReadonlyMap<
     readonly scheme: string;
     /** The database in that address: the one it holds for applications, or its number. */
     readonly database: string;
+    /** What that address ends with, for drivers that must be told more. */
+    readonly options?: string;
     /** It does not say which password opened a connection: no ordinary change ends one. */
     readonly keepsConnections?: true;
+    /** It changes no password while a backup reads it. */
+    readonly waitsForBackups?: true;
+    /** What its license asks, where that is not an open source one. */
+    readonly license?: string;
     /** A name someone could give one. */
     readonly example: string;
     /** The variable applications usually read its address from, where it is not DATABASE_URL. */
@@ -149,9 +155,27 @@ const ENGINES: ReadonlyMap<
       variable: 'REDIS_URL',
     },
   ],
+  [
+    'mongodb',
+    {
+      name: 'MongoDB',
+      logo: 'mongodb',
+      scheme: 'mongodb',
+      database: 'app',
+      options: '?directConnection=true',
+      waitsForBackups: true,
+      license:
+        'The license of MongoDB (SSPL) is not an open source one. It asks nothing of apps that keep their data there, but does of whoever offers MongoDB itself to others as a service.',
+      example: 'mongo-catalogue',
+      variable: 'MONGODB_URI',
+    },
+  ],
 ]);
 export const keepsConnections = (engine: string): boolean =>
   ENGINES.get(engine)?.keepsConnections === true;
+export const waitsForBackups = (engine: string): boolean =>
+  ENGINES.get(engine)?.waitsForBackups === true;
+export const licenseNote = (engine: string): string | null => ENGINES.get(engine)?.license ?? null;
 export const engineLogo = (engine: string): BrandName | null => ENGINES.get(engine)?.logo ?? null;
 export const exampleName = (engine: string): string => ENGINES.get(engine)?.example ?? 'main-db';
 /** The login and the database the engine holds for applications. */
@@ -180,8 +204,8 @@ export function connectionUrl({
   address,
   port,
 }: Pick<Database, 'engine' | 'address' | 'port'>): string {
-  const scheme = ENGINES.get(engine)?.scheme ?? engine;
-  return `${scheme}://${LOGIN}:•••@${address}:${String(port)}/${engineDatabase(engine)}`;
+  const { scheme = engine, options = '' } = ENGINES.get(engine) ?? {};
+  return `${scheme}://${LOGIN}:•••@${address}:${String(port)}/${engineDatabase(engine)}${options}`;
 }
 
 /** What an application adds to its shipkeep.yml to receive the connection string. */

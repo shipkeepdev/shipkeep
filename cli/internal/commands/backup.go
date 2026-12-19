@@ -178,9 +178,9 @@ func (b backup) tested() string {
 	switch b.RestoreTest.State {
 	case "passed":
 		if b.RestoreTest.ExpectedTables == nil {
-			holds := "tables"
-			if b.Engine == "redis" {
-				holds = "keys"
+			holds := map[string]string{"redis": "keys", "mongodb": "collections"}[b.Engine]
+			if holds == "" {
+				holds = "tables"
 			}
 			return ", and a test restored it; its " + holds + " were not compared, as the backup did not record how many it has"
 		}

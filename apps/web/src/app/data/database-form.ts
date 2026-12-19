@@ -55,19 +55,20 @@ export function databaseForm(): DatabaseForm {
   return form;
 }
 
-/** What an engine with its data in memory takes of the disk at least, in steps of the field. */
+/** What an engine takes of the disk at least, which can follow its memory, in steps of the field. */
 export function leastDiskGib(
-  engine: Pick<Engine, 'leastDiskPercent'> | undefined,
+  engine: Pick<Engine, 'minDiskBytes' | 'leastDiskPercent'> | undefined,
   memoryGib: number | null,
 ): number {
-  const { min, step } = SIZES.diskGib;
+  const { step } = SIZES.diskGib;
+  const min = Math.max(SIZES.diskGib.min, (engine?.minDiskBytes ?? 0) / GIB);
   const least = ((memoryGib ?? 0) * (engine?.leastDiskPercent ?? 0)) / 100;
   return Math.max(min, Math.ceil(least / step) * step);
 }
 
 /**
  * Takes what the engine allows: its versions, the newest when the one chosen is not among them, its
- * least memory, and the disk that goes with it.
+ * least memory, and its least disk.
  */
 export function offer(form: DatabaseForm, engine: Engine): void {
   const { versions, minMemoryBytes } = engine;
