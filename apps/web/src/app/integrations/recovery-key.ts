@@ -13,9 +13,12 @@ import {
 
 import { PrivateClipboard } from '../identity/private-clipboard';
 import { Icon } from '../shell/icon';
-import { T } from '../ui/i18n';
+import { I18n, T } from '../ui/i18n';
 
 import { type BackupTargetCreated } from './backup-targets-api';
+
+/** Its post-quantum key is newer than the age of many distributions, Ubuntu 24.04 among them. */
+const TOOL = 'Opening a backup by hand takes age 1.3 or later.';
 
 /**
  * A storage's recovery key, shown once (ADR 0038, section 6). It is in this component's input and
@@ -41,6 +44,7 @@ import { type BackupTargetCreated } from './backup-targets-api';
             'It is shown once. It opens every backup sent to this storage, without Shipkeep. If this control plane is lost, nothing else does. Keep it somewhere else, as you would a master password.'
               | t
           }}
+          {{ tool | t }}
         </p>
       </div>
       <code
@@ -88,6 +92,8 @@ import { type BackupTargetCreated } from './backup-targets-api';
 })
 export class RecoveryKey implements AfterViewInit {
   private readonly document = inject(DOCUMENT);
+  private readonly i18n = inject(I18n);
+  protected readonly tool = TOOL;
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
   protected readonly clipboard = inject(PrivateClipboard);
   readonly created = input.required<BackupTargetCreated>();
@@ -108,6 +114,7 @@ export class RecoveryKey implements AfterViewInit {
     const text = [
       `# Shipkeep recovery key of the backup storage ${target.name}`,
       `# ${target.endpoint}/${target.bucket}/${target.prefix}`,
+      `# ${this.i18n.t(TOOL)}`,
       `# created: ${target.createdAt}`,
       `# public key: ${target.publicKey}`,
       recoveryKey,

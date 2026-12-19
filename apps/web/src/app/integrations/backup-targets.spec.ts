@@ -15,7 +15,7 @@ const root = (organization: string) => `/api/v1/organizations/${organization}`;
 const TARGETS = `${root(ORG)}/backup-targets`;
 /** Obviously fake: no real key has these shapes. */
 const SECRET = 'sk_test_fake_backup_secret_screen';
-const RECOVERY = `AGE-SECRET-KEY-1${'Q'.repeat(58)}`;
+const RECOVERY = `AGE-SECRET-KEY-PQ-1${'Q'.repeat(58)}`;
 const at = '2026-12-19T09:30:00Z';
 const paris = {
   id: PARIS,
@@ -29,7 +29,7 @@ const paris = {
   isDefault: true,
   accessKeyHint: '0001',
   credentialsVersion: 2,
-  publicKey: `age1${'q'.repeat(58)}`,
+  publicKey: `age1pq1${'q'.repeat(1940)}endofthekey2`,
   testedAt: at,
   createdAt: at,
   updatedAt: at,
@@ -214,6 +214,7 @@ describe('S3 storages of an organization', () => {
     ]);
     expect(element().innerHTML).not.toContain(SECRET);
     expect(text()).toContain('Save the recovery key of backups-new');
+    expect(text()).toContain('age 1.3 or later');
     expect(element().querySelector('code')?.textContent.trim()).toBe(RECOVERY);
     await click('Copy');
     expect(copied).toEqual([RECOVERY]);
@@ -226,6 +227,7 @@ describe('S3 storages of an organization', () => {
       };
       reader.readAsText(created.mock.calls[0]?.[0] ?? new Blob());
     });
+    expect(file).toContain('# Opening a backup by hand takes age 1.3 or later.\n');
     expect(file).toContain(`# public key: ${added.publicKey}\n${RECOVERY}\n`);
 
     // Neither the address bar nor the browser's storage has it.
@@ -270,7 +272,10 @@ describe('S3 storages of an organization', () => {
     await open();
     await click('Manage backups-cold');
     expect(text()).toContain('removed by the rules of the bucket');
-    expect(text()).toContain(cold.publicKey);
+    // Both ends of its public key, never its 1,959 characters.
+    expect(text()).toContain('age1pq1qqq');
+    expect(text()).toContain('qendofthekey2');
+    expect(element().innerHTML).not.toContain('q'.repeat(60));
     await click('Change');
     expect(element().querySelector('#backup-target-endpoint')).toBeNull();
     fill('backup-target-name', 'backups-frozen');

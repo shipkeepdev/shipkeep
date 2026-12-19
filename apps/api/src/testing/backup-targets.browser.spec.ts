@@ -88,7 +88,7 @@ describe('S3 storages in Chromium', () => {
       .getByRole('heading', { name: 'Save the recovery key of backups-par', exact: true })
       .waitFor();
     const recoveryKey = (await page.locator('sk-recovery-key code').innerText()).trim();
-    expect(recoveryKey).toMatch(/^AGE-SECRET-KEY-1[0-9A-Z]{58}$/);
+    expect(recoveryKey).toMatch(/^AGE-SECRET-KEY-PQ-1[0-9A-Z]{58}$/);
     await accessible(page);
 
     const [download] = await Promise.all([

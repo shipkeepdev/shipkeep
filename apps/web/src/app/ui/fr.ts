@@ -2414,6 +2414,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Save the recovery key of {name}': 'Enregistrez la clé de récupération de {name}',
   'It is shown once. It opens every backup sent to this storage, without Shipkeep. If this control plane is lost, nothing else does. Keep it somewhere else, as you would a master password.':
     'Elle n’est affichée qu’une fois. Elle ouvre toutes les sauvegardes envoyées à ce stockage, sans Shipkeep. Si ce plan de contrôle est perdu, rien d’autre ne les ouvre. Gardez-la ailleurs, comme un mot de passe principal.',
+  'Opening a backup by hand takes age 1.3 or later.':
+    'Ouvrir une sauvegarde à la main demande age 1.3 ou plus récent.',
   'Recovery key': 'Clé de récupération',
   'Download as a file': 'Télécharger en fichier',
   'I saved the recovery key outside this installation.':

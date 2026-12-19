@@ -183,6 +183,11 @@ export class BackupTargets {
     return `${target.endpoint.replace(/^https:\/\//, '')}/${target.bucket}`;
   }
 
+  /** Both ends of a public key of 1,959 characters: enough to tell it from another. */
+  protected ends(key: string): string {
+    return `${key.slice(0, 30)}…${key.slice(-30)}`;
+  }
+
   protected add(): void {
     this.again();
     this.opened.set(null);
