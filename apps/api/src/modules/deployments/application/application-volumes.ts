@@ -9,12 +9,21 @@ import {
   declaredSizes,
   dockerVolumeName,
   namedVolumes,
+  type OwnedVolume,
   type StoredVolume,
 } from '../domain/volumes';
 
-import { type PipelineApplication, VOLUME_STORE, type VolumeStore } from './ports';
+import {
+  type PipelineApplication,
+  VOLUME_STORE,
+  type VolumeFilter,
+  type VolumeStore,
+} from './ports';
 
 type Owner = Omit<PipelineApplication, 'name' | 'repository'>;
+
+/** Volumes of an organization listed at most. */
+const LISTED_VOLUMES = 200;
 
 /**
  * The volumes of applications (ADR 0038, section 1): recorded and attached before a release
@@ -30,6 +39,15 @@ export class ApplicationVolumes {
 
   of(applicationId: string): Promise<StoredVolume[]> {
     return this.store.ofApplication(applicationId);
+  }
+
+  /** Those of the whole organization, or of one server, the fullest first. */
+  async ofOrganization(
+    organizationId: string,
+    filter: VolumeFilter,
+  ): Promise<{ items: OwnedVolume[]; truncated: boolean }> {
+    const found = await this.store.ofOrganization(organizationId, filter, LISTED_VOLUMES + 1);
+    return { items: found.slice(0, LISTED_VOLUMES), truncated: found.length > LISTED_VOLUMES };
   }
 
   /** Records the release's volumes on its server, before Docker makes them or mounts them. */

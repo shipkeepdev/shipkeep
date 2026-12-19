@@ -28,7 +28,7 @@ import type { OwningApplication, UnmatchedContainer } from '../domain/untracked-
 import type { Allocation, StepOutcome } from '../domain/pipeline';
 import type { NodeLoad, NodeView, ReplacingRelease } from '../domain/placement';
 import type { DeploymentRecord, DeploymentTrigger, Release, ReleaseDraft } from '../domain/release';
-import type { StoredVolume } from '../domain/volumes';
+import type { OwnedVolume, StoredVolume } from '../domain/volumes';
 
 /** What a server may still hold of an application (#474). */
 export interface Leftovers {
@@ -238,11 +238,26 @@ export interface NewVolume {
   readonly sizeBytes: number;
 }
 
+export interface VolumeFilter {
+  readonly nodeId?: string;
+  readonly usage?: 'high';
+}
+
 export const VOLUME_STORE = Symbol('VolumeStore');
 /** The volumes of applications (ADR 0038); every method runs inside `runTenant`. */
 export interface VolumeStore {
   /** The application's volumes, detached ones included, by name. */
   ofApplication(applicationId: string): Promise<StoredVolume[]>;
+  /**
+   * Run under `runTenant(organizationId)`: at most `limit` volumes of the organization, the
+   * fullest first, of one server or of those to warn about (`high`), which are not on a removed
+   * server.
+   */
+  ofOrganization(
+    organizationId: string,
+    filter: VolumeFilter,
+    limit: number,
+  ): Promise<OwnedVolume[]>;
   create(
     application: Omit<PipelineApplication, 'name' | 'repository'>,
     volumes: readonly NewVolume[],

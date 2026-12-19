@@ -143,6 +143,14 @@ describe('volumes of an application with PostgreSQL', () => {
       ['volume.detached', 'uploads'],
       ['volume.attached', 'uploads'],
     ]);
+    // Whoever reads the environment reads where its files are, and nobody else.
+    const path = `${fixture.environment}/applications/${id}/volumes`;
+    const listed = await fixture.get(path, 'environmentViewer').expect(200);
+    expect((listed.body as { items: unknown[] }).items).toMatchObject([
+      { name: 'cache', nodeName: 'edge-a', detachedAt: null },
+      { name: 'uploads', nodeId: first, detachedAt: null },
+    ]);
+    await fixture.get(path, 'outsider').expect(404);
     // Nothing ever asked a server to remove one.
     const removals = await admin.query("SELECT 1 FROM agent_actions WHERE kind = 'removeVolume'");
     expect(removals.rowCount).toBe(0);
@@ -269,6 +277,7 @@ describe('volumes of an application with PostgreSQL', () => {
     expect(await deploy(large.id, sized('large', '17Gi'))).toMatchObject({ state: 'succeeded' });
     expect(await audited(large.id)).toEqual([
       ['volume.created', 'data'],
+      ['volume.made', 'data'],
       ['volume.resized', 'data'],
     ]);
 
