@@ -4,8 +4,21 @@ import { Secret } from '@shipkeep/domain';
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import type { Backup as Row, Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { BackupChange, BackupScope, BackupStore } from '../application/ports';
-import { type Backup, BACKUP_STATES, backupFailure } from '../domain/backup';
+import type {
+  BackupChange,
+  BackupOwner,
+  BackupPlace,
+  BackupScope,
+  BackupStore,
+} from '../application/ports';
+import {
+  type Backup,
+  BACKUP_STATES,
+  backupFailure,
+  type BackupSubject,
+  ofDatabase,
+  ofVolume,
+} from '../domain/backup';
 
 /** A read of a backup never takes its random bytes: only `secret` does. */
 const OMIT = { secretEnc: true } as const;
@@ -30,7 +43,7 @@ export class PrismaBackupStore implements BackupStore {
     await this.database.client.backup.createMany({
       data: {
         ...backup,
-        memoryBytes: BigInt(backup.memoryBytes),
+        memoryBytes: backup.memoryBytes === null ? null : BigInt(backup.memoryBytes),
         diskBytes: BigInt(backup.diskBytes),
         sizeBytes: big(backup.sizeBytes),
         tables: big(backup.tables),
@@ -58,9 +71,14 @@ export class PrismaBackupStore implements BackupStore {
     return row ? shown(row) : undefined;
   }
 
-  async list(place: Parameters<BackupStore['list']>[0], limit: number): Promise<Backup[]> {
+  async list({ subject, deleted, ...scope }: BackupPlace, limit: number): Promise<Backup[]> {
     const rows = await this.database.client.backup.findMany({
-      where: within(place),
+      where: {
+        ...within(scope),
+        ...(subject === undefined ? {} : { subject }),
+        // A backup never had the id of the other kind.
+        ...(deleted ? { databaseId: null, volumeId: null } : {}),
+      },
       orderBy: { ordinal: 'desc' },
       take: limit,
       omit: OMIT,
@@ -97,8 +115,8 @@ export class PrismaBackupStore implements BackupStore {
     return rows.map(shown);
   }
 
-  async underway(databaseId: string): Promise<boolean> {
-    return (await this.database.client.backup.count({ where: { databaseId, endedAt: null } })) > 0;
+  async underway(owner: BackupOwner): Promise<boolean> {
+    return (await this.database.client.backup.count({ where: { ...owner, endedAt: null } })) > 0;
   }
 
   async usesTarget(targetId: string): Promise<boolean> {
@@ -107,9 +125,9 @@ export class PrismaBackupStore implements BackupStore {
     return (await this.database.client.backup.count({ where })) > 0;
   }
 
-  async lastSize(databaseId: string): Promise<number | undefined> {
+  async lastSize(owner: BackupOwner): Promise<number | undefined> {
     const row = await this.database.client.backup.findFirst({
-      where: { databaseId, state: 'succeeded', deletedAt: null },
+      where: { ...owner, state: 'succeeded', deletedAt: null },
       orderBy: { ordinal: 'desc' },
       select: { sizeBytes: true },
     });
@@ -162,27 +180,53 @@ function purpose(id: string): string {
   return `backup:${id}:secret`;
 }
 
-/** The backups of an organization, an environment or one database, that nobody removed. */
+/** The backups of an organization, an environment, a database or a volume, that nobody removed. */
 function within(scope: BackupScope): Prisma.BackupWhereInput {
-  const { organizationId, projectId, environmentId, databaseId } = scope;
+  const { organizationId, projectId, environmentId, databaseId, volumeId } = scope;
   return {
     organizationId,
     deletedAt: null,
     ...(projectId === undefined ? {} : { projectId }),
     ...(environmentId === undefined ? {} : { environmentId }),
     ...(databaseId === undefined ? {} : { databaseId }),
+    ...(volumeId === undefined ? {} : { volumeId }),
   };
 }
 
 function shown({ sizeBytes, tables, ordinal: _order, ...row }: Omit<Row, 'secretEnc'>): Backup {
   return {
     ...row,
+    ...subject(row),
     // The column's CHECK holds the same list.
     state: BACKUP_STATES.find((state) => state === row.state) ?? 'failed',
     failure: row.failure === null ? null : backupFailure(row.failure),
-    memoryBytes: Number(row.memoryBytes),
     diskBytes: Number(row.diskBytes),
     sizeBytes: sizeBytes === null ? null : Number(sizeBytes),
     tables: tables === null ? null : Number(tables),
   };
+}
+
+/** The table's CHECK keeps the columns of the one kind set, and those of the other empty. */
+function subject(
+  row: Pick<
+    Row,
+    | 'databaseId'
+    | 'databaseName'
+    | 'engine'
+    | 'major'
+    | 'cpuMillis'
+    | 'memoryBytes'
+    | 'applicationId'
+    | 'applicationName'
+    | 'volumeId'
+    | 'volumeName'
+    | 'pause'
+  >,
+): BackupSubject {
+  const { databaseId, databaseName, engine, major, cpuMillis } = row;
+  const memoryBytes = Number(row.memoryBytes);
+  const { applicationId, applicationName, volumeId, volumeName, pause } = row;
+  return databaseName !== null && engine !== null && major !== null && cpuMillis !== null
+    ? ofDatabase({ databaseId, databaseName, engine, major, cpuMillis, memoryBytes })
+    : ofVolume({ applicationId, applicationName, volumeId, volumeName: volumeName ?? '', pause });
 }

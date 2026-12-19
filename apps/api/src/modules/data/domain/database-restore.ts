@@ -1,6 +1,6 @@
 import { InvalidInputError } from '@shipkeep/domain';
 
-import type { Backup } from '../../backups/domain/backup';
+import type { DatabaseBackup } from '../../backups/domain/backup';
 import type { Restore } from '../../backups/domain/restore';
 
 import { type DatabaseRequest, type NewDatabase, newDatabase } from './database';
@@ -13,7 +13,7 @@ import { engineRuntime } from './engine-runtime';
  */
 export function databaseToRestore(
   backup: Pick<
-    Backup,
+    DatabaseBackup,
     'engine' | 'major' | 'cpuMillis' | 'memoryBytes' | 'diskBytes' | 'sizeBytes'
   >,
   request: Omit<DatabaseRequest, 'engine'>,

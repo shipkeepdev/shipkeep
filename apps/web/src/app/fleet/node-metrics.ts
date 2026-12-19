@@ -192,7 +192,7 @@ export class NodeMetricsPanel {
   }
 
   private format(value: number, unit: 'bytes' | 'bytesPerSecond'): string {
-    return formatMetric(value, unit, (n, digits) => this.i18n.number(n, digits));
+    return formatMetric(value, unit, this.i18n);
   }
 
   protected total(series: readonly { readonly points: readonly MetricPoint[] }[]): string {

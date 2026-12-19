@@ -3,7 +3,7 @@ import type { PlacementRejection } from '@shipkeep/domain';
 import type { StepOutcome } from '../../deployments/domain/pipeline';
 import type { ActionReason } from '../../fleet/domain/agent-action';
 
-import type { Backup } from './backup';
+import type { DatabaseBackup } from './backup';
 import { type BackupSchedule, nextDue } from './backup-schedule';
 
 const MINUTE = 60_000;
@@ -169,7 +169,11 @@ export function restoreTestLevel(
  * restore. All the disk the database was given, before its server measured it.
  */
 export function scratchSize(
-  { cpuMillis, memoryBytes, diskBytes }: Pick<Backup, 'cpuMillis' | 'memoryBytes' | 'diskBytes'>,
+  {
+    cpuMillis,
+    memoryBytes,
+    diskBytes,
+  }: Pick<DatabaseBackup, 'cpuMillis' | 'memoryBytes' | 'diskBytes'>,
   usedBytes: number | null,
   least: { readonly memoryBytes: number; readonly diskBytes: number },
 ): Pick<RestoreTest, 'cpuMillis' | 'memoryBytes' | 'diskBytes'> {

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConflictError, Secret } from '@shipkeep/domain';
 
-import { Prisma } from '../../../platform/prisma/generated/client';
+import { Prisma, type Volume } from '../../../platform/prisma/generated/client';
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import {
@@ -10,8 +10,7 @@ import {
   stopReason,
 } from '../../deployments/domain/observations';
 import { COPYING } from '../../backups/domain/backup';
-import { storedReason } from '../../backups/domain/backup-schedule';
-import { BACKUP_RETENTIONS } from '../../backups/domain/backup-target';
+import { type BackupsRow, backupsOf } from '../../backups/domain/backups-row';
 import type { Restore } from '../../backups/domain/restore';
 import { storedRestore } from '../../backups/infrastructure/prisma-restore.store';
 import { LAST, lastTest } from '../../backups/infrastructure/prisma-restore-test.store';
@@ -35,6 +34,15 @@ const ROW = {
   },
 } as const;
 type Row = Prisma.DatabaseGetPayload<{ include: typeof ROW }>;
+type AttachedVolume = Pick<Volume, 'id' | 'dockerName' | 'madeAt' | 'usedBytes' | 'measuredAt'>;
+
+/** What its backups come to, and its restore tests. */
+interface TestedRow extends BackupsRow {
+  readonly restoreTestsSince: Date | null;
+  readonly testedBackupId: string | null;
+  readonly lastPassedAt: Date | null;
+  readonly testConclusion: string | null;
+}
 
 @Injectable()
 export class PrismaDatabaseStore implements DatabaseStore {
@@ -101,6 +109,10 @@ export class PrismaDatabaseStore implements DatabaseStore {
     return (await this.read({ id }, 1)).at(0);
   }
 
+  ofEnvironments(environmentIds: readonly string[], limit: number): Promise<StoredDatabase[]> {
+    return this.read({ environmentId: { in: [...environmentIds] } }, limit);
+  }
+
   list(target: DatabaseTarget): Promise<StoredDatabase[]> {
     const { organizationId, projectId, environmentId } = target;
     return this.read({ organizationId, projectId, environmentId }, MAX_LISTED);
@@ -117,7 +129,7 @@ export class PrismaDatabaseStore implements DatabaseStore {
 
   async backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>> {
     // One look in a partial index for each, however many backups succeeded or failed.
-    const rows = await this.unitOfWork.client.$queryRaw<BackupsRow[]>`
+    const rows = await this.unitOfWork.client.$queryRaw<TestedRow[]>`
       SELECT d.id, s.cron, s.keep, s.restore_tests_since AS "restoreTestsSince",
         s.set_at AS "setAt", s.skipped_at AS "skippedAt", s.skip_reason AS "skipReason",
         (SELECT t.backup_id FROM restore_tests t WHERE t.database_id = d.id
@@ -142,7 +154,22 @@ export class PrismaDatabaseStore implements DatabaseStore {
       : [];
     const last = new Map(tests.map((test) => [test.backupId, lastTest(test)]));
     return new Map(
-      rows.map((row) => [row.id, backupsOf(row, last.get(row.testedBackupId ?? '') ?? null)]),
+      rows.map((row) => {
+        const { restoreTestsSince, lastPassedAt, testConclusion, testedBackupId } = row;
+        const { schedule, ...backups } = backupsOf(row);
+        return [
+          row.id,
+          {
+            ...backups,
+            schedule: schedule && { ...schedule, restoreTestsSince },
+            tests: {
+              last: last.get(testedBackupId ?? '') ?? null,
+              lastPassedAt,
+              failing: testConclusion === 'failed',
+            },
+          },
+        ];
+      }),
     );
   }
 
@@ -298,7 +325,9 @@ export class PrismaDatabaseStore implements DatabaseStore {
       ORDER BY database_id, ordinal DESC`;
     if (!last.length) return new Map();
     const rows = await client.restore.findMany({ where: { id: { in: last.map(({ id }) => id) } } });
-    return new Map(rows.map((row) => [row.databaseId, storedRestore(row)]));
+    return new Map(
+      rows.flatMap((row) => (row.databaseId ? [[row.databaseId, storedRestore(row)]] : [])),
+    );
   }
 
   private async read(where: Prisma.DatabaseWhereInput, take: number): Promise<StoredDatabase[]> {
@@ -306,12 +335,20 @@ export class PrismaDatabaseStore implements DatabaseStore {
     const rows = await client.database.findMany({
       where,
       include: ROW,
-      orderBy: { name: 'asc' },
+      // Two environments may each have one of the same name.
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take,
     });
     const volumes = await client.volume.findMany({
       where: { databaseId: { in: rows.map((row) => row.id) }, detachedAt: null },
-      select: { id: true, databaseId: true, dockerName: true, madeAt: true },
+      select: {
+        id: true,
+        databaseId: true,
+        dockerName: true,
+        madeAt: true,
+        usedBytes: true,
+        measuredAt: true,
+      },
     });
     const attached = new Map(volumes.map((volume) => [volume.databaseId, volume]));
     const ids = rows.map((row) => row.id);
@@ -322,37 +359,6 @@ export class PrismaDatabaseStore implements DatabaseStore {
       return stored(row, attached.get(row.id), restores.get(row.id) ?? null, formerServers);
     });
   }
-}
-
-interface BackupsRow extends Pick<DatabaseBackups, 'lastSucceededAt' | 'underway'> {
-  readonly id: string;
-  readonly cron: string | null;
-  readonly keep: number | null;
-  readonly restoreTestsSince: Date | null;
-  readonly setAt: Date | null;
-  readonly skippedAt: Date | null;
-  readonly skipReason: string | null;
-  readonly retention: string | null;
-  readonly testedBackupId: string | null;
-  readonly lastPassedAt: Date | null;
-  readonly testConclusion: string | null;
-}
-function backupsOf(
-  { lastSucceededAt, underway, ...row }: BackupsRow,
-  last: DatabaseBackups['tests']['last'],
-): DatabaseBackups {
-  const { cron, keep, restoreTestsSince, setAt, skippedAt, lastPassedAt } = row;
-  const tests = { last, lastPassedAt, failing: row.testConclusion === 'failed' };
-  if (cron === null || keep === null || setAt === null)
-    return { lastSucceededAt, underway, schedule: null, tests };
-  const skipReason = storedReason(row.skipReason) ?? null;
-  const retention = BACKUP_RETENTIONS.find((known) => known === row.retention) ?? null;
-  return {
-    lastSucceededAt,
-    underway,
-    schedule: { cron, keep, restoreTestsSince, setAt, skippedAt, skipReason, retention },
-    tests,
-  };
 }
 
 /** What is kept encrypted with a database: each value opens for its own use and its own row alone. */
@@ -368,8 +374,7 @@ function purpose({ id }: Owned, what: Purpose): string {
 /** Nothing while a database lacks its place: both are written with it, and go with it. */
 function stored(
   row: Row,
-  volume:
-    { readonly id: string; readonly dockerName: string; readonly madeAt: Date | null } | undefined,
+  volume: AttachedVolume | undefined,
   restore: Restore | null,
   formerServers: StoredDatabase['formerServers'],
 ): StoredDatabase[] {
@@ -403,6 +408,10 @@ function stored(
         volumeId: volume.id,
         volume: volume.dockerName,
         volumeMade: volume.madeAt !== null,
+      },
+      volume: {
+        usedBytes: volume.usedBytes === null ? null : Number(volume.usedBytes),
+        measuredAt: volume.measuredAt,
       },
       observed: observation
         ? {
