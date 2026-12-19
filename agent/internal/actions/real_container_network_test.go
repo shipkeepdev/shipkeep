@@ -39,15 +39,7 @@ func TestRealDockerNamesAContainerAndSizesItsSharedMemory(t *testing.T) {
 		task := &agentv1.ContainerSpec{Name: name, ImageRef: busyboxImage, Command: []string{"sh", "-c", script}, Network: itNetwork,
 			Resources: &agentv1.Resources{CpuMillis: 250, MemoryBytes: memory}, ShmBytes: shm}
 		update := agent.must(name, &agentv1.ActionRequest{Action: &agentv1.ActionRequest_RunReleaseTask{RunReleaseTask: &agentv1.RunReleaseTask{Spec: task, Timeout: durationpb.New(time.Minute)}}}, 2*time.Minute)
-		var lines []string
-		agent.tasks.mu.Lock()
-		defer agent.tasks.mu.Unlock()
-		for _, line := range agent.tasks.lines {
-			if line.action == update.GetActionId() {
-				lines = append(lines, line.line.Text)
-			}
-		}
-		return update.GetResult().GetReleaseTask().GetExitCode(), strings.Join(lines, "\n")
+		return update.GetResult().GetReleaseTask().GetExitCode(), agent.printed(update)
 	}
 	code, out := run("sk-it-alias-lookup", 64<<20, 0, "for name in it-alias-db.it.shop.internal it-alias-db; do ping -c 1 -W 5 $name | head -1; wget -q -O /dev/null http://$name:8080/ && echo reached $name; done; df -k /dev/shm | tail -1")
 	if code != 0 || strings.Count(out, "("+address+")") != 2 || strings.Count(out, "reached ") != 2 {

@@ -303,6 +303,7 @@ message ActionRequest {
     StopStatefulWorkloads stop_stateful_workloads = 31;
     UpgradeControlPlane upgrade_control_plane = 32;
     ConfigurePrivateNetwork configure_private_network = 33;
+    ConfigureDatabase configure_database = 34;
   }
 }
 
