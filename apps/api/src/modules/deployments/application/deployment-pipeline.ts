@@ -39,7 +39,7 @@ import {
   containerBlockOf,
   environmentSubnetOf,
 } from '../../fleet/domain/wireguard';
-import { containerName } from '../domain/container-plan';
+import { containerName, type HealthPlan, healthPlan } from '../domain/container-plan';
 import { routedBlock } from '../domain/private-network-set';
 import { type ServerNetwork, serverNetwork } from '../domain/private-addresses';
 import {
@@ -280,6 +280,11 @@ export class DeploymentPipeline {
           ),
         );
         return 'continue';
+      case 'volumes_made':
+        await this.tenant(application, () =>
+          this.volumes.made(application, context.release.config, SYSTEM_ACTOR, now),
+        );
+        return 'continue';
       case 'run':
         if (decision.steps.length) {
           // A build fetches its repository with a token of the organization's GitHub App, minted
@@ -426,6 +431,7 @@ export class DeploymentPipeline {
         previous,
         previousHosts: [...(servedBy?.config.domains ?? [])],
         serving: previous.filter((a) => a.releaseId === servedBy?.id),
+        servingHealth: servedBy ? servingHealth(servedBy) : null,
         volumes: releaseVolumes(release.config, volumes, ownReplicas[0]?.nodeId),
         steps,
       },
@@ -887,6 +893,19 @@ export class DeploymentPipeline {
       },
       occurredAt: now,
     });
+  }
+}
+
+/**
+ * The health check of the release that serves. One that cannot be read counts as none: it must
+ * never keep that release from coming back.
+ */
+function servingHealth(release: Release): HealthPlan | null {
+  try {
+    return healthPlan(release.config);
+  } catch (error: unknown) {
+    if (!isDomainError(error)) throw error;
+    return null;
   }
 }
 

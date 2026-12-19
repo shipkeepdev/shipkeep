@@ -701,6 +701,8 @@ model Volume {
   /// The size it is declared with, not the one measured.
   sizeBytes      BigInt      @map("size_bytes")
   detachedAt     DateTime?   @map("detached_at") @db.Timestamptz(6)
+  /// Since when its server is known to have it: missing there later, it took its data with it.
+  madeAt         DateTime?   @map("made_at") @db.Timestamptz(6)
   createdAt      DateTime    @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime    @map("updated_at") @db.Timestamptz(6)
   environment    Environment @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: Restrict, onUpdate: Restrict, map: "volumes_environment_fkey")

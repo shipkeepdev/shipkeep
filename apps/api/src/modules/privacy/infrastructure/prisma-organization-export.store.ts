@@ -323,6 +323,7 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
           dockerName: true,
           sizeBytes: true,
           detachedAt: true,
+          madeAt: true,
           createdAt: true,
           updatedAt: true,
         },
