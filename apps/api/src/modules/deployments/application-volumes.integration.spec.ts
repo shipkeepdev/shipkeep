@@ -62,7 +62,8 @@ describe('volumes of an application with PostgreSQL', () => {
     id: string,
     next?: object,
     gone = false,
-  ): Promise<{ state: string; error: string | null }> {
+    answered = true,
+  ): Promise<{ id: string; state: string; error: string | null }> {
     const path = `${fixture.environment}/applications/${id}`;
     if (next) {
       const { configSha } = (await fixture.get(path, 'owner').expect(200)).body as {
@@ -74,9 +75,20 @@ describe('volumes of an application with PostgreSQL', () => {
     }
     const queued = await fixture.post(`${path}/deployments`, 'owner', {}).expect(201);
     const deploymentId = (queued.body as { deployment: { id: string } }).deployment.id;
+    return follow(id, deploymentId, answered, gone);
+  }
+  /** Runs a deployment, whose server does what it is asked, or does not answer yet. */
+  async function follow(
+    id: string,
+    deploymentId: string,
+    answered = true,
+    gone = false,
+  ): Promise<{ id: string; state: string; error: string | null }> {
+    const path = `${fixture.environment}/applications/${id}`;
     const pipeline = fixture.app.get(DeploymentPipeline);
     for (let round = 0; round < 20; round++) {
       if ((await pipeline.run(fixture.organizationId, deploymentId, () => NOW)) === 'done') break;
+      if (!answered) break;
       if (gone)
         await admin.query(
           `UPDATE agent_actions SET state = 'compensated', completed_at = now(), updated_at = now(),
@@ -92,6 +104,7 @@ describe('volumes of an application with PostgreSQL', () => {
       );
     }
     return (await fixture.get(`${path}/deployments/${deploymentId}`, 'owner').expect(200)).body as {
+      id: string;
       state: string;
       error: string | null;
     };
@@ -285,6 +298,26 @@ describe('volumes of an application with PostgreSQL', () => {
     expect(await deploy(large.id, sized('large', '18Gi'))).toMatchObject({ state: 'succeeded' });
     expect(await size(large.id)).toEqual([18]);
     expect(await deploy(blocked)).toMatchObject({ state: 'succeeded' });
+  });
+
+  it('keeps the room of a volume from its placement on, before its server was asked for it', async () => {
+    await admin.query('UPDATE volumes SET used_bytes = size_bytes, measured_at = now()');
+    const sized = (name: string, size: string) => ({
+      ...config(name, [], 'edge-a'),
+      volumes: [{ name: 'data', path: '/data', size }],
+    });
+    // 10 GiB of the 20 that are free: its server has not pulled the image yet.
+    const early = await create('early', []);
+    const waiting = await deploy(early, sized('early', '10Gi'), false, false);
+    expect(waiting.error).toBeNull();
+    expect(await volumes(early)).toEqual([]);
+    const late = await create('late', []);
+    expect(await deploy(late, sized('late', '8Gi'))).toMatchObject({
+      state: 'failed',
+      error: expect.stringContaining('edge-a: not enough free disk space') as unknown,
+    });
+    expect(await follow(early, waiting.id)).toMatchObject({ state: 'succeeded' });
+    expect(await volumes(early)).toMatchObject([{ name: 'data', detached: false }]);
   });
 
   it('refuses on save two releases or two names on the same files, and a backup that never runs', async () => {
