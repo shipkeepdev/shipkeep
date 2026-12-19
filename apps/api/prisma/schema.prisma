@@ -723,6 +723,8 @@ model Volume {
   @@unique([applicationId, name])
   @@unique([databaseId, name])
   @@unique([nodeId, dockerName])
+  @@unique([organizationId, id])
+  @@unique([organizationId, environmentId, id])
   @@index([organizationId, environmentId])
   @@map("volumes")
 }
@@ -766,13 +768,21 @@ model Backup {
   organizationId String       @map("organization_id") @db.Uuid
   projectId      String       @map("project_id") @db.Uuid
   environmentId  String       @map("environment_id") @db.Uuid
+  /// `database` or `volume`: which of the columns below are set.
+  subject        String       @db.VarChar(8)
   databaseId     String?      @map("database_id") @db.Uuid
-  databaseName   String       @map("database_name") @db.VarChar(40)
-  engine         String       @db.VarChar(16)
-  major          String       @db.VarChar(8)
-  /// What the database had, which a restore gives the new one unless told otherwise.
-  cpuMillis      Int          @map("cpu_millis")
-  memoryBytes    BigInt       @map("memory_bytes")
+  databaseName   String?      @map("database_name") @db.VarChar(40)
+  engine         String?      @db.VarChar(16)
+  major          String?      @db.VarChar(8)
+  applicationId   String?     @map("application_id") @db.Uuid
+  applicationName String?     @map("application_name") @db.VarChar(40)
+  volumeId       String?      @map("volume_id") @db.Uuid
+  volumeName     String?      @map("volume_name") @db.VarChar(63)
+  /// The containers that use the volume are frozen while it is read.
+  pause          Boolean      @default(false)
+  /// What it had, which a restore gives the new one unless told otherwise. A volume has its size alone.
+  cpuMillis      Int?         @map("cpu_millis")
+  memoryBytes    BigInt?      @map("memory_bytes")
   diskBytes      BigInt       @map("disk_bytes")
   targetId       String?      @map("target_id") @db.Uuid
   endpoint       String       @db.VarChar(512)
@@ -809,6 +819,8 @@ model Backup {
 
   @@unique([organizationId, id])
   @@index([databaseId, ordinal(sort: Desc)])
+  @@index([volumeId, ordinal(sort: Desc)])
+  @@index([applicationId])
   @@index([environmentId, ordinal(sort: Desc)])
   @@index([targetId])
   @@index([actionId])
@@ -823,7 +835,10 @@ model Restore {
   projectId            String       @map("project_id") @db.Uuid
   environmentId        String       @map("environment_id") @db.Uuid
   backupId             String       @map("backup_id") @db.Uuid
-  databaseId           String       @map("database_id") @db.Uuid
+  /// One of the two. An application's data comes with the deployment that starts it there.
+  databaseId           String?      @map("database_id") @db.Uuid
+  applicationId        String?      @map("application_id") @db.Uuid
+  deploymentId         String?      @map("deployment_id") @db.Uuid
   /// The volume it fills; null once that one is deleted.
   volumeId             String?      @map("volume_id") @db.Uuid
   volumeName           String       @map("volume_name") @db.VarChar(63)
@@ -852,18 +867,23 @@ model Restore {
   backup               Backup       @relation(fields: [organizationId, backupId], references: [organizationId, id], onDelete: NoAction, onUpdate: Restrict, map: "restores_backup_fkey")
 
   @@index([databaseId, ordinal(sort: Desc)])
+  @@index([applicationId, ordinal(sort: Desc)])
+  @@index([deploymentId])
   @@index([actionId])
   @@map("restores")
 }
 
-/// When a database is backed up, in UTC, and how many of those backups are kept (ADR 0038, section
-/// 6). Row security. At most one per database.
+/// When a database or a volume is backed up, in UTC, and how many of those backups are kept (ADR
+/// 0038, section 6). Row security. At most one for each.
 model BackupSchedule {
   id             String       @id @db.Uuid
   organizationId String       @map("organization_id") @db.Uuid
   projectId      String       @map("project_id") @db.Uuid
   environmentId  String       @map("environment_id") @db.Uuid
-  databaseId     String       @unique @map("database_id") @db.Uuid
+  /// One of the two. A volume's comes from its application's configuration.
+  databaseId     String?      @unique @map("database_id") @db.Uuid
+  volumeId       String?      @unique @map("volume_id") @db.Uuid
+  pause          Boolean      @default(false)
   /// Five fields.
   cron           String       @db.VarChar(128)
   keep           Int

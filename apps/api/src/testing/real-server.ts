@@ -33,6 +33,8 @@ export interface RealServer {
   watch(applicationId: string): Promise<{ changes: Change[]; stop: () => void }>;
   /** The containers in Docker of an application, or of another `owner`, running or not. */
   containers(id: string, owner?: string): Promise<{ id: string; name: string; state: string }[]>;
+  /** Runs a command in the one container of an application that runs, and answers what it printed. */
+  execute(id: string, command: string[]): Promise<string>;
   /** Has `close` remove what the agent makes for an application, or for another `owner`. */
   adopt(id: string, owner?: string): void;
   /** Stops the agent and starts it again, on the state it left, as a reboot does. */
@@ -161,6 +163,14 @@ export async function realServer(input: {
       containers,
       log: () => output,
       close,
+      async execute(id, command) {
+        const running = (await containers(id)).find(({ state }) => state === 'running');
+        if (!running) throw new Error(`no container of ${id} runs`);
+        const { container } = runtime;
+        const { output, exitCode } = await container.exec(container.getById(running.id), command);
+        if (exitCode !== 0) throw new Error(`the command failed: ${output}`);
+        return output;
+      },
       adopt: (id, owner = OWNER) => owners.add(`${owner}=${id}`),
       restartAgent: async () => {
         await stop();

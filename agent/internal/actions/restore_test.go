@@ -192,15 +192,21 @@ func (l *fakeLibrary) Download(ctx context.Context, restore transfer.Restore, si
 type fakeArchive struct {
 	library *fakeLibrary
 	given   int
+	rest    []byte
 	failed  error
 	once    sync.Once
 	closed  chan struct{}
 }
 
 func (a *fakeArchive) Read(p []byte) (int, error) {
-	if a.given < len(a.library.pieces) {
+	if len(a.rest) == 0 && a.given < len(a.library.pieces) {
+		a.rest = a.library.pieces[a.given]
 		a.given++
-		return copy(p, a.library.pieces[a.given-1]), nil
+	}
+	if len(a.rest) > 0 {
+		n := copy(p, a.rest)
+		a.rest = a.rest[n:]
+		return n, nil
 	}
 	if a.library.waits {
 		<-a.closed
@@ -229,7 +235,12 @@ func restoreRequest(key string) *agentv1.ActionRequest {
 }
 
 func restoreDispatcher(store Executor, engine ExecEngine, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
-	settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 20 * time.Millisecond, poll: time.Millisecond, ending: 20 * time.Millisecond, closing: 20 * time.Millisecond, archiver: archiver, locks: locks}
+	return restoreDispatcherWithin(30*time.Second, store, engine, archiver, locks)
+}
+
+// restoreDispatcherWithin gives the end of a restore's session only that long.
+func restoreDispatcherWithin(closing time.Duration, store Executor, engine ExecEngine, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
+	settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 20 * time.Millisecond, poll: time.Millisecond, ending: 20 * time.Millisecond, closing: closing, archiver: archiver, locks: locks}
 	return &Dispatcher{Journal: store, Epoch: func() uint64 { return 3 }, Handlers: map[string]Handler{"restore_database": settings.restoreHandler()}}
 }
 
@@ -355,15 +366,17 @@ func TestRestoreDatabaseSaysWhyItFailed(t *testing.T) {
 // A restore that failed has not ended while PostgreSQL may still hold its session, as a dump's.
 func TestRestoreDatabaseWaitsForTheEndOfItsSession(t *testing.T) {
 	still := psqlRun{stdout: "waiting\n"}
-	for want, ending := range map[agentv1.OperationState][]psqlRun{
-		agentv1.OperationState_OPERATION_STATE_COMPENSATED:  {{code: 2}, still, ready},
-		agentv1.OperationState_OPERATION_STATE_COMPENSATING: {still},
-	} {
-		engine := newRestoreEngine(restoreRun{code: 1})
-		engine.ending = ending
-		if update := restore(t, engine, &fakeLibrary{pieces: backup}, restoreRequest("restore:stays")); update.GetState() != want {
-			t.Errorf("%v: %v after %v", want, update, engine.seen())
-		}
+	engine := newRestoreEngine(restoreRun{code: 1})
+	engine.ending = []psqlRun{{code: 2}, still, ready}
+	if update := restore(t, engine, &fakeLibrary{pieces: backup}, restoreRequest("restore:stays")); update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED {
+		t.Errorf("%v after %v", update, engine.seen())
+	}
+	engine = newRestoreEngine(restoreRun{code: 1})
+	engine.ending = []psqlRun{still}
+	out := &recorder{}
+	restoreDispatcherWithin(20*time.Millisecond, open(t), engine, &fakeLibrary{pieces: backup}, &intentlock.Locks{}).Handle(context.Background(), restoreRequest("restore:never"), out.send)
+	if update := out.last(t); update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATING {
+		t.Errorf("%v after %v", update, engine.seen())
 	}
 }
 

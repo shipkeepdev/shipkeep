@@ -1,3 +1,4 @@
+import { ofDatabase, ofVolume } from './backup';
 import {
   archiveKey,
   MAX_PARTS,
@@ -55,8 +56,14 @@ describe('the name of an archive', () => {
   it('says what it holds and when, and is the attempt’s own', () => {
     const archive = {
       prefix: 'shipkeep/production/',
-      databaseId: SUBJECT.targetId,
-      databaseName: 'orders-db',
+      of: ofDatabase({
+        databaseId: SUBJECT.targetId,
+        databaseName: 'orders-db',
+        engine: 'postgresql',
+        major: '18',
+        cpuMillis: 1000,
+        memoryBytes: 2 ** 30,
+      }),
       backupId: SUBJECT.backupId,
       attempt: 1,
       createdAt: new Date('2026-12-19T12:30:05.123Z'),
@@ -68,6 +75,19 @@ describe('the name of an archive', () => {
     expect(archiveKey({ ...archive, attempt: 2 })).not.toBe(key);
     expect(uploadSubject({ ...SUBJECT, objectKey: key })).toBeDefined();
     expect(archiveKey({ ...archive, prefix: '' })).toMatch(/^databases\//);
+
+    const volume = { applicationId: null, volumeId: SUBJECT.targetId, pause: false };
+    for (const [applicationName, folder] of [
+      ['files', 'files-uploads'],
+      [null, 'uploads'],
+    ] as const) {
+      const of = ofVolume({ ...volume, applicationName, volumeName: 'uploads' });
+      const named = archiveKey({ ...archive, of });
+      expect(named).toBe(
+        `shipkeep/production/volumes/${folder}-${SUBJECT.targetId}/20261219T123005Z-${SUBJECT.backupId}-1.tar.age`,
+      );
+      expect(uploadSubject({ ...SUBJECT, objectKey: named })).toBeDefined();
+    }
   });
 });
 
