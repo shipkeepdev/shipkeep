@@ -111,7 +111,7 @@ export class BackupHistory {
           backup,
           state,
           at: shortDate(backup.createdAt),
-          origin: backup.scheduled ? 'Made by the schedule' : 'Asked by a person',
+          origin: backup.scheduled ? 'automatic' : 'made by hand',
           size: backup.sizeBytes === null ? '—' : this.i18n.size(backup.sizeBytes),
           duration: backup.state === 'succeeded' ? duration(backup.createdAt, backup.endedAt) : '—',
           why:
