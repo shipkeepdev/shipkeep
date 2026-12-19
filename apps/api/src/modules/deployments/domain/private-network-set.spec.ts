@@ -37,10 +37,10 @@ function address(
   nodeId: string,
   index: number,
   host: number,
-  application: string | null = 'api',
+  name: string | null = 'api',
   serving = true,
 ): HeldAddress {
-  return { nodeId, index, host, application, placed: true, serving };
+  return { nodeId, index, host, name, placed: true, serving };
 }
 
 function setOf(

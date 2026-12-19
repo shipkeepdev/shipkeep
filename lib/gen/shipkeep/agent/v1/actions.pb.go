@@ -1002,9 +1002,21 @@ type ContainerSpec struct {
 	Ipv4Address string `protobuf:"bytes,20,opt,name=ipv4_address,json=ipv4Address,proto3" json:"ipv4_address,omitempty"`
 	// The container's DNS search domain on a routed network, its environment's zone
 	// `<env>.<project>.internal` (ADR 0034). Required on a routed network, empty on any other.
-	DnsSearch     string `protobuf:"bytes,21,opt,name=dns_search,json=dnsSearch,proto3" json:"dns_search,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	DnsSearch string `protobuf:"bytes,21,opt,name=dns_search,json=dnsSearch,proto3" json:"dns_search,omitempty"`
+	// Names the container answers to on an ordinary network besides its own (ADR 0038), at most 2 and
+	// distinct: a label `^[a-z][a-z0-9-]{0,39}$`, or `<name>.<env>.<project>.internal` with the same
+	// labels. Empty on a routed network, whose names ConfigurePrivateNetwork gives, and for a release
+	// task.
+	NetworkAliases []string `protobuf:"bytes,22,rep,name=network_aliases,json=networkAliases,proto3" json:"network_aliases,omitempty"`
+	// Size of the container's `/dev/shm` in bytes (ADR 0038). Zero means Docker's 64 MiB; otherwise
+	// between 64 MiB and `resources.memory_bytes`, since what it holds counts in the memory limit.
+	ShmBytes uint64 `protobuf:"varint,23,opt,name=shm_bytes,json=shmBytes,proto3" json:"shm_bytes,omitempty"`
+	// The engine of a managed database (ADR 0038), unspecified for any other container. The agent
+	// records it as the label `sk.database`, and runs an engine's own client in no container without
+	// it. PostgreSQL only for now; refused for a release task.
+	DatabaseEngine DatabaseEngine `protobuf:"varint,24,opt,name=database_engine,json=databaseEngine,proto3,enum=shipkeep.agent.v1.DatabaseEngine" json:"database_engine,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ContainerSpec) Reset() {
@@ -1184,6 +1196,27 @@ func (x *ContainerSpec) GetDnsSearch() string {
 	return ""
 }
 
+func (x *ContainerSpec) GetNetworkAliases() []string {
+	if x != nil {
+		return x.NetworkAliases
+	}
+	return nil
+}
+
+func (x *ContainerSpec) GetShmBytes() uint64 {
+	if x != nil {
+		return x.ShmBytes
+	}
+	return 0
+}
+
+func (x *ContainerSpec) GetDatabaseEngine() DatabaseEngine {
+	if x != nil {
+		return x.DatabaseEngine
+	}
+	return DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED
+}
+
 // Short-lived credentials for a registry pull or push.
 type RegistryCredentials struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1255,20 +1288,42 @@ func (x *RegistryCredentials) GetExpiresAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// Pre-signed S3 target for one backup or restore operation (SPEC section 10).
+// The archive of one backup or restore in an S3-compatible bucket (ADR 0038, section 6). It holds no
+// credential and no URL: SignTransfer gives the URLs, a few at a time.
 type S3Target struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Host of the configured S3 endpoint; pre-signed URLs must point to it.
+	// The one host the signed URLs name, `host` or `host:port`, with the bucket in it when the
+	// storage takes it there. The agent connects to no other.
 	EndpointHost string `protobuf:"bytes,1,opt,name=endpoint_host,json=endpointHost,proto3" json:"endpoint_host,omitempty"`
-	// Pre-signed URL for upload (backup) or download (restore).
+	// Deprecated: one URL cannot carry a large archive. Never set.
+	//
+	// Deprecated: Marked as deprecated in shipkeep/agent/v1/actions.proto.
 	PresignedUrl string `protobuf:"bytes,2,opt,name=presigned_url,json=presignedUrl,proto3" json:"presigned_url,omitempty"`
-	// Object key, for display and audit.
-	ObjectKey string                 `protobuf:"bytes,3,opt,name=object_key,json=objectKey,proto3" json:"object_key,omitempty"`
+	// Object key. The path of every signed URL ends with it.
+	ObjectKey string `protobuf:"bytes,3,opt,name=object_key,json=objectKey,proto3" json:"object_key,omitempty"`
+	// Deprecated with `presigned_url`, whose end it was. Never set.
+	//
+	// Deprecated: Marked as deprecated in shipkeep/agent/v1/actions.proto.
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	// Reference to the client-side encryption key (age recipient or identity) held by the agent.
+	// Deprecated: the agent holds no key of a target. Never set.
+	//
+	// Deprecated: Marked as deprecated in shipkeep/agent/v1/actions.proto.
 	EncryptionKeyRef string `protobuf:"bytes,5,opt,name=encryption_key_ref,json=encryptionKeyRef,proto3" json:"encryption_key_ref,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The target's age public key, for a backup: a hybrid one, post-quantum, `age1pq1...`, of exactly
+	// 1,959 characters. An X25519 key (`age1...`) is refused.
+	Recipient string `protobuf:"bytes,6,opt,name=recipient,proto3" json:"recipient,omitempty"`
+	// The target's age identity, `AGE-SECRET-KEY-PQ-1...`, for a restore alone. The agent never keeps
+	// it.
+	Identity string `protobuf:"bytes,7,opt,name=identity,proto3" json:"identity,omitempty"`
+	// The archive's first line, inside the encryption, without its line break:
+	// `shipkeep-backup 1 <backup id> <subject> <64 hexadecimal digits>`, where the subject is
+	// `volume` or an engine and its major such as `postgresql-18`, and the digits are the 32 random
+	// bytes drawn for this backup. A restore refuses an archive that starts otherwise.
+	FirstLine string `protobuf:"bytes,8,opt,name=first_line,json=firstLine,proto3" json:"first_line,omitempty"`
+	// Size of every part but the last, for a backup: 16 to 64 whole MiB.
+	PartSizeBytes uint64 `protobuf:"varint,9,opt,name=part_size_bytes,json=partSizeBytes,proto3" json:"part_size_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *S3Target) Reset() {
@@ -1308,6 +1363,7 @@ func (x *S3Target) GetEndpointHost() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in shipkeep/agent/v1/actions.proto.
 func (x *S3Target) GetPresignedUrl() string {
 	if x != nil {
 		return x.PresignedUrl
@@ -1322,6 +1378,7 @@ func (x *S3Target) GetObjectKey() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in shipkeep/agent/v1/actions.proto.
 func (x *S3Target) GetExpiresAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.ExpiresAt
@@ -1329,11 +1386,40 @@ func (x *S3Target) GetExpiresAt() *timestamppb.Timestamp {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in shipkeep/agent/v1/actions.proto.
 func (x *S3Target) GetEncryptionKeyRef() string {
 	if x != nil {
 		return x.EncryptionKeyRef
 	}
 	return ""
+}
+
+func (x *S3Target) GetRecipient() string {
+	if x != nil {
+		return x.Recipient
+	}
+	return ""
+}
+
+func (x *S3Target) GetIdentity() string {
+	if x != nil {
+		return x.Identity
+	}
+	return ""
+}
+
+func (x *S3Target) GetFirstLine() string {
+	if x != nil {
+		return x.FirstLine
+	}
+	return ""
+}
+
+func (x *S3Target) GetPartSizeBytes() uint64 {
+	if x != nil {
+		return x.PartSizeBytes
+	}
+	return 0
 }
 
 // One upstream of a route: a local container or an instance on another node over WireGuard.
@@ -2090,8 +2176,11 @@ func (x *RemoveContainer) GetConfirmationToken() string {
 type EnsureVolume struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// `^sk-[a-z0-9-]{1,60}$`
-	Name          string            `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Labels        map[string]string `protobuf:"bytes,2,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Name   string            `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Labels map[string]string `protobuf:"bytes,2,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// The server already made this volume: when it is gone, create nothing and fail, since an empty
+	// one would stand in for lost data (ADR 0038). An agent that does not know the field creates it.
+	MustExist     bool `protobuf:"varint,3,opt,name=must_exist,json=mustExist,proto3" json:"must_exist,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2138,6 +2227,13 @@ func (x *EnsureVolume) GetLabels() map[string]string {
 		return x.Labels
 	}
 	return nil
+}
+
+func (x *EnsureVolume) GetMustExist() bool {
+	if x != nil {
+		return x.MustExist
+	}
+	return false
 }
 
 // Remove a Shipkeep-managed named volume. Destructive: needs a confirmation token.
@@ -2778,6 +2874,139 @@ func (x *RestoreDatabase) GetConfirmationToken() string {
 	return ""
 }
 
+// One login of a managed database (ADR 0038).
+type DatabaseLogin struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// `^[a-z][a-z0-9_]{0,30}$`, and no name the engine or the agent keeps: for PostgreSQL, `postgres`,
+	// `public`, `none`, `pg_...` and `<database>_owner`.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// 43 ASCII letters and digits: 32 random bytes in base 62. Nothing in it needs escaping.
+	Password      string `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DatabaseLogin) Reset() {
+	*x = DatabaseLogin{}
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DatabaseLogin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DatabaseLogin) ProtoMessage() {}
+
+func (x *DatabaseLogin) ProtoReflect() protoreflect.Message {
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DatabaseLogin.ProtoReflect.Descriptor instead.
+func (*DatabaseLogin) Descriptor() ([]byte, []int) {
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *DatabaseLogin) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DatabaseLogin) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+// Make the logins of a managed database exactly this set, and nothing else (ADR 0038). The engine's
+// own client does it as an exec in the database's container, with fixed arguments. Any other login
+// of the engine but its administrator is closed, and its sessions end. Repeating it changes nothing.
+type ConfigureDatabase struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The engine the container was created with (`ContainerSpec.database_engine`). PostgreSQL only
+	// for now.
+	Engine      DatabaseEngine `protobuf:"varint,1,opt,name=engine,proto3,enum=shipkeep.agent.v1.DatabaseEngine" json:"engine,omitempty"`
+	ContainerId string         `protobuf:"bytes,2,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
+	// The database the logins own, which exists already: `^[a-z][a-z0-9_]{0,30}$`, and not one of the
+	// engine's own.
+	Database string `protobuf:"bytes,3,opt,name=database,proto3" json:"database,omitempty"`
+	// The whole set, never a difference: 1 login, or 2 while a password is rotated, with distinct
+	// names.
+	Logins        []*DatabaseLogin `protobuf:"bytes,4,rep,name=logins,proto3" json:"logins,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConfigureDatabase) Reset() {
+	*x = ConfigureDatabase{}
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigureDatabase) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigureDatabase) ProtoMessage() {}
+
+func (x *ConfigureDatabase) ProtoReflect() protoreflect.Message {
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigureDatabase.ProtoReflect.Descriptor instead.
+func (*ConfigureDatabase) Descriptor() ([]byte, []int) {
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *ConfigureDatabase) GetEngine() DatabaseEngine {
+	if x != nil {
+		return x.Engine
+	}
+	return DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED
+}
+
+func (x *ConfigureDatabase) GetContainerId() string {
+	if x != nil {
+		return x.ContainerId
+	}
+	return ""
+}
+
+func (x *ConfigureDatabase) GetDatabase() string {
+	if x != nil {
+		return x.Database
+	}
+	return ""
+}
+
+func (x *ConfigureDatabase) GetLogins() []*DatabaseLogin {
+	if x != nil {
+		return x.Logins
+	}
+	return nil
+}
+
 // Replace the WireGuard peer set of the node.
 type ConfigurePeers struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2800,7 +3029,7 @@ type ConfigurePeers struct {
 
 func (x *ConfigurePeers) Reset() {
 	*x = ConfigurePeers{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[32]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2812,7 +3041,7 @@ func (x *ConfigurePeers) String() string {
 func (*ConfigurePeers) ProtoMessage() {}
 
 func (x *ConfigurePeers) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[32]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2825,7 +3054,7 @@ func (x *ConfigurePeers) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigurePeers.ProtoReflect.Descriptor instead.
 func (*ConfigurePeers) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{32}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ConfigurePeers) GetPeers() []*WireGuardPeer {
@@ -2885,7 +3114,7 @@ type PrivateEnvironment struct {
 
 func (x *PrivateEnvironment) Reset() {
 	*x = PrivateEnvironment{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[33]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2897,7 +3126,7 @@ func (x *PrivateEnvironment) String() string {
 func (*PrivateEnvironment) ProtoMessage() {}
 
 func (x *PrivateEnvironment) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[33]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2910,7 +3139,7 @@ func (x *PrivateEnvironment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrivateEnvironment.ProtoReflect.Descriptor instead.
 func (*PrivateEnvironment) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{33}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *PrivateEnvironment) GetNetwork() string {
@@ -2968,7 +3197,7 @@ type InternalName struct {
 
 func (x *InternalName) Reset() {
 	*x = InternalName{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[34]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2980,7 +3209,7 @@ func (x *InternalName) String() string {
 func (*InternalName) ProtoMessage() {}
 
 func (x *InternalName) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[34]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2993,7 +3222,7 @@ func (x *InternalName) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InternalName.ProtoReflect.Descriptor instead.
 func (*InternalName) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{34}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *InternalName) GetLabel() string {
@@ -3026,7 +3255,7 @@ type PrivateUpstream struct {
 
 func (x *PrivateUpstream) Reset() {
 	*x = PrivateUpstream{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[35]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3038,7 +3267,7 @@ func (x *PrivateUpstream) String() string {
 func (*PrivateUpstream) ProtoMessage() {}
 
 func (x *PrivateUpstream) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[35]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3051,7 +3280,7 @@ func (x *PrivateUpstream) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrivateUpstream.ProtoReflect.Descriptor instead.
 func (*PrivateUpstream) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{35}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *PrivateUpstream) GetAddress() string {
@@ -3094,7 +3323,7 @@ type ConfigurePrivateNetwork struct {
 
 func (x *ConfigurePrivateNetwork) Reset() {
 	*x = ConfigurePrivateNetwork{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[36]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3106,7 +3335,7 @@ func (x *ConfigurePrivateNetwork) String() string {
 func (*ConfigurePrivateNetwork) ProtoMessage() {}
 
 func (x *ConfigurePrivateNetwork) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[36]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3119,7 +3348,7 @@ func (x *ConfigurePrivateNetwork) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigurePrivateNetwork.ProtoReflect.Descriptor instead.
 func (*ConfigurePrivateNetwork) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{36}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ConfigurePrivateNetwork) GetVersion() uint64 {
@@ -3159,7 +3388,7 @@ type CollectFacts struct {
 
 func (x *CollectFacts) Reset() {
 	*x = CollectFacts{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[37]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3171,7 +3400,7 @@ func (x *CollectFacts) String() string {
 func (*CollectFacts) ProtoMessage() {}
 
 func (x *CollectFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[37]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3184,7 +3413,7 @@ func (x *CollectFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectFacts.ProtoReflect.Descriptor instead.
 func (*CollectFacts) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{37}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{39}
 }
 
 // Replace the agent binary after verifying its signature.
@@ -3201,7 +3430,7 @@ type UpgradeAgent struct {
 
 func (x *UpgradeAgent) Reset() {
 	*x = UpgradeAgent{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[38]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3213,7 +3442,7 @@ func (x *UpgradeAgent) String() string {
 func (*UpgradeAgent) ProtoMessage() {}
 
 func (x *UpgradeAgent) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[38]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3226,7 +3455,7 @@ func (x *UpgradeAgent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpgradeAgent.ProtoReflect.Descriptor instead.
 func (*UpgradeAgent) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{38}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *UpgradeAgent) GetVersion() string {
@@ -3267,7 +3496,7 @@ type StopStatefulWorkloads struct {
 
 func (x *StopStatefulWorkloads) Reset() {
 	*x = StopStatefulWorkloads{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[39]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3279,7 +3508,7 @@ func (x *StopStatefulWorkloads) String() string {
 func (*StopStatefulWorkloads) ProtoMessage() {}
 
 func (x *StopStatefulWorkloads) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[39]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3292,7 +3521,7 @@ func (x *StopStatefulWorkloads) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopStatefulWorkloads.ProtoReflect.Descriptor instead.
 func (*StopStatefulWorkloads) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{39}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *StopStatefulWorkloads) GetEpoch() uint64 {
@@ -3315,7 +3544,7 @@ type UpgradeControlPlane struct {
 
 func (x *UpgradeControlPlane) Reset() {
 	*x = UpgradeControlPlane{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[40]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3327,7 +3556,7 @@ func (x *UpgradeControlPlane) String() string {
 func (*UpgradeControlPlane) ProtoMessage() {}
 
 func (x *UpgradeControlPlane) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[40]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3340,7 +3569,7 @@ func (x *UpgradeControlPlane) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpgradeControlPlane.ProtoReflect.Descriptor instead.
 func (*UpgradeControlPlane) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{40}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *UpgradeControlPlane) GetVersion() string {
@@ -3400,7 +3629,7 @@ type NodeFacts struct {
 
 func (x *NodeFacts) Reset() {
 	*x = NodeFacts{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[41]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3412,7 +3641,7 @@ func (x *NodeFacts) String() string {
 func (*NodeFacts) ProtoMessage() {}
 
 func (x *NodeFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[41]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3425,7 +3654,7 @@ func (x *NodeFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeFacts.ProtoReflect.Descriptor instead.
 func (*NodeFacts) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{41}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *NodeFacts) GetHostname() string {
@@ -3560,7 +3789,7 @@ type HealthCheckResult struct {
 
 func (x *HealthCheckResult) Reset() {
 	*x = HealthCheckResult{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[42]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3572,7 +3801,7 @@ func (x *HealthCheckResult) String() string {
 func (*HealthCheckResult) ProtoMessage() {}
 
 func (x *HealthCheckResult) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[42]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3585,7 +3814,7 @@ func (x *HealthCheckResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthCheckResult.ProtoReflect.Descriptor instead.
 func (*HealthCheckResult) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{42}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *HealthCheckResult) GetHealthy() bool {
@@ -3635,7 +3864,7 @@ type ActionResult struct {
 
 func (x *ActionResult) Reset() {
 	*x = ActionResult{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[43]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3647,7 +3876,7 @@ func (x *ActionResult) String() string {
 func (*ActionResult) ProtoMessage() {}
 
 func (x *ActionResult) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[43]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3660,7 +3889,7 @@ func (x *ActionResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActionResult.ProtoReflect.Descriptor instead.
 func (*ActionResult) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{43}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ActionResult) GetResult() isActionResult_Result {
@@ -3790,7 +4019,7 @@ type Mount_Tmpfs struct {
 
 func (x *Mount_Tmpfs) Reset() {
 	*x = Mount_Tmpfs{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[44]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3802,7 +4031,7 @@ func (x *Mount_Tmpfs) String() string {
 func (*Mount_Tmpfs) ProtoMessage() {}
 
 func (x *Mount_Tmpfs) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[44]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3844,7 +4073,7 @@ type BuildImage_Limits struct {
 
 func (x *BuildImage_Limits) Reset() {
 	*x = BuildImage_Limits{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[47]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3856,7 +4085,7 @@ func (x *BuildImage_Limits) String() string {
 func (*BuildImage_Limits) ProtoMessage() {}
 
 func (x *BuildImage_Limits) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[47]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3911,7 +4140,7 @@ type ActionResult_BuildImageResult struct {
 
 func (x *ActionResult_BuildImageResult) Reset() {
 	*x = ActionResult_BuildImageResult{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[50]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3923,7 +4152,7 @@ func (x *ActionResult_BuildImageResult) String() string {
 func (*ActionResult_BuildImageResult) ProtoMessage() {}
 
 func (x *ActionResult_BuildImageResult) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[50]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3936,7 +4165,7 @@ func (x *ActionResult_BuildImageResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActionResult_BuildImageResult.ProtoReflect.Descriptor instead.
 func (*ActionResult_BuildImageResult) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{43, 0}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{45, 0}
 }
 
 func (x *ActionResult_BuildImageResult) GetImageDigest() string {
@@ -3971,7 +4200,7 @@ type ActionResult_ReleaseTaskResult struct {
 
 func (x *ActionResult_ReleaseTaskResult) Reset() {
 	*x = ActionResult_ReleaseTaskResult{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[51]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3983,7 +4212,7 @@ func (x *ActionResult_ReleaseTaskResult) String() string {
 func (*ActionResult_ReleaseTaskResult) ProtoMessage() {}
 
 func (x *ActionResult_ReleaseTaskResult) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[51]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3996,7 +4225,7 @@ func (x *ActionResult_ReleaseTaskResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActionResult_ReleaseTaskResult.ProtoReflect.Descriptor instead.
 func (*ActionResult_ReleaseTaskResult) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{43, 1}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{45, 1}
 }
 
 func (x *ActionResult_ReleaseTaskResult) GetExitCode() int32 {
@@ -4015,17 +4244,20 @@ func (x *ActionResult_ReleaseTaskResult) GetOutputTail() string {
 
 // Backup or restore outcome.
 type ActionResult_TransferResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SizeBytes     uint64                 `protobuf:"varint,1,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
-	Sha256        string                 `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
-	Duration      *durationpb.Duration   `protobuf:"bytes,3,opt,name=duration,proto3" json:"duration,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Size and SHA-256 of the archive as stored, encrypted.
+	SizeBytes uint64               `protobuf:"varint,1,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Sha256    string               `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	Duration  *durationpb.Duration `protobuf:"bytes,3,opt,name=duration,proto3" json:"duration,omitempty"`
+	// Parts of the upload, for a backup.
+	Parts         uint32 `protobuf:"varint,4,opt,name=parts,proto3" json:"parts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ActionResult_TransferResult) Reset() {
 	*x = ActionResult_TransferResult{}
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[52]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4037,7 +4269,7 @@ func (x *ActionResult_TransferResult) String() string {
 func (*ActionResult_TransferResult) ProtoMessage() {}
 
 func (x *ActionResult_TransferResult) ProtoReflect() protoreflect.Message {
-	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[52]
+	mi := &file_shipkeep_agent_v1_actions_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4050,7 +4282,7 @@ func (x *ActionResult_TransferResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActionResult_TransferResult.ProtoReflect.Descriptor instead.
 func (*ActionResult_TransferResult) Descriptor() ([]byte, []int) {
-	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{43, 2}
+	return file_shipkeep_agent_v1_actions_proto_rawDescGZIP(), []int{45, 2}
 }
 
 func (x *ActionResult_TransferResult) GetSizeBytes() uint64 {
@@ -4072,6 +4304,13 @@ func (x *ActionResult_TransferResult) GetDuration() *durationpb.Duration {
 		return x.Duration
 	}
 	return nil
+}
+
+func (x *ActionResult_TransferResult) GetParts() uint32 {
+	if x != nil {
+		return x.Parts
+	}
+	return 0
 }
 
 var File_shipkeep_agent_v1_actions_proto protoreflect.FileDescriptor
@@ -4131,7 +4370,7 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\n" +
 	"MODE_NEVER\x10\x01\x12\x13\n" +
 	"\x0fMODE_ON_FAILURE\x10\x02\x12\x0f\n" +
-	"\vMODE_ALWAYS\x10\x03\"\xf0\a\n" +
+	"\vMODE_ALWAYS\x10\x03\"\x82\t\n" +
 	"\rContainerSpec\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\timage_ref\x18\x02 \x01(\tR\bimageRef\x12\x18\n" +
@@ -4157,7 +4396,10 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\fstop_timeout\x18\x13 \x01(\v2\x19.google.protobuf.DurationR\vstopTimeout\x12!\n" +
 	"\fipv4_address\x18\x14 \x01(\tR\vipv4Address\x12\x1d\n" +
 	"\n" +
-	"dns_search\x18\x15 \x01(\tR\tdnsSearch\x1a9\n" +
+	"dns_search\x18\x15 \x01(\tR\tdnsSearch\x12'\n" +
+	"\x0fnetwork_aliases\x18\x16 \x03(\tR\x0enetworkAliases\x12\x1b\n" +
+	"\tshm_bytes\x18\x17 \x01(\x04R\bshmBytes\x12J\n" +
+	"\x0fdatabase_engine\x18\x18 \x01(\x0e2!.shipkeep.agent.v1.DatabaseEngineR\x0edatabaseEngine\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa5\x01\n" +
@@ -4166,15 +4408,20 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\busername\x18\x02 \x01(\tR\busername\x12\x1f\n" +
 	"\bpassword\x18\x03 \x01(\tB\x03\x80\x01\x01R\bpassword\x129\n" +
 	"\n" +
-	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\xe1\x01\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\xf6\x02\n" +
 	"\bS3Target\x12#\n" +
-	"\rendpoint_host\x18\x01 \x01(\tR\fendpointHost\x12(\n" +
-	"\rpresigned_url\x18\x02 \x01(\tB\x03\x80\x01\x01R\fpresignedUrl\x12\x1d\n" +
+	"\rendpoint_host\x18\x01 \x01(\tR\fendpointHost\x12*\n" +
+	"\rpresigned_url\x18\x02 \x01(\tB\x05\x18\x01\x80\x01\x01R\fpresignedUrl\x12\x1d\n" +
 	"\n" +
-	"object_key\x18\x03 \x01(\tR\tobjectKey\x129\n" +
+	"object_key\x18\x03 \x01(\tR\tobjectKey\x12=\n" +
 	"\n" +
-	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12,\n" +
-	"\x12encryption_key_ref\x18\x05 \x01(\tR\x10encryptionKeyRef\"\x87\x01\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampB\x02\x18\x01R\texpiresAt\x120\n" +
+	"\x12encryption_key_ref\x18\x05 \x01(\tB\x02\x18\x01R\x10encryptionKeyRef\x12\x1c\n" +
+	"\trecipient\x18\x06 \x01(\tR\trecipient\x12\x1f\n" +
+	"\bidentity\x18\a \x01(\tB\x03\x80\x01\x01R\bidentity\x12\"\n" +
+	"\n" +
+	"first_line\x18\b \x01(\tB\x03\x80\x01\x01R\tfirstLine\x12&\n" +
+	"\x0fpart_size_bytes\x18\t \x01(\x04R\rpartSizeBytes\"\x87\x01\n" +
 	"\bUpstream\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x17\n" +
 	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12\x16\n" +
@@ -4244,10 +4491,12 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\x0fRemoveContainer\x12!\n" +
 	"\fcontainer_id\x18\x01 \x01(\tR\vcontainerId\x12%\n" +
 	"\x0eremove_volumes\x18\x02 \x01(\bR\rremoveVolumes\x122\n" +
-	"\x12confirmation_token\x18\x03 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\"\xa2\x01\n" +
+	"\x12confirmation_token\x18\x03 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\"\xc1\x01\n" +
 	"\fEnsureVolume\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12C\n" +
-	"\x06labels\x18\x02 \x03(\v2+.shipkeep.agent.v1.EnsureVolume.LabelsEntryR\x06labels\x1a9\n" +
+	"\x06labels\x18\x02 \x03(\v2+.shipkeep.agent.v1.EnsureVolume.LabelsEntryR\x06labels\x12\x1d\n" +
+	"\n" +
+	"must_exist\x18\x03 \x01(\bR\tmustExist\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"V\n" +
@@ -4294,7 +4543,15 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\ts3_target\x18\x03 \x01(\v2\x1b.shipkeep.agent.v1.S3TargetR\bs3Target\x12\x1a\n" +
 	"\bdatabase\x18\x04 \x01(\tR\bdatabase\x12'\n" +
 	"\x0fexpected_sha256\x18\x05 \x01(\tR\x0eexpectedSha256\x122\n" +
-	"\x12confirmation_token\x18\x06 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\"\xcf\x01\n" +
+	"\x12confirmation_token\x18\x06 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\"D\n" +
+	"\rDatabaseLogin\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
+	"\bpassword\x18\x02 \x01(\tB\x03\x80\x01\x01R\bpassword\"\xc7\x01\n" +
+	"\x11ConfigureDatabase\x129\n" +
+	"\x06engine\x18\x01 \x01(\x0e2!.shipkeep.agent.v1.DatabaseEngineR\x06engine\x12!\n" +
+	"\fcontainer_id\x18\x02 \x01(\tR\vcontainerId\x12\x1a\n" +
+	"\bdatabase\x18\x03 \x01(\tR\bdatabase\x128\n" +
+	"\x06logins\x18\x04 \x03(\v2 .shipkeep.agent.v1.DatabaseLoginR\x06logins\"\xcf\x01\n" +
 	"\x0eConfigurePeers\x126\n" +
 	"\x05peers\x18\x01 \x03(\v2 .shipkeep.agent.v1.WireGuardPeerR\x05peers\x12#\n" +
 	"\rlocal_address\x18\x02 \x01(\tR\flocalAddress\x12\x1f\n" +
@@ -4363,7 +4620,7 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\x15consecutive_successes\x18\x02 \x01(\rR\x14consecutiveSuccesses\x121\n" +
 	"\x14consecutive_failures\x18\x03 \x01(\rR\x13consecutiveFailures\x12\x1d\n" +
 	"\n" +
-	"last_error\x18\x04 \x01(\tR\tlastError\"\xbf\x06\n" +
+	"last_error\x18\x04 \x01(\tR\tlastError\"\xd6\x06\n" +
 	"\fActionResult\x12#\n" +
 	"\fcontainer_id\x18\x01 \x01(\tH\x00R\vcontainerId\x12S\n" +
 	"\vbuild_image\x18\x02 \x01(\v20.shipkeep.agent.v1.ActionResult.BuildImageResultH\x00R\n" +
@@ -4381,12 +4638,13 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\x11ReleaseTaskResult\x12\x1b\n" +
 	"\texit_code\x18\x01 \x01(\x05R\bexitCode\x12\x1f\n" +
 	"\voutput_tail\x18\x02 \x01(\tR\n" +
-	"outputTail\x1a~\n" +
+	"outputTail\x1a\x94\x01\n" +
 	"\x0eTransferResult\x12\x1d\n" +
 	"\n" +
 	"size_bytes\x18\x01 \x01(\x04R\tsizeBytes\x12\x16\n" +
 	"\x06sha256\x18\x02 \x01(\tR\x06sha256\x125\n" +
-	"\bduration\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\bdurationB\b\n" +
+	"\bduration\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\bduration\x12\x14\n" +
+	"\x05parts\x18\x04 \x01(\rR\x05partsB\b\n" +
 	"\x06result*\x8d\x01\n" +
 	"\n" +
 	"Capability\x12\x1a\n" +
@@ -4432,7 +4690,7 @@ func file_shipkeep_agent_v1_actions_proto_rawDescGZIP() []byte {
 }
 
 var file_shipkeep_agent_v1_actions_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_shipkeep_agent_v1_actions_proto_msgTypes = make([]protoimpl.MessageInfo, 53)
+var file_shipkeep_agent_v1_actions_proto_msgTypes = make([]protoimpl.MessageInfo, 55)
 var file_shipkeep_agent_v1_actions_proto_goTypes = []any{
 	(Capability)(0),                        // 0: shipkeep.agent.v1.Capability
 	(DatabaseEngine)(0),                    // 1: shipkeep.agent.v1.DatabaseEngine
@@ -4473,96 +4731,101 @@ var file_shipkeep_agent_v1_actions_proto_goTypes = []any{
 	(*RestoreVolume)(nil),                  // 36: shipkeep.agent.v1.RestoreVolume
 	(*DumpDatabase)(nil),                   // 37: shipkeep.agent.v1.DumpDatabase
 	(*RestoreDatabase)(nil),                // 38: shipkeep.agent.v1.RestoreDatabase
-	(*ConfigurePeers)(nil),                 // 39: shipkeep.agent.v1.ConfigurePeers
-	(*PrivateEnvironment)(nil),             // 40: shipkeep.agent.v1.PrivateEnvironment
-	(*InternalName)(nil),                   // 41: shipkeep.agent.v1.InternalName
-	(*PrivateUpstream)(nil),                // 42: shipkeep.agent.v1.PrivateUpstream
-	(*ConfigurePrivateNetwork)(nil),        // 43: shipkeep.agent.v1.ConfigurePrivateNetwork
-	(*CollectFacts)(nil),                   // 44: shipkeep.agent.v1.CollectFacts
-	(*UpgradeAgent)(nil),                   // 45: shipkeep.agent.v1.UpgradeAgent
-	(*StopStatefulWorkloads)(nil),          // 46: shipkeep.agent.v1.StopStatefulWorkloads
-	(*UpgradeControlPlane)(nil),            // 47: shipkeep.agent.v1.UpgradeControlPlane
-	(*NodeFacts)(nil),                      // 48: shipkeep.agent.v1.NodeFacts
-	(*HealthCheckResult)(nil),              // 49: shipkeep.agent.v1.HealthCheckResult
-	(*ActionResult)(nil),                   // 50: shipkeep.agent.v1.ActionResult
-	(*Mount_Tmpfs)(nil),                    // 51: shipkeep.agent.v1.Mount.Tmpfs
-	nil,                                    // 52: shipkeep.agent.v1.ContainerSpec.LabelsEntry
-	nil,                                    // 53: shipkeep.agent.v1.BuildImage.ArgsEntry
-	(*BuildImage_Limits)(nil),              // 54: shipkeep.agent.v1.BuildImage.Limits
-	nil,                                    // 55: shipkeep.agent.v1.EnsureVolume.LabelsEntry
-	nil,                                    // 56: shipkeep.agent.v1.UpgradeControlPlane.ImageRefsEntry
-	(*ActionResult_BuildImageResult)(nil),  // 57: shipkeep.agent.v1.ActionResult.BuildImageResult
-	(*ActionResult_ReleaseTaskResult)(nil), // 58: shipkeep.agent.v1.ActionResult.ReleaseTaskResult
-	(*ActionResult_TransferResult)(nil),    // 59: shipkeep.agent.v1.ActionResult.TransferResult
-	(*durationpb.Duration)(nil),            // 60: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil),          // 61: google.protobuf.Timestamp
+	(*DatabaseLogin)(nil),                  // 39: shipkeep.agent.v1.DatabaseLogin
+	(*ConfigureDatabase)(nil),              // 40: shipkeep.agent.v1.ConfigureDatabase
+	(*ConfigurePeers)(nil),                 // 41: shipkeep.agent.v1.ConfigurePeers
+	(*PrivateEnvironment)(nil),             // 42: shipkeep.agent.v1.PrivateEnvironment
+	(*InternalName)(nil),                   // 43: shipkeep.agent.v1.InternalName
+	(*PrivateUpstream)(nil),                // 44: shipkeep.agent.v1.PrivateUpstream
+	(*ConfigurePrivateNetwork)(nil),        // 45: shipkeep.agent.v1.ConfigurePrivateNetwork
+	(*CollectFacts)(nil),                   // 46: shipkeep.agent.v1.CollectFacts
+	(*UpgradeAgent)(nil),                   // 47: shipkeep.agent.v1.UpgradeAgent
+	(*StopStatefulWorkloads)(nil),          // 48: shipkeep.agent.v1.StopStatefulWorkloads
+	(*UpgradeControlPlane)(nil),            // 49: shipkeep.agent.v1.UpgradeControlPlane
+	(*NodeFacts)(nil),                      // 50: shipkeep.agent.v1.NodeFacts
+	(*HealthCheckResult)(nil),              // 51: shipkeep.agent.v1.HealthCheckResult
+	(*ActionResult)(nil),                   // 52: shipkeep.agent.v1.ActionResult
+	(*Mount_Tmpfs)(nil),                    // 53: shipkeep.agent.v1.Mount.Tmpfs
+	nil,                                    // 54: shipkeep.agent.v1.ContainerSpec.LabelsEntry
+	nil,                                    // 55: shipkeep.agent.v1.BuildImage.ArgsEntry
+	(*BuildImage_Limits)(nil),              // 56: shipkeep.agent.v1.BuildImage.Limits
+	nil,                                    // 57: shipkeep.agent.v1.EnsureVolume.LabelsEntry
+	nil,                                    // 58: shipkeep.agent.v1.UpgradeControlPlane.ImageRefsEntry
+	(*ActionResult_BuildImageResult)(nil),  // 59: shipkeep.agent.v1.ActionResult.BuildImageResult
+	(*ActionResult_ReleaseTaskResult)(nil), // 60: shipkeep.agent.v1.ActionResult.ReleaseTaskResult
+	(*ActionResult_TransferResult)(nil),    // 61: shipkeep.agent.v1.ActionResult.TransferResult
+	(*durationpb.Duration)(nil),            // 62: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil),          // 63: google.protobuf.Timestamp
 }
 var file_shipkeep_agent_v1_actions_proto_depIdxs = []int32{
 	5,  // 0: shipkeep.agent.v1.PortMapping.protocol:type_name -> shipkeep.agent.v1.PortMapping.Protocol
-	51, // 1: shipkeep.agent.v1.Mount.tmpfs:type_name -> shipkeep.agent.v1.Mount.Tmpfs
-	60, // 2: shipkeep.agent.v1.HealthCheckSpec.interval:type_name -> google.protobuf.Duration
-	60, // 3: shipkeep.agent.v1.HealthCheckSpec.timeout:type_name -> google.protobuf.Duration
-	60, // 4: shipkeep.agent.v1.HealthCheckSpec.start_period:type_name -> google.protobuf.Duration
+	53, // 1: shipkeep.agent.v1.Mount.tmpfs:type_name -> shipkeep.agent.v1.Mount.Tmpfs
+	62, // 2: shipkeep.agent.v1.HealthCheckSpec.interval:type_name -> google.protobuf.Duration
+	62, // 3: shipkeep.agent.v1.HealthCheckSpec.timeout:type_name -> google.protobuf.Duration
+	62, // 4: shipkeep.agent.v1.HealthCheckSpec.start_period:type_name -> google.protobuf.Duration
 	6,  // 5: shipkeep.agent.v1.RestartPolicy.mode:type_name -> shipkeep.agent.v1.RestartPolicy.Mode
-	60, // 6: shipkeep.agent.v1.RestartPolicy.window:type_name -> google.protobuf.Duration
+	62, // 6: shipkeep.agent.v1.RestartPolicy.window:type_name -> google.protobuf.Duration
 	7,  // 7: shipkeep.agent.v1.ContainerSpec.env:type_name -> shipkeep.agent.v1.EnvVar
 	8,  // 8: shipkeep.agent.v1.ContainerSpec.secrets:type_name -> shipkeep.agent.v1.SecretEnv
 	9,  // 9: shipkeep.agent.v1.ContainerSpec.ports:type_name -> shipkeep.agent.v1.PortMapping
 	10, // 10: shipkeep.agent.v1.ContainerSpec.mounts:type_name -> shipkeep.agent.v1.Mount
 	11, // 11: shipkeep.agent.v1.ContainerSpec.resources:type_name -> shipkeep.agent.v1.Resources
-	52, // 12: shipkeep.agent.v1.ContainerSpec.labels:type_name -> shipkeep.agent.v1.ContainerSpec.LabelsEntry
+	54, // 12: shipkeep.agent.v1.ContainerSpec.labels:type_name -> shipkeep.agent.v1.ContainerSpec.LabelsEntry
 	12, // 13: shipkeep.agent.v1.ContainerSpec.health_check:type_name -> shipkeep.agent.v1.HealthCheckSpec
 	13, // 14: shipkeep.agent.v1.ContainerSpec.restart_policy:type_name -> shipkeep.agent.v1.RestartPolicy
 	0,  // 15: shipkeep.agent.v1.ContainerSpec.cap_add:type_name -> shipkeep.agent.v1.Capability
-	60, // 16: shipkeep.agent.v1.ContainerSpec.stop_timeout:type_name -> google.protobuf.Duration
-	61, // 17: shipkeep.agent.v1.RegistryCredentials.expires_at:type_name -> google.protobuf.Timestamp
-	61, // 18: shipkeep.agent.v1.S3Target.expires_at:type_name -> google.protobuf.Timestamp
-	17, // 19: shipkeep.agent.v1.Route.upstreams:type_name -> shipkeep.agent.v1.Upstream
-	3,  // 20: shipkeep.agent.v1.Route.tls_mode:type_name -> shipkeep.agent.v1.TlsMode
-	60, // 21: shipkeep.agent.v1.Route.drain_timeout:type_name -> google.protobuf.Duration
-	60, // 22: shipkeep.agent.v1.WireGuardPeer.persistent_keepalive:type_name -> google.protobuf.Duration
-	15, // 23: shipkeep.agent.v1.PullImage.registry_credentials:type_name -> shipkeep.agent.v1.RegistryCredentials
-	2,  // 24: shipkeep.agent.v1.BuildImage.build_type:type_name -> shipkeep.agent.v1.BuildType
-	53, // 25: shipkeep.agent.v1.BuildImage.args:type_name -> shipkeep.agent.v1.BuildImage.ArgsEntry
-	15, // 26: shipkeep.agent.v1.BuildImage.push_credentials:type_name -> shipkeep.agent.v1.RegistryCredentials
-	54, // 27: shipkeep.agent.v1.BuildImage.limits:type_name -> shipkeep.agent.v1.BuildImage.Limits
-	14, // 28: shipkeep.agent.v1.CreateContainer.spec:type_name -> shipkeep.agent.v1.ContainerSpec
-	60, // 29: shipkeep.agent.v1.StopContainer.stop_timeout:type_name -> google.protobuf.Duration
-	55, // 30: shipkeep.agent.v1.EnsureVolume.labels:type_name -> shipkeep.agent.v1.EnsureVolume.LabelsEntry
-	12, // 31: shipkeep.agent.v1.HealthCheck.spec:type_name -> shipkeep.agent.v1.HealthCheckSpec
-	60, // 32: shipkeep.agent.v1.HealthCheck.deadline:type_name -> google.protobuf.Duration
-	18, // 33: shipkeep.agent.v1.UpsertRoute.route:type_name -> shipkeep.agent.v1.Route
-	60, // 34: shipkeep.agent.v1.RemoveRoute.drain_timeout:type_name -> google.protobuf.Duration
-	14, // 35: shipkeep.agent.v1.RunReleaseTask.spec:type_name -> shipkeep.agent.v1.ContainerSpec
-	60, // 36: shipkeep.agent.v1.RunReleaseTask.timeout:type_name -> google.protobuf.Duration
-	60, // 37: shipkeep.agent.v1.ExecSession.time_limit:type_name -> google.protobuf.Duration
-	16, // 38: shipkeep.agent.v1.BackupVolume.s3_target:type_name -> shipkeep.agent.v1.S3Target
-	16, // 39: shipkeep.agent.v1.RestoreVolume.s3_target:type_name -> shipkeep.agent.v1.S3Target
-	1,  // 40: shipkeep.agent.v1.DumpDatabase.engine:type_name -> shipkeep.agent.v1.DatabaseEngine
-	16, // 41: shipkeep.agent.v1.DumpDatabase.s3_target:type_name -> shipkeep.agent.v1.S3Target
-	1,  // 42: shipkeep.agent.v1.RestoreDatabase.engine:type_name -> shipkeep.agent.v1.DatabaseEngine
-	16, // 43: shipkeep.agent.v1.RestoreDatabase.s3_target:type_name -> shipkeep.agent.v1.S3Target
-	19, // 44: shipkeep.agent.v1.ConfigurePeers.peers:type_name -> shipkeep.agent.v1.WireGuardPeer
-	41, // 45: shipkeep.agent.v1.PrivateEnvironment.names:type_name -> shipkeep.agent.v1.InternalName
-	42, // 46: shipkeep.agent.v1.PrivateEnvironment.upstreams:type_name -> shipkeep.agent.v1.PrivateUpstream
-	40, // 47: shipkeep.agent.v1.ConfigurePrivateNetwork.environments:type_name -> shipkeep.agent.v1.PrivateEnvironment
-	20, // 48: shipkeep.agent.v1.UpgradeAgent.cosign_bundle:type_name -> shipkeep.agent.v1.CosignBundle
-	56, // 49: shipkeep.agent.v1.UpgradeControlPlane.image_refs:type_name -> shipkeep.agent.v1.UpgradeControlPlane.ImageRefsEntry
-	20, // 50: shipkeep.agent.v1.UpgradeControlPlane.cosign_bundle:type_name -> shipkeep.agent.v1.CosignBundle
-	4,  // 51: shipkeep.agent.v1.NodeFacts.role:type_name -> shipkeep.agent.v1.NodeRole
-	57, // 52: shipkeep.agent.v1.ActionResult.build_image:type_name -> shipkeep.agent.v1.ActionResult.BuildImageResult
-	49, // 53: shipkeep.agent.v1.ActionResult.health_check:type_name -> shipkeep.agent.v1.HealthCheckResult
-	58, // 54: shipkeep.agent.v1.ActionResult.release_task:type_name -> shipkeep.agent.v1.ActionResult.ReleaseTaskResult
-	59, // 55: shipkeep.agent.v1.ActionResult.transfer:type_name -> shipkeep.agent.v1.ActionResult.TransferResult
-	48, // 56: shipkeep.agent.v1.ActionResult.facts:type_name -> shipkeep.agent.v1.NodeFacts
-	60, // 57: shipkeep.agent.v1.BuildImage.Limits.timeout:type_name -> google.protobuf.Duration
-	60, // 58: shipkeep.agent.v1.ActionResult.BuildImageResult.duration:type_name -> google.protobuf.Duration
-	60, // 59: shipkeep.agent.v1.ActionResult.TransferResult.duration:type_name -> google.protobuf.Duration
-	60, // [60:60] is the sub-list for method output_type
-	60, // [60:60] is the sub-list for method input_type
-	60, // [60:60] is the sub-list for extension type_name
-	60, // [60:60] is the sub-list for extension extendee
-	0,  // [0:60] is the sub-list for field type_name
+	62, // 16: shipkeep.agent.v1.ContainerSpec.stop_timeout:type_name -> google.protobuf.Duration
+	1,  // 17: shipkeep.agent.v1.ContainerSpec.database_engine:type_name -> shipkeep.agent.v1.DatabaseEngine
+	63, // 18: shipkeep.agent.v1.RegistryCredentials.expires_at:type_name -> google.protobuf.Timestamp
+	63, // 19: shipkeep.agent.v1.S3Target.expires_at:type_name -> google.protobuf.Timestamp
+	17, // 20: shipkeep.agent.v1.Route.upstreams:type_name -> shipkeep.agent.v1.Upstream
+	3,  // 21: shipkeep.agent.v1.Route.tls_mode:type_name -> shipkeep.agent.v1.TlsMode
+	62, // 22: shipkeep.agent.v1.Route.drain_timeout:type_name -> google.protobuf.Duration
+	62, // 23: shipkeep.agent.v1.WireGuardPeer.persistent_keepalive:type_name -> google.protobuf.Duration
+	15, // 24: shipkeep.agent.v1.PullImage.registry_credentials:type_name -> shipkeep.agent.v1.RegistryCredentials
+	2,  // 25: shipkeep.agent.v1.BuildImage.build_type:type_name -> shipkeep.agent.v1.BuildType
+	55, // 26: shipkeep.agent.v1.BuildImage.args:type_name -> shipkeep.agent.v1.BuildImage.ArgsEntry
+	15, // 27: shipkeep.agent.v1.BuildImage.push_credentials:type_name -> shipkeep.agent.v1.RegistryCredentials
+	56, // 28: shipkeep.agent.v1.BuildImage.limits:type_name -> shipkeep.agent.v1.BuildImage.Limits
+	14, // 29: shipkeep.agent.v1.CreateContainer.spec:type_name -> shipkeep.agent.v1.ContainerSpec
+	62, // 30: shipkeep.agent.v1.StopContainer.stop_timeout:type_name -> google.protobuf.Duration
+	57, // 31: shipkeep.agent.v1.EnsureVolume.labels:type_name -> shipkeep.agent.v1.EnsureVolume.LabelsEntry
+	12, // 32: shipkeep.agent.v1.HealthCheck.spec:type_name -> shipkeep.agent.v1.HealthCheckSpec
+	62, // 33: shipkeep.agent.v1.HealthCheck.deadline:type_name -> google.protobuf.Duration
+	18, // 34: shipkeep.agent.v1.UpsertRoute.route:type_name -> shipkeep.agent.v1.Route
+	62, // 35: shipkeep.agent.v1.RemoveRoute.drain_timeout:type_name -> google.protobuf.Duration
+	14, // 36: shipkeep.agent.v1.RunReleaseTask.spec:type_name -> shipkeep.agent.v1.ContainerSpec
+	62, // 37: shipkeep.agent.v1.RunReleaseTask.timeout:type_name -> google.protobuf.Duration
+	62, // 38: shipkeep.agent.v1.ExecSession.time_limit:type_name -> google.protobuf.Duration
+	16, // 39: shipkeep.agent.v1.BackupVolume.s3_target:type_name -> shipkeep.agent.v1.S3Target
+	16, // 40: shipkeep.agent.v1.RestoreVolume.s3_target:type_name -> shipkeep.agent.v1.S3Target
+	1,  // 41: shipkeep.agent.v1.DumpDatabase.engine:type_name -> shipkeep.agent.v1.DatabaseEngine
+	16, // 42: shipkeep.agent.v1.DumpDatabase.s3_target:type_name -> shipkeep.agent.v1.S3Target
+	1,  // 43: shipkeep.agent.v1.RestoreDatabase.engine:type_name -> shipkeep.agent.v1.DatabaseEngine
+	16, // 44: shipkeep.agent.v1.RestoreDatabase.s3_target:type_name -> shipkeep.agent.v1.S3Target
+	1,  // 45: shipkeep.agent.v1.ConfigureDatabase.engine:type_name -> shipkeep.agent.v1.DatabaseEngine
+	39, // 46: shipkeep.agent.v1.ConfigureDatabase.logins:type_name -> shipkeep.agent.v1.DatabaseLogin
+	19, // 47: shipkeep.agent.v1.ConfigurePeers.peers:type_name -> shipkeep.agent.v1.WireGuardPeer
+	43, // 48: shipkeep.agent.v1.PrivateEnvironment.names:type_name -> shipkeep.agent.v1.InternalName
+	44, // 49: shipkeep.agent.v1.PrivateEnvironment.upstreams:type_name -> shipkeep.agent.v1.PrivateUpstream
+	42, // 50: shipkeep.agent.v1.ConfigurePrivateNetwork.environments:type_name -> shipkeep.agent.v1.PrivateEnvironment
+	20, // 51: shipkeep.agent.v1.UpgradeAgent.cosign_bundle:type_name -> shipkeep.agent.v1.CosignBundle
+	58, // 52: shipkeep.agent.v1.UpgradeControlPlane.image_refs:type_name -> shipkeep.agent.v1.UpgradeControlPlane.ImageRefsEntry
+	20, // 53: shipkeep.agent.v1.UpgradeControlPlane.cosign_bundle:type_name -> shipkeep.agent.v1.CosignBundle
+	4,  // 54: shipkeep.agent.v1.NodeFacts.role:type_name -> shipkeep.agent.v1.NodeRole
+	59, // 55: shipkeep.agent.v1.ActionResult.build_image:type_name -> shipkeep.agent.v1.ActionResult.BuildImageResult
+	51, // 56: shipkeep.agent.v1.ActionResult.health_check:type_name -> shipkeep.agent.v1.HealthCheckResult
+	60, // 57: shipkeep.agent.v1.ActionResult.release_task:type_name -> shipkeep.agent.v1.ActionResult.ReleaseTaskResult
+	61, // 58: shipkeep.agent.v1.ActionResult.transfer:type_name -> shipkeep.agent.v1.ActionResult.TransferResult
+	50, // 59: shipkeep.agent.v1.ActionResult.facts:type_name -> shipkeep.agent.v1.NodeFacts
+	62, // 60: shipkeep.agent.v1.BuildImage.Limits.timeout:type_name -> google.protobuf.Duration
+	62, // 61: shipkeep.agent.v1.ActionResult.BuildImageResult.duration:type_name -> google.protobuf.Duration
+	62, // 62: shipkeep.agent.v1.ActionResult.TransferResult.duration:type_name -> google.protobuf.Duration
+	63, // [63:63] is the sub-list for method output_type
+	63, // [63:63] is the sub-list for method input_type
+	63, // [63:63] is the sub-list for extension type_name
+	63, // [63:63] is the sub-list for extension extendee
+	0,  // [0:63] is the sub-list for field type_name
 }
 
 func init() { file_shipkeep_agent_v1_actions_proto_init() }
@@ -4578,7 +4841,7 @@ func file_shipkeep_agent_v1_actions_proto_init() {
 		(*HealthCheckSpec_HttpPath)(nil),
 		(*HealthCheckSpec_TcpPort)(nil),
 	}
-	file_shipkeep_agent_v1_actions_proto_msgTypes[43].OneofWrappers = []any{
+	file_shipkeep_agent_v1_actions_proto_msgTypes[45].OneofWrappers = []any{
 		(*ActionResult_ContainerId)(nil),
 		(*ActionResult_BuildImage)(nil),
 		(*ActionResult_HealthCheck)(nil),
@@ -4593,7 +4856,7 @@ func file_shipkeep_agent_v1_actions_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_shipkeep_agent_v1_actions_proto_rawDesc), len(file_shipkeep_agent_v1_actions_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   53,
+			NumMessages:   55,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

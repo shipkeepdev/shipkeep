@@ -46,6 +46,7 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 - **A failure before the switch** removes the new container, starts the previous one again and puts its route back. What the release command or the new version already wrote to the volume stays: a rollback changes the code, never the data. The deployment page says it.
 - `deploy.strategy: recreate` becomes available to any application.
 - **Placement.** The first deployment chooses the server and creates the volumes there. Later ones are pinned to it. Moving an application is a restore on another server (section 7).
+- **A volume that is gone is never replaced by an empty one.** After a disk is replaced, Docker has no volume of that name and would make a new one, and the application would start without its data, as if all was well. Once its server has a volume, the control plane asks for it as one that must exist, and a deployment that finds it gone starts nothing and says what to do.
 - **Removing an entry from the file deletes nothing.** The volume becomes _detached_: listed with its size, attached again if the entry comes back, and deleted only as section 8 says.
 
 ### 2. A managed database
@@ -147,7 +148,10 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 
 **Encryption.**
 
-- Each target has an age X25519 key pair, made by the control plane. The server gets the public key for a backup, and the identity only inside a restore, over mTLS. It keeps neither.
+- Each target has an age **hybrid post-quantum** key pair (ML-KEM-768 with X25519: `age1pq1…`, `AGE-SECRET-KEY-PQ-1…`), made by the control plane.
+  - Backups stay in a bucket for years, and a target never changes its key. age [says that its X25519 keys are no longer enough](https://age-encryption.org/pq-warning) for such files: whoever copies one today could open it once a quantum computer exists. Its later versions will refuse to encrypt to them by default.
+  - Opening an archive by hand takes **age 1.3 or rage 0.13, or later**. Distributions still package older ones, Ubuntu 24.04 among them. The public key has 1,959 characters; the recovery key has 77.
+- The server gets the public key for a backup, and the identity only inside a restore, over mTLS. It keeps neither.
 - **The control plane keeps the identity** through `EnvelopeService`, so that restores and restore tests run without a person.
 - **The user gets it too, once,** when the target is created: the _recovery key_. Without it, losing the control plane loses every backup. With it, `age` and the engine's own tools restore an archive without Shipkeep.
 - **Who can do what:**
@@ -216,7 +220,7 @@ Each pull request marked "action" below carries the `security-review` label and 
 
 - `ContainerSpec`: `network_aliases` (at most 2, on an ordinary network only, each a label or a name under `.internal`) and `shm_bytes` (PostgreSQL needs more than Docker's 64 MiB; counted in the memory limit).
 - `ConfigureDatabase`, a new action: engine, container, database, the whole set of logins. Names match `^[a-z][a-z0-9_]{0,30}$`, passwords a fixed alphabet and length, so that nothing in the SQL needs escaping.
-- `EnsureVolume.scratch`, `BackupVolume.pause`.
+- `EnsureVolume.must_exist`: the server made the volume before, so an agent that does not find it creates nothing and fails with `volume_missing`. `EnsureVolume.scratch`, `BackupVolume.pause`.
 - `S3Target`: the public key, the identity (redacted), the first line of the archive (redacted), the part size. `presigned_url` and `encryption_key_ref` are deprecated and stay unset.
 - `TransferResult`: the number of parts and the counts for restore tests.
 - `gateway.proto`: `SignTransfer`, and the volumes' sizes in state reports.

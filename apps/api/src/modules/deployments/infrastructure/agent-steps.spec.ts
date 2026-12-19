@@ -312,6 +312,7 @@ describe('agent compatibility vectors', () => {
       'healthCheck',
       'removeContainer',
       'startContainer',
+      'healthCheck',
       'upsertRoute',
     ]);
     // The release task and the replica mount the volume made before them.
@@ -319,6 +320,7 @@ describe('agent compatibility vectors', () => {
     expect(recreated.find((action) => action.case === 'ensureVolume')?.value).toMatchObject({
       name: volume,
       labels: { 'shipkeep.volume': 'uploads' },
+      mustExist: true,
     });
     for (const action of recreated)
       if (action.case === 'createContainer' || action.case === 'runReleaseTask')

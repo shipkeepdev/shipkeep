@@ -1,0 +1,80 @@
+import type { Client } from 'pg';
+import { v7 as uuidv7 } from 'uuid';
+
+import type { TenantHttpFixture } from './tenant-http';
+
+/** Inserts one row of `table`, its column names from the test alone. */
+export async function insertRow(
+  client: Client,
+  table: string,
+  row: Readonly<Record<string, unknown>>,
+): Promise<void> {
+  const columns = Object.keys(row);
+  await client.query(
+    `INSERT INTO ${table} (${columns.join(', ')})
+     VALUES (${columns.map((_, index) => `$${String(index + 1)}`).join(', ')})`,
+    Object.values(row),
+  );
+}
+
+/** A row by its column names, with the columns other rows refer to. */
+export type DatabaseRow = Readonly<Record<string, unknown>> & {
+  readonly id: string;
+  readonly organization_id: string;
+};
+export type AllocationRow = Readonly<Record<string, unknown>> & {
+  readonly id: string;
+  readonly node_id: string;
+  readonly container: string;
+};
+
+/** A managed database's row in the fixture's environment, as nothing creates one yet (M5.1d). */
+export function databaseRow(
+  fixture: Pick<TenantHttpFixture, 'organizationId' | 'projectId' | 'environmentId'>,
+  overrides: Readonly<Record<string, unknown>> = {},
+): DatabaseRow {
+  const now = new Date();
+  return {
+    id: uuidv7(),
+    organization_id: fixture.organizationId,
+    project_id: fixture.projectId,
+    environment_id: fixture.environmentId,
+    name: 'billing-db',
+    engine: 'postgresql',
+    major: '18',
+    image: `postgres:18.7-trixie@sha256:${'a'.repeat(64)}`,
+    cpu_millis: 1000,
+    memory_bytes: 2 ** 30,
+    disk_bytes: 10 * 2 ** 30,
+    state: 'running',
+    operation: 1,
+    operation_at: now,
+    created_at: now,
+    updated_at: now,
+    ...overrides,
+  };
+}
+
+/** The placed allocation of a database's container on a node. */
+export function databaseAllocationRow(
+  database: DatabaseRow,
+  nodeId: string,
+  overrides: Readonly<Record<string, unknown>> = {},
+): AllocationRow {
+  const now = new Date();
+  return {
+    id: uuidv7(),
+    organization_id: database.organization_id,
+    database_id: database.id,
+    node_id: nodeId,
+    replica: 0,
+    container: `sk-db-${database.id.slice(-12)}`,
+    port: 5432,
+    cpu_millis: 1000,
+    memory_bytes: 2 ** 30,
+    state: 'placed',
+    created_at: now,
+    updated_at: now,
+    ...overrides,
+  };
+}

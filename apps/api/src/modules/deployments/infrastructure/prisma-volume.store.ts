@@ -18,10 +18,14 @@ export class PrismaVolumeStore implements VolumeStore {
       id: row.id,
       name: row.name,
       dockerName: row.dockerName,
+      sizeBytes: Number(row.sizeBytes),
+      usedBytes: row.usedBytes === null ? null : Number(row.usedBytes),
+      measuredAt: row.measuredAt,
       nodeId: row.nodeId,
       serverName: row.node.name,
       serverRemoved: row.node.status === 'removed',
       detachedAt: row.detachedAt,
+      madeAt: row.madeAt,
     }));
   }
 
@@ -46,17 +50,32 @@ export class PrismaVolumeStore implements VolumeStore {
   }
 
   async attach(ids: readonly string[], now: Date): Promise<void> {
-    await this.mark(ids, null, now);
+    await this.mark(ids, { detachedAt: null }, now);
+  }
+
+  async resize(id: string, sizeBytes: number, now: Date): Promise<void> {
+    await this.database.client.volume.updateMany({
+      where: { id },
+      data: { sizeBytes: BigInt(sizeBytes), updatedAt: now },
+    });
   }
 
   async detach(ids: readonly string[], now: Date): Promise<void> {
-    await this.mark(ids, now, now);
+    await this.mark(ids, { detachedAt: now }, now);
   }
 
-  private async mark(ids: readonly string[], detachedAt: Date | null, now: Date): Promise<void> {
+  async made(ids: readonly string[], now: Date): Promise<void> {
+    await this.mark(ids, { madeAt: now }, now);
+  }
+
+  private async mark(
+    ids: readonly string[],
+    data: { detachedAt: Date | null } | { madeAt: Date },
+    now: Date,
+  ): Promise<void> {
     await this.database.client.volume.updateMany({
       where: { id: { in: [...ids] } },
-      data: { detachedAt, updatedAt: now },
+      data: { ...data, updatedAt: now },
     });
   }
 }

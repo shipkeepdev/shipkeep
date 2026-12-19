@@ -1,7 +1,9 @@
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
 
 import {
+  addedVolumeBytes,
   claimVolumes,
+  declaredSizes,
   dockerVolumeName,
   namedVolumes,
   releaseVolumes,
@@ -9,6 +11,7 @@ import {
   volumesRefusal,
 } from './volumes';
 
+const GIB = 2 ** 30;
 const APP = '0190f5a8-7b1c-7e2d-8f3a-0123456789ab';
 const config = (...names: string[]): ShipkeepConfig => ({
   version: 1,
@@ -21,10 +24,14 @@ const stored = (name: string, overrides: Partial<StoredVolume> = {}): StoredVolu
   id: `id-${name}`,
   name,
   dockerName: dockerVolumeName(APP, name),
+  sizeBytes: 5 * GIB,
+  usedBytes: null,
+  measuredAt: null,
   nodeId: 'n1',
   serverName: 'edge-1',
   serverRemoved: false,
   detachedAt: null,
+  madeAt: new Date(0),
   ...overrides,
 });
 
@@ -35,16 +42,51 @@ describe('volumes of a release (ADR 0038)', () => {
     expect(dockerVolumeName(APP, `a${'b'.repeat(39)}`)).toMatch(/^sk-[a-z0-9-]{1,60}$/);
   });
 
+  it('declares 5 GiB for a volume without a size, and asks only for the room it adds', () => {
+    const sized = (...volumes: { name: string; size?: string }[]): ShipkeepConfig => ({
+      ...config(),
+      volumes: volumes.map((volume) => ({ path: `/srv/${volume.name}`, ...volume })),
+    });
+    expect([...declaredSizes(sized({ name: 'a' }, { name: 'b', size: '64Mi' }))]).toEqual([
+      ['a', 5 * GIB],
+      ['b', 64 * 2 ** 20],
+    ]);
+    const added = (size: string, volume?: StoredVolume) =>
+      addedVolumeBytes(sized({ name: 'a', size }), volume ? [volume] : []);
+    // A new one needs all of it; one that exists, what it was not promised yet.
+    expect(added('5Gi')).toBe(5 * GIB);
+    expect(added('5Gi', stored('a'))).toBe(0);
+    expect(added('8Gi', stored('a', { usedBytes: GIB }))).toBe(3 * GIB);
+    expect(added('2Gi', stored('a'))).toBe(0);
+    // Past its size, what it holds is on the disk already: only the rest is asked for.
+    expect(added('8Gi', stored('a', { usedBytes: 7 * GIB }))).toBe(GIB);
+    expect(added('6Gi', stored('a', { usedBytes: 7 * GIB }))).toBe(0);
+  });
+
   it('mounts a volume only once it is attached on the server of the release', () => {
     const mounted = (volume: StoredVolume | undefined, nodeId: string | undefined = 'n1') =>
       releaseVolumes(config('uploads'), volume ? [volume] : [], nodeId)[0]?.dockerName;
     expect(releaseVolumes(config('uploads'), [stored('uploads')], 'n1')).toEqual([
-      { name: 'uploads', path: '/srv/uploads', dockerName: 'sk-vol-0123456789ab-uploads' },
+      {
+        name: 'uploads',
+        path: '/srv/uploads',
+        dockerName: 'sk-vol-0123456789ab-uploads',
+        made: true,
+      },
     ]);
     expect(mounted(undefined)).toBeNull();
     expect(mounted(stored('uploads', { detachedAt: new Date(0) }))).toBeNull();
     expect(mounted(stored('uploads'), 'n2')).toBeNull();
     expect(releaseVolumes(config(), [stored('uploads')], 'n1')).toEqual([]);
+  });
+
+  it('says a volume must exist only once its server said it made it', () => {
+    const made = (volume?: StoredVolume, nodeId = 'n1') =>
+      releaseVolumes(config('uploads'), volume ? [volume] : [], nodeId)[0]?.made;
+    expect(made(stored('uploads'))).toBe(true);
+    expect(made(stored('uploads', { madeAt: null }))).toBe(false);
+    // Not recorded at all: new, or forgotten by a backup older than it. Its data is then found.
+    expect(made()).toBe(false);
   });
 
   it('creates the entries seen for the first time and attaches again those that came back', () => {

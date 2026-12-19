@@ -75,6 +75,15 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
     'role_binding.removed',
   ],
   'POST /organizations/:organizationId/projects/:projectId/environments': ['environment.created'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases': [
+    'database.created',
+  ],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/start':
+    ['database.start_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/stop':
+    ['database.stop_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/restart':
+    ['database.restart_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/bindings': [
     'role_binding.assigned',
   ],
@@ -86,6 +95,14 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
   'POST /organizations/:organizationId/projects/:projectId/settings': ['project.updated'],
   'POST /organizations/:organizationId/settings': ['organization.updated'],
   'POST /organizations/:organizationId/registries': ['registry.credentials_set'],
+  'POST /organizations/:organizationId/backup-targets': ['backup_target.created'],
+  'POST /organizations/:organizationId/backup-targets/:targetId/settings': [
+    'backup_target.updated',
+  ],
+  'POST /organizations/:organizationId/backup-targets/:targetId/default': [
+    'backup_target.default_changed',
+  ],
+  'POST /organizations/:organizationId/backup-targets/:targetId/remove': ['backup_target.removed'],
   'POST /organizations/:organizationId/github-app/manifests': ['github.app_flow_started'],
   'POST /organizations/:organizationId/github-app': ['github.app_created'],
   'POST /organizations/:organizationId/registries/:registryId/remove': [

@@ -1,0 +1,155 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+
+import { ApplicationEnvironmentPathDto } from '../../apps/interface/application.dto';
+import { OBSERVED_STATES } from '../../deployments/domain/observations';
+import type { DatabaseView } from '../application/database-commands';
+import { DATABASE_LIMITS, DATABASE_NAME, DATABASE_PORT, DATABASE_STATES } from '../domain/database';
+import { ENGINES } from '../domain/engine-catalogue';
+
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const { cpuMillis, memoryBytes, diskBytes } = DATABASE_LIMITS;
+const amount = (limit: { min: number; max: number; default: number }) => ({
+  type: 'integer' as const,
+  minimum: limit.min,
+  maximum: limit.max,
+  default: limit.default,
+});
+
+export class DatabaseEnvironmentPathDto extends ApplicationEnvironmentPathDto {}
+export class DatabasePathDto extends DatabaseEnvironmentPathDto {
+  @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) databaseId!: string;
+}
+
+export class CreateDatabaseDto {
+  @ApiProperty({
+    pattern: DATABASE_NAME.source,
+    description: 'Unique in its environment, applications included: it is part of its address.',
+  })
+  @Matches(DATABASE_NAME)
+  name!: string;
+  @ApiProperty({ enum: ENGINES.map(({ id }) => id) })
+  @IsIn(ENGINES.map(({ id }) => id))
+  engine!: string;
+  @ApiPropertyOptional({
+    description: 'The major version, the newest one by default. It never changes.',
+    enum: ENGINES.flatMap(({ versions }) => versions.map(({ major }) => major)),
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(8)
+  major?: string;
+  @ApiPropertyOptional(amount(cpuMillis))
+  @IsOptional()
+  @IsInt()
+  @Min(cpuMillis.min)
+  @Max(cpuMillis.max)
+  cpuMillis?: number;
+  @ApiPropertyOptional(amount(memoryBytes))
+  @IsOptional()
+  @IsInt()
+  @Min(memoryBytes.min)
+  @Max(memoryBytes.max)
+  memoryBytes?: number;
+  @ApiPropertyOptional({
+    ...amount(diskBytes),
+    description: 'The size its volume is declared with. Nothing on the server enforces it.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(diskBytes.min)
+  @Max(diskBytes.max)
+  diskBytes?: number;
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'The server that will hold its data. Placement chooses one when left out.',
+  })
+  @IsOptional()
+  @Matches(UUID)
+  serverId?: string;
+}
+
+export class DatabaseServerDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() name!: string;
+}
+export class DatabaseContainerDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({
+    enum: OBSERVED_STATES,
+    nullable: true,
+    type: String,
+    description: 'What its server last reported, null before it did.',
+  })
+  state!: string | null;
+  @ApiProperty({ type: String, nullable: true }) stopReason!: string | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) observedAt!: string | null;
+}
+export class DatabaseDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ enum: ENGINES.map(({ id }) => id) }) engine!: string;
+  @ApiProperty() major!: string;
+  @ApiProperty({ description: 'The official image it runs, by tag and digest.' }) image!: string;
+  @ApiProperty({ type: 'integer' }) cpuMillis!: number;
+  @ApiProperty({ type: 'integer' }) memoryBytes!: number;
+  @ApiProperty({ type: 'integer' }) diskBytes!: number;
+  @ApiProperty({
+    enum: DATABASE_STATES,
+    description:
+      'creating, starting, restarting and stopping are under way. After failed, start tries again.',
+  })
+  state!: string;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Why the last operation failed, when the state is failed.',
+  })
+  failure!: string | null;
+  @ApiProperty({ description: 'Its name on the private network of its environment, for life.' })
+  address!: string;
+  @ApiProperty({ type: 'integer' }) port!: number;
+  @ApiProperty({ type: DatabaseServerDto }) server!: DatabaseServerDto;
+  @ApiProperty({ type: DatabaseContainerDto }) container!: DatabaseContainerDto;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  @ApiProperty({ format: 'date-time' }) updatedAt!: string;
+}
+export class DatabaseListDto {
+  @ApiProperty({ type: [DatabaseDto] }) items!: DatabaseDto[];
+}
+
+export function databaseDto({ database, place, observed, address }: DatabaseView): DatabaseDto {
+  return {
+    id: database.id,
+    name: database.name,
+    engine: database.engine,
+    major: database.major,
+    image: database.image,
+    cpuMillis: database.cpuMillis,
+    memoryBytes: database.memoryBytes,
+    diskBytes: database.diskBytes,
+    state: database.state,
+    failure: database.failure,
+    address,
+    port: DATABASE_PORT,
+    server: { id: place.nodeId, name: place.nodeName },
+    container: {
+      name: place.container,
+      state: observed?.state ?? null,
+      stopReason: observed?.stopReason ?? null,
+      observedAt: observed?.observedAt.toISOString() ?? null,
+    },
+    createdAt: database.createdAt.toISOString(),
+    updatedAt: database.updatedAt.toISOString(),
+  };
+}

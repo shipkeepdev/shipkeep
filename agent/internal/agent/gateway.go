@@ -28,7 +28,9 @@ import (
 	"github.com/shipkeepdev/shipkeep/agent/internal/metrics"
 	"github.com/shipkeepdev/shipkeep/agent/internal/privnet"
 	"github.com/shipkeepdev/shipkeep/agent/internal/reporting"
+	"github.com/shipkeepdev/shipkeep/agent/internal/transfer"
 	"github.com/shipkeepdev/shipkeep/agent/internal/upgrade"
+	"github.com/shipkeepdev/shipkeep/agent/internal/volumesize"
 	"github.com/shipkeepdev/shipkeep/agent/internal/wireguard"
 	"github.com/shipkeepdev/shipkeep/lib/buildinfo"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
@@ -114,6 +116,21 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 			<-secured
 		}()
 	}
+	// What the volumes hold and what the disk has left, measured apart and reported with the state
+	// (ADR 0038). A machine without applications has no volume of the agent's to measure.
+	volumes := &volumesize.Watcher{Engine: engine, Logger: a.logger, Disk: volumesize.FileSystem}
+	if ownsCaddy(a.cfg.Node.Role) {
+		measureCtx, stopMeasuring := context.WithCancel(ctx)
+		measured := make(chan struct{})
+		go func() {
+			defer close(measured)
+			volumes.Run(measureCtx)
+		}()
+		defer func() {
+			stopMeasuring()
+			<-measured
+		}()
+	}
 	// Facts are read when the result is built, after the action's context ended.
 	collectFacts := actions.FactsHandler(a.cfg.Paths.StateDir, engine, reservation) //nolint:contextcheck // see above
 	options := []actions.Option{
@@ -144,6 +161,15 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 	// Sessions end with this gateway run, each saying so, before the journal closes.
 	defer sessions.Close()
 	options = append(options, actions.WithExec(actions.DockerExec(engine), execStreams{streams}, sessions))
+	// The logins of managed databases, set by the engine's own client in its container (ADR 0038).
+	options = append(options, actions.WithDatabases(actions.DockerExec(engine)))
+	// Their backups, encrypted here and sent to the user's bucket, with addresses the control plane
+	// signs on this session's connection (ADR 0038, section 6).
+	networks, err := a.cfg.Backup.Networks()
+	if err != nil {
+		return fmt.Errorf("backup networks: %w", err) // Validate refused them before
+	}
+	options = append(options, actions.WithBackups(transfer.New(streams, a.logger, networks...)))
 	// Builds with the server's rootless BuildKit (ADR 0030), in their own lane (ADR 0032). Their
 	// output goes on the log stream, never to the agent's own log, and so does release tasks'.
 	buildOutput := logship.NewBuildOutput()
@@ -205,8 +231,9 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 			if mesh != nil {
 				report.WireguardPeers = wireguard.SeenReport(mesh.Seen(ctx, time.Now()), gateway.MaxReportBytes-64-proto.Size(report))
 			}
-			// The containers first: the certificates take the room they leave in the report,
-			// with a margin for the epoch and the time added when it is sent.
+			// The containers first: the volumes, then the certificates, take the room they leave in
+			// the report, with a margin for the epoch and the time added when it is sent.
+			volumes.Report(report, gateway.MaxReportBytes-64-proto.Size(report))
 			report.Certificates = certwatch.Within(certificates.Snapshot(time.Now()), gateway.MaxReportBytes-64-proto.Size(report))
 			return report, nil
 		},

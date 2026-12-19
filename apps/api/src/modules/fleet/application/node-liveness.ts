@@ -38,11 +38,10 @@ export class NodeLiveness {
       if (!node || node.status === 'removed') return;
       await this.beat(identity, node, now);
       const previous = node.facts['agent_version'];
-      if (!AGENT_VERSION.test(agentVersion) || previous === agentVersion) return;
-      await this.nodes.updateFacts(identity.organizationId, identity.nodeId, {
-        ...node.facts,
-        agent_version: agentVersion,
-      });
+      if (!AGENT_VERSION.test(agentVersion)) return;
+      const { organizationId, nodeId } = identity;
+      const facts = { agent_version: agentVersion };
+      if (!(await this.nodes.mergeFacts(organizationId, nodeId, facts))) return;
       await this.events.publish([
         agentVersionChanged({
           organizationId: identity.organizationId,
