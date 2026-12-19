@@ -597,6 +597,10 @@
     input.check {
       appearance: auto;
     }
+    input.check:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
     input.check::before,
     input.check::after {
       content: none;
