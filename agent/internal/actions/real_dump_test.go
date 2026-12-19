@@ -89,8 +89,9 @@ func (a *realAgent) restore(container, login string, archive io.Reader) {
 	if err := <-written; err != nil {
 		a.t.Fatalf("write the dump: %v, %s", err, said.String())
 	}
-	if state, err := a.engine.InspectExec(a.t.Context(), instance.ID); err != nil || !state.Exited || state.ExitCode != 0 {
-		a.t.Fatalf("pg_restore: %+v, %v, %s", state, err, said.String())
+	settings := databaseSettings{engine: DockerExec(a.engine), poll: 100 * time.Millisecond, ending: 10 * time.Second}
+	if code, err := settings.exitCode(a.t.Context(), instance.ID); err != nil || code != 0 {
+		a.t.Fatalf("pg_restore: %d, %v, %s", code, err, said.String())
 	}
 }
 
