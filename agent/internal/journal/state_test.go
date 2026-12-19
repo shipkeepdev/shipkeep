@@ -161,6 +161,37 @@ func TestLocalStateRejectsOversizedAndStaleObservations(t *testing.T) {
 	}
 }
 
+// #738: the journal keeps an observation's time in milliseconds, and a container can change within
+// one. Two observations of the same millisecond are not in conflict: the last one made is kept.
+func TestTheLastObservationOfAMillisecondIsKept(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	at := time.Now().Truncate(time.Millisecond)
+	running := &agentv1.ContainerStatus{Name: "sk-app", State: agentv1.ContainerStatus_STATE_RUNNING}
+	exited := &agentv1.ContainerStatus{Name: "sk-app", State: agentv1.ContainerStatus_STATE_EXITED}
+	for _, observation := range []struct {
+		status *agentv1.ContainerStatus
+		at     time.Time
+	}{{running, at}, {exited, at}, {running, at.Add(400 * time.Microsecond)}, {exited, at.Add(900 * time.Microsecond)}, {exited, at}} {
+		if err := store.Observe(t.Context(), "app", observation.status, observation.at); err != nil {
+			t.Fatalf("%v at %v: %v", observation.status, observation.at, err)
+		}
+		if kept, when, err := store.Actual(t.Context(), "app"); err != nil || kept.GetState() != observation.status.GetState() || !when.Equal(at) {
+			t.Fatalf("kept %v of %v (%v), want %v", kept, when, err, observation.status)
+		}
+	}
+	// An older one is still refused, and changes nothing.
+	if err := store.Observe(t.Context(), "app", running, at.Add(-time.Millisecond)); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale observation: %v", err)
+	}
+	if kept, _, err := store.Actual(t.Context(), "app"); err != nil || kept.GetState() != agentv1.ContainerStatus_STATE_EXITED {
+		t.Fatalf("a stale observation replaced %v (%v)", kept, err)
+	}
+}
+
 func TestLocalStateUpgradePreservesOperations(t *testing.T) {
 	dir := t.TempDir()
 	store, err := Open(t.Context(), dir)
