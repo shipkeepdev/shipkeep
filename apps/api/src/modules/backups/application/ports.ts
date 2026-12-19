@@ -310,7 +310,7 @@ export interface BackupWaker {
 }
 
 export const BACKUP_ACTIONS = Symbol('BackupActions');
-export type BackupActions = Pick<AgentActions, 'enqueue' | 'expireOverdue'>;
+export type BackupActions = Pick<AgentActions, 'enqueue' | 'expireOverdue' | 'cancel'>;
 
 export const BACKUP_KEY_GENERATOR = Symbol('BackupKeyGenerator');
 export type BackupKeyGenerator = () => Promise<BackupKeyPair>;

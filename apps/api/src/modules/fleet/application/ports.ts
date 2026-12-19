@@ -272,6 +272,15 @@ export interface AgentActionStore {
   lockByKey(organizationId: string, key: string): Promise<AgentActionRecord | undefined>;
   /** Replaces an action's payload, encrypted as when it was queued. */
   replacePayload(organizationId: string, id: string, payload: Uint8Array): Promise<void>;
+  /** Records that an unfinished action of one of these kinds was given up, the first time only. */
+  requestCancel(
+    organizationId: string,
+    id: string,
+    kinds: readonly ActionKind[],
+    now: Date,
+  ): Promise<void>;
+  /** The node's unfinished actions that were given up. */
+  givenUp(organizationId: string, nodeId: string): Promise<string[]>;
   /** Non-terminal actions whose deadline is still ahead, oldest first, at most 100. */
   deliverable(organizationId: string, nodeId: string, now: Date): Promise<AgentActionRecord[]>;
   /**

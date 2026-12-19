@@ -54,8 +54,9 @@ type dumpRun struct {
 	code   int
 	// cut ends the output with an error; unknown leaves the exit code out; endless never ends.
 	cut, unknown, endless bool
-	// during runs once the first chunk was read.
+	// during runs once the first chunk was read. A dump that lasts then prints nothing until it is stopped.
 	during func()
+	lasts  bool
 }
 
 func newDumpEngine(dump dumpRun) *dumpEngine {
@@ -138,6 +139,10 @@ func (d *fakeDump) Next(int) (int, []byte, error) {
 	}
 	if d.read == 1 && d.run.during != nil {
 		d.run.during()
+		if d.run.lasts {
+			<-d.ctx.Done()
+			return 0, nil, d.ctx.Err()
+		}
 	}
 	if d.read < len(d.run.chunks) {
 		d.read++

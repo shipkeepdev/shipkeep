@@ -66,6 +66,8 @@ const WHILE_SUSPENDED: ReadonlySet<ActionKind> = new Set<ActionKind>([
 ]);
 /** The actions that read or write a whole volume, which is not removed meanwhile. */
 const COPIES: readonly ActionKind[] = ['backupVolume', 'restoreVolume'];
+/** What may be given up on its server: it changes nothing there, and undoing it leaves nothing. */
+const CANCELLABLE: readonly ActionKind[] = ['dumpDatabase', 'backupVolume'];
 /** Largest history page; callers may ask for one more row to learn whether another page exists. */
 export const MAX_HISTORY_PAGE = 100;
 /** Most actions one deployment's timeline lists; callers may ask for one more. */
@@ -371,6 +373,23 @@ export class AgentActions {
           }),
         );
     });
+  }
+
+  /**
+   * Gives up the copy that an action makes, which no one wants any more; nothing for any other action,
+   * nor for one that ended. Its server is told until the action ends, and the action ends as that server
+   * says, or when its deadline passes. Runs inside the caller's `runTenant`.
+   */
+  async cancel(organizationId: string, id: string, now: Date): Promise<void> {
+    await this.store.requestCancel(organizationId, id, CANCELLABLE, now);
+  }
+
+  /** The unfinished actions sent on this stream that were given up since, or before. */
+  async givenUp(identity: NodeIdentity, sent: ReadonlySet<string>): Promise<string[]> {
+    const ids = await this.transaction.runTenant(identity.organizationId, () =>
+      this.store.givenUp(identity.organizationId, identity.nodeId),
+    );
+    return ids.filter((id) => sent.has(id));
   }
 
   /** Records an agent update for one of its own actions; foreign or unknown ids are ignored. */

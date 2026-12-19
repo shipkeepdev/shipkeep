@@ -17,10 +17,12 @@ import {
   DumpDatabaseSchema,
   EnsureNetworkSchema,
   OperationState,
+  RestoreDatabaseSchema,
 } from '@shipkeep/proto-ts';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 
 import { DomainEventBus } from '../../platform/events/domain-event-bus';
+import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { auditLog } from '../../testing/audit-log';
 import { applyMigrations } from '../../testing/apply-migrations';
 import { fleetDatabase, type FleetDatabase } from '../../testing/fleet-database';
@@ -759,5 +761,84 @@ describe('agent gateway over real HTTP/2 TLS and PostgreSQL', () => {
       [queued.id],
     );
     expect(payload.rows[0]?.payload_enc.toString('latin1')).not.toContain('sk-test');
+  });
+
+  it('tells a server to give up a copy, on every stream until it ends, and nothing else', async () => {
+    const enrolled = await enroll('tls-cancel');
+    const { nodeId, leaseEpoch } = enrolled.result;
+    const actions = app.get(AgentActions);
+    const queue = async (key: string, action: ActionRequest['action']) =>
+      (
+        await actions.enqueue({
+          organizationId: org,
+          nodeId,
+          idempotencyKey: key,
+          action,
+          deadline: new Date(Date.now() + 60_000),
+          actor: { kind: 'system' },
+        })
+      ).id;
+    const target = { containerId: 'sk-db-r1-0', database: 'app' };
+    const dump = await queue('cancel:dump', {
+      case: 'dumpDatabase',
+      value: create(DumpDatabaseSchema, target),
+    });
+    const others = [
+      await queue('cancel:restore', {
+        case: 'restoreDatabase',
+        value: create(RestoreDatabaseSchema, target),
+      }),
+      await queue('cancel:network', {
+        case: 'ensureNetwork',
+        value: create(EnsureNetworkSchema, { name: 'sk-test' }),
+      }),
+    ];
+    const cancel = (id: string, now: Date) =>
+      app.get(PrismaUnitOfWork).runTenant(org, () => actions.cancel(org, id, now));
+    const asked = new Date();
+    for (const id of [dump, ...others]) {
+      await cancel(id, asked);
+      await cancel(id, new Date(asked.getTime() + 1000));
+    }
+    const marked = async () =>
+      (
+        await db.admin.query<{ id: string; at: Date }>(
+          'SELECT id, cancel_requested_at AS at FROM agent_actions WHERE cancel_requested_at IS NOT NULL',
+        )
+      ).rows;
+    expect(await marked()).toEqual([{ id: dump, at: asked }]);
+    // Another organization's, or another server's, hears nothing of it.
+    const identity = { organizationId: org, nodeId, serial: '' };
+    const sent = new Set([dump, ...others]);
+    expect(await actions.givenUp(identity, sent)).toEqual([dump]);
+    expect(await actions.givenUp(identity, new Set(others))).toEqual([]);
+    const elsewhere = (await enroll('tls-cancel-other')).result.nodeId;
+    expect(await actions.givenUp({ ...identity, nodeId: elsewhere }, sent)).toEqual([]);
+
+    for (let stream = 0; stream < 2; stream++) {
+      const input = pushable<MessageInitShape<typeof ConnectRequestSchema>>();
+      const abort = new AbortController();
+      input.push({ msg: { case: 'hello', value: { nodeId, leaseEpoch } } });
+      const seen: string[] = [];
+      for await (const { msg } of client(enrolled).connect(input, {
+        signal: abort.signal,
+        timeoutMs: 30_000,
+      })) {
+        if (msg.case === 'actionRequest') seen.push(msg.value.actionId);
+        if (msg.case !== 'cancelAction') continue;
+        expect(msg.value.actionId).toBe(dump);
+        break;
+      }
+      abort.abort();
+      // What it is told to give up is an action that it already has.
+      expect(seen).toContain(dump);
+    }
+    await actions.record(
+      identity,
+      create(ActionUpdateSchema, { actionId: dump, state: OperationState.COMPENSATED }),
+    );
+    expect(await actions.givenUp(identity, sent)).toEqual([]);
+    await cancel(dump, new Date());
+    expect(await marked()).toEqual([{ id: dump, at: asked }]);
   });
 });
