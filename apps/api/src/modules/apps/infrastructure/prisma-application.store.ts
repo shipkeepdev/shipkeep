@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
+import { ConflictError } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
 
+import { Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import {
   type ApplicationStore,
@@ -38,7 +40,7 @@ export class PrismaApplicationStore implements ApplicationStore {
     repository: ApplicationRepository | null = null,
   ): Promise<Application | undefined> {
     const id = uuidv7();
-    const inserted = await this.database.client.application.createMany({
+    const insertion = this.database.client.application.createMany({
       data: {
         id,
         ...target,
@@ -62,6 +64,7 @@ export class PrismaApplicationStore implements ApplicationStore {
       },
       skipDuplicates: true,
     });
+    const inserted = await insertion.catch(nameOfDatabase);
     if (inserted.count !== 1) return undefined;
     return {
       id,
@@ -315,6 +318,19 @@ export class PrismaApplicationStore implements ApplicationStore {
     });
     return rows.map(application);
   }
+}
+
+/**
+ * A name another application has is skipped, not thrown: the violation left is the trigger's, for
+ * the name of a database of the environment (ADR 0038).
+ */
+function nameOfDatabase(error: unknown): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+    throw new ConflictError(
+      'application_name_taken',
+      'A database with this name already exists in the environment.',
+    );
+  throw error;
 }
 
 function application(row: {

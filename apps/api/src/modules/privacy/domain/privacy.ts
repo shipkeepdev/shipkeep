@@ -30,10 +30,14 @@ export function exportRetryAfterSeconds(last: Date | null, now: Date): number {
 /** What an export leaves out, with the reason given in it. */
 export const EXPORT_EXCLUSIONS = {
   secrets:
-    'Secret values, tokens, password hashes, second-factor seeds, private keys and registry ' +
-    'passwords are never exported: secrets are write-only. Their names, hosts and versions are.',
+    'Secret values, tokens, password hashes, second-factor seeds, private keys, registry ' +
+    'passwords, and the credentials and keys of backup targets are never exported: secrets are ' +
+    'write-only. Their names, hosts and versions are.',
   images:
     'Built images stay on the servers that run them and can be built again from their commits.',
+  volumes:
+    'The files of volumes stay on the servers that hold them, which belong to the organization: ' +
+    'the export names each volume, its server and its name in Docker there.',
   logs: 'Application logs are read through their routes while they are kept (30 days).',
   metrics: 'Metrics are read through their routes while they are kept (30 days).',
   legalTexts:

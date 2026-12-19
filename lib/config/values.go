@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"math"
+	"path"
 	"regexp"
 	"strconv"
 )
@@ -102,6 +103,7 @@ func valueIssues(document any) []Issue {
 	if hasVolumes(document) && replicas(document) > 1 {
 		issues = append(issues, Issue{Path: "/scale/replicas", Message: "must be 1 with volumes: two containers writing the same files would corrupt them"})
 	}
+	issues = append(issues, volumeIssues(document)...)
 	// Every duration the deployment pipeline reads. A value it cannot count would fail there.
 	for _, path := range [][]string{
 		{"run", "healthcheck", "interval"},
@@ -121,6 +123,38 @@ func valueIssues(document any) []Issue {
 			}
 			issues = append(issues, Issue{Path: pointer, Message: "is too long to be counted"})
 		}
+	}
+	return issues
+}
+
+// unmountable is what the agent refuses as a place to mount a volume (SPEC 3.3), once cleaned.
+var unmountable = regexp.MustCompile(`\.\.|^/(?:proc|sys|dev|etc|run|var/run)(?:/|$)|^/$`)
+
+// volumeIssues checks the volumes: found again by name, each at a path of its own, and written by
+// one release at a time (ADR 0038).
+func volumeIssues(document any) []Issue {
+	var issues []Issue
+	volumes, _ := at(document, "volumes").([]any)
+	if strategy, _ := text(document, "deploy", "strategy"); len(volumes) > 0 && strategy == "rolling" {
+		issues = append(issues, Issue{Path: "/deploy/strategy", Message: "must be recreate with volumes: two releases writing the same files would corrupt them"})
+	}
+	names, paths := map[string]bool{}, map[string]bool{}
+	// A read-only root already has its own /tmp (ADR 0022).
+	paths["/tmp"], _ = at(document, "run", "read_only_root").(bool)
+	for index, volume := range volumes {
+		at := "/volumes/" + strconv.Itoa(index)
+		name, _ := text(volume, "name")
+		written, _ := text(volume, "path")
+		target := path.Clean("/" + written)
+		if names[name] {
+			issues = append(issues, Issue{Path: at + "/name", Message: "is already the name of another volume"})
+		}
+		if unmountable.MatchString(target) {
+			issues = append(issues, Issue{Path: at + "/path", Message: "must be outside /proc, /sys, /dev, /etc, /run and /var/run"})
+		} else if paths[target] {
+			issues = append(issues, Issue{Path: at + "/path", Message: "is already mounted"})
+		}
+		names[name], paths[target] = true, true
 	}
 	return issues
 }

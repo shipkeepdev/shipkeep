@@ -72,6 +72,7 @@ model Organization {
   confirmations        ConfirmationToken[]
   registries           RegistryCredential[]
   registryGrants       RegistryGrant[]
+  backupTargets        BackupTarget[]
   agentUpgrades        AgentUpgrade[]
   externalOperations   ExternalOperation[]
   githubApp            GithubApp?
@@ -140,6 +141,7 @@ model Environment {
   secrets      Secret[]
   applications Application[]
   volumes      Volume[]
+  databases    Database[]
 
   @@unique([projectId, name])
   @@unique([organizationId, projectId, id])
@@ -681,16 +683,18 @@ model Application {
   @@map("applications")
 }
 
-/// A volume of an application, on one server (ADR 0038). It outlives its application: detached, it
-/// stays until its own confirmed deletion. Row security. The foreign key to its application, in
-/// the same environment, sets application_id to null when the application is deleted, and a volume
-/// without an application is detached: both are in the migration only.
+/// A volume of an application or of a database, on one server (ADR 0038). It outlives its owner:
+/// detached, it stays until its own confirmed deletion. Row security. The foreign keys to its
+/// owner, in the same environment, set its id to null when the owner is deleted; a volume has one
+/// owner at most, and is detached without one; a database has one attached volume: all this is in
+/// the migration only.
 model Volume {
   id             String      @id @db.Uuid
   organizationId String      @map("organization_id") @db.Uuid
   projectId      String      @map("project_id") @db.Uuid
   environmentId  String      @map("environment_id") @db.Uuid
   applicationId  String?     @map("application_id") @db.Uuid
+  databaseId     String?     @map("database_id") @db.Uuid
   nodeId         String      @map("node_id") @db.Uuid
   /// `volumes[].name` in shipkeep.yml.
   name           String      @db.VarChar(63)
@@ -704,9 +708,83 @@ model Volume {
   node           Node        @relation(fields: [organizationId, nodeId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict, map: "volumes_node_fkey")
 
   @@unique([applicationId, name])
+  @@unique([databaseId, name])
   @@unique([nodeId, dockerName])
   @@index([organizationId, environmentId])
   @@map("volumes")
+}
+
+/// An S3-compatible bucket an organization's backups go to, with its age key pair (ADR 0038). Row
+/// security. One default per organization: a partial unique index, in the migration only.
+model BackupTarget {
+  id             String       @id @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(64)
+  endpoint       String       @db.VarChar(512)
+  region         String       @db.VarChar(32)
+  bucket         String       @db.VarChar(63)
+  prefix         String       @db.VarChar(255)
+  pathStyle      Boolean      @map("path_style")
+  /// `shipkeep` or `bucket`: who removes old backups.
+  retention      String       @db.VarChar(16)
+  isDefault      Boolean      @map("is_default")
+  accessKeyHint  String       @map("access_key_hint") @db.VarChar(4)
+  credentialsEnc Bytes        @map("credentials_enc")
+  version        Int
+  /// The age public key, hybrid post-quantum (`age1pq1…`); its identity is the secret half.
+  recipient      String       @db.VarChar(1959)
+  identityEnc    Bytes        @map("identity_enc")
+  testedAt       DateTime     @map("tested_at") @db.Timestamptz(6)
+  createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @map("updated_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([organizationId, name])
+  @@map("backup_targets")
+}
+
+/// A managed database of an environment (ADR 0038): one container, one volume, on one server. Row
+/// security. Its name is no application's of the environment either: triggers in the migration.
+model Database {
+  id             String          @id @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  projectId      String          @map("project_id") @db.Uuid
+  environmentId  String          @map("environment_id") @db.Uuid
+  name           String          @db.VarChar(40)
+  engine         String          @db.VarChar(16)
+  major          String          @db.VarChar(8)
+  /// The catalogue's image it runs, by digest.
+  image          String          @db.VarChar(512)
+  cpuMillis      Int             @map("cpu_millis")
+  memoryBytes    BigInt          @map("memory_bytes")
+  diskBytes      BigInt          @map("disk_bytes")
+  createdAt      DateTime        @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime        @map("updated_at") @db.Timestamptz(6)
+  environment    Environment     @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: Restrict, onUpdate: Restrict, map: "databases_environment_fkey")
+  logins         DatabaseLogin[]
+  allocations    Allocation[]
+
+  @@unique([environmentId, name])
+  @@unique([organizationId, id])
+  @@unique([organizationId, environmentId, id])
+  @@map("databases")
+}
+
+/// A login of a database's engine for applications (ADR 0038); the password is encrypted and never
+/// changes in place. One is in use per database: partial unique index database_logins_current_key.
+model DatabaseLogin {
+  id             String    @id @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  databaseId     String    @map("database_id") @db.Uuid
+  name           String    @db.VarChar(31)
+  passwordEnc    Bytes     @map("password_enc")
+  createdAt      DateTime  @map("created_at") @db.Timestamptz(6)
+  /// Since when a rotation replaced it; null for the one in use.
+  retiredAt      DateTime? @map("retired_at") @db.Timestamptz(6)
+  database       Database  @relation(fields: [organizationId, databaseId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict, map: "database_logins_database_fkey")
+
+  @@index([databaseId])
+  @@map("database_logins")
 }
 
 /// Immutable; only image_digest may be set once (trigger releases_write_once, column grant).
@@ -764,12 +842,15 @@ model Deployment {
   @@map("deployments")
 }
 
-/// One replica of a release on a node (SPEC 4), placed before the pipeline starts it.
+/// One replica of a release on a node (SPEC 4), placed before the pipeline starts it, or the one
+/// container of a database (ADR 0038). A CHECK gives it either an application and a release, or a
+/// database, which has one placed at a time: partial unique index allocations_database_placed_key.
 model Allocation {
   id             String                 @id @db.Uuid
   organizationId String                 @map("organization_id") @db.Uuid
-  applicationId  String                 @map("application_id") @db.Uuid
-  releaseId      String                 @map("release_id") @db.Uuid
+  applicationId  String?                @map("application_id") @db.Uuid
+  releaseId      String?                @map("release_id") @db.Uuid
+  databaseId     String?                @map("database_id") @db.Uuid
   nodeId         String                 @map("node_id") @db.Uuid
   replica        Int
   container      String                 @db.VarChar(63)
@@ -779,8 +860,9 @@ model Allocation {
   state          String                 @db.VarChar(16)
   createdAt      DateTime               @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime               @map("updated_at") @db.Timestamptz(6)
-  application    Application            @relation(fields: [organizationId, applicationId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict, map: "allocations_application_fkey")
-  release        Release                @relation(fields: [organizationId, releaseId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict, map: "allocations_release_fkey")
+  application    Application?           @relation(fields: [organizationId, applicationId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict, map: "allocations_application_fkey")
+  release        Release?               @relation(fields: [organizationId, releaseId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict, map: "allocations_release_fkey")
+  database       Database?              @relation(fields: [organizationId, databaseId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict, map: "allocations_database_fkey")
   node           Node                   @relation(fields: [organizationId, nodeId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict, map: "allocations_node_fkey")
   observation    AllocationObservation?
 
