@@ -355,12 +355,7 @@ func (a *App) followDatabase(
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	every := a.PollEvery
-	if every <= 0 {
-		every = defaultPollEvery
-	}
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
+	reads := a.watch(api, path+"/databases/"+asked.ID, "database "+name+": its server goes on, and shipkeep db show "+name+" tells where it stands")
 	for last := asked; ; {
 		switch last.State {
 		case "running", "stopped":
@@ -371,16 +366,8 @@ func (a *App) followDatabase(
 			}
 			return last, errors.New("the operation failed")
 		}
-		select {
-		case <-ctx.Done():
-			return last, fmt.Errorf("stopped following database %s while %s: its server goes on", name, client.Clean(last.State))
-		case <-ticker.C:
-		}
 		var next database
-		if err := api.Do(ctx, "GET", path+"/databases/"+asked.ID, nil, &next); err != nil {
-			if ctx.Err() != nil {
-				continue // The loop reports why following stopped.
-			}
+		if err := reads.next(ctx, &next); err != nil {
 			return last, err
 		}
 		if next.State != last.State {

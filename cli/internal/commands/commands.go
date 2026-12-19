@@ -89,6 +89,8 @@ type App struct {
 	ReadSecret func(prompt string) (string, error)
 	// PollEvery is how often a deployment is checked; zero means the default.
 	PollEvery time.Duration
+	// Patience is how long a follow goes on without a good answer; zero means the default.
+	Patience time.Duration
 }
 
 // New returns an App bound to the process's own streams and environment.

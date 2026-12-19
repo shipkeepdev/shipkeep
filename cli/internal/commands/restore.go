@@ -243,24 +243,10 @@ func (a *App) followRestore(ctx context.Context, api *client.Client, path string
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	every := a.PollEvery
-	if every <= 0 {
-		every = defaultPollEvery
-	}
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
+	reads := a.watch(api, path, "the restore of "+name+": it goes on, and shipkeep db show "+name+" tells where it stands")
 	for !last.Restore.ended() {
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("stopped following the restore of %s while %s: it goes on, and shipkeep db show %s tells where it stands",
-				name, client.Clean(last.Restore.State), name)
-		case <-ticker.C:
-		}
 		var next database
-		if err := api.Do(ctx, "GET", path, nil, &next); err != nil {
-			if ctx.Err() != nil {
-				continue // The loop reports why following stopped.
-			}
+		if err := reads.next(ctx, &next); err != nil {
 			return err
 		}
 		if next.Restore != nil && next.Restore.State != last.Restore.State {
