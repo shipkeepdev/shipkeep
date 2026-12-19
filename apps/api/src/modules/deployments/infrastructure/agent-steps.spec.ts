@@ -303,6 +303,7 @@ describe('agent compatibility vectors', () => {
     expect(recreated.map((action) => action.case)).toEqual([
       'ensureNetwork',
       'pullImage',
+      'ensureVolume',
       'upsertRoute',
       'stopContainer',
       'runReleaseTask',
@@ -313,6 +314,17 @@ describe('agent compatibility vectors', () => {
       'startContainer',
       'upsertRoute',
     ]);
+    // The release task and the replica mount the volume made before them.
+    const volume = 'sk-vol-0123456789ab-uploads';
+    expect(recreated.find((action) => action.case === 'ensureVolume')?.value).toMatchObject({
+      name: volume,
+      labels: { 'shipkeep.volume': 'uploads' },
+    });
+    for (const action of recreated)
+      if (action.case === 'createContainer' || action.case === 'runReleaseTask')
+        expect(action.value.spec?.mounts).toMatchObject([
+          { containerPath: '/app/uploads', source: { case: 'volumeName', value: volume } },
+        ]);
     const planned = [...plannedActions(), ...routed, ...maintenanceActions(), ...recreated];
     const network = routed.find((action) => action.case === 'ensureNetwork');
     expect(network?.value).toMatchObject({ subnet: '10.216.8.0/27' });

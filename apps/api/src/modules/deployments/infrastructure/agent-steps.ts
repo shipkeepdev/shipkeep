@@ -9,6 +9,7 @@ import {
   ContainerSpecSchema,
   CreateContainerSchema,
   EnsureNetworkSchema,
+  EnsureVolumeSchema,
   HealthCheckSchema,
   PortMapping_Protocol,
   PullImageSchema,
@@ -115,6 +116,11 @@ export function agentAction(
           imageRef: step.image,
           ...pullCredentials(step.image, step.nodeId, registries),
         }),
+      };
+    case 'ensure_volume':
+      return {
+        case: 'ensureVolume',
+        value: create(EnsureVolumeSchema, { name: step.volume, labels: { ...step.labels } }),
       };
     case 'run_release_task':
       return {
@@ -250,18 +256,25 @@ function containerSpec(plan: ContainerPlan, secrets: SecretValues): ContainerSpe
     },
     // With a read-only root, /tmp is the only place it writes outside its volumes (ADR 0022).
     readOnlyRootfs: plan.readOnlyRoot,
-    mounts: plan.readOnlyRoot
-      ? [
-          {
-            containerPath: '/tmp',
-            readOnly: false,
-            source: {
-              case: 'tmpfs',
-              value: { sizeBytes: BigInt(READ_ONLY_TMP_BYTES), mode: 0o1777 },
+    mounts: [
+      ...plan.volumes.map(({ name, path }) => ({
+        containerPath: path,
+        readOnly: false,
+        source: { case: 'volumeName' as const, value: name },
+      })),
+      ...(plan.readOnlyRoot
+        ? [
+            {
+              containerPath: '/tmp',
+              readOnly: false,
+              source: {
+                case: 'tmpfs' as const,
+                value: { sizeBytes: BigInt(READ_ONLY_TMP_BYTES), mode: 0o1777 },
+              },
             },
-          },
-        ]
-      : [],
+          ]
+        : []),
+    ],
     labels: { ...plan.labels },
     network: plan.network,
     restartPolicy: {
