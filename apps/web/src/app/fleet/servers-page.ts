@@ -447,6 +447,7 @@ export class ServersPage {
       };
       const disk = typeof facts['disk_bytes'] === 'number' ? facts['disk_bytes'] : 0;
       const free = typeof facts['disk_free_bytes'] === 'number' ? facts['disk_free_bytes'] : 0;
+      const memory = bytes(facts['memory_bytes']);
       const cpu = typeof facts['cpu_count'] === 'number' ? facts['cpu_count'] : null;
       return {
         node,
@@ -460,7 +461,7 @@ export class ServersPage {
             ([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`,
           )
           .join(', '),
-        spec: [cpu ? `${String(cpu)} CPU` : '', bytes(facts['memory_bytes']) ?? '']
+        spec: [cpu ? `${String(cpu)} CPU` : '', memory ? this.i18n.size(memory.bytes) : '']
           .filter(Boolean)
           .join(' · '),
         disk: disk ? percent(disk - free, disk) : null,

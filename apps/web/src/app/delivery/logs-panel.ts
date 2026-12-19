@@ -17,6 +17,7 @@ import { DeliveryApi, type EnvironmentRef, type LogLine, type LogOwner } from '.
 import {
   clock,
   type ForwardCursor,
+  leveled,
   lineKey,
   mergeLines,
   overlapFrom,
@@ -32,7 +33,9 @@ const LIMIT = 200;
 
 /**
  * The logs of an application, its replicas' output, or of a managed database (ADR 0029, 0038),
- * newest first, with a search and a live view that asks for newer lines while the tab is shown. Secret values arrive already redacted.
+ * newest first, with a search and a live view that asks for newer lines while the tab is shown.
+ * Secret values arrive already redacted. An application's lines show their stream and replica; a
+ * database's show their level, as its engine writes them all to one stream from one container.
  */
 @Component({
   selector: 'sk-application-logs',
@@ -63,7 +66,7 @@ const LIMIT = 200;
     } @else {
       <div class="card overflow-hidden">
         <div class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
-          @for (f of filters; track f.k) {
+          @for (f of replicas() ? filters : []; track f.k) {
             <button
               type="button"
               class="rounded-lg border px-2.5 py-[5px] text-[12px]"
@@ -115,20 +118,27 @@ const LIMIT = 200;
                 'grid gap-x-2.5 max-sm:pb-1.5 ' +
                 (replicas()
                   ? 'grid-cols-[70px_34px_52px_minmax(0,1fr)] max-sm:grid-cols-[auto_auto_minmax(0,1fr)]'
-                  : 'grid-cols-[70px_52px_minmax(0,1fr)] max-sm:grid-cols-[auto_minmax(0,1fr)]')
+                  : 'grid-cols-[70px_66px_minmax(0,1fr)] max-sm:grid-cols-[auto_minmax(0,1fr)]')
               "
             >
+              @let read = replicas() ? null : leveled(l.line);
+              @let tone = read ? TONES[read.tone] : null;
               <time class="text-dim3" [attr.datetime]="l.time">{{ clock(l.time) }}</time>
               @if (replicas()) {
                 <span class="text-dim">r{{ l.instance }}</span>
+                <span
+                  [class.text-rose]="l.stream === 'stderr'"
+                  [class.text-mute]="l.stream === 'stdout'"
+                  >{{ l.stream }}</span
+                >
+              } @else {
+                <span [class]="tone ?? 'text-mute'">{{ read?.level }}</span>
               }
               <span
-                [class.text-rose]="l.stream === 'stderr'"
-                [class.text-mute]="l.stream === 'stdout'"
-                >{{ l.stream }}</span
-              >
-              <span class="whitespace-pre-wrap break-all text-fg2 max-sm:col-span-full"
-                >{{ l.line }}
+                [class]="
+                  'whitespace-pre-wrap break-all max-sm:col-span-full ' + (tone ?? 'text-fg2')
+                "
+                >{{ read ? read.text : l.line }}
                 @if (l.truncated) {
                   <span class="text-dim"> …</span>
                 }
@@ -148,7 +158,7 @@ export class LogsPanel {
   private readonly api = inject(DeliveryApi);
   readonly environment = input.required<EnvironmentRef>();
   readonly owner = input.required<LogOwner>();
-  /** A database has one container: its lines need no replica number. */
+  /** Only an application has replicas, and lines worth telling apart by their stream. */
   protected readonly replicas = computed(() => 'applicationId' in this.owner());
   /** True while the tab is shown: the live view asks only then. */
   readonly active = input(false);
@@ -172,6 +182,8 @@ export class LogsPanel {
   protected readonly failed = signal(false);
   protected readonly clock = clock;
   protected readonly key = lineKey;
+  protected readonly leveled = leveled;
+  protected readonly TONES = { plain: null, warn: 'text-amber', bad: 'text-rose' } as const;
   /** The search the lines shown answer; a newer one replaces them. */
   private generation = 0;
   /** The read under way, if any: the next tick waits for it instead of reading the same lines. */

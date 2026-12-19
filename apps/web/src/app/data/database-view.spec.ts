@@ -18,14 +18,23 @@ describe('what a database can do in each state (ADR 0038)', () => {
     expect(actions('running')).toEqual(['restart', 'stop']);
     expect(actions('stopped')).toEqual(['start']);
     expect(actions('failed')).toEqual(['start', 'stop']);
-    for (const state of ['creating', 'starting', 'restarting', 'stopping']) {
+    for (const state of [
+      'creating',
+      'starting',
+      'restarting',
+      'stopping',
+      'updating',
+      'rotating',
+    ]) {
       expect(actions(state)).toEqual([]);
-      expect(databaseState({ ...DATABASE, state }).underway).toBe(true);
+      const { underway, label } = databaseState({ ...DATABASE, state });
+      expect(underway).toBe(true);
+      expect(FR[label], label).toBeTruthy();
     }
   });
 
   it('shows the name of a state it does not know, with nothing to press', () => {
-    for (const state of ['rotating', 'constructor'])
+    for (const state of ['hibernating', 'constructor'])
       expect(databaseState({ ...DATABASE, state })).toMatchObject({
         label: state,
         underway: false,
@@ -109,12 +118,16 @@ describe('what went wrong', () => {
     expect(databaseWarning(DATABASE)).toBeNull();
     const volume = { ...DATABASE.volume, usedBytes: 8.6 * 2 ** 30, usage: 'high' as const };
     expect(databaseWarning({ ...DATABASE, volume })).toMatchObject({
-      values: { percent: 86, used: '8.6 GiB', size: '10 GiB' },
+      values: { percent: 86, used: { bytes: 8.6 * 2 ** 30 }, size: { bytes: 10 * 2 ** 30 } },
     });
     const over = { ...DATABASE.volume, usedBytes: 10.5 * 2 ** 30, usage: 'over' as const };
     expect(databaseWarning({ ...DATABASE, volume: over })).toMatchObject({
       t: expect.stringContaining('{server} takes nothing new') as string,
-      values: { extra: '512 MiB', size: '10 GiB', server: 'srv-par-1' },
+      values: {
+        extra: { bytes: 512 * 2 ** 20 },
+        size: { bytes: 10 * 2 ** 30 },
+        server: 'srv-par-1',
+      },
     });
   });
 });

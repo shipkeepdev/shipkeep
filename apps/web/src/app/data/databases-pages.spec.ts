@@ -169,6 +169,22 @@ describe('the Databases pages (ADR 0038)', () => {
     expect(text()).toContain('4.6 GiB of 10 GiB');
   });
 
+  it('writes its sizes as French does, wherever they show', async () => {
+    TestBed.inject(I18n).use('fr');
+    await open(`/orgs/${ORG}/databases`);
+    expect(element().querySelector('ul li')?.textContent).toContain('4,6 Gio');
+    expect(element().querySelector('[title="4,6 Gio sur 10 Gio"]')).not.toBeNull();
+    for (const [section, shown] of [
+      ['general', 'volume data 4,6 Gio'],
+      ['storage', '4,6 Gio sur 10 Gio'],
+      ['limits', '10 Gio'],
+    ] as const) {
+      await open(`${detail}?section=${section}`);
+      expect(text()).toContain(shown);
+      expect(text()).not.toMatch(/[GM]iB/);
+    }
+  });
+
   it('restarts at once, and stops only once asked twice', async () => {
     for (const action of ['restart', 'stop'] as const)
       routes[`POST ${E}/databases/${DATABASE.id}/${action}`] = () => {
@@ -207,9 +223,9 @@ describe('the Databases pages (ADR 0038)', () => {
   });
 
   it('shows a state it does not know by its name, with nothing to press', async () => {
-    database = { ...DATABASE, state: 'rotating' as Database['state'] };
+    database = { ...DATABASE, state: 'hibernating' as Database['state'] };
     await open(`${detail}?section=danger`);
-    expect(element().querySelector('.pill')?.textContent).toContain('rotating');
+    expect(element().querySelector('.pill')?.textContent).toContain('hibernating');
     expect(button('Restart')).toBeUndefined();
     expect(button('Start')).toBeUndefined();
     expect(button('Stop')?.disabled).toBe(true);
@@ -287,6 +303,8 @@ describe('the Databases pages (ADR 0038)', () => {
       };
       TestBed.inject(I18n).use('fr');
       await open(`/orgs/${ORG}/databases/new`);
+      expect(text()).toContain('Mémoire (Gio)');
+      expect(text()).not.toContain('GiB');
       type('name', 'pg-factures');
       refuse('database_not_placed', [
         { name: 'srv-par-1', reason: 'memory' },

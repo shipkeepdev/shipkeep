@@ -126,6 +126,7 @@ export const FR: Readonly<Record<string, string>> = {
   'As the image names it, with its port if it has one. Docker Hub is docker.io.':
     "Tel que l'image le nomme, avec son port s'il en a un. Docker Hub s'écrit docker.io.",
   B: 'o',
+  'changing its password': 'changement du mot de passe',
   'Choose where images come from': "Choisir d'où viennent les images",
   'Another admin becomes an owner, and you become an admin.':
     'Un autre admin devient propriétaire, et vous devenez admin.',
@@ -183,7 +184,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Managed databases on your servers, reached only from their own environment.':
     'Bases gérées sur vos serveurs, joignables seulement depuis leur environnement.',
   'Measured {time}': 'Mesuré le {time}',
-  'Memory (GiB)': 'Mémoire (GiB)',
+  'Memory (GiB)': 'Mémoire (Gio)',
   MiB: 'Mio',
   'Never shown: each application that refers to this database receives it.':
     'Jamais affiché : chaque application qui utilise cette base le reçoit.',
@@ -619,7 +620,7 @@ export const FR: Readonly<Record<string, string>> = {
   Critical: 'Critiques',
   'Current password': 'Mot de passe actuel',
   detached: 'détaché',
-  'Disk (GiB)': 'Disque (GiB)',
+  'Disk (GiB)': 'Disque (Gio)',
   DNS: 'DNS',
   'Daily 02:00 · 30 d retention': 'Quotidienne 02:00 · rétention 30 j',
   'Danger zone': 'Zone de danger',
@@ -871,6 +872,7 @@ export const FR: Readonly<Record<string, string>> = {
   'This server runs them for an application of this organization, but no deployment it knows placed them here: after a restore from an older backup, they belong to deployments the backup does not know. Remove one once you have checked that it is no longer needed; its volumes stay.':
     "Ce serveur les fait tourner pour une application de cette organisation, mais aucun déploiement connu ne les y a placés : après la restauration d'une sauvegarde plus ancienne, ils appartiennent à des déploiements que la sauvegarde ne connaît pas. Supprimez-en un une fois vérifié qu'il ne sert plus ; ses volumes restent.",
   'The server removes {name} within a minute.': 'Le serveur supprime {name} dans la minute.',
+  updating: 'mise à jour',
   Usage: 'Utilisation',
   'What its server keeps for it': 'Ce que son serveur lui réserve',
   'What this organization uses of each quota. At a limit, new work is refused: nothing that runs is ever stopped.':
