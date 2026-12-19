@@ -472,6 +472,10 @@ func registryAuth(credentials *agentv1.RegistryCredentials, registry string) (*d
 	return &docker.Auth{Server: registry, Username: credentials.GetUsername(), Password: secret.NewString(credentials.GetPassword())}, nil
 }
 
+// causeVolumeMissing is the cause of an EnsureVolume whose volume the server made before and no
+// longer has: one of failureTexts. The control plane names the remedies.
+const causeVolumeMissing = "volume_missing"
+
 func ensureVolume(engine Engine, action *agentv1.EnsureVolume) (journal.Plan, error) {
 	name := action.GetName()
 	labels, err := volumeLabels(action.GetLabels())
@@ -491,6 +495,8 @@ func ensureVolume(engine Engine, action *agentv1.EnsureVolume) (journal.Plan, er
 				return journal.Outcome{ResourceID: name}, nil
 			case !errors.Is(err, docker.ErrNotFound):
 				return journal.Outcome{}, fmt.Errorf("inspect volume: %w", err)
+			case action.GetMustExist():
+				return journal.Outcome{}, causeError{cause: causeVolumeMissing}
 			}
 			if err := engine.CreateVolume(ctx, name, labels); err != nil {
 				return journal.Outcome{}, fmt.Errorf("create volume: %w", err)

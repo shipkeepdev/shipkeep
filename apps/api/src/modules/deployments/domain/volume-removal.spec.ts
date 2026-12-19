@@ -21,6 +21,7 @@ const volume = (overrides: Partial<OwnedVolume> = {}): OwnedVolume => ({
   serverRemoved: false,
   detachedAt: new Date(0),
   removal: null,
+  madeAt: null,
   application: { id: 'a1', name: 'files' },
   database: null,
   project: { id: 'p1', name: 'shop' },

@@ -325,6 +325,7 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
           usedBytes: true,
           measuredAt: true,
           detachedAt: true,
+          madeAt: true,
           createdAt: true,
           updatedAt: true,
         },

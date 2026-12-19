@@ -141,9 +141,13 @@ export class PrismaPipelineStore implements PipelineStore {
     };
   }
 
-  async steps(deploymentId: string): Promise<Map<string, StepOutcome>> {
+  steps(deploymentId: string): Promise<Map<string, StepOutcome>> {
+    return this.stepsUnder(`d:${deploymentId}:`);
+  }
+
+  async stepsUnder(prefix: string): Promise<Map<string, StepOutcome>> {
     const rows = await this.database.client.agentAction.findMany({
-      where: { idempotencyKey: { startsWith: `d:${deploymentId}:` } },
+      where: { idempotencyKey: { startsWith: prefix } },
       select: {
         idempotencyKey: true,
         state: true,

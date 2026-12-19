@@ -120,6 +120,7 @@ export const ACTION_REASONS = [
   'egress_unguarded',
   'container_name_taken',
   'volume_in_use',
+  'volume_missing',
   'upgrade_dev_build',
   'upgrade_not_newer',
   'upgrade_unit_outdated',
@@ -153,6 +154,7 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   "the server's Docker does not go through its egress proxy": 'egress_unguarded',
   'a container with this name already exists on the server': 'container_name_taken',
   'a container on the server still uses the volume': 'volume_in_use',
+  'the volume is not on the server any more': 'volume_missing',
   // Why an UpgradeAgent was refused or failed (ADR 0028).
   'a development build of the agent is not upgraded': 'upgrade_dev_build',
   'the agent already runs this version or a later one': 'upgrade_not_newer',
@@ -182,6 +184,7 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'egress_unguarded',
   'container_name_taken',
   'volume_in_use',
+  'volume_missing',
   'upgrade_dev_build',
   'upgrade_not_newer',
   'upgrade_unit_outdated',

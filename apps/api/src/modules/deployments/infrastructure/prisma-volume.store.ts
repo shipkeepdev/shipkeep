@@ -169,9 +169,17 @@ export class PrismaVolumeStore implements VolumeStore {
     return deleted.count === 1;
   }
 
+  async made(ids: readonly string[], now: Date): Promise<void> {
+    await this.mark(ids, { madeAt: now }, now);
+  }
+
   private async mark(
     ids: readonly string[],
-    data: { readonly detachedAt?: Date | null; readonly removalActionId?: string | null },
+    data: {
+      readonly detachedAt?: Date | null;
+      readonly madeAt?: Date;
+      readonly removalActionId?: string | null;
+    },
     now: Date,
   ): Promise<void> {
     await this.database.client.volume.updateMany({
@@ -198,7 +206,7 @@ function storedVolume(
     readonly removal: Pick<AgentAction, 'state' | 'error' | 'deadline' | 'createdAt'> | null;
   },
 ): StoredVolume {
-  const { id, name, dockerName, sizeBytes, usedBytes, measuredAt, nodeId, detachedAt } =
+  const { id, name, dockerName, sizeBytes, usedBytes, measuredAt, nodeId, detachedAt, madeAt } =
     measured(row);
   return {
     id,
@@ -211,6 +219,7 @@ function storedVolume(
     serverName: row.node.name,
     serverRemoved: row.node.status === 'removed',
     detachedAt,
+    madeAt,
     removal: row.removal && {
       askedAt: row.removal.createdAt,
       deadline: row.removal.deadline,

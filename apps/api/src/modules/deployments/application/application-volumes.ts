@@ -8,6 +8,7 @@ import {
   claimVolumes,
   declaredSizes,
   dockerVolumeName,
+  namedVolumes,
   type OwnedVolume,
   type StoredVolume,
 } from '../domain/volumes';
@@ -100,6 +101,21 @@ export class ApplicationVolumes {
   }
 
   /**
+   * Records that the server of the release has its volumes: one of them missing there later took
+   * its data with it, and is never replaced by an empty one.
+   */
+  async made(application: Owner, config: ShipkeepConfig, actor: Actor, now: Date): Promise<void> {
+    const made = namedVolumes(config, await this.store.ofApplication(application.id)).filter(
+      (volume) => volume.madeAt === null,
+    );
+    await this.store.made(
+      made.map((volume) => volume.id),
+      now,
+    );
+    await this.publish('volume.made', application, made, actor, now);
+  }
+
+  /**
    * Detaches every volume of the application that `config` does not name, all of them without one:
    * the data stays on its server, and an entry that comes back finds it again.
    */
@@ -121,7 +137,8 @@ export class ApplicationVolumes {
   }
 
   private async publish(
-    type: 'volume.created' | 'volume.attached' | 'volume.detached' | 'volume.resized',
+    type:
+      'volume.created' | 'volume.made' | 'volume.attached' | 'volume.detached' | 'volume.resized',
     application: Owner,
     volumes: readonly Pick<StoredVolume, 'id' | 'name' | 'nodeId'>[],
     actor: Actor,

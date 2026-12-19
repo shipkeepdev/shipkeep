@@ -34,6 +34,7 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   egress_unguarded: 'egress proxy missing',
   container_name_taken: 'container name already in use',
   volume_in_use: 'volume used by a container',
+  volume_missing: 'volume no longer on the server',
   upgrade_dev_build: 'development build, not upgraded',
   upgrade_not_newer: 'already on this version or a later one',
   upgrade_unit_outdated: 'service predates upgrades',

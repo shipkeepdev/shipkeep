@@ -1,6 +1,7 @@
 import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
+import { databaseRow, insertRow } from '../../testing/database-rows';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 
@@ -46,20 +47,9 @@ describe('the volumes of an organization over HTTP', () => {
     // Its application is deleted, and nothing writes there any more.
     await volume('orphan', { node: nodeId, used: 5 * GIB });
     await volume('mail', { node: otherNode, used: 4 * GIB, application: applicationId });
-    databaseId = uuidv7();
-    await admin.query(
-      `INSERT INTO databases (id, organization_id, project_id, environment_id, name, engine, major,
-         image, cpu_millis, memory_bytes, disk_bytes, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, 'orders', 'postgresql', '18', $5, 1000, 1073741824, 10737418240,
-         now(), now())`,
-      [
-        databaseId,
-        fixture.organizationId,
-        fixture.projectId,
-        fixture.environmentId,
-        `docker.io/library/postgres:18.4@sha256:${'d'.repeat(64)}`,
-      ],
-    );
+    const database = databaseRow(fixture, { name: 'orders' });
+    databaseId = database.id;
+    await insertRow(admin, 'databases', database);
     await volume('data', { node: nodeId, used: 2 * GIB, database: databaseId });
   });
   afterAll(async () => {

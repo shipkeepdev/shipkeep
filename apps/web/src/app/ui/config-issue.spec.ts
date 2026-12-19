@@ -24,6 +24,7 @@ describe('configuration messages in French (#273)', () => {
       ['must NOT be valid', "n'est pas autorisé ici"],
       ['must be at most 256 CPUs', 'doit être au plus 256 CPU'],
       ['must be between 6Mi and 1Ti', 'doit être entre 6Mi et 1Ti'],
+      ['is already declared in databases', 'est déjà une variable de databases'],
       [
         'must be 1 with volumes: two containers writing the same files would corrupt them',
         'doit être 1 avec des volumes : deux conteneurs qui écrivent dans les mêmes fichiers les corrompraient',
@@ -37,6 +38,14 @@ describe('configuration messages in French (#273)', () => {
       [
         'must be outside /proc, /sys, /dev, /etc, /run and /var/run',
         'doit être hors de /proc, /sys, /dev, /etc, /run et /var/run',
+      ],
+      [
+        'must be at most the interval, 5s by default',
+        "doit être au plus l'intervalle, 5s par défaut",
+      ],
+      [
+        'must be at least the timeout, 2s by default',
+        "doit être au moins le délai d'attente, 2s par défaut",
       ],
       ['document exceeds 65536 bytes', 'le document dépasse 65536 octets'],
     ];
