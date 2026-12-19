@@ -63,11 +63,12 @@ import { type BackupTargetCreated } from './backup-targets-api';
         <div class="flex items-start gap-2.5">
           <input
             id="recovery-key-saved"
+            class="check"
             type="checkbox"
             [checked]="saved()"
             (change)="saved.set(!saved())"
           />
-          <label for="recovery-key-saved" class="pt-0.5 text-[12.5px] text-fg2">{{
+          <label for="recovery-key-saved" class="check-label">{{
             'I saved the recovery key outside this installation.' | t
           }}</label>
         </div>

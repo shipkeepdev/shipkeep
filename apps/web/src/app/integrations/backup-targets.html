@@ -314,8 +314,13 @@
       <ng-container *ngTemplateOutlet="credentials; context: { $implicit: false }" />
       <ng-container *ngTemplateOutlet="retention" />
       <div class="flex items-start gap-2.5">
-        <input id="backup-target-host-style" type="checkbox" formControlName="hostStyle" />
-        <label for="backup-target-host-style" class="pt-0.5 text-[12.5px] text-fg2">{{
+        <input
+          id="backup-target-host-style"
+          class="check"
+          type="checkbox"
+          formControlName="hostStyle"
+        />
+        <label for="backup-target-host-style" class="check-label">{{
           'The provider wants the bucket in the host name (virtual-hosted style)' | t
         }}</label>
       </div>
@@ -407,12 +412,13 @@
   <div class="flex items-start gap-2.5" [formGroup]="form">
     <input
       id="backup-target-retention"
+      class="check"
       type="checkbox"
       formControlName="bucketRetention"
       aria-describedby="backup-target-retention-hint"
     />
     <div>
-      <label for="backup-target-retention" class="block pt-0.5 text-[12.5px] text-fg2">{{
+      <label for="backup-target-retention" class="check-label">{{
         'The bucket removes old backups itself' | t
       }}</label>
       <span id="backup-target-retention-hint" class="field-hint mt-0.5 block">{{
