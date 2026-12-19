@@ -58,17 +58,23 @@ export class PrismaPipelineStore implements PipelineStore {
       orderBy: [{ releaseId: 'asc' }, { replica: 'asc' }],
       include: { node: { select: { status: true } } },
     });
-    return rows.map((row) => ({
-      id: row.id,
-      releaseId: row.releaseId,
-      index: row.replica,
-      nodeId: row.nodeId,
-      container: row.container,
-      port: row.port,
-      cpuMillis: row.cpuMillis,
-      memoryBytes: Number(row.memoryBytes),
-      ...(row.node.status === 'removed' ? { serverRemoved: true } : {}),
-    }));
+    return rows.flatMap(({ releaseId, ...row }) =>
+      releaseId === null
+        ? []
+        : [
+            {
+              id: row.id,
+              releaseId,
+              index: row.replica,
+              nodeId: row.nodeId,
+              container: row.container,
+              port: row.port,
+              cpuMillis: row.cpuMillis,
+              memoryBytes: Number(row.memoryBytes),
+              ...(row.node.status === 'removed' ? { serverRemoved: true } : {}),
+            },
+          ],
+    );
   }
 
   async place(
@@ -256,12 +262,15 @@ export class PrismaPipelineStore implements PipelineStore {
         where: { organizationId },
         _count: { _all: true },
       }),
+      // Its other applications' replicas, and its databases.
       client.allocation.findMany({
         where: {
           organizationId,
           state: 'placed',
-          applicationId: { not: applicationId },
-          application: { environmentId },
+          OR: [
+            { applicationId: { not: applicationId }, application: { environmentId } },
+            { database: { environmentId } },
+          ],
         },
         select: { id: true, nodeId: true },
       }),
