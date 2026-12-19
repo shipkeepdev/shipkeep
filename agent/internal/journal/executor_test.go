@@ -469,9 +469,19 @@ func TestRecoverCancelsAnOperationThatNeverStarted(t *testing.T) {
 	}
 }
 
-// ADR 0032: a build runs in its own lane, so the server's other actions go on meanwhile, while two
-// builds, like two other actions, still run one at a time.
+// ADR 0032, ADR 0038: a build and a copy each run in their own lane, so the server's other actions
+// go on meanwhile, while two builds, or two copies, like two other actions, run one at a time.
 func TestLanesRunSideBySideAndEachOneAtATime(t *testing.T) {
+	for _, long := range []struct {
+		lane Lane
+		kind string
+	}{{BuildLane, "build_image"}, {CopyLane, "dump_database"}} {
+		t.Run(long.kind, func(t *testing.T) { lanesRunSideBySide(t, long.lane, long.kind) })
+	}
+}
+
+func lanesRunSideBySide(t *testing.T, long Lane, kind string) {
+	t.Helper()
 	store, err := Open(t.Context(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -500,33 +510,85 @@ func TestLanesRunSideBySideAndEachOneAtATime(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := store.Execute(t.Context(), operation(1, "build_image"), blocking("build", BuildLane), nil)
+		_, err := store.Execute(t.Context(), operation(1, kind), blocking("long", long), nil)
 		done <- err
 	}()
 	<-held
-	// While the build runs, an action of the default lane runs to the end.
-	var ranDefault bool
+	// While it runs, an action of every other lane runs to the end.
 	bounded, stop := context.WithTimeout(t.Context(), 5*time.Second)
 	defer stop()
-	if op, err := store.Execute(bounded, operation(2, "create_container"), quick(DefaultLane, &ranDefault), nil); err != nil || op.State != Succeeded || !ranDefault {
-		t.Fatalf("default lane blocked by a build: %v %v", op.State, err)
+	for lane := range laneCount {
+		var ran bool
+		if lane == long {
+			continue
+		}
+		if op, err := store.Execute(bounded, operation(10+int(lane), "create_container"), quick(lane, &ran), nil); err != nil || op.State != Succeeded || !ran {
+			t.Fatalf("lane %d blocked by lane %d: %v %v", lane, long, op.State, err)
+		}
 	}
-	// A second build waits for the first.
+	// A second one waits for the first.
 	waiting, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	var ranBuild bool
-	if _, err := store.Execute(waiting, operation(3, "build_image"), quick(BuildLane, &ranBuild), nil); err == nil || ranBuild {
-		t.Fatalf("two builds ran at once: %v", err)
+	var ranSecond bool
+	if _, err := store.Execute(waiting, operation(3, kind), quick(long, &ranSecond), nil); err == nil || ranSecond {
+		t.Fatalf("two of one lane ran at once: %v", err)
 	}
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if op, err := store.Execute(t.Context(), operation(4, "build_image"), quick(BuildLane, &ranBuild), nil); err != nil || op.State != Succeeded || !ranBuild {
-		t.Fatalf("build after the first: %v %v", op.State, err)
+	if op, err := store.Execute(t.Context(), operation(4, kind), quick(long, &ranSecond), nil); err != nil || op.State != Succeeded || !ranSecond {
+		t.Fatalf("the one after the first: %v %v", op.State, err)
 	}
 	// A lane this agent does not know is refused before anything is recorded.
-	if _, err := store.Execute(t.Context(), operation(5, "build_image"), Plan{Version: "v1", Lane: laneCount, Steps: quick(BuildLane, &ranBuild).Steps}, nil); err == nil {
+	if _, err := store.Execute(t.Context(), operation(5, kind), Plan{Version: "v1", Lane: laneCount, Steps: quick(long, &ranSecond).Steps}, nil); err == nil {
 		t.Fatal("an unknown lane was accepted")
+	}
+}
+
+// A step that cannot run twice says why it was undone when the process stopped during it: the cause
+// its plan gives, kept with the operation. One that failed keeps its own.
+func TestAnInterruptedStepKeepsTheCauseOfItsPlan(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	compensated := 0
+	plan := func(apply func(context.Context) (Outcome, error)) Plan {
+		return Plan{Version: "v1", Lane: CopyLane, Steps: []Step{{Name: "dump", Interrupted: "copy_interrupted", Apply: apply, Compensate: func(context.Context) error { compensated++; return nil }}}}
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	if _, err := store.Execute(ctx, request(), plan(func(context.Context) (Outcome, error) { stop(); return Outcome{}, ctx.Err() }), nil); err == nil || compensated != 0 {
+		t.Fatalf("the process stopped: %v, %d compensations", err, compensated)
+	}
+	again := plan(func(context.Context) (Outcome, error) { t.Error("ran twice"); return Outcome{}, nil })
+	for range 2 { // the second finds what the first recorded
+		if op, err := store.Execute(t.Context(), request(), again, nil); !errors.Is(err, ErrOperationFailed) || op.State != Compensated || op.Cause != "copy_interrupted" || compensated != 1 {
+			t.Fatalf("%+v, %v, %d compensations", op, err, compensated)
+		}
+	}
+	// A cause that is none, or that a step which simply runs again could never give, is a mistake.
+	for _, step := range []Step{{Interrupted: "Not a code"}, {Interrupted: "copy_interrupted", RetrySafe: true}} {
+		step.Name, step.Apply, step.Compensate = "dump", again.Steps[0].Apply, again.Steps[0].Compensate
+		if _, err := store.Execute(t.Context(), request(), Plan{Version: "v2", Steps: []Step{step}}, nil); err == nil {
+			t.Errorf("accepted %q", step.Interrupted)
+		}
+	}
+}
+
+// What a copy sent is kept with its operation, so that a replay answers it.
+func TestACopysResultIsReplayed(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	want := Outcome{ResourceID: "db", Digest: "sha256:" + strings.Repeat("ab", 32), Size: 5 << 40, Parts: 10_000, Millis: 86_400_000}
+	plan := Plan{Version: "v1", Lane: CopyLane, Steps: []Step{{Name: "dump", Apply: func(context.Context) (Outcome, error) { return want, nil }, Compensate: func(context.Context) error { return nil }}}}
+	for range 2 {
+		if op, err := store.Execute(t.Context(), request(), plan, nil); err != nil || op.Result != want {
+			t.Fatalf("%+v, %v", op.Result, err)
+		}
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
+	"github.com/shipkeepdev/shipkeep/agent/internal/intentlock"
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 	"github.com/shipkeepdev/shipkeep/lib/secret"
@@ -22,6 +23,21 @@ const DatabaseLabel = "sk.database"
 
 // databaseEngines are the engines this agent knows, by the name their containers are marked with.
 var databaseEngines = map[agentv1.DatabaseEngine]string{agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL: "postgresql"}
+
+// errEngine: an engine of the contract, or of a later one, that this agent cannot handle yet.
+var errEngine = errors.New("database engine not supported by this agent")
+
+// engineName is the name of an engine this agent handles.
+func engineName(engine agentv1.DatabaseEngine) (string, error) {
+	if engine == agentv1.DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED {
+		return "", errInput
+	}
+	name, known := databaseEngines[engine]
+	if !known {
+		return "", errEngine
+	}
+	return name, nil
+}
 
 const (
 	// maxDatabaseLogins: one, and a second while a password is rotated.
@@ -53,7 +69,7 @@ type databaseLogin struct {
 // through engine inside the database's container.
 func WithDatabases(engine ExecEngine) Option {
 	return func(o *handlerOptions) {
-		o.databases = &databaseSettings{engine: engine, timeout: 2 * time.Minute, readiness: time.Minute, poll: time.Second}
+		o.databases = &databaseSettings{engine: engine, timeout: 2 * time.Minute, readiness: time.Minute, poll: time.Second, ending: 10 * time.Second}
 	}
 }
 
@@ -62,6 +78,11 @@ type databaseSettings struct {
 	// timeout bounds an action on a database, which holds up the server's other actions; readiness
 	// is how long it waits for a database that starts, trying every poll.
 	timeout, readiness, poll time.Duration
+	// ending is how long a client may take to end once its output has.
+	ending time.Duration
+	// archiver sends dumps, when the agent can; locks mark the database one is made of.
+	archiver Archiver
+	locks    *intentlock.Locks
 }
 
 func (s *databaseSettings) handler() Handler {
@@ -75,9 +96,12 @@ func (s *databaseSettings) handler() Handler {
 // alone: 32 random bytes in each password make it useless for guessing one.
 func configureDatabase(settings *databaseSettings, action *agentv1.ConfigureDatabase) (journal.Plan, error) {
 	ref, database := action.GetContainerId(), action.GetDatabase()
-	engine, known := databaseEngines[action.GetEngine()]
+	engine, err := engineName(action.GetEngine())
+	if err != nil {
+		return journal.Plan{}, err
+	}
 	logins, err := databaseLogins(action)
-	if err != nil || !known || !containerRef.MatchString(ref) {
+	if err != nil || !containerRef.MatchString(ref) {
 		return journal.Plan{}, errInput
 	}
 	return journal.Plan{Version: "configure-database-v1", Steps: []journal.Step{{
@@ -194,19 +218,9 @@ func (s *databaseSettings) run(ctx context.Context, container string, client doc
 			output.Write(data)
 		}
 	}
-	// Docker may say that an exec runs for a moment after its output ended.
-	for {
-		state, err := s.engine.InspectExec(ctx, instance.ID)
-		if err != nil {
-			return "", 0, fmt.Errorf("read the database client's exit code: %w", err)
-		}
-		if !state.Running {
-			return output.String(), state.ExitCode, nil
-		}
-		select {
-		case <-time.After(s.poll):
-		case <-ctx.Done():
-			return "", 0, fmt.Errorf("wait for the database client: %w", ctx.Err())
-		}
+	code, err := s.exitCode(ctx, instance.ID)
+	if err != nil {
+		return "", 0, err
 	}
+	return output.String(), code, nil
 }

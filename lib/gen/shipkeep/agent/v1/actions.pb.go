@@ -1288,20 +1288,42 @@ func (x *RegistryCredentials) GetExpiresAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// Pre-signed S3 target for one backup or restore operation (SPEC section 10).
+// The archive of one backup or restore in an S3-compatible bucket (ADR 0038, section 6). It holds no
+// credential and no URL: SignTransfer gives the URLs, a few at a time.
 type S3Target struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Host of the configured S3 endpoint; pre-signed URLs must point to it.
+	// The one host the signed URLs name, `host` or `host:port`, with the bucket in it when the
+	// storage takes it there. The agent connects to no other.
 	EndpointHost string `protobuf:"bytes,1,opt,name=endpoint_host,json=endpointHost,proto3" json:"endpoint_host,omitempty"`
-	// Pre-signed URL for upload (backup) or download (restore).
+	// Deprecated: one URL cannot carry a large archive. Never set.
+	//
+	// Deprecated: Marked as deprecated in shipkeep/agent/v1/actions.proto.
 	PresignedUrl string `protobuf:"bytes,2,opt,name=presigned_url,json=presignedUrl,proto3" json:"presigned_url,omitempty"`
-	// Object key, for display and audit.
-	ObjectKey string                 `protobuf:"bytes,3,opt,name=object_key,json=objectKey,proto3" json:"object_key,omitempty"`
+	// Object key. The path of every signed URL ends with it.
+	ObjectKey string `protobuf:"bytes,3,opt,name=object_key,json=objectKey,proto3" json:"object_key,omitempty"`
+	// Deprecated with `presigned_url`, whose end it was. Never set.
+	//
+	// Deprecated: Marked as deprecated in shipkeep/agent/v1/actions.proto.
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	// Reference to the client-side encryption key (age recipient or identity) held by the agent.
+	// Deprecated: the agent holds no key of a target. Never set.
+	//
+	// Deprecated: Marked as deprecated in shipkeep/agent/v1/actions.proto.
 	EncryptionKeyRef string `protobuf:"bytes,5,opt,name=encryption_key_ref,json=encryptionKeyRef,proto3" json:"encryption_key_ref,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The target's age public key, for a backup: a hybrid one, post-quantum, `age1pq1...`, of exactly
+	// 1,959 characters. An X25519 key (`age1...`) is refused.
+	Recipient string `protobuf:"bytes,6,opt,name=recipient,proto3" json:"recipient,omitempty"`
+	// The target's age identity, `AGE-SECRET-KEY-PQ-1...`, for a restore alone. The agent never keeps
+	// it.
+	Identity string `protobuf:"bytes,7,opt,name=identity,proto3" json:"identity,omitempty"`
+	// The archive's first line, inside the encryption, without its line break:
+	// `shipkeep-backup 1 <backup id> <subject> <64 hexadecimal digits>`, where the subject is
+	// `volume` or an engine and its major such as `postgresql-18`, and the digits are the 32 random
+	// bytes drawn for this backup. A restore refuses an archive that starts otherwise.
+	FirstLine string `protobuf:"bytes,8,opt,name=first_line,json=firstLine,proto3" json:"first_line,omitempty"`
+	// Size of every part but the last, for a backup: 16 to 64 whole MiB.
+	PartSizeBytes uint64 `protobuf:"varint,9,opt,name=part_size_bytes,json=partSizeBytes,proto3" json:"part_size_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *S3Target) Reset() {
@@ -1341,6 +1363,7 @@ func (x *S3Target) GetEndpointHost() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in shipkeep/agent/v1/actions.proto.
 func (x *S3Target) GetPresignedUrl() string {
 	if x != nil {
 		return x.PresignedUrl
@@ -1355,6 +1378,7 @@ func (x *S3Target) GetObjectKey() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in shipkeep/agent/v1/actions.proto.
 func (x *S3Target) GetExpiresAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.ExpiresAt
@@ -1362,11 +1386,40 @@ func (x *S3Target) GetExpiresAt() *timestamppb.Timestamp {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in shipkeep/agent/v1/actions.proto.
 func (x *S3Target) GetEncryptionKeyRef() string {
 	if x != nil {
 		return x.EncryptionKeyRef
 	}
 	return ""
+}
+
+func (x *S3Target) GetRecipient() string {
+	if x != nil {
+		return x.Recipient
+	}
+	return ""
+}
+
+func (x *S3Target) GetIdentity() string {
+	if x != nil {
+		return x.Identity
+	}
+	return ""
+}
+
+func (x *S3Target) GetFirstLine() string {
+	if x != nil {
+		return x.FirstLine
+	}
+	return ""
+}
+
+func (x *S3Target) GetPartSizeBytes() uint64 {
+	if x != nil {
+		return x.PartSizeBytes
+	}
+	return 0
 }
 
 // One upstream of a route: a local container or an instance on another node over WireGuard.
@@ -4181,10 +4234,13 @@ func (x *ActionResult_ReleaseTaskResult) GetOutputTail() string {
 
 // Backup or restore outcome.
 type ActionResult_TransferResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SizeBytes     uint64                 `protobuf:"varint,1,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
-	Sha256        string                 `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
-	Duration      *durationpb.Duration   `protobuf:"bytes,3,opt,name=duration,proto3" json:"duration,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Size and SHA-256 of the archive as stored, encrypted.
+	SizeBytes uint64               `protobuf:"varint,1,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Sha256    string               `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	Duration  *durationpb.Duration `protobuf:"bytes,3,opt,name=duration,proto3" json:"duration,omitempty"`
+	// Parts of the upload, for a backup.
+	Parts         uint32 `protobuf:"varint,4,opt,name=parts,proto3" json:"parts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4238,6 +4294,13 @@ func (x *ActionResult_TransferResult) GetDuration() *durationpb.Duration {
 		return x.Duration
 	}
 	return nil
+}
+
+func (x *ActionResult_TransferResult) GetParts() uint32 {
+	if x != nil {
+		return x.Parts
+	}
+	return 0
 }
 
 var File_shipkeep_agent_v1_actions_proto protoreflect.FileDescriptor
@@ -4335,15 +4398,20 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\busername\x18\x02 \x01(\tR\busername\x12\x1f\n" +
 	"\bpassword\x18\x03 \x01(\tB\x03\x80\x01\x01R\bpassword\x129\n" +
 	"\n" +
-	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\xe1\x01\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\xf6\x02\n" +
 	"\bS3Target\x12#\n" +
-	"\rendpoint_host\x18\x01 \x01(\tR\fendpointHost\x12(\n" +
-	"\rpresigned_url\x18\x02 \x01(\tB\x03\x80\x01\x01R\fpresignedUrl\x12\x1d\n" +
+	"\rendpoint_host\x18\x01 \x01(\tR\fendpointHost\x12*\n" +
+	"\rpresigned_url\x18\x02 \x01(\tB\x05\x18\x01\x80\x01\x01R\fpresignedUrl\x12\x1d\n" +
 	"\n" +
-	"object_key\x18\x03 \x01(\tR\tobjectKey\x129\n" +
+	"object_key\x18\x03 \x01(\tR\tobjectKey\x12=\n" +
 	"\n" +
-	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12,\n" +
-	"\x12encryption_key_ref\x18\x05 \x01(\tR\x10encryptionKeyRef\"\x87\x01\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampB\x02\x18\x01R\texpiresAt\x120\n" +
+	"\x12encryption_key_ref\x18\x05 \x01(\tB\x02\x18\x01R\x10encryptionKeyRef\x12\x1c\n" +
+	"\trecipient\x18\x06 \x01(\tR\trecipient\x12\x1f\n" +
+	"\bidentity\x18\a \x01(\tB\x03\x80\x01\x01R\bidentity\x12\"\n" +
+	"\n" +
+	"first_line\x18\b \x01(\tB\x03\x80\x01\x01R\tfirstLine\x12&\n" +
+	"\x0fpart_size_bytes\x18\t \x01(\x04R\rpartSizeBytes\"\x87\x01\n" +
 	"\bUpstream\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x17\n" +
 	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12\x16\n" +
@@ -4540,7 +4608,7 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\x15consecutive_successes\x18\x02 \x01(\rR\x14consecutiveSuccesses\x121\n" +
 	"\x14consecutive_failures\x18\x03 \x01(\rR\x13consecutiveFailures\x12\x1d\n" +
 	"\n" +
-	"last_error\x18\x04 \x01(\tR\tlastError\"\xbf\x06\n" +
+	"last_error\x18\x04 \x01(\tR\tlastError\"\xd6\x06\n" +
 	"\fActionResult\x12#\n" +
 	"\fcontainer_id\x18\x01 \x01(\tH\x00R\vcontainerId\x12S\n" +
 	"\vbuild_image\x18\x02 \x01(\v20.shipkeep.agent.v1.ActionResult.BuildImageResultH\x00R\n" +
@@ -4558,12 +4626,13 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\x11ReleaseTaskResult\x12\x1b\n" +
 	"\texit_code\x18\x01 \x01(\x05R\bexitCode\x12\x1f\n" +
 	"\voutput_tail\x18\x02 \x01(\tR\n" +
-	"outputTail\x1a~\n" +
+	"outputTail\x1a\x94\x01\n" +
 	"\x0eTransferResult\x12\x1d\n" +
 	"\n" +
 	"size_bytes\x18\x01 \x01(\x04R\tsizeBytes\x12\x16\n" +
 	"\x06sha256\x18\x02 \x01(\tR\x06sha256\x125\n" +
-	"\bduration\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\bdurationB\b\n" +
+	"\bduration\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\bduration\x12\x14\n" +
+	"\x05parts\x18\x04 \x01(\rR\x05partsB\b\n" +
 	"\x06result*\x8d\x01\n" +
 	"\n" +
 	"Capability\x12\x1a\n" +

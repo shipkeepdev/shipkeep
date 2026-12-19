@@ -28,6 +28,7 @@ import (
 	"github.com/shipkeepdev/shipkeep/agent/internal/metrics"
 	"github.com/shipkeepdev/shipkeep/agent/internal/privnet"
 	"github.com/shipkeepdev/shipkeep/agent/internal/reporting"
+	"github.com/shipkeepdev/shipkeep/agent/internal/transfer"
 	"github.com/shipkeepdev/shipkeep/agent/internal/upgrade"
 	"github.com/shipkeepdev/shipkeep/agent/internal/wireguard"
 	"github.com/shipkeepdev/shipkeep/lib/buildinfo"
@@ -146,6 +147,13 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 	options = append(options, actions.WithExec(actions.DockerExec(engine), execStreams{streams}, sessions))
 	// The logins of managed databases, set by the engine's own client in its container (ADR 0038).
 	options = append(options, actions.WithDatabases(actions.DockerExec(engine)))
+	// Their backups, encrypted here and sent to the user's bucket, with addresses the control plane
+	// signs on this session's connection (ADR 0038, section 6).
+	networks, err := a.cfg.Backup.Networks()
+	if err != nil {
+		return fmt.Errorf("backup networks: %w", err) // Validate refused them before
+	}
+	options = append(options, actions.WithBackups(transfer.New(streams, a.logger, networks...)))
 	// Builds with the server's rootless BuildKit (ADR 0030), in their own lane (ADR 0032). Their
 	// output goes on the log stream, never to the agent's own log, and so does release tasks'.
 	buildOutput := logship.NewBuildOutput()
