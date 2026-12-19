@@ -723,7 +723,7 @@ export class DeploymentCommands {
   }
 
   /**
-   * The volumes of the organization, at most 200 and the fullest first, with what they belong to.
+   * The volumes of the organization or of one server, the fullest first, with what they belong to.
    * For those who manage its servers, like the replicas of one.
    */
   volumesOfOrganization(

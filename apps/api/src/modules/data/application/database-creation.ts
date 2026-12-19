@@ -160,7 +160,8 @@ export class DatabaseCreation {
       }),
     ]);
     await this.waker.wake(organizationId, id);
-    return { stored: { database, place, observed: null, restore }, zone };
+    const volume = { usedBytes: null, measuredAt: null };
+    return { stored: { database, place, observed: null, volume, restore }, zone };
   }
 
   /** Records that the backup goes into that volume, which holds nothing. */

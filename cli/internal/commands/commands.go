@@ -42,6 +42,21 @@ var Commands = []Command{
 	{Name: "secrets unset", Args: "NAME", Summary: "Remove a secret"},
 	{Name: "deploy", Summary: "Save shipkeep.yml on the control plane and deploy it"},
 	{Name: "rollback", Summary: "Return to an earlier good release"},
+	{Name: "db list", Summary: "Show an environment's databases"},
+	{Name: "db create", Args: "DATABASE", Summary: "Create a PostgreSQL database"},
+	{Name: "db show", Args: "DATABASE", Summary: "Show a database, its address and how an application refers to it"},
+	{Name: "db start", Args: "DATABASE", Summary: "Start a database, or try again after a failure"},
+	{Name: "db stop", Args: "DATABASE", Summary: "Stop a database; its data and its address are kept"},
+	{Name: "db restart", Args: "DATABASE", Summary: "Restart a database"},
+	{Name: "db update", Args: "DATABASE", Summary: "Update a database to the newer image of its version; it restarts"},
+	{Name: "db rotate-password", Args: "DATABASE", Summary: "Change a database's password and deploy the applications that use it again"},
+	{Name: "db delete", Args: "DATABASE", Summary: "Delete a database with its data, given its name again with --confirm"},
+	{Name: "backup list", Summary: "Show the backups of an environment's databases, those of deleted ones included"},
+	{Name: "backup create", Args: "DATABASE", Summary: "Back a database up now, and follow it to its end"},
+	{Name: "backup schedule", Args: "DATABASE", Summary: "Show when a database is backed up, set it with --cron, or --remove it"},
+	{Name: "backup remove", Args: "BACKUP_ID", Summary: "Delete a backup, given the exact name of its database with --confirm"},
+	{Name: "volume list", Summary: "Show the volumes of an environment, what uses them and their size"},
+	{Name: "volume remove", Args: "VOLUME_ID", Summary: "Delete a detached volume and its data, given its exact name with --confirm"},
 	{Name: "server remove", Args: "SERVER_ID", Summary: "Remove a server, given its exact name with --confirm"},
 }
 
@@ -55,7 +70,7 @@ var usage = func() string {
 	var text strings.Builder
 	text.WriteString("Usage: shipkeep <command> [flags]\n\n")
 	for _, command := range Commands {
-		fmt.Fprintf(&text, "  %-16s %s\n", command.Name, command.Summary)
+		fmt.Fprintf(&text, "  %-18s %s\n", command.Name, command.Summary)
 	}
 	text.WriteString("\n" + usageFooter)
 	return text.String()
@@ -153,6 +168,12 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		return a.deploy(ctx, rest)
 	case "rollback":
 		return a.rollback(ctx, rest)
+	case "db":
+		return a.db(ctx, rest)
+	case "backup":
+		return a.backup(ctx, rest)
+	case "volume":
+		return a.volume(ctx, rest)
 	case "server":
 		return a.server(ctx, rest)
 	default:

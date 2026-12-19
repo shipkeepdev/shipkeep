@@ -48,8 +48,8 @@ export class VolumeBackupController {
     @Req() request: IdentityRequest,
     @Param() path: VolumePathDto,
   ): Promise<BackupListDto> {
-    const items = await this.backups.list(resourceContext(request), volume(path));
-    return { items: items.map(backupDto) };
+    const { items, truncated } = await this.backups.list(resourceContext(request), volume(path));
+    return { items: items.map(backupDto), truncated };
   }
 
   @Get(BACKUP)

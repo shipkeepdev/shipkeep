@@ -2,6 +2,7 @@ import { Secret } from '@shipkeep/domain';
 import { Client } from 'pg';
 
 import { auditLog } from '../../testing/audit-log';
+import { backupRow, databaseRow, insertRow, volumeBackupRow } from '../../testing/database-rows';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { MemoryBackupStorage } from '../../testing/memory-backup-storage';
 import { tenantHttpFixture } from '../../testing/tenant-http';
@@ -160,7 +161,7 @@ describe('backups over HTTP with PostgreSQL', () => {
     const read = await fixture.get(`${backups}/${created.id}`, 'environmentViewer').expect(200);
     expect(read.body).toEqual(created);
     const listed = await fixture.get(backups, 'environmentViewer').expect(200);
-    expect(listed.body).toEqual({ items: [created] });
+    expect(listed.body).toEqual({ items: [created], truncated: false });
     // Twice the 100 GiB it was declared with need larger parts than the smallest ones.
     const { rows } = await admin.query('SELECT part_size_bytes FROM backups');
     expect(rows).toEqual([{ part_size_bytes: 21 * 2 ** 20 }]);
@@ -218,6 +219,65 @@ describe('backups over HTTP with PostgreSQL', () => {
     await fixture.get(`${elsewhere}/databases/${databaseId}/backups`).expect(404);
     await fixture.get(`${elsewhere}/databases/${databaseId}/backups/${id}`).expect(404);
     await fixture.get(`${fixture.environment}/databases/${id}/backups/${id}`).expect(404);
+  });
+
+  it('finds those of deleted databases behind any number of a live one', async () => {
+    const all = `${fixture.environment}/backups`;
+    const live = databaseRow(fixture, { name: 'orders-db' });
+    const of = (count: number, overrides: object) =>
+      Promise.all(
+        Array.from({ length: count }, (_, index) =>
+          insertRow(
+            admin,
+            'backups',
+            backupRow(
+              { ...live, id: databaseId },
+              { object_key: `shipkeep/databases/x-1/${String(index)}.dump.age`, ...overrides },
+            ),
+          ),
+        ),
+      );
+    const left = { database_id: null, database_name: 'old-db' };
+    await of(1, left);
+    await of(101, {});
+    // A volume never had a database: its backups are those of no deleted one.
+    const ofVolume = volumeBackupRow({ ...live, id: databaseId });
+    await insertRow(admin, 'backups', ofVolume);
+    interface Listed {
+      readonly items: readonly {
+        readonly id: string;
+        readonly subject: string;
+        readonly databaseName: string | null;
+        readonly databaseId: string | null;
+      }[];
+      readonly truncated: boolean;
+    }
+    const read = async (query: string) =>
+      (await fixture.get(`${all}${query}`, 'environmentViewer').expect(200)).body as Listed;
+    // Whatever is live fills the last 100: the list says that it stops there.
+    const everything = await read('');
+    expect(everything.items).toHaveLength(100);
+    expect(everything.items[0]).toMatchObject({
+      id: ofVolume.id,
+      subject: 'volume',
+      applicationName: 'files',
+      volumeName: 'data',
+      databaseName: null,
+      engine: null,
+    });
+    expect(everything.items.slice(1).every((one) => one.databaseId === databaseId)).toBe(true);
+    expect(everything.truncated).toBe(true);
+    const deleted = await read('?deleted=true');
+    expect(deleted.items.map((one) => one.databaseName)).toEqual(['old-db']);
+    expect(deleted.truncated).toBe(false);
+    await of(100, left);
+    const many = await read('?deleted=true');
+    expect(many.items).toHaveLength(100);
+    expect(many.items.every((one) => one.subject === 'database')).toBe(true);
+    expect(many.truncated).toBe(true);
+    for (const query of ['?deleted=false', '?deleted=', '?deleted=true&deleted=true'])
+      await fixture.get(`${all}${query}`).expect(400);
+    await fixture.get(`${all}?deleted=true`, 'outsider').expect(404);
   });
 
   it('asks for nothing new while the organization is suspended', async () => {

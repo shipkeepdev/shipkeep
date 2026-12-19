@@ -4,7 +4,13 @@ import { Secret } from '@shipkeep/domain';
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import type { Backup as Row, Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { BackupChange, BackupOwner, BackupScope, BackupStore } from '../application/ports';
+import type {
+  BackupChange,
+  BackupOwner,
+  BackupPlace,
+  BackupScope,
+  BackupStore,
+} from '../application/ports';
 import {
   type Backup,
   BACKUP_STATES,
@@ -164,8 +170,11 @@ function purpose(id: string): string {
   return `backup:${id}:secret`;
 }
 
-/** The backups of an organization, an environment, a database or a volume, that nobody removed. */
-function within(scope: BackupScope): Prisma.BackupWhereInput {
+/**
+ * The backups of an organization, an environment, a database or a volume, that nobody removed. A null
+ * `databaseId` is for those of deleted databases: a backup of a volume never had one.
+ */
+function within(scope: BackupScope | BackupPlace): Prisma.BackupWhereInput {
   const { organizationId, projectId, environmentId, databaseId, volumeId } = scope;
   return {
     organizationId,
@@ -173,6 +182,7 @@ function within(scope: BackupScope): Prisma.BackupWhereInput {
     ...(projectId === undefined ? {} : { projectId }),
     ...(environmentId === undefined ? {} : { environmentId }),
     ...(databaseId === undefined ? {} : { databaseId }),
+    ...(databaseId === null ? { subject: 'database' } : {}),
     ...(volumeId === undefined ? {} : { volumeId }),
   };
 }
