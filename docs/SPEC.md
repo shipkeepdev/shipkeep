@@ -303,7 +303,7 @@ Each container is labelled with its name and an `sk.spec` fingerprint of its spe
 - **Roles.** A role without login, `<database>_owner`, owns the database. Each login is a member of it, starts its sessions in it, and has no attribute of its own (no superuser, no role or database creation, no replication). Two logins thus own the same tables while a password is rotated. `PUBLIC` loses its access to the engine's other databases, so a login reaches its own alone.
 - **Exactly the set.** All this is one transaction. It also closes every other login but the administrator (no login, no password) and ends its sessions: before it takes its locks, since a login can lock its own row and would hold up its own removal, and after the commit, twice, for one that was connecting meanwhile. A new password under the same name leaves that login's open sessions alone: a leaked login is removed, with a second one in its place. A login an earlier set made is then removed: the owner takes what it owned, and it stays, closed, when something outside the database depends on it. A login made by hand is closed and kept, since what it owns is unknown.
 - **The application owns its database, and may set traps there.** The administrator's session enters it only to remove a login, resolves names in `pg_catalog` alone, and its options win over the settings of the database.
-- **Waiting.** A database that starts, or the image's temporary server that initializes a new volume, is waited for at most one minute. The action takes at most two, holds up the server's other actions meanwhile, and reads at most 4 KiB of output. The control plane probes the port first (`HealthCheck`).
+- **Waiting.** A database that starts, or the image's temporary server that initializes a new volume, is waited for at most one minute. The action takes at most two, holds up the server's other actions meanwhile, and reads at most 4 KiB of output. The control plane asks again while the database is not ready, for ten minutes (section 5.4): the server's other actions go on in between.
 - **Repeating it** sets the same state, so an agent that stopped in the middle runs it again. A failure after the transaction leaves the new set in force, and the next run finishes the removal. It creates no database: one that is missing is an error.
 
 The agent only adopts or changes resources that carry its `sk.managed=true` label; a same-named unmanaged network or volume is refused. Image pulls accept only digest-pinned references, plus optional credentials that are short-lived and scoped to the image's own registry (`docker.io` for a reference without a registry host, never the name of its namespace). The `sk.` label namespace is reserved for the agent.
@@ -591,7 +591,7 @@ Membership writes serialize on the organization through a no-op row update, prod
 | `Allocation`            | release_id or database_id, node_id, replica, container, port, cpu_millis, memory_bytes, state                                     | a release's replica, or a database's one placed container; (release, replica) and (node, container) unique                                  |
 | `AllocationObservation` | allocation_id, container_id, state, observed_at                                                                                   | what the agent last saw; never changes the allocation's reservation                                                                         |
 | `Volume`                | environment_id, application_id or database_id, node_id, name, docker_name, size_bytes (declared), detached_at                     | outlives its owner, detached; (owner, name) and (node, docker_name) unique; removal needs confirmation (ADR 0038)                           |
-| `Database`              | environment_id, name, engine, major, image (by digest), cpu_millis, memory_bytes, disk_bytes                                      | no application of the environment has its name; one attached volume; removal needs confirmation (ADR 0038)                                  |
+| `Database`              | environment_id, name, engine, major, image (by digest), cpu_millis, memory_bytes, disk_bytes, state, failure, operation           | no application of the environment has its name; one attached volume; removal needs confirmation (ADR 0038)                                  |
 | `DatabaseLogin`         | database_id, name, password_enc, retired_at                                                                                       | one in use per database; password never returned, nor changed in place                                                                      |
 | `BackupTarget`          | organization_id, s3_endpoint, bucket, region, credentials_enc, encryption_key_enc                                                 | tested on save                                                                                                                              |
 | `Backup`                | subject (volume or database), target_id, state, size_bytes, checksum, started_at, finished_at                                     |                                                                                                                                             |
@@ -704,6 +704,23 @@ ready -> draining -> ready | removed
 pending -> pulling -> created -> starting -> healthy -> stopping -> stopped
 starting -> unhealthy -> (restart within policy) -> starting | failed
 ```
+
+### 5.4 Managed database
+
+```text
+creating | starting | restarting -> running | failed
+stopping -> stopped | failed
+```
+
+The operation of a database (ADR 0038) is planned by `planDatabase` in `apps/api/src/modules/data/domain/database-plan.ts`, a pure function of what its server answered, as for a deployment.
+
+- **Creating, starting and restarting are the same steps,** one at a time: `EnsureNetwork`, `PullImage`, `EnsureVolume`, `StopContainer`, `RemoveContainer` (never its volume), `CreateContainer`, `StartContainer`, `ConfigureDatabase`. The container is made again on the same volume whatever was left of the last one. It stops first, with 120 seconds, and only once its image is there. Stopping is `StopContainer` alone.
+- **The container** runs the catalogue's image, on the network its environment has on that server. On an ordinary one it answers to `<database>.<env>.<project>.internal` and `<database>` (`network_aliases`); on a routed one the private network set names it, and the first step waits for a set that names the network, ten minutes at most. Its volume is mounted where the image keeps its data: `/var/lib/postgresql` from PostgreSQL 18, `/var/lib/postgresql/data` before. It has a quarter of its memory as `/dev/shm`, between 64 MiB and 1 GiB, and 1 GiB for what it writes outside its volume.
+- **No password is in its specification.** `POSTGRES_PASSWORD_FILE` is `/proc/sys/kernel/random/uuid`: the administrator's password is random and nobody knows it. The application's login, `app`, owns the database `app`. It gets its password from `ConfigureDatabase`, at each start.
+- **Without the control plane,** the container comes back after a crash or a reboot (Docker's `unless-stopped`, and the agent's reconciler). A stop is recorded by both, so it outlives a reboot.
+- **A failure undoes nothing and says why** (`failure`). The database keeps its name, its server, its volume and its reservation, and the next start or stop begins again from whatever is on the server. An engine that does not accept connections yet is asked again for ten minutes. An action its server did not answer within 30 minutes expires, also when that server never comes back.
+- **A stopped database keeps its reservation and its address,** so that it can always start again.
+- Its actions are keyed `db:<database>:<operation number>:<step>`, so that a run resumes and two operations never mix. Each change of state is audited (`database.running`, `database.stopped`, `database.failed`). An operation under way goes on when its organization is suspended.
 
 ## 6. Scheduling
 
