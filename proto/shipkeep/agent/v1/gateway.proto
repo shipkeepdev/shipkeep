@@ -44,7 +44,9 @@ message SignTransferResponse {
   google.protobuf.Duration valid_for = 2;
 }
 
-// One part of a copy and the URL that writes it, or reads it, and nothing else.
+// One part of a copy and the URL that writes it, or reads it, and nothing else. For a restore, part n
+// is the archive's range of `part_size_bytes` that starts at byte (n - 1) * `part_size_bytes`, cut at
+// the archive's end: the URL signs a GET with that `Range` header (`bytes=first-last`).
 message SignedPart {
   uint32 number = 1;
   // `https` only, on the host the action names. A secret until it expires.

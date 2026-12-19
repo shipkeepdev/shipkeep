@@ -216,7 +216,8 @@ message S3Target {
   // `volume` or an engine and its major such as `postgresql-18`, and the digits are the 32 random
   // bytes drawn for this backup. A restore refuses an archive that starts otherwise.
   string first_line = 8 [debug_redact = true];
-  // Size of every part but the last, for a backup: 16 to 64 whole MiB.
+  // Size of every part but the last: 16 to 64 whole MiB. A backup sends its archive in them, and a
+  // restore reads it back in ranges of that size, which need not be those it was sent in.
   uint64 part_size_bytes = 9;
 }
 
@@ -452,17 +453,23 @@ message DumpDatabase {
   string database = 4;
 }
 
-// Engine-native restore of a managed database from S3. Overwriting an existing database is
-// destructive: the agent then requires a confirmation token whose action is `restore_database` and
-// whose target is `<container_id>/<database>` (ADR 0013). A database that does not exist yet needs
-// no token.
+// Engine-native restore of a backup into a managed database that exists and holds nothing (ADR 0038,
+// section 7). A database that holds anything is refused, whatever token comes with it: a restore in
+// place goes into a new volume beside the old one. The engine's own tool runs under the login of the
+// application, which then owns what comes back.
 message RestoreDatabase {
   DatabaseEngine engine = 1;
   string container_id = 2;
+  // With the target's identity, and the first line of the backup to restore.
   S3Target s3_target = 3;
+  // Same grammar as in ConfigureDatabase, which made its logins before.
   string database = 4;
+  // SHA-256 of the archive as it was sent, encrypted: 64 hexadecimal digits.
   string expected_sha256 = 5;
+  // Read by nothing: the agent never overwrites (ADR 0038 replaces this part of ADR 0013).
   string confirmation_token = 6 [debug_redact = true];
+  // Size of the archive as it was sent, encrypted.
+  uint64 expected_size_bytes = 7;
 }
 
 // One login of a managed database (ADR 0038).
