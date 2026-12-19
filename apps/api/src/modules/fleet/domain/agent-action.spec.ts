@@ -67,6 +67,8 @@ describe('summarizeAction', () => {
       'the build failed: its output says why': 'build_failed',
       'the build did not finish in time': 'build_timeout',
       "the server's builder does not answer": 'builder_unavailable',
+      // StopContainer, RemoveContainer and RemoveVolume during a copy (ADR 0038)
+      'a backup or a restore of it is running': 'copy_running',
     } as const;
     for (const [error, reason] of Object.entries(causes)) {
       // A failed step is usually undone, so its action ends compensated.

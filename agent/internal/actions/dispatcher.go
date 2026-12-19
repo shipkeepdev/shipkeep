@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
+	"github.com/shipkeepdev/shipkeep/agent/internal/intentlock"
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
 	"github.com/shipkeepdev/shipkeep/lib/agentproto"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
@@ -53,6 +54,7 @@ var failureTexts = map[string]string{
 	causeBuildFailed:                "the build failed: its output says why",
 	causeBuildTimeout:               "the build did not finish in time",
 	causeBuilderUnavailable:         "the server's builder does not answer",
+	causeCopyRunning:                intentlock.ErrCopying.Error(),
 }
 
 // failureText is the fixed text for a failed operation: its cause when the agent lists it.

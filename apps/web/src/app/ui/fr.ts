@@ -1677,6 +1677,7 @@ export const FR: Readonly<Record<string, string>> = {
   'build failed': 'build en échec',
   'build took too long': 'build trop long',
   'builder not answering': 'le builder ne répond pas',
+  'backup or restore running': 'sauvegarde ou restauration en cours',
   'stopped: disk limit': 'arrêté : limite disque',
   'docker cleanup · 4.2 GiB freed': 'docker cleanup · 4,2 Gio libérés',
   down: 'hors service',

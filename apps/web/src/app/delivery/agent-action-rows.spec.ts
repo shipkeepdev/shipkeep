@@ -126,6 +126,18 @@ describe('agent action rows', () => {
     }
   });
 
+  it('says that a backup or a restore held a stop back, in French too (ADR 0038)', () => {
+    const { reason } = agentActionRow({
+      ...base,
+      kind: 'stopContainer',
+      state: 'compensated',
+      outcome: 'compensated',
+      reason: 'copy_running',
+    });
+    expect(reason).toBe('backup or restore running');
+    expect(FR[reason ?? '']).toBeTruthy();
+  });
+
   it('says why a pull was undone, in French too, and why a deployment failed', () => {
     const undone = (reason: AgentAction['reason']) =>
       agentActionRow({
