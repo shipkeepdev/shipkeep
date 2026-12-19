@@ -8,7 +8,7 @@ import { DeploymentPipeline } from './application/deployment-pipeline';
 
 /**
  * The volumes of an application over its releases (ADR 0038, #732), with the real pipeline and
- * PostgreSQL. What its files go through on a real server is in volumes-real-server.
+ * PostgreSQL. What its files go through on a real server is in volumes.server.spec.ts.
  */
 describe('volumes of an application with PostgreSQL', () => {
   const NOW = new Date();
