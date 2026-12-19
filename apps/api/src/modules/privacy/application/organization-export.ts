@@ -27,9 +27,10 @@ const PAGE = 1000;
  * before anything is read. The export is JSON Lines, one record a line, streamed page by page
  * without holding a transaction across the response: the organization, its members, projects,
  * environments, role bindings, its quotas and usage, applications with their configuration,
- * secrets and registry credentials by name and version only, its GitHub App without its keys,
- * releases, deployments, domains, servers, volumes without what they hold, and its whole audit
- * log. Never a secret value, a token, a hash or a key.
+ * secrets and registry credentials by name and version only, its backup targets without their
+ * credentials or keys, its GitHub App without its keys, releases, deployments, domains, servers,
+ * volumes without what they hold, and its whole audit log. Never a secret value, a token, a hash
+ * or a key.
  */
 @Injectable()
 export class OrganizationExport {
