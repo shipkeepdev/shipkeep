@@ -98,6 +98,23 @@ export class RotatePasswordDto {
   immediately?: boolean;
 }
 
+export class DeleteDatabaseDto {
+  @ApiProperty({
+    maxLength: 2048,
+    description: 'Confirmation token for `database.delete` on this database (SPEC 3.6).',
+  })
+  @IsString()
+  @Length(1, 2048)
+  confirmation!: string;
+}
+export class DatabaseDeletionDto {
+  @ApiProperty({
+    description:
+      'True: its server is asked to delete the data, and the database is `deleting` until it is gone. False: its server was removed from Shipkeep before, so only its records were deleted, and the data stays on that disk. Backups stay in both cases.',
+  })
+  deletesData!: boolean;
+}
+
 export class DatabaseServerDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
@@ -130,7 +147,7 @@ export class DatabaseDto {
   @ApiProperty({
     enum: DATABASE_STATES,
     description:
-      'creating, starting, restarting, stopping, updating and rotating are under way; the database keeps running while it rotates. After failed, start tries again.',
+      'creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again.',
   })
   state!: string;
   @ApiProperty({

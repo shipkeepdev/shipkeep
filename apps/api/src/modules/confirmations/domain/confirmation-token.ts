@@ -23,6 +23,9 @@ export const CONFIRMABLE_ACTIONS = {
   // volume's. Once it is spent, the control plane signs the one the server checks, which names the
   // volume in Docker (AgentConfirmations).
   'volume.remove': { permission: 'volume.delete', scope: 'environment' },
+  // A managed database with its data (ADR 0038, section 8): the target is its id, the name typed
+  // its own. Once it is spent, the control plane signs `volume.remove` for its volume alone.
+  'database.delete': { permission: 'database.delete', scope: 'environment' },
   // The organization itself (ADR 0037, section 8): the target is its id, the name typed its slug.
   // Owners only; checked by the control plane only.
   'organization.delete': { permission: 'organization.delete', scope: 'organization' },

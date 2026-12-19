@@ -7173,6 +7173,82 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/delete": {
+      "post": {
+        "operationId": "deleteDatabase",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteDatabaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDeletionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/metrics": {
       "get": {
         "operationId": "applicationMetrics",
@@ -9737,6 +9813,7 @@
               "node.container.remove",
               "application.delete",
               "volume.remove",
+              "database.delete",
               "organization.delete"
             ]
           },
@@ -12974,11 +13051,12 @@
               "stopping",
               "updating",
               "rotating",
+              "deleting",
               "running",
               "stopped",
               "failed"
             ],
-            "description": "creating, starting, restarting, stopping, updating and rotating are under way; the database keeps running while it rotates. After failed, start tries again."
+            "description": "creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again."
           },
           "failure": {
             "type": [
@@ -13132,6 +13210,31 @@
             "default": false
           }
         }
+      },
+      "DeleteDatabaseDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Confirmation token for `database.delete` on this database (SPEC 3.6)."
+          }
+        },
+        "required": [
+          "confirmation"
+        ]
+      },
+      "DatabaseDeletionDto": {
+        "type": "object",
+        "properties": {
+          "deletesData": {
+            "type": "boolean",
+            "description": "True: its server is asked to delete the data, and the database is `deleting` until it is gone. False: its server was removed from Shipkeep before, so only its records were deleted, and the data stays on that disk. Backups stay in both cases."
+          }
+        },
+        "required": [
+          "deletesData"
+        ]
       },
       "MetricPointDto": {
         "type": "object",

@@ -1576,6 +1576,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/delete": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["deleteDatabase"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/restart": {
         readonly parameters: {
             readonly query?: never;
@@ -2408,6 +2424,10 @@ export type components = {
             readonly state: "created" | "running" | "paused" | "restarting" | "exited" | "dead" | "missing" | null;
             readonly stopReason: string | null;
         };
+        readonly DatabaseDeletionDto: {
+            /** @description True: its server is asked to delete the data, and the database is `deleting` until it is gone. False: its server was removed from Shipkeep before, so only its records were deleted, and the data stays on that disk. Backups stay in both cases. */
+            readonly deletesData: boolean;
+        };
         readonly DatabaseDto: {
             /** @description Its name on the private network of its environment, for life. */
             readonly address: string;
@@ -2432,10 +2452,10 @@ export type components = {
             readonly rotationFailure: string | null;
             readonly server: components["schemas"]["DatabaseServerDto"];
             /**
-             * @description creating, starting, restarting, stopping, updating and rotating are under way; the database keeps running while it rotates. After failed, start tries again.
+             * @description creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again.
              * @enum {string}
              */
-            readonly state: "creating" | "starting" | "restarting" | "stopping" | "updating" | "rotating" | "running" | "stopped" | "failed";
+            readonly state: "creating" | "starting" | "restarting" | "stopping" | "updating" | "rotating" | "deleting" | "running" | "stopped" | "failed";
             /** @description The newer image of its version, to apply with update. Null when it runs it. */
             readonly update: components["schemas"]["DatabaseUpdateDto"] | null;
             /** Format: date-time */
@@ -2459,6 +2479,10 @@ export type components = {
         };
         readonly DeleteApplicationDto: {
             /** @description Confirmation token for `application.delete` on this application (SPEC 3.6). */
+            readonly confirmation: string;
+        };
+        readonly DeleteDatabaseDto: {
+            /** @description Confirmation token for `database.delete` on this database (SPEC 3.6). */
             readonly confirmation: string;
         };
         readonly DeletionRequestDto: {
@@ -3403,7 +3427,7 @@ export type components = {
         };
         readonly RequestConfirmationDto: {
             /** @enum {string} */
-            readonly action: "node.remove" | "node.container.remove" | "application.delete" | "volume.remove" | "organization.delete";
+            readonly action: "node.remove" | "node.container.remove" | "application.delete" | "volume.remove" | "database.delete" | "organization.delete";
             /** @description The resource's exact current name, typed by the user. */
             readonly name: string;
             readonly target: string;
@@ -6535,6 +6559,34 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["DatabaseDto"];
+                };
+            };
+        };
+    };
+    readonly deleteDatabase: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["DeleteDatabaseDto"];
+            };
+        };
+        readonly responses: {
+            readonly 202: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DatabaseDeletionDto"];
                 };
             };
         };

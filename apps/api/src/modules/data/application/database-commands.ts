@@ -168,7 +168,7 @@ export class DatabaseCommands {
     context: SecurityContext,
     target: DatabaseTarget,
     id: string,
-    operation: Exclude<DatabaseOperation, 'rotate'>,
+    operation: Exclude<DatabaseOperation, 'rotate' | 'delete'>,
     now = new Date(),
   ): Promise<DatabaseView> {
     return this.scoped(context, 'deploy.run', target, async () => {

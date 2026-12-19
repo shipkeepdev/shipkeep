@@ -5,8 +5,8 @@ import { compareVersions, parseReleaseVersion } from '../../fleet/domain/agent-u
 import { ENGINES } from './engine-catalogue';
 
 /**
- * What a managed database does (ADR 0038, section 2). An operation is under way in the first six:
- * it ends in `running`, `stopped`, or `failed` with its reason.
+ * What a managed database does (ADR 0038, section 2). An operation is under way in the first seven:
+ * it ends in `running`, `stopped`, or `failed` with its reason; a deletion ends with the database.
  */
 export const DATABASE_STATES = [
   'creating',
@@ -15,6 +15,7 @@ export const DATABASE_STATES = [
   'stopping',
   'updating',
   'rotating',
+  'deleting',
   'running',
   'stopped',
   'failed',
@@ -22,7 +23,7 @@ export const DATABASE_STATES = [
 export type DatabaseState = (typeof DATABASE_STATES)[number];
 export type UnderwayState = Extract<
   DatabaseState,
-  'creating' | 'starting' | 'restarting' | 'stopping' | 'updating' | 'rotating'
+  'creating' | 'starting' | 'restarting' | 'stopping' | 'updating' | 'rotating' | 'deleting'
 >;
 const UNDERWAY: ReadonlySet<DatabaseState> = new Set<UnderwayState>([
   'creating',
@@ -31,6 +32,7 @@ const UNDERWAY: ReadonlySet<DatabaseState> = new Set<UnderwayState>([
   'stopping',
   'updating',
   'rotating',
+  'deleting',
 ]);
 
 export interface DatabaseTarget {
@@ -90,7 +92,7 @@ export function acceptsConnections(state: DatabaseState): boolean {
   return state === 'running' || state === 'rotating';
 }
 
-export type DatabaseOperation = 'start' | 'stop' | 'restart' | 'update' | 'rotate';
+export type DatabaseOperation = 'start' | 'stop' | 'restart' | 'update' | 'rotate' | 'delete';
 
 /**
  * The state an operation asked by a person puts the database in. A failed database starts or stops
@@ -103,6 +105,8 @@ export function ask(state: DatabaseState, operation: DatabaseOperation): Underwa
       'Another operation of this database is under way. Try again once it has ended.',
       { state },
     );
+  // Whatever its last operation left, its container and its volume can go.
+  if (operation === 'delete') return 'deleting';
   const refused = (message: string) => new ConflictError(`database_${state}`, message, { state });
   if (operation === 'start') {
     if (state === 'running') throw refused('The database already runs.');
@@ -117,6 +121,14 @@ export function ask(state: DatabaseState, operation: DatabaseOperation): Underwa
   if (operation === 'stop') return 'stopping';
   if (state === 'failed') throw refused('The last operation of the database failed: start it.');
   return ({ update: 'updating', rotate: 'rotating', restart: 'restarting' } as const)[operation];
+}
+
+/** Nothing stops, replaces or deletes a database that is being copied (ADR 0038, section 6). */
+export function copyRunning(): ConflictError {
+  return new ConflictError(
+    'copy_running',
+    'A backup or a restore of this database is running. Wait until it ends, or cancel it, then try again.',
+  );
 }
 
 /** Where an operation that went well leaves the database. */
