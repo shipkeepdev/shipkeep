@@ -144,6 +144,75 @@ describe('volumes of an application with PostgreSQL', () => {
     expect(await volumes(id)).toMatchObject([{ name: 'data', detached: false }]);
   });
 
+  it('keeps the declared sizes on the server, for every volume it holds', async () => {
+    const GIB = 2 ** 30;
+    // What the server's agent reports: 20 GiB free of 40.
+    await admin.query(
+      `UPDATE nodes SET facts = facts || '{"disk_bytes": 42949672960, "disk_free_bytes": 21474836480}'
+       WHERE id = $1`,
+      [first],
+    );
+    await admin.query('UPDATE volumes SET used_bytes = size_bytes, measured_at = now()');
+    const sized = (name: string, size: string) => ({
+      ...config(name, [], 'edge-a'),
+      volumes: [{ name: 'data', path: '/data', size }],
+    });
+    const declare = async (name: string, size: string) => {
+      const id = await create(name, []);
+      return { id, deployed: await deploy(id, sized(name, size)) };
+    };
+    // 10 GiB, beside its own budget of 1 and the margin of 2: 7 are left of the 20.
+    const large = await declare('large', '10Gi');
+    expect(large.deployed).toMatchObject({ state: 'succeeded' });
+    const size = async (id: string) =>
+      (
+        await admin.query<{ size_bytes: string }>(
+          'SELECT size_bytes FROM volumes WHERE application_id = $1',
+          [id],
+        )
+      ).rows.map((row) => Number(row.size_bytes) / GIB);
+    expect(await size(large.id)).toEqual([10]);
+    const second = await declare('second', '8Gi');
+    expect(second.deployed).toMatchObject({
+      state: 'failed',
+      error: expect.stringContaining('edge-a: not enough free disk space') as unknown,
+    });
+    expect(await size(second.id)).toEqual([]);
+
+    // The application that is there deploys again, and raises its size while there is room.
+    expect(await deploy(large.id, sized('large', '17Gi'))).toMatchObject({ state: 'succeeded' });
+    expect(await size(large.id)).toEqual([17]);
+    expect(await deploy(large.id, sized('large', '18Gi'))).toMatchObject({
+      state: 'failed',
+      error: expect.stringContaining('not enough free disk space') as unknown,
+    });
+    expect(await size(large.id)).toEqual([17]);
+
+    // Past its size, its server takes nothing new, and it still deploys.
+    await admin.query(
+      `UPDATE volumes SET used_bytes = size_bytes + 1, measured_at = now()
+       WHERE application_id = $1`,
+      [large.id],
+    );
+    const blocked = await create('blocked', []);
+    expect(await deploy(blocked)).toMatchObject({
+      state: 'failed',
+      error: expect.stringContaining(
+        'edge-a: one of its volumes has grown past its size',
+      ) as unknown,
+    });
+    expect(await deploy(large.id, sized('large', '17Gi'))).toMatchObject({ state: 'succeeded' });
+    expect(await audited(large.id)).toEqual([
+      ['volume.created', 'data'],
+      ['volume.resized', 'data'],
+    ]);
+
+    // Once its size is raised, the server takes the other one.
+    expect(await deploy(large.id, sized('large', '18Gi'))).toMatchObject({ state: 'succeeded' });
+    expect(await size(large.id)).toEqual([18]);
+    expect(await deploy(blocked)).toMatchObject({ state: 'succeeded' });
+  });
+
   it('refuses on save two releases or two names on the same files, and a backup that never runs', async () => {
     const base = config('refused', ['data']);
     for (const [change, path] of [

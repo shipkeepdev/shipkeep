@@ -62,6 +62,7 @@ import {
 import { WireGuardAddresses } from './application/wireguard-addresses';
 import { WireGuardMembership } from './application/wireguard-membership';
 import { MeshPeers } from './application/mesh-peers';
+import { NodeDisk } from './application/node-disk';
 import { NodeHellos } from './application/node-hellos';
 import { PrivateNetworkReports } from './application/private-network-reports';
 import { MeshPeersQueue } from './infrastructure/mesh-peers-queue';
@@ -176,6 +177,7 @@ import { LegalModule } from '../legal/legal.module';
     MeshPeers,
     MeshPeersQueue,
     NodeHellos,
+    NodeDisk,
     PrivateNetworkReports,
     { provide: AGENT_ACTION_STORE, useClass: PrismaAgentActionStore },
     AgentActions,

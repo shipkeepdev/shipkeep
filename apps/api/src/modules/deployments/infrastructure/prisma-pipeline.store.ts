@@ -23,6 +23,7 @@ import {
   nodeLoads,
   type NodeView,
   type ReplacingRelease,
+  withVolumes,
 } from '../domain/placement';
 import type { Release } from '../domain/release';
 
@@ -374,9 +375,26 @@ export class PrismaPipelineStore implements PipelineStore {
         memoryBytes: true,
       },
     });
-    return nodeLoads(
-      rows.map((row) => ({ ...row, memoryBytes: Number(row.memoryBytes) })),
-      replacing,
+    const volumes = await this.database.client.volume.findMany({
+      where: { organizationId },
+      select: {
+        nodeId: true,
+        sizeBytes: true,
+        usedBytes: true,
+        applicationId: true,
+        detachedAt: true,
+      },
+    });
+    return withVolumes(
+      nodeLoads(
+        rows.map((row) => ({ ...row, memoryBytes: Number(row.memoryBytes) })),
+        replacing,
+      ),
+      volumes.map(({ sizeBytes, usedBytes, ...volume }) => ({
+        ...volume,
+        sizeBytes: Number(sizeBytes),
+        usedBytes: usedBytes === null ? null : Number(usedBytes),
+      })),
     );
   }
 }

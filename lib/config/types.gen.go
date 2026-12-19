@@ -275,6 +275,9 @@ type Volumes []struct {
 
 	// Path corresponds to the JSON schema field "path".
 	Path ContainerPath `json:"path" yaml:"path" mapstructure:"path"`
+
+	// Size corresponds to the JSON schema field "size".
+	Size *Size `json:"size,omitempty,omitzero" yaml:"size,omitempty" mapstructure:"size,omitempty"`
 }
 
 type VolumesElemBackup struct {
