@@ -1,7 +1,15 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { AMBER, RED } from '../dashboard/format';
+import { type EnvironmentRef } from '../delivery/delivery-api';
 import { size } from '../delivery/volume-view';
 import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
@@ -9,11 +17,14 @@ import { Brand } from '../ui/brand';
 import { T } from '../ui/i18n';
 import { Collection } from '../workspace/collection';
 
+import { BackupPanel } from './backup-panel';
+import { lastBackup } from './backup-view';
 import { type Database, DatabaseApi } from './database-api';
 import { databaseState, engineOf } from './database-view';
 
 interface Row {
   readonly database: Database;
+  readonly environment: EnvironmentRef;
   readonly place: string;
   readonly link: readonly string[];
 }
@@ -24,7 +35,7 @@ const UNDERWAY_MS = 3_000;
 /** 04 Databases: the managed databases of every environment this account reads (ADR 0038). */
 @Component({
   selector: 'sk-databases-page',
-  imports: [Brand, Icon, RouterLink, T],
+  imports: [BackupPanel, Brand, Icon, RouterLink, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page">
@@ -32,7 +43,7 @@ const UNDERWAY_MS = 3_000;
         <div>
           <h1 class="page-title">{{ 'Databases' | t }}</h1>
           <div class="page-sub">
-            {{ 'Managed databases on your servers, reached only from their own environment.' | t }}
+            {{ 'Managed databases, with encrypted backups to your own S3 storage.' | t }}
           </div>
         </div>
         <a class="btn btn-primary" [routerLink]="create()"
@@ -54,12 +65,14 @@ const UNDERWAY_MS = 3_000;
         >
           @for (r of rows(); track r.database.id) {
             <li
-              class="relative flex flex-col gap-3 rounded-[14px] border border-[#1D1D21] bg-black p-[18px] transition-[border-color] duration-200 hover:border-[#3A3A42]"
+              class="relative flex flex-col gap-3 rounded-[14px] border bg-black p-[18px] transition-[border-color] duration-200 hover:border-[#3A3A42]"
+              [class.border-[#1D1D21]]="r !== chosen()"
+              [class.border-[#3A3A42]]="r === chosen()"
             >
               <div class="flex items-center justify-between gap-2">
                 <a
                   [routerLink]="r.link"
-                  class="truncate font-mono text-[13px] underline decoration-[#3A3A40] underline-offset-[3px] after:absolute after:inset-0 after:rounded-[14px]"
+                  class="relative z-10 truncate font-mono text-[13px] underline decoration-[#3A3A40] underline-offset-[3px]"
                   >{{ r.database.name }}</a
                 >
                 <span
@@ -80,7 +93,6 @@ const UNDERWAY_MS = 3_000;
                   >{{ '{used}' | t: r.use.values }}</span
                 >
               </div>
-              <!-- The last backup takes the next line (M5.2f): nothing above moves. -->
               <div
                 class="flex items-center justify-between gap-3 border-t border-line pt-2.5 text-[12px]"
               >
@@ -92,9 +104,25 @@ const UNDERWAY_MS = 3_000;
                   r.database.server.name
                 }}</span>
               </div>
+              <!-- The card shows the backups of its database below; its name opens its page. -->
+              <button
+                type="button"
+                class="flex items-center justify-between gap-3 text-left text-[12px] after:absolute after:inset-0 after:rounded-[14px]"
+                [attr.aria-pressed]="r === chosen()"
+                [attr.aria-label]="'Backups of {name}' | t: { name: r.database.name }"
+                (click)="choose(r)"
+              >
+                <span class="text-mute">{{ 'Last backup' | t }}</span>
+                <span [class.text-mute]="r.last.dim" [style.color]="r.last.color">{{
+                  r.last.t | t: r.last.values
+                }}</span>
+              </button>
             </li>
           }
         </ul>
+        @if (chosen(); as c) {
+          <sk-backup-panel [environment]="c.environment" [database]="c.database" [link]="c.link" />
+        }
       } @else if (list.state() === 'loading') {
         <p role="status" class="text-[13px] text-mute2">{{ 'Loading…' | t }}</p>
       } @else if (list.state() === 'ready') {
@@ -123,6 +151,7 @@ export class DatabasesPage {
         ...row,
         engine: engineOf({ engine, major }),
         state: databaseState(row.database),
+        last: lastBackup(row.database.backup),
         use: {
           values: {
             used: volume.usedBytes === null ? '—' : size(volume.usedBytes),
@@ -133,6 +162,12 @@ export class DatabasesPage {
       };
     }),
   );
+  private readonly wanted = signal<string | null>(null);
+  /** The database whose backups show below: the one chosen, or the first. */
+  protected readonly chosen = computed(() => {
+    const rows = this.rows();
+    return rows.find(({ database }) => database.id === this.wanted()) ?? rows.at(0) ?? null;
+  });
 
   constructor() {
     effect(() => {
@@ -151,6 +186,10 @@ export class DatabasesPage {
     void this.list.refresh();
   }
 
+  protected choose({ database }: Row): void {
+    this.wanted.set(database.id);
+  }
+
   private async read(): Promise<readonly Row[]> {
     const organizationId = this.organizationId();
     const places = await this.api.places(organizationId);
@@ -159,6 +198,7 @@ export class DatabasesPage {
         const ref = { organizationId, projectId: project.id, environmentId: environment.id };
         return (await this.api.databases(ref)).map((database) => ({
           database,
+          environment: ref,
           place: `${project.name} · ${environment.name}`,
           link: [
             '/orgs',

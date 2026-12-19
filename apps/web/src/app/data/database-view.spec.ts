@@ -18,7 +18,7 @@ describe('what a database can do in each state (ADR 0038)', () => {
   const actions = (state: string) => databaseState({ ...DATABASE, state }).actions;
 
   it('offers what the control plane accepts, and nothing while an operation is under way', () => {
-    expect(actions('running')).toEqual(['restart', 'stop', 'update', 'rotate', 'delete']);
+    expect(actions('running')).toEqual(['restart', 'stop', 'update', 'rotate', 'delete', 'backup']);
     expect(actions('stopped')).toEqual(['start', 'delete']);
     expect(actions('failed')).toEqual(['start', 'stop', 'delete']);
     for (const state of [

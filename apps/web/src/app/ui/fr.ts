@@ -208,13 +208,141 @@ export const FR: Readonly<Record<string, string>> = {
     'Lettres minuscules, chiffres et tirets, en commençant par une lettre.',
   'Managed database': 'Base gérée',
   'Managed database · official image': 'Base gérée · image officielle',
-  'Managed databases on your servers, reached only from their own environment.':
-    'Bases gérées sur vos serveurs, joignables seulement depuis leur environnement.',
+  'Managed databases, with encrypted backups to your own S3 storage.':
+    'Bases gérées, et sauvegardes chiffrées vers votre stockage S3.',
   'Measured {time}': 'Mesuré le {time}',
   'Memory (GiB)': 'Mémoire (Gio)',
   MiB: 'Mio',
   'Never shown: each application that refers to this database receives it.':
     'Jamais affiché : chaque application qui utilise cette base le reçoit.',
+  'just now': "à l'instant",
+  '{n} min ago': 'il y a {n} min',
+  '{n} h ago': 'il y a {n} h',
+  '{n} d ago': 'il y a {n} j',
+  'Last good one:': 'Dernière réussie :',
+  'Backups of {name}': 'Sauvegardes de {name}',
+  'Backups of {name} · 14 days': 'Sauvegardes de {name} · 14 jours',
+  '{n} kept': '{n} gardées',
+  'no schedule': 'sans planification',
+  'Every backup': 'Toutes les sauvegardes',
+  'Set a schedule': 'Planifier',
+  'The backups could not be read.': "Les sauvegardes n'ont pas pu être lues.",
+  'No backup yet.': 'Aucune sauvegarde pour le moment.',
+  'Backed up on {n} of the last 14 days': 'Sauvegardée {n} jours sur les 14 derniers',
+  'Made by the schedule': 'Faite par la planification',
+  'Asked by a person': 'Demandée par une personne',
+  'Cancel the backup of {at}': 'Annuler la sauvegarde du {at}',
+  'The next try starts at {at}.': 'Le prochain essai commence le {at}.',
+  copying: 'copie en cours',
+  finishing: 'finalisation',
+  'tries again': 'nouvel essai prévu',
+  'being cancelled': 'annulation en cours',
+  'stored, encrypted': 'stockée, chiffrée',
+  'given up': 'abandonnée',
+  'Being backed up': 'Sauvegarde en cours',
+  'Backup schedule': 'Planification des sauvegardes',
+  'How often': 'Fréquence',
+  'Every day': 'Chaque jour',
+  'Every week': 'Chaque semaine',
+  'Every hour': 'Chaque heure',
+  'Another rhythm': 'Un autre rythme',
+  Day: 'Jour',
+  'Time (UTC)': 'Heure (UTC)',
+  'Five fields, in UTC': 'Cinq champs, en UTC',
+  'minute, hour, day of the month, month, day of the week':
+    'minute, heure, jour du mois, mois, jour de la semaine',
+  '{time} for you': '{time} chez vous',
+  'Backups kept': 'Sauvegardes gardées',
+  'The bucket removes old backups itself: this number changes nothing.':
+    'Le bucket retire lui-même les anciennes sauvegardes : ce nombre ne change rien.',
+  'The latest ones of the schedule. One a person asked for is never removed by it.':
+    'Les dernières de la planification. Elle ne retire jamais celles demandées par une personne.',
+  'Save the schedule': 'Enregistrer la planification',
+  'Next one: {at}, your time': 'Prochaine : {at}, à votre heure',
+  'Change the schedule': 'Modifier la planification',
+  'Remove the schedule': 'Retirer la planification',
+  'An administrator of this environment changes the schedule and the retention.':
+    'Un administrateur de cet environnement modifie la planification et la rétention.',
+  'the bucket removes old backups itself': 'le bucket retire lui-même les anciennes sauvegardes',
+  'the {n} latest of the schedule, and every one a person asked for':
+    'les {n} dernières de la planification, et toutes celles demandées par une personne',
+  Destination: 'Destination',
+  'the storage this organization uses by default':
+    'le stockage que cette organisation utilise par défaut',
+  'No backup is made any more once its schedule is removed. Those it made stay, and nothing removes them.':
+    "Plus aucune sauvegarde n'est faite une fois la planification retirée. Celles qu'elle a faites restent, et rien ne les retire.",
+  'The last good backup is from {age}: two of its due times have passed since. The lines below say why.':
+    "La dernière sauvegarde réussie date d'{age} : deux échéances sont passées depuis. Les lignes plus bas disent pourquoi.",
+  'This database is not backed up yet, although two due times of its schedule have passed. The lines below say why.':
+    "Cette base n'est pas encore sauvegardée, alors que deux échéances de sa planification sont passées. Les lignes plus bas disent pourquoi.",
+  'This database is not backed up: set a schedule, or losing its server loses its data.':
+    "Cette base n'est pas sauvegardée : planifiez ses sauvegardes, sinon perdre son serveur perd ses données.",
+  'Nothing backs this database up regularly: its last backup only gets older.':
+    'Rien ne sauvegarde cette base régulièrement : sa dernière sauvegarde ne fait que vieillir.',
+  'The backup due on {at} was not made.': "La sauvegarde prévue le {at} n'a pas été faite.",
+  'every day at {time} UTC': 'chaque jour à {time} UTC',
+  'every hour, {minute} minutes past': 'chaque heure, à la minute {minute}',
+  '{cron} (UTC)': '{cron} (UTC)',
+  'every Sunday at {time} UTC': 'chaque dimanche à {time} UTC',
+  'every Monday at {time} UTC': 'chaque lundi à {time} UTC',
+  'every Tuesday at {time} UTC': 'chaque mardi à {time} UTC',
+  'every Wednesday at {time} UTC': 'chaque mercredi à {time} UTC',
+  'every Thursday at {time} UTC': 'chaque jeudi à {time} UTC',
+  'every Friday at {time} UTC': 'chaque vendredi à {time} UTC',
+  'every Saturday at {time} UTC': 'chaque samedi à {time} UTC',
+  Sunday: 'Dimanche',
+  Monday: 'Lundi',
+  Tuesday: 'Mardi',
+  Wednesday: 'Mercredi',
+  Thursday: 'Jeudi',
+  Friday: 'Vendredi',
+  Saturday: 'Samedi',
+  'This database does not run: start it, then back it up.':
+    'Cette base ne tourne pas : démarrez-la, puis sauvegardez-la.',
+  'This organization has no backup storage yet. An administrator connects one on the Integrations page.':
+    "Cette organisation n'a pas encore de stockage de sauvegarde. Un administrateur en connecte un depuis la page Intégrations.",
+  'This backup is almost done: it ends in a moment.':
+    'Cette sauvegarde est presque finie : elle se termine dans un instant.',
+  'This backup has already ended.': 'Cette sauvegarde est déjà terminée.',
+  'Only an administrator of this environment can change or remove the schedule: it decides which backups are kept.':
+    'Seul un administrateur de cet environnement peut modifier ou retirer la planification : elle décide des sauvegardes gardées.',
+  'Give five fields in UTC, at most every 15 minutes and due within a year: 0 3 * * * is every day at 03:00.':
+    "Donnez cinq champs en UTC, au plus toutes les 15 minutes et avec une échéance dans l'année : 0 3 * * * veut dire chaque jour à 03:00.",
+  'The copy of the database failed. Its logs may say why.':
+    'La copie de la base a échoué. Ses logs peuvent dire pourquoi.',
+  'The database did not accept connections.': "La base n'a pas accepté de connexions.",
+  'The database does not exist in its container.': "La base n'existe pas dans son conteneur.",
+  'The database no longer runs: start it, then back it up.':
+    'La base ne tourne plus : démarrez-la, puis sauvegardez-la.',
+  'Its server still runs another backup or a restore of this database.':
+    'Son serveur fait encore une autre sauvegarde ou une restauration de cette base.',
+  'The agent of its server stopped during the backup.':
+    "L'agent de son serveur s'est arrêté pendant la sauvegarde.",
+  'The storage refused the backup: check the credentials and the permissions of the backup storage.':
+    'Le stockage a refusé la sauvegarde : vérifiez les identifiants et les droits du stockage de sauvegarde.',
+  'There is no space left in the bucket.': "Il n'y a plus de place dans le bucket.",
+  'The storage did not answer.': "Le stockage n'a pas répondu.",
+  'The certificate of the storage is not trusted.': "Le certificat du stockage n'est pas reconnu.",
+  'The storage is not at an address that may be reached. One on a private network needs a setting of the control plane and one of the server.':
+    "Le stockage n'est pas à une adresse que l'on peut joindre. Un stockage sur un réseau privé demande un réglage du plan de contrôle et un autre du serveur.",
+  'The server could not ask the control plane where to write the backup.':
+    "Le serveur n'a pas pu demander au plan de contrôle où écrire la sauvegarde.",
+  'The server refused the addresses it was given to write the backup.':
+    'Le serveur a refusé les adresses reçues pour écrire la sauvegarde.',
+  'The backup is larger than the 625 GiB that one upload holds.':
+    "La sauvegarde dépasse les 625 Gio qu'un envoi peut contenir.",
+  'The bucket does not hold what the server sent.':
+    'Le bucket ne contient pas ce que le serveur a envoyé.',
+  'The backup storage was removed.': 'Le stockage de sauvegarde a été retiré.',
+  'The server stopped answering.': 'Le serveur ne répond plus.',
+  'The agent of its server is too old to back up a database. Upgrade it on the Servers page, then try again.':
+    "L'agent de son serveur est trop ancien pour sauvegarder une base. Mettez-le à jour depuis la page Serveurs, puis réessayez.",
+  'The backup failed.': 'La sauvegarde a échoué.',
+  'The previous backup was still under way.': 'La sauvegarde précédente était encore en cours.',
+  'The database was not running.': 'La base ne tournait pas.',
+  'The server that holds the data of this database was removed.':
+    'Le serveur qui garde les données de cette base a été retiré.',
+  'The organization has no backup storage.': "L'organisation n'a pas de stockage de sauvegarde.",
   'New database': 'Nouvelle base de données',
   'New environment name': 'Nom du nouvel environnement',
   'New owner': 'Nouveau propriétaire',
