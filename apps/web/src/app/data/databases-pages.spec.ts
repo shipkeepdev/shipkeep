@@ -303,6 +303,8 @@ describe('the Databases pages (ADR 0038)', () => {
       };
       TestBed.inject(I18n).use('fr');
       await open(`/orgs/${ORG}/databases/new`);
+      expect(text()).toContain('Mémoire (Gio)');
+      expect(text()).not.toContain('GiB');
       type('name', 'pg-factures');
       refuse('database_not_placed', [
         { name: 'srv-par-1', reason: 'memory' },

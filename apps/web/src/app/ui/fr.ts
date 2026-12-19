@@ -184,7 +184,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Managed databases on your servers, reached only from their own environment.':
     'Bases gérées sur vos serveurs, joignables seulement depuis leur environnement.',
   'Measured {time}': 'Mesuré le {time}',
-  'Memory (GiB)': 'Mémoire (GiB)',
+  'Memory (GiB)': 'Mémoire (Gio)',
   MiB: 'Mio',
   'Never shown: each application that refers to this database receives it.':
     'Jamais affiché : chaque application qui utilise cette base le reçoit.',
@@ -620,7 +620,7 @@ export const FR: Readonly<Record<string, string>> = {
   Critical: 'Critiques',
   'Current password': 'Mot de passe actuel',
   detached: 'détaché',
-  'Disk (GiB)': 'Disque (GiB)',
+  'Disk (GiB)': 'Disque (Gio)',
   DNS: 'DNS',
   'Daily 02:00 · 30 d retention': 'Quotidienne 02:00 · rétention 30 j',
   'Danger zone': 'Zone de danger',
