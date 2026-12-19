@@ -62,12 +62,16 @@ describe('a new database', () => {
     expect(newDatabase({ name: 'old', engine: 'postgresql', major: '16' }).image).toMatch(
       /^postgres:16\./,
     );
+    for (const name of ['localhost-db', 'skills', 'ask-db'])
+      expect(newDatabase({ name, engine: 'postgresql' }).name).toBe(name);
   });
 
   it.each([
     [{ name: 'Billing' }, 'invalid_database_name'],
     [{ name: 'db; DROP' }, 'invalid_database_name'],
     [{ name: 'ab' }, 'invalid_database_name'],
+    [{ name: 'localhost' }, 'invalid_database_name'],
+    [{ name: 'sk-db' }, 'invalid_database_name'],
     [{ engine: 'mongodb' }, 'invalid_database_engine'],
     [{ major: '15' }, 'invalid_database_version'],
     [{ cpuMillis: 99 }, 'invalid_database_size'],

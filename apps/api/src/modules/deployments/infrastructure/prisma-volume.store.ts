@@ -18,6 +18,9 @@ export class PrismaVolumeStore implements VolumeStore {
       id: row.id,
       name: row.name,
       dockerName: row.dockerName,
+      sizeBytes: Number(row.sizeBytes),
+      usedBytes: row.usedBytes === null ? null : Number(row.usedBytes),
+      measuredAt: row.measuredAt,
       nodeId: row.nodeId,
       serverName: row.node.name,
       serverRemoved: row.node.status === 'removed',
@@ -47,6 +50,13 @@ export class PrismaVolumeStore implements VolumeStore {
 
   async attach(ids: readonly string[], now: Date): Promise<void> {
     await this.mark(ids, null, now);
+  }
+
+  async resize(id: string, sizeBytes: number, now: Date): Promise<void> {
+    await this.database.client.volume.updateMany({
+      where: { id },
+      data: { sizeBytes: BigInt(sizeBytes), updatedAt: now },
+    });
   }
 
   async detach(ids: readonly string[], now: Date): Promise<void> {

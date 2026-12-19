@@ -404,6 +404,11 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 }
 
 func (c *Client) request(ctx context.Context, client *http.Client, method, path string, body, out any) error {
+	return c.requestUpTo(ctx, maxBody, client, method, path, body, out)
+}
+
+// requestUpTo is request for an answer that may be larger than maxBody, up to limit.
+func (c *Client) requestUpTo(ctx context.Context, limit int, client *http.Client, method, path string, body, out any) error {
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -424,11 +429,11 @@ func (c *Client) request(ctx context.Context, client *http.Client, method, path 
 		return fmt.Errorf("docker %s: %w", method, err)
 	}
 	defer response.Body.Close() //nolint:errcheck // read-only body
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
+	data, err := io.ReadAll(io.LimitReader(response.Body, int64(limit)+1))
 	if err != nil {
 		return fmt.Errorf("read docker response: %w", err)
 	}
-	if len(data) > maxBody {
+	if len(data) > limit {
 		return errors.New("docker response too large")
 	}
 	switch {

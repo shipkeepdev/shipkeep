@@ -14,6 +14,8 @@ import { GenericContainer, getContainerRuntimeClient, Wait } from 'testcontainer
 const ROOT = resolve(__dirname, '../../../..');
 /** Containers the agent made for one application carry this label (SPEC 5.1). */
 const OWNER = 'shipkeep.application';
+/** Those of a managed database carry this one instead (ADR 0038). */
+export const DATABASE_OWNER = 'shipkeep.database';
 
 type Docker = Awaited<ReturnType<typeof getContainerRuntimeClient>>['container']['dockerode'];
 
@@ -29,8 +31,12 @@ export interface RealServer {
   get(host: string, path: string): Promise<{ status: number; body: string }>;
   /** Every start and end of the application's containers from now on, in Docker's order. */
   watch(applicationId: string): Promise<{ changes: Change[]; stop: () => void }>;
-  /** The application's containers in Docker, running or not. */
-  containers(applicationId: string): Promise<{ id: string; name: string; state: string }[]>;
+  /** The containers in Docker of an application, or of another `owner`, running or not. */
+  containers(id: string, owner?: string): Promise<{ id: string; name: string; state: string }[]>;
+  /** Has `close` remove what the agent makes for a database. */
+  adopt(databaseId: string): void;
+  /** Stops the agent and starts it again, on the state it left, as a reboot does. */
+  restartAgent(): Promise<void>;
   /** The agent's log, for a failed test. */
   log(): string;
   close(): Promise<void>;
@@ -55,7 +61,7 @@ export async function realServer(input: {
   const cleanups: (() => Promise<unknown>)[] = [
     () => rm(directory, { recursive: true, force: true }),
   ];
-  const applications = new Set<string>();
+  const owners = new Set<string>();
   let output = '';
   const close = async () => {
     const failures: unknown[] = [];
@@ -115,40 +121,47 @@ export async function realServer(input: {
       ].join('\n'),
     );
     // --dev: this machine's Docker has no egress proxy (ADR 0023), and the state stays here.
-    const agent: ChildProcess = spawn(binary, ['--dev', '--config', config], {
-      cwd: directory,
-      stdio: ['ignore', 'ignore', 'pipe'],
-    });
-    agent.stderr?.on('data', (data: Buffer) => {
-      output = (output + data.toString()).slice(-65_536);
-    });
-    cleanups.push(async () => {
+    const start = (): ChildProcess => {
+      const started = spawn(binary, ['--dev', '--config', config], {
+        cwd: directory,
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
+      started.stderr.on('data', (data: Buffer) => {
+        output = (output + data.toString()).slice(-65_536);
+      });
+      return started;
+    };
+    let agent = start();
+    const stop = async () => {
       if (agent.exitCode !== null) return;
       const exited = once(agent, 'exit');
       agent.kill('SIGTERM');
       await exited;
-    });
+    };
+    cleanups.push(stop);
     // Once the agent stopped, and before the network goes: what the tests left in Docker.
-    cleanups.splice(2, 0, () => forget(docker, applications));
+    cleanups.splice(2, 0, () => forget(docker, owners));
 
-    const containers: RealServer['containers'] = async (applicationId) =>
-      (
-        await docker.listContainers({
-          all: true,
-          filters: { label: [`${OWNER}=${applicationId}`] },
-        })
-      ).map(({ Id, Names, State }) => ({
-        id: Id,
-        name: (Names[0] ?? '').replace(/^\//, ''),
-        state: State,
-      }));
+    const containers: RealServer['containers'] = async (id, owner = OWNER) =>
+      (await docker.listContainers({ all: true, filters: { label: [`${owner}=${id}`] } })).map(
+        ({ Id, Names, State }) => ({
+          id: Id,
+          name: (Names[0] ?? '').replace(/^\//, ''),
+          state: State,
+        }),
+      );
     return {
       docker,
       containers,
       log: () => output,
       close,
+      adopt: (databaseId) => owners.add(`${DATABASE_OWNER}=${databaseId}`),
+      restartAgent: async () => {
+        await stop();
+        agent = start();
+      },
       async watch(applicationId) {
-        applications.add(applicationId);
+        owners.add(`${OWNER}=${applicationId}`);
         const stream = await docker.getEvents({
           filters: {
             type: ['container'],
@@ -187,10 +200,10 @@ export async function realServer(input: {
   }
 }
 
-/** Removes the containers and the volumes of these applications, whatever state they are in. */
-async function forget(docker: Docker, applications: ReadonlySet<string>): Promise<void> {
-  for (const id of applications) {
-    const filters = { label: [`${OWNER}=${id}`] };
+/** Removes the containers and the volumes these labels mark, whatever state they are in. */
+async function forget(docker: Docker, owners: ReadonlySet<string>): Promise<void> {
+  for (const owner of owners) {
+    const filters = { label: [owner] };
     for (const { Id } of await docker.listContainers({ all: true, filters }))
       await docker.getContainer(Id).remove({ force: true });
     for (const { Name } of (await docker.listVolumes({ filters })).Volumes)

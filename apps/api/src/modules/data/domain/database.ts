@@ -140,6 +140,12 @@ export function newDatabase(request: DatabaseRequest): NewDatabase {
       'invalid_database_name',
       'A database name has 3 to 40 lowercase letters, digits and hyphens, starts with a letter and does not end with a hyphen.',
     );
+  // Others answer to these on the network, so the agent refuses them: it would never start.
+  if (request.name === 'localhost' || request.name.startsWith('sk-'))
+    throw invalid(
+      'invalid_database_name',
+      'A database is not named localhost, and its name does not start with sk-: other things of its network have those names.',
+    );
   const engine = ENGINES.find(({ id }) => id === request.engine);
   if (!engine) throw invalid('invalid_database_engine', 'This engine is not offered.');
   const version =
