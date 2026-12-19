@@ -227,7 +227,7 @@ func (a *App) dbShow(ctx context.Context, name string, args []string) error {
 	_, _ = fmt.Fprintf(table, "Server\t%s\nCPU\t%dm\nMemory\t%s\nDisk\t%s\nAddress\t%s\nURL\t%s\n",
 		client.Clean(found.Server.Name), found.CPUMillis, binarySize(found.MemoryBytes), found.disk(),
 		address, fmt.Sprintf("%s://app:***@%s:%d/app", client.Clean(found.Engine), address, found.Port))
-	_, _ = fmt.Fprintf(table, "Last backup\t%s\nBackup schedule\t%s\n", found.Backup.last(), found.Backup.plan())
+	_, _ = fmt.Fprintf(table, "Last backup\t%s\nBackup schedule\t%s\nRestore tests\t%s\n", found.Backup.last(), found.Backup.plan(), found.Backup.RestoreTests.stand())
 	if err := table.Flush(); err != nil {
 		return fmt.Errorf("write the table: %w", err)
 	}

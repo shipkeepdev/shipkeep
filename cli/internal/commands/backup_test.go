@@ -200,6 +200,8 @@ func TestAScheduleIsShownSetAndRemoved(t *testing.T) {
 		// What is left out stays as it is, instead of going back to a default.
 		{[]string{"--cron", "30 4 * * 1"}, `{"cron":"30 4 * * 1","keep":30}`},
 		{[]string{"--keep", "7"}, `{"cron":"0 2 * * *","keep":7}`},
+		{[]string{"--restore-tests"}, `{"cron":"0 2 * * *","keep":30,"restoreTests":true}`},
+		{[]string{"--restore-tests=false"}, `{"cron":"0 2 * * *","keep":30,"restoreTests":false}`},
 	} {
 		if code := h.run(backupArgs("schedule orders-db", one.args...)...); code != 0 {
 			t.Fatalf("%v: exit %d: %s", one.args, code, h.err.String())
@@ -300,6 +302,7 @@ func TestBackupCommandsRefuseBadInputBeforeAnyRequest(t *testing.T) {
 		"two kinds of lists":  backupArgs("list", "--database", "orders-db", "--deleted"),
 		"name with a query":   backupArgs("list", "--database", "orders-db?x=1"),
 		"removed and changed": backupArgs("schedule orders-db", "--remove", "--keep", "3"),
+		"removed and tested":  backupArgs("schedule orders-db", "--remove", "--restore-tests"),
 		"nothing kept":        backupArgs("schedule orders-db", "--keep", "0"),
 		"too many kept":       backupArgs("schedule orders-db", "--keep", "366"),
 		"empty schedule":      backupArgs("schedule orders-db", "--cron", ""),
@@ -315,6 +318,59 @@ func TestBackupCommandsRefuseBadInputBeforeAnyRequest(t *testing.T) {
 		h := newHarness(t, func(http.ResponseWriter, *http.Request) {})
 		if code := h.run(args...); code != 2 || len(h.requests) != 0 {
 			t.Errorf("%s: exit %d, sent %v", name, code, h.requests)
+		}
+	}
+}
+
+func TestRestoreTestsSayHowTheyStandAndWhatTheyProve(t *testing.T) {
+	t.Parallel()
+	message := "The archive is not in the bucket any more."
+	noRoom := "The server had no disk space left for the restored data beside what it holds."
+	ended := "2026-12-16T02:05:00Z"
+	for _, one := range []struct {
+		want  string
+		tests map[string]any
+	}{
+		{"off", map[string]any{"enabled": false, "level": "off"}},
+		{"every week, the next test comes with the backup of 2026-12-20 02:00 UTC", map[string]any{
+			"enabled": true, "level": "pending", "nextAt": "2026-12-20T02:00:00Z",
+		}},
+		{"every week, the last test passed 2026-12-16 02:05 UTC. The last test was not run: " + noRoom, map[string]any{
+			"enabled": true, "level": "current", "lastPassedAt": ended,
+			"last": map[string]any{"state": "skipped", "message": noRoom},
+		}},
+		{"every week, but no test has passed lately", map[string]any{"enabled": true, "level": "late"}},
+		{"every week, and the last backup tested would not come back: " + message, map[string]any{
+			"enabled": true, "level": "failed", "last": map[string]any{"state": "failed", "message": message},
+		}},
+		// An earlier one failed, and the server had no room for the next: each keeps its own reason.
+		{"every week, and the last backup tested would not come back. The last test was not run: " + noRoom, map[string]any{
+			"enabled": true, "level": "failed", "last": map[string]any{"state": "skipped", "message": noRoom},
+		}},
+	} {
+		standing := map[string]any{"lastSucceededAt": nil, "level": "never", "schedule": nil, "restoreTests": one.tests}
+		h := backupServer(t, standing, nil)
+		if code := h.run(backupArgs("schedule orders-db")...); code != 0 || !strings.Contains(h.out.String(), "Restore tests: "+one.want+"\n") {
+			t.Fatalf("exit %d: %q, want %q", code, h.out.String(), one.want)
+		}
+	}
+	tested := func(state string, why any) map[string]any {
+		return aBackup("succeeded", map[string]any{"restoreTest": map[string]any{"state": state, "message": why, "expectedTables": 12}})
+	}
+	uncounted := aBackup("succeeded", map[string]any{"restoreTest": map[string]any{"state": "passed", "message": nil, "expectedTables": nil}})
+	h := backupServer(t, nil, map[string][]any{"GET " + base + "/backups": {listOf(
+		tested("passed", nil), tested("failed", message), tested("skipped", noRoom), tested("running", nil), aBackup("succeeded", nil), uncounted,
+	)}})
+	if code := h.run(backupArgs("list")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")[1:]
+	for index, want := range []string{
+		"succeeded, and a test restored it", "succeeded, but it would not come back: " + message, "succeeded", "succeeded, being tested", "succeeded",
+		"succeeded, and a test restored it; its tables were not compared, as the backup did not record how many it has",
+	} {
+		if !strings.HasSuffix(lines[index], " "+want) {
+			t.Fatalf("line %d = %q, want %q", index, lines[index], want)
 		}
 	}
 }
