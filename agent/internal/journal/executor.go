@@ -46,6 +46,9 @@ const (
 	// BuildLane holds builds, which use BuildKit and the registry only: a long build leaves the
 	// server's other actions free to run.
 	BuildLane
+	// CopyLane holds backups and restores (ADR 0038): reads of one database or volume that can last
+	// hours. Each marks what it copies (intentlock.Locks.Copy), so no other lane stops or removes it.
+	CopyLane
 	laneCount
 )
 

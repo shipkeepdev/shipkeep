@@ -33,7 +33,7 @@ import {
 import { RegistryGrants } from '../../registries/application/registry-grants';
 import { DOCKER_HUB_SERVER, type RegistryLogin } from '../../registries/domain/registry-credential';
 import { SECRET_STORE, type SecretStore } from '../../secrets/application/ports';
-import { containerName } from '../domain/container-plan';
+import { containerName, type HealthPlan, healthPlan } from '../domain/container-plan';
 import { onNetwork } from '../domain/private-addresses';
 import {
   acceptsDockerHubCredentials,
@@ -404,6 +404,7 @@ export class DeploymentPipeline {
         previous,
         previousHosts: [...(servedBy?.config.domains ?? [])],
         serving: previous.filter((a) => a.releaseId === servedBy?.id),
+        servingHealth: servedBy ? servingHealth(servedBy) : null,
         volumes: releaseVolumes(release.config, volumes, ownReplicas[0]?.nodeId),
         steps,
       },
@@ -806,6 +807,19 @@ export class DeploymentPipeline {
       },
       occurredAt: now,
     });
+  }
+}
+
+/**
+ * The health check of the release that serves. One that cannot be read counts as none: it must
+ * never keep that release from coming back.
+ */
+function servingHealth(release: Release): HealthPlan | null {
+  try {
+    return healthPlan(release.config);
+  } catch (error: unknown) {
+    if (!isDomainError(error)) throw error;
+    return null;
   }
 }
 
