@@ -38,7 +38,7 @@ const SCHEDULE = BACKUPS.replace(/backups$/, 'backup-schedule');
 const PROTECTED =
   'backup_schedule_protected: changing or removing a schedule takes database.delete too, since it decides which backups are kept.';
 
-/** Backups of a managed database (ADR 0038, section 6). No route returns an archive or a key. */
+/** Backups of managed databases (ADR 0038, section 6). No route returns an archive or a key. */
 @ApiTags('backups')
 @ApiCookieAuth('session')
 @ApiBearerAuth('apiToken')
@@ -102,7 +102,7 @@ export class BackupController {
     );
   }
 
-  /** Every backup of the environment, those of deleted databases included. */
+  /** Every backup of the environment, those of deleted databases and volumes included. */
   @Get(ENVIRONMENT_BACKUPS)
   @RequireTenant('environment.read', 'environment')
   @AllowApiToken('environment.read')
@@ -117,8 +117,8 @@ export class BackupController {
   }
 
   /**
-   * Removes a backup, and its archive when Shipkeep is the one that removes them. It can be restored
-   * no more.
+   * Removes a backup of a database, and its archive when Shipkeep is the one that removes them. It
+   * can be restored no more.
    */
   @Post(`${ENVIRONMENT_BACKUPS}/:backupId/remove`)
   @HttpCode(204)
@@ -133,6 +133,7 @@ export class BackupController {
     return this.backups.remove(
       resourceContext(request),
       { organizationId, projectId, environmentId },
+      'database',
       backupId,
       new Secret(body.confirmation),
     );

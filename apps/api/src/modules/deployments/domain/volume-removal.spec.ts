@@ -26,6 +26,7 @@ const volume = (overrides: Partial<OwnedVolume> = {}): OwnedVolume => ({
   database: null,
   project: { id: 'p1', name: 'shop' },
   environment: { id: 'e1', name: 'production' },
+  backup: null,
   ...overrides,
 });
 

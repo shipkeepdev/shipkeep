@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getContainerRuntimeClient } from 'testcontainers';
 
 import { BACKUP_HTTPS, type BackupHttps } from '../modules/backups/backups.module';
@@ -24,6 +25,8 @@ export interface BackedUpServer {
   readonly server: RealServer;
   /** What stands before the storage, where the requests of the server can be held. */
   readonly front: Awaited<ReturnType<typeof httpsFront>>;
+  /** An archive as the bucket holds it, encrypted. */
+  archive(objectKey: string): Promise<Buffer>;
   until(what: string, ready: () => Promise<boolean>): Promise<void>;
   /** Runs SQL in a database's own container, as its administrator. */
   psql(databaseId: string, ...statements: string[]): Promise<string>;
@@ -124,7 +127,22 @@ export async function backedUpServer(): Promise<BackedUpServer> {
       if (exitCode !== 0) throw new Error(`psql failed: ${output}`);
       return output.trim();
     };
-    return { fixture, server, front, until, psql, close };
+    const direct = new S3Client({
+      endpoint: env['SHIPKEEP_BACKUP_S3_ENDPOINT'],
+      region: 'us-east-1',
+      forcePathStyle: true,
+      credentials: {
+        accessKeyId: env['SHIPKEEP_BACKUP_S3_ACCESS_KEY_ID'] ?? '',
+        secretAccessKey: env['SHIPKEEP_BACKUP_S3_SECRET_ACCESS_KEY'] ?? '',
+      },
+    });
+    closing.push(() => Promise.resolve(direct.destroy()));
+    const archive = async (Key: string): Promise<Buffer> => {
+      const Bucket = env['SHIPKEEP_BACKUP_S3_BUCKET'];
+      const { Body } = await direct.send(new GetObjectCommand({ Bucket, Key }));
+      return Buffer.from((await Body?.transformToByteArray()) ?? []);
+    };
+    return { fixture, server, front, archive, until, psql, close };
   } catch (error: unknown) {
     // Why it did not start is what matters, not what then failed to close.
     await close().catch(() => undefined);

@@ -1,6 +1,8 @@
 import { type ShipkeepConfig, volumePath } from '@shipkeep/config-schema';
 import { ConflictError, type PlacementRejection, usageLevel } from '@shipkeep/domain';
 
+import type { DatabaseBackups } from '../../data/application/ports';
+
 import { sizeBytes } from './container-plan';
 import { type RemovalAsked, volumeRemoval } from './volume-removal';
 
@@ -41,6 +43,8 @@ export interface OwnedVolume extends StoredVolume {
   readonly database: Named | null;
   readonly project: Named;
   readonly environment: Named;
+  /** Its backups; null for a database's, whose backups are its own. */
+  readonly backup: DatabaseBackups | null;
 }
 
 /** One of a release's `volumes`, as its containers mount it. */

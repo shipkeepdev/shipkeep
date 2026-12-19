@@ -78,6 +78,7 @@ describe('server view (#264)', () => {
       database: null,
       project: { id: 'p1', name: 'Shop' },
       environment: { id: 'e1', name: 'production' },
+      backup: null,
       ...over,
     });
     const warnings = (items: readonly ServerVolume[]) =>

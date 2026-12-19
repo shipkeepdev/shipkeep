@@ -81,6 +81,8 @@ function world(
     environment?: ReadonlyMap<string, EnvironmentOnServer>;
     /** The application's volumes when the deployment starts (ADR 0038). */
     volumes?: StoredVolume[];
+    /** A backup keeps the application paused (ADR 0038). */
+    paused?: boolean;
     /** The databases its configuration refers to (ADR 0038). */
     databases?: ReferencedDatabase[];
     /** One of them deleted before a container gets its connection string. */
@@ -399,6 +401,7 @@ function world(
               ),
             ),
     },
+    { pausing: () => Promise.resolve(options.paused ?? false) },
   );
 
   /** Agents finish every queued action successfully. */

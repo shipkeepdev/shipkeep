@@ -24,8 +24,10 @@ import {
 import {
   type Application,
   type ApplicationTarget,
+  assertBackupTarget,
   assertConfigApplied,
   assertDomainsAvailable,
+  backsUpVolumes,
 } from '../../apps/domain/application';
 import { domainsReleased } from '../../apps/domain/domain-events';
 import { ConfirmationVerifier } from '../../confirmations/application/confirmation-verifier';
@@ -165,6 +167,7 @@ export class DeploymentCommands {
         // is one saved before the fields no deployment applies were refused.
         assertDomainsAvailable(application.config, [this.controlPlaneHost]);
         assertConfigApplied(application.config);
+        await this.assertBackupTarget(application);
         const draft = releaseDraft(application.config, this.built(application));
         await this.assertReferences(application, draft, application.config);
         const running = await this.store.active(application.id);
@@ -240,6 +243,7 @@ export class DeploymentCommands {
     }
     assertDomainsAvailable(application.config, [this.controlPlaneHost]);
     assertConfigApplied(application.config);
+    await this.assertBackupTarget(application);
     const draft = releaseDraft(application.config, this.built(application));
     await this.assertReferences(application, draft, application.config);
     if (await this.store.active(application.id)) return 'busy';
@@ -523,6 +527,12 @@ export class DeploymentCommands {
     );
     // Committed with the removals it asked for: the deletion itself is refused for now.
     if (outcome === 'cleanup_requested') throw applicationCleanupPending();
+  }
+
+  /** A schedule whose target went since it was saved would make no backup. */
+  private async assertBackupTarget({ organizationId, config }: Application): Promise<void> {
+    if (backsUpVolumes(config))
+      assertBackupTarget(config, await this.applications.hasBackupTarget(organizationId));
   }
 
   /** What the release refers to is there: its secrets are set, and its databases run. */

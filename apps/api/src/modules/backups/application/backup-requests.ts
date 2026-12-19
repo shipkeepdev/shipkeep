@@ -18,14 +18,28 @@ import {
   agentsWithoutDatabases,
   runsDatabases,
 } from '../../data/domain/database';
-import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
+import {
+  PIPELINE_STORE,
+  type PipelineStore,
+  VOLUME_STORE,
+  type VolumeStore,
+} from '../../deployments/application/ports';
 import { type NodeStatus, observedStatus } from '../../fleet/domain/node';
 import { ExternalOperations } from '../../operations/application/external-operations';
-import type { Backup } from '../domain/backup';
+import {
+  type Backup,
+  type BackupSubject,
+  copiedName,
+  ofDatabase,
+  ofVolume,
+} from '../domain/backup';
 import { archiveKey, partSize } from '../domain/backup-upload';
 
+import { BackupSources, copiable } from './backup-sources';
 import {
   type BackedUpDatabase,
+  type BackedUpEnvironment,
+  type BackedUpVolume,
   BACKUP_STORE,
   BACKUP_TARGET_STORE,
   BACKUP_WAKER,
@@ -51,17 +65,16 @@ export class BackupRequests {
     @Inject(BACKUP_TARGET_STORE) private readonly targets: BackupTargetStore,
     @Inject(BACKUP_WAKER) private readonly waker: BackupWaker,
     @Inject(DATABASE_STORE) private readonly databases: DatabaseStore,
+    @Inject(VOLUME_STORE) private readonly volumes: VolumeStore,
     @Inject(PIPELINE_STORE) private readonly pipeline: PipelineStore,
+    private readonly sources: BackupSources,
     private readonly operations: ExternalOperations,
     private readonly events: DomainEventBus,
   ) {}
 
-  async record(
-    path: BackedUpDatabase,
-    { actor, scheduleId }: BackupRequester,
-    now: Date,
-  ): Promise<Backup> {
-    const { organizationId, projectId, environmentId, databaseId } = path;
+  /** Of a running database. */
+  async record(path: BackedUpDatabase, by: BackupRequester, now: Date): Promise<Backup> {
+    const { databaseId } = path;
     // Neither stopped nor backed up by anyone else between here and the backup's own row.
     await this.databases.lock(databaseId);
     const stored = await this.databases.find(path, databaseId);
@@ -79,13 +92,78 @@ export class BackupRequests {
         'Only a running database can be backed up: start it, then try again.',
         { state: database.state },
       );
-    if (await this.store.underway(databaseId))
+    if (await this.store.underway({ databaseId })) throw backupRunning('database');
+    const { id, name: databaseName, engine, major, cpuMillis, memoryBytes, diskBytes } = database;
+    return this.begin(
+      path,
+      ofDatabase({ databaseId: id, databaseName, engine, major, cpuMillis, memoryBytes }),
+      { nodeId: place.nodeId, diskBytes },
+      (await this.store.lastSize({ databaseId })) ?? diskBytes,
+      by,
+      now,
+    );
+  }
+
+  /** Of a volume of an application, attached or not, running or not. */
+  async recordVolume(
+    path: BackedUpVolume,
+    { pause, ...by }: BackupRequester & { readonly pause: boolean },
+    now: Date,
+  ): Promise<Backup> {
+    const { volumeId } = path;
+    // Neither deleted nor backed up by anyone else between here and the backup's own row.
+    const found = await this.volumes.lock(path, volumeId);
+    if (!found) throw new NotFoundError('volume');
+    const { volume } = found;
+    // Its files alone would be no backup of a database at work.
+    if (volume.database)
       throw new ConflictError(
-        'backup_running',
-        'A backup of this database is already under way: wait until it ends, or cancel it.',
+        'volume_of_database',
+        'This volume holds a managed database: back the database up instead.',
       );
+    if (volume.serverRemoved)
+      throw new ConflictError(
+        'volume_server_removed',
+        'The server that holds this volume was removed, so it cannot be backed up.',
+      );
+    if (!copiable(volume, now))
+      throw new ConflictError(
+        'volume_not_ready',
+        'This volume is not on its server yet, or is being deleted: there is nothing to back up.',
+      );
+    if (await this.store.underway({ volumeId })) throw backupRunning('volume');
+    if (pause && (await this.sources.deploying(volume)))
+      throw new ConflictError(
+        'application_deploying',
+        'A deployment of this application is under way, and a backup with backup.pause would freeze it: try again once it has ended.',
+      );
+    return this.begin(
+      path,
+      ofVolume({
+        applicationId: volume.application?.id ?? null,
+        applicationName: volume.application?.name ?? null,
+        volumeId,
+        volumeName: volume.name,
+        pause,
+      }),
+      { nodeId: volume.nodeId, diskBytes: volume.sizeBytes },
+      (await this.store.lastSize({ volumeId })) ?? volume.usedBytes ?? volume.sizeBytes,
+      by,
+      now,
+    );
+  }
+
+  /** Records it, to the default target, in parts that fit `expectedBytes`. */
+  private async begin(
+    { organizationId, projectId, environmentId }: BackedUpEnvironment,
+    subject: BackupSubject,
+    { nodeId, diskBytes }: { readonly nodeId: string; readonly diskBytes: number },
+    expectedBytes: number,
+    { actor, scheduleId }: BackupRequester,
+    now: Date,
+  ): Promise<Backup> {
     // A person is told at once. A scheduled backup waits for the server, and fails if it stays away.
-    if (!scheduleId) await this.assertServer(organizationId, place.nodeId, now);
+    if (!scheduleId) await this.assertServer(organizationId, nodeId, now);
     // Nobody removes the target, or makes another one the default, meanwhile.
     await this.targets.lock(organizationId);
     const target = (await this.targets.list(organizationId)).find((each) => each.isDefault);
@@ -93,8 +171,7 @@ export class BackupRequests {
     const id = uuidv7();
     const objectKey = archiveKey({
       prefix: target.prefix,
-      databaseId,
-      databaseName: database.name,
+      of: subject,
       backupId: id,
       attempt: 1,
       createdAt: now,
@@ -109,17 +186,12 @@ export class BackupRequests {
       now,
     );
     const backup: Backup = {
+      ...subject,
       id,
       organizationId,
       projectId,
       environmentId,
-      databaseId,
-      databaseName: database.name,
-      engine: database.engine,
-      major: database.major,
-      cpuMillis: database.cpuMillis,
-      memoryBytes: database.memoryBytes,
-      diskBytes: database.diskBytes,
+      diskBytes,
       targetId: target.id,
       endpoint: target.endpoint,
       bucket: target.bucket,
@@ -132,7 +204,7 @@ export class BackupRequests {
       operationId,
       actionId: null,
       uploadId: null,
-      partSizeBytes: partSize((await this.store.lastSize(databaseId)) ?? database.diskBytes),
+      partSizeBytes: partSize(expectedBytes),
       sizeBytes: null,
       sha256: null,
       parts: null,
@@ -164,8 +236,16 @@ export class BackupRequests {
         'server_unreachable',
         `The server ${node.name} does not answer: a backup needs it connected.`,
       );
+    // The same release of the agent brought both.
     if (!runsDatabases(node.facts['agent_version'])) throw agentsWithoutDatabases([node.name]);
   }
+}
+
+function backupRunning(what: 'database' | 'volume'): ConflictError {
+  return new ConflictError(
+    'backup_running',
+    `A backup of this ${what} is already under way: wait until it ends, or cancel it.`,
+  );
 }
 
 export function backupTargetMissing(): ConflictError {
@@ -175,7 +255,7 @@ export function backupTargetMissing(): ConflictError {
   );
 }
 
-/** An event of a database about one of its backups: never a key, an address or a secret. */
+/** An event of what is backed up about one of its backups: never a key, an address or a secret. */
 export function backupEvent(
   what: string,
   backup: Backup,
@@ -183,16 +263,19 @@ export function backupEvent(
   now: Date,
   payload: Readonly<Record<string, unknown>> = {},
 ): DomainEvent {
+  const { subject, organizationId, projectId, environmentId } = backup;
   return createEvent({
-    type: `database.${what}`,
-    organizationId: backup.organizationId,
+    type: `${subject}.${what}`,
+    organizationId,
     actor,
-    target: { type: 'database', id: backup.databaseId ?? backup.id },
+    target: { type: subject, id: backup.databaseId ?? backup.volumeId ?? backup.id },
     payload: {
-      projectId: backup.projectId,
-      environmentId: backup.environmentId,
-      databaseId: backup.databaseId,
-      name: backup.databaseName,
+      projectId,
+      environmentId,
+      ...(subject === 'database'
+        ? { databaseId: backup.databaseId }
+        : { applicationId: backup.applicationId, volumeId: backup.volumeId }),
+      name: copiedName(backup),
       backupId: backup.id,
       ...payload,
     },

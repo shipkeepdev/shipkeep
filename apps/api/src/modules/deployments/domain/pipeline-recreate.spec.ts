@@ -89,6 +89,8 @@ class World {
   /** The release's volumes: recorded once claimed, then made on the servers. */
   volumes: ReleaseVolume[];
   readonly made = new Set<string>();
+  /** A backup reads the volumes, and keeps what uses them paused. */
+  paused = false;
   problem: string | null = null;
 
   constructor(
@@ -143,6 +145,7 @@ class World {
       serving: this.serving,
       servingHealth: healthPlan(this.config),
       volumes: this.volumes,
+      paused: this.paused,
       steps: new Map([...this.outcomes]),
     };
   }
@@ -425,6 +428,20 @@ describe('a recreate deployment (ADR 0038)', () => {
       `stop:${PREVIOUS[0]?.container ?? ''}`,
       `stop:${PREVIOUS[1]?.container ?? ''}`,
     ]);
+  });
+
+  it('waits for a backup that keeps the application paused before anything stops', () => {
+    const world = new World(withVolumes);
+    world.paused = true;
+    for (let round = 0; round < 40; round++) {
+      world.decide();
+      for (const asked of world.unsettled()) world.finish(asked);
+    }
+    // The volumes are there, and the previous release still has its route.
+    expect(world.deployment.state).toBe('stopping');
+    expect(world.log.at(-1)).toMatch(/^volume:/);
+    world.paused = false;
+    expect(simulate(world).deployment.state).toBe('succeeded');
   });
 
   it('asks for a volume its server made before as one that must exist, and starts nothing without it', () => {

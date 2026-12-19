@@ -255,6 +255,13 @@ export const VOLUME_COPIES = Symbol('VolumeCopies');
 /** The copies of volumes under way on servers (AgentActions); runs inside `runTenant`. */
 export interface VolumeCopies {
   copying(organizationId: string, nodeId: string, dockerName: string, now: Date): Promise<boolean>;
+  /** Whether a backup keeps what uses one of these volumes paused. */
+  pausing(
+    organizationId: string,
+    nodeId: string,
+    dockerNames: readonly string[],
+    now: Date,
+  ): Promise<boolean>;
 }
 
 export const VOLUME_STORE = Symbol('VolumeStore');

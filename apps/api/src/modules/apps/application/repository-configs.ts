@@ -24,8 +24,10 @@ import {
   type ApplicationRepository,
   type ApplicationTarget,
   applicationConfig,
+  assertBackupTarget,
   assertDomainsAvailable,
   assertSameName,
+  backsUpVolumes,
   canonicalJson,
 } from '../domain/application';
 import { configChangeResult, type ConfigChangeIntent } from '../domain/config-change';
@@ -212,9 +214,11 @@ export class RepositoryConfigs {
       replay.replayed = true;
       return this.finish(context, target, earlier);
     }
-    const mode = await this.transaction.runTenant(organizationId, () =>
-      this.store.writeMode(target),
-    );
+    const mode = await this.transaction.runTenant(organizationId, async () => {
+      if (backsUpVolumes(config.config))
+        assertBackupTarget(config.config, await this.store.hasBackupTarget(organizationId));
+      return this.store.writeMode(target);
+    });
     const { repository } = application;
     const where = location(repository);
     const changeId = configChangeId(where, blobSha, document);

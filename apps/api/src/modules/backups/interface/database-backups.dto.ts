@@ -51,7 +51,8 @@ export class DatabaseBackupsDto {
   })
   lastSucceededAt!: string | null;
   @ApiProperty({
-    description: 'Its server may be copying it: it is then neither stopped nor changed.',
+    description:
+      'Its server may be copying it: a database is then neither stopped nor changed, and a volume is not deleted.',
   })
   underway!: boolean;
   @ApiProperty({
@@ -63,7 +64,7 @@ export class DatabaseBackupsDto {
   @ApiProperty({ type: BackupScheduleDto, nullable: true }) schedule!: BackupScheduleDto | null;
 }
 
-/** What a database shows of its backups (ADR 0038, section 6), its times worked out. */
+/** What a database or a volume shows of its backups (ADR 0038, section 6), its times worked out. */
 export function databaseBackupsDto(
   { lastSucceededAt, underway, schedule }: DatabaseBackups,
   now = new Date(),

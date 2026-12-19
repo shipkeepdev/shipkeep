@@ -306,9 +306,9 @@ describe('volumes of an application with PostgreSQL', () => {
       .post(`${fixture.environment}/applications`, 'owner', {
         config: { ...base, volumes: [{ name: 'data', path: '/data', backup }] },
       })
-      .expect(400);
+      .expect(409);
     expect(refused.body).toMatchObject({
-      code: 'unsupported_config_field',
+      code: 'backup_target_missing',
       details: { field: '/volumes/0/backup' },
     });
   });

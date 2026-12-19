@@ -80,6 +80,8 @@ import {
   type PipelineStore,
   REFERENCED_DATABASES,
   type ReferencedDatabases,
+  VOLUME_COPIES,
+  type VolumeCopies,
 } from './ports';
 import { ApplicationVolumes } from './application-volumes';
 import { WorkloadNetworks } from './workload-networks';
@@ -142,6 +144,7 @@ export class DeploymentPipeline {
     private readonly networks: WorkloadNetworks,
     private readonly volumes: ApplicationVolumes,
     @Inject(REFERENCED_DATABASES) private readonly databases: ReferencedDatabases,
+    @Inject(VOLUME_COPIES) private readonly copies: Pick<VolumeCopies, 'pausing'>,
   ) {}
 
   /**
@@ -394,6 +397,16 @@ export class DeploymentPipeline {
     // maintenance change keeps the release, and so its hostnames.
     const servedBy = maintenance ? release : await this.newestRelease(previous, release.id);
     const volumes = release.config.volumes?.length ? await this.volumes.of(application.id) : [];
+    const mounted = volumes.filter((volume) => volume.detachedAt === null);
+    const paused =
+      (deployment.state === 'stopping' || deployment.state === 'draining') &&
+      mounted.length > 0 &&
+      (await this.copies.pausing(
+        application.organizationId,
+        mounted[0].nodeId,
+        mounted.map((volume) => volume.dockerName),
+        now,
+      ));
     return {
       application,
       previousReleases: maintenance ? [] : [...new Set(replaced.map((a) => a.releaseId))],
@@ -426,6 +439,7 @@ export class DeploymentPipeline {
         serving: previous.filter((a) => a.releaseId === servedBy?.id),
         servingHealth: servedBy ? servingHealth(servedBy) : null,
         volumes: releaseVolumes(release.config, volumes, ownReplicas[0]?.nodeId),
+        paused,
         steps,
       },
     };

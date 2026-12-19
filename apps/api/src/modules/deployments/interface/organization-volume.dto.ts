@@ -1,6 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsString, Length, Matches, ValidateIf } from 'class-validator';
 
+import {
+  DatabaseBackupsDto,
+  databaseBackupsDto,
+} from '../../backups/interface/database-backups.dto';
 import { EnvironmentPathDto } from '../../organizations/interface/resource.dto';
 import type { OwnedVolume } from '../domain/volumes';
 
@@ -66,6 +70,13 @@ export class OrganizationVolumeDto extends VolumeDto {
   database!: NamedRefDto | null;
   @ApiProperty({ type: NamedRefDto }) project!: NamedRefDto;
   @ApiProperty({ type: NamedRefDto }) environment!: NamedRefDto;
+  @ApiProperty({
+    type: DatabaseBackupsDto,
+    nullable: true,
+    description:
+      'Its backups, and the schedule that volumes[].backup gives it. Null for the volume of a managed database, which shows its own.',
+  })
+  backup!: DatabaseBackupsDto | null;
 }
 export class OrganizationVolumeListDto {
   @ApiProperty({ type: [OrganizationVolumeDto], description: 'The fullest first, at most 200.' })
@@ -79,5 +90,6 @@ export function organizationVolumeDto(volume: OwnedVolume): OrganizationVolumeDt
     database: volume.database && { ...volume.database },
     project: { ...volume.project },
     environment: { ...volume.environment },
+    backup: volume.backup && databaseBackupsDto(volume.backup),
   });
 }
