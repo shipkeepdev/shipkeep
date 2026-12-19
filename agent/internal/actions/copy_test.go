@@ -15,9 +15,11 @@ import (
 func TestNothingIsStoppedOrRemovedWhileItIsCopied(t *testing.T) {
 	const name = "sk-db-r1-0"
 	for action, request := range map[string]*agentv1.ActionRequest{
-		"stop":          {Action: &agentv1.ActionRequest_StopContainer{StopContainer: &agentv1.StopContainer{ContainerId: name}}},
-		"remove":        {Action: &agentv1.ActionRequest_RemoveContainer{RemoveContainer: &agentv1.RemoveContainer{ContainerId: name}}},
-		"remove volume": {Action: &agentv1.ActionRequest_RemoveVolume{RemoveVolume: &agentv1.RemoveVolume{Name: name, ConfirmationToken: wellformed}}},
+		"stop":   {Action: &agentv1.ActionRequest_StopContainer{StopContainer: &agentv1.StopContainer{ContainerId: name}}},
+		"remove": {Action: &agentv1.ActionRequest_RemoveContainer{RemoveContainer: &agentv1.RemoveContainer{ContainerId: name}}},
+		// With its volumes, the removal has a confirmation to spend.
+		"remove with volumes": {Action: &agentv1.ActionRequest_RemoveContainer{RemoveContainer: &agentv1.RemoveContainer{ContainerId: name, RemoveVolumes: true, ConfirmationToken: wellformed}}},
+		"remove volume":       {Action: &agentv1.ActionRequest_RemoveVolume{RemoveVolume: &agentv1.RemoveVolume{Name: name, ConfirmationToken: wellformed}}},
 	} {
 		t.Run(action, func(t *testing.T) {
 			engine := newFakeEngine()

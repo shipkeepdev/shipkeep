@@ -127,6 +127,8 @@ type signer struct {
 	base  string
 	asked [][2]uint32
 	next  func(call int, first, count uint32) (*agentv1.SignTransferResponse, error)
+	// hangs keeps each question until its context ends.
+	hangs bool
 }
 
 func (s *signer) address(part uint32) string {
@@ -141,9 +143,13 @@ func (s *signer) sign(first, count uint32) *agentv1.SignTransferResponse {
 	return answer
 }
 
-func (s *signer) SignTransfer(_ context.Context, action string, first, count uint32) (*agentv1.SignTransferResponse, error) {
+func (s *signer) SignTransfer(ctx context.Context, action string, first, count uint32) (*agentv1.SignTransferResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.hangs {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	if action != testAction {
 		return nil, status.Error(codes.NotFound, "transfer not found")
 	}
@@ -485,7 +491,9 @@ func TestUploadAsksForAddressesAsItGoes(t *testing.T) {
 
 	// Out of reach for a while: the copy goes on once it is back.
 	w = newWorld(t)
-	outage := []error{errors.New("no gateway session"), status.Error(codes.Unavailable, "down"), status.Error(codes.DeadlineExceeded, "slow"), status.Error(codes.Internal, "hostile words")}
+	// The certificate of a server is renewed on the same connection: the old one is refused until the next
+	// session, and what it asked meanwhile with it.
+	outage := []error{errors.New("no gateway session"), status.Error(codes.Unauthenticated, "revoked"), status.Error(codes.Unavailable, "down"), status.Error(codes.DeadlineExceeded, "slow"), status.Error(codes.Internal, "hostile words")}
 	w.signer.next = func(call int, first, count uint32) (*agentv1.SignTransferResponse, error) {
 		if call <= len(outage) {
 			return nil, outage[call-1]
@@ -496,10 +504,17 @@ func TestUploadAsksForAddressesAsItGoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.client.waits.patience = 20 * time.Millisecond
-	w.signer.next = func(int, uint32, uint32) (*agentv1.SignTransferResponse, error) { return nil, outage[1] }
+	w.signer.next = func(int, uint32, uint32) (*agentv1.SignTransferResponse, error) { return nil, outage[2] }
 	started := time.Now()
 	if _, err := w.client.Upload(t.Context(), w.job, from(random(t, 10))); !errors.Is(err, ErrNoAddress) || time.Since(started) > 5*time.Second {
 		t.Fatalf("%v after %v", err, time.Since(started))
+	}
+	// The patience covers the question itself, not only the pauses between two.
+	w.signer.hangs = true
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if _, err := w.client.Upload(ctx, w.job, from(random(t, 10))); !errors.Is(err, ErrNoAddress) || ctx.Err() != nil {
+		t.Fatalf("a question that hangs: %v", err)
 	}
 
 	for name, next := range map[string]func(answer *agentv1.SignTransferResponse) (*agentv1.SignTransferResponse, error){
