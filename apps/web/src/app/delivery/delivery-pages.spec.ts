@@ -552,7 +552,7 @@ describe('delivery screens', () => {
 
     it('warns about a volume past its size, and shows each one’s use (ADR 0038)', async () => {
       const config = { ...application.config, volumes: [{ name: 'data', path: '/data' }] };
-      let items = [{ ...volume, usedBytes: 6 * 2 ** 30, usage: 'over' }];
+      let items: (typeof volume)[] = [{ ...volume, usedBytes: 6 * 2 ** 30, usage: 'over' }];
       routes = {
         [`GET ${BASE}/applications/${APP}`]: () => json({ ...application, config }),
         [`GET ${BASE}/applications/${APP}/deployments`]: () => json({ items: [] }),

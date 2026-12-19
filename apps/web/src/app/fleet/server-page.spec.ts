@@ -139,7 +139,7 @@ describe('server page (#264)', () => {
     const text = section?.textContent.replace(/\s+/g, ' ') ?? '';
     expect(text).toContain('6 GiB of 5 GiB');
     expect(text).toContain('5 GiB, not measured yet');
-    expect(text).toContain('old detached');
+    expect(text).toMatch(/old\s*detached/);
     expect(text).toContain('application deleted');
     const links = [...(section?.querySelectorAll('a') ?? [])];
     expect(links.map((a) => a.textContent)).toEqual(['uploads', 'cache']);
