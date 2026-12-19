@@ -1612,6 +1612,7 @@ export const FR: Readonly<Record<string, string>> = {
     'Lire les environnements, applications et déploiements',
   'Read projects': 'Lire les projets',
   'Read the organization': "Lire l'organisation",
+  'Table of the recent deployments': 'Tableau des déploiements récents',
   'Recent deployments': 'Déploiements récents',
   Recipients: 'Destinataires',
   'Recovery code': 'Code de récupération',
