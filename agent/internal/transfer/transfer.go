@@ -42,29 +42,32 @@ const (
 	recipientLength = 1959
 )
 
-// failure is why a copy stopped: a code for the journal and a fixed text, never an address, a key,
+// Error is why a copy stopped: a code for the journal and a fixed text, never an address, a key,
 // or the words of a storage or of the control plane.
-type failure struct{ cause, text string }
+type Error struct{ cause, text string }
 
-func (f failure) Error() string { return f.text }
+func (e Error) Error() string { return e.text }
 
 // Cause is the code the journal keeps.
-func (f failure) Cause() string { return f.cause }
+func (e Error) Cause() string { return e.cause }
 
 // Why a copy stopped.
 var (
-	ErrStorageRefused     error = failure{"storage_refused", "the storage refused the backup"}
-	ErrStorageFull        error = failure{"storage_full", "no space in the bucket"}
-	ErrStorageUnreachable error = failure{"storage_unreachable", "the storage does not answer"}
-	ErrStorageUntrusted   error = failure{"storage_untrusted", "the storage's certificate is not trusted by the server"}
-	ErrStorageAddress     error = failure{"storage_address_refused", "the storage is not at an address this server may reach"}
-	ErrNoAddress          error = failure{"transfer_unsigned", "the control plane gave no address for the backup's parts"}
-	ErrSigning            error = failure{"transfer_refused", "the control plane refused the backup's parts, or signed other ones"}
-	ErrTooLarge           error = failure{"archive_too_large", "the backup does not fit in the parts of one upload"}
+	ErrStorageRefused     = Error{"storage_refused", "the storage refused the backup"}
+	ErrStorageFull        = Error{"storage_full", "no space in the bucket"}
+	ErrStorageUnreachable = Error{"storage_unreachable", "the storage does not answer"}
+	ErrStorageUntrusted   = Error{"storage_untrusted", "the storage's certificate is not trusted by the server"}
+	ErrStorageAddress     = Error{"storage_address_refused", "the storage is not at an address this server may reach"}
+	ErrNoAddress          = Error{"transfer_unsigned", "the control plane gave no address for the backup's parts"}
+	ErrSigning            = Error{"transfer_refused", "the control plane refused the backup's parts, or signed other ones"}
+	ErrTooLarge           = Error{"archive_too_large", "the backup does not fit in the parts of one upload"}
 
 	// ErrTarget refuses a target before anything starts. It names nothing of it.
 	ErrTarget = errors.New("invalid backup target")
 )
+
+// Failures are all of them, for what tells the control plane.
+var Failures = []Error{ErrStorageRefused, ErrStorageFull, ErrStorageUnreachable, ErrStorageUntrusted, ErrStorageAddress, ErrNoAddress, ErrSigning, ErrTooLarge}
 
 var (
 	// endpointHost is `host` or `host:port`: a DNS name, an IPv4 address or an IPv6 one in brackets.
@@ -107,6 +110,9 @@ func NewJob(action string, target *agentv1.S3Target) (Job, error) {
 	}
 	return Job{action: action, host: host, key: target.GetObjectKey(), recipient: key, firstLine: secret.NewString(target.GetFirstLine()), partSize: int(size), maxParts: maxParts}, nil
 }
+
+// Subject is what the archive's first line says it holds, such as `postgresql-18` or `volume`.
+func (j Job) Subject() string { return strings.Fields(j.firstLine.Expose())[3] }
 
 // allowed reads the signed address of a part of this job, and the upload it belongs to: over HTTPS,
 // on the action's host, for its object and that part.
