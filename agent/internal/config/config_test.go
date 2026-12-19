@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -340,5 +341,63 @@ func TestTheRolesTheInstallerWrites(t *testing.T) {
 		if err := cfg.Validate(); err != nil {
 			t.Errorf("%q: %v", extra, err)
 		}
+	}
+}
+
+// ADR 0038: an operator opens private networks to backups, and nothing that answers on the server
+// itself: its loopback, or a cloud's metadata service.
+func TestBackupNetworksArePrivateOnes(t *testing.T) {
+	for name, test := range map[string]struct {
+		yaml string
+		want string
+	}{
+		"none":              {"", "[]"},
+		"addresses":         {"backup:\n  private_networks: [10.0.0.5/32, 192.168.10.7/24, 100.64.0.0/10, fd12::/64]\n", "[10.0.0.5/32 192.168.10.0/24 100.64.0.0/10 fd12::/64]"},
+		"the loopback":      {"backup:\n  private_networks: [127.0.0.1/32]\n", ""},
+		"cloud metadata":    {"backup:\n  private_networks: [169.254.169.254/32]\n", ""},
+		"everything":        {"backup:\n  private_networks: [0.0.0.0/0]\n", ""},
+		"wider than one":    {"backup:\n  private_networks: [10.0.0.0/7]\n", ""},
+		"IPv6 loopback":     {"backup:\n  private_networks: ['::1/128']\n", ""},
+		"IPv6 everything":   {"backup:\n  private_networks: ['::/0']\n", ""},
+		"mapped loopback":   {"backup:\n  private_networks: ['::ffff:127.0.0.1/128']\n", ""},
+		"a public address":  {"backup:\n  private_networks: [8.8.8.8/32]\n", ""},
+		"no prefix":         {"backup:\n  private_networks: [10.0.0.5]\n", ""},
+		"a name":            {"backup:\n  private_networks: [storage.internal]\n", ""},
+		"several in one":    {"backup:\n  private_networks: ['10.0.0.5/32,10.0.0.6/32']\n", ""},
+		"one bad among two": {"backup:\n  private_networks: [10.0.0.5/32, 127.0.0.0/8]\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := config.Parse([]byte(validYAML()+test.yaml), config.Default())
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = cfg.Validate()
+			if test.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "backup.private_networks") {
+					t.Fatalf("accepted %v: %v", cfg.Backup.PrivateNetworks, err)
+				}
+				return
+			}
+			networks, parsed := cfg.Backup.Networks()
+			if err != nil || parsed != nil || fmt.Sprint(networks) != test.want {
+				t.Fatalf("networks = %v, %v, %v", networks, err, parsed)
+			}
+		})
+	}
+}
+
+// What the example proposes is a setting the agent takes.
+func TestExampleConfigurationNamesTheBackupSetting(t *testing.T) {
+	example, err := os.ReadFile("../../../deploy/agent/agent.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	uncommented := strings.NewReplacer("# backup:", "backup:", "#   private_networks:", "  private_networks:").Replace(string(example))
+	cfg, err := config.Parse([]byte(uncommented), config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if networks, err := cfg.Backup.Networks(); err != nil || len(networks) != 1 {
+		t.Fatalf("the example opens %v: %v", networks, err)
 	}
 }
