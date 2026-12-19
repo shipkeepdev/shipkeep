@@ -37,20 +37,26 @@ func postgresClient() docker.ExecConfig {
 // login leaves nothing behind when it goes.
 const (
 	// The image initializes a new volume with a temporary server, which listens on the socket alone
-	// and lacks the database: it is not ready. The lock makes a client left by an agent that
-	// stopped and the one of its next run take turns.
+	// and lacks the database: it is not ready.
+	//
+	// A login can change its own password, and so lock its own row in an open transaction: with a
+	// leaked one, that would hold up its removal forever. The sessions of the logins that go, and
+	// any that holds such a lock, are told to end first. The locks that follow wait for them, ahead
+	// of whoever comes after. They also make a client left by an agent that stopped and the one of
+	// its next run take turns.
 	postgresBegin = `SELECT current_setting('listen_addresses') = '' AS starting \gset
 \if :starting
 \echo starting
 \quit
 \endif
-BEGIN;
-SELECT pg_advisory_xact_lock(38) AS locked \gset
 SELECT NOT EXISTS (SELECT FROM pg_database WHERE datname = '{database}') AS missing \gset
 \if :missing
 \echo missing
 \quit
 \endif
+BEGIN;
+SELECT count(pg_terminate_backend(pid)) AS ended FROM pg_stat_activity WHERE usename <> session_user AND (usename NOT IN ({logins}) OR pid IN (SELECT pid FROM pg_locks WHERE mode <> 'AccessShareLock' AND relation IN ('pg_authid'::regclass, 'pg_database'::regclass, 'pg_db_role_setting'::regclass))) \gset
+LOCK TABLE pg_authid, pg_database, pg_db_role_setting IN SHARE ROW EXCLUSIVE MODE;
 SELECT 'CREATE ROLE "{owner}"' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{owner}') \gexec
 ALTER ROLE "{owner}" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
 `
@@ -60,12 +66,18 @@ GRANT "{owner}" TO "{login}" WITH ADMIN FALSE, INHERIT TRUE, SET TRUE;
 ALTER ROLE "{login}" SET role = '{owner}';
 `
 	// No login reaches another database, and any other login but the administrator is closed, its
-	// sessions included: after a leak, they must not outlive their password.
+	// sessions included: after a leak, they must not outlive their password. They are ended twice:
+	// one that PostgreSQL let in just before the commit is not listed at once, and none gets in after.
 	postgresCommit = `ALTER DATABASE "{database}" OWNER TO "{owner}";
 SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', datname) FROM pg_database WHERE datname <> '{database}' \gexec
+SELECT count(*) > 0 AS closing FROM pg_roles WHERE rolcanlogin AND rolname <> session_user AND rolname NOT IN ({logins}) \gset
 SELECT format('ALTER ROLE %I NOLOGIN PASSWORD NULL', rolname) FROM pg_roles WHERE rolcanlogin AND rolname <> session_user AND rolname NOT IN ({logins}) \gexec
 COMMIT;
-SELECT count(pg_terminate_backend(a.pid, 5000)) AS ended FROM pg_stat_activity a JOIN pg_roles r ON r.oid = a.usesysid WHERE NOT r.rolcanlogin \gset
+\if :closing
+SELECT count(pg_terminate_backend(pid, 5000)) AS ended FROM pg_stat_activity WHERE usename <> session_user AND usename NOT IN ({logins}) \gset
+SELECT pg_sleep(1) AS waited \gset
+SELECT count(pg_terminate_backend(pid, 5000)) AS ended FROM pg_stat_activity WHERE usename <> session_user AND usename NOT IN ({logins}) \gset
+\endif
 SELECT count(*) > 0 AS closed FROM pg_auth_members m JOIN pg_roles o ON o.oid = m.roleid JOIN pg_roles r ON r.oid = m.member WHERE o.rolname = '{owner}' AND NOT r.rolcanlogin \gset
 `
 	// A login this action made earlier, a member of the owner, is then removed: the owner takes what
@@ -99,10 +111,14 @@ func postgresKeeps(name string) bool {
 
 // postgresScript is what psql gets on its standard input, with a new verifier for each password.
 func postgresScript(database string, logins []databaseLogin) ([]byte, error) {
-	var script strings.Builder
 	owner := postgresOwner(database)
 	names := make([]string, 0, len(logins))
-	_, _ = strings.NewReplacer("{database}", database, "{owner}", owner).WriteString(&script, postgresBegin)
+	for _, login := range logins {
+		names = append(names, "'"+login.name+"'")
+	}
+	fill := strings.NewReplacer("{database}", database, "{owner}", owner, "{logins}", strings.Join(names, ", "))
+	var script strings.Builder
+	_, _ = fill.WriteString(&script, postgresBegin)
 	for _, login := range logins {
 		salt := make([]byte, 16)
 		_, _ = rand.Read(salt) // never fails (crypto/rand)
@@ -111,9 +127,8 @@ func postgresScript(database string, logins []databaseLogin) ([]byte, error) {
 			return nil, err
 		}
 		_, _ = strings.NewReplacer("{login}", login.name, "{owner}", owner, "{verifier}", verifier).WriteString(&script, postgresLogin)
-		names = append(names, "'"+login.name+"'")
 	}
-	_, _ = strings.NewReplacer("{database}", database, "{owner}", owner, "{logins}", strings.Join(names, ", ")).WriteString(&script, postgresCommit+postgresEnd)
+	_, _ = fill.WriteString(&script, postgresCommit+postgresEnd)
 	return []byte(script.String()), nil
 }
 

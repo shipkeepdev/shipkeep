@@ -170,16 +170,17 @@ func TestRealPostgreSQLHasExactlyTheLoginsOfItsSet(t *testing.T) {
 			// Someone made another login and a superuser in the terminal: the set has neither.
 			agent.insideDatabase(t.Context(), id, "-c", "CREATE ROLE intruder LOGIN PASSWORD 'x'", "-c", "CREATE ROLE second SUPERUSER LOGIN")
 
-			// While a session of the first login is open, and the client's arguments can be read.
+			// The first login leaked: an open session of it holds its own row locked, which must not
+			// hold up its removal. The client waits for another lock, so that its arguments can be read.
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 			defer cancel()
 			session, held := make(chan string, 1), make(chan struct{})
 			go func() {
-				session <- agent.insideDatabase(ctx, id, "-U", "app", "-d", "app", "-c", "SELECT pg_sleep(60)")
+				session <- agent.insideDatabase(ctx, id, "-U", "app", "-d", "app", "-c", "SET ROLE NONE", "-c", "BEGIN READ WRITE", "-c", "ALTER ROLE app PASSWORD 'held'", "-c", "SELECT pg_sleep(60)")
 			}()
 			go func() {
 				defer close(held)
-				agent.insideDatabase(ctx, id, "-c", "SELECT pg_advisory_lock(38), pg_sleep(4)")
+				agent.insideDatabase(ctx, id, "-c", "BEGIN", "-c", "LOCK TABLE pg_db_role_setting IN SHARE MODE", "-c", "SELECT pg_sleep(4)", "-c", "COMMIT")
 			}()
 			arguments := make(chan string, 1)
 			go func() {
@@ -194,7 +195,7 @@ func TestRealPostgreSQLHasExactlyTheLoginsOfItsSet(t *testing.T) {
 				}
 				arguments <- seen
 			}()
-			time.Sleep(time.Second) // the session is open, and the lock held
+			time.Sleep(time.Second) // the session is open, and both locks held
 			if update := configure("app", "app_2", dbPassword2); !succeeded(update) {
 				t.Fatalf("one login left: %v", update)
 			}
