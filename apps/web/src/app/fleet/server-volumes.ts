@@ -30,9 +30,9 @@ import { type ServerVolumeList } from './fleet-api';
           <div class="min-w-[640px]">
             <div [class]="columns + ' grid-table th px-[18px] py-[11px]'">
               <span>{{ 'Volume' | t }}</span
+              ><span>{{ 'Size' | t }}</span
               ><span>{{ 'Application' | t }}</span
-              ><span>{{ 'Project' | t }}</span
-              ><span>{{ 'Size' | t }}</span>
+              ><span>{{ 'Project' | t }}</span>
             </div>
             @for (r of rows(); track r.volume.id) {
               <div
@@ -57,14 +57,6 @@ import { type ServerVolumeList } from './fleet-api';
                     <span class="shrink-0 text-dim">{{ 'detached' | t }}</span>
                   }
                 </span>
-                @if (r.volume.application; as application) {
-                  <span class="truncate text-fg2">{{ application.name }}</span>
-                } @else {
-                  <span class="truncate text-dim">{{ 'application deleted' | t }}</span>
-                }
-                <span class="truncate text-fg3"
-                  >{{ r.volume.project.name }} · {{ r.volume.environment.name }}</span
-                >
                 <span
                   class="flex min-w-0 items-center gap-[7px]"
                   [class.text-dim]="r.use.dim"
@@ -75,6 +67,14 @@ import { type ServerVolumeList } from './fleet-api';
                   }
                   <span class="truncate">{{ r.use.t | t: r.use.values }}</span>
                 </span>
+                @if (r.volume.application; as application) {
+                  <span class="truncate text-fg2">{{ application.name }}</span>
+                } @else {
+                  <span class="truncate text-dim">{{ 'application deleted' | t }}</span>
+                }
+                <span class="truncate text-fg3"
+                  >{{ r.volume.project.name }} · {{ r.volume.environment.name }}</span
+                >
               </div>
             }
           </div>
@@ -94,21 +94,23 @@ export class ServerVolumes {
   /** Null while they are read, or when they cannot be. */
   readonly volumes = input.required<ServerVolumeList | null>();
   protected readonly columns =
-    'grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)]';
+    'grid-cols-[minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.2fr)]';
   protected readonly rows = computed(() =>
     (this.volumes()?.items ?? []).map((volume) => ({
       volume,
       use: volumeUse(volume),
-      link: volume.application && [
-        '/orgs',
-        this.organizationId(),
-        'projects',
-        volume.project.id,
-        'environments',
-        volume.environment.id,
-        'applications',
-        volume.application.id,
-      ],
+      // The application's page does not list a detached one.
+      link: !volume.detachedAt &&
+        volume.application && [
+          '/orgs',
+          this.organizationId(),
+          'projects',
+          volume.project.id,
+          'environments',
+          volume.environment.id,
+          'applications',
+          volume.application.id,
+        ],
     })),
   );
 }

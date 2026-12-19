@@ -10,8 +10,8 @@ export const FR: Readonly<Record<string, string>> = {
     '{names} a dépassé sa taille. Ce qui tourne ici continue de tourner, mais ce serveur ne prend plus rien de nouveau : il faut augmenter cette taille ou supprimer des fichiers.',
   '{names} have grown past their size. What runs here keeps running, but this server takes nothing new until those sizes are raised or files are removed.':
     '{names} ont dépassé leur taille. Ce qui tourne ici continue de tourner, mais ce serveur ne prend plus rien de nouveau : il faut augmenter ces tailles ou supprimer des fichiers.',
-  "{percent} % of this server's disk is used, {free} left. Free some room: a release that does not fit is not placed here, and builds and image pulls fail once the disk is full.":
-    "Le disque de ce serveur est utilisé à {percent} %, il reste {free}. Libérez de la place : une version qui n'y tient pas n'est pas placée ici, et les builds et les téléchargements d'images échouent une fois le disque plein.",
+  "{percent} % of this server's disk is used, {free} left. Once it is full, deployments, builds and image pulls fail.":
+    "Le disque de ce serveur est utilisé à {percent} %, il reste {free}. Une fois plein, les déploiements, les builds et les téléchargements d'images échouent.",
   '{size}, not measured yet': '{size}, pas encore mesuré',
   '{used} of {size}': '{used} sur {size}',
   '{used} of {size} · {server}': '{used} sur {size} · {server}',

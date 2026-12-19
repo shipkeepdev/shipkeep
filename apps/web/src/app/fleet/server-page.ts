@@ -120,10 +120,14 @@ const COLUMNS =
               </div>
             </div>
 
-            @for (warning of v.warnings; track warning.t) {
-              <div class="note note-warn" role="status">
+            @if (v.warnings.length) {
+              <div class="note note-warn items-center" role="status">
                 <sk-icon name="alert-triangle" class="text-amber" />
-                <span class="min-w-0 flex-1">{{ say(warning) }}</span>
+                <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+                  @for (warning of v.warnings; track warning.t) {
+                    <span>{{ say(warning) }}</span>
+                  }
+                </div>
               </div>
             }
 

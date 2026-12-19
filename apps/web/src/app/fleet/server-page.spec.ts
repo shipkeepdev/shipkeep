@@ -129,6 +129,8 @@ describe('server page (#264)', () => {
       { ...volume, id: 'v1', usedBytes: 6 * 2 ** 30, usage: 'over' },
       { ...volume, id: 'v2', name: 'cache', usedBytes: null, measuredAt: null, usage: null },
       { ...volume, id: 'v3', name: 'old', application: null, detachedAt: '2026-12-18T10:00:00Z' },
+      // Its application is there, and its page does not list a detached volume: no link.
+      { ...volume, id: 'v4', name: 'unused', detachedAt: '2026-12-18T10:00:00Z' },
     ];
     routes[`GET ${BASE}/volumes`] = () => json({ items, truncated: false });
     await open(`/orgs/${ORG}/servers/${NODE}?section=resources`);

@@ -117,7 +117,7 @@ export function serverView(
       ...(diskHigh
         ? [
             {
-              t: "{percent} % of this server's disk is used, {free} left. Free some room: a release that does not fit is not placed here, and builds and image pulls fail once the disk is full.",
+              t: "{percent} % of this server's disk is used, {free} left. Once it is full, deployments, builds and image pulls fail.",
               values: { percent: use.percent, free: size(use.free) },
             },
           ]
