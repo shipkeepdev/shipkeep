@@ -11,4 +11,6 @@ export const DEFAULT_VOLUME: Volume = {
   measuredAt: '2026-12-19T10:00:00Z',
   usage: 'ok',
   detachedAt: null,
+  serverRemoved: false,
+  removal: null,
 };

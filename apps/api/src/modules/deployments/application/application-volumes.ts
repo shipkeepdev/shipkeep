@@ -27,8 +27,8 @@ const LISTED_VOLUMES = 200;
 
 /**
  * The volumes of applications (ADR 0038, section 1): recorded and attached before a release
- * mounts them, detached once nothing does, never deleted here. Each change is audited. Every
- * method runs inside the caller's tenant transaction.
+ * mounts them, detached once nothing does, never deleted here (VolumeCommands does). Each change
+ * is audited. Every method runs inside the caller's tenant transaction.
  */
 @Injectable()
 export class ApplicationVolumes {
@@ -58,10 +58,12 @@ export class ApplicationVolumes {
     actor: Actor,
     now: Date,
   ): Promise<void> {
+    await this.store.lockOfApplication(application.id);
     const { create, attach } = claimVolumes(
       config,
       await this.store.ofApplication(application.id),
       nodeId,
+      now,
     );
     const sizes = declaredSizes(config);
     const created = create.map((name) => ({

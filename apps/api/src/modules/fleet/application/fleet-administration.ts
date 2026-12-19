@@ -15,6 +15,7 @@ import { nodePublicAddressesChanged, nodeRemoved } from '../domain/events';
 import type { NodeRecord } from '../domain/node';
 import { nodePublicAddresses, samePublicAddresses } from '../domain/node-address';
 import type { ReadoptionRequest } from '../domain/node-readoption';
+import { namesEveryVolume, type NodeVolume, nodeHoldsVolumes } from '../domain/node-volumes';
 
 import { IssueJoinToken, type IssueJoinTokenResult } from './issue-join-token';
 import { FLEET_TRANSACTION, type FleetTransaction, NODE_STORE, type NodeStore } from './ports';
@@ -41,13 +42,16 @@ export class FleetAdministration {
   /**
    * Removes a node (SPEC 7, destructive): needs `node.manage` and a confirmation token for this
    * exact node, spent in the same transaction. The node's certificates are revoked, so its
-   * gateway stream closes at the next credential check.
+   * gateway stream closes at the next credential check. The data of its volumes stays on its disk,
+   * out of reach: `volumes` names each of them, or the removal is refused with their names
+   * (ADR 0038, section 8).
    */
   removeNode(
     context: SecurityContext,
     organizationId: string,
     nodeId: string,
     confirmation: Secret,
+    volumes: readonly string[] = [],
     now = new Date(),
   ): Promise<void> {
     const target = { organizationId };
@@ -58,6 +62,8 @@ export class FleetAdministration {
         await this.transaction.runTenant(organizationId, async () => {
           const node = await this.nodes.findById(organizationId, nodeId);
           if (!node || node.status === 'removed') throw new NotFoundError('resource');
+          const held = await this.nodes.volumes(organizationId, nodeId);
+          if (!namesEveryVolume(held, volumes)) throw nodeHoldsVolumes(node.name, held);
           const confirmationId = await this.confirmations.consume(
             confirmation,
             { organizationId, action: 'node.remove', target: nodeId },
@@ -72,6 +78,7 @@ export class FleetAdministration {
               nodeId,
               name: node.name,
               confirmationId,
+              volumes: held,
               actor: resourceActor(context),
             }),
           ]);
@@ -94,14 +101,18 @@ export class FleetAdministration {
     now = new Date(),
   ): Promise<{ id: string; name: string }[]> {
     return this.transaction.runTenant(organizationId, async () => {
-      const removed: { id: string; name: string }[] = [];
+      const removed: { id: string; name: string; volumes: NodeVolume[] }[] = [];
       let before: string | undefined;
       for (;;) {
         const page = await this.nodes.list(organizationId, before);
         if (!page.length) break;
         for (const node of page)
           if (node.status !== 'removed' && (await this.nodes.remove(organizationId, node.id, now)))
-            removed.push({ id: node.id, name: node.name });
+            removed.push({
+              id: node.id,
+              name: node.name,
+              volumes: await this.nodes.volumes(organizationId, node.id),
+            });
         before = page.at(-1)?.id;
       }
       await this.events.publish(
@@ -111,6 +122,7 @@ export class FleetAdministration {
             nodeId: node.id,
             name: node.name,
             confirmationId: null,
+            volumes: node.volumes,
             actor,
           }),
         ),
