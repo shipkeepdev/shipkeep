@@ -284,6 +284,9 @@ type VolumesElemBackup struct {
 	// Keep corresponds to the JSON schema field "keep".
 	Keep *int `json:"keep,omitempty,omitzero" yaml:"keep,omitempty" mapstructure:"keep,omitempty"`
 
+	// Pause corresponds to the JSON schema field "pause".
+	Pause *bool `json:"pause,omitempty,omitzero" yaml:"pause,omitempty" mapstructure:"pause,omitempty"`
+
 	// Schedule corresponds to the JSON schema field "schedule".
 	Schedule Cron `json:"schedule" yaml:"schedule" mapstructure:"schedule"`
 }
