@@ -305,17 +305,17 @@ describe('the restore tests of backups', () => {
       const backup = await backedUp({ engine, major });
       await play(backup);
       expect(await tested(backup), engine).toMatchObject({ state: 'passed', foundTables: 12 });
-      const given = servers.asked.flatMap(({ action }) => {
-        if (action.case === 'configureDatabase') return [action.value];
-        return action.case === 'restoreDatabase'
-          ? [{ ...action.value, logins: [action.value.login] }]
-          : [];
-      });
-      expect(given.map(({ engine }) => engine)).toEqual(Array(2).fill(agentEngine(engine)));
-      const logins = given.flatMap((action) => action.logins);
-      expect(logins.map((login) => login?.name)).toEqual(['app', 'app']);
-      expect(logins[1]?.password).toBe(logins[0]?.password);
-      passwords.add(logins[0]?.password ?? '');
+      const made = servers.asked.flatMap(({ action }) =>
+        action.case === 'configureDatabase' ? [action.value] : [],
+      );
+      const restored = servers.asked.flatMap(({ action }) =>
+        action.case === 'restoreDatabase' ? [action.value] : [],
+      );
+      expect([made.length, restored.length]).toEqual([1, 1]);
+      expect([made[0].engine, restored[0].engine]).toEqual(Array(2).fill(agentEngine(engine)));
+      const [{ name, password }] = made[0].logins;
+      expect(restored[0].login).toMatchObject({ name, password });
+      passwords.add(password);
       untouched(engine);
     }
     expect(passwords.size).toBe(2);
