@@ -10,6 +10,7 @@ const deployment: Deployment = {
   release: false,
   stop: false,
   maintenance: null,
+  recreate: false,
   trigger: 'manual',
   actorId: null,
   error: 'The image could not be pulled.',
@@ -110,6 +111,26 @@ describe('deployment view (#265)', () => {
       { t: 'failed' },
       { t: 'The image could not be pulled.' },
     ]);
+  });
+
+  it('shows the stop of the previous release as a step of its own (ADR 0038)', () => {
+    const view = deploymentView(
+      { ...deployment, recreate: true },
+      {
+        steps: [
+          { from: null, to: 'queued', at: at(0), reason: null },
+          { from: 'queued', to: 'stopping', at: at(1), reason: null },
+          { from: 'stopping', to: 'failed', at: at(40), reason: 'Step stop failed: action failed' },
+        ],
+        actions: [],
+        truncated: false,
+      },
+    );
+    expect(view.stats.map((s) => [s.label, s.color])).toEqual([
+      ['Queued', undefined],
+      ['Previous release stopping', 'oklch(0.68 0.17 25)'],
+    ]);
+    expect(view.lines[1]?.parts).toEqual([{ t: 'Previous release stopping' }]);
   });
 
   it('names a maintenance change, and its outcome, as the header does (ADR 0025)', () => {
