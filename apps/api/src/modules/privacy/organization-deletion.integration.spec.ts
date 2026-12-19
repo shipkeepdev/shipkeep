@@ -351,7 +351,7 @@ describe('organization deletion against PostgreSQL', () => {
          identity_enc, tested_at, created_at, updated_at)
        VALUES ($1, $2, 'backups-par', 'https://s3.example.com', 'fr-par', 'acme-backups', '',
          true, 'shipkeep', true, '', '\\x00', 1, $3, '\\x00', now(), now(), now())`,
-      [uuidv7(), organizationId, `age1${'q'.repeat(58)}`],
+      [uuidv7(), organizationId, `age1pq1${'q'.repeat(1952)}`],
     );
     // So do its volumes' rows (#732), one attached and one whose application is gone: they hold
     // back its environment and the server it removed, until the purge.

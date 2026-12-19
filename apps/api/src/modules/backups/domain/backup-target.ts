@@ -26,7 +26,7 @@ export interface BackupCredentials {
   readonly secretAccessKey: Secret;
 }
 
-/** A target's age key pair. The identity decrypts every backup of the target. */
+/** A target's age key pair, hybrid post-quantum. The identity decrypts every backup of it. */
 export interface BackupKeyPair {
   readonly recipient: string;
   readonly identity: Secret;

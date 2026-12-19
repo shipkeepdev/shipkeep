@@ -22,8 +22,11 @@ CREATE TABLE backup_targets (
   credentials_enc bytea NOT NULL,
   -- Of the credentials, which are bound to it.
   version integer NOT NULL CHECK (version >= 1),
-  -- The public key a server encrypts to.
-  recipient varchar(62) NOT NULL CHECK (recipient ~ '^age1[02-9ac-hj-np-z]{58}$'),
+  -- The public key a server encrypts to: age's hybrid post-quantum form alone, never X25519. Its
+  -- 1216 bytes make 1946 characters of Bech32, after `age1pq1` and before a checksum of 6. The
+  -- length has its own check: a repetition in PostgreSQL's patterns stops at 255.
+  recipient varchar(1959) NOT NULL
+    CHECK (char_length(recipient) = 1959 AND recipient ~ '^age1pq1[02-9ac-hj-np-z]+$'),
   identity_enc bytea NOT NULL,
   -- When its credentials last wrote, read and deleted an object there.
   tested_at timestamptz(6) NOT NULL,

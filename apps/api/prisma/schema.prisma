@@ -727,8 +727,8 @@ model BackupTarget {
   accessKeyHint  String       @map("access_key_hint") @db.VarChar(4)
   credentialsEnc Bytes        @map("credentials_enc")
   version        Int
-  /// The age public key; its identity is the secret half.
-  recipient      String       @db.VarChar(62)
+  /// The age public key, hybrid post-quantum (`age1pq1…`); its identity is the secret half.
+  recipient      String       @db.VarChar(1959)
   identityEnc    Bytes        @map("identity_enc")
   testedAt       DateTime     @map("tested_at") @db.Timestamptz(6)
   createdAt      DateTime     @map("created_at") @db.Timestamptz(6)

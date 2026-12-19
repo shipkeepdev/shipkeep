@@ -26,8 +26,8 @@ describe('organization export against PostgreSQL', () => {
   const REGISTRY_PASSWORD = 'fake-registry-password-91b2';
   const BACKUP_KEY_ID = 'FAKEKEYFAKEKEY000001';
   const BACKUP_SECRET = 'sk_test_fake_backup_secret';
-  const BACKUP_RECIPIENT = `age1${'q'.repeat(58)}`;
-  const BACKUP_IDENTITY = `AGE-SECRET-KEY-1${'Q'.repeat(58)}`;
+  const BACKUP_RECIPIENT = `age1pq1${'q'.repeat(1952)}`;
+  const BACKUP_IDENTITY = `AGE-SECRET-KEY-PQ-1${'Q'.repeat(58)}`;
   const secretMaterial: string[] = [
     SECRET_VALUE,
     REGISTRY_PASSWORD,

@@ -2085,8 +2085,8 @@ export type components = {
         };
         readonly BackupTargetCreatedDto: {
             /**
-             * @description The recovery key: the age identity that reads every backup of this target. Shown once, by this answer alone.
-             * @example AGE-SECRET-KEY-1…
+             * @description The recovery key: the age identity that reads every backup of this target, with age 1.3 or later. Shown once, by this answer alone.
+             * @example AGE-SECRET-KEY-PQ-1…
              */
             readonly recoveryKey: string;
             readonly target: components["schemas"]["BackupTargetDto"];
@@ -2110,8 +2110,8 @@ export type components = {
             /** @description Empty, or a folder path that ends with `/`. */
             readonly prefix: string;
             /**
-             * @description The age public key the backups of this target are encrypted to.
-             * @example age1…
+             * @description The age public key the backups of this target are encrypted to: hybrid post-quantum, 1959 characters.
+             * @example age1pq1…
              */
             readonly publicKey: string;
             readonly region: string;
