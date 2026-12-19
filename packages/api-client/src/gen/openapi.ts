@@ -2551,6 +2551,15 @@ export type components = {
             /** Format: uuid */
             readonly userId: string;
         };
+        readonly DatabaseBackupsDto: {
+            /**
+             * Format: date-time
+             * @description When its last backup that succeeded ended, whatever failed since. Null: never backed up.
+             */
+            readonly lastSucceededAt: string | null;
+            /** @description Its server may be copying it: it is then neither stopped nor changed. */
+            readonly underway: boolean;
+        };
         readonly DatabaseContainerDto: {
             readonly name: string;
             /** Format: date-time */
@@ -2565,6 +2574,7 @@ export type components = {
         readonly DatabaseDto: {
             /** @description Its name on the private network of its environment, for life. */
             readonly address: string;
+            readonly backup: components["schemas"]["DatabaseBackupsDto"];
             readonly container: components["schemas"]["DatabaseContainerDto"];
             readonly cpuMillis: number;
             /** Format: date-time */

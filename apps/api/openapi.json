@@ -10586,6 +10586,27 @@
           "observedAt"
         ]
       },
+      "DatabaseBackupsDto": {
+        "type": "object",
+        "properties": {
+          "lastSucceededAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When its last backup that succeeded ended, whatever failed since. Null: never backed up."
+          },
+          "underway": {
+            "type": "boolean",
+            "description": "Its server may be copying it: it is then neither stopped nor changed."
+          }
+        },
+        "required": [
+          "lastSucceededAt",
+          "underway"
+        ]
+      },
       "DatabaseDto": {
         "type": "object",
         "properties": {
@@ -10651,6 +10672,9 @@
           "container": {
             "$ref": "#/components/schemas/DatabaseContainerDto"
           },
+          "backup": {
+            "$ref": "#/components/schemas/DatabaseBackupsDto"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -10675,6 +10699,7 @@
           "port",
           "server",
           "container",
+          "backup",
           "createdAt",
           "updatedAt"
         ]

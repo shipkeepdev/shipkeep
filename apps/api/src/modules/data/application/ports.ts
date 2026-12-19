@@ -16,6 +16,14 @@ export interface StoredDatabase {
   } | null;
 }
 
+/** What a database's backups come to (ADR 0038, section 6). */
+export interface DatabaseBackups {
+  /** When its last backup that succeeded ended; null when none ever did. */
+  readonly lastSucceededAt: Date | null;
+  /** Its server may be copying it: what `copying` answers. */
+  readonly underway: boolean;
+}
+
 export interface DatabaseTransaction {
   runTenant<T>(organizationId: string, work: () => Promise<T>): Promise<T>;
 }
@@ -39,6 +47,8 @@ export interface DatabaseStore {
    * `lock` first, no backup starts in between.
    */
   copying(id: string): Promise<boolean>;
+  /** Those of each of these databases. */
+  backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>>;
   /**
    * Moves the database from the state and operation it was read in; false when another change came
    * first. A new operation has its own number and time.

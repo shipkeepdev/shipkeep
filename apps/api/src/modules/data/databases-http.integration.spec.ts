@@ -95,6 +95,7 @@ describe('databases over HTTP with PostgreSQL', () => {
       port: 5432,
       server: { name: 'edge-1' },
       container: { state: null },
+      backup: { lastSucceededAt: null, underway: false },
     });
     const [login] = await fixture.database.runTenant(fixture.organizationId, () =>
       fixture.app.get<DatabaseLoginStore>(DATABASE_LOGINS).list({

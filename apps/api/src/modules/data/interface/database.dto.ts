@@ -95,6 +95,20 @@ export class DatabaseContainerDto {
   @ApiProperty({ type: String, nullable: true }) stopReason!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) observedAt!: string | null;
 }
+export class DatabaseBackupsDto {
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'When its last backup that succeeded ended, whatever failed since. Null: never backed up.',
+  })
+  lastSucceededAt!: string | null;
+  @ApiProperty({
+    description: 'Its server may be copying it: it is then neither stopped nor changed.',
+  })
+  underway!: boolean;
+}
 export class DatabaseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
@@ -121,6 +135,7 @@ export class DatabaseDto {
   @ApiProperty({ type: 'integer' }) port!: number;
   @ApiProperty({ type: DatabaseServerDto }) server!: DatabaseServerDto;
   @ApiProperty({ type: DatabaseContainerDto }) container!: DatabaseContainerDto;
+  @ApiProperty({ type: DatabaseBackupsDto }) backup!: DatabaseBackupsDto;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
@@ -128,7 +143,13 @@ export class DatabaseListDto {
   @ApiProperty({ type: [DatabaseDto] }) items!: DatabaseDto[];
 }
 
-export function databaseDto({ database, place, observed, address }: DatabaseView): DatabaseDto {
+export function databaseDto({
+  database,
+  place,
+  observed,
+  address,
+  backup,
+}: DatabaseView): DatabaseDto {
   return {
     id: database.id,
     name: database.name,
@@ -148,6 +169,10 @@ export function databaseDto({ database, place, observed, address }: DatabaseView
       state: observed?.state ?? null,
       stopReason: observed?.stopReason ?? null,
       observedAt: observed?.observedAt.toISOString() ?? null,
+    },
+    backup: {
+      lastSucceededAt: backup.lastSucceededAt?.toISOString() ?? null,
+      underway: backup.underway,
     },
     createdAt: database.createdAt.toISOString(),
     updatedAt: database.updatedAt.toISOString(),

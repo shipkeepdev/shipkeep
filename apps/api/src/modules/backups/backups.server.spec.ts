@@ -34,6 +34,7 @@ interface Shown {
   readonly failure: { readonly reason: string } | null;
   readonly sizeBytes: number;
   readonly sha256: string;
+  readonly endedAt: string | null;
   readonly destination: { readonly objectKey: string };
 }
 
@@ -235,6 +236,9 @@ describe('a backup of a managed database on a real server', () => {
   it('is an archive that the recovery key opens, and PostgreSQL restores by hand', async () => {
     const backup = await becomes(await ask(), 'succeeded');
     expect(await left()).toEqual({ archives: [backup.destination.objectKey], uploads: 0 });
+    expect((await fixture.get(path).expect(200)).body).toMatchObject({
+      backup: { lastSucceededAt: backup.endedAt, underway: false },
+    });
     const { Body } = await direct.send(
       new GetObjectCommand({ Bucket: bucket, Key: backup.destination.objectKey }),
     );
