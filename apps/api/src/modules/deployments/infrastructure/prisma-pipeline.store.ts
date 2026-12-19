@@ -37,6 +37,12 @@ const STEP_STATES: readonly StepState[] = [
   'compensated',
   'expired',
 ];
+const UNFINISHED: ReadonlySet<StepState> = new Set([
+  'queued',
+  'pending',
+  'running',
+  'compensating',
+]);
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
 /** A deployment has a few steps per replica and node; anything more is not ours to read. */
 const MAX_STEPS = 2000;
@@ -49,6 +55,7 @@ export class PrismaPipelineStore implements PipelineStore {
     const rows = await this.database.client.allocation.findMany({
       where: { applicationId, state: 'placed' },
       orderBy: [{ releaseId: 'asc' }, { replica: 'asc' }],
+      include: { node: { select: { status: true } } },
     });
     return rows.map((row) => ({
       id: row.id,
@@ -59,6 +66,7 @@ export class PrismaPipelineStore implements PipelineStore {
       port: row.port,
       cpuMillis: row.cpuMillis,
       memoryBytes: Number(row.memoryBytes),
+      ...(row.node.status === 'removed' ? { serverRemoved: true } : {}),
     }));
   }
 
@@ -129,10 +137,23 @@ export class PrismaPipelineStore implements PipelineStore {
   async steps(deploymentId: string): Promise<Map<string, StepOutcome>> {
     const rows = await this.database.client.agentAction.findMany({
       where: { idempotencyKey: { startsWith: `d:${deploymentId}:` } },
-      select: { idempotencyKey: true, state: true, result: true, error: true },
+      select: {
+        idempotencyKey: true,
+        state: true,
+        result: true,
+        error: true,
+        node: { select: { status: true } },
+      },
       take: MAX_STEPS,
     });
-    return new Map(rows.map((row) => [row.idempotencyKey, outcome(row)]));
+    return new Map(
+      rows.map(({ node, ...row }) => {
+        const step = outcome(row);
+        // A removed server answers nothing more: what it had not finished never ends.
+        const lost = node.status === 'removed' && UNFINISHED.has(step.state);
+        return [row.idempotencyKey, lost ? { ...step, state: 'expired' } : step];
+      }),
+    );
   }
 
   async nodes(organizationId: string): Promise<NodeView[]> {

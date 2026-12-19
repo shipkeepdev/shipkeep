@@ -319,9 +319,9 @@ Go-style duration, for example 30s, 10m, 72h or 1m30s.
 
 ### `deploy.strategy`
 
-**Type:** one of `rolling`, `recreate`.
+**Type:** one of `rolling`, `recreate`. **Default:** `rolling`.
 
-> Every deployment is `rolling`: the new replicas start, the traffic switches, then the previous ones stop. `recreate` is refused for now.
+> With `rolling`, the default, the new replicas start, the traffic switches, then the previous ones stop. With `recreate`, the previous ones stop first, so two releases never run together: visitors see a maintenance page from then until the new release is healthy. The image is built and pulled before anything stops. When the deployment fails or is cancelled before the switch, the previous release starts again.
 
 ### `deploy.drain_timeout`
 

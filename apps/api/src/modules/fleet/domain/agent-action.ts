@@ -128,6 +128,8 @@ export const ACTION_REASONS = [
   'build_failed',
   'build_timeout',
   'builder_unavailable',
+  'database_not_ready',
+  'database_missing',
   'unknown',
 ] as const;
 export type ActionReason = (typeof ACTION_REASONS)[number];
@@ -163,6 +165,9 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   'the build failed: its output says why': 'build_failed',
   'the build did not finish in time': 'build_timeout',
   "the server's builder does not answer": 'builder_unavailable',
+  // Why a ConfigureDatabase failed (ADR 0038).
+  'the database does not accept connections': 'database_not_ready',
+  'the database does not exist in its container': 'database_missing',
 };
 /** The causes of a failed step: the only reasons an undone (compensated) action is given. */
 const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
@@ -183,6 +188,8 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'build_failed',
   'build_timeout',
   'builder_unavailable',
+  'database_not_ready',
+  'database_missing',
 ]);
 
 /**

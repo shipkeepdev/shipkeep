@@ -4,9 +4,11 @@ import {
   createEvent,
   type DomainEvent,
   isDomainError,
+  isFinished,
   type PlacementRejection,
   type PlacementRequest,
   placeReplicas,
+  restored,
   rollBack,
   type RoutingOutcome,
   type SchedulableNode,
@@ -111,6 +113,8 @@ interface Loaded {
   readonly application: PipelineApplication;
   /** Releases whose replicas this deployment replaces. */
   readonly previousReleases: readonly string[];
+  /** Servers of the application's replicas that were removed: nothing is asked of them. */
+  readonly removedServers: ReadonlySet<string>;
 }
 
 /**
@@ -180,7 +184,8 @@ export class DeploymentPipeline {
         // A release the planner cannot read fails like any other failure. Throwing would only
         // retry the run and leave the deployment where it is, holding the application.
         if (!isDomainError(error)) throw error;
-        return this.fail(loaded, error.message, clock());
+        if ((await this.fail(loaded, error.message, clock())) === 'done') return 'done';
+        continue;
       }
       const outcome = await this.apply(loaded, decision, clock);
       if (outcome !== 'continue') return outcome;
@@ -308,6 +313,22 @@ export class DeploymentPipeline {
         );
       case 'fail':
         return this.fail(loaded, decision.reason, now);
+      case 'restored': {
+        const settled = {
+          ...context.deployment,
+          ...restored(context.deployment, decision.problem),
+        };
+        await this.tenant(application, async () => {
+          if (!(await this.deployments.restored(settled, now))) return;
+          await this.pipeline.stop(application.id, [context.release.id], now);
+          await this.events.publish([
+            this.event('deployment.restored', application, 'deployment', settled.id, now, {
+              outcome: decision.problem === null ? 'complete' : 'incomplete',
+            }),
+          ]);
+        });
+        return 'continue';
+      }
     }
   }
 
@@ -349,15 +370,23 @@ export class DeploymentPipeline {
     // replica: none of them is stopped when it succeeds (ADR 0025).
     const stopping = deployment.plan.stop === true;
     const maintenance = deployment.plan.maintenance !== undefined;
-    const previous =
+    const replaced =
       stopping || maintenance ? allocations : allocations.filter((a) => a.releaseId !== release.id);
+    // A removed server holds nothing any more, and no action reaches it: its replicas are only
+    // marked stopped when the deployment succeeds.
+    const previous = replaced.filter((a) => !a.serverRemoved);
+    const ownReplicas =
+      stopping || maintenance ? [] : allocations.filter((a) => a.releaseId === release.id);
     // The route before this deployment matched the hostnames of the release it served: the newest
     // of the previous replicas', read from that release, which never changes (issue #485). A
     // maintenance change keeps the release, and so its hostnames.
     const servedBy = maintenance ? release : await this.newestRelease(previous, release.id);
     return {
       application,
-      previousReleases: maintenance ? [] : [...new Set(previous.map((a) => a.releaseId))],
+      previousReleases: maintenance ? [] : [...new Set(replaced.map((a) => a.releaseId))],
+      removedServers: new Set(
+        allocations.filter((a) => a.serverRemoved).map((allocation) => allocation.nodeId),
+      ),
       context: {
         deployment,
         application: {
@@ -376,10 +405,12 @@ export class DeploymentPipeline {
           config: release.config,
           commitSha: release.commitSha,
         },
-        allocations:
-          stopping || maintenance ? [] : allocations.filter((a) => a.releaseId === release.id),
+        allocations: isFinished(deployment.state)
+          ? ownReplicas.filter((a) => !a.serverRemoved)
+          : ownReplicas,
         previous,
         previousHosts: [...(servedBy?.config.domains ?? [])],
+        serving: previous.filter((a) => a.releaseId === servedBy?.id),
         steps,
       },
     };
@@ -410,6 +441,7 @@ export class DeploymentPipeline {
       const load = await this.pipeline.load(application.organizationId, {
         applicationId: application.id,
         releaseId: context.release.id,
+        recreate: context.deployment.plan.recreate === true,
       });
       // The time is read here, not before the lock: a node whose heartbeats stopped while this
       // placement waited is no longer ready (SPEC 5.2).
@@ -724,12 +756,19 @@ export class DeploymentPipeline {
     return 'continue';
   }
 
-  private fail(loaded: Loaded, why: string, now: Date): Promise<'done'> {
+  private fail(loaded: Loaded, why: string, now: Date): Promise<'continue' | 'done'> {
     return this.tenant(loaded.application, () => this.failInTransaction(loaded, why, now));
   }
 
-  /** Fails the deployment, then enqueues the best-effort recovery (SPEC 5.1). */
-  private async failInTransaction(loaded: Loaded, why: string, now: Date): Promise<'done'> {
+  /**
+   * Fails the deployment, then enqueues the best-effort recovery (SPEC 5.1). A `recreate` one that
+   * has to put the previous release back does it step by step, in the rounds and runs that follow.
+   */
+  private async failInTransaction(
+    loaded: Loaded,
+    why: string,
+    now: Date,
+  ): Promise<'continue' | 'done'> {
     const { context, application } = loaded;
     const current = context.deployment;
     const stopped = stop(current, 'failed', why, now);
@@ -742,12 +781,15 @@ export class DeploymentPipeline {
         routing: stopped.routing,
       }),
     ]);
+    if (failed.restoring) return 'continue';
     await this.recover(loaded, stopped.routing, now);
     return 'done';
   }
 
   private async recover(loaded: Loaded, routing: RoutingOutcome, now: Date): Promise<void> {
-    const steps = recovery(loaded.context, routing);
+    const steps = recovery(loaded.context, routing).filter(
+      (step) => !loaded.removedServers.has(step.nodeId),
+    );
     await this.enqueue(loaded, steps, now);
     if (routing !== 'new_release_serving') {
       // A maintenance change runs the release that serves: its replicas keep running.

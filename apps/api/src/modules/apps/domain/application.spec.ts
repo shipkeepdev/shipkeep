@@ -131,7 +131,6 @@ describe('applicationConfig', () => {
       [{ databases: [{ ref: 'main', env: 'DATABASE_URL' }] }, '/databases'],
       [{ previews: { enabled: true } }, '/previews'],
       [{ previews: { ttl: '72h' } }, '/previews'],
-      [{ deploy: { strategy: 'recreate' } }, '/deploy/strategy'],
       [{ deploy: { keep_images: 5 } }, '/deploy/keep_images'],
     ];
     for (const [fields, pointer] of refusals) {
@@ -146,6 +145,7 @@ describe('applicationConfig', () => {
       { databases: [] },
       { previews: { enabled: false } },
       { deploy: { strategy: 'rolling', drain_timeout: '30s' } },
+      { deploy: { strategy: 'recreate' } },
     ])
       expect(applicationConfig(image(fields)).name, JSON.stringify(fields)).toBe('billing-api');
   });
