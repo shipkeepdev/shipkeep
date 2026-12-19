@@ -413,11 +413,16 @@ describe('a managed database on a real server', () => {
         `SELECT max(gap) < interval '1 second' FROM (SELECT at - lag(at) OVER (PARTITION BY kind ORDER BY at) AS gap FROM ticks WHERE at > '${since}') gaps`,
       );
       expect(gap).toBe('t');
-      const said = await fixture
-        .get(`${application}/logs?from=${encodeURIComponent(since)}&limit=1000`, 'owner')
-        .expect(200);
-      expect(JSON.stringify(said.body)).toContain('connects to');
-      expect(JSON.stringify(said.body)).not.toMatch(/lost its connection|was refused/);
+      // What both containers said meanwhile, once the new one's first line has arrived.
+      const said = async (text: string) => {
+        const period = `from=${encodeURIComponent(since)}&limit=500&text=${encodeURIComponent(text)}`;
+        const answer = await fixture.get(`${application}/logs?${period}`, 'owner').expect(200);
+        return (answer.body as { lines: { message: string }[] }).lines;
+      };
+      await until('its first line arrives', async () => (await said('connects to')).length > 0);
+      await delay(3000);
+      expect(await said('lost its connection')).toEqual([]);
+      expect(await said('was refused a connection')).toEqual([]);
       const now = { user, password };
       ({ user, password } = leaked);
       expect((await sql('SELECT 1')).code).not.toBe(0);
