@@ -49,7 +49,7 @@ const LINES = 4;
         </span>
       </div>
       @if (backups(); as list) {
-        <sk-backup-history [backups]="list" [limit]="lines" [(restoring)]="restoring" />
+        <sk-backup-history [backups]="list" [limit]="lines" (chosen)="restoring.set($event)" />
       } @else if (unread()) {
         <div class="alert flex-wrap items-center justify-between" role="alert">
           <span>{{ 'The backups could not be read.' | t }}</span>
