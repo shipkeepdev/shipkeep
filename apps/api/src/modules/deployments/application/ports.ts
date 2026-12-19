@@ -211,6 +211,7 @@ export interface VolumeStore {
     now: Date,
   ): Promise<void>;
   attach(ids: readonly string[], now: Date): Promise<void>;
+  resize(id: string, sizeBytes: number, now: Date): Promise<void>;
   detach(ids: readonly string[], now: Date): Promise<void>;
   /** Their servers have them: from now on they must exist there. */
   made(ids: readonly string[], now: Date): Promise<void>;

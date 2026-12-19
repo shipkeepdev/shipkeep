@@ -76,6 +76,13 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 			"volumes:\n  - name: data\n    path: /data\n  - name: cache\n    path: //data/./\n",
 			[]config.Issue{{Path: "/volumes/1/path", Message: "is already mounted"}},
 		},
+		"a volume too small, and one too large": {
+			"volumes:\n  - name: data\n    path: /data\n    size: 63Mi\n  - name: cache\n    path: /cache\n    size: 17Ti\n",
+			[]config.Issue{
+				{Path: "/volumes/0/size", Message: "must be between 64Mi and 16Ti"},
+				{Path: "/volumes/1/size", Message: "must be between 64Mi and 16Ti"},
+			},
+		},
 		"a path the agent refuses, written otherwise": {
 			"volumes:\n  - name: data\n    path: //proc/app\n  - name: cache\n    path: /./\n  - name: dots\n    path: /a..b\n",
 			[]config.Issue{

@@ -23,8 +23,9 @@ const DURATION_UNITS: ReadonlyMap<string, number> = new Map([
 /**
  * What the control plane can deploy (SPEC 2.2). The agent refuses a container above 256 CPUs or
  * 1 TiB, and Docker refuses a memory limit below 6 MiB. A disk budget is between 64 MiB and 1 TiB
- * (ADR 0022). `lib/config` holds the same numbers for
- * the Go validator; the shared fixtures keep the two in step.
+ * (ADR 0022), and the size a volume is declared with between 64 MiB and 16 TiB, what an ext4 disk
+ * holds (ADR 0038). `lib/config` holds the same numbers for the Go validator; the shared fixtures
+ * keep the two in step.
  */
 export const RESOURCE_RANGE = {
   maxCpuMillis: 256_000,
@@ -32,6 +33,8 @@ export const RESOURCE_RANGE = {
   maxMemoryBytes: 2 ** 40,
   minDiskBytes: 64 * 2 ** 20,
   maxDiskBytes: 2 ** 40,
+  minVolumeBytes: 64 * 2 ** 20,
+  maxVolumeBytes: 16 * 2 ** 40,
 } as const;
 
 /** `0.5` or `500m` as millicores, which may be a fraction; NaN when it is not a CPU amount. */
@@ -92,6 +95,12 @@ function volumeIssues(config: ShipkeepConfig): ConfigIssue[] {
         message: 'must be outside /proc, /sys, /dev, /etc, /run and /var/run',
       });
     else if (paths.has(path)) issues.push({ path: `${at}/path`, message: 'is already mounted' });
+    const size = volume.size === undefined ? undefined : sizeInBytes(volume.size);
+    if (
+      size !== undefined &&
+      !(size >= RESOURCE_RANGE.minVolumeBytes && size <= RESOURCE_RANGE.maxVolumeBytes)
+    )
+      issues.push({ path: `${at}/size`, message: 'must be between 64Mi and 16Ti' });
     names.add(volume.name);
     paths.add(path);
   }

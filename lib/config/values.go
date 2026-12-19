@@ -10,14 +10,17 @@ import (
 
 // What the control plane can deploy (SPEC 2.2). The agent refuses a container above 256 CPUs or
 // 1 TiB, and Docker refuses a memory limit below 6 MiB. A disk budget is between 64 MiB and 1 TiB
-// (ADR 0022). packages/config-schema holds the same
-// numbers for the TypeScript validator; the shared fixtures keep the two in step.
+// (ADR 0022), and the size a volume is declared with between 64 MiB and 16 TiB, what an ext4 disk
+// holds (ADR 0038). packages/config-schema holds the same numbers for the TypeScript validator; the
+// shared fixtures keep the two in step.
 const (
 	maxCPUMillis   = 256_000
 	minMemoryBytes = 6 << 20
 	maxMemoryBytes = 1 << 40
 	minDiskBytes   = 64 << 20
 	maxDiskBytes   = 1 << 40
+	minVolumeBytes = 64 << 20
+	maxVolumeBytes = 16 << 40
 	// maxCountable is the largest whole number of milliseconds the control plane counts exactly
 	// (JavaScript's Number.MAX_SAFE_INTEGER).
 	maxCountable = 1<<53 - 1
@@ -174,6 +177,11 @@ func volumeIssues(document any) []Issue {
 			issues = append(issues, Issue{Path: at + "/path", Message: "must be outside /proc, /sys, /dev, /etc, /run and /var/run"})
 		} else if paths[target] {
 			issues = append(issues, Issue{Path: at + "/path", Message: "is already mounted"})
+		}
+		if size, ok := text(volume, "size"); ok {
+			if bytes := sizeInBytes(size); !(bytes >= minVolumeBytes && bytes <= maxVolumeBytes) {
+				issues = append(issues, Issue{Path: at + "/size", Message: "must be between 64Mi and 16Ti"})
+			}
 		}
 		names[name], paths[target] = true, true
 	}

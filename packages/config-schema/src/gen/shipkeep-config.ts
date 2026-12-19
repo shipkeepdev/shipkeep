@@ -64,6 +64,7 @@ export type Cron = string;
 export type Volumes = {
   name: ResourceName;
   path: ContainerPath;
+  size?: Size;
   backup?: {
     schedule: Cron;
     keep?: number;

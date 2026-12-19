@@ -6,7 +6,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import {
   claimVolumes,
-  DEFAULT_VOLUME_BYTES,
+  declaredSizes,
   dockerVolumeName,
   namedVolumes,
   type StoredVolume,
@@ -45,12 +45,13 @@ export class ApplicationVolumes {
       await this.store.ofApplication(application.id),
       nodeId,
     );
+    const sizes = declaredSizes(config);
     const created = create.map((name) => ({
       id: uuidv7(),
       name,
       nodeId,
       dockerName: dockerVolumeName(application.id, name),
-      sizeBytes: DEFAULT_VOLUME_BYTES,
+      sizeBytes: sizes.get(name) ?? 0,
     }));
     await this.store.create(application, created, now);
     await this.store.attach(
@@ -59,6 +60,24 @@ export class ApplicationVolumes {
     );
     await this.publish('volume.created', application, created, actor, now);
     await this.publish('volume.attached', application, attach, actor, now);
+  }
+
+  /**
+   * Gives the application's volumes the sizes the release declares (ADR 0038, section 9), in the
+   * transaction that places it: its server then keeps that room. Nothing moves and nothing is
+   * bounded, so a deployment that fails later leaves the size it asked for.
+   */
+  async resize(application: Owner, config: ShipkeepConfig, actor: Actor, now: Date): Promise<void> {
+    const sizes = declaredSizes(config);
+    for (const volume of await this.store.ofApplication(application.id)) {
+      const sizeBytes = sizes.get(volume.name);
+      if (sizeBytes === undefined || sizeBytes === volume.sizeBytes) continue;
+      await this.store.resize(volume.id, sizeBytes, now);
+      await this.publish('volume.resized', application, [volume], actor, now, {
+        from: volume.sizeBytes,
+        to: sizeBytes,
+      });
+    }
   }
 
   /**
@@ -98,11 +117,13 @@ export class ApplicationVolumes {
   }
 
   private async publish(
-    type: 'volume.created' | 'volume.made' | 'volume.attached' | 'volume.detached',
+    type:
+      'volume.created' | 'volume.made' | 'volume.attached' | 'volume.detached' | 'volume.resized',
     application: Owner,
     volumes: readonly Pick<StoredVolume, 'id' | 'name' | 'nodeId'>[],
     actor: Actor,
     now: Date,
+    extra: Readonly<Record<string, number>> = {},
   ): Promise<void> {
     if (!volumes.length) return;
     await this.events.publish(
@@ -118,6 +139,7 @@ export class ApplicationVolumes {
             applicationId: application.id,
             name: volume.name,
             nodeId: volume.nodeId,
+            ...extra,
           },
           occurredAt: now,
         }),
