@@ -38,6 +38,9 @@ func backupArgs(command string, extra ...string) []string {
 	return append(append(args, targetArgs()...), extra...)
 }
 
+// refusal is an answer of 409.
+type refusal map[string]any
+
 // backupServer has one database, whose own answer carries `standing`, and answers the rest from
 // `routes`: a list of answers, the last one again and again.
 func backupServer(t *testing.T, standing map[string]any, routes map[string][]any) *harness {
@@ -50,6 +53,10 @@ func backupServer(t *testing.T, standing map[string]any, routes map[string][]any
 		if answers, ok := routes[call]; ok {
 			given := answers[min(asked[call], len(answers)-1)]
 			asked[call]++
+			if problem, ok := given.(refusal); ok {
+				answer(w, http.StatusConflict, problem)
+				return
+			}
 			if given == nil {
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -85,9 +92,11 @@ func TestBackupsAreListedWithWhatHappened(t *testing.T) {
 	long := listOf(waiting, good, aVolumeBackup("copying", nil), orphan)
 	long["truncated"] = true
 	h := backupServer(t, nil, map[string][]any{
-		"GET " + base + "/backups":              {long},
-		"GET " + base + "/backups?deleted=true": {listOf(aBackup("succeeded", map[string]any{"databaseName": "old-db"}))},
-		"GET " + dbPath + "/backups":            {listOf(good)},
+		"GET " + base + "/backups":                             {long},
+		"GET " + base + "/volumes/" + volume1 + "/backups":     {listOf(aVolumeBackup("succeeded", nil))},
+		"GET " + base + "/backups?deleted=true&subject=volume": {listOf(aVolumeBackup("succeeded", nil))},
+		"GET " + base + "/backups?deleted=true":                {listOf(aBackup("succeeded", map[string]any{"databaseName": "old-db"}))},
+		"GET " + dbPath + "/backups":                           {listOf(good)},
 	})
 	for _, one := range []struct {
 		args  []string
@@ -99,6 +108,8 @@ func TestBackupsAreListedWithWhatHappened(t *testing.T) {
 			"volume data files 2026-12-19 02:00 UTC schedule - " + backup1 + " copying",
 			"volume old[2Jfiles - 2026-12-19 02:00 UTC schedule - " + backup1 + " succeeded",
 		}},
+		{[]string{"--volume", volume1}, []string{"volume data files 2026-12-19 02:00 UTC schedule - " + backup1 + " succeeded"}},
+		{[]string{"--deleted", "--kind", "volume"}, []string{"volume data files 2026-12-19 02:00 UTC schedule - " + backup1 + " succeeded"}},
 		{[]string{"--deleted"}, []string{"database old-db - 2026-12-19 02:00 UTC schedule - " + backup1 + " succeeded"}},
 		{[]string{"--database", "orders-db"}, []string{"database orders-db - 2026-12-19 02:00 UTC schedule 3Gi " + backup1 + " succeeded"}},
 	} {
@@ -283,6 +294,9 @@ func TestBackupCommandsRefuseBadInputBeforeAnyRequest(t *testing.T) {
 		"path in the name":    backupArgs("create ../applications"),
 		"path in the ID":      backupArgs("remove ../../nodes", "--confirm", "orders-db"),
 		"no confirmation":     backupArgs("remove " + backup1),
+		"a kind that is not":  backupArgs("list", "--kind", "nodes"),
+		"a volume as a path":  backupArgs("list", "--volume", "../nodes"),
+		"two owners":          backupArgs("list", "--volume", volume1, "--database", "orders-db"),
 		"two kinds of lists":  backupArgs("list", "--database", "orders-db", "--deleted"),
 		"name with a query":   backupArgs("list", "--database", "orders-db?x=1"),
 		"removed and changed": backupArgs("schedule orders-db", "--remove", "--keep", "3"),

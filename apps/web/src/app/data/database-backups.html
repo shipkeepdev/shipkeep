@@ -166,13 +166,31 @@
     <sk-backup-history
       [backups]="list"
       [cancellable]="true"
-      [restoresIn]="environment()"
+      [restorePanel]="restore"
       [removableIn]="administers() ? environment() : null"
       [busy]="runner.busy()"
       (cancelled)="cancel($event)"
-      (removed)="deleted()"
+      (removed)="reread()"
     />
+    <ng-template #restore let-backup let-close="close">
+      <sk-restore-panel
+        [environment]="environment()"
+        [backup]="backup"
+        [database]="database()"
+        (changed)="reread()"
+        (closed)="close()"
+      />
+    </ng-template>
   } @else if (!unread()) {
     <p role="status" class="text-[12.5px] text-mute2">{{ 'Loading…' | t }}</p>
   }
 </section>
+@if (restorable()) {
+  <div class="note note-ours">
+    <sk-icon name="info-circle" class="text-rose" />
+    <span>{{
+      'A restore goes into a new database by default. In place, it asks for the name of this database, and only an administrator of this environment can do it.'
+        | t
+    }}</span>
+  </div>
+}

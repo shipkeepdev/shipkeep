@@ -193,7 +193,7 @@ describe('the shipkeep CLI against the API', () => {
       [volume, fixture.organizationId, fixture.projectId, fixture.environmentId, id],
     );
     expect(expectOk(await cli(['volume', 'list', ...target])).stdout).toMatch(
-      new RegExp(`uploads +- +edge-1 +5\\.0 GiB +- +detached +${volume}`),
+      new RegExp(`uploads +- +edge-1 +5\\.0 GiB +- +never +detached +${volume}`),
     );
     const misnamed = await cli(['volume', 'remove', volume, '--confirm', 'upload', ...target]);
     expect(misnamed.stderr).toContain('confirmation_name_mismatch');
@@ -368,6 +368,18 @@ describe('the shipkeep CLI against the API', () => {
     expect(expectOk(await cli(['db', 'list', ...target])).stdout).toMatch(
       /orders-db .* 20[0-9-]+ [0-9:]+ UTC/,
     );
+    const restore = ['backup', 'restore', id, '--no-wait', ...target];
+    expect(expectOk(await cli(restore)).stdout).toBe('Database orders-db-restore: restoring\n');
+    const again = await cli(restore);
+    expect(again.stderr).toContain('(database_name_taken)');
+    const inPlace = [...restore, '--in-place', '--confirm', 'orders-db'];
+    expect(expectOk(await cli(inPlace)).stdout).toBe('Restore of orders-db: restoring\n');
+    expect(expectOk(await cli(['db', 'show', 'orders-db', ...target])).stdout).toMatch(
+      /Last restore +restoring/,
+    );
+    const held = await cli(['backup', 'remove', id, '--confirm', 'orders-db', ...target]);
+    expect(held.stderr).toContain('(backup_restoring)');
+    await admin.query("UPDATE restores SET state = 'succeeded', ended_at = now()");
     const misnamed = await cli(['backup', 'remove', id, '--confirm', 'orders', ...target]);
     expect(misnamed.stderr).toContain('(confirmation_name_mismatch)');
     expect(
@@ -375,6 +387,57 @@ describe('the shipkeep CLI against the API', () => {
     ).toBe('Backup of orders-db removed. Its archive is deleted from the bucket acme-backups.\n');
     expect(expectOk(await cli(['backup', 'list', ...target])).stdout).not.toContain(id);
     expectOk(await cli(['backup', 'schedule', 'orders-db', '--remove', ...target]));
+  }, 30_000);
+
+  it('backs up a volume of an application, and brings it back on the name of that one', async () => {
+    const apps = await admin.query<{ id: string }>(
+      "SELECT id FROM applications WHERE name = 'storefront'",
+    );
+    const node = await admin.query<{ id: string }>("SELECT id FROM nodes WHERE name = 'edge-db'");
+    await writeFile(
+      join(directory, 'files.yml'),
+      `${config(8080)}volumes:\n  - name: uploads\n    path: /srv\n`,
+    );
+    expectOk(await cli(['deploy', '--file', 'files.yml', '--no-wait', ...target]));
+    await finishLatest();
+    // No worker runs here: what its server made is written.
+    const volume = uuidv7();
+    await admin.query(
+      `INSERT INTO volumes (id, organization_id, project_id, environment_id, application_id, node_id,
+         name, docker_name, size_bytes, made_at, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 'uploads', 'sk-vol-0123456789ac-uploads', 5368709120, now(),
+         now(), now())`,
+      [
+        volume,
+        fixture.organizationId,
+        fixture.projectId,
+        fixture.environmentId,
+        apps.rows[0].id,
+        node.rows[0].id,
+      ],
+    );
+    expect(
+      expectOk(await cli(['volume', 'backup', volume, '--pause', '--no-wait', ...target])).stdout,
+    ).toBe('Backup of uploads: starting\n');
+    const restore = [
+      ...['volume', 'restore', 'storefront', '--from', 'uploads=latest'],
+      ...['--confirm', 'storefront', '--no-wait', ...target],
+    ];
+    // Nothing to bring back before it has ended.
+    expect((await cli(restore)).stderr).toContain('no backup that can be restored');
+    await admin.query(
+      `UPDATE backups SET state = 'succeeded', upload_id = 'u', size_bytes = 1048576, parts = 1,
+         sha256 = repeat('a', 64), ended_at = now() WHERE volume_id = $1`,
+      [volume],
+    );
+    expect(expectOk(await cli(['volume', 'list', ...target])).stdout).toMatch(
+      /uploads +storefront +edge-db +5\.0 GiB +- +20[0-9-]+ [0-9:]+ UTC +in use/,
+    );
+    expect(expectOk(await cli(['backup', 'list', '--volume', volume, ...target])).stdout).toMatch(
+      /volume +uploads +storefront .* succeeded/,
+    );
+    expect(expectOk(await cli(restore)).stdout).toMatch(/^Deployment [0-9a-f-]{36}: queued\n$/);
+    expect((await cli(restore)).stderr).toContain('(deployment_in_progress)');
   }, 30_000);
 
   it('forgets the login', async () => {

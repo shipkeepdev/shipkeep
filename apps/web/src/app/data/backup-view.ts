@@ -49,7 +49,7 @@ export const FAILURES: ReadonlyMap<string, string> = new Map([
   ['database_not_ready', 'The database did not accept connections.'],
   ['database_missing', 'The database does not exist in its container.'],
   ['database_stopped', 'The database no longer runs: start it, then back it up.'],
-  ['copy_running', 'Its server still runs another backup or a restore of this database.'],
+  ['copy_running', 'Its server still runs another backup or a restore of it.'],
   ['copy_interrupted', 'The agent of its server stopped during the backup.'],
   [
     'storage_refused',
@@ -70,8 +70,27 @@ export const FAILURES: ReadonlyMap<string, string> = new Map([
   ['server_unreachable', 'The server stopped answering.'],
   [
     'agent_outdated',
-    'The agent of its server is too old to back up a database. Upgrade it on the Servers page, then try again.',
+    'The agent of its server is too old for this backup. Upgrade it on the Servers page, then try again.',
   ],
+  [
+    'volume_missing',
+    'The server no longer has this volume: its disk was replaced, or the volume was removed there.',
+  ],
+  ['volume_removed', 'The volume was deleted, or its server was removed.'],
+  [
+    'volume_changed',
+    'Files were removed or cut short while they were read. Pause the app during the backup, or back it up when it is quieter.',
+  ],
+  [
+    'volume_unsupported',
+    'The volume holds something that no backup keeps, such as a device: remove it, then try again.',
+  ],
+  ['pause_failed', 'The server could not pause the app.'],
+  [
+    'pause_too_long',
+    'The volume takes longer to read than the 15 minutes an app may stay paused: back it up without the pause.',
+  ],
+  ['application_deploying', 'A deployment of the app was under way.'],
   ['backup_failed', 'The backup failed.'],
 ]);
 
@@ -81,6 +100,10 @@ export const SKIPPED: ReadonlyMap<string, string> = new Map([
   ['database_not_running', 'The database was not running.'],
   ['database_server_removed', 'The server that holds the data of this database was removed.'],
   ['backup_target_missing', 'The organization has no backup storage.'],
+  ['database_restoring', 'A restore of this database was under way.'],
+  ['volume_not_ready', 'The volume was not on its server yet, or was being deleted.'],
+  ['volume_server_removed', 'The server that holds this volume was removed.'],
+  ['application_deploying', 'A deployment of the app was under way.'],
 ]);
 
 export interface BackupStateView extends Status {

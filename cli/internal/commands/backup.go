@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"text/tabwriter"
 	"time"
 
@@ -30,6 +31,8 @@ type backup struct {
 	} `json:"failure"`
 	RetryAt     *string `json:"retryAt"`
 	Destination struct {
+		// TargetID is nil once the storage was removed: nothing can be read from there any more.
+		TargetID  *string `json:"targetId"`
 		Retention *string `json:"retention"`
 		Bucket    string  `json:"bucket"`
 	} `json:"destination"`
@@ -148,13 +151,16 @@ func (a *App) backup(ctx context.Context, args []string) error {
 			return a.backupCreate(ctx, name, rest[1:])
 		}
 		return a.backupSchedule(ctx, name, rest[1:])
-	case "remove":
+	case "remove", "restore":
 		if len(rest) == 0 {
-			_, _ = fmt.Fprintln(a.Err, "shipkeep backup remove needs a BACKUP_ID, as shipkeep backup list shows it")
+			_, _ = fmt.Fprintf(a.Err, "shipkeep backup %s needs a BACKUP_ID, as shipkeep backup list shows it\n", command)
 			return errUsage
 		}
 		if !resourceID.MatchString(rest[0]) {
 			return errors.New("the backup ID is not valid")
+		}
+		if command == "restore" {
+			return a.backupRestore(ctx, rest[0], rest[1:])
 		}
 		return a.backupRemove(ctx, rest[0], rest[1:])
 	default:
@@ -166,24 +172,39 @@ func (a *App) backupList(ctx context.Context, args []string) error {
 	set := a.flags("backup list")
 	where := a.targetFlags(set)
 	of := set.String("database", "", "only those of this database, by its name")
-	deleted := set.Bool("deleted", false, "only those that deleted databases left")
+	volume := set.String("volume", "", "only those of this volume, by its ID")
+	deleted := set.Bool("deleted", false, "only those that deleted databases left, or deleted volumes with --kind volume")
+	kind := set.String("kind", "", "only those of databases, or only those of volumes: database or volume")
 	if err := parse(set, args); err != nil {
 		return err
 	}
-	if *of != "" && *deleted {
-		return errors.New("--database names a database that exists: leave out --deleted")
-	}
-	if *of != "" && !databaseName.MatchString(*of) {
+	switch {
+	case (*of != "" || *volume != "") && (*deleted || *kind != ""), *of != "" && *volume != "":
+		return errors.New("--database and --volume each name one that exists: leave out the other filters")
+	case *of != "" && !databaseName.MatchString(*of):
 		return errDatabaseName
+	case *volume != "" && !resourceID.MatchString(*volume):
+		return errors.New("--volume is not a valid ID")
+	case *kind != "" && *kind != "database" && *kind != "volume":
+		return errors.New("--kind is database or volume")
 	}
 	api, path, err := a.reach(where)
 	if err != nil {
 		return err
 	}
 	source := path + "/backups"
+	query := url.Values{}
+	if *deleted {
+		query.Set("deleted", "true")
+	}
+	if *kind != "" {
+		query.Set("subject", *kind)
+	}
 	switch {
-	case *deleted:
-		source += "?deleted=true"
+	case len(query) > 0:
+		source += "?" + query.Encode()
+	case *volume != "":
+		source = path + "/volumes/" + *volume + "/backups"
 	case *of != "":
 		found, err := findDatabase(ctx, api, path, *of)
 		if err != nil {
@@ -246,19 +267,14 @@ func (a *App) backupCreate(ctx context.Context, name string, args []string) erro
 // that failed is not the end: the next one is announced. A state this version does not know is one
 // more step.
 func (a *App) followBackup(ctx context.Context, api *client.Client, path string, last backup, noWait bool, timeout time.Duration) error {
-	name := client.Clean(last.DatabaseName)
+	_, name, _ := last.origin()
 	_, _ = fmt.Fprintf(a.Out, "Backup of %s: %s\n", name, last.state())
 	if noWait {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	every := a.PollEvery
-	if every <= 0 {
-		every = defaultPollEvery
-	}
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
+	reads := a.watch(api, path, "the backup of "+name+": it goes on, and shipkeep backup list shows it")
 	for {
 		switch last.State {
 		case "succeeded":
@@ -268,16 +284,8 @@ func (a *App) followBackup(ctx context.Context, api *client.Client, path string,
 		case "failed", "cancelled":
 			return fmt.Errorf("the backup was not made: %s", last.state())
 		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("stopped following the backup of %s while %s: it goes on, and shipkeep backup list shows it", name, client.Clean(last.State))
-		case <-ticker.C:
-		}
 		var next backup
-		if err := api.Do(ctx, "GET", path, nil, &next); err != nil {
-			if ctx.Err() != nil {
-				continue // The loop reports why following stopped.
-			}
+		if err := reads.next(ctx, &next); err != nil {
 			return err
 		}
 		if next.state() != last.state() && next.State != "succeeded" && next.State != "failed" && next.State != "cancelled" {

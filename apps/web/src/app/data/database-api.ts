@@ -12,6 +12,8 @@ export type DatabaseMetrics = Schema<'DatabaseMetricsDto'>;
 export type NewDatabase = Schema<'CreateDatabaseDto'>;
 /** An engine a database can be created with, as the control plane offers it. */
 export type Engine = Schema<'EngineDto'>;
+/** A backup of a database, or of a volume of an application: `subject` says which. */
+export type AnyBackup = Schema<'BackupDto'>;
 /** A backup of a database: one of a volume has no engine, nor a database's name. */
 export type Backup = Schema<'BackupDto'> & {
   readonly databaseName: string;
@@ -29,7 +31,7 @@ const DATABASE =
   '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}';
 
 function ofDatabase(backup: Schema<'BackupDto'>): backup is Backup {
-  return backup.databaseName !== null && backup.engine !== null && backup.major !== null;
+  return backup.subject === 'database';
 }
 
 /** Managed databases of an environment (ADR 0038). No route gives a password. */
@@ -206,6 +208,34 @@ export class DatabaseApi extends WorkspaceApi {
         '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/backups/{backupId}/restore',
         { body, params: { path: { ...environment, backupId } } },
       ),
+    );
+  }
+  /**
+   * Restores one of its own backups in place of a database, once the control plane accepted its name
+   * (ADR 0038, section 7). `leavingBehind` is every application that cannot follow it to `serverId`.
+   */
+  async restoreInPlace(
+    environment: EnvironmentRef,
+    databaseId: string,
+    backupId: string,
+    name: string,
+    choice: Omit<Schema<'RestoreInPlaceDto'>, 'confirmation'>,
+  ): Promise<Database> {
+    const { organizationId } = environment;
+    const { token } = await this.required(() =>
+      this.client.POST('/api/v1/organizations/{organizationId}/confirmations', {
+        body: { action: 'database.restore', target: databaseId, name },
+        params: {
+          path: { organizationId },
+          header: { Origin: this.origin, 'X-Shipkeep-CSRF': '' },
+        },
+      }),
+    );
+    return this.required(() =>
+      this.client.POST(`${DATABASE}/backups/{backupId}/restore`, {
+        body: { confirmation: token, ...choice },
+        params: { path: { ...environment, databaseId, backupId } },
+      }),
     );
   }
   async cancelBackup(
