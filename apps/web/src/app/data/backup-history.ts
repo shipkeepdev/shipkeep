@@ -4,7 +4,6 @@ import {
   computed,
   inject,
   input,
-  model,
   output,
   signal,
 } from '@angular/core';
@@ -128,7 +127,7 @@ import { isRestorable } from './restore-view';
               }
             }
             @if (restoresIn(); as environment) {
-              @if (restoring()?.id === r.backup.id) {
+              @if (restoring() === r.backup.id) {
                 <sk-restore-panel
                   class="col-span-full my-1.5"
                   [environment]="environment"
@@ -151,9 +150,9 @@ export class BackupHistory {
   readonly cancellable = input(false);
   /** Where they are, for someone who may delete them; null for the others. */
   readonly removableIn = input<EnvironmentRef | null>(null);
-  /** Where a restore opens under its line; null when whoever gave the list shows `restoring`. */
+  /** Where a restore opens under its line; null when whoever gave the list shows the one `chosen`. */
   readonly restoresIn = input<EnvironmentRef | null>(null);
-  readonly restoring = model<Backup | null>(null);
+  readonly chosen = output<Backup>();
   readonly chart = input(true);
   readonly busy = input(false);
   readonly cancelled = output<Backup>();
@@ -161,6 +160,8 @@ export class BackupHistory {
   readonly removed = output();
   /** The backup whose deletion is being confirmed, right under its line. */
   protected readonly deleting = signal<string | null>(null);
+  /** The one being restored, under its line. */
+  protected readonly restoring = signal<string | null>(null);
   protected readonly isLastGood = isLastGood;
 
   protected readonly bars = computed(() =>
@@ -201,7 +202,8 @@ export class BackupHistory {
   /** One question at a time. */
   protected restore(backup: Backup): void {
     this.deleting.set(null);
-    this.restoring.set(backup);
+    this.restoring.set(backup.id);
+    this.chosen.emit(backup);
   }
   protected remove(backup: Backup): void {
     this.restoring.set(null);

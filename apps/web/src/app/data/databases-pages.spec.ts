@@ -482,6 +482,11 @@ describe('the Databases pages (ADR 0038)', () => {
       await press('Restore');
       expect(panel()).toContain('Backup of');
       expect(button('Create pg-factures-restore')).toBeDefined();
+      // Given up and chosen again at once, before the page is drawn in between.
+      button('Cancel')?.click();
+      button('Restore')?.click();
+      await settle();
+      expect(button('Create pg-factures-restore')).toBeDefined();
       element()
         .querySelector<HTMLButtonElement>('button[aria-label="Backups of zz-archives"]')
         ?.click();
