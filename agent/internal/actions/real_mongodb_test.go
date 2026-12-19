@@ -292,26 +292,24 @@ db.keyed.insertMany(Array.from({ length: 500 }, (_, i) => ({ a: i, b: -i })));
 for (const name of ['a_first', 'z_last']) db[name].insertMany(Array.from({ length: 10000 }, (_, i) => ({ _id: i, amount: 1000, pad: 'x'.repeat(200) })));
 for (const name of ['m1', 'm2', 'm3', 'm4', 'm5', 'm6']) for (let k = 0; k < 10; k++) db[name].insertMany(Array.from({ length: 500 }, (_, i) => ({ k, i, b: require('crypto').randomBytes(1400).toString('base64') })));`
 
-// mongoFacts is all of it but the two collections that money moves between, and their total. From 9.0 on,
-// a collection of measures also says `fixedBucketing`, which one of 8.0 gets when it comes back there.
+// mongoFacts is all of it but the two collections that money moves between, and their total.
 const mongoFacts = `const all = ['strict', 'weather', 'capped', 'seen', 'Failed: oplog overflow', 'keyed', 'm1', 'm6'];
-const infos = db.getCollectionInfos().filter(({ name }) => all.includes(name)).map(({ name, type, options }) => [name, type, JSON.stringify(options).replace(',"fixedBucketing":true', '')]).sort(([a], [b]) => a < b ? -1 : 1);
+const infos = db.getCollectionInfos().filter(({ name }) => all.includes(name)).map(({ name, type, options }) => [name, type, options]).sort(([a], [b]) => a < b ? -1 : 1);
 const indexes = ['strict', 'keyed', 'capped'].map((name) => db.getCollection(name).getIndexes().map(({ key, name, unique, partialFilterExpression }) => [key, name, unique, partialFilterExpression]));
 const sums = all.map((name) => require('crypto').createHash('sha256').update(db.getCollection(name).find().toArray().map((d) => EJSON.stringify(d)).sort().join()).digest('hex'));
 const total = ['a_first', 'z_last'].map((name) => db[name].aggregate([{ $group: { _id: null, s: { $sum: '$amount' } } }]).toArray()[0].s).reduce((a, b) => a + b);
 print(JSON.stringify([infos, indexes, sums, db.getCollection('system.js').countDocuments()]), total);`
 
 func TestRealMongoRestoresWhatWasDumpedAndNothingElse(t *testing.T) {
-	// A backup of 8.0 also comes back in 9.0, which is how a database changes its version.
-	for _, versions := range [][2]string{{"8.0", "9.0"}, {"9.0", "9.0"}} {
-		t.Run(versions[0], func(t *testing.T) {
-			short := strings.ReplaceAll(versions[0], ".", "")
+	for major := range mongoImages {
+		t.Run(major, func(t *testing.T) {
+			short := strings.ReplaceAll(major, ".", "")
 			bench := newCopyBench(t, "", "shipkeep/it-restore-mongo"+short+".age")
-			bench.kind, bench.line = agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, "shipkeep-backup 1 019d0000-0000-7000-8000-0000000000b1 mongodb-"+versions[0]+" "+dumpNonce
+			bench.kind, bench.line = agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, "shipkeep-backup 1 019d0000-0000-7000-8000-0000000000b1 mongodb-"+major+" "+dumpNonce
 			source, target := "sk-it-mongofrom"+short+"-r1-0", "sk-it-mongointo"+short+"-r1-0"
-			from := bench.createMongo(versions[0], source, &agentv1.ContainerSpec{Network: itNetwork, NetworkAliases: []string{"from" + short + ".it.shop.internal"}})
+			from := bench.createMongo(major, source, &agentv1.ContainerSpec{Network: itNetwork, NetworkAliases: []string{"from" + short + ".it.shop.internal"}})
 			// As for a restore test: no network at all.
-			into := bench.createMongo(versions[1], target, &agentv1.ContainerSpec{Scratch: true, RestartPolicy: &agentv1.RestartPolicy{Mode: agentv1.RestartPolicy_MODE_NEVER}})
+			into := bench.createMongo(major, target, &agentv1.ContainerSpec{Scratch: true, RestartPolicy: &agentv1.RestartPolicy{Mode: agentv1.RestartPolicy_MODE_NEVER}})
 			for _, name := range []string{source, target} {
 				bench.must("configure", configureMongo(name, "app", dbPassword1), 2*time.Minute)
 			}

@@ -60,6 +60,8 @@ export interface EngineRuntime {
    * no restore could write that back. A rotation then waits for the end of the backup.
    */
   readonly configuresAlone?: boolean;
+  /** Whether a backup comes back in the major that made it alone, as the engine's makers say. */
+  readonly restoresSameMajor?: boolean;
 }
 
 const POSTGRESQL: EngineRuntime = {
@@ -244,6 +246,7 @@ const MONGODB: EngineRuntime = {
   administered: false,
   restoresFromFile: false,
   configuresAlone: true,
+  restoresSameMajor: true,
 };
 
 const RUNTIMES: Readonly<Record<EngineId, EngineRuntime>> = {

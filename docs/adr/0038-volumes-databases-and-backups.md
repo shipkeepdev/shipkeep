@@ -95,7 +95,7 @@ MySQL, MongoDB and a real S3 storage were not tried then. Their pull requests st
 - A release of the control plane carries a catalogue: for each engine and major, one image by digest, for amd64 and arm64. Renovate updates it, and a test checks that each digest exists for both.
 - **What an image needs of its server** is kept with its digest, since the next one may need something else. MongoDB needs a processor with AVX (ARMv8.2-A on arm64), and a kernel that it does not refuse. Placement refuses the other servers and says why. A database whose server has moved to such a kernel says it at its next start.
 - **Minor update.** A newer digest shows as an update on the database's page. Applying it is the user's action: the container is replaced on the same volume, with the connections cut meanwhile. If the new one does not become ready, the previous image comes back where the engine supports it.
-- **Major version.** Never in place: the data directory's format changes. The user creates a database of the new major, restores the latest backup into it (section 7) and changes the reference.
+- **Major version.** Never in place: the data directory's format changes. The user creates a database of the new major, restores the latest backup into it (section 7) and changes the reference. MongoDB has no such way yet: its tool supports a restore into the same major alone.
 
 ### 3. Reaching a database
 
