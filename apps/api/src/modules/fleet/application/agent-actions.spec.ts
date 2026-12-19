@@ -1,4 +1,4 @@
-import { create } from '@bufbuild/protobuf';
+import { create, fromBinary, toBinary, toJsonString } from '@bufbuild/protobuf';
 import {
   type DomainEvent,
   InvalidInputError,
@@ -6,6 +6,7 @@ import {
   type SuspensionReason,
 } from '@shipkeep/domain';
 import {
+  ActionRequestSchema,
   ActionUpdateSchema,
   CollectFactsSchema,
   ConfigurePeersSchema,
@@ -96,6 +97,84 @@ function setup() {
     actions: new AgentActions(store, nodes, transaction, events, suspensions),
   };
 }
+
+describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
+  const PASSWORD = 'fakePasswordOfLettersAndDigits0123456789abc';
+  const record = {
+    id: ACTION,
+    organizationId: ORG,
+    nodeId: NODE,
+    kind: 'configureDatabase',
+    idempotencyKey: 'db:1:configure',
+    payload: toBinary(
+      ActionRequestSchema,
+      create(ActionRequestSchema, {
+        action: {
+          case: 'configureDatabase',
+          value: {
+            containerId: 'sk-billing-db',
+            database: 'app',
+            logins: [{ name: 'app', password: PASSWORD }],
+          },
+        },
+      }),
+    ),
+  } as unknown as AgentActionRecord;
+  function queue(expired: AgentActionRecord[] = []) {
+    const kept: Uint8Array[] = [];
+    const store = {
+      apply: (_org: string, _node: string, _id: string, change: AgentActionChange) =>
+        Promise.resolve({ ...record, ...change }),
+      expire: () => Promise.resolve(expired),
+      replacePayload: (_org: string, _id: string, payload: Uint8Array) => {
+        kept.push(payload);
+        return Promise.resolve();
+      },
+    } as unknown as AgentActionStore;
+    const actions = new AgentActions(
+      store,
+      new MemoryNodeStore(),
+      {
+        runTenant: <T>(_organizationId: string, work: () => Promise<T>) => work(),
+      } as unknown as FleetTransaction,
+      { publish: () => Promise.resolve() } as unknown as DomainEventBus,
+      {} as OrganizationSuspensions,
+    );
+    return {
+      actions,
+      texts: () =>
+        kept.map((bytes) =>
+          toJsonString(ActionRequestSchema, fromBinary(ActionRequestSchema, bytes)),
+        ),
+    };
+  }
+
+  it.each([
+    ['succeeded', OperationState.SUCCEEDED],
+    ['failed', OperationState.FAILED],
+    ['compensated', OperationState.COMPENSATED],
+  ])('leave the queue once it has %s, and nothing else does', async (_what, state) => {
+    const { actions, texts } = queue();
+    const identity = { organizationId: ORG, nodeId: NODE, serial: '01' };
+    for (const running of [OperationState.PENDING, OperationState.RUNNING])
+      await actions.record(
+        identity,
+        create(ActionUpdateSchema, { actionId: ACTION, state: running }),
+      );
+    expect(texts()).toEqual([]);
+    await actions.record(identity, create(ActionUpdateSchema, { actionId: ACTION, state }));
+    expect(texts()).toHaveLength(1);
+    expect(texts()[0]).not.toContain(PASSWORD);
+    expect(texts()[0]).toContain('"name":"app"');
+  });
+
+  it('leave it when its server never answered in time', async () => {
+    const { actions, texts } = queue([record]);
+    await actions.expireOverdue(ORG, NODE, new Date());
+    expect(texts()).toHaveLength(1);
+    expect(texts()[0]).not.toContain(PASSWORD);
+  });
+});
 
 describe('AgentActions.record', () => {
   it('refreshes node facts from a successful CollectFacts result, keeping capacity', async () => {

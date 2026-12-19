@@ -603,7 +603,7 @@ function releaseTask(context: PipelineContext): Progress | PipelineDecision {
 /** How long a replica waits for its server to hold a set that names its network (ADR 0034). */
 export const NETWORK_WAIT_MS = 10 * 60_000;
 
-const NETWORK_NOT_NAMED =
+export const NETWORK_NOT_NAMED =
   "The server did not apply the private network set that names this environment's network within 10 minutes. Its agent may refuse it: the server's page says why it cannot serve routed networks.";
 
 /**
@@ -818,7 +818,7 @@ const CONTAINER_NAME_TAKEN =
   'The server did not create the container: another container already has its name. After a restore from an older backup, it is likely the container of a deployment that the backup does not know, and each such deployment makes one more attempt fail: deploy again until one succeeds. That container then shows as untracked on the page of its server, where it can be removed once you have checked that it is no longer needed.';
 
 /** What a failed pull says, by cause: what happened, in words that tell what to check. */
-const PULL_FAILURES: Partial<Record<ActionReason, string>> = {
+export const PULL_FAILURES: Partial<Record<ActionReason, string>> = {
   registry_denied:
     'The server could not pull the image: the registry refused it. The image is private, the stored credentials are wrong, or it does not exist.',
   image_not_found: 'The server could not pull the image: the registry does not have it.',

@@ -111,6 +111,11 @@ export class AgentActions {
        * ADR 0028): `node_busy` otherwise. Every admission locks the node, so the check holds.
        */
       exclusive?: boolean;
+      /**
+       * A step of an operation already under way, such as a database's: like a deployment's, it
+       * goes on while the organization is suspended.
+       */
+      underway?: boolean;
     },
     now = new Date(),
   ): Promise<{ id: string; created: boolean }> {
@@ -127,7 +132,7 @@ export class AgentActions {
     )
       throw new InvalidInputError('invalid_agent_action', 'Invalid agent action request.');
     return this.transaction.runTenant(input.organizationId, async () => {
-      if (!input.origin && !WHILE_SUSPENDED.has(kind))
+      if (!input.origin && !input.underway && !WHILE_SUSPENDED.has(kind))
         await this.suspensions.assertNotSuspended(input.organizationId);
       // One admission at a time per node: an exclusive one sees every action admitted before it.
       if (!(await this.nodes.lockForAdmission(input.organizationId, input.nodeId)))
@@ -275,6 +280,27 @@ export class AgentActions {
     return entries.map(actionView);
   }
 
+  /**
+   * Ends the node's actions past their deadline: no agent starts one any more. Every stream of the
+   * node does it first; whoever waits for an action does too, since a server that is away opens
+   * none. Runs inside the caller's `runTenant`.
+   */
+  async expireOverdue(organizationId: string, nodeId: string, now: Date): Promise<void> {
+    const expired = await this.store.expire(organizationId, nodeId, now);
+    for (const record of expired) await this.forgetPasswords(record);
+    if (expired.length)
+      await this.events.publish(
+        expired.map((record) =>
+          this.event(
+            'expired',
+            record,
+            { kind: 'system' },
+            { idempotencyKey: record.idempotencyKey },
+          ),
+        ),
+      );
+  }
+
   /** Unfinished actions of the node not yet sent on this stream; overdue ones expire first. */
   async deliverable(
     identity: NodeIdentity,
@@ -282,18 +308,7 @@ export class AgentActions {
     now = new Date(),
   ): Promise<ActionRequest[]> {
     return this.transaction.runTenant(identity.organizationId, async () => {
-      const expired = await this.store.expire(identity.organizationId, identity.nodeId, now);
-      if (expired.length)
-        await this.events.publish(
-          expired.map((record) =>
-            this.event(
-              'expired',
-              record,
-              { kind: 'system' },
-              { idempotencyKey: record.idempotencyKey },
-            ),
-          ),
-        );
+      await this.expireOverdue(identity.organizationId, identity.nodeId, now);
       const records = await this.store.deliverable(identity.organizationId, identity.nodeId, now);
       return records
         .filter((record) => !sent.has(record.id))
@@ -337,6 +352,7 @@ export class AgentActions {
           identity.nodeId,
           sanitizeFacts(factsFromProto(update.result.result.value)),
         );
+      if (changed && isTerminalAction(changed.state)) await this.forgetPasswords(changed);
       if (changed && isTerminalAction(changed.state))
         await this.events.publish([
           this.event(
@@ -352,6 +368,23 @@ export class AgentActions {
           ),
         ]);
     });
+  }
+
+  /**
+   * Takes the passwords out of a `ConfigureDatabase` that has ended, in the transaction that ends
+   * it (ADR 0038, section 4): the queue keeps its history, encrypted, and no password with it. An
+   * expired one is not sent again, since it has nothing to undo (`deliverable`).
+   */
+  private async forgetPasswords(record: AgentActionRecord): Promise<void> {
+    if (record.kind !== 'configureDatabase') return;
+    const request = fromBinary(ActionRequestSchema, record.payload);
+    if (request.action.case !== 'configureDatabase') return;
+    for (const login of request.action.value.logins) login.password = '';
+    await this.store.replacePayload(
+      record.organizationId,
+      record.id,
+      toBinary(ActionRequestSchema, request),
+    );
   }
 
   private event(
