@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-19
+- Amended by: ADR 0038 (volumes are measured, and their declared size reserved)
 
 ## Context
 
