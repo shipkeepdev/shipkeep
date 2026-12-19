@@ -126,6 +126,14 @@ func removeContainer(engine Engine, confirmations Confirmer, intents Intents, lo
 		steps = append(steps, journal.Step{
 			Name: "confirm",
 			Apply: func(ctx context.Context) (journal.Outcome, error) {
+				// Asked here too, so that a refusal does not spend the token.
+				container, err := managed(ctx, engine, ref)
+				if err != nil && !errors.Is(err, docker.ErrNotFound) {
+					return journal.Outcome{}, err
+				}
+				if err == nil && locks.Copying(strings.TrimPrefix(container.Name, "/")) {
+					return journal.Outcome{}, causeError{cause: causeCopyRunning}
+				}
 				if err := confirmations.Consume(ctx, token, "container.remove", ref); err != nil {
 					return journal.Outcome{}, fmt.Errorf("confirmation: %w", err)
 				}
