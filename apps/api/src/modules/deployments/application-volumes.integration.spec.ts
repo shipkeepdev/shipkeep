@@ -269,6 +269,7 @@ describe('volumes of an application with PostgreSQL', () => {
     expect(await deploy(large.id, sized('large', '17Gi'))).toMatchObject({ state: 'succeeded' });
     expect(await audited(large.id)).toEqual([
       ['volume.created', 'data'],
+      ['volume.made', 'data'],
       ['volume.resized', 'data'],
     ]);
 

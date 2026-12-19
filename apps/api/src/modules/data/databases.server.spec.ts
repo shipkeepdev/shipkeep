@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -8,6 +9,7 @@ import { tenantHttpFixture } from '../../testing/tenant-http';
 import { victoriaLogs } from '../../testing/victoria-logs';
 import { environmentNetwork } from '../deployments/domain/container-plan';
 import { DeploymentWorker } from '../deployments/infrastructure/deployment-worker';
+import { AgentActions } from '../fleet/application/agent-actions';
 import { IssueJoinToken } from '../fleet/application/issue-join-token';
 import { AgentGateway } from '../fleet/interface/agent-gateway';
 
@@ -124,6 +126,31 @@ describe('a managed database on a real server', () => {
     return all[0];
   };
 
+  /** Writes the version of the engine that runs, from inside, as soon as it takes connections. */
+  async function writeVersion(): Promise<void> {
+    const engine = server.docker.getContainer((await container()).id);
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const exec = await engine.exec({
+        User: 'postgres',
+        Cmd: [
+          'psql',
+          '-Xqd',
+          'app',
+          '-c',
+          "INSERT INTO notes SELECT 'written by ' || split_part(current_setting('server_version'), ' ', 1)",
+        ],
+        AttachStdout: true,
+        AttachStderr: true,
+      });
+      const stream = await exec.start({});
+      stream.resume();
+      await once(stream, 'end');
+      if ((await exec.inspect()).ExitCode === 0) return;
+      await delay(250);
+    }
+    throw new Error('the engine took no row');
+  }
+
   it('is created through the API, and answers at its address to its login alone', async () => {
     const created = await fixture
       .post(`${fixture.environment}/databases`, 'owner', {
@@ -212,9 +239,30 @@ describe('a managed database on a real server', () => {
     await admin.end();
     await operate('restart', 'running');
     expect(await version()).toBe('18.6');
+
+    // The newer one runs, and takes a row before its last step is refused.
+    const actions = fixture.app.get(AgentActions);
+    const enqueue = actions.enqueue.bind(actions);
+    const spy = vi.spyOn(actions, 'enqueue').mockImplementation(async (input, now) => {
+      if (input.action.case === 'configureDatabase') {
+        spy.mockRestore();
+        await writeVersion();
+        input.action.value.database = 'absent';
+      }
+      return enqueue(input, now);
+    });
     await operate('update', 'running');
+    expect((await fixture.get(path).expect(200)).body).toMatchObject({
+      image: older,
+      updateFailure: expect.stringMatching(/does not exist in its container/) as string,
+    });
+    expect(await version()).toBe('18.6');
+    expect(await rows()).toEqual({ code: 0, out: 'kept\nwritten by 18.7' });
+
+    await operate('update', 'running');
+    expect((await fixture.get(path).expect(200)).body).toMatchObject({ updateFailure: null });
     expect(await version()).toBe('18.7');
-    expect(await rows()).toEqual({ code: 0, out: 'kept' });
+    expect(await rows()).toEqual({ code: 0, out: 'kept\nwritten by 18.7' });
 
     // The next one is an image that runs nothing: by then the container is gone, and the image it
     // had comes back.
@@ -231,7 +279,7 @@ describe('a managed database on a real server', () => {
       updateFailure: expect.stringMatching(/^The container was not created/) as string,
     });
     expect(await version()).toBe('18.7');
-    expect(await rows()).toEqual({ code: 0, out: 'kept' });
+    expect(await rows()).toEqual({ code: 0, out: 'kept\nwritten by 18.7' });
   }, 600_000);
 
   describe('with an application that refers to it', () => {
