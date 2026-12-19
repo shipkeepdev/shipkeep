@@ -88,7 +88,7 @@ export class PrismaVolumeStore implements VolumeStore {
   }
 
   async attach(ids: readonly string[], now: Date): Promise<void> {
-    await this.mark(ids, null, now);
+    await this.mark(ids, { detachedAt: null }, now);
   }
 
   async resize(id: string, sizeBytes: number, now: Date): Promise<void> {
@@ -99,13 +99,21 @@ export class PrismaVolumeStore implements VolumeStore {
   }
 
   async detach(ids: readonly string[], now: Date): Promise<void> {
-    await this.mark(ids, now, now);
+    await this.mark(ids, { detachedAt: now }, now);
   }
 
-  private async mark(ids: readonly string[], detachedAt: Date | null, now: Date): Promise<void> {
+  async made(ids: readonly string[], now: Date): Promise<void> {
+    await this.mark(ids, { madeAt: now }, now);
+  }
+
+  private async mark(
+    ids: readonly string[],
+    data: { detachedAt: Date | null } | { madeAt: Date },
+    now: Date,
+  ): Promise<void> {
     await this.database.client.volume.updateMany({
       where: { id: { in: [...ids] } },
-      data: { detachedAt, updatedAt: now },
+      data: { ...data, updatedAt: now },
     });
   }
 }
@@ -124,7 +132,7 @@ function measured<T extends { readonly sizeBytes: bigint; readonly usedBytes: bi
 function storedVolume(
   row: Volume & { readonly node: { readonly name: string; readonly status: string } },
 ): StoredVolume {
-  const { id, name, dockerName, sizeBytes, usedBytes, measuredAt, nodeId, detachedAt } =
+  const { id, name, dockerName, sizeBytes, usedBytes, measuredAt, nodeId, detachedAt, madeAt } =
     measured(row);
   return {
     id,
@@ -137,5 +145,6 @@ function storedVolume(
     serverName: row.node.name,
     serverRemoved: row.node.status === 'removed',
     detachedAt,
+    madeAt,
   };
 }

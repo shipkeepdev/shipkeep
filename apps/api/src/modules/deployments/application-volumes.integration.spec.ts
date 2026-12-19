@@ -1,8 +1,12 @@
+import { fromBinary } from '@bufbuild/protobuf';
+import { ActionRequestSchema } from '@shipkeep/proto-ts';
 import { Client } from 'pg';
 
+import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { auditLog } from '../../testing/audit-log';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
+import { AGENT_ACTION_STORE, type AgentActionStore } from '../fleet/application/ports';
 
 import { DeploymentPipeline } from './application/deployment-pipeline';
 
@@ -50,10 +54,14 @@ describe('volumes of an application with PostgreSQL', () => {
       .expect(201);
     return (created.body as { id: string }).id;
   }
-  /** Deploys, with the servers succeeding at everything, and answers how it ended. */
+  /**
+   * Deploys, with the servers succeeding at everything, and answers how it ended. With `gone`,
+   * they have no volume that must exist, as after their disk was replaced.
+   */
   async function deploy(
     id: string,
     next?: object,
+    gone = false,
   ): Promise<{ state: string; error: string | null }> {
     const path = `${fixture.environment}/applications/${id}`;
     if (next) {
@@ -69,6 +77,13 @@ describe('volumes of an application with PostgreSQL', () => {
     const pipeline = fixture.app.get(DeploymentPipeline);
     for (let round = 0; round < 20; round++) {
       if ((await pipeline.run(fixture.organizationId, deploymentId, () => NOW)) === 'done') break;
+      if (gone)
+        await admin.query(
+          `UPDATE agent_actions SET state = 'compensated', completed_at = now(), updated_at = now(),
+             error = 'the volume is not on the server any more'
+           WHERE deployment_id = $1 AND state = 'queued' AND kind = 'ensureVolume'`,
+          [deploymentId],
+        );
       await admin.query(
         `UPDATE agent_actions SET state = 'succeeded', completed_at = now(), updated_at = now(),
            result = jsonb_build_object('containerId', md5(idempotency_key))
@@ -123,6 +138,8 @@ describe('volumes of an application with PostgreSQL', () => {
     expect(await audited(id)).toEqual([
       ['volume.created', 'uploads'],
       ['volume.created', 'cache'],
+      ['volume.made', 'cache'],
+      ['volume.made', 'uploads'],
       ['volume.detached', 'uploads'],
       ['volume.attached', 'uploads'],
     ]);
@@ -137,6 +154,54 @@ describe('volumes of an application with PostgreSQL', () => {
     // Nothing ever asked a server to remove one.
     const removals = await admin.query("SELECT 1 FROM agent_actions WHERE kind = 'removeVolume'");
     expect(removals.rowCount).toBe(0);
+  });
+
+  it('asks for what a server made as what must exist, and says so when it is gone', async () => {
+    const id = await create('kept', ['data']);
+    const asked = async () => {
+      const store = fixture.app.get<AgentActionStore>(AGENT_ACTION_STORE);
+      const { rows } = await admin.query<{ node_id: string; idempotency_key: string }>(
+        `SELECT node_id, idempotency_key FROM agent_actions
+         WHERE application_id = $1 AND kind = 'ensureVolume' ORDER BY id`,
+        [id],
+      );
+      return fixture.app.get(PrismaUnitOfWork).runTenant(fixture.organizationId, async () => {
+        const must: boolean[] = [];
+        for (const { node_id, idempotency_key } of rows) {
+          const queued = await store.findByKey(fixture.organizationId, node_id, idempotency_key);
+          const { action } = fromBinary(ActionRequestSchema, queued?.payload ?? new Uint8Array());
+          if (action.case === 'ensureVolume') must.push(action.value.mustExist);
+        }
+        return must;
+      });
+    };
+    expect(await deploy(id)).toMatchObject({ state: 'succeeded' });
+    expect(await deploy(id)).toMatchObject({ state: 'succeeded' });
+    expect(await asked()).toEqual([false, true]);
+    // Once is enough: the second deployment had nothing to record.
+    expect(await audited(id)).toEqual([
+      ['volume.created', 'data'],
+      ['volume.made', 'data'],
+    ]);
+    expect(await deploy(id, undefined, true)).toEqual(
+      expect.objectContaining({
+        state: 'failed',
+        error: expect.stringMatching(
+          /^The server no longer has a volume of this application that it made before: /,
+        ) as string,
+      }),
+    );
+    // The disk is back: so is the volume, still the one that must exist.
+    expect(await deploy(id)).toMatchObject({ state: 'succeeded' });
+    expect(await asked()).toEqual([false, true, true, true]);
+
+    // A control plane restored from a backup older than the volume: it records it again under the
+    // same name in Docker, and lets its server say whether it has it.
+    const [before] = await volumes(id);
+    await admin.query('DELETE FROM volumes WHERE application_id = $1', [id]);
+    expect(await deploy(id)).toMatchObject({ state: 'succeeded' });
+    expect(await volumes(id)).toEqual([before]);
+    expect(await asked()).toEqual([false, true, true, true, false]);
   });
 
   it('says why an application cannot leave the server of its data', async () => {

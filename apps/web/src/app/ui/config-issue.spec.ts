@@ -38,6 +38,14 @@ describe('configuration messages in French (#273)', () => {
         'must be outside /proc, /sys, /dev, /etc, /run and /var/run',
         'doit être hors de /proc, /sys, /dev, /etc, /run et /var/run',
       ],
+      [
+        'must be at most the interval, 5s by default',
+        "doit être au plus l'intervalle, 5s par défaut",
+      ],
+      [
+        'must be at least the timeout, 2s by default',
+        "doit être au moins le délai d'attente, 2s par défaut",
+      ],
       ['document exceeds 65536 bytes', 'le document dépasse 65536 octets'],
     ];
     for (const [english, french] of cases) expect(frenchIssue(english)).toBe(french);
