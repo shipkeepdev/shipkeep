@@ -142,10 +142,12 @@ export class PrismaAgentActionStore implements AgentActionStore {
         nodeId,
         OR: [
           { state: { in: UNFINISHED }, deadline: { gt: now } },
-          // Expired, and the agent has not said how it ended: delivered for recovery only.
+          // Expired, and the agent has not said how it ended: delivered for recovery only. Setting
+          // a database's logins has nothing to undo, and its passwords are gone by then.
           {
             state: 'expired',
             error: null,
+            kind: { not: 'configureDatabase' },
             deadline: { gt: new Date(now.getTime() - RECOVERY_WINDOW_MS) },
           },
         ],

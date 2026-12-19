@@ -9,7 +9,7 @@ const TIMEOUT_MS = 10_000;
 /** Answers larger than this are not read: 500 lines of 16 KiB with their labels fit in it. */
 const MAX_ANSWER = 16 << 20;
 /** The fields that make a log stream in VictoriaLogs: one per replica and output stream. */
-const STREAM_FIELDS = 'org,app,instance,stream';
+const STREAM_FIELDS = 'org,app,db,instance,stream';
 
 /** VictoriaLogs over its HTTP API (ADR 0029), on the control plane's internal network. */
 export class VictoriaLogsStore implements LogsStore {

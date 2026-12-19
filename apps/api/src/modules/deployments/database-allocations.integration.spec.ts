@@ -86,6 +86,21 @@ describe('the allocation of a database with PostgreSQL', () => {
     await (fixture as typeof fixture | undefined)?.close();
   });
 
+  /** The server reports the database's container running, and nothing else. */
+  const reportsRunning = () =>
+    fixture.app.get(AllocationObservations).record(
+      { organizationId: fixture.organizationId, nodeId, serial: '' },
+      create(StateReportSchema, {
+        containers: [
+          {
+            containerId: 'f'.repeat(64),
+            name: allocation.container,
+            state: ContainerStatus_State.RUNNING,
+          },
+        ],
+      }),
+    );
+
   it('reserves its room on the server, without being an application of it', async () => {
     const load = await run(() =>
       fixture.app.get<PipelineStore>(PIPELINE_STORE).load(fixture.organizationId),
@@ -107,17 +122,7 @@ describe('the allocation of a database with PostgreSQL', () => {
   });
 
   it('is observed as its own container, audited for its database', async () => {
-    const container = (name: string) => ({
-      containerId: 'f'.repeat(64),
-      name,
-      state: ContainerStatus_State.RUNNING,
-    });
-    await fixture.app
-      .get(AllocationObservations)
-      .record(
-        { organizationId: fixture.organizationId, nodeId, serial: '' },
-        create(StateReportSchema, { containers: [container(allocation.container)] }),
-      );
+    await reportsRunning();
     const { rows } = await admin.query(
       'SELECT state FROM allocation_observations WHERE allocation_id = $1',
       [allocation.id],
@@ -140,7 +145,7 @@ describe('the allocation of a database with PostgreSQL', () => {
     ]);
   });
 
-  it('is no replica on the server’s page, nor a target of application metrics and logs', async () => {
+  it('is no replica on the server’s page, and labels its metrics and logs itself', async () => {
     const page = await fixture.get(`${fixture.root}/nodes/${nodeId}/replicas`).expect(200);
     expect((page.body as { items: { container: string }[] }).items).toEqual([
       expect.objectContaining({ container: REPLICA }),
@@ -150,10 +155,22 @@ describe('the allocation of a database with PostgreSQL', () => {
         .get<MetricsTargets>(METRICS_TARGETS)
         .onNode(fixture.organizationId, nodeId, [allocation.container, REPLICA], []),
     );
-    expect(targets.containers).toEqual([expect.objectContaining({ container: REPLICA })]);
+    expect(targets.containers).toHaveLength(2);
+    expect(targets.containers).toContainEqual(
+      expect.objectContaining({ container: REPLICA, applicationId }),
+    );
+    expect(targets.containers).toContainEqual({
+      container: allocation.container,
+      replica: 0,
+      projectId: fixture.projectId,
+      environmentId: fixture.environmentId,
+      databaseId: database.id,
+    });
   });
 
   it('keeps its /27, and answers to its name on the private network', async () => {
+    // It answers to its name only while its server sees it run.
+    await reportsRunning();
     // Alone in the environment: the /27 stays for the database.
     await admin.query('DELETE FROM applications WHERE id = $1', [applicationId]);
     await insertRow(admin, 'environment_subnets', {

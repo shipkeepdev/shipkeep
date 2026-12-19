@@ -136,6 +136,8 @@ export interface PipelineStore {
    * not finished reads as expired.
    */
   steps(deploymentId: string): Promise<Map<string, StepOutcome>>;
+  /** The same for the actions whose key starts with `prefix`, such as a database's operation. */
+  stepsUnder(prefix: string): Promise<Map<string, StepOutcome>>;
   nodes(organizationId: string): Promise<NodeView[]>;
   /**
    * The unreleased private address of each of these replicas that has one (ADR 0034), by
