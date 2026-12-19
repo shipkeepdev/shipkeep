@@ -4,6 +4,8 @@
  * (ADR 0036). A server only writes the parts, at addresses signed for it.
  */
 
+import type { BackupSubject } from './backup';
+
 const MiB = 2 ** 20;
 /** What the agent accepts, and keeps in its memory, one part at a time. */
 export const PART_SIZE = { min: 16 * MiB, max: 64 * MiB } as const;
@@ -24,24 +26,30 @@ const OBJECT_KEY = /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9.
 const MAX_KEY = 1024;
 
 /**
- * The archive's name in its bucket, which a person can find by hand: the database's folder, then
- * when the backup was asked. Each attempt has a key of its own, so whatever is found under one
+ * The archive's name in its bucket, which a person can find by hand: the folder of the database or of
+ * the volume, then when the backup was asked. Each attempt has a key of its own, so whatever is found under one
  * belongs to that attempt alone.
  */
 export function archiveKey(archive: {
   readonly prefix: string;
-  readonly databaseId: string;
-  readonly databaseName: string;
+  readonly of: BackupSubject;
   readonly backupId: string;
   readonly attempt: number;
   readonly createdAt: Date;
 }): string {
-  const { prefix, databaseId, databaseName, backupId, attempt, createdAt } = archive;
+  const { prefix, of, backupId, attempt, createdAt } = archive;
   const at = createdAt
     .toISOString()
     .replace(/\.[0-9]{3}Z$/, 'Z')
     .replaceAll(/[-:]/g, '');
-  return `${prefix}databases/${databaseName}-${databaseId}/${at}-${backupId}-${String(attempt)}.dump.age`;
+  const [folder, extension] =
+    of.subject === 'database'
+      ? [`databases/${of.databaseName}-${String(of.databaseId)}`, 'dump']
+      : [
+          `volumes/${of.applicationName ? `${of.applicationName}-` : ''}${of.volumeName}-${String(of.volumeId)}`,
+          'tar',
+        ];
+  return `${prefix}${folder}/${at}-${backupId}-${String(attempt)}.${extension}.age`;
 }
 
 /** Why the storage did not do what the control plane asked, in the words the agent uses too. */

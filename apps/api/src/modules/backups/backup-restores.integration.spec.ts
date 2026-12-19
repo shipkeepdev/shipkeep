@@ -15,7 +15,7 @@ import { TransferSigning } from '../fleet/application/transfer-signing';
 import { BackupRemovals } from './application/backup-removals';
 import { BackupRestores } from './application/backup-restores';
 import { BACKUP_STORAGE, BACKUP_STORE, type BackupStore } from './application/ports';
-import type { Backup } from './domain/backup';
+import { type Backup, type DatabaseBackup, ofDatabase } from './domain/backup';
 
 const MiB = 2 ** 20;
 const IDENTITY = 'AGE-SECRET-KEY-PQ-1FAKE';
@@ -66,17 +66,19 @@ describe('the backup that a restore reads', () => {
     );
 
   /** A good backup of 33 MiB, in three parts. Returns it with its first line's random bytes. */
-  async function backedUp(changes: Partial<Backup> = {}): Promise<Backup> {
+  async function backedUp(changes: Partial<DatabaseBackup> = {}): Promise<Backup> {
     const now = new Date();
-    const backup: Backup = {
+    const backup: DatabaseBackup = {
       ...from(),
       id: uuidv7(),
-      databaseId: database.id,
-      databaseName: 'orders-db',
-      engine: 'postgresql',
-      major: '18',
-      cpuMillis: 1000,
-      memoryBytes: 2 ** 30,
+      ...ofDatabase({
+        databaseId: database.id,
+        databaseName: 'orders-db',
+        engine: 'postgresql',
+        major: '18',
+        cpuMillis: 1000,
+        memoryBytes: 2 ** 30,
+      }),
       diskBytes: 10 * 2 ** 30,
       targetId,
       endpoint: 'https://s3.example.com',
@@ -175,7 +177,7 @@ describe('the backup that a restore reads', () => {
 
   it('refuses what cannot be restored, with the reason', async () => {
     const restorable = (id: string, place = from()) =>
-      code(tenant(() => restores().restorable(place, id)));
+      code(tenant(() => restores().restorable(place, id, 'database')));
     const failed = { state: 'failed', failure: 'dump_failed' } as const;
     expect(await restorable((await backedUp(failed)).id)).toBe('backup_not_succeeded');
     expect(await restorable((await backedUp({ targetId: null })).id)).toBe('backup_target_removed');

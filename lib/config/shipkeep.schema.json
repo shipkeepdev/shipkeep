@@ -301,7 +301,8 @@
             "required": ["schedule"],
             "properties": {
               "schedule": { "$ref": "#/$defs/cron" },
-              "keep": { "type": "integer", "minimum": 1, "maximum": 365 }
+              "keep": { "type": "integer", "minimum": 1, "maximum": 365 },
+              "pause": { "type": "boolean" }
             }
           }
         }

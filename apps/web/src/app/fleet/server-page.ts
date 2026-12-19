@@ -220,7 +220,7 @@ const COLUMNS =
                             </span>
                             <span class="truncate text-fg3">{{ r.place }}</span>
                             <span>{{ r.cpu === null ? '—' : decimal(r.cpu) }}</span>
-                            <span>{{ r.memory }}</span>
+                            <span>{{ r.memory.t | t: r.memory.values }}</span>
                             @if (r.status; as s) {
                               <span
                                 class="flex items-center gap-[7px] text-[12.5px]"
