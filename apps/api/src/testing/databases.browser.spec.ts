@@ -177,6 +177,7 @@ describe('managed databases in Chromium', () => {
           id: uuidv7(),
           ...scope,
           ...of,
+          subject: 'database',
           engine: 'postgresql',
           major: '18',
           cpuMillis: 1000,
