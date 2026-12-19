@@ -53,6 +53,8 @@ type fakeDatabase struct {
 	failWrites bool
 	// createErr, startErr and inspectErr fail their call.
 	createErr, startErr, inspectErr error
+	// sessions answer the scripts that list them, in order, when there are any left.
+	sessions []string
 	// stillRunning is how many inspections of an ended exec say that it runs.
 	stillRunning int
 }
@@ -130,6 +132,9 @@ func (p *fakePsql) CloseStdin() error {
 	p.engine.mu.Lock()
 	defer p.engine.mu.Unlock()
 	p.engine.inputs = append(p.engine.inputs, p.input.String())
+	if left := p.engine.sessions; len(left) > 0 && strings.Contains(p.input.String(), mysqlList) {
+		p.run, p.engine.sessions = psqlRun{stdout: left[0]}, left[1:]
+	}
 	return nil
 }
 
@@ -288,50 +293,52 @@ func TestConfigureDatabaseWritesNoPassword(t *testing.T) {
 	}
 }
 
+// maliciousNames and maliciousPasswords are refused for every engine, in every field that takes one.
+var maliciousNames = map[string]string{
+	"empty": "", "digit first": "1app", "underscore first": "_app", "upper case": "App", "hyphen": "my-app", "32 bytes": strings.Repeat("a", 32), "megabyte": strings.Repeat("a", 1<<20),
+	"double quote": `app" SUPERUSER; --`, "single quote": "app' OR '1'='1", "statement": "app; DROP DATABASE app", "comment": "app--", "backslash": `app\`,
+	"psql command": "app\n\\! id\n", "psql variable": ":app", "newline": "app\n", "carriage return": "app\r", "NUL": "app\x00", "space": "my app", "path": "../app",
+	"connection string": "app host=attacker.example.com", "URL": "postgresql://attacker.example.com/app", "Cyrillic": "\u0430pp", "accent": "caf\u00e9", "combining mark": "app\u0301",
+	"right-to-left": "app\u202e", "invalid UTF-8": "app\xff", "placeholder": "{database}",
+	"an option": "--init-command=x", "backtick": "app`.* TO x; --", "wildcard": "app%", "shell": "$(id)",
+}
+
+var maliciousPasswords = map[string]string{
+	"no password": "", "short password": dbPassword1[1:], "long password": dbPassword1 + "a", "megabyte password": strings.Repeat("a", 1<<20),
+	"quote in password": "'" + dbPassword1[1:], "dollar in password": "$" + dbPassword1[1:], "backslash in password": `\` + dbPassword1[1:], "NUL in password": "\x00" + dbPassword1[1:],
+	"newline after it": dbPassword1[1:] + "\n", "unicode password": strings.Repeat("\u00e9", 43), "full-width digits": "\uff11" + dbPassword1[1:],
+}
+
 func TestConfigureDatabaseRefusesMaliciousInput(t *testing.T) {
-	long := strings.Repeat("a", 32)
 	type action = agentv1.ConfigureDatabase
 	cases := map[string]func(*action){
-		"no engine":          func(a *action) { a.Engine = agentv1.DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED },
-		"no container":       func(a *action) { a.ContainerId = "" },
-		"container prefix":   func(a *action) { a.ContainerId = dbID[:12] },
-		"container path":     func(a *action) { a.ContainerId = "../" + dbContainer },
-		"foreign container":  func(a *action) { a.ContainerId = "postgres" },
-		"no login":           func(a *action) { a.Logins = nil },
-		"nil login":          func(a *action) { a.Logins = []*agentv1.DatabaseLogin{nil} },
-		"three logins":       func(a *action) { a.Logins = logins("a", dbPassword1, "b", dbPassword1, "c", dbPassword1) },
-		"a login twice":      func(a *action) { a.Logins = logins("app", dbPassword1, "app", dbPassword2) },
-		"the owner's name":   func(a *action) { a.Logins[0].Name = "app_owner" },
-		"the administrator":  func(a *action) { a.Logins[0].Name = "postgres" },
-		"a predefined role":  func(a *action) { a.Logins[0].Name = "pg_execute_server_program" },
-		"everyone":           func(a *action) { a.Logins[0].Name = "public" },
-		"no role":            func(a *action) { a.Logins[0].Name = "none" },
-		"engine's database":  func(a *action) { a.Database = "postgres" },
-		"template database":  func(a *action) { a.Database = "template1" },
-		"template0":          func(a *action) { a.Database = "template0" },
-		"a pg_ database":     func(a *action) { a.Database = "pg_app" },
-		"no password":        func(a *action) { a.Logins[0].Password = "" },
-		"short password":     func(a *action) { a.Logins[0].Password = dbPassword1[1:] },
-		"long password":      func(a *action) { a.Logins[0].Password = dbPassword1 + "a" },
-		"megabyte password":  func(a *action) { a.Logins[0].Password = strings.Repeat("a", 1<<20) },
-		"quote in password":  func(a *action) { a.Logins[0].Password = "'" + dbPassword1[1:] },
-		"dollar in password": func(a *action) { a.Logins[0].Password = "$" + dbPassword1[1:] },
-		"NUL in password":    func(a *action) { a.Logins[0].Password = "\x00" + dbPassword1[1:] },
-		"newline after it":   func(a *action) { a.Logins[0].Password = dbPassword1[1:] + "\n" },
-		"unicode password":   func(a *action) { a.Logins[0].Password = strings.Repeat("\u00e9", 43) },
-		"full-width digits":  func(a *action) { a.Logins[0].Password = "\uff11" + dbPassword1[1:] },
-		"second password":    func(a *action) { a.Logins[1].Password = "short" },
-		"second name":        func(a *action) { a.Logins[1].Name = `b"; DROP` },
+		"no engine":         func(a *action) { a.Engine = agentv1.DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED },
+		"no container":      func(a *action) { a.ContainerId = "" },
+		"container prefix":  func(a *action) { a.ContainerId = dbID[:12] },
+		"container path":    func(a *action) { a.ContainerId = "../" + dbContainer },
+		"foreign container": func(a *action) { a.ContainerId = "postgres" },
+		"no login":          func(a *action) { a.Logins = nil },
+		"nil login":         func(a *action) { a.Logins = []*agentv1.DatabaseLogin{nil} },
+		"three logins":      func(a *action) { a.Logins = logins("a", dbPassword1, "b", dbPassword1, "c", dbPassword1) },
+		"a login twice":     func(a *action) { a.Logins = logins("app", dbPassword1, "app", dbPassword2) },
+		"the owner's name":  func(a *action) { a.Logins[0].Name = "app_owner" },
+		"the administrator": func(a *action) { a.Logins[0].Name = "postgres" },
+		"a predefined role": func(a *action) { a.Logins[0].Name = "pg_execute_server_program" },
+		"everyone":          func(a *action) { a.Logins[0].Name = "public" },
+		"no role":           func(a *action) { a.Logins[0].Name = "none" },
+		"engine's database": func(a *action) { a.Database = "postgres" },
+		"template database": func(a *action) { a.Database = "template1" },
+		"template0":         func(a *action) { a.Database = "template0" },
+		"a pg_ database":    func(a *action) { a.Database = "pg_app" },
+		"second password":   func(a *action) { a.Logins[1].Password = "short" },
+		"second name":       func(a *action) { a.Logins[1].Name = `b"; DROP` },
 	}
-	for name, value := range map[string]string{
-		"empty": "", "digit first": "1app", "underscore first": "_app", "upper case": "App", "hyphen": "my-app", "32 bytes": long, "megabyte": strings.Repeat("a", 1<<20),
-		"double quote": `app" SUPERUSER; --`, "single quote": "app' OR '1'='1", "statement": "app; DROP DATABASE app", "comment": "app--", "backslash": `app\`,
-		"psql command": "app\n\\! id\n", "psql variable": ":app", "newline": "app\n", "carriage return": "app\r", "NUL": "app\x00", "space": "my app", "path": "../app",
-		"connection string": "app host=attacker.example.com", "URL": "postgresql://attacker.example.com/app", "Cyrillic": "\u0430pp", "accent": "caf\u00e9", "combining mark": "app\u0301",
-		"right-to-left": "app\u202e", "invalid UTF-8": "app\xff", "placeholder": "{database}",
-	} {
+	for name, value := range maliciousNames {
 		cases["database "+name] = func(a *action) { a.Database = value }
 		cases["login "+name] = func(a *action) { a.Logins[0].Name = value }
+	}
+	for name, value := range maliciousPasswords {
+		cases[name] = func(a *action) { a.Logins[0].Password = value }
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -344,7 +351,7 @@ func TestConfigureDatabaseRefusesMaliciousInput(t *testing.T) {
 		})
 	}
 	// An engine this agent does not know yet is said to be unsupported: the server needs an upgrade.
-	for _, other := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MYSQL, 99} {
+	for _, other := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, 99} {
 		engine, req := fakeEngineOf(ready), configureDatabaseRequest("db:engine")
 		req.GetConfigureDatabase().Engine = other
 		if update := configure(t, engine, req); update.GetError() != errUnsupported || len(engine.configs) != 0 {

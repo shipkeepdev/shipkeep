@@ -71,7 +71,7 @@ func (e *dumpEngine) seen() []string {
 
 func (e *dumpEngine) CreateExec(ctx context.Context, ref string, config docker.ExecConfig) (docker.ExecInstance, error) {
 	instance, err := e.fakeDatabase.CreateExec(ctx, ref, config)
-	if config.Argv[0] == "pg_dump" {
+	if strings.HasSuffix(config.Argv[0], "dump") {
 		instance.ID = strings.Repeat("d", 64)
 	}
 	return instance, err
@@ -460,7 +460,7 @@ func TestDumpDatabaseRefusesMaliciousInput(t *testing.T) {
 		t.Errorf("an empty action: %v", update)
 	}
 	// An engine this agent cannot dump yet is said to be unsupported: the server needs an upgrade.
-	for _, engine := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MYSQL, agentv1.DatabaseEngine_DATABASE_ENGINE_MARIADB, agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, agentv1.DatabaseEngine_DATABASE_ENGINE_REDIS, 99} {
+	for _, engine := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, agentv1.DatabaseEngine_DATABASE_ENGINE_REDIS, 99} {
 		req := dumpRequest("dump:engine")
 		req.GetDumpDatabase().Engine = engine
 		if update := dump(t, newDumpEngine(dumped), &fakeArchiver{}, req); update.GetError() != errUnsupported {

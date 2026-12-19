@@ -79,7 +79,7 @@ func (s *databaseSettings) restore(ctx context.Context, ref string, engine datab
 	var tool docker.ExecConfig
 	if _, err := s.ask(ctx, ref, engine, func(ctx context.Context, client databaseClient) (err error) {
 		tool, err = engine.restore(ctx, client, database, login, id)
-		return err //nolint:wrapcheck // the engine's own cause
+		return err
 	}); err != nil {
 		return journal.Outcome{}, err
 	}

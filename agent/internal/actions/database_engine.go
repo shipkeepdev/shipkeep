@@ -48,6 +48,8 @@ type databaseEngine interface {
 // databaseEngines are the engines this agent knows.
 var databaseEngines = map[agentv1.DatabaseEngine]databaseEngine{
 	agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL: postgresEngine{},
+	agentv1.DatabaseEngine_DATABASE_ENGINE_MYSQL:      mysqlEngine{},
+	agentv1.DatabaseEngine_DATABASE_ENGINE_MARIADB:    mysqlEngine{mariadb: true},
 }
 
 // errEngine: an engine of the contract, or of a later one, that this agent cannot handle yet.
@@ -74,7 +76,12 @@ type databaseClient struct {
 
 // run gives script to the client, and returns what it printed and its exit code.
 func (c databaseClient) run(ctx context.Context, script []byte) (string, int, error) {
-	return c.settings.run(ctx, c.container, c.config, script)
+	return c.read(ctx, script, maxDatabaseOutput)
+}
+
+// read is run for a script that may print more, up to limit.
+func (c databaseClient) read(ctx context.Context, script []byte, limit int) (string, int, error) {
+	return c.settings.run(ctx, c.container, c.config, script, limit)
 }
 
 // pause waits a moment before a script looks again.

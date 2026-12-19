@@ -46,6 +46,7 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   database_missing: 'database not found in its container',
   copy_running: 'backup or restore running',
   dump_failed: 'dump failed',
+  dump_view_broken: 'a view of the database is broken',
   copy_interrupted: 'interrupted by a stop of the agent',
   storage_refused: 'storage refused the backup',
   storage_full: 'no space in the bucket',
