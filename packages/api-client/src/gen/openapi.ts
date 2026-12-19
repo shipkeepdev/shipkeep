@@ -1576,6 +1576,38 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/logs": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["databaseLogs"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/metrics": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["databaseMetrics"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/restart": {
         readonly parameters: {
             readonly query?: never;
@@ -2372,14 +2404,44 @@ export type components = {
             readonly state: "creating" | "starting" | "restarting" | "stopping" | "running" | "stopped" | "failed";
             /** Format: date-time */
             readonly updatedAt: string;
+            readonly volume: components["schemas"]["DatabaseVolumeDto"];
         };
         readonly DatabaseListDto: {
             readonly items: readonly components["schemas"]["DatabaseDto"][];
+        };
+        readonly DatabaseMetricsDto: {
+            /** @description CPU in use, in cores. */
+            readonly cpu: readonly components["schemas"]["MetricSeriesDto"][];
+            /** Format: date-time */
+            readonly from: string;
+            /** @description False when this installation keeps no metrics: every series is empty. */
+            readonly kept: boolean;
+            /** @description Memory in use, in bytes. */
+            readonly memory: readonly components["schemas"]["MetricSeriesDto"][];
+            /** @enum {string} */
+            readonly range: "1h" | "24h" | "7d" | "30d";
+            readonly stepSeconds: number;
+            /** Format: date-time */
+            readonly to: string;
         };
         readonly DatabaseServerDto: {
             /** Format: uuid */
             readonly id: string;
             readonly name: string;
+        };
+        readonly DatabaseVolumeDto: {
+            /** Format: date-time */
+            readonly measuredAt: string | null;
+            readonly name: string;
+            /** @description Where the engine keeps its data in the container. */
+            readonly path: string;
+            /**
+             * @description `high` from 80 % of `diskBytes`, `over` past it.
+             * @enum {string|null}
+             */
+            readonly usage: "ok" | "high" | "over" | null;
+            /** @description What it held at `measuredAt`; null before its server measured it. */
+            readonly usedBytes: number | null;
         };
         readonly DeleteApplicationDto: {
             /** @description Confirmation token for `application.delete` on this application (SPEC 3.6). */
@@ -6417,6 +6479,71 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["DatabaseDto"];
+                };
+            };
+        };
+    };
+    readonly databaseLogs: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description One hour ago by default. With its offset (`Z` or `±hh:mm`). */
+                readonly from?: string;
+                /** @description The replica, numbered from 0. */
+                readonly instance?: number;
+                /** @description Reading forward from `from`: the key of the last line read at exactly `from`, as the last answer's `next` gave it (#666). The read goes on after it. */
+                readonly key?: string;
+                readonly limit?: number;
+                /** @description `newest` first by default. A live view reads `oldest` first from its last line, and again at once while an answer is full, so that no line is skipped. */
+                readonly order?: "newest" | "oldest";
+                readonly stream?: "stdout" | "stderr";
+                /** @description Text the lines contain, matched with its case. */
+                readonly text?: string;
+                /** @description Now by default. With its offset (`Z` or `±hh:mm`). */
+                readonly to?: string;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["LogsDto"];
+                };
+            };
+        };
+    };
+    readonly databaseMetrics: {
+        readonly parameters: {
+            readonly query?: {
+                readonly range?: "1h" | "24h" | "7d" | "30d";
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DatabaseMetricsDto"];
                 };
             };
         };
