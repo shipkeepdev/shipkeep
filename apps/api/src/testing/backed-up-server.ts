@@ -136,7 +136,10 @@ export async function backedUpServer(): Promise<BackedUpServer> {
         secretAccessKey: env['SHIPKEEP_BACKUP_S3_SECRET_ACCESS_KEY'] ?? '',
       },
     });
-    closing.push(() => Promise.resolve(direct.destroy()));
+    closing.push(() => {
+      direct.destroy();
+      return Promise.resolve();
+    });
     const archive = async (Key: string): Promise<Buffer> => {
       const Bucket = env['SHIPKEEP_BACKUP_S3_BUCKET'];
       const { Body } = await direct.send(new GetObjectCommand({ Bucket, Key }));
