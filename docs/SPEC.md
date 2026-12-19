@@ -1215,6 +1215,8 @@ ADR 0037, section 9 (#711). For an installation that offers its service to other
   - health check and release durations outside what the agent accepts, for example a release timeout above one hour, pass validation and fail when that step runs;
   - containers created before the limits became mandatory keep running without them, with a reservation of zero, until their application is deployed again.
 
+- `recreate` (ADR 0038, section 5.1): a deployment that ends while the new release's server is out of reach does not start the previous release elsewhere, since nobody can tell that the new one stopped. The application shows the maintenance page until that server answers or is removed. Fencing (ADR 0008) would let the previous release start again without it.
+
 - Deleting an application (issue #256) needs `environment.update`, because the permission catalog has no `application.delete`. A dedicated permission would let a role delete applications without changing environment settings, at the cost of a change to the role model and to API token scopes.
 
 - Private registries: an organization can store credentials (ADR 0019). Still open: an explicit allow-list for registries on private networks (the resolver and the node's egress proxy refuse non-public addresses, SSRF, ADR 0023), and credentials scoped to a project.
