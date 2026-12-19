@@ -42,6 +42,12 @@ var Commands = []Command{
 	{Name: "secrets unset", Args: "NAME", Summary: "Remove a secret"},
 	{Name: "deploy", Summary: "Save shipkeep.yml on the control plane and deploy it"},
 	{Name: "rollback", Summary: "Return to an earlier good release"},
+	{Name: "db list", Summary: "Show an environment's databases"},
+	{Name: "db create", Args: "DATABASE", Summary: "Create a PostgreSQL database"},
+	{Name: "db show", Args: "DATABASE", Summary: "Show a database, its address and how an application refers to it"},
+	{Name: "db start", Args: "DATABASE", Summary: "Start a database, or try again after a failure"},
+	{Name: "db stop", Args: "DATABASE", Summary: "Stop a database; its data and its address are kept"},
+	{Name: "db restart", Args: "DATABASE", Summary: "Restart a database"},
 	{Name: "server remove", Args: "SERVER_ID", Summary: "Remove a server, given its exact name with --confirm"},
 }
 
@@ -153,6 +159,8 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		return a.deploy(ctx, rest)
 	case "rollback":
 		return a.rollback(ctx, rest)
+	case "db":
+		return a.db(ctx, rest)
 	case "server":
 		return a.server(ctx, rest)
 	default:

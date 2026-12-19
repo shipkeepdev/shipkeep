@@ -1,0 +1,343 @@
+package commands
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+	"text/tabwriter"
+	"time"
+
+	"github.com/shipkeepdev/shipkeep/cli/internal/client"
+	"github.com/shipkeepdev/shipkeep/lib/config"
+)
+
+type database struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Engine      string  `json:"engine"`
+	Major       string  `json:"major"`
+	Image       string  `json:"image"`
+	CPUMillis   int64   `json:"cpuMillis"`
+	MemoryBytes int64   `json:"memoryBytes"`
+	DiskBytes   int64   `json:"diskBytes"`
+	State       string  `json:"state"`
+	Failure     *string `json:"failure"`
+	Address     string  `json:"address"`
+	Port        int     `json:"port"`
+	Server      struct {
+		Name string `json:"name"`
+	} `json:"server"`
+	Volume struct {
+		UsedBytes *int64 `json:"usedBytes"`
+	} `json:"volume"`
+}
+
+// What the API accepts, checked first: these values are sent, and the name is printed in lines to
+// copy into shipkeep.yml.
+var (
+	databaseName  = regexp.MustCompile(`^[a-z][a-z0-9-]{1,38}[a-z0-9]$`)
+	engineVersion = regexp.MustCompile(`^[0-9]{1,4}$`)
+)
+
+// db handles the managed databases of an environment. None of its commands can show a password: no
+// answer of the API holds one.
+func (a *App) db(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return a.showUsage()
+	}
+	command, rest := args[0], args[1:]
+	switch command {
+	case "list":
+		return a.dbList(ctx, rest)
+	case "create", "show", "start", "stop", "restart":
+		if len(rest) == 0 {
+			_, _ = fmt.Fprintf(a.Err, "shipkeep db %s needs a DATABASE, its name\n", command)
+			return errUsage
+		}
+		name := rest[0]
+		if !databaseName.MatchString(name) {
+			return errors.New("a database name has 3 to 40 lowercase letters, digits and hyphens, and starts with a letter")
+		}
+		switch command {
+		case "create":
+			return a.dbCreate(ctx, name, rest[1:])
+		case "show":
+			return a.dbShow(ctx, name, rest[1:])
+		default:
+			return a.dbOperate(ctx, command, name, rest[1:])
+		}
+	default:
+		return a.showUsage()
+	}
+}
+
+func (a *App) dbList(ctx context.Context, args []string) error {
+	set := a.flags("db list")
+	where := a.targetFlags(set)
+	if err := parse(set, args); err != nil {
+		return err
+	}
+	api, path, err := a.reach(where)
+	if err != nil {
+		return err
+	}
+	items, err := databases(ctx, api, path)
+	if err != nil {
+		return err
+	}
+	table := tabwriter.NewWriter(a.Out, 0, 4, 2, ' ', 0)
+	_, _ = fmt.Fprintln(table, "DATABASE\tENGINE\tSTATE\tDISK\tSERVER")
+	for _, item := range items {
+		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", client.Clean(item.Name), item.engine(),
+			client.Clean(item.State), item.disk(), client.Clean(item.Server.Name))
+	}
+	if err := table.Flush(); err != nil {
+		return fmt.Errorf("write the table: %w", err)
+	}
+	return nil
+}
+
+func (a *App) dbCreate(ctx context.Context, name string, args []string) error {
+	set := a.flags("db create")
+	where := a.targetFlags(set)
+	version := set.String("version", "", "PostgreSQL major version; by default the newest one offered")
+	cpu := set.String("cpu", "", "CPU limit, such as 500m or 2; by default 1")
+	memory := set.String("memory", "", "memory limit, such as 512Mi or 4Gi; by default 1Gi")
+	disk := set.String("disk", "", "what its server keeps for its data, such as 20Gi; by default 10Gi")
+	server := set.String("server", "", "server ID; by default Shipkeep chooses the server")
+	noWait, timeout := a.dbWaitFlags(set)
+	if err := parse(set, args); err != nil {
+		return err
+	}
+	body := map[string]any{"name": name, "engine": "postgresql"}
+	if *version != "" {
+		if !engineVersion.MatchString(*version) {
+			return errors.New("--version is a number, such as 18")
+		}
+		body["major"] = *version
+	}
+	if *server != "" {
+		if !resourceID.MatchString(*server) {
+			return errors.New("--server is not a valid ID")
+		}
+		body["serverId"] = *server
+	}
+	for _, amount := range []struct {
+		flag, value, key string
+		read             func(string) (int64, bool)
+	}{
+		{"--cpu", *cpu, "cpuMillis", config.CPUMillis},
+		{"--memory", *memory, "memoryBytes", config.SizeBytes},
+		{"--disk", *disk, "diskBytes", config.SizeBytes},
+	} {
+		if amount.value == "" {
+			continue
+		}
+		value, ok := amount.read(amount.value)
+		if !ok {
+			return fmt.Errorf("%s is not an amount as shipkeep.yml writes it, such as 500m of CPU or 2Gi", amount.flag)
+		}
+		body[amount.key] = value
+	}
+	api, path, err := a.reach(where)
+	if err != nil {
+		return err
+	}
+	var created database
+	if err := api.Do(ctx, "POST", path+"/databases", body, &created); err != nil {
+		return err
+	}
+	return a.followDatabase(ctx, api, path, created, *noWait, *timeout)
+}
+
+func (a *App) dbShow(ctx context.Context, name string, args []string) error {
+	set := a.flags("db show")
+	where := a.targetFlags(set)
+	if err := parse(set, args); err != nil {
+		return err
+	}
+	api, path, err := a.reach(where)
+	if err != nil {
+		return err
+	}
+	found, err := findDatabase(ctx, api, path, name)
+	if err != nil {
+		return err
+	}
+	table := tabwriter.NewWriter(a.Out, 0, 4, 2, ' ', 0)
+	_, _ = fmt.Fprintf(table, "Engine\t%s\nImage\t%s\nState\t%s\n",
+		found.engine(), client.Clean(found.Image), client.Clean(found.State))
+	if found.Failure != nil {
+		_, _ = fmt.Fprintf(table, "Failure\t%s\n", client.Clean(*found.Failure))
+	}
+	address := client.Clean(found.Address)
+	_, _ = fmt.Fprintf(table, "Server\t%s\nCPU\t%dm\nMemory\t%s\nDisk\t%s\nAddress\t%s\nURL\t%s\n",
+		client.Clean(found.Server.Name), found.CPUMillis, binarySize(found.MemoryBytes), found.disk(),
+		address, fmt.Sprintf("%s://app:***@%s:%d/app", client.Clean(found.Engine), address, found.Port))
+	if err := table.Flush(); err != nil {
+		return fmt.Errorf("write the table: %w", err)
+	}
+	// The name is the one that was asked for, checked above.
+	_, _ = fmt.Fprintf(a.Out, `
+An application of this environment receives the whole URL, its password included, in the
+variable its shipkeep.yml names:
+
+databases:
+  - ref: %s
+    env: DATABASE_URL
+`, name)
+	return nil
+}
+
+func (a *App) dbOperate(ctx context.Context, operation, name string, args []string) error {
+	set := a.flags("db " + operation)
+	where := a.targetFlags(set)
+	noWait, timeout := a.dbWaitFlags(set)
+	if err := parse(set, args); err != nil {
+		return err
+	}
+	api, path, err := a.reach(where)
+	if err != nil {
+		return err
+	}
+	found, err := findDatabase(ctx, api, path, name)
+	if err != nil {
+		return err
+	}
+	var asked database
+	if err := api.Do(ctx, "POST", path+"/databases/"+found.ID+"/"+operation, nil, &asked); err != nil {
+		return err
+	}
+	return a.followDatabase(ctx, api, path, asked, *noWait, *timeout)
+}
+
+// followDatabase reports state changes until the operation ends, and fails when it failed. A state
+// this version does not know is one more step: only the known ends stop it, or the timeout.
+func (a *App) followDatabase(
+	ctx context.Context,
+	api *client.Client,
+	path string,
+	asked database,
+	noWait bool,
+	timeout time.Duration,
+) error {
+	if !resourceID.MatchString(asked.ID) {
+		return errors.New("the control plane sent an invalid database ID")
+	}
+	name := client.Clean(asked.Name)
+	_, _ = fmt.Fprintf(a.Out, "Database %s: %s\n", name, client.Clean(asked.State))
+	if noWait {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	every := a.PollEvery
+	if every <= 0 {
+		every = defaultPollEvery
+	}
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for last := asked; ; {
+		switch last.State {
+		case "running", "stopped":
+			return nil
+		case "failed":
+			if last.Failure != nil {
+				return fmt.Errorf("the operation failed: %s", client.Clean(*last.Failure))
+			}
+			return errors.New("the operation failed")
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("stopped following database %s while %s: its server goes on", name, client.Clean(last.State))
+		case <-ticker.C:
+		}
+		var next database
+		if err := api.Do(ctx, "GET", path+"/databases/"+asked.ID, nil, &next); err != nil {
+			if ctx.Err() != nil {
+				continue // The loop reports why following stopped.
+			}
+			return err
+		}
+		if next.State != last.State {
+			_, _ = fmt.Fprintf(a.Out, "Database %s: %s\n", name, client.Clean(next.State))
+		}
+		last = next
+	}
+}
+
+func (a *App) dbWaitFlags(set *flag.FlagSet) (*bool, *time.Duration) {
+	return set.Bool("no-wait", false, "return once the operation is asked for"),
+		set.Duration("timeout", defaultWait, "how long to follow the operation")
+}
+
+// reach checks the environment named by the flags, then connects.
+func (a *App) reach(where target) (*client.Client, string, error) {
+	path, err := where.path()
+	if err != nil {
+		return nil, "", err
+	}
+	api, err := a.connect()
+	if err != nil {
+		return nil, "", err
+	}
+	return api, path, nil
+}
+
+func databases(ctx context.Context, api *client.Client, path string) ([]database, error) {
+	var answer struct {
+		Items []database `json:"items"`
+	}
+	if err := api.Do(ctx, "GET", path+"/databases", nil, &answer); err != nil {
+		return nil, err
+	}
+	return answer.Items, nil
+}
+
+func findDatabase(ctx context.Context, api *client.Client, path, name string) (*database, error) {
+	items, err := databases(ctx, api, path)
+	if err != nil {
+		return nil, err
+	}
+	for index := range items {
+		if items[index].Name != name {
+			continue
+		}
+		// The ID came from the API; it still decides a URL, so it is checked like any other.
+		if !resourceID.MatchString(items[index].ID) {
+			return nil, errors.New("the control plane sent an invalid database ID")
+		}
+		return &items[index], nil
+	}
+	return nil, fmt.Errorf("no database is named %q here", name)
+}
+
+func (d *database) engine() string {
+	return client.Clean(d.Engine) + " " + client.Clean(d.Major)
+}
+
+// disk is what it holds of what its server keeps for it; "-" before the first measurement.
+func (d *database) disk() string {
+	used := "-"
+	if d.Volume.UsedBytes != nil {
+		used = binarySize(*d.Volume.UsedBytes)
+	}
+	return used + " of " + binarySize(d.DiskBytes)
+}
+
+// binarySize writes a size as shipkeep.yml does: "4Gi", "1.5Gi", "320Mi".
+func binarySize(bytes int64) string {
+	for _, unit := range []struct {
+		name  string
+		bytes int64
+	}{{"Ti", 1 << 40}, {"Gi", 1 << 30}} {
+		if bytes >= unit.bytes {
+			return strconv.FormatFloat(math.Round(float64(bytes)/float64(unit.bytes)*10)/10, 'f', -1, 64) + unit.name
+		}
+	}
+	return strconv.FormatInt(int64(math.Round(float64(bytes)/(1<<20))), 10) + "Mi"
+}
