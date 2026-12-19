@@ -140,23 +140,46 @@ export function valueIssues(config: ShipkeepConfig): ConfigIssue[] {
   for (const [path, value] of durations)
     if (value !== undefined && !Number.isSafeInteger(durationInMs(value)))
       issues.push({ path, message: 'is too long to be counted' });
-  if (check) {
-    // The agent refuses a probe that could still wait for its answer when the next one is due. It
-    // probes every 5 s and waits 2 s unless told otherwise (SPEC 3.3).
-    const interval = durationInMs(check.interval ?? '5s');
-    const timeout = durationInMs(check.timeout ?? '2s');
-    if (Number.isSafeInteger(interval) && Number.isSafeInteger(timeout) && timeout > interval)
-      issues.push(
-        check.timeout === undefined
-          ? {
-              path: '/run/healthcheck/interval',
-              message: 'must be at least the timeout, 2s by default',
-            }
-          : {
-              path: '/run/healthcheck/timeout',
-              message: 'must be at most the interval, 5s by default',
-            },
-      );
-  }
+  if (check) issues.push(...healthCheckIssues(check));
   return issues;
+}
+
+/** What the agent takes of each time of a health check, in milliseconds and in words (SPEC 3.3). */
+const HEALTH_CHECK_RANGES = [
+  ['interval', 1_000, 60_000, 'must be between 1s and 1m'],
+  ['timeout', 100, 60_000, 'must be between 100ms and 1m'],
+  ['start_period', 0, 600_000, 'must be between 0s and 10m'],
+] as const;
+
+/**
+ * A health check that the agent would refuse at every deployment: a time outside its range, or a
+ * probe that could still wait for its answer when the next one is due. It probes every 5 s and waits
+ * 2 s unless told otherwise.
+ */
+function healthCheckIssues(
+  check: NonNullable<NonNullable<ShipkeepConfig['run']>['healthcheck']>,
+): ConfigIssue[] {
+  const outside = HEALTH_CHECK_RANGES.flatMap(([field, min, max, message]) => {
+    const ms = durationInMs(check[field] ?? '1s');
+    // One too long to be counted is said already.
+    return !Number.isSafeInteger(ms) || (ms >= min && ms <= max)
+      ? []
+      : [{ path: `/run/healthcheck/${field}`, message }];
+  });
+  if (outside.length) return outside;
+  const interval = durationInMs(check.interval ?? '5s');
+  const timeout = durationInMs(check.timeout ?? '2s');
+  if (!Number.isSafeInteger(interval) || !Number.isSafeInteger(timeout) || timeout <= interval)
+    return [];
+  return [
+    check.timeout === undefined
+      ? {
+          path: '/run/healthcheck/interval',
+          message: 'must be at least the timeout, 2s by default',
+        }
+      : {
+          path: '/run/healthcheck/timeout',
+          message: 'must be at most the interval, 5s by default',
+        },
+  ];
 }

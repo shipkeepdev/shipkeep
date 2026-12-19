@@ -112,7 +112,7 @@ compose:
   - `resources.cpu` above 256 CPUs and `resources.memory` above `1Ti`: the agent refuses more (section 3.3).
   - `resources.memory` below `6Mi`: Docker refuses less.
   - A duration the pipeline reads (`run.healthcheck.interval`, `timeout` and `start_period`, `release.timeout`, `deploy.drain_timeout`) that is too long to be counted.
-  - A `run.healthcheck` whose `timeout` (2 s by default) is longer than its `interval` (5 s by default): the agent refuses it (section 3.3).
+  - A `run.healthcheck` the agent refuses (section 3.3): an `interval` outside 1 s to 1 min, a `timeout` outside 100 ms to 1 min, a `start_period` above 10 min, or a `timeout` (2 s by default) longer than the `interval` (5 s by default).
   - `scale.replicas` above 1 with a non-empty `volumes` (ADR 0038): a volume lives on one server, and two containers writing the same files would corrupt them.
   - `deploy.strategy: rolling` with a non-empty `volumes`, for the same reason: two releases would write the same files.
   - Two `volumes` with one `name`, or at one `path` however it is written (`/data`, `/data/`, `//data`), and one at `/tmp` with `run.read_only_root`, which has its own.

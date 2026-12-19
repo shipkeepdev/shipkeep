@@ -80,7 +80,27 @@ describe('valueIssues', () => {
       '/release/timeout',
       '/deploy/drain_timeout',
     ]);
-    expect(issues({ run: { port: 80, healthcheck: { path: '/', interval: '720h' } } })).toEqual([]);
+    expect(issues({ deploy: { drain_timeout: '720h' } })).toEqual([]);
+  });
+
+  it('refuses a health check outside what the agent takes', () => {
+    const check = (timing: { interval?: string; timeout?: string; start_period?: string }) =>
+      issues({ run: { port: 80, healthcheck: { path: '/', ...timing } } });
+    for (const [field, values, message] of [
+      ['interval', ['0s', '999ms', '61s', '720h'], 'must be between 1s and 1m'],
+      ['timeout', ['0s', '99ms', '61s'], 'must be between 100ms and 1m'],
+      ['start_period', ['601s', '1h'], 'must be between 0s and 10m'],
+    ] as const)
+      for (const value of values)
+        // One explanation for one value, whatever the default beside it.
+        expect(check({ [field]: value }), `${field} ${value}`).toEqual([
+          { path: `/run/healthcheck/${field}`, message },
+        ]);
+    for (const timing of [
+      { interval: '1s', timeout: '100ms', start_period: '0s' },
+      { interval: '1m', timeout: '1m', start_period: '10m' },
+    ])
+      expect(check(timing)).toEqual([]);
   });
 
   it('refuses a health check that waits longer than its interval, defaults included', () => {

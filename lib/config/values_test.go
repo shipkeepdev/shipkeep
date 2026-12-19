@@ -49,6 +49,22 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 			"  healthcheck:\n    path: /\n    interval: 1s\n",
 			[]config.Issue{{Path: "/run/healthcheck/interval", Message: "must be at least the timeout, 2s by default"}},
 		},
+		"an interval below what the agent takes": {
+			"  healthcheck:\n    path: /\n    interval: 999ms\n",
+			[]config.Issue{{Path: "/run/healthcheck/interval", Message: "must be between 1s and 1m"}},
+		},
+		"a health check above it": {
+			"  healthcheck:\n    path: /\n    interval: 61s\n    timeout: 2m\n    start_period: 601s\n",
+			[]config.Issue{
+				{Path: "/run/healthcheck/interval", Message: "must be between 1s and 1m"},
+				{Path: "/run/healthcheck/timeout", Message: "must be between 100ms and 1m"},
+				{Path: "/run/healthcheck/start_period", Message: "must be between 0s and 10m"},
+			},
+		},
+		"a timeout of nothing": {
+			"  healthcheck:\n    path: /\n    timeout: 0s\n",
+			[]config.Issue{{Path: "/run/healthcheck/timeout", Message: "must be between 100ms and 1m"}},
+		},
 		"an endless interval and timeout": {
 			"  healthcheck:\n    path: /\n    interval: " + endless + "\n    timeout: " + endless + "\n",
 			[]config.Issue{
@@ -106,6 +122,8 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 		"one writer":                        "scale:\n  replicas: 1.0\nvolumes:\n  - name: uploads\n    path: /app/uploads\n",
 		"volumes apart":                     "volumes:\n  - name: data\n    path: /data\n  - name: tmp\n    path: /tmp\n  - name: runner\n    path: /runner\ndeploy:\n  strategy: recreate\n",
 		"a timeout as long as the interval": "  healthcheck:\n    path: /\n    interval: 1m\n    timeout: 60s\n",
+		"the shortest health check":         "  healthcheck:\n    path: /\n    interval: 1s\n    timeout: 100ms\n    start_period: 0s\n",
+		"the longest start period":          "  healthcheck:\n    path: /\n    start_period: 10m\n",
 		"the default timeout":               "  healthcheck:\n    path: /\n    interval: 2s\n",
 		"the default interval":              "  healthcheck:\n    path: /\n    timeout: 5s\n",
 		"no volume":                         "scale:\n  replicas: 3\nvolumes: []\n",
