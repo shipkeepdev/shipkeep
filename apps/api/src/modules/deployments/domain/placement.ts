@@ -1,5 +1,10 @@
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
-import type { PlacementRequest, Resources, SchedulableNode } from '@shipkeep/domain';
+import type {
+  PlacementRejection,
+  PlacementRequest,
+  Resources,
+  SchedulableNode,
+} from '@shipkeep/domain';
 
 import { observedStatus } from '../../fleet/domain/node';
 
@@ -208,3 +213,20 @@ function amount(value: string | number | undefined): number {
 function wholeNumber(value: string | number | undefined): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0;
 }
+
+/** The reason when no node can take an application at all. */
+export const NO_SERVER = 'no server runs applications; add one on the Servers page';
+
+/**
+ * Rejections that need more words than their name. On the machine that hosts the control plane, a
+ * redeployment that does not fit beside the release it replaces is refused before it starts
+ * (ADR 0021): lowering its limits or placing it on another server makes room.
+ */
+export const REJECTIONS: Partial<Record<PlacementRejection, string>> = {
+  surge:
+    'the old and the new release do not fit together beside the control plane reservation; lower the limits or place the application on another server',
+  addresses:
+    'no private address is left there for this environment: it has 29 per server, the replicas being replaced keep theirs until the switch, and those of stopped containers are freed once every server has applied the latest private network set; place some replicas on another server',
+  private_network:
+    "the environment runs there on its routed network, which the server cannot serve now (its page says why), and a replica on its plain network would be cut off from the environment's other containers",
+};

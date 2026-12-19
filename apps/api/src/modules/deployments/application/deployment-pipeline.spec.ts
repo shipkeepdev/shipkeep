@@ -17,6 +17,7 @@ import { dockerVolumeName, type StoredVolume } from '../domain/volumes';
 import { ApplicationVolumes } from './application-volumes';
 import { DeploymentPipeline } from './deployment-pipeline';
 import type { PrivateAddresses } from './private-addresses';
+import { WorkloadNetworks } from './workload-networks';
 import type {
   ActionQueue,
   DeploymentStore,
@@ -356,8 +357,7 @@ function world(
     'cp.example.com',
     // Nothing is built here: no build token to take.
     { buildToken: () => Promise.resolve(undefined), clearBuildToken: () => Promise.resolve(false) },
-    addresses,
-    options.pool ?? '',
+    new WorkloadNetworks(pipeline, addresses, options.pool ?? ''),
     new ApplicationVolumes(volumeStore, bus),
   );
 
