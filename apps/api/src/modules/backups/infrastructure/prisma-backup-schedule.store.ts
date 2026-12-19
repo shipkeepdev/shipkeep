@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import type { BackupSchedule as Row } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { BackupScheduleStore } from '../application/ports';
+import type { BackupOwner, BackupScheduleStore } from '../application/ports';
 import { type BackupSchedule, storedReason } from '../domain/backup-schedule';
 
 @Injectable()
@@ -20,8 +20,8 @@ export class PrismaBackupScheduleStore implements BackupScheduleStore {
     return this.find(id);
   }
 
-  async ofDatabase(databaseId: string): Promise<BackupSchedule | undefined> {
-    const row = await this.database.client.backupSchedule.findUnique({ where: { databaseId } });
+  async of(owner: BackupOwner): Promise<BackupSchedule | undefined> {
+    const row = await this.database.client.backupSchedule.findUnique({ where: owner });
     return row ? shown(row) : undefined;
   }
 

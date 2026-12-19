@@ -169,6 +169,9 @@
   .btn-xs {
     @apply rounded-xl px-[11px] py-[5px] text-[11.5px] text-fg2;
   }
+  .btn-xs.btn-primary {
+    @apply text-black;
+  }
   .btn-danger {
     @apply border-[rgb(255_92_92/45%)] px-[13px] py-[7px] text-[12px] text-rose;
   }
@@ -540,9 +543,13 @@
   .legacy-form textarea {
     @apply font-mono;
   }
-  /* WCAG 2.5.8: at least 24 by 24 CSS pixels. */
+  /* The design's light accent, where a browser would draw its own blue. */
+  input:is([type='checkbox'], [type='radio']) {
+    @apply shrink-0 accent-[#f2f2f3];
+  }
+  /* WCAG 2.5.8: at least 24 by 24 CSS pixels. A radio has its whole label to click. */
   input[type='checkbox'] {
-    @apply size-6 shrink-0 accent-[#f2f2f3];
+    @apply size-6;
   }
   /*
    * The design's checkbox: an 18 px box, black like every field, filled like a toggle that is on.

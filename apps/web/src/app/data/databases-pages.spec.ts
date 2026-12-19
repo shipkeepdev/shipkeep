@@ -1,0 +1,794 @@
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, withComponentInputBinding, withRouterConfig } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+
+import { appRoutes } from '../app.routes';
+import { EVENT_SOURCE } from '../delivery/live-events';
+import { IDENTITY_FETCH } from '../identity/identity-api';
+import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
+import { I18n } from '../ui/i18n';
+
+import { type Database } from './database-api';
+import { BACKUP, DATABASE } from './database-view.spec-helpers';
+
+const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
+const PROJECT = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
+const ENV = '0190f5a8-7b1c-7e2d-8f3a-0000000000cc';
+const APP = '0190f5a8-7b1c-7e2d-8f3a-0000000000dd';
+const O = `/api/v1/organizations/${ORG}`;
+const E = `${O}/projects/${PROJECT}/environments/${ENV}`;
+const stamp = { createdAt: '2026-12-01T12:00:00Z', updatedAt: '2026-12-01T12:00:00Z' };
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const page = (items: unknown[]) => json({ items, nextCursor: null });
+const detail = `/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}/databases/${DATABASE.id}`;
+
+/** A database as the list across environments gives it. */
+const placed = (database: Database) => ({
+  ...database,
+  project: { id: PROJECT, name: 'Client Lumen' },
+  environment: { id: ENV, name: 'production' },
+});
+
+describe('the Databases pages (ADR 0038)', () => {
+  let harness: RouterTestingHarness;
+  let routes: Partial<Record<string, () => Response>>;
+  let sent: string[];
+  /** Every address asked, with its query. */
+  let asked: string[];
+  let copied: string[];
+  let database: Database;
+  /** What a POST that has no route of its own gets. */
+  let answer: ((request: Request) => Promise<Response>) | undefined;
+
+  beforeEach(async () => {
+    sent = [];
+    asked = [];
+    copied = [];
+    database = DATABASE;
+    answer = undefined;
+    routes = {
+      [`GET ${O}`]: () => json({ id: ORG, name: 'Atelier Nord', slug: 'atelier-nord', ...stamp }),
+      [`GET ${O}/projects`]: () =>
+        page([{ id: PROJECT, organizationId: ORG, name: 'Client Lumen', slug: 'lumen', ...stamp }]),
+      [`GET ${O}/projects/${PROJECT}/environments`]: () =>
+        page([{ id: ENV, organizationId: ORG, projectId: PROJECT, name: 'production', ...stamp }]),
+      [`GET ${E}`]: () =>
+        json({ id: ENV, organizationId: ORG, projectId: PROJECT, name: 'production', ...stamp }),
+      [`GET ${O}/databases`]: () => json({ items: [placed(database)], truncated: false }),
+      [`GET ${E}/databases/${DATABASE.id}`]: () => json(database),
+      [`GET ${E}/databases/${DATABASE.id}/logs`]: () => json({ kept: true, lines: [] }),
+      [`GET ${E}/applications`]: () =>
+        page([
+          {
+            id: APP,
+            name: 'api-facturation',
+            config: { databases: [{ ref: 'pg-factures', env: 'PG_FACTURES_URL' }] },
+            ...stamp,
+          },
+        ]),
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(
+          appRoutes,
+          withComponentInputBinding(),
+          withRouterConfig({ paramsInheritanceStrategy: 'always' }),
+        ),
+        { provide: EVENT_SOURCE, useValue: null },
+        {
+          provide: PRIVATE_CLIPBOARD,
+          useValue: (text: string) => {
+            copied.push(text);
+            return Promise.resolve();
+          },
+        },
+        {
+          provide: IDENTITY_FETCH,
+          useValue: (request: Request) => {
+            const { pathname, search } = new URL(request.url);
+            const call = `${request.method} ${pathname}`;
+            asked.push(`${pathname}${search}`);
+            if (request.method === 'POST') sent.push(call);
+            if (request.method === 'POST' && answer) return answer(request);
+            return Promise.resolve(routes[call]?.() ?? json({}, 404));
+          },
+        },
+      ],
+    });
+    harness = await RouterTestingHarness.create();
+  });
+  // The language is kept in localStorage: put it back, or later files read French.
+  afterEach(() => {
+    localStorage.removeItem('shipkeep-lang');
+  });
+
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 8; i++) {
+      await harness.fixture.whenStable();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    harness.fixture.detectChanges();
+  }
+  async function open(url: string): Promise<void> {
+    await harness.navigateByUrl(url);
+    await settle();
+  }
+  const element = () => {
+    const found = harness.routeNativeElement;
+    if (!found) throw new Error('missing route');
+    return found;
+  };
+  const text = () => element().textContent.replace(/\s+/g, ' ');
+  const button = (name: string) =>
+    [...element().querySelectorAll('button')].find((one) => one.textContent.trim() === name);
+  async function press(name: string): Promise<void> {
+    const found = button(name);
+    if (!found) throw new Error(`no button ${name}`);
+    found.click();
+    await settle();
+  }
+
+  it('lists the databases of every environment, and nothing as a sample', async () => {
+    await open(`/orgs/${ORG}/databases`);
+    const card = element().querySelector('ul[aria-label="Databases"] li');
+    const shown = card?.textContent.replace(/\s+/g, ' ') ?? '';
+    for (const part of [
+      'pg-factures',
+      'PostgreSQL 18',
+      'Client Lumen · production',
+      '4.6 GiB',
+      'live',
+      'srv-par-1',
+    ])
+      expect(shown).toContain(part);
+    expect(card?.querySelector('a')?.getAttribute('href')).toBe(detail);
+    expect(text()).not.toContain('sample data');
+  });
+
+  it('says that there is none, or that the list could not be read', async () => {
+    routes[`GET ${O}/databases`] = () => json({ items: [], truncated: false });
+    await open(`/orgs/${ORG}/databases`);
+    expect(text()).toContain('No database yet.');
+    routes[`GET ${O}/databases`] = () => json({}, 500);
+    await open(`/orgs/${ORG}/servers`);
+    await open(`/orgs/${ORG}/databases`);
+    expect(element().querySelector('[role=alert]')?.textContent).toContain('temporarily');
+    expect(text()).not.toContain('No database yet.');
+  });
+
+  it('shows what a database is, where it is and how to reach it, without its password', async () => {
+    await open(detail);
+    expect(element().querySelector('h1')?.textContent).toBe('pg-factures');
+    expect(text()).toContain(
+      'PostgreSQL 18 · Client Lumen · production · srv-par-1 · volume data 4.6 GiB',
+    );
+    expect(text()).toContain('postgres:18.7-trixie');
+    expect(text()).not.toContain('sha256');
+    await open(`${detail}?section=connection`);
+    expect(text()).toContain('postgresql://app:•••@pg-factures.production.lumen.internal:5432/app');
+    const linked = [...element().querySelectorAll('a')].find(
+      (one) => one.textContent === 'api-facturation',
+    );
+    expect(linked?.getAttribute('href')).toBe(
+      `/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}/applications/${APP}`,
+    );
+    expect(text()).toContain('PG_FACTURES_URL');
+    await press('Copy');
+    expect(copied).toEqual(['databases:\n  - ref: pg-factures\n    env: DATABASE_URL\n']);
+    await open(`${detail}?section=storage`);
+    expect(text()).toContain('/var/lib/postgresql');
+    expect(text()).toContain('4.6 GiB of 10 GiB');
+  });
+
+  it('writes its sizes as French does, wherever they show', async () => {
+    TestBed.inject(I18n).use('fr');
+    await open(`/orgs/${ORG}/databases`);
+    expect(element().querySelector('ul li')?.textContent).toContain('4,6 Gio');
+    expect(element().querySelector('[title="4,6 Gio sur 10 Gio"]')).not.toBeNull();
+    for (const [section, shown] of [
+      ['general', 'volume data 4,6 Gio'],
+      ['storage', '4,6 Gio sur 10 Gio'],
+      ['limits', '10 Gio'],
+    ] as const) {
+      await open(`${detail}?section=${section}`);
+      expect(text()).toContain(shown);
+      expect(text()).not.toMatch(/[GM]iB/);
+    }
+  });
+
+  it('restarts at once, and stops only once asked twice', async () => {
+    for (const action of ['restart', 'stop'] as const)
+      routes[`POST ${E}/databases/${DATABASE.id}/${action}`] = () => {
+        database = { ...DATABASE, state: action === 'stop' ? 'stopping' : 'restarting' };
+        return json(database);
+      };
+    await open(`${detail}?section=danger`);
+    await press('Stop');
+    expect(sent).toEqual([]);
+    await press('Keep it running');
+    await press('Restart');
+    expect(sent).toEqual([`POST ${E}/databases/${DATABASE.id}/restart`]);
+    expect(element().querySelector('.pill')?.textContent).toContain('restarting');
+    // Nothing else can be asked meanwhile.
+    expect(button('Restart')).toBeUndefined();
+    expect(button('Stop')?.disabled).toBe(true);
+  });
+
+  it('says why its last operation failed and starts again, in French too', async () => {
+    TestBed.inject(I18n).use('fr');
+    database = {
+      ...DATABASE,
+      state: 'failed',
+      failure: 'The container was not started: no space left on the server.',
+    };
+    await open(detail);
+    expect(element().querySelector('[role=alert]')?.textContent).toContain(
+      "Le conteneur n'a pas été démarré : il n'y a plus de place sur le serveur.",
+    );
+    routes[`POST ${E}/databases/${DATABASE.id}/start`] = () =>
+      json({ code: 'agent_upgrade_required', details: { servers: [] } }, 409);
+    await press('Démarrer');
+    expect(text()).toContain("L'agent de son serveur est trop ancien");
+    // The refusal changed nothing: it can be tried again at once.
+    expect(button('Démarrer')?.disabled).toBe(false);
+  });
+
+  it('proposes the newer version, and restarts the database on it once asked twice', async () => {
+    const update = { version: '18.8', image: `postgres:18.8-trixie@sha256:${'e'.repeat(64)}` };
+    database = { ...DATABASE, update };
+    routes[`POST ${E}/databases/${DATABASE.id}/update`] = () => {
+      database = { ...DATABASE, state: 'updating' };
+      return json(database);
+    };
+    await open(detail);
+    expect(text()).toContain('PostgreSQL 18.8 is available, and this database runs 18.7.');
+    await press('Update');
+    expect(sent).toEqual([]);
+    expect(text()).toContain('Linked apps lose their connection');
+    await press('Update now');
+    expect(sent).toEqual([`POST ${E}/databases/${DATABASE.id}/update`]);
+    expect(element().querySelector('.pill')?.textContent).toContain('updating');
+    expect(button('Update')).toBeUndefined();
+  });
+
+  it('says that an update was undone, and nothing of it once the database failed', async () => {
+    TestBed.inject(I18n).use('fr');
+    const update = { version: '18.8', image: `postgres:18.8-trixie@sha256:${'e'.repeat(64)}` };
+    const updateFailure = 'The container was not started: no space left on the server.';
+    database = { ...DATABASE, update, updateFailure };
+    await open(detail);
+    const box = () => element().querySelector('.note-warn')?.textContent.replace(/\s+/g, ' ') ?? '';
+    expect(box()).toContain("La dernière mise à jour a été annulée : la base tourne sur l'image");
+    expect(box()).toContain("Le conteneur n'a pas été démarré : il n'y a plus de place");
+    // One box for one remedy: the update is not proposed a second time beside it.
+    expect(element().querySelectorAll('.note').length).toBe(1);
+    expect(button('Réessayer')).toBeTruthy();
+    database = { ...database, state: 'failed', failure: updateFailure };
+    await open(`/orgs/${ORG}/databases`);
+    await open(detail);
+    expect(element().querySelector('.note-warn')).toBeNull();
+  });
+
+  describe('its password', () => {
+    let body: unknown;
+    beforeEach(() => {
+      answer = (request) =>
+        request.json().then((value: unknown) => {
+          body = value;
+          database = { ...DATABASE, state: 'rotating' };
+          return json(database);
+        });
+    });
+    it('changes without cutting anything, unless it leaked', async () => {
+      await open(detail);
+      for (const [choice, immediately] of [
+        ['keep', false],
+        ['leak', true],
+      ] as const) {
+        database = DATABASE;
+        await open(`/orgs/${ORG}/databases`);
+        await open(detail);
+        await press('Change');
+        const keep = element().querySelector<HTMLInputElement>('#password-keep');
+        expect(keep?.checked).toBe(true);
+        // The choice opens below the fields: on a phone, the focus brings it into view.
+        expect(document.activeElement).toBe(keep);
+        element().querySelector<HTMLInputElement>(`#password-${choice}`)?.click();
+        await settle();
+        await press('Change the password');
+        expect(body).toEqual({ immediately });
+        expect(element().querySelector('.pill')?.textContent).toContain('changing its password');
+        expect(button('Change')).toBeUndefined();
+      }
+      expect(sent.every((call) => call.endsWith('/rotate-password'))).toBe(true);
+    });
+
+    it('names the apps that still have the old one, with a way to finish', async () => {
+      TestBed.inject(I18n).use('fr');
+      database = {
+        ...DATABASE,
+        rotationFailure: 'The previous password still works, since these applications use it: …',
+        rotationProblem: {
+          code: 'applications_left',
+          applications: [{ name: 'api-facturation', reason: 'maintenance' }],
+          detail: null,
+        },
+      };
+      await open(detail);
+      const box = element().querySelector('.note-warn')?.textContent.replace(/\s+/g, ' ') ?? '';
+      expect(box).toContain("L'ancien mot de passe fonctionne toujours");
+      expect(box).toMatch(/api-facturation\s*elle est en maintenance/);
+      expect(box).not.toContain('previous password');
+      await press('Terminer le changement');
+      // It goes on from there, with no other password.
+      expect(body).toEqual({ immediately: false });
+    });
+  });
+
+  describe('deleting it', () => {
+    const CONFIRM = `POST ${O}/confirmations`;
+    const DELETE = `POST ${E}/databases/${DATABASE.id}/delete`;
+    const type = (value: string) => {
+      const field = element().querySelector<HTMLInputElement>('#confirm-name');
+      if (!field) throw new Error('no field');
+      field.value = value;
+      field.dispatchEvent(new Event('input'));
+    };
+    it('asks for its name, then follows it until it is gone', async () => {
+      const bodies: Record<string, unknown> = {};
+      answer = (request) =>
+        request.json().then((value: unknown) => {
+          const call = `POST ${new URL(request.url).pathname}`;
+          bodies[call] = value;
+          if (call === CONFIRM) return json({ token: 'signed' }, 201);
+          database = { ...DATABASE, state: 'deleting' };
+          return json({ deletesData: true }, 202);
+        });
+      await open(`${detail}?section=danger`);
+      await press('Delete');
+      expect(text()).toContain('Its data on srv-par-1 is deleted for good');
+      type('pg-facture');
+      await settle();
+      expect(button('Delete the database')?.disabled).toBe(true);
+      type('pg-factures');
+      await settle();
+      await press('Delete the database');
+      expect(sent).toEqual([CONFIRM, DELETE]);
+      expect(bodies).toEqual({
+        [CONFIRM]: { action: 'database.delete', target: DATABASE.id, name: 'pg-factures' },
+        [DELETE]: { confirmation: 'signed' },
+      });
+      expect(element().querySelector('.pill')?.textContent).toContain('deleting');
+      // Its data is gone: the page has nothing to show any more.
+      routes[`GET ${E}/databases/${DATABASE.id}`] = () => json({}, 404);
+      routes[`GET ${O}/databases`] = () => json({ items: [], truncated: false });
+      await new Promise((resolve) => setTimeout(resolve, 3_100));
+      await settle();
+      expect(text()).toContain('No database yet.');
+    }, 10_000);
+
+    it('says which apps use it, in French too, and keeps it', async () => {
+      TestBed.inject(I18n).use('fr');
+      answer = (request) =>
+        Promise.resolve(
+          new URL(request.url).pathname.endsWith('/confirmations')
+            ? json({ token: 'signed' }, 201)
+            : json(
+                {
+                  code: 'database_in_use',
+                  detail: 'secret words',
+                  details: { applications: [{ id: APP, name: 'api-facturation' }] },
+                },
+                409,
+              ),
+        );
+      await open(`${detail}?section=danger`);
+      await press('Supprimer');
+      type('pg-factures');
+      await settle();
+      await press('Supprimer la base');
+      const alert = element().querySelector('[role=alert]')?.textContent.replace(/\s+/g, ' ') ?? '';
+      expect(alert).toContain('Ces apps utilisent cette base : api-facturation.');
+      expect(alert).not.toContain('secret words');
+      // Refused before anything happened: it can be asked again at once.
+      expect(button('Supprimer')?.disabled).toBe(false);
+    });
+  });
+
+  it('shows a state it does not know by its name, with nothing to press', async () => {
+    database = { ...DATABASE, state: 'hibernating' as Database['state'] };
+    await open(`${detail}?section=danger`);
+    expect(element().querySelector('.pill')?.textContent).toContain('hibernating');
+    expect(button('Restart')).toBeUndefined();
+    expect(button('Start')).toBeUndefined();
+    expect(button('Stop')?.disabled).toBe(true);
+  });
+
+  it('says when it is not there', async () => {
+    routes[`GET ${E}/databases/${DATABASE.id}`] = () => json({}, 404);
+    await open(detail);
+    expect(element().querySelector('h1')?.textContent).toContain('Database not found');
+  });
+
+  describe('its backups (ADR 0038, section 6)', () => {
+    const B = `${E}/databases/${DATABASE.id}/backups`;
+    const now = Date.now();
+    const hours = (n: number) => new Date(now - n * 3_600_000).toISOString();
+    const schedule = {
+      cron: '0 2 * * *',
+      keep: 14,
+      retention: 'shipkeep' as const,
+      nextRunAt: hours(-9),
+      skipped: null,
+    };
+    const good = { ...BACKUP, createdAt: hours(8), endedAt: hours(7.97) };
+    let backups: (typeof BACKUP)[];
+    const alert = () => element().querySelector('[role=alert]')?.textContent.replace(/\s+/g, ' ');
+
+    beforeEach(() => {
+      backups = [good];
+      database = {
+        ...DATABASE,
+        backup: {
+          ...DATABASE.backup,
+          lastSucceededAt: hours(8),
+          level: 'current',
+          schedule,
+        },
+      };
+      routes[`GET ${B}`] = () => json({ items: backups });
+    });
+
+    it('shows the age of the last one in the list, and those of the database chosen', async () => {
+      const other = { ...database, id: DATABASE.id.replace(/1$/, '2'), name: 'zz-archives' };
+      routes[`GET ${O}/databases`] = () =>
+        json({
+          items: [placed(database), placed({ ...other, backup: DATABASE.backup })],
+          truncated: true,
+        });
+      routes[`GET ${E}/databases/${other.id}/backups`] = () => json({ items: [] });
+      await open(`/orgs/${ORG}/databases`);
+      const cards = [...element().querySelectorAll('ul[aria-label="Databases"] li')];
+      expect(cards[0]?.textContent).toMatch(/Last backup\s*8 h ago/);
+      expect(cards[1]?.textContent).toMatch(/Last backup\s*not backed up/);
+      expect(text()).toContain('Backups of pg-factures · 14 days');
+      expect(text()).toContain('every day at 02:00 UTC · 14 kept');
+      expect(element().querySelectorAll('ul[aria-label="Backups"] li')).toHaveLength(1);
+      element()
+        .querySelector<HTMLButtonElement>('button[aria-label="Backups of zz-archives"]')
+        ?.click();
+      await settle();
+      expect(text()).toContain('Backups of zz-archives · 14 days');
+      expect(text()).toContain('Only the first 200 databases are listed, by name.');
+      expect(text()).toContain('no schedule');
+      expect(element().querySelector('ul[aria-label="Backups"]')).toBeNull();
+      // Restoring does not exist yet: nothing promises it.
+      expect(text()).not.toContain('Restore');
+    });
+
+    it('makes one now, follows it and can give it up', async () => {
+      const copying = {
+        ...good,
+        id: good.id.replace(/1$/, '3'),
+        state: 'copying',
+        endedAt: null,
+      } as const;
+      routes[`POST ${B}`] = () => {
+        backups = [{ ...copying, sizeBytes: null, scheduled: false }, good];
+        return json(backups[0], 201);
+      };
+      routes[`POST ${B}/${copying.id}/cancel`] = () => {
+        backups = [{ ...copying, state: 'cancelling' }, good];
+        return json(backups[0]);
+      };
+      await open(detail);
+      await press('Back up');
+      expect(element().querySelector('h2')?.textContent).toBe('Backups');
+      expect(text()).toContain('copying');
+      expect(text()).toContain('stored, encrypted');
+      await press('Cancel');
+      expect(sent).toEqual([`POST ${B}`, `POST ${B}/${copying.id}/cancel`]);
+      expect(text()).toContain('being cancelled');
+      expect(button('Cancel')).toBeUndefined();
+    });
+
+    it('says in French where to connect a storage when there is none', async () => {
+      TestBed.inject(I18n).use('fr');
+      routes[`POST ${B}`] = () =>
+        json({ code: 'backup_target_missing', detail: 'secret words' }, 409);
+      await open(detail);
+      await press('Sauvegarder');
+      expect(alert()).toContain("n'a pas encore de stockage de sauvegarde");
+      expect(element().querySelector('[role=alert] a')?.getAttribute('href')).toBe(
+        `/orgs/${ORG}/integrations`,
+      );
+      expect(text()).not.toContain('secret words');
+      expect(button('Sauvegarder')?.disabled).toBe(false);
+    });
+
+    it('sets a first schedule, without asking who administers the environment', async () => {
+      database = { ...database, backup: DATABASE.backup };
+      let body: unknown;
+      answer = async (request) => {
+        body = await request.json();
+        database = { ...database, backup: { ...DATABASE.backup, schedule } };
+        return new Response(null, { status: 204 });
+      };
+      await open(`${detail}?section=backups`);
+      expect(text()).toContain('This database is not backed up');
+      await press('Set a schedule');
+      const every = element().querySelector<HTMLSelectElement>('#schedule-every');
+      if (!every) throw new Error('missing choice');
+      every.value = 'week';
+      every.dispatchEvent(new Event('change'));
+      await settle();
+      const time = element().querySelector<HTMLInputElement>('#schedule-time');
+      if (!time) throw new Error('missing time');
+      time.value = '23:30';
+      time.dispatchEvent(new Event('input'));
+      await settle();
+      // The page reads the database again meanwhile: what was chosen stays.
+      database = { ...database };
+      await press('Save the schedule');
+      expect(body).toEqual({ cron: '30 23 * * 0', keep: 14 });
+      expect(sent).toEqual([`POST ${E}/databases/${DATABASE.id}/backup-schedule`]);
+      expect(element().querySelector('form')).toBeNull();
+    });
+
+    it('offers to change a schedule only to those who may, and tells the others who can', async () => {
+      await open(`${detail}?section=backups`);
+      expect(button('Change')).toBeUndefined();
+      expect(button('Remove')).toBeUndefined();
+      expect(text()).toContain('An administrator of this environment changes the schedule');
+      routes[`GET ${E}/bindings`] = () => json({ items: [], nextCursor: null });
+      routes[`POST ${E}/databases/${DATABASE.id}/backup-schedule/remove`] = () => {
+        database = { ...database, backup: { ...database.backup, schedule: null } };
+        return new Response(null, { status: 204 });
+      };
+      await open(`/orgs/${ORG}/servers`);
+      await open(`${detail}?section=backups`);
+      expect(text()).not.toContain('An administrator of this environment changes');
+      await press('Remove');
+      expect(sent).toEqual([]);
+      expect(text()).toContain('Those it made stay');
+      await press('Remove the schedule');
+      expect(sent).toHaveLength(1);
+      expect(text()).toContain('its last backup only gets older');
+    });
+
+    it('deletes one on the name of its database, and says what becomes of the archive', async () => {
+      routes[`GET ${E}/bindings`] = () => json({ items: [], nextCursor: null });
+      const left = {
+        ...good,
+        id: 'b2',
+        destination: { ...good.destination, retention: 'bucket' as const },
+      };
+      backups = [good, left];
+      const bodies: unknown[] = [];
+      answer = async (request) => {
+        bodies.push(await request.json());
+        if (request.url.endsWith('/confirmations')) return json({ id: 'c', token: 'tk' }, 201);
+        backups = [left];
+        return new Response(null, { status: 204 });
+      };
+      await open(`${detail}?section=backups`);
+      const dialog = () =>
+        element().querySelector('[role=alertdialog]')?.textContent.replace(/\s+/g, ' ') ?? '';
+      const type = (name: string) => {
+        const field = element().querySelector<HTMLInputElement>('#confirm-name');
+        if (!field) throw new Error('missing field');
+        field.value = name;
+        field.dispatchEvent(new Event('input'));
+        harness.fixture.detectChanges();
+      };
+      await press('Delete');
+      expect(dialog()).toContain('Its archive is deleted from the bucket atelier-nord-backups');
+      expect(dialog()).not.toContain('It is the last good backup');
+      type('pg-facture');
+      expect(button('Delete the backup')?.disabled).toBe(true);
+      type('pg-factures');
+      await press('Delete the backup');
+      expect(bodies).toEqual([
+        { action: 'backup.delete', target: good.id, name: 'pg-factures' },
+        { confirmation: 'tk' },
+      ]);
+      expect(sent.at(-1)).toBe(`POST ${E}/backups/${good.id}/remove`);
+      expect(dialog()).toBe('');
+      await press('Delete');
+      expect(dialog()).toContain('its archive stays in the bucket atelier-nord-backups');
+      expect(dialog()).toContain('It is the last good backup of this database');
+    });
+
+    it('keeps listing those of deleted databases, each database on its own', async () => {
+      const of = (folder: string, id: string) => ({
+        ...good,
+        id,
+        databaseId: null,
+        databaseName: 'pg-ancienne',
+        destination: { ...good.destination, objectKey: `databases/${folder}/x.dump.age` },
+      });
+      routes[`GET ${E}/backups`] = () =>
+        json({
+          items: [
+            of('pg-ancienne-1', 'o1'),
+            of('pg-ancienne-1', 'o2'),
+            of('pg-ancienne-2', 'o3'),
+            // One of a volume, which this page has no name for.
+            { ...of('files-data', 'o4'), subject: 'volume', databaseName: null, engine: null },
+          ],
+          truncated: true,
+        });
+      await open(`/orgs/${ORG}/databases`);
+      // Asked for apart: those of live databases would fill the list (the API's own test).
+      expect(asked).toContain(`${E}/backups?deleted=true`);
+      const section = () => element().querySelector('[aria-labelledby=orphans-title]');
+      const rows = [...(section()?.querySelectorAll('li') ?? [])].map((row) =>
+        row.textContent.replace(/\s+/g, ' '),
+      );
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toContain('PostgreSQL 18 · Client Lumen · production · 2 good backups');
+      expect(rows[1]).toContain('1 good backup');
+      expect(section()?.textContent).toContain(
+        'Only the 100 latest are listed for Client Lumen · production.',
+      );
+      await press('Show');
+      expect(section()?.querySelectorAll('ul ul li')).toHaveLength(2);
+      // Who does not administer the environment reads them, without a button that fails.
+      expect(button('Delete')).toBeUndefined();
+      routes[`GET ${E}/backups`] = () => json({}, 503);
+      await open(`/orgs/${ORG}/servers`);
+      await open(`/orgs/${ORG}/databases`);
+      expect(section()?.querySelector('[role=alert]')?.textContent).toContain('could not be read');
+    });
+
+    it('proposes a backup before a database is deleted, with what outlives it', async () => {
+      backups = [good, { ...good, id: 'b2' }];
+      routes[`POST ${B}`] = () => json({ ...good, id: 'b3', state: 'starting' }, 201);
+      await open(`${detail}?section=danger`);
+      await press('Delete');
+      expect(text()).toContain('Its last good backup is from 8 h ago: what was written since is');
+      expect(text()).toContain('2 good backups stay in the bucket atelier-nord-backups.');
+      expect(text()).not.toContain('keeps no copy');
+      await press('Back it up first');
+      expect(sent).toEqual([`POST ${B}`]);
+      expect(element().querySelector('h2')?.textContent).toBe('Backups');
+      database = { ...database, backup: DATABASE.backup };
+      await open(`/orgs/${ORG}/servers`);
+      await open(`${detail}?section=danger`);
+      await press('Delete');
+      expect(text()).toContain('Shipkeep keeps no copy of it');
+    });
+
+    it('says in red that a backup is late, why, and what its last due time met', async () => {
+      TestBed.inject(I18n).use('fr');
+      const failure = { reason: 'storage_full', message: 'secret words' } as const;
+      backups = [
+        { ...good, id: 'b9', state: 'failed', failure, sizeBytes: null, createdAt: hours(3) },
+      ];
+      database = {
+        ...database,
+        backup: {
+          ...DATABASE.backup,
+          lastSucceededAt: hours(80),
+          level: 'late',
+          schedule: {
+            ...schedule,
+            skipped: { at: hours(1), reason: 'database_not_running', message: 'secret words' },
+          },
+        },
+      };
+      await open(`${detail}?section=backups`);
+      expect(alert()).toContain("date d'il y a 3 j");
+      expect(text()).toContain('La base ne tournait pas.');
+      expect(text()).toContain("Il n'y a plus de place dans le bucket.");
+      expect(text()).not.toContain('secret words');
+    });
+  });
+
+  describe('creating one', () => {
+    const type = (id: string, value: string) => {
+      const field = element().querySelector<HTMLInputElement | HTMLSelectElement>(
+        `#database-${id}`,
+      );
+      if (!field) throw new Error(`no field ${id}`);
+      field.value = value;
+      field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input'));
+      field.dispatchEvent(new Event('blur'));
+    };
+    const alert = () =>
+      element().querySelector('form [role=alert]')?.textContent.replace(/\s+/g, ' ') ?? '';
+
+    it('sends what was chosen, and opens the page of the new database', async () => {
+      let body: unknown;
+      answer = (request) =>
+        request.json().then((value: unknown) => {
+          body = value;
+          return json({ ...DATABASE, state: 'creating' }, 201);
+        });
+      await open(`/orgs/${ORG}/databases/new?project=${PROJECT}&environment=${ENV}`);
+      // What the control plane takes when nothing is said.
+      for (const [id, value] of [
+        ['version', '18'],
+        ['server', ''],
+        ['cores', '1'],
+        ['memoryGib', '1'],
+        ['diskGib', '10'],
+      ])
+        expect(element().querySelector<HTMLInputElement>(`#database-${id}`)?.value).toBe(value);
+      type('name', 'pg-factures');
+      type('version', '17');
+      type('cores', '0.5');
+      type('memoryGib', '2');
+      await press('Create the database');
+      expect(sent).toEqual([`POST ${E}/databases`]);
+      expect(body).toEqual({
+        name: 'pg-factures',
+        engine: 'postgresql',
+        major: '17',
+        cpuMillis: 500,
+        memoryBytes: 2 * 2 ** 30,
+        diskBytes: 10 * 2 ** 30,
+      });
+      expect(element().querySelector('h1')?.textContent).toBe('pg-factures');
+    });
+
+    it('sends nothing the control plane would refuse, and says what it accepts', async () => {
+      await open(`/orgs/${ORG}/databases/new`);
+      type('name', 'Factures');
+      type('memoryGib', '0.1');
+      await press('Create the database');
+      expect(sent).toEqual([]);
+      for (const id of ['name', 'memoryGib'])
+        expect(element().querySelector(`#database-${id}`)?.getAttribute('aria-invalid')).toBe(
+          'true',
+        );
+    });
+
+    it('gives each server’s reason, then can be tried again at once', async () => {
+      const refuse = (code: string, servers: unknown) => {
+        answer = () =>
+          Promise.resolve(json({ code, detail: 'secret words', details: { servers } }, 409));
+      };
+      TestBed.inject(I18n).use('fr');
+      await open(`/orgs/${ORG}/databases/new`);
+      expect(text()).toContain('Mémoire (Gio)');
+      expect(text()).not.toContain('GiB');
+      type('name', 'pg-factures');
+      refuse('database_not_placed', [
+        { name: 'srv-par-1', reason: 'memory' },
+        { name: 'srv-fra-1', reason: 'agent_too_old' },
+        { name: 'srv-fra-2', reason: 'processor' },
+        { name: 'srv-fra-3', reason: 'kernel' },
+      ]);
+      await press('Créer la base');
+      expect(alert()).toContain('Aucun serveur ne peut faire tourner cette base :');
+      expect(alert()).toMatch(/srv-par-1\s*pas assez de mémoire libre/);
+      expect(alert()).toMatch(/srv-fra-1\s*son agent est trop ancien/);
+      expect(alert()).toMatch(/srv-fra-2\s*son processeur n'a pas AVX/);
+      expect(alert()).toMatch(/srv-fra-3\s*ce moteur ne démarre pas sur son noyau/);
+      expect(element().querySelector('form [role=alert] a')?.getAttribute('href')).toBe(
+        `/orgs/${ORG}/servers`,
+      );
+      refuse('database_not_placed', []);
+      await press('Créer la base');
+      expect(alert()).toContain("ajoutez-en un d'abord");
+      // A reason this version does not know is not repeated.
+      refuse('database_not_placed', [{ name: 'srv-par-1', reason: '<b>full</b>' }]);
+      await press('Créer la base');
+      expect(alert()).not.toContain('full');
+      refuse('database_name_taken', undefined);
+      await press('Créer la base');
+      expect(alert()).toContain('porte déjà ce nom');
+      expect(alert()).not.toContain('secret words');
+      expect(sent).toHaveLength(4);
+    });
+
+    it('asks for an environment when there is none', async () => {
+      routes[`GET ${O}/projects`] = () => page([]);
+      await open(`/orgs/${ORG}/databases/new`);
+      expect(text()).toContain('create a project and an environment first');
+      expect(element().querySelector('form')).toBeNull();
+    });
+  });
+});

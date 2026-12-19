@@ -263,6 +263,13 @@ export const VOLUME_COPIES = Symbol('VolumeCopies');
 /** The copies of volumes under way on servers (AgentActions); runs inside `runTenant`. */
 export interface VolumeCopies {
   copying(organizationId: string, nodeId: string, dockerName: string, now: Date): Promise<boolean>;
+  /** Whether a backup keeps what uses one of these volumes paused. */
+  pausing(
+    organizationId: string,
+    nodeId: string,
+    dockerNames: readonly string[],
+    now: Date,
+  ): Promise<boolean>;
 }
 
 export const VOLUME_STORE = Symbol('VolumeStore');
@@ -290,6 +297,7 @@ export interface VolumeStore {
   /** Forgets a removal that failed: the volume is used again. */
   attach(ids: readonly string[], now: Date): Promise<void>;
   resize(id: string, sizeBytes: number, now: Date): Promise<void>;
+  rename(id: string, name: string, now: Date): Promise<void>;
   detach(ids: readonly string[], now: Date): Promise<void>;
   /** Run under `runTenant(organizationId)`: a volume, whatever uses it. */
   find(organizationId: string, id: string): Promise<OwnedVolume | undefined>;

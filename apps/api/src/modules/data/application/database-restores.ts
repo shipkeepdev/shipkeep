@@ -95,7 +95,7 @@ export class DatabaseRestores {
       this.allowed(context, 'deploy.run', into, () =>
         this.transaction.runTenant(organizationId, async () => {
           await this.creation.lock(organizationId);
-          const backup = await this.backups.restorable(from, backupId);
+          const backup = await this.backups.restorable(from, backupId, 'database');
           const described = databaseToRestore(backup, request);
           const created = await this.creation.create(
             context,
@@ -151,8 +151,12 @@ export class DatabaseRestores {
         const { database, place: current } = stored;
         assertReplaceable(stored);
         // One that waits to try again would meet the switch.
-        if (await this.copies.underway(databaseId)) throw copyRunning();
-        const backup = await this.backups.restorable({ ...target, databaseId }, backupId);
+        if (await this.copies.underway({ databaseId })) throw copyRunning();
+        const backup = await this.backups.restorable(
+          { ...target, databaseId },
+          backupId,
+          'database',
+        );
         const now = clock();
         const wanted = serverId ?? (current.nodeRemoved ? undefined : current.nodeId);
         const { server, give } = await this.creation
@@ -209,7 +213,7 @@ export class DatabaseRestores {
   async again({ database, place, restore }: StoredDatabase, now: Date): Promise<RestoreAgain> {
     if (!restore) throw new Error('a database that waits for a backup has none');
     const { organizationId } = database;
-    const backup = await this.backups.restorable({ organizationId }, restore.backupId);
+    const backup = await this.backups.restorable({ organizationId }, restore.backupId, 'database');
     let { volumeId } = place;
     let detachedVolume: string | undefined;
     if (restore.soiled) {

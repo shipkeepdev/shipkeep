@@ -9,6 +9,7 @@ import {
   skipText,
 } from '../domain/backup-schedule';
 import { BACKUP_RETENTIONS } from '../domain/backup-target';
+import type { BackupStanding } from '../domain/backups-row';
 import { nextTestDue, RESTORE_TEST_LEVELS, restoreTestLevel } from '../domain/restore-test';
 
 import { RestoreTestDto, restoreTestDto } from './restore-test.dto';
@@ -75,7 +76,7 @@ export class RestoreTestsDto {
   })
   last!: RestoreTestDto | null;
 }
-export class DatabaseBackupsDto {
+export class BackupStandingDto {
   @ApiProperty({
     type: String,
     format: 'date-time',
@@ -85,7 +86,8 @@ export class DatabaseBackupsDto {
   })
   lastSucceededAt!: string | null;
   @ApiProperty({
-    description: 'Its server may be copying it: it is then neither stopped nor changed.',
+    description:
+      'Its server may be copying it: a database is then neither stopped nor changed, and a volume is not deleted.',
   })
   underway!: boolean;
   @ApiProperty({
@@ -95,14 +97,16 @@ export class DatabaseBackupsDto {
   })
   level!: string;
   @ApiProperty({ type: BackupScheduleDto, nullable: true }) schedule!: BackupScheduleDto | null;
+}
+export class DatabaseBackupsDto extends BackupStandingDto {
   @ApiProperty({ type: RestoreTestsDto }) restoreTests!: RestoreTestsDto;
 }
 
-/** What a database shows of its backups (ADR 0038, section 6), its times worked out. */
-export function databaseBackupsDto(
-  { lastSucceededAt, underway, schedule, tests }: DatabaseBackups,
+/** What a database or a volume shows of its backups (ADR 0038, section 6), its times worked out. */
+export function backupStandingDto(
+  { lastSucceededAt, underway, schedule }: BackupStanding,
   now = new Date(),
-): DatabaseBackupsDto {
+): BackupStandingDto {
   return {
     lastSucceededAt: lastSucceededAt?.toISOString() ?? null,
     underway,
@@ -121,6 +125,13 @@ export function databaseBackupsDto(
             }
           : null,
     },
+  };
+}
+
+/** The same of a database, with its restore tests: the files of a volume have none. */
+export function databaseBackupsDto(backups: DatabaseBackups, now = new Date()): DatabaseBackupsDto {
+  const { schedule, tests } = backups;
+  return Object.assign(backupStandingDto(backups, now), {
     restoreTests: {
       enabled: Boolean(schedule?.restoreTestsSince),
       level: restoreTestLevel(schedule, tests, now),
@@ -128,5 +139,5 @@ export function databaseBackupsDto(
       nextAt: (schedule && nextTestDue(schedule, tests.last, now)?.toISOString()) ?? null,
       last: tests.last && restoreTestDto(tests.last),
     },
-  };
+  });
 }

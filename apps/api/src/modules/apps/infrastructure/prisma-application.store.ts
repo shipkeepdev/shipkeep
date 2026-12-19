@@ -220,6 +220,11 @@ export class PrismaApplicationStore implements ApplicationStore {
     return row ? application(row) : undefined;
   }
 
+  async hasBackupTarget(organizationId: string): Promise<boolean> {
+    const where = { organizationId, isDefault: true };
+    return (await this.database.client.backupTarget.count({ where })) > 0;
+  }
+
   async writeMode(target: ApplicationTarget): Promise<GitWriteMode> {
     const project = await this.database.client.project.findFirst({
       where: { organizationId: target.organizationId, id: target.projectId },

@@ -142,7 +142,8 @@ export class DatabaseCreation {
       }),
     ]);
     await this.waker.wake(organizationId, id);
-    const stored = { database, place, observed: null, restore, formerServers: [] };
+    const volume = { usedBytes: null, measuredAt: null };
+    const stored = { database, place, observed: null, volume, restore, formerServers: [] };
     return { stored, zone };
   }
 
@@ -171,7 +172,7 @@ export class DatabaseCreation {
         schedulableNodes(nodes, load, now).map((node) => ({
           ...onNetwork(node, networks.get(byName.get(node.name)?.id ?? '')),
           runsDatabases: runsDatabases(byName.get(node.name)?.facts['agent_version']),
-          unfit: unfitFor(database, byName.get(node.name)?.facts ?? {})?.why,
+          unfit: unfitFor(database, byName.get(node.name)?.facts ?? {}),
         })),
         given?.name,
       ),
@@ -199,6 +200,8 @@ export class DatabaseCreation {
       environmentId,
       backupId,
       databaseId,
+      applicationId: null,
+      deploymentId: null,
       volumeId,
       volumeName: VOLUME_NAME,
       inPlace: allocationId !== undefined,
