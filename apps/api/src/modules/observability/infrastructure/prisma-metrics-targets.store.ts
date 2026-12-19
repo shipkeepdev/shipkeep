@@ -29,8 +29,7 @@ export class PrismaMetricsTargets implements MetricsTargets {
       select: {
         container: true,
         replica: true,
-        applicationId: true,
-        application: { select: { projectId: true, environmentId: true } },
+        application: { select: { id: true, projectId: true, environmentId: true } },
       },
     });
     // A domain counts only when its application is placed on this node: a node never reports
@@ -50,13 +49,20 @@ export class PrismaMetricsTargets implements MetricsTargets {
         })
       : [];
     return {
-      containers: placed.map((row) => ({
-        container: row.container,
-        replica: row.replica,
-        applicationId: row.applicationId,
-        projectId: row.application.projectId,
-        environmentId: row.application.environmentId,
-      })),
+      // A database's container has no application to label its series and lines with (ADR 0038).
+      containers: placed.flatMap(({ application, ...row }) =>
+        application
+          ? [
+              {
+                container: row.container,
+                replica: row.replica,
+                applicationId: application.id,
+                projectId: application.projectId,
+                environmentId: application.environmentId,
+              },
+            ]
+          : [],
+      ),
       hosts: domains.map((row) => ({
         hostname: row.hostname,
         applicationId: row.applicationId,
