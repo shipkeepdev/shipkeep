@@ -106,6 +106,8 @@ export class PrismaDatabaseStore implements DatabaseStore {
         image: to.image,
         previousImage: to.previousImage,
         updateFailure: to.updateFailure,
+        rotationCuts: to.rotationCuts,
+        rotationFailure: to.rotationFailure,
         updatedAt: now,
         ...(to.operation === undefined ? {} : { operation: to.operation, operationAt: now }),
       },

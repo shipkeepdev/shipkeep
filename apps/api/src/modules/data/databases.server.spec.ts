@@ -29,6 +29,7 @@ describe('a managed database on a real server', () => {
   let logs: Awaited<ReturnType<typeof victoriaLogs>>;
   let path: string;
   let database: { id: string; address: string; image: string };
+  let user = 'app';
   let password: string;
 
   beforeAll(async () => {
@@ -101,7 +102,7 @@ describe('a managed database on a real server', () => {
       User: 'postgres',
       Env: [`PGPASSWORD=${secret}`, 'PGCONNECT_TIMEOUT=5'],
       Entrypoint: ['psql'],
-      Cmd: ['-XAtq', '-h', database.address, '-U', 'app', '-d', 'app', '-c', statement],
+      Cmd: ['-XAtq', '-h', database.address, '-U', user, '-d', 'app', '-c', statement],
       HostConfig: { NetworkMode: environmentNetwork(fixture.environmentId) },
     });
     try {
@@ -116,6 +117,19 @@ describe('a managed database on a real server', () => {
     } finally {
       await client.remove({ force: true, v: true });
     }
+  }
+  /** The login applications are given now, as the control plane keeps it. */
+  async function readLogin(): Promise<void> {
+    const logins = await fixture.database.runTenant(fixture.organizationId, () =>
+      fixture.app.get<DatabaseLoginStore>(DATABASE_LOGINS).list({
+        organizationId: fixture.organizationId,
+        environmentId: fixture.environmentId,
+        databaseId: database.id,
+      }),
+    );
+    expect(logins).toHaveLength(1);
+    user = logins[0].name;
+    password = logins[0].password.expose();
   }
   const rows = () => sql('SELECT note FROM notes ORDER BY note');
   const container = async () => {
@@ -137,14 +151,7 @@ describe('a managed database on a real server', () => {
     server.adopt(database.id, DATABASE_OWNER);
     path = `${fixture.environment}/databases/${database.id}`;
     await becomes('running');
-    const [login] = await fixture.database.runTenant(fixture.organizationId, () =>
-      fixture.app.get<DatabaseLoginStore>(DATABASE_LOGINS).list({
-        organizationId: fixture.organizationId,
-        environmentId: fixture.environmentId,
-        databaseId: database.id,
-      }),
-    );
-    password = login.password.expose();
+    await readLogin();
     expect(database.address).toBe('orders-db.production.project.internal');
     expect(await sql("CREATE TABLE notes (note text); INSERT INTO notes VALUES ('kept')")).toEqual({
       code: 0,
@@ -241,7 +248,8 @@ describe('a managed database on a real server', () => {
 
     /**
      * Its release command and its start each write a line through the variable, and nothing else
-     * says where the database is. It prints the variable too, as a careless application would.
+     * says where the database is. It prints the variable too, as a careless application would. Then
+     * it writes all the time, on a connection it keeps and on new ones, and says when one fails.
      */
     const config = (version: string) => {
       const write = (what: string) =>
@@ -255,14 +263,19 @@ describe('a managed database on a real server', () => {
           command: [
             'sh',
             '-c',
-            `echo "connects to $LEDGER_URL"; ${write('started')} || exit 1; trap 'exit 0' TERM; sleep 3600 & wait`,
+            [
+              `echo "connects to $LEDGER_URL"; ${write('started')} || exit 1; trap 'exit 0' TERM`,
+              `(while sleep 0.2; do echo 'INSERT INTO ticks VALUES (1);'; done | psql "$LEDGER_URL" -q -v ON_ERROR_STOP=1 || echo 'lost its connection') &`,
+              `(while sleep 0.2; do psql "$LEDGER_URL" -qc 'INSERT INTO ticks VALUES (2)' || echo 'was refused a connection'; done) &`,
+              'wait',
+            ].join('\n'),
           ],
         },
         release: {
           command: [
             'sh',
             '-c',
-            `psql "$LEDGER_URL" -qc 'CREATE TABLE IF NOT EXISTS ledger (id serial, line text)' && ${write('released')}`,
+            `psql "$LEDGER_URL" -qc 'CREATE TABLE IF NOT EXISTS ledger (id serial, line text); CREATE TABLE IF NOT EXISTS ticks (kind int, at timestamptz DEFAULT now())' && ${write('released')}`,
           ],
         },
         resources: { cpu: '250m', memory: '64Mi', disk: '64Mi' },
@@ -335,11 +348,86 @@ describe('a managed database on a real server', () => {
       expect((await lines()).slice(4)).toEqual(['one started']);
     }, 240_000);
 
+    it('gets a new password without losing a connection, then the old one is refused', async () => {
+      const leaked = { user, password };
+      const before = await replica();
+      const since = new Date().toISOString();
+      await fixture.post(`${path}/rotate-password`, 'owner', {}).expect(200);
+      await becomes('running');
+      expect((await fixture.get(path).expect(200)).body).toMatchObject({ rotationFailure: null });
+      await readLogin();
+      expect(user).not.toBe(leaked.user);
+      expect(await replica()).not.toBe(before);
+      expect(await query('SELECT session_user')).toEqual([user]);
+      expect((await lines()).slice(5)).toEqual(['one started']);
+      // Both ways of writing went on over the whole rotation, without a second in between.
+      const [gap] = await query(
+        `SELECT max(gap) < interval '1 second' FROM (SELECT at - lag(at) OVER (PARTITION BY kind ORDER BY at) AS gap FROM ticks WHERE at > '${since}') gaps`,
+      );
+      expect(gap).toBe('t');
+      const said = await fixture
+        .get(`${application}/logs?from=${encodeURIComponent(since)}&limit=1000`, 'owner')
+        .expect(200);
+      expect(JSON.stringify(said.body)).toContain('connects to');
+      expect(JSON.stringify(said.body)).not.toMatch(/lost its connection|was refused/);
+      const now = { user, password };
+      ({ user, password } = leaked);
+      expect((await sql('SELECT 1')).code).not.toBe(0);
+      ({ user, password } = now);
+    }, 240_000);
+
+    it('keeps the old password while it cannot be deployed again, however often it is tried', async () => {
+      const old = user;
+      const before = await replica();
+      const admin = new Client({ connectionString: fixture.databaseUrl });
+      await admin.connect();
+      try {
+        const { rows } = await admin.query<{ facts: object }>('SELECT facts FROM nodes');
+        // No room for a second container beside the one that serves.
+        await admin.query(`UPDATE nodes SET facts = facts || '{"memory_bytes": 1}'`);
+        for (let attempt = 0; attempt < 2; attempt++) {
+          await fixture.post(`${path}/rotate-password`, 'owner', {}).expect(200);
+          await becomes('running');
+          expect((await fixture.get(path).expect(200)).body).toMatchObject({
+            failure: null,
+            rotationFailure: expect.stringMatching(
+              /^The previous password still works.*: ledger \(.*not enough free memory/,
+            ) as string,
+          });
+          expect(await replica()).toBe(before);
+          expect(await query('SELECT session_user')).toEqual([old]);
+          expect((await sql('SELECT 1')).code).toBe(0);
+        }
+        await admin.query('UPDATE nodes SET facts = $1', [rows[0].facts]);
+      } finally {
+        await admin.end();
+      }
+      await fixture.post(`${path}/rotate-password`, 'owner', {}).expect(200);
+      await becomes('running');
+      expect((await fixture.get(path).expect(200)).body).toMatchObject({ rotationFailure: null });
+      await readLogin();
+      expect(user).not.toBe(old);
+      expect(await query('SELECT session_user')).toEqual([user]);
+    }, 240_000);
+
+    it('gets another at once after a leak, and runs again by itself', async () => {
+      const leaked = user;
+      await fixture.post(`${path}/rotate-password`, 'owner', { immediately: true }).expect(200);
+      await becomes('running');
+      await readLogin();
+      expect(user).not.toBe(leaked);
+      expect(await query('SELECT session_user')).toEqual([user]);
+      expect(await sql("SELECT count(*) FROM pg_roles WHERE rolname = '" + leaked + "'")).toEqual({
+        code: 0,
+        out: '0',
+      });
+    }, 240_000);
+
     it('answers the same container again after a restart of the database', async () => {
       const before = await replica();
       await operate('restart', 'running');
       await query("INSERT INTO ledger VALUES (DEFAULT, 'after the restart')");
-      expect((await lines()).slice(5)).toEqual(['after the restart']);
+      expect((await lines()).at(-1)).toBe('after the restart');
       expect(await replica()).toBe(before);
     }, 180_000);
 

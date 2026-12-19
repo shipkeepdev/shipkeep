@@ -86,6 +86,8 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
     ['database.restart_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/update':
     ['database.update_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/rotate-password':
+    ['database.rotate_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/bindings': [
     'role_binding.assigned',
   ],

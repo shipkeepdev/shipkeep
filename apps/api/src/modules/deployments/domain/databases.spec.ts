@@ -41,6 +41,8 @@ describe('the databases a configuration refers to (ADR 0038)', () => {
     };
     expect(refusal([], [])).toBeUndefined();
     expect(refusal(['main', 'main'], [database('main')])).toBeUndefined();
+    // A rotation leaves it running: the deployments it asks for are refused no more than others.
+    expect(refusal(['main'], [database('main', { state: 'rotating' })])).toBeUndefined();
     expect(refusal(['main', 'audit', 'audit'], [database('main')])).toEqual([
       'databases_missing',
       'The configuration refers to audit, and the environment has no such database. Create it, then deploy.',

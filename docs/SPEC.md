@@ -732,6 +732,7 @@ starting -> unhealthy -> (restart within policy) -> starting | failed
 creating | starting | restarting -> running | failed
 stopping -> stopped | failed
 updating -> running (the newer image, or the previous one) | failed
+rotating -> running
 ```
 
 The operation of a database (ADR 0038) is planned by `planDatabase` in `apps/api/src/modules/data/domain/database-plan.ts`, a pure function of what its server answered, as for a deployment.
@@ -746,16 +747,24 @@ The operation of a database (ADR 0038) is planned by `planDatabase` in `apps/api
   - The image is there before anything stops. When a step fails before that, the database was not touched and keeps running.
   - Later, the previous image runs again on the same volume, with the same steps from `StopContainer` on, under the keys `back:<step>`: every minor of a PostgreSQL major reads the same data. It has ten minutes of its own to accept connections. The database is then `running`, and `update_failure` says why the update did not hold, until the next one.
   - When the previous image does not run either, the database is `failed` with both reasons, and the next start uses the previous image.
+- **A rotation** (`rotating`) replaces the password while the database keeps running (`planRotation` in `database-rotation.ts`). A deployment that refers to it goes on as usual meanwhile.
+  1. A second login, of another name, gets a new password. `ConfigureDatabase` sets both. No container is given the new one before the engine took it (`given_from`).
+  2. Every container made from then on gets the new one. Each application that has an older placed replica whose release refers to the database is deployed again by the system (trigger `rotation`): a copy of the release that serves, without its release command, as a rollback does. One with a deployment under way is waited for, then looked at again. The date that counts is the replica's, since a deployment may make no container (maintenance).
+  3. Once no placed replica is older, `ConfigureDatabase` sets the new login alone and the old password is deleted. A rolling application loses no connection: its new containers are healthy before the old ones stop.
+  - **An application that cannot be deployed again** (its deployment fails, it is in maintenance, a quota refuses it) keeps its containers, so the old password stays accepted. The rotation ends there: `rotation_failure` names the applications with their reasons. Rotating again makes no third password, it goes on from there.
+  - **After a leak** (`immediately`), the new login is set alone first: the older ones are refused and their sessions end. The applications are then deployed again, and are without their database until they are.
+  - A password the engine did not take is deleted, and the current one stays in use.
 - **A stopped database keeps its reservation and its address,** so that it can always start again.
 - **Asking for one** needs `deploy.run` on the environment, as a deployment does: developers on unprotected environments only. Reading needs `environment.read`. Sessions and API tokens, and no encrypted retry.
   - `POST …/environments/{environmentId}/databases` (201) takes `name`, `engine` (`postgresql`), and optionally `major` (the newest by default), `cpuMillis` (1000), `memoryBytes` (1 GiB, at least 256 MiB), `diskBytes` (10 GiB, at least 1 GiB) and `serverId`. It places the database, records it with its volume and its login, and answers it `creating`. `GET …/databases` and `GET …/databases/{databaseId}` read them, with the address, the port, the server, the state and what the server last reported of the container. No route returns a password.
   - `POST …/databases/{databaseId}/start`, `/stop` and `/restart` (200) ask for an operation. 409 `database_busy` while another is under way, `database_running`, `database_stopped` or `database_failed` when the state does not allow it, `database_server_removed` when its server is gone. After `failed`, `start` tries again: this is also what is left to do with a creation that failed, until databases can be deleted (M5.1f).
   - `POST …/databases/{databaseId}/update` (200) applies the image that `update` shows when the database is read, with its version. 409 `database_up_to_date` when there is none, and the refusals of a restart.
+  - `POST …/databases/{databaseId}/rotate-password` (200) takes `{immediately?: boolean}`, with the refusals of a restart. Its answer holds no password.
   - Creation is refused, and nothing recorded, when no server can take it (409 `database_not_placed`, with each server's reason), when the environment has the name already (409 `database_name_taken`), and when the environment's names make no address (409 `environment_without_address`). It holds the placement lock, then the lock of renames.
   - **Placement** is a replica's (section 6), with the disk size, 1 GiB for the container and the 2 GiB margin checked against the server's free disk. What the volumes of the server were promised is subtracted first, so a database is refused where they need the room. Its own volume is reserved from then on (section 6).
   - **An older agent** (`0.1.0-beta.3` or before) is asked nothing: 409 `agent_upgrade_required` names the server to upgrade.
-  - Audited as `database.created`, `database.start_requested`, `database.stop_requested`, `database.restart_requested` and `database.update_requested` (with both images). No quota of section 8.2 counts them but that of API requests.
-- Its actions are keyed `db:<database>:<operation number>:<step>`, so that a run resumes and two operations never mix. Each change of state is audited (`database.running`, `database.stopped`, `database.failed`, and for an update `database.updated` or `database.update_undone`). An operation under way goes on when its organization is suspended.
+  - Audited as `database.created`, `database.start_requested`, `database.stop_requested`, `database.restart_requested`, `database.update_requested` (with both images) and `database.rotate_requested`. No quota of section 8.2 counts them but that of API requests.
+- Its actions are keyed `db:<database>:<operation number>:<step>`, so that a run resumes and two operations never mix. Each change of state is audited (`database.running`, `database.stopped`, `database.failed`, for an update `database.updated` or `database.update_undone`, for a rotation `database.rotated` or `database.rotation_incomplete`). An operation under way goes on when its organization is suspended.
 
 ## 6. Scheduling
 

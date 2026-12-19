@@ -33,6 +33,7 @@ import {
   newDatabase,
   newerImage,
   newPassword,
+  nextLogin,
   runsDatabases,
   VOLUME_NAME,
 } from '../domain/database';
@@ -123,6 +124,8 @@ export class DatabaseCommands {
         operationAt: now,
         previousImage: null,
         updateFailure: null,
+        rotationCuts: false,
+        rotationFailure: null,
         createdAt: now,
         updatedAt: now,
       };
@@ -165,7 +168,7 @@ export class DatabaseCommands {
     context: SecurityContext,
     target: DatabaseTarget,
     id: string,
-    operation: DatabaseOperation,
+    operation: Exclude<DatabaseOperation, 'rotate'>,
     now = new Date(),
   ): Promise<DatabaseView> {
     return this.scoped(context, 'deploy.run', target, async () => {
@@ -186,6 +189,48 @@ export class DatabaseCommands {
       await this.publish(`${operation}_requested`, context, database, now, {
         from: database.state,
         ...(image === null ? {} : { fromImage: database.image, toImage: image }),
+      });
+      await this.waker.wake(target.organizationId, id);
+      return this.found(target, id);
+    });
+  }
+
+  /**
+   * Replaces the password of a database, and deploys the applications that use it again
+   * (`planRotation`). One that did not finish goes on from where it stopped, without another
+   * password. `immediately`, after a leak: every password there is stops working first.
+   */
+  rotate(
+    context: SecurityContext,
+    target: DatabaseTarget,
+    id: string,
+    immediately: boolean,
+    now = new Date(),
+  ): Promise<DatabaseView> {
+    return this.scoped(context, 'deploy.run', target, async () => {
+      const { database, place } = await this.found(target, id);
+      const state = ask(database.state, 'rotate');
+      if (place.nodeRemoved) throw SERVER_REMOVED();
+      await this.assertAgent(target.organizationId, place.nodeId);
+      const next = {
+        state,
+        failure: null,
+        operation: database.operation + 1,
+        rotationCuts: immediately,
+        rotationFailure: null,
+      };
+      if (!(await this.store.move(database, next, now))) ask(state, 'rotate');
+      const logins = await this.logins.list({ ...target, databaseId: id });
+      if (immediately || logins.every(({ retiredAt }) => retiredAt === null))
+        await this.logins.add(
+          { ...target, databaseId: id },
+          nextLogin(logins.map(({ name }) => name)),
+          newPassword(randomBytes(32)),
+          now,
+          true,
+        );
+      await this.publish('rotate_requested', context, database, now, {
+        immediately: String(immediately),
       });
       await this.waker.wake(target.organizationId, id);
       return this.found(target, id);

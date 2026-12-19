@@ -1576,6 +1576,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/rotate-password": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["rotateDatabasePassword"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/start": {
         readonly parameters: {
             readonly query?: never;
@@ -2348,12 +2364,14 @@ export type components = {
             readonly memoryBytes: number;
             readonly name: string;
             readonly port: number;
+            /** @description Why the last rotation of its password did not finish, with the applications concerned. */
+            readonly rotationFailure: string | null;
             readonly server: components["schemas"]["DatabaseServerDto"];
             /**
-             * @description creating, starting, restarting, stopping and updating are under way. After failed, start tries again.
+             * @description creating, starting, restarting, stopping, updating and rotating are under way; the database keeps running while it rotates. After failed, start tries again.
              * @enum {string}
              */
-            readonly state: "creating" | "starting" | "restarting" | "stopping" | "updating" | "running" | "stopped" | "failed";
+            readonly state: "creating" | "starting" | "restarting" | "stopping" | "updating" | "rotating" | "running" | "stopped" | "failed";
             /** @description The newer image of its version, to apply with update. Null when it runs it. */
             readonly update: components["schemas"]["DatabaseUpdateDto"] | null;
             /** Format: date-time */
@@ -2421,7 +2439,7 @@ export type components = {
             /** @description True for a stop: nothing is started, and the routes and running replicas are removed. */
             readonly stop: boolean;
             /** @enum {string} */
-            readonly trigger: "manual" | "webhook" | "rollback";
+            readonly trigger: "manual" | "webhook" | "rollback" | "rotation";
         };
         readonly DeploymentListDto: {
             /** @description Most recent first, at most 50. */
@@ -3282,6 +3300,13 @@ export type components = {
             /** Format: password */
             readonly password: string;
             readonly token: string;
+        };
+        readonly RotatePasswordDto: {
+            /**
+             * @description After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after.
+             * @default false
+             */
+            readonly immediately: boolean;
         };
         readonly SecretDto: {
             /** Format: date-time */
@@ -6336,6 +6361,34 @@ export interface operations {
             readonly cookie?: never;
         };
         readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DatabaseDto"];
+                };
+            };
+        };
+    };
+    readonly rotateDatabasePassword: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RotatePasswordDto"];
+            };
+        };
         readonly responses: {
             readonly 200: {
                 headers: {

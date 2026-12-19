@@ -17,6 +17,7 @@ import { SecretsModule } from '../secrets/secrets.module';
 import { AllocationObservations } from './application/allocation-observations';
 import { ApplicationVolumes } from './application/application-volumes';
 import { VOLUME_USAGE_STORE, VolumeUsage } from './application/volume-usage';
+import { DatabaseApplications } from './application/database-applications';
 import { DeploymentCommands } from './application/deployment-commands';
 import { PushDeployments } from './application/push-deployments';
 import { SuspendedDeployments } from './application/suspended-deployments';
@@ -108,6 +109,7 @@ import { LegalModule } from '../legal/legal.module';
     { provide: DEPLOYMENT_WAKER, useExisting: DeploymentQueue },
     { provide: VOLUME_STORE, useClass: PrismaVolumeStore },
     ApplicationVolumes,
+    DatabaseApplications,
     DeploymentPipeline,
     SuspendedDeployments,
     { provide: OBSERVATION_STORE, useClass: PrismaObservationStore },
@@ -129,6 +131,7 @@ import { LegalModule } from '../legal/legal.module';
     PRIVATE_ADDRESS_STORE,
     OBSERVATION_STORE,
     WorkloadNetworks,
+    DatabaseApplications,
     DeploymentWorker,
     PushWorker,
     ImageRetentionWorker,

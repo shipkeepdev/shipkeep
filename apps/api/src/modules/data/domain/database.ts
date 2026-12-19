@@ -5,7 +5,7 @@ import { compareVersions, parseReleaseVersion } from '../../fleet/domain/agent-u
 import { ENGINES } from './engine-catalogue';
 
 /**
- * What a managed database does (ADR 0038, section 2). An operation is under way in the first five:
+ * What a managed database does (ADR 0038, section 2). An operation is under way in the first six:
  * it ends in `running`, `stopped`, or `failed` with its reason.
  */
 export const DATABASE_STATES = [
@@ -14,6 +14,7 @@ export const DATABASE_STATES = [
   'restarting',
   'stopping',
   'updating',
+  'rotating',
   'running',
   'stopped',
   'failed',
@@ -21,7 +22,7 @@ export const DATABASE_STATES = [
 export type DatabaseState = (typeof DATABASE_STATES)[number];
 export type UnderwayState = Extract<
   DatabaseState,
-  'creating' | 'starting' | 'restarting' | 'stopping' | 'updating'
+  'creating' | 'starting' | 'restarting' | 'stopping' | 'updating' | 'rotating'
 >;
 const UNDERWAY: ReadonlySet<DatabaseState> = new Set<UnderwayState>([
   'creating',
@@ -29,6 +30,7 @@ const UNDERWAY: ReadonlySet<DatabaseState> = new Set<UnderwayState>([
   'restarting',
   'stopping',
   'updating',
+  'rotating',
 ]);
 
 export interface DatabaseTarget {
@@ -58,6 +60,10 @@ export interface Database extends DatabaseTarget {
   readonly previousImage: string | null;
   /** Why the last update was undone, until the next one. */
   readonly updateFailure: string | null;
+  /** The rotation under way, or the last one, removes the old password first: it leaked. */
+  readonly rotationCuts: boolean;
+  /** Why the last rotation did not finish, until the next one. */
+  readonly rotationFailure: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -79,7 +85,12 @@ export function isUnderway(state: DatabaseState): state is UnderwayState {
   return UNDERWAY.has(state);
 }
 
-export type DatabaseOperation = 'start' | 'stop' | 'restart' | 'update';
+/** Its engine runs and takes its applications: a rotation stops nothing. */
+export function acceptsConnections(state: DatabaseState): boolean {
+  return state === 'running' || state === 'rotating';
+}
+
+export type DatabaseOperation = 'start' | 'stop' | 'restart' | 'update' | 'rotate';
 
 /**
  * The state an operation asked by a person puts the database in. A failed database starts or stops
@@ -105,7 +116,7 @@ export function ask(state: DatabaseState, operation: DatabaseOperation): Underwa
     );
   if (operation === 'stop') return 'stopping';
   if (state === 'failed') throw refused('The last operation of the database failed: start it.');
-  return operation === 'update' ? 'updating' : 'restarting';
+  return ({ update: 'updating', rotate: 'rotating', restart: 'restarting' } as const)[operation];
 }
 
 /** Where an operation that went well leaves the database. */
@@ -211,6 +222,13 @@ export function newDatabase(request: DatabaseRequest): NewDatabase {
 /** The database and the login the engine holds for applications (ADR 0038, section 4). */
 export const ENGINE_DATABASE = 'app';
 export const ENGINE_LOGIN = 'app';
+
+/** The name of the login that replaces these: never one of them, whose sessions would go on. */
+export function nextLogin(used: readonly string[]): string {
+  let name = ENGINE_LOGIN;
+  for (let next = 2; used.includes(name); next++) name = `${ENGINE_LOGIN}_${String(next)}`;
+  return name;
+}
 /**
  * What its container may write outside its volume (ADR 0022): next to nothing, since the engine
  * keeps its data and its temporary files on the volume.

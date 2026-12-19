@@ -6837,6 +6837,82 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/rotate-password": {
+      "post": {
+        "operationId": "rotateDatabasePassword",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotatePasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/metrics": {
       "get": {
         "operationId": "applicationMetrics",
@@ -11360,7 +11436,8 @@
             "enum": [
               "manual",
               "webhook",
-              "rollback"
+              "rollback",
+              "rotation"
             ]
           },
           "actorId": {
@@ -12291,11 +12368,12 @@
               "restarting",
               "stopping",
               "updating",
+              "rotating",
               "running",
               "stopped",
               "failed"
             ],
-            "description": "creating, starting, restarting, stopping and updating are under way. After failed, start tries again."
+            "description": "creating, starting, restarting, stopping, updating and rotating are under way; the database keeps running while it rotates. After failed, start tries again."
           },
           "failure": {
             "type": [
@@ -12321,6 +12399,13 @@
               "null"
             ],
             "description": "Why the last update was undone: the database runs the image it had before."
+          },
+          "rotationFailure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last rotation of its password did not finish, with the applications concerned."
           },
           "address": {
             "type": "string",
@@ -12357,6 +12442,7 @@
           "failure",
           "update",
           "updateFailure",
+          "rotationFailure",
           "address",
           "port",
           "server",
@@ -12431,6 +12517,16 @@
           "name",
           "engine"
         ]
+      },
+      "RotatePasswordDto": {
+        "type": "object",
+        "properties": {
+          "immediately": {
+            "type": "boolean",
+            "description": "After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after.",
+            "default": false
+          }
+        }
       },
       "MetricPointDto": {
         "type": "object",
