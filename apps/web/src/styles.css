@@ -543,9 +543,13 @@
   .legacy-form textarea {
     @apply font-mono;
   }
-  /* WCAG 2.5.8: at least 24 by 24 CSS pixels. */
+  /* The design's light accent, where a browser would draw its own blue. */
+  input:is([type='checkbox'], [type='radio']) {
+    @apply shrink-0 accent-[#f2f2f3];
+  }
+  /* WCAG 2.5.8: at least 24 by 24 CSS pixels. A radio has its whole label to click. */
   input[type='checkbox'] {
-    @apply size-6 shrink-0 accent-[#f2f2f3];
+    @apply size-6;
   }
   /*
    * The design's checkbox: an 18 px box, black like every field, filled like a toggle that is on.
