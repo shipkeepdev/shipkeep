@@ -3,6 +3,7 @@ import {
   CompleteMultipartUploadCommand,
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
+  GetObjectCommand,
   HeadObjectCommand,
   ListMultipartUploadsCommand,
   ListPartsCommand,
@@ -25,6 +26,7 @@ import {
   type StorageFailure,
   type StoredPart,
 } from '../domain/backup-upload';
+import type { ArchiveRange } from '../domain/restore';
 
 import { s3Connection } from './s3-connection';
 
@@ -156,6 +158,25 @@ export class S3BackupStorage implements BackupStorage {
           const number = first + index;
           const part = new UploadPartCommand({ ...object, UploadId: uploadId, PartNumber: number });
           const url = await getSignedUrl(s3, part, { expiresIn: validForSeconds });
+          return { number, url: new Secret(url) };
+        }),
+      ),
+    );
+  }
+
+  signRanges(
+    place: ArchivePlace,
+    ranges: readonly ArchiveRange[],
+    validForSeconds: number,
+  ): Promise<{ readonly number: number; readonly url: Secret }[]> {
+    return this.ask(place, (s3, object) =>
+      Promise.all(
+        ranges.map(async ({ number, first, last }) => {
+          // The range is one of the headers it signs: the storage refuses any other with it.
+          const Range = `bytes=${String(first)}-${String(last)}`;
+          const url = await getSignedUrl(s3, new GetObjectCommand({ ...object, Range }), {
+            expiresIn: validForSeconds,
+          });
           return { number, url: new Secret(url) };
         }),
       ),

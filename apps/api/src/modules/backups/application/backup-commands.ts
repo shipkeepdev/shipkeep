@@ -10,6 +10,7 @@ import {
 } from '../../identity/application/resource-security-context';
 import { assertCancellable, type Backup } from '../domain/backup';
 import type { BackupRetention } from '../domain/backup-target';
+import { backupRestoring } from '../domain/restore';
 
 import { BackupAccess } from './backup-access';
 import { BackupRemovals } from './backup-removals';
@@ -23,6 +24,8 @@ import {
   type BackupStore,
   type BackupTargetStore,
   type BackupWaker,
+  RESTORE_STORE,
+  type RestoreStore,
 } from './ports';
 
 /** The backups one answer lists: the last ones. */
@@ -46,6 +49,7 @@ export class BackupCommands {
     @Inject(BACKUP_TARGET_STORE) private readonly targets: BackupTargetStore,
     @Inject(BACKUP_WAKER) private readonly waker: BackupWaker,
     @Inject(DATABASE_STORE) private readonly databases: DatabaseStore,
+    @Inject(RESTORE_STORE) private readonly restores: Pick<RestoreStore, 'reads'>,
     private readonly requests: BackupRequests,
     private readonly removals: BackupRemovals,
     private readonly confirmations: ConfirmationVerifier,
@@ -123,6 +127,7 @@ export class BackupCommands {
           'backup_running',
           'This backup is under way: cancel it, then delete it once it has ended.',
         );
+      if (await this.restores.reads(id)) throw backupRestoring();
       const confirmationId = await this.confirmations.consume(
         confirmation,
         { organizationId: path.organizationId, action: 'backup.delete', target: id },

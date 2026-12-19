@@ -131,3 +131,26 @@ export function databaseAllocationRow(
     ...overrides,
   };
 }
+
+/** A restore of that backup into a database, whose data comes now. */
+export function restoreRow(
+  backup: DatabaseRow,
+  database: DatabaseRow,
+  overrides: Readonly<Record<string, unknown>> = {},
+): DatabaseRow {
+  const now = new Date();
+  return {
+    id: uuidv7(),
+    organization_id: database.organization_id,
+    project_id: database['project_id'],
+    environment_id: database['environment_id'],
+    backup_id: backup.id,
+    database_id: database.id,
+    volume_name: 'data',
+    in_place: false,
+    state: 'restoring',
+    created_at: now,
+    updated_at: now,
+    ...overrides,
+  };
+}

@@ -11,6 +11,7 @@ import type {
   BackupTarget,
 } from '../domain/backup-target';
 import type { StorageFailure, StoredPart } from '../domain/backup-upload';
+import type { ArchiveRange, Restore } from '../domain/restore';
 
 export const BACKUP_TARGET_STORE = Symbol('BackupTargetStore');
 /** Every method runs inside `runTenant` for the organization. The store encrypts and decrypts. */
@@ -115,6 +116,12 @@ export interface BackupStorage {
     parts: { readonly first: number; readonly count: number },
     validForSeconds: number,
   ): Promise<{ readonly number: number; readonly url: Secret }[]>;
+  /** The addresses that read these ranges of the archive, and nothing else of it. */
+  signRanges(
+    place: ArchivePlace,
+    ranges: readonly ArchiveRange[],
+    validForSeconds: number,
+  ): Promise<{ readonly number: number; readonly url: Secret }[]>;
 }
 
 export interface BackedUpEnvironment {
@@ -167,7 +174,7 @@ export interface BackupStore {
   list(place: BackedUpEnvironment & Partial<BackedUpDatabase>, limit: number): Promise<Backup[]>;
   /** Whether a backup of the database has not ended. */
   underway(databaseId: string): Promise<boolean>;
-  /** Whether a backup to the target has not ended. */
+  /** Whether a backup to the target, or a restore from it, has not ended. */
   usesTarget(targetId: string): Promise<boolean>;
   /**
    * The good backups of a schedule beyond the `keep` latest ones, whose archives Shipkeep removes:
@@ -181,6 +188,20 @@ export interface BackupStore {
   change(id: string, change: BackupChange, now: Date): Promise<void>;
   /** The random bytes, decrypted, in hexadecimal. */
   secret(backup: Pick<Backup, 'id' | 'organizationId'>): Promise<Secret>;
+}
+
+export type RestoreChange = Partial<
+  Pick<Restore, 'state' | 'failure' | 'soiled' | 'actionId' | 'endedAt'>
+>;
+export const RESTORE_STORE = Symbol('RestoreStore');
+/** The restores of backups. Every method runs inside `runTenant` for the organization. */
+export interface RestoreStore {
+  insert(restore: Restore): Promise<void>;
+  /** The restore whose data that very action brings, while it does. */
+  byAction(actionId: string): Promise<Restore | undefined>;
+  /** Whether a restore of the backup has not ended: nothing removes it meanwhile. */
+  reads(backupId: string): Promise<boolean>;
+  change(id: string, change: RestoreChange, now: Date): Promise<void>;
 }
 
 export const BACKUP_SCHEDULE_STORE = Symbol('BackupScheduleStore');

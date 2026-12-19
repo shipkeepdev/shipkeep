@@ -99,7 +99,9 @@ export class PrismaBackupStore implements BackupStore {
   }
 
   async usesTarget(targetId: string): Promise<boolean> {
-    return (await this.database.client.backup.count({ where: { targetId, endedAt: null } })) > 0;
+    const restored = { restores: { some: { endedAt: null } } };
+    const where = { targetId, OR: [{ endedAt: null }, restored] };
+    return (await this.database.client.backup.count({ where })) > 0;
   }
 
   async lastSize(databaseId: string): Promise<number | undefined> {
