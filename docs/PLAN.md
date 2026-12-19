@@ -59,7 +59,7 @@ The milestones below describe the whole MVP. The first stable version ships part
 | 4    | Logs and container exec (M6.1)                                                   | #232                                                | Nothing: logs go through the control plane (ADR 0029)        |
 | 5    | Real-server acceptance, control plane backup, upgrades                           | #200, #202, #18, #216, #239, #352, #377, #231, #240 | The test VM and the domain; #231 lands before #240           |
 | 6    | Hardening and documentation (M10.2, M10.4)                                       | #244, #246                                          | Nothing                                                      |
-| 7    | Volumes, databases, backups and restores (M5.0 to M5.3, ADR 0038)                | #228, #229, #230                                    | ADR 0038's review; a bucket and step 5's servers             |
+| 7    | Volumes, databases, backups and restores (M5.0 to M5.3, ADR 0038)                | #732, #228, #229, #230                              | A bucket and step 5's servers                                |
 
 **Releases:** `v0.1.0-beta.1` once steps 1 to 4 are merged, then `v0.1.0` once step 5 has passed on a real server, step 6 is merged, and step 7 is merged and accepted on a real server with a real bucket. Until then, betas carry step 7 as it lands. Each tag needs the maintainer's go-ahead.
 
@@ -387,7 +387,7 @@ Steps 3 to 11 are independent of one another unless the last column says otherwi
 
 In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volumes-databases-and-backups.md) holds the design, and each pull request's tests. Order: M5.0, then M5.1a to M5.1g, M5.2 and M5.3 for PostgreSQL, then M5.1h to M5.1j for the other engines, then M5.3f. Tasks marked **action** change the agent's action list or what an action does (CLAUDE.md, rule 2).
 
-- [ ] **M5.0 Persistent volumes** (C + A + W). Depends: M3.7. Issue to be opened.
+- [ ] **M5.0 Persistent volumes** (C + A + W). Depends: M3.7. Issue #732.
   - [ ] **M5.0a** The `volumes` table; one replica for an application with volumes; placement on the server that holds them.
   - [ ] **M5.0b** `deploy.strategy: recreate`: the previous container stops before the new one starts, behind the maintenance page, and starts again on a failure.
   - [ ] **M5.0c** `volumes` applied by the pipeline.

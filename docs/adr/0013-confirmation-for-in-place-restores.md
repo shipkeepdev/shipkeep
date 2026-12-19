@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-05
+- Amended by: ADR 0038 (a restore never overwrites: the agent refuses a target that holds data, and the confirmation covers the switch)
 
 ## Context
 

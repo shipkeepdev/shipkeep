@@ -1,10 +1,10 @@
 # ADR 0038: Persistent volumes, managed databases, backups and restores
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
-- Issues: #228 (M5.1, managed databases), #229 (M5.2, backups), #230 (M5.3, restore anywhere)
+- Issues: #732 (M5.0, volumes), #228 (M5.1, managed databases), #229 (M5.2, backups), #230 (M5.3, restore anywhere)
 - Amends: ADR 0013 (a restore never overwrites, section 7), ADR 0022 (volumes are measured and reserved, section 9), ADR 0026 (backup targets are in the first stable version)
-- Decided by the maintainer on 2026-12-19: all of this ships in v0.1.0, before the stable release. The rest is proposed here.
+- Decided by the maintainer on 2026-12-19: all of this ships in v0.1.0, before the stable release, in the order of work below. The last section lists the choices accepted with it.
 
 ## Context
 
@@ -252,7 +252,7 @@ Each pull request marked "action" below carries the `security-review` label and 
 
 ## Order of work
 
-Each row is one pull request under 500 changed lines, generated code aside, or is split. **Action** marks those that change the agent's action list or what an action does. The volumes' issue is to be opened.
+Each row is one pull request under 500 changed lines, generated code aside, or is split. **Action** marks those that change the agent's action list or what an action does. The volumes' issue is #732.
 
 | #   | Task  | Pull request                                                                                                      | Action | Its tests                                                                                  | What it unlocks                         |
 | --- | ----- | ----------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------ | --------------------------------------- |
@@ -288,12 +288,17 @@ Each row is one pull request under 500 changed lines, generated code aside, or i
 - **Betas** are worth a tag after 5 (volumes), 12 (PostgreSQL) and 21 (its backups and restores). Each needs the maintainer's go-ahead.
 - The agent's rows reach servers through its upgrade (ADR 0028). The control plane sends nothing new to an older agent: it names the servers to upgrade.
 
-## Left to the maintainer
+## Choices accepted with this decision
 
-Each with the answer this ADR assumes:
+The maintainer accepted these on 2026-12-19:
 
-- **Who can open the backups?** The control plane and the user (section 6), not the user alone.
-- **Redis or Valkey?** Redis 8.2 under the AGPLv3, Valkey later if asked for.
-- **MongoDB on Shipkeep Cloud.** Offered on self-hosted installations at once, and on the cloud once a lawyer has read section 13 of the SSPL.
-- **Does v0.1.0 also promise databases across servers?** No: on the same server always, and on others where the private network is up, whose own acceptance (#224, #225) does not hold the release.
-- **An email when a backup fails,** before the alerts of M6.3? No: shown in red everywhere, then M6.3 first after v0.1.0.
+- **Who can open the backups:** the control plane and the user (section 6), not the user alone. Whoever holds the control plane can then read them.
+- **MongoDB** is offered on self-hosted installations at once, and on Shipkeep Cloud only once a lawyer has read section 13 of the SSPL.
+- **An application with a volume** stops, then starts, at each deployment (section 1).
+
+This ADR also assumes:
+
+- **Redis 8.2 under the AGPLv3,** and Valkey later if asked for.
+- **v0.1.0 does not promise databases across servers:** on the same server always, and on others where the private network is up, whose own acceptance (#224, #225) does not hold the release.
+- **No email when a backup fails** before the alerts of M6.3: it is shown in red everywhere, and M6.3 comes first after v0.1.0.
+- **Three earlier rules bend,** as the sections say: a restore never overwrites (ADR 0013), a scratch volume needs no confirmation (rule 7), and a suspended organization keeps its scheduled backups (ADR 0037).
