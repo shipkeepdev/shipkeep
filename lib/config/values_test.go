@@ -37,6 +37,34 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 				{Path: "/deploy/drain_timeout", Message: "is too long to be counted"},
 			},
 		},
+		"a variable declared twice": {
+			"env:\n  LOG_LEVEL: info\n  TOKEN: x\nsecrets: [TOKEN, API_KEY]\ndatabases:\n  - { ref: orders-db, env: LOG_LEVEL }\n  - { ref: orders-db, env: API_KEY }\n  - { ref: orders-db, env: URL }\n  - { ref: orders-db, env: URL }\n",
+			[]config.Issue{
+				{Path: "/secrets/0", Message: "is already declared in env"},
+				{Path: "/databases/0/env", Message: "is already declared in env"},
+				{Path: "/databases/1/env", Message: "is already declared in secrets"},
+				{Path: "/databases/3/env", Message: "is already declared in databases"},
+			},
+		},
+		"a health check longer than the default interval": {
+			"  healthcheck:\n    path: /\n    timeout: 5001ms\n",
+			[]config.Issue{{Path: "/run/healthcheck/timeout", Message: "must be at most the interval, 5s by default"}},
+		},
+		"a health check longer than its interval": {
+			"  healthcheck:\n    path: /\n    interval: 10s\n    timeout: 1m\n",
+			[]config.Issue{{Path: "/run/healthcheck/timeout", Message: "must be at most the interval, 5s by default"}},
+		},
+		"an interval below the default timeout": {
+			"  healthcheck:\n    path: /\n    interval: 1s\n",
+			[]config.Issue{{Path: "/run/healthcheck/interval", Message: "must be at least the timeout, 2s by default"}},
+		},
+		"an endless interval and timeout": {
+			"  healthcheck:\n    path: /\n    interval: " + endless + "\n    timeout: " + endless + "\n",
+			[]config.Issue{
+				{Path: "/run/healthcheck/interval", Message: "is too long to be counted"},
+				{Path: "/run/healthcheck/timeout", Message: "is too long to be counted"},
+			},
+		},
 		"two replicas on one volume": {
 			"scale:\n  replicas: 2\nvolumes:\n  - name: uploads\n    path: /app/uploads\n",
 			[]config.Issue{{Path: "/scale/replicas", Message: "must be 1 with volumes: two containers writing the same files would corrupt them"}},
@@ -87,13 +115,17 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 		})
 	}
 	for name, extra := range map[string]string{
-		"no resources":     "",
-		"smallest limits":  "resources:\n  cpu: 1m\n  memory: '6291456'\n",
-		"largest limits":   "resources:\n  cpu: 256000m\n  memory: 1Ti\n",
-		"a month of drain": "deploy:\n  drain_timeout: 720h\n",
-		"one writer":       "scale:\n  replicas: 1.0\nvolumes:\n  - name: uploads\n    path: /app/uploads\n",
-		"volumes apart":    "volumes:\n  - name: data\n    path: /data\n  - name: tmp\n    path: /tmp\n  - name: runner\n    path: /runner\ndeploy:\n  strategy: recreate\n",
-		"no volume":        "scale:\n  replicas: 3\nvolumes: []\n",
+		"no resources":                      "",
+		"smallest limits":                   "resources:\n  cpu: 1m\n  memory: '6291456'\n",
+		"largest limits":                    "resources:\n  cpu: 256000m\n  memory: 1Ti\n",
+		"a month of drain":                  "deploy:\n  drain_timeout: 720h\n",
+		"one writer":                        "scale:\n  replicas: 1.0\nvolumes:\n  - name: uploads\n    path: /app/uploads\n",
+		"volumes apart":                     "volumes:\n  - name: data\n    path: /data\n  - name: tmp\n    path: /tmp\n  - name: runner\n    path: /runner\ndeploy:\n  strategy: recreate\n",
+		"one database, two names":           "env: { A: '1' }\nsecrets: [B]\ndatabases:\n  - { ref: orders-db, env: C }\n  - { ref: orders-db, env: D }\n",
+		"a timeout as long as the interval": "  healthcheck:\n    path: /\n    interval: 1m\n    timeout: 60s\n",
+		"the default timeout":               "  healthcheck:\n    path: /\n    interval: 2s\n",
+		"the default interval":              "  healthcheck:\n    path: /\n    timeout: 5s\n",
+		"no volume":                         "scale:\n  replicas: 3\nvolumes: []\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

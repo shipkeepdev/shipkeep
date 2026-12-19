@@ -75,6 +75,15 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
     'role_binding.removed',
   ],
   'POST /organizations/:organizationId/projects/:projectId/environments': ['environment.created'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases': [
+    'database.created',
+  ],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/start':
+    ['database.start_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/stop':
+    ['database.stop_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/restart':
+    ['database.restart_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/bindings': [
     'role_binding.assigned',
   ],

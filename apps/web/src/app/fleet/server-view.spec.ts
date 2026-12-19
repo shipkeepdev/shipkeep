@@ -1,4 +1,6 @@
-import { type FleetNode, type NodeReplica } from './fleet-api';
+import { DEFAULT_VOLUME } from '../delivery/volume-view.spec-helpers';
+
+import { type FleetNode, type NodeReplica, type ServerVolume } from './fleet-api';
 import { serverView } from './server-view';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
@@ -43,6 +45,59 @@ const replica = (id: string, application: string, n = 0): NodeReplica => ({
 });
 
 describe('server view (#264)', () => {
+  const GIB = 2 ** 30;
+  const withDisk = (free: number | undefined) =>
+    serverView(
+      ORG,
+      { ...node, facts: { ...node.facts, disk_bytes: 100 * GIB, disk_free_bytes: free } },
+      { items: [], truncated: false },
+      NOW,
+    );
+  it('warns from 80 % of its disk (ADR 0038, section 9)', () => {
+    expect(withDisk(21 * GIB).warnings).toEqual([]);
+    expect(withDisk(21 * GIB).stats[2]?.color).toBeUndefined();
+    expect(withDisk(20 * GIB).warnings).toEqual([
+      {
+        t: expect.stringContaining("{percent} % of this server's disk is used") as string,
+        values: { percent: 80, free: '20 GiB' },
+      },
+    ]);
+    // A full disk reports 0 free, which is not the same as an agent that reports nothing.
+    expect(withDisk(0).warnings[0]?.values).toEqual({ percent: 100, free: '0 MiB' });
+    expect(withDisk(undefined).warnings).toEqual([]);
+  });
+
+  it('names the volumes past their size, which close the server to anything new', () => {
+    const volume = (name: string, over: Partial<ServerVolume> = {}): ServerVolume => ({
+      ...DEFAULT_VOLUME,
+      id: name,
+      name,
+      usage: 'over',
+      usedBytes: 6 * GIB,
+      application: { id: 'a1', name: 'files' },
+      database: null,
+      project: { id: 'p1', name: 'Shop' },
+      environment: { id: 'e1', name: 'production' },
+      ...over,
+    });
+    const warnings = (items: readonly ServerVolume[]) =>
+      serverView(ORG, node, { items: [], truncated: false }, NOW, items).warnings.slice(1);
+    expect(warnings([volume('uploads', { usage: 'high' })])).toEqual([]);
+    expect(warnings([volume('uploads', { detachedAt: '2026-12-18T10:00:00Z' })])).toEqual([]);
+    expect(warnings([volume('uploads')])).toEqual([
+      {
+        t: expect.stringContaining('{names} has grown past its size') as string,
+        values: { names: 'files · uploads' },
+        count: { n: 1, other: expect.stringContaining('{names} have grown') as string },
+      },
+    ]);
+    const many = ['a1', 'a2', 'a3', 'a4', 'a5'].map((name) => volume(name));
+    expect(warnings(many)[0]).toMatchObject({
+      values: { names: 'files · a1, files · a2, files · a3, +2' },
+      count: { n: 5 },
+    });
+  });
+
   it('reads capacity, the machine and what runs on it', () => {
     const view = serverView(
       ORG,

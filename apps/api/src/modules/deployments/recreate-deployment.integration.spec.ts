@@ -199,6 +199,7 @@ describe('recreate deployments with PostgreSQL', () => {
 
     expect(await drive(second)).toEqual([
       expect.stringMatching(/^restart:.*-r1-0$/),
+      expect.stringMatching(/^recheck:.*-r1-0$/),
       `restore:${nodeId}`,
     ]);
     expect(await deployment(second)).toMatchObject({ state: 'failed', restoring: false });
@@ -232,6 +233,7 @@ describe('recreate deployments with PostgreSQL', () => {
     expect(await drive(second)).toEqual([
       'cleanup:0',
       expect.stringMatching(/^restart:.*-r1-0$/),
+      expect.stringMatching(/^recheck:.*-r1-0$/),
       `restore:${nodeId}`,
     ]);
     expect(await deployment(second)).toMatchObject({ state: 'cancelled', restoring: false });

@@ -8,6 +8,7 @@ export type SecretMetadata = Schema<'SecretDto'>;
 export type DomainStatus = Schema<'DomainDto'>;
 export type Replica = Schema<'ReplicaDto'>;
 export type Release = Schema<'ReleaseDto'>;
+export type Volume = Schema<'VolumeDto'>;
 export type AgentAction = Schema<'AgentActionDto'>;
 export type DeploymentTimeline = Schema<'DeploymentTimelineDto'>;
 export type DeploymentStep = Schema<'DeploymentStepDto'>;
@@ -156,6 +157,16 @@ export class DeliveryApi extends WorkspaceApi {
       await this.required(() =>
         this.client.GET(
           '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/replicas',
+          { params: { path: { ...environment, applicationId } } },
+        ),
+      )
+    ).items;
+  }
+  async volumes(environment: EnvironmentRef, applicationId: string): Promise<readonly Volume[]> {
+    return (
+      await this.required(() =>
+        this.client.GET(
+          '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/volumes',
           { params: { path: { ...environment, applicationId } } },
         ),
       )

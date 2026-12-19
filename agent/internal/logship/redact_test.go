@@ -19,6 +19,37 @@ func TestRedactorRemovesSecretValuesOnly(t *testing.T) {
 	}
 }
 
+// A connection string is one secret; a program also prints the password it holds alone (ADR 0038).
+func TestRedactorRemovesThePasswordInsideAConnectionString(t *testing.T) {
+	const password = "fakePasswordOfLettersAndDigits0123456789abc"
+	env := []string{
+		"DATABASE_URL=postgresql://app:" + password + "@billing-db.production.shop.internal:5432/app",
+		"QUEUE=amqp://worker:p%40ss%2Fw%3Ard-1@queue/vhost?x=a@b",
+		"BARE=redis://:only-password@cache", "SHORT=redis://:1234567@cache",
+		"NOPASS=https://user@example.com/a:b@c", "TEXT=a:b@c, not a url",
+		"PUBLIC=https://someone:visible-word@example.com",
+	}
+	r := NewRedactor(env, "DATABASE_URL,QUEUE,BARE,SHORT,NOPASS,TEXT")
+	for line, want := range map[string]string{ //nolint:gosec // fake passwords, and what is left of them
+		"password authentication failed for " + password:                                       "password authentication failed for [redacted]",
+		"{\"host\":\"billing-db.production.shop.internal\",\"password\":\"" + password + "\"}": "{\"host\":\"billing-db.production.shop.internal\",\"password\":\"[redacted]\"}",
+		env[0]: "DATABASE_URL=[redacted]",
+		// Written as in the URL, or as the program reads it.
+		"p%40ss%2Fw%3Ard-1 is p@ss/w:rd-1": "[redacted] is [redacted]",
+		"AUTH only-password":               "AUTH [redacted]",
+		// Too short to hide, or no password at all, or no secret.
+		"1234567 user app someone visible-word a:b@c": "1234567 user app someone visible-word a:b@c",
+	} {
+		if got := r.Redact(line); got != want {
+			t.Errorf("Redact(%q) = %q, want %q", line, got, want)
+		}
+	}
+	// A container from before its secret names were recorded: any of its values may be one.
+	if got := LegacyRedactor(env).Redact("the visible-word"); got != "the [redacted]" {
+		t.Errorf("without names: %q", got)
+	}
+}
+
 func TestRedactorReplacesTheLongestValueFirst(t *testing.T) {
 	r := NewRedactor([]string{"A=abcdefgh", "B=abcdefgh-and-more"}, "A,B")
 	if got := r.Redact("x abcdefgh-and-more y abcdefgh"); got != "x [redacted] y [redacted]" {

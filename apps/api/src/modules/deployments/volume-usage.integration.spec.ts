@@ -7,6 +7,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { auditLog } from '../../testing/audit-log';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
+import { NodeLiveness } from '../fleet/application/node-liveness';
 import { StateReports } from '../fleet/application/state-reports';
 
 const GIB = 2n ** 30n;
@@ -127,5 +128,57 @@ describe('volume sizes and disks from state reports with PostgreSQL', () => {
     ).toEqual([
       ['node', mine, own, expect.objectContaining({ from: 'ok', to: 'over', name: 'uploads' })],
     ]);
+  });
+
+  it('loses no other fact that commits while it writes the disk, or a hello its version', async () => {
+    const { organizationId } = fixture;
+    const nodeId = await enrollTestNode(fixture, {
+      facts: { hostname: 'edge-4', agent_version: '0.1.0', disk_bytes: 1000, disk_free_bytes: 900 },
+      ready: false,
+    });
+    const identity = { organizationId, nodeId, serial: '' };
+    const facts = async () =>
+      (
+        await admin.query<{ facts: Record<string, unknown> }>(
+          'SELECT facts FROM nodes WHERE id = $1',
+          [nodeId],
+        )
+      ).rows[0].facts;
+    /** Runs `work` while `change` is written and not committed, then commits it. */
+    const during = async (change: object, work: () => Promise<void>) => {
+      await admin.query('BEGIN');
+      await admin.query('UPDATE nodes SET facts = facts || $2::jsonb WHERE id = $1', [
+        nodeId,
+        JSON.stringify(change),
+      ]);
+      const working = work();
+      await vi.waitFor(async () => {
+        const waiting = await admin.query(
+          `SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+             AND pg_backend_pid() = ANY (pg_blocking_pids(pid))`,
+        );
+        expect(waiting.rowCount).toBe(1);
+      });
+      await admin.query('COMMIT');
+      await working;
+    };
+
+    const disk = create(StateReportSchema, { diskBytes: 100n * GIB, diskFreeBytes: 40n * GIB });
+    await during({ agent_version: '0.2.0' }, () =>
+      fixture.app.get(StateReports).deliver(identity, disk),
+    );
+    const measured = { disk_bytes: Number(100n * GIB), disk_free_bytes: Number(40n * GIB) };
+    expect(await facts()).toEqual({ hostname: 'edge-4', agent_version: '0.2.0', ...measured });
+
+    // The other way around: the agent says its version while its disk is written.
+    await during({ disk_free_bytes: 1 }, () =>
+      fixture.app.get(NodeLiveness).hello(identity, '0.3.0'),
+    );
+    expect(await facts()).toEqual({
+      hostname: 'edge-4',
+      agent_version: '0.3.0',
+      ...measured,
+      disk_free_bytes: 1,
+    });
   });
 });

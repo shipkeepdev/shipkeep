@@ -1,6 +1,22 @@
 // French texts of the interface, keyed by the English source text. English is the source language
 // (CLAUDE.md); the French copy comes from the design. A text without an entry shows in English.
 export const FR: Readonly<Record<string, string>> = {
+  '{free} left of {total}': '{free} libres sur {total}',
+  '{n} more volumes from 80 % of their size': '{n} autres volumes à partir de 80 % de leur taille',
+  '{name}: disk {percent} % full': '{name} : disque plein à {percent} %',
+  '{name}: volume {percent} % full': '{name} : volume plein à {percent} %',
+  '{name}: volume past its size': '{name} : volume au-delà de sa taille',
+  '{names} has grown past its size. What runs here keeps running, but this server takes nothing new until that size is raised or files are removed.':
+    '{names} a dépassé sa taille. Ce qui tourne ici continue de tourner, mais ce serveur ne prend plus rien de nouveau : il faut augmenter cette taille ou supprimer des fichiers.',
+  '{names} have grown past their size. What runs here keeps running, but this server takes nothing new until those sizes are raised or files are removed.':
+    '{names} ont dépassé leur taille. Ce qui tourne ici continue de tourner, mais ce serveur ne prend plus rien de nouveau : il faut augmenter ces tailles ou supprimer des fichiers.',
+  "{percent} % of this server's disk is used, {free} left. Once it is full, deployments, builds and image pulls fail.":
+    "Le disque de ce serveur est utilisé à {percent} %, il reste {free}. Une fois plein, les déploiements, les builds et les téléchargements d'images échouent.",
+  '{size}, not measured yet': '{size}, pas encore mesuré',
+  '{used} of {size}': '{used} sur {size}',
+  '{used} of {size} · {server}': '{used} sur {size} · {server}',
+  '{used} of {size} · {server} takes nothing new':
+    '{used} sur {size} · {server} ne prend plus rien de nouveau',
   '+{n} more': '+{n} de plus',
   ', expires': ', expire le',
   ", then review your changes. Saving does not deploy them. Reference secrets by name; keep their values in the environment's Secrets section.":
@@ -134,6 +150,7 @@ export const FR: Readonly<Record<string, string>> = {
     "Pas de compte, ou mot de passe perdu ? Demandez à l'administrateur de cette installation.",
   'No active admin among the members read so far.':
     "Aucun admin actif parmi les membres lus jusqu'ici.",
+  'no backup': 'aucune',
   'No registry yet. Public images need none.':
     "Aucun registre pour l'instant. Les images publiques n'en ont pas besoin.",
   'On a fresh Ubuntu 24.04 server with curl and sudo, run this command, then paste the token when prompted. Docker and Caddy are installed; ports 80 and 443 must be free.':
@@ -144,6 +161,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Only an owner can hand over ownership.': 'Seul un propriétaire peut transférer la propriété.',
   'Only owners and administrators of the organization manage registry credentials.':
     "Seuls les propriétaires et les administrateurs de l'organisation gèrent les identifiants de registre.",
+  'Only the 200 fullest volumes are listed.': 'Seuls les 200 volumes les plus remplis sont listés.',
   'Ownership goes to an admin. Make a member an admin first.':
     "La propriété revient à un admin. Faites d'abord d'un membre un admin.",
   'Ownership transferred. You are now an admin.':
@@ -167,10 +185,13 @@ export const FR: Readonly<Record<string, string>> = {
     'Les retours arrière ne sont jamais comptés, ni refusés.',
   'Save the credentials': 'Enregistrer les identifiants',
   'Searching…': 'Recherche…',
+  'See the volumes': 'Voir les volumes',
   'Servers enrolled in this organization. A removed server no longer counts.':
     'Serveurs enrôlés dans cette organisation. Un serveur retiré ne compte plus.',
   'The command checks the installer and agent checksums. The agent checks the fingerprint, enrolls, then deletes the token.':
     "La commande vérifie les sommes de contrôle de l'installeur et de l'agent. L'agent vérifie l'empreinte, s'enrôle, puis supprime le jeton.",
+  'The data applications and databases keep on this server, measured about every ten minutes.':
+    'Les données que les applications et les bases gardent sur ce serveur, mesurées toutes les dix minutes environ.',
   'The images of this organization fill its registry quota. Deployments that build wait until image retention frees space; rollbacks still work.':
     'Les images de cette organisation remplissent son quota de registre. Les déploiements qui construisent attendent que la rétention des images libère de la place ; les retours arrière fonctionnent toujours.',
   'The members could not be read. Try again.': "Les membres n'ont pas pu être lus. Réessayez.",
@@ -512,6 +533,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Create projects': 'Créer des projets',
   'Create {name}-restore': 'Créer {name}-restore',
   Created: 'Créée',
+  'created at the next deployment': 'créé au prochain déploiement',
   'Created by': 'Créé par',
   'Created {date}': 'Créé le {date}',
   'Creating an organization makes you its owner, so it needs your password.':
@@ -519,6 +541,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Creating…': 'Création…',
   Critical: 'Critiques',
   'Current password': 'Mot de passe actuel',
+  detached: 'détaché',
   DNS: 'DNS',
   'Daily 02:00 · 30 d retention': 'Quotidienne 02:00 · rétention 30 j',
   'Danger zone': 'Zone de danger',
@@ -587,6 +610,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Each code works only once.': "Chaque code ne fonctionne qu'une fois.",
   'Each organization owns its servers, projects and members.':
     'Chaque organisation possède ses serveurs, ses projets et ses membres.',
+  'Each server lists its own under Resources': 'Chaque serveur liste les siens dans Ressources',
   Edit: 'Modifiez',
   'Edit shipkeep.yml': 'Modifier shipkeep.yml',
   'Edit the public addresses of {name}': 'Modifier les adresses publiques de {name}',
@@ -726,6 +750,10 @@ export const FR: Readonly<Record<string, string>> = {
     "Identité et build de l'application. Chaque valeur vient de son shipkeep.yml.",
   'If a server fails': 'En cas de panne',
   'The usage could not be loaded.': "L'utilisation n'a pas pu être chargée.",
+  'The volume {name} has grown {extra} past its {size}. This application keeps running, but {server} takes nothing new until you raise that size in shipkeep.yml and deploy, or remove files.':
+    'Le volume {name} dépasse de {extra} ses {size}. Cette application continue de tourner, mais {server} ne prend plus rien de nouveau : augmentez cette taille dans shipkeep.yml et déployez, ou supprimez des fichiers.',
+  'The volume {name} is {percent} % full: {used} of {size}. Raise its size in shipkeep.yml and deploy, or remove files.':
+    'Le volume {name} est plein à {percent} % : {used} sur {size}. Augmentez sa taille dans shipkeep.yml et déployez, ou supprimez des fichiers.',
   'This account already owns as many organizations as it may. Ask the operator of this installation for more.':
     "Ce compte possède déjà autant d'organisations qu'il le peut. Demandez-en davantage à l'opérateur de cette installation.",
   'This organization has reached its deployments for this hour. Rollbacks still work.':
@@ -979,6 +1007,7 @@ export const FR: Readonly<Record<string, string>> = {
     'Pas encore disponible : cette partie de Shipkeep est en construction.',
   'Not deployed yet.': 'Pas encore déployée.',
   'Not enabled': 'Non activé',
+  'nothing any more': 'plus rien',
   'Nothing has been recorded in this organization yet.':
     "Rien n'a encore été enregistré dans cette organisation.",
   'Nothing matches.': 'Aucun résultat.',
@@ -1400,6 +1429,8 @@ export const FR: Readonly<Record<string, string>> = {
     "Le serveur n'a pas pu récupérer l'image : il ne reconnaît pas le certificat du registre.",
   'The server did not create the container: the image declares a volume that the configuration does not mount, and with run.read_only_root Docker would give it an unbounded anonymous volume. Declare that path under volumes, or turn off run.read_only_root.':
     "Le serveur n'a pas créé le conteneur : l'image déclare un volume que la configuration ne monte pas, et avec run.read_only_root Docker lui donnerait un volume anonyme sans limite. Déclarez ce chemin sous volumes, ou désactivez run.read_only_root.",
+  'The server no longer has a volume of this application that it made before: its disk was replaced, or the volume was removed there. Nothing was stopped and nothing was started, since the application would start without its data. Restore the disk of that server, or give the volume another name in the configuration to start with it empty.':
+    "Le serveur n'a plus un volume de cette application, qu'il avait pourtant créé : son disque a été remplacé, ou le volume y a été supprimé. Rien n'a été arrêté et rien n'a été démarré, car l'application démarrerait sans ses données. Restaurez le disque de ce serveur, ou donnez un autre nom au volume dans la configuration pour démarrer avec un volume vide.",
   'The server did not create the container: another container already has its name. After a restore from an older backup, it is likely the container of a deployment that the backup does not know, and each such deployment makes one more attempt fail: deploy again until one succeeds. That container then shows as untracked on the page of its server, where it can be removed once you have checked that it is no longer needed.':
     "Le serveur n'a pas créé le conteneur : un autre conteneur porte déjà son nom. Après la restauration d'une sauvegarde plus ancienne, c'est sans doute le conteneur d'un déploiement que la sauvegarde ne connaît pas, et chacun de ces déploiements fait échouer une tentative de plus : redéployez jusqu'à ce qu'une tentative réussisse. Ce conteneur apparaît ensuite comme non suivi sur la page de son serveur, où il peut être supprimé une fois vérifié qu'il ne sert plus.",
   "The server's builder does not answer. To add it, run the installer that set up the server again with --migrate yes: on a server, the command of its Servers page; on the machine of the control plane, the control plane's installer (docs/INSTALL.md, Upgrade). Otherwise, inspect journalctl -u shipkeep-build on that server.":
@@ -1561,9 +1592,28 @@ export const FR: Readonly<Record<string, string>> = {
   'View diff': 'Voir le diff',
   'Visible to administrators': 'Visible par les administrateurs',
   Volume: 'Volume',
+  Volumes: 'Volumes',
   'Volumes and backups': 'Volumes et sauvegardes',
   'No volume: what a container writes is lost when it is replaced, at the next deployment. Declare volumes: in shipkeep.yml to keep files.':
     "Aucun volume : ce qu'un conteneur écrit est perdu quand il est remplacé, au déploiement suivant. Déclarez volumes: dans shipkeep.yml pour garder des fichiers.",
+  'This application keeps files in a volume, so each deployment stops it for a moment: visitors see a maintenance page until the new release is healthy. It then always runs on the same server.':
+    "Cette application garde des fichiers dans un volume : chaque déploiement l'arrête donc un moment, et les visiteurs voient une page de maintenance jusqu'à ce que la nouvelle version réponde. Elle tourne ensuite toujours sur le même serveur.",
+  'Its files are kept: these volumes stay on their servers, and nothing uses them any more.':
+    'Ses fichiers sont conservés : ces volumes restent sur leurs serveurs, et plus rien ne les utilise.',
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: it is not ready.':
+    "Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : il n'est pas prêt.",
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: not enough free CPU.':
+    'Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : pas assez de CPU libre.',
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: not enough free memory.':
+    'Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : pas assez de mémoire libre.',
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: not enough free disk space.':
+    "Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : pas assez d'espace disque libre.",
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: scale.placement.nodes does not name it.':
+    'Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : scale.placement.nodes ne le nomme pas.',
+  'The data of this application is on a server that was removed. It was not started on another one, where it would start without that data. To start it empty, give its volumes other names in the configuration.':
+    "Les données de cette application sont sur un serveur qui a été retiré. Elle n'a pas été démarrée sur un autre, où elle démarrerait sans ces données. Pour la démarrer vide, donnez d'autres noms à ses volumes dans la configuration.",
+  'The volumes of this application are on different servers, so no server can run it with all its data. Remove one of them from the configuration, or give it another name to start with it empty.':
+    "Les volumes de cette application sont sur des serveurs différents : aucun ne peut la faire tourner avec toutes ses données. Retirez l'un d'eux de la configuration, ou donnez-lui un autre nom pour qu'il commence vide.",
   'Volumes mounted into containers. An app with a volume stays attached to its server.':
     'Volumes montés dans les conteneurs. Une app avec volume reste attachée à son serveur.',
   Vulnerabilities: 'Vulnérabilités',
@@ -1667,6 +1717,7 @@ export const FR: Readonly<Record<string, string>> = {
   'disk full': 'disque plein',
   'image volume not declared': "volume d'image non déclaré",
   'egress proxy missing': 'proxy de sortie absent',
+  'volume no longer on the server': 'volume absent du serveur',
   'container name already in use': 'nom de conteneur déjà utilisé',
   'development build, not upgraded': 'build de développement, non mis à jour',
   'already on this version or a later one': 'déjà sur cette version ou une plus récente',

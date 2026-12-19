@@ -83,6 +83,26 @@ describe('valueIssues', () => {
     expect(issues({ run: { port: 80, healthcheck: { path: '/', interval: '720h' } } })).toEqual([]);
   });
 
+  it('refuses a health check that waits longer than its interval, defaults included', () => {
+    const check = (timing: { interval?: string; timeout?: string }) =>
+      issues({ run: { port: 80, healthcheck: { path: '/', ...timing } } });
+    const tooLong = [
+      { path: '/run/healthcheck/timeout', message: 'must be at most the interval, 5s by default' },
+    ];
+    expect(check({ timeout: '5001ms' })).toEqual(tooLong);
+    expect(check({ interval: '10s', timeout: '1m' })).toEqual(tooLong);
+    expect(check({ interval: '1s' })).toEqual([
+      { path: '/run/healthcheck/interval', message: 'must be at least the timeout, 2s by default' },
+    ]);
+    for (const timing of [
+      {},
+      { timeout: '5s' },
+      { interval: '2s' },
+      { interval: '1m', timeout: '60s' },
+    ])
+      expect(check(timing)).toEqual([]);
+  });
+
   it('refuses a second replica beside volumes, saying why', () => {
     const volumes = [{ name: 'uploads', path: '/app/uploads' }];
     for (const replicas of [2, 100])
@@ -159,6 +179,26 @@ describe('valueIssues', () => {
         message: 'must be between 64Mi and 16Ti',
       })),
     );
+  });
+
+  it('refuses a variable declared twice, in env, secrets or databases (ADR 0038)', () => {
+    const database = (env: string) => ({ ref: 'orders-db', env });
+    expect(
+      issues({
+        env: { LOG_LEVEL: 'info', TOKEN: 'x' },
+        secrets: ['TOKEN', 'API_KEY'],
+        databases: [database('LOG_LEVEL'), database('API_KEY'), database('URL'), database('URL')],
+      }),
+    ).toEqual([
+      { path: '/secrets/0', message: 'is already declared in env' },
+      { path: '/databases/0/env', message: 'is already declared in env' },
+      { path: '/databases/1/env', message: 'is already declared in secrets' },
+      { path: '/databases/3/env', message: 'is already declared in databases' },
+    ]);
+    // One database may have two names.
+    expect(
+      issues({ env: { A: '1' }, secrets: ['B'], databases: [database('C'), database('D')] }),
+    ).toEqual([]);
   });
 
   it('is part of the validation every consumer runs', () => {

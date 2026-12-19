@@ -2,8 +2,11 @@ import type { Actor, DeploymentState, Secret } from '@shipkeep/domain';
 import type { ActionRequest } from '@shipkeep/proto-ts';
 import type { RegistryLogin } from '../../registries/domain/registry-credential';
 
-import type { Application } from '../../apps/domain/application';
+import type { ShipkeepConfig } from '@shipkeep/config-schema';
+
+import type { Application, ApplicationTarget } from '../../apps/domain/application';
 import type { AgentActionView } from '../../fleet/domain/agent-action';
+import type { ReferencedDatabase } from '../domain/databases';
 import type {
   AddressKey,
   HeldAddress,
@@ -25,7 +28,7 @@ import type { OwningApplication, UnmatchedContainer } from '../domain/untracked-
 import type { Allocation, StepOutcome } from '../domain/pipeline';
 import type { NodeLoad, NodeView, ReplacingRelease } from '../domain/placement';
 import type { DeploymentRecord, DeploymentTrigger, Release, ReleaseDraft } from '../domain/release';
-import type { StoredVolume } from '../domain/volumes';
+import type { OwnedVolume, StoredVolume } from '../domain/volumes';
 
 /** What a server may still hold of an application (#474). */
 export interface Leftovers {
@@ -113,6 +116,25 @@ export interface StoredAllocation extends Allocation {
   readonly serverRemoved?: boolean;
 }
 
+export const REFERENCED_DATABASES = Symbol('ReferencedDatabases');
+/** The managed databases an application refers to (ADR 0038). Runs inside `runTenant`. */
+export interface ReferencedDatabases {
+  /** Those of the environment that the configuration names; one it does not have is left out. */
+  of(
+    environment: ApplicationTarget,
+    config: ShipkeepConfig,
+  ): Promise<readonly ReferencedDatabase[]>;
+  /**
+   * The connection string of each variable of `databases`, for a container to get. Refused when
+   * one of them is not there any more.
+   */
+  connections(
+    environment: ApplicationTarget,
+    config: ShipkeepConfig,
+    zone: string,
+  ): Promise<ReadonlyMap<string, Secret>>;
+}
+
 export const PIPELINE_STORE = Symbol('PipelineStore');
 /** What the pipeline worker reads and writes; every method runs inside `runTenant`. */
 export interface PipelineStore {
@@ -136,6 +158,8 @@ export interface PipelineStore {
    * not finished reads as expired.
    */
   steps(deploymentId: string): Promise<Map<string, StepOutcome>>;
+  /** The same for the actions whose key starts with `prefix`, such as a database's operation. */
+  stepsUnder(prefix: string): Promise<Map<string, StepOutcome>>;
   nodes(organizationId: string): Promise<NodeView[]>;
   /**
    * The unreleased private address of each of these replicas that has one (ADR 0034), by
@@ -146,8 +170,8 @@ export interface PipelineStore {
   /** The zone of an environment's names; undefined when a slug is not one the agent takes. */
   zone(environmentId: string): Promise<string | undefined>;
   /**
-   * How the environment stands on each server where it holds a /27 or runs another application
-   * than this one, or where /27s are taken, by node id (ADR 0034). A server left out holds none
+   * How the environment stands on each server where it holds a /27 or runs a database or another
+   * application than this one, or where /27s are taken, by node id (ADR 0034). A server left out holds none
    * of its replicas and has /27s left.
    */
   environmentNetworks(
@@ -198,11 +222,26 @@ export interface NewVolume {
   readonly sizeBytes: number;
 }
 
+export interface VolumeFilter {
+  readonly nodeId?: string;
+  readonly usage?: 'high';
+}
+
 export const VOLUME_STORE = Symbol('VolumeStore');
 /** The volumes of applications (ADR 0038); every method runs inside `runTenant`. */
 export interface VolumeStore {
   /** The application's volumes, detached ones included, by name. */
   ofApplication(applicationId: string): Promise<StoredVolume[]>;
+  /**
+   * Run under `runTenant(organizationId)`: at most `limit` volumes of the organization, the
+   * fullest first, of one server or of those to warn about (`high`), which are not on a removed
+   * server.
+   */
+  ofOrganization(
+    organizationId: string,
+    filter: VolumeFilter,
+    limit: number,
+  ): Promise<OwnedVolume[]>;
   create(
     application: Omit<PipelineApplication, 'name' | 'repository'>,
     volumes: readonly NewVolume[],
@@ -211,6 +250,8 @@ export interface VolumeStore {
   attach(ids: readonly string[], now: Date): Promise<void>;
   resize(id: string, sizeBytes: number, now: Date): Promise<void>;
   detach(ids: readonly string[], now: Date): Promise<void>;
+  /** Their servers have them: from now on they must exist there. */
+  made(ids: readonly string[], now: Date): Promise<void>;
 }
 
 export const OBSERVATION_STORE = Symbol('ObservationStore');

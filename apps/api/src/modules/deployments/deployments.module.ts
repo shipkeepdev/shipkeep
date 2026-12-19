@@ -6,6 +6,7 @@ import { AgentActions } from '../fleet/application/agent-actions';
 import { FleetModule } from '../fleet/fleet.module';
 import { AppsModule } from '../apps/apps.module';
 import { GitModule } from '../git/git.module';
+import { ConnectionsModule } from '../data/connections.module';
 import { ConfirmationsModule } from '../confirmations/confirmations.module';
 import { IdentityModule } from '../identity/identity.module';
 import { OperationsModule } from '../operations/operations.module';
@@ -50,6 +51,7 @@ import { PrismaVolumeUsageStore } from './infrastructure/prisma-volume-usage.sto
 import { PrismaPipelineStore } from './infrastructure/prisma-pipeline.store';
 import { PrismaPrivateAddressStore } from './infrastructure/prisma-private-address.store';
 import { PrivateAddresses } from './application/private-addresses';
+import { WorkloadNetworks } from './application/workload-networks';
 import { PrivateNetworkSets } from './application/private-network-sets';
 import { PrismaPrivateNetworkStore } from './infrastructure/prisma-private-network.store';
 import { PrismaVolumeStore } from './infrastructure/prisma-volume.store';
@@ -60,6 +62,7 @@ import { ExecSessionController } from './interface/exec-session.controller';
 import { ExecSocket } from './interface/exec-socket';
 import { UntrackedContainers } from './application/untracked-containers';
 import { NodeReplicasController } from './interface/node-replicas.controller';
+import { OrganizationVolumesController } from './interface/organization-volumes.controller';
 import { QuotasModule } from '../quotas/quotas.module';
 import { LegalModule } from '../legal/legal.module';
 
@@ -79,8 +82,15 @@ import { LegalModule } from '../legal/legal.module';
     ConfirmationsModule,
     RegistriesModule,
     OperationsModule,
+    // The databases a configuration refers to (ADR 0038).
+    ConnectionsModule,
   ],
-  controllers: [DeploymentController, NodeReplicasController, ExecSessionController],
+  controllers: [
+    DeploymentController,
+    NodeReplicasController,
+    OrganizationVolumesController,
+    ExecSessionController,
+  ],
   providers: [
     DeploymentCommands,
     UntrackedContainers,
@@ -92,6 +102,7 @@ import { LegalModule } from '../legal/legal.module';
     { provide: PIPELINE_STORE, useClass: PrismaPipelineStore },
     { provide: PRIVATE_ADDRESS_STORE, useClass: PrismaPrivateAddressStore },
     PrivateAddresses,
+    WorkloadNetworks,
     { provide: PRIVATE_NETWORK_STORE, useClass: PrismaPrivateNetworkStore },
     PrivateNetworkSets,
     PrivateNetworkSetsQueue,
@@ -119,6 +130,11 @@ import { LegalModule } from '../legal/legal.module';
   exports: [
     DEPLOYMENT_STORE,
     IMAGE_RESOLVER,
+    // Managed databases are placed, addressed and run like replicas (ADR 0038).
+    PIPELINE_STORE,
+    PRIVATE_ADDRESS_STORE,
+    OBSERVATION_STORE,
+    WorkloadNetworks,
     DeploymentWorker,
     PushWorker,
     ImageRetentionWorker,

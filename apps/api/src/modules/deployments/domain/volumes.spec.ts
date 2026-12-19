@@ -5,6 +5,7 @@ import {
   claimVolumes,
   declaredSizes,
   dockerVolumeName,
+  fullest,
   namedVolumes,
   releaseVolumes,
   type StoredVolume,
@@ -31,6 +32,7 @@ const stored = (name: string, overrides: Partial<StoredVolume> = {}): StoredVolu
   serverName: 'edge-1',
   serverRemoved: false,
   detachedAt: null,
+  madeAt: new Date(0),
   ...overrides,
 });
 
@@ -66,12 +68,26 @@ describe('volumes of a release (ADR 0038)', () => {
     const mounted = (volume: StoredVolume | undefined, nodeId: string | undefined = 'n1') =>
       releaseVolumes(config('uploads'), volume ? [volume] : [], nodeId)[0]?.dockerName;
     expect(releaseVolumes(config('uploads'), [stored('uploads')], 'n1')).toEqual([
-      { name: 'uploads', path: '/srv/uploads', dockerName: 'sk-vol-0123456789ab-uploads' },
+      {
+        name: 'uploads',
+        path: '/srv/uploads',
+        dockerName: 'sk-vol-0123456789ab-uploads',
+        made: true,
+      },
     ]);
     expect(mounted(undefined)).toBeNull();
     expect(mounted(stored('uploads', { detachedAt: new Date(0) }))).toBeNull();
     expect(mounted(stored('uploads'), 'n2')).toBeNull();
     expect(releaseVolumes(config(), [stored('uploads')], 'n1')).toEqual([]);
+  });
+
+  it('says a volume must exist only once its server said it made it', () => {
+    const made = (volume?: StoredVolume, nodeId = 'n1') =>
+      releaseVolumes(config('uploads'), volume ? [volume] : [], nodeId)[0]?.made;
+    expect(made(stored('uploads'))).toBe(true);
+    expect(made(stored('uploads', { madeAt: null }))).toBe(false);
+    // Not recorded at all: new, or forgotten by a backup older than it. Its data is then found.
+    expect(made()).toBe(false);
   });
 
   it('creates the entries seen for the first time and attaches again those that came back', () => {
@@ -127,5 +143,32 @@ describe('volumes of a release (ADR 0038)', () => {
       // A deployment keeps at most 512 characters of its error.
       expect(split?.length).toBeLessThan(512);
     });
+  });
+});
+
+describe('fullest', () => {
+  const volume = (name: string, usedBytes: number | null, detachedAt: Date | null = null) => ({
+    id: name,
+    name,
+    sizeBytes: 100,
+    usedBytes,
+    detachedAt,
+  });
+  const names = (volumes: readonly { name: string }[]) => volumes.map(({ name }) => name);
+  const volumes = [
+    volume('logs', 10),
+    volume('new', null),
+    volume('mail', 80),
+    volume('cache', 10),
+    volume('files', 130),
+    volume('old', 200, new Date()),
+  ];
+
+  it('puts the fullest first and those never measured last, names deciding a tie', () => {
+    expect(names(fullest(volumes))).toEqual(['old', 'files', 'mail', 'cache', 'logs', 'new']);
+  });
+
+  it('keeps only those to warn about: from 80 % of their size, and mounted by something', () => {
+    expect(names(fullest(volumes, 'high'))).toEqual(['files', 'mail']);
   });
 });

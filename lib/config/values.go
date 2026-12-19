@@ -107,6 +107,7 @@ func valueIssues(document any) []Issue {
 		issues = append(issues, Issue{Path: "/scale/replicas", Message: "must be 1 with volumes: two containers writing the same files would corrupt them"})
 	}
 	issues = append(issues, volumeIssues(document)...)
+	issues = append(issues, variableIssues(document)...)
 	// Every duration the deployment pipeline reads. A value it cannot count would fail there.
 	for _, path := range [][]string{
 		{"run", "healthcheck", "interval"},
@@ -127,7 +128,28 @@ func valueIssues(document any) []Issue {
 			issues = append(issues, Issue{Path: pointer, Message: "is too long to be counted"})
 		}
 	}
-	return issues
+	return append(issues, healthCheckIssues(document)...)
+}
+
+// healthCheckIssues refuses what the agent refuses: a probe that could still wait for its answer
+// when the next one is due. It probes every 5 s and waits 2 s unless told otherwise (SPEC 3.3).
+func healthCheckIssues(document any) []Issue {
+	interval, timeout := 5_000.0, 2_000.0
+	if written, ok := text(document, "run", "healthcheck", "interval"); ok {
+		interval = durationInMs(written)
+	}
+	written, ok := text(document, "run", "healthcheck", "timeout")
+	if ok {
+		timeout = durationInMs(written)
+	}
+	switch {
+	case !(timeout > interval && timeout <= maxCountable):
+		return nil
+	case ok:
+		return []Issue{{Path: "/run/healthcheck/timeout", Message: "must be at most the interval, 5s by default"}}
+	default:
+		return []Issue{{Path: "/run/healthcheck/interval", Message: "must be at least the timeout, 2s by default"}}
+	}
 }
 
 // unmountable is what the agent refuses as a place to mount a volume (SPEC 3.3), once cleaned.
@@ -163,6 +185,35 @@ func volumeIssues(document any) []Issue {
 			}
 		}
 		names[name], paths[target] = true, true
+	}
+	return issues
+}
+
+// variableIssues checks that a variable has one source (ADR 0038): env, secrets or a database's
+// connection string. Two of one name would leave it to the container to choose.
+func variableIssues(document any) []Issue {
+	var issues []Issue
+	declared := map[string]string{}
+	declare := func(name, source, path string) {
+		if first, twice := declared[name]; twice {
+			issues = append(issues, Issue{Path: path, Message: "is already declared in " + first})
+			return
+		}
+		declared[name] = source
+	}
+	env, _ := at(document, "env").(map[string]any)
+	for name := range env {
+		declare(name, "env", "")
+	}
+	secrets, _ := at(document, "secrets").([]any)
+	for index, secret := range secrets {
+		name, _ := secret.(string)
+		declare(name, "secrets", "/secrets/"+strconv.Itoa(index))
+	}
+	databases, _ := at(document, "databases").([]any)
+	for index, database := range databases {
+		name, _ := text(database, "env")
+		declare(name, "databases", "/databases/"+strconv.Itoa(index)+"/env")
 	}
 	return issues
 }
