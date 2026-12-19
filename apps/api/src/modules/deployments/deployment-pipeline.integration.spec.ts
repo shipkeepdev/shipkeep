@@ -1,8 +1,11 @@
+import { create } from '@bufbuild/protobuf';
+import { ActionUpdateSchema, OperationState } from '@shipkeep/proto-ts';
 import { Client } from 'pg';
 
 import { auditLog } from '../../testing/audit-log';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
+import { AgentActions } from '../fleet/application/agent-actions';
 
 import { DeploymentPipeline } from './application/deployment-pipeline';
 import { DeploymentWorker } from './infrastructure/deployment-worker';
@@ -308,6 +311,67 @@ describe('deployment pipeline with PostgreSQL and pg-boss', () => {
         [applicationId],
       );
       expect(placed.rows).toEqual([{ node_id: nodeId }]);
+    } finally {
+      await admin.end();
+    }
+  });
+
+  // The worker queues a check for later after each run that waits: it must not hide the wake that
+  // an ended action sends, or every step of every deployment starts that much later.
+  it('runs again as soon as a server ends an action, not at the next check', async () => {
+    const server = await enrollTestNode(fixture, {
+      name: 'edge-prompt',
+      facts: { architecture: 'amd64', cpu_count: 2, memory_bytes: 2 ** 32 },
+    });
+    const application = await fixture
+      .post(`${fixture.environment}/applications`, 'owner', {
+        config: {
+          version: 1,
+          name: 'prompt-api',
+          build: { type: 'image', image: `ghcr.io/acme/billing@sha256:${'c'.repeat(64)}` },
+          run: { port: 3000 },
+          scale: { placement: { nodes: ['edge-prompt'] } },
+        },
+      })
+      .expect(201);
+    const applicationId = (application.body as { id: string }).id;
+    const queued = await fixture
+      .post(`${fixture.environment}/applications/${applicationId}/deployments`, 'owner', {})
+      .expect(201);
+    const deploymentId = (queued.body as { deployment: { id: string } }).deployment.id;
+    const admin = new Client({ connectionString: fixture.databaseUrl });
+    await admin.connect();
+    const waiting = async () =>
+      (
+        await admin.query<{ later: boolean }>(
+          `SELECT start_after > now() AS later FROM shipkeep_jobs.job
+           WHERE name = 'deployment-run' AND singleton_key = $1 AND state = 'created'`,
+          [deploymentId],
+        )
+      ).rows.map((row) => row.later);
+    try {
+      // Its first job is taken, as pg-boss does, then the run waits for the server.
+      await admin.query(
+        "UPDATE shipkeep_jobs.job SET state = 'completed', completed_on = now() WHERE name = 'deployment-run' AND singleton_key = $1",
+        [deploymentId],
+      );
+      await fixture.app
+        .get(DeploymentWorker)
+        .handle({ organizationId: fixture.organizationId, deploymentId });
+      expect(await waiting()).toEqual([true]);
+      const identity = { organizationId: fixture.organizationId, nodeId: server, serial: '' };
+      const action = (await fixture.app.get(AgentActions).deliverable(identity, new Set())).find(
+        (request) => request.idempotencyKey.startsWith(`d:${deploymentId}:`),
+      );
+      await fixture.app.get(AgentActions).record(
+        identity,
+        create(ActionUpdateSchema, {
+          actionId: action?.actionId ?? '',
+          state: OperationState.SUCCEEDED,
+          attempts: 1,
+        }),
+      );
+      expect(await waiting()).toEqual([false]);
     } finally {
       await admin.end();
     }
