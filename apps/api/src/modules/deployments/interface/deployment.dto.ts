@@ -44,6 +44,11 @@ export class DeploymentDto {
       'Set for a maintenance change (ADR 0025): `enter` puts the maintenance page on the routes, `leave` the replicas again. Nothing is started or stopped. Null otherwise.',
   })
   maintenance!: 'enter' | 'leave' | null;
+  @ApiProperty({
+    description:
+      'True when the previous release stops before the new one starts (`deploy.strategy: recreate`, ADR 0038): the deployment then goes through `stopping`.',
+  })
+  recreate!: boolean;
   @ApiProperty({ enum: DEPLOYMENT_TRIGGERS }) trigger!: string;
   @ApiProperty({ type: String, nullable: true }) actorId!: string | null;
   @ApiProperty({ type: String, nullable: true, maxLength: 512 }) error!: string | null;
@@ -127,6 +132,7 @@ export function deploymentDto(deployment: DeploymentRecord): DeploymentDto {
     release: deployment.plan.release,
     stop: deployment.plan.stop === true,
     maintenance: deployment.plan.maintenance ?? null,
+    recreate: deployment.plan.recreate === true,
     trigger: deployment.trigger,
     actorId: deployment.actorId,
     error: deployment.error,

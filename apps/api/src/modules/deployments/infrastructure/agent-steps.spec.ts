@@ -298,7 +298,22 @@ describe('agent compatibility vectors', () => {
     // replicas again.
     // And the same run on a routed network (ADR 0034): its subnet, the containers' address.
     const routed = plannedActions({ routed: true });
-    const planned = [...plannedActions(), ...routed, ...maintenanceActions()];
+    // Stopped first, then started again by name: the new release is not healthy (ADR 0038).
+    const recreated = plannedActions({ recreate: true });
+    expect(recreated.map((action) => action.case)).toEqual([
+      'ensureNetwork',
+      'pullImage',
+      'upsertRoute',
+      'stopContainer',
+      'runReleaseTask',
+      'createContainer',
+      'startContainer',
+      'healthCheck',
+      'removeContainer',
+      'startContainer',
+      'upsertRoute',
+    ]);
+    const planned = [...plannedActions(), ...routed, ...maintenanceActions(), ...recreated];
     const network = routed.find((action) => action.case === 'ensureNetwork');
     expect(network?.value).toMatchObject({ subnet: '10.216.8.0/27' });
     for (const action of routed)
@@ -321,7 +336,7 @@ describe('agent compatibility vectors', () => {
         ? [action.value.spec?.resources]
         : [],
     );
-    expect(specs).toHaveLength(4);
+    expect(specs).toHaveLength(6);
     for (const resources of specs)
       expect(resources).toMatchObject({
         cpuMillis: 1000,

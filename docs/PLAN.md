@@ -389,15 +389,15 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
 
 - [ ] **M5.0 Persistent volumes** (C + A + W). Depends: M3.7. Issue #732.
   - [x] **M5.0a** The `volumes` table; one replica for an application with volumes; placement on the server that holds them.
-  - [ ] **M5.0b** `deploy.strategy: recreate`: the previous container stops before the new one starts, behind the maintenance page, and starts again on a failure.
+  - [x] **M5.0b** `deploy.strategy: recreate`: the previous container stops before the new one starts, behind the maintenance page, and starts again on a failure.
   - [ ] **M5.0c** `volumes` applied by the pipeline.
   - [ ] **M5.0d** Volume sizes reported by the agent, reserved by placement, with warnings.
   - [ ] **M5.0e** Detached volumes and their confirmed deletion (API, web, CLI).
   - Acceptance: an application's files survive a deployment, a rollback and a reboot without the control plane.
 - [ ] **M5.1 Managed databases** (C + A + W, #228). Depends: M5.0, M3.7; M4.2 only to reach a database from another server.
   - PostgreSQL, MySQL, MariaDB, MongoDB, Redis with versions, credentials as secrets, connection string injection.
-  - [ ] **M5.1a** `network_aliases` and `shm_bytes` in the container spec (**action**).
-  - [ ] **M5.1b** `ConfigureDatabase` for PostgreSQL (**action**).
+  - [x] **M5.1a** `network_aliases` and `shm_bytes` in the container spec (**action**).
+  - [x] **M5.1b** `ConfigureDatabase` for PostgreSQL (**action**).
   - [ ] **M5.1c** The engine catalogue, pinned by digest, and the databases' tables.
   - [ ] **M5.1d** Create, start, stop and restart a database; its name on the environment's network.
   - [ ] **M5.1e** `databases` in `shipkeep.yml`: the connection string as a secret, placement beside the database.
