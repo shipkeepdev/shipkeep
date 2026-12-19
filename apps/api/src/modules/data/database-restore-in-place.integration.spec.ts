@@ -1,4 +1,4 @@
-import { type Hello, HelloSchema } from '@shipkeep/proto-ts';
+import { HelloSchema } from '@shipkeep/proto-ts';
 import { create } from '@bufbuild/protobuf';
 import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
@@ -465,7 +465,7 @@ describe('a backup restored in place of a database', () => {
       .get(NodeHellos)
       .deliver(
         { organizationId: fixture.organizationId, nodeId: edge, serial: '' },
-        create(HelloSchema, {}) as Hello,
+        create(HelloSchema, {}),
       );
     const { rows } = await admin.query<{ data: { databaseId?: string } }>(
       "SELECT data FROM shipkeep_jobs.job WHERE name = 'database-run'",

@@ -124,10 +124,10 @@ export interface DatabaseStore {
 }
 
 /** A container of a database that nothing uses any more, and that its server has not removed yet. */
-export interface LeavingContainer extends Pick<
+export type LeavingContainer = Pick<
   DatabasePlace,
   'allocationId' | 'nodeId' | 'nodeName' | 'nodeRemoved' | 'container'
-> {}
+>;
 export const DATABASE_PLACES = Symbol('DatabasePlaces');
 /**
  * Where a database is beside the place it is served from, while a restore in place runs and after

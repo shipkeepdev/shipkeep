@@ -145,6 +145,13 @@ describe('the switch to the restored volume', () => {
     started['configure'] = { state: 'failed', reason: 'database_not_ready', endedAt: at(6) };
     expect(plan(started, {}, false, at(14))).toMatchObject({ key: 'configure:r2' });
     expect(plan(started, {}, false, at(15))).toMatchObject({ key: 'undo:stop' });
+    const back: Steps = { ...started, 'undo:stop': {} };
+    for (const step of BACK) back[step] = {};
+    // The one that runs again is not to be started by anyone.
+    expect(plan(back, {}, false, at(16))).toEqual({
+      kind: 'undone',
+      failure: 'The restored database did not accept connections within 10 minutes.',
+    });
   });
 });
 

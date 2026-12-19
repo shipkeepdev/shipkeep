@@ -3,6 +3,7 @@ import type { StepOutcome } from '../../deployments/domain/pipeline';
 import {
   type DatabaseContext,
   type DatabaseStep,
+  NOT_READY,
   planRestore,
   REPLACE,
   RUN,
@@ -31,10 +32,18 @@ export function planBeside(context: Omit<DatabaseContext, 'state'>, now: Date): 
   const filled = planRestore(context, now);
   if (filled.kind !== 'settle') return filled;
   const { failure, soiled } = filled;
-  if (failure !== null) return { kind: 'fail', failure, ...(soiled ? { soiled } : {}) };
+  if (failure !== null)
+    return { kind: 'fail', failure: ofTheRestored(failure), ...(soiled ? { soiled } : {}) };
   const closed = walk(context, CLOSE, CLOSING, now);
   if (closed.kind !== 'ended') return closed;
   return closed.failure === null ? { kind: 'switch' } : { kind: 'fail', failure: closed.failure };
+}
+
+/** It is the restored one that did not answer: nobody is to start the database that runs. */
+function ofTheRestored(failure: string): string {
+  return failure === NOT_READY
+    ? 'The restored database did not accept connections within 10 minutes.'
+    : failure;
 }
 
 /** The database as it was before the switch. */
@@ -101,7 +110,7 @@ export function planSwitch(context: SwitchContext, now: Date): SwitchDecision {
       : walk(context, RUN, '', now);
     if (forward.kind !== 'ended') return forward;
     if (forward.failure === null) return { kind: 'done' };
-    failure = forward.failure;
+    failure = ofTheRestored(forward.failure);
     if (lost) return { kind: 'failed', failure, stays: true };
     if (sameServer) {
       const undone = walk(context, ['stop'], UNDO, now);

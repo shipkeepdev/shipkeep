@@ -192,8 +192,8 @@ function latest(steps: DatabaseContext['steps'], step: string) {
 const round = (key: string): number => Number(/:r([0-9]+)$/.exec(key)?.[1] ?? 1);
 
 const SERVER_LOST =
-  'The server stopped answering while it restored the backup. Start the database once it is back: the restore begins again, in another volume.';
-const NOT_READY =
+  'The server stopped answering while it restored the backup. Try again once it is back: the restore begins again, in another volume.';
+export const NOT_READY =
   'The database did not accept connections within 10 minutes. It may still be recovering from a crash, or its data directory may be damaged: check its logs, then start it again.';
 
 /** In place of the agent's own text, for the causes a person can act on. */

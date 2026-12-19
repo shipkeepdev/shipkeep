@@ -7752,6 +7752,91 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/backups/{backupId}/restore": {
+      "post": {
+        "operationId": "restoreInPlace",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "backupId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreInPlaceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/start": {
       "post": {
         "operationId": "startDatabase",
@@ -10752,6 +10837,7 @@
               "backup_target.delete",
               "volume.remove",
               "database.delete",
+              "database.restore",
               "organization.delete"
             ]
           },
@@ -14541,6 +14627,7 @@
             "enum": [
               "backup_running",
               "database_not_running",
+              "database_restoring",
               "database_server_removed",
               "backup_target_missing"
             ]
@@ -14737,12 +14824,13 @@
               "stopping",
               "updating",
               "rotating",
+              "switching",
               "deleting",
               "running",
               "stopped",
               "failed"
             ],
-            "description": "creating, restoring, starting, restarting, stopping, updating, rotating and deleting are under way; a new database is restoring until it holds all of its backup; the database keeps running while it rotates. After failed, start tries again."
+            "description": "creating, restoring, starting, restarting, stopping, updating, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again."
           },
           "failure": {
             "type": [
@@ -14814,6 +14902,13 @@
               }
             ]
           },
+          "formerServers": {
+            "description": "Servers that may still run this database as it was before a restore in place, since they do not answer: applications there may still write to it. Its container is stopped there as soon as they are back.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseServerDto"
+            }
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -14844,6 +14939,7 @@
           "container",
           "backup",
           "restore",
+          "formerServers",
           "createdAt",
           "updatedAt"
         ]
@@ -14971,6 +15067,24 @@
         },
         "required": [
           "name"
+        ]
+      },
+      "RestoreInPlaceDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Confirmation token for `database.restore` on this database (SPEC 3.6)."
+          },
+          "serverId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The server that will hold the restored data: its own when left out, or the one placement chooses once its own was removed."
+          }
+        },
+        "required": [
+          "confirmation"
         ]
       },
       "RotatePasswordDto": {
