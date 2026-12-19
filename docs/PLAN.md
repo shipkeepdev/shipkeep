@@ -411,7 +411,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - S3 targets tested on save; DB dumps and volume backups with client-side encryption; schedules and retention.
   - [ ] **M5.2a** Backup targets, their keys and the recovery key.
   - [x] **M5.2b** The agent's encrypted multipart transfer, with parts signed one batch at a time (**action**).
-  - [ ] **M5.2c** `DumpDatabase` for PostgreSQL (**action**).
+  - [x] **M5.2c** `DumpDatabase` for PostgreSQL (**action**).
   - [ ] **M5.2d** "Back up now", retries, visible failures.
   - [ ] **M5.2e** Schedules, missed runs, retention.
   - [ ] **M5.2f** Backups in the web, the CLI and the Overview.
@@ -424,7 +424,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [ ] **M5.3c** Restores in the web and the CLI.
   - [ ] **M5.3d** `BackupVolume` and `RestoreVolume`, and moving an application with a volume (**action**).
   - [ ] **M5.3e** Weekly restore tests in scratch volumes (**action**).
-  - [ ] **M5.3f** Guides, a restore by hand with the recovery key, acceptance on real servers.
+  - [ ] **M5.3f** Guides, a restore by hand with the recovery key, acceptance on real servers. On AWS itself, check that S3 compares the `Content-MD5` of a part, which its signed address does not cover.
   - Acceptance: restore to a different node in E2E.
 - [ ] **M5.4 Instance backup** (C). Depends: M5.2
   - Control plane DB, CA, KEK to a separate target; documented disaster recovery procedure tested.

@@ -132,6 +132,16 @@ export const ACTION_REASONS = [
   'database_not_ready',
   'database_missing',
   'copy_running',
+  'dump_failed',
+  'copy_interrupted',
+  'storage_refused',
+  'storage_full',
+  'storage_unreachable',
+  'storage_untrusted',
+  'storage_address_refused',
+  'transfer_unsigned',
+  'transfer_refused',
+  'archive_too_large',
   'unknown',
 ] as const;
 export type ActionReason = (typeof ACTION_REASONS)[number];
@@ -173,6 +183,17 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   'the database does not exist in its container': 'database_missing',
   // Why a stop or a removal was refused (ADR 0038).
   'a backup or a restore of it is running': 'copy_running',
+  // Why a backup failed (ADR 0038, agent/internal/transfer).
+  "the database's dump failed": 'dump_failed',
+  'the agent stopped during the backup or the restore': 'copy_interrupted',
+  'the storage refused the backup': 'storage_refused',
+  'no space in the bucket': 'storage_full',
+  'the storage does not answer': 'storage_unreachable',
+  "the storage's certificate is not trusted by the server": 'storage_untrusted',
+  'the storage is not at an address this server may reach': 'storage_address_refused',
+  "the control plane gave no address for the backup's parts": 'transfer_unsigned',
+  "the control plane refused the backup's parts, or signed other ones": 'transfer_refused',
+  'the backup does not fit in the parts of one upload': 'archive_too_large',
 };
 /** The causes of a failed step: the only reasons an undone (compensated) action is given. */
 const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
@@ -197,6 +218,16 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'database_not_ready',
   'database_missing',
   'copy_running',
+  'dump_failed',
+  'copy_interrupted',
+  'storage_refused',
+  'storage_full',
+  'storage_unreachable',
+  'storage_untrusted',
+  'storage_address_refused',
+  'transfer_unsigned',
+  'transfer_refused',
+  'archive_too_large',
 ]);
 
 /**

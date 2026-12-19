@@ -73,6 +73,17 @@ describe('summarizeAction', () => {
       'the database does not exist in its container': 'database_missing',
       // StopContainer, RemoveContainer and RemoveVolume during a copy (ADR 0038)
       'a backup or a restore of it is running': 'copy_running',
+      // DumpDatabase (ADR 0038)
+      "the database's dump failed": 'dump_failed',
+      'the agent stopped during the backup or the restore': 'copy_interrupted',
+      'the storage refused the backup': 'storage_refused',
+      'no space in the bucket': 'storage_full',
+      'the storage does not answer': 'storage_unreachable',
+      "the storage's certificate is not trusted by the server": 'storage_untrusted',
+      'the storage is not at an address this server may reach': 'storage_address_refused',
+      "the control plane gave no address for the backup's parts": 'transfer_unsigned',
+      "the control plane refused the backup's parts, or signed other ones": 'transfer_refused',
+      'the backup does not fit in the parts of one upload': 'archive_too_large',
     } as const;
     for (const [error, reason] of Object.entries(causes)) {
       // A failed step is usually undone, so its action ends compensated.
