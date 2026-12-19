@@ -82,6 +82,17 @@
           "^build"
         ]
       },
+      "test:server": {
+        "executor": "nx:run-commands",
+        "cache": false,
+        "options": {
+          "command": "vitest run --config vitest.server.config.mts",
+          "cwd": "apps/api"
+        },
+        "dependsOn": [
+          "^build"
+        ]
+      },
       "dev-mail": {
         "continuous": true,
         "executor": "nx:run-commands",
