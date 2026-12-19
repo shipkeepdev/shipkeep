@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"math"
 	"regexp"
 	"strconv"
@@ -78,7 +79,8 @@ func number(digits string) float64 {
 }
 
 // valueIssues reports what the schema cannot express: values that are well formed and that the
-// control plane could never deploy. It runs on a document the schema already accepted.
+// control plane could never deploy, alone or together. It runs on a document the schema already
+// accepted.
 func valueIssues(document any) []Issue {
 	var issues []Issue
 	if cpu, ok := text(document, "resources", "cpu"); ok {
@@ -95,6 +97,10 @@ func valueIssues(document any) []Issue {
 		if bytes := sizeInBytes(disk); !(bytes >= minDiskBytes && bytes <= maxDiskBytes) {
 			issues = append(issues, Issue{Path: "/resources/disk", Message: "must be between 64Mi and 1Ti"})
 		}
+	}
+	// One writer (ADR 0038): a volume lives on one server, and one container at a time writes to it.
+	if hasVolumes(document) && replicas(document) > 1 {
+		issues = append(issues, Issue{Path: "/scale/replicas", Message: "must be 1 with volumes: two containers writing the same files would corrupt them"})
 	}
 	// Every duration the deployment pipeline reads. A value it cannot count would fail there.
 	for _, path := range [][]string{
@@ -119,18 +125,35 @@ func valueIssues(document any) []Issue {
 	return issues
 }
 
-// text follows keys through nested maps and returns the string found there, if any.
+func hasVolumes(document any) bool {
+	volumes, _ := at(document, "volumes").([]any)
+	return len(volumes) > 0
+}
+
+// replicas is scale.replicas as a number, or 1 when the document leaves it out.
+func replicas(document any) float64 {
+	written, ok := at(document, "scale", "replicas").(json.Number)
+	if !ok {
+		return 1
+	}
+	return number(written.String())
+}
+
+// text returns the string found under keys, if any.
 func text(document any, keys ...string) (string, bool) {
+	value, ok := at(document, keys...).(string)
+	return value, ok
+}
+
+// at follows keys through nested maps and returns the value found there, or nil.
+func at(document any, keys ...string) any {
 	current := document
 	for _, key := range keys {
 		object, ok := current.(map[string]any)
 		if !ok {
-			return "", false
+			return nil
 		}
-		if current, ok = object[key]; !ok {
-			return "", false
-		}
+		current = object[key]
 	}
-	value, ok := current.(string)
-	return value, ok
+	return current
 }

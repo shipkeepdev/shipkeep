@@ -1,0 +1,15 @@
+version: 1
+name: files
+build:
+  type: dockerfile
+run:
+  port: 3000
+scale:
+  replicas: 1
+  placement:
+    labels: { region: eu }
+volumes:
+  - name: uploads
+    path: /app/uploads
+  - name: cache
+    path: /var/cache/app

@@ -1,0 +1,11 @@
+version: 1
+name: files
+build:
+  type: dockerfile
+run:
+  port: 3000
+scale:
+  replicas: 2
+volumes:
+  - name: uploads
+    path: /app/uploads

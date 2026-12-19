@@ -59,8 +59,8 @@ export function durationInMs(text: string): number {
 
 /**
  * Problems the schema cannot express: values that are well formed and that the control plane
- * could never deploy. Refusing them when a configuration is saved is better than failing every
- * deployment of it later.
+ * could never deploy, alone or together. Refusing them when a configuration is saved is better
+ * than failing every deployment of it later.
  */
 export function valueIssues(config: ShipkeepConfig): ConfigIssue[] {
   const issues: ConfigIssue[] = [];
@@ -80,6 +80,12 @@ export function valueIssues(config: ShipkeepConfig): ConfigIssue[] {
     if (!(bytes >= RESOURCE_RANGE.minDiskBytes && bytes <= RESOURCE_RANGE.maxDiskBytes))
       issues.push({ path: '/resources/disk', message: 'must be between 64Mi and 1Ti' });
   }
+  // One writer (ADR 0038): a volume lives on one server, and one container at a time writes to it.
+  if ((config.volumes?.length ?? 0) > 0 && (config.scale?.replicas ?? 1) > 1)
+    issues.push({
+      path: '/scale/replicas',
+      message: 'must be 1 with volumes: two containers writing the same files would corrupt them',
+    });
   // Every duration the deployment pipeline reads. A value it cannot count would fail there.
   const check = config.run?.healthcheck;
   const durations: readonly (readonly [string, string | undefined])[] = [
