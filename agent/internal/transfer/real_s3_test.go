@@ -84,6 +84,35 @@ func TestRealS3KeepsAnArchiveOnlyItsTargetOpens(t *testing.T) {
 	}
 
 	control.Complete(result.Parts, result.Size)
+	// The agent reads it back by ranges, other ones than it was sent in, and gives what was sent.
+	source := &agentv1.S3Target{EndpointHost: control.Host(), ObjectKey: control.Key, Identity: identity.String(), FirstLine: testLine, PartSizeBytes: 17 << 20}
+	restore, err := NewRestore(testAction, source, uint64(result.Size), result.SHA256) //nolint:gosec // an archive's size
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := s3test.Reader{ControlPlane: control, Size: result.Size, PartSize: 17 << 20}
+	back, given := New(reader, slog.New(slog.NewTextHandler(os.Stderr, nil)), netip.MustParsePrefix("127.0.0.0/8")), sha256.New()
+	read, err := back.Download(t.Context(), restore, func(_ context.Context, archive io.ReadCloser) error {
+		n, err := io.Copy(given, archive)
+		if n != size {
+			t.Errorf("%d bytes given of %d", n, size)
+		}
+		return err
+	})
+	if err != nil || read.SHA256 != result.SHA256 {
+		t.Fatalf("%+v: %v", read, err)
+	}
+	t.Logf("read back in %d parts in %v", read.Parts, read.Duration.Round(time.Millisecond))
+	// The storage itself refuses an address for another range than the one it signs.
+	reader.Size--
+	back = New(reader, slog.New(slog.DiscardHandler), netip.MustParsePrefix("127.0.0.0/8"))
+	back.waits.resend, back.waits.resendMax = time.Millisecond, time.Millisecond
+	if _, err := back.Download(t.Context(), restore, func(_ context.Context, archive io.ReadCloser) error {
+		_, err := io.Copy(io.Discard, archive)
+		return err
+	}); !errors.Is(err, ErrStorageRefused) {
+		t.Fatalf("another range: %v", err)
+	}
 	// Read back, it has the size and the SHA-256 of the copy, and opens to what was sent.
 	response := control.Do(http.MethodGet, nil, nil, "")
 	defer response.Body.Close() //nolint:errcheck // read-only body
@@ -101,7 +130,7 @@ func TestRealS3KeepsAnArchiveOnlyItsTargetOpens(t *testing.T) {
 		t.Fatalf("opened %d bytes of %d: %v", n, size, err)
 	}
 	_, _ = io.Copy(want, stream(size))
-	if !bytes.Equal(got.Sum(nil), want.Sum(nil)) || hex.EncodeToString(archive.Sum(nil)) != result.SHA256 {
+	if !bytes.Equal(got.Sum(nil), want.Sum(nil)) || !bytes.Equal(given.Sum(nil), want.Sum(nil)) || hex.EncodeToString(archive.Sum(nil)) != result.SHA256 {
 		t.Fatal("the archive is not the one that was sent")
 	}
 }

@@ -19,6 +19,7 @@ const STEPS = {
   create: 'The container was not created',
   start: 'The container was not started',
   configure: "The database's login was not set",
+  restore: 'The backup was not restored',
 } as const;
 export type DatabaseStep = keyof typeof STEPS;
 
@@ -27,9 +28,13 @@ export type DatabaseStep = keyof typeof STEPS;
  * the last one, on the volume that holds the data. It stops first, in its own time, since two
  * engines on one volume would corrupt it, and only once its image and its network are ready.
  */
-const RUN = Object.keys(STEPS) as DatabaseStep[];
+export const RUN: readonly DatabaseStep[] = (Object.keys(STEPS) as DatabaseStep[]).filter(
+  (step) => step !== 'restore',
+);
+/** A new database that is to hold a backup takes it last, once its login can write there. */
+const RESTORE: readonly DatabaseStep[] = [...RUN, 'restore'];
 /** From the first step that stops something: what brings back the image an update replaced. */
-const REPLACE = RUN.slice(RUN.indexOf('stop'));
+export const REPLACE = RUN.slice(RUN.indexOf('stop'));
 /** The keys of those steps, which run with the image the database had before its update. */
 const BACK = 'back:';
 
@@ -37,11 +42,29 @@ const BACK = 'back:';
 const READY_MS = 10 * 60_000;
 /** Between two tries: an engine that crashes at once is refused as fast as it is asked. */
 const AGAIN_MS = 15_000;
+/** How long a server that went away may still come back before its restore is given up. */
+const SERVER_PATIENCE_MS = 60 * 60_000;
+
+/**
+ * The restores after which the volume may hold part of the backup, or all of it: one whose end is not
+ * known, and one that found something there. Any other was undone: it is a single transaction
+ * (SPEC 3.3). Should that prove wrong, the next try finds the volume not empty, and this says so.
+ */
+const SOILING: ReadonlySet<ActionReason | null> = new Set([
+  null,
+  'copy_interrupted',
+  'copy_running',
+  'database_not_empty',
+  'action_failed',
+  'deadline_exceeded',
+]);
 
 export interface DatabaseContext {
   readonly state: DatabaseState;
   /** When its operation was asked. */
   readonly startedAt: Date;
+  /** When its server was last heard of. */
+  readonly serverSeenAt?: Date | null;
   /** Its address, on its environment's routed network only. */
   readonly routed?: Allocation['routed'];
   /** What the steps of this operation answered, by key. */
@@ -66,6 +89,8 @@ export type DatabaseDecision =
       readonly failure: string | null;
       /** Why an update did not hold: the database runs the image it had. */
       readonly undone?: string;
+      /** Its volume may hold part of a backup: no other try starts on it. */
+      readonly soiled?: true;
     };
 
 const IN_FLIGHT: ReadonlySet<StepOutcome['state']> = new Set([
@@ -84,6 +109,7 @@ const IN_FLIGHT: ReadonlySet<StepOutcome['state']> = new Set([
 export function planDatabase(context: DatabaseContext, now: Date): DatabaseDecision {
   const { state } = context;
   if (!isUnderway(state)) return { kind: 'done' };
+  if (state === 'restoring') return planRestore(context, now);
   const forward = walk(context, state === 'stopping' ? ['stop'] : RUN, '', now);
   if (forward.kind !== 'ended') return forward;
   const { step, failure } = forward;
@@ -102,6 +128,25 @@ export function planDatabase(context: DatabaseContext, now: Date): DatabaseDecis
         kind: 'settle',
         failure: `${failure} The previous version did not come back either: ${back.failure}`,
       };
+}
+
+/** A restore that fails undoes nothing either: whatever is left on the server serves nobody. */
+export function planRestore(
+  context: Omit<DatabaseContext, 'state'>,
+  now: Date,
+): Exclude<DatabaseDecision, { readonly kind: 'done' }> {
+  const walked = walk(context, RESTORE, '', now);
+  if (walked.kind === 'ask') return walked;
+  const { outcome } = latest(context.steps, 'restore');
+  if (walked.kind === 'wait') {
+    const seen = Math.max(context.serverSeenAt?.getTime() ?? 0, context.startedAt.getTime());
+    return outcome && now.getTime() - seen >= SERVER_PATIENCE_MS
+      ? { kind: 'settle', failure: SERVER_LOST, soiled: true }
+      : { kind: 'wait' };
+  }
+  const { step, failure } = walked;
+  const soiled = step === 'restore' && SOILING.has(outcome?.reason ?? null);
+  return { kind: 'settle', failure, ...(soiled ? { soiled } : {}) };
 }
 
 export type Walked =
@@ -152,7 +197,9 @@ const round = (key: string): number => Number(/:r([0-9]+)$/.exec(key)?.[1] ?? 1)
 
 /** Of an update undone: the database runs again, and there is nothing to start. */
 const NEWER_NOT_READY = 'The newer version did not accept connections within 10 minutes.';
-const NOT_READY =
+const SERVER_LOST =
+  'The server stopped answering while it restored the backup. Try again once it is back: the restore begins again, in another volume.';
+export const NOT_READY =
   'The database did not accept connections within 10 minutes. It may still be recovering from a crash, or its data directory may be damaged: check its logs, then start it again.';
 
 /** In place of the agent's own text, for the causes a person can act on. */

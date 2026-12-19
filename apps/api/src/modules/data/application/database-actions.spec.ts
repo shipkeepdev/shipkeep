@@ -4,11 +4,11 @@ import { type ActionRequest, ActionRequestSchema } from '@shipkeep/proto-ts';
 
 import type { DatabaseStep } from '../domain/database-plan';
 
-import { databaseAction, type PlacedDatabase } from './database-actions';
+import { databaseAction, type PlacedDatabase, restoreAction } from './database-actions';
 
 const ID = '0190f5a8-7b1c-7e2d-8f3a-0123456789ab';
 const PASSWORD = 'fakePasswordOfLettersAndDigits0123456789abc';
-const STEPS: readonly DatabaseStep[] = [
+const STEPS: readonly Exclude<DatabaseStep, 'restore'>[] = [
   'network',
   'pull',
   'volume',
@@ -49,6 +49,7 @@ const placed: PlacedDatabase = {
     nodeName: 'edge-1',
     nodeRemoved: false,
     container: 'sk-billing-db-0123456789ab-db',
+    volumeId: ID,
     volume: 'sk-vol-0123456789ab-data',
     volumeMade: false,
   },
@@ -91,6 +92,28 @@ describe('the agent actions of a database (ADR 0038)', () => {
     expect(spec(databaseAction('create', older))?.mounts[0]?.containerPath).toBe(
       '/var/lib/postgresql/data',
     );
+  });
+
+  it('fills a database with what the archive must be, and never as its administrator', () => {
+    const s3Target = {
+      endpointHost: 's3.example.com',
+      objectKey: 'shipkeep/archive.dump.age',
+      identity: 'AGE-SECRET-KEY-PQ-1FAKE',
+      firstLine: 'shipkeep-backup 1',
+      partSizeBytes: 2n ** 24n,
+    };
+    const expected = { expectedSizeBytes: 5n, expectedSha256: 'b'.repeat(64) };
+    expect(restoreAction(placed.place, { s3Target, ...expected })).toMatchObject({
+      case: 'restoreDatabase',
+      value: {
+        containerId: 'sk-billing-db-0123456789ab-db',
+        database: 'app',
+        ...expected,
+        s3Target: { ...s3Target, recipient: '', presignedUrl: '' },
+        // Nothing that would let the agent overwrite: it never does.
+        confirmationToken: '',
+      },
+    });
   });
 
   it('leaves its names to the private network set on a routed network', () => {

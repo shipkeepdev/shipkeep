@@ -70,6 +70,9 @@ export function backupRow(
     database_name: database['name'],
     engine: 'postgresql',
     major: '18',
+    cpu_millis: 1000,
+    memory_bytes: 2 ** 30,
+    disk_bytes: 10 * 2 ** 30,
     endpoint: 'https://s3.example.com',
     bucket: 'acme-backups',
     object_key: 'shipkeep/databases/billing-db/archive.dump.age',
@@ -126,6 +129,29 @@ export function databaseAllocationRow(
     cpu_millis: 1000,
     memory_bytes: 2 ** 30,
     state: 'placed',
+    created_at: now,
+    updated_at: now,
+    ...overrides,
+  };
+}
+
+/** A restore of that backup into a database, whose data comes now. */
+export function restoreRow(
+  backup: DatabaseRow,
+  database: DatabaseRow,
+  overrides: Readonly<Record<string, unknown>> = {},
+): DatabaseRow {
+  const now = new Date();
+  return {
+    id: uuidv7(),
+    organization_id: database.organization_id,
+    project_id: database['project_id'],
+    environment_id: database['environment_id'],
+    backup_id: backup.id,
+    database_id: database.id,
+    volume_name: 'data',
+    in_place: false,
+    state: 'restoring',
     created_at: now,
     updated_at: now,
     ...overrides,

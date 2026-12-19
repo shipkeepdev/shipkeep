@@ -14,10 +14,12 @@ import {
   RemoveContainerSchema,
   RemoveVolumeSchema,
   RestartPolicy_Mode,
+  RestoreDatabaseSchema,
   StartContainerSchema,
   StopContainerSchema,
 } from '@shipkeep/proto-ts';
 
+import type { RestoredArchive } from '../../backups/application/backup-restores';
 import {
   environmentNetwork,
   routedEnvironmentNetwork,
@@ -45,6 +47,8 @@ export interface PlacedDatabase {
   /** Its environment's zone: `<database>.<zone>` is its address for its whole life. */
   readonly zone: string;
   readonly routed?: Allocation['routed'];
+  /** It fills a volume beside the container that serves, and nobody is to find it. */
+  readonly beside?: true;
 }
 
 /**
@@ -53,8 +57,8 @@ export interface PlacedDatabase {
  * travel in `ConfigureDatabase` alone.
  */
 export function databaseAction(
-  step: DatabaseStep,
-  { database, place, zone, routed }: PlacedDatabase,
+  step: Exclude<DatabaseStep, 'restore'>,
+  { database, place, zone, routed, beside }: PlacedDatabase,
   logins: readonly { readonly name: string; readonly password: Secret }[] = [],
 ): ActionRequest['action'] {
   const { container } = place;
@@ -119,7 +123,7 @@ export function databaseAction(
             // Docker. Both answer to the address, and to the name alone, as for an application.
             ...(routed
               ? { ipv4Address: routed.address, dnsSearch: zone }
-              : { networkAliases: [`${database.name}.${zone}`, database.name] }),
+              : { networkAliases: beside ? [] : [`${database.name}.${zone}`, database.name] }),
             // After a crash or a reboot it comes back without the control plane, unless it was
             // stopped: a stop outlives both.
             restartPolicy: { mode: RestartPolicy_Mode.ALWAYS },
@@ -184,6 +188,22 @@ export function configureAction(
       containerId: container,
       database: ENGINE_DATABASE,
       logins: logins.map(({ name, password }) => ({ name, password: password.expose() })),
+    }),
+  };
+}
+
+/** Fills the database with the backup in that archive, under the application's login. */
+export function restoreAction(
+  { container }: Pick<DatabasePlace, 'container'>,
+  archive: RestoredArchive,
+): ActionRequest['action'] {
+  return {
+    case: 'restoreDatabase',
+    value: create(RestoreDatabaseSchema, {
+      engine: DatabaseEngine.POSTGRESQL,
+      containerId: container,
+      database: ENGINE_DATABASE,
+      ...archive,
     }),
   };
 }

@@ -175,7 +175,8 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 
 ### 7. Restores
 
-- **Into a new database or volume,** in any environment of the organization where the person may create one, on the same server or another. No confirmation: nothing is replaced.
+- **Into a new database or volume,** in any environment of the organization, on the same server or another. No confirmation: nothing is replaced.
+  - The person needs the right to create one there, and the same right (`deploy.run`) in the environment the backup comes from. A right to read that environment is not enough: a developer who only reads production could otherwise restore its data where they may open it. (Corrected while row 20 was built: this text named the first right alone.)
 - **In place** never writes over the data. Shipkeep:
   1. asks for the name typed (`database.restore`, `volume.restore`, under the permission of a deletion), and offers a backup first;
   2. restores into a new volume, beside the running database or application, and checks it;
@@ -224,6 +225,7 @@ Each pull request marked "action" below carries the `security-review` label and 
 - `ConfigureDatabase`, a new action: engine, container, database, the whole set of logins. Names match `^[a-z][a-z0-9_]{0,30}$`, passwords a fixed alphabet and length, so that nothing in the SQL needs escaping.
 - `EnsureVolume.must_exist`: the server made the volume before, so an agent that does not find it creates nothing and fails with `volume_missing`. `EnsureVolume.scratch`, `BackupVolume.pause`.
 - `S3Target`: the public key, the identity (redacted), the first line of the archive (redacted), the part size. `presigned_url` and `encryption_key_ref` are deprecated and stay unset.
+- `RestoreDatabase`: the archive's size, beside its SHA-256: a restore asks for ranges, and knows an object of another size before it reads it. Its `confirmation_token` is read by nothing.
 - `TransferResult`: the number of parts and the counts for restore tests.
 - `gateway.proto`: `SignTransfer`, and the volumes' sizes in state reports.
 - The agent gains `filippo.io/age` (BSD-3-Clause) and, for S3, plain HTTPS to signed URLs, without an SDK. The API gains `@aws-sdk/s3-request-presigner` (Apache-2.0).

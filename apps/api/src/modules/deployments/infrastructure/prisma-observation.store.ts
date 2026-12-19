@@ -21,7 +21,8 @@ export class PrismaObservationStore implements ObservationStore {
 
   async placedOnNode(organizationId: string, nodeId: string): Promise<ObservedAllocation[]> {
     const rows = await this.database.client.allocation.findMany({
-      where: { organizationId, nodeId, state: 'placed' },
+      // Every one that is known: what is left on the server is untracked.
+      where: { organizationId, nodeId, state: { not: 'stopped' } },
       include: {
         observation: true,
         application: { select: { id: true, environmentId: true } },

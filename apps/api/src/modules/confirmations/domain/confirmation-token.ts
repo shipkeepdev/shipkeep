@@ -32,6 +32,9 @@ export const CONFIRMABLE_ACTIONS = {
   // A backup target (ADR 0038, section 6): its identity goes with it, and only the recovery key
   // reads what its bucket holds. Checked by the control plane only.
   'backup_target.delete': { permission: 'organization.update', scope: 'organization' },
+  // A backup in place of a managed database (ADR 0038, section 7): the target is the database's id,
+  // the name typed its own. Checked by the control plane only: no agent overwrites anything.
+  'database.restore': { permission: 'database.delete', scope: 'environment' },
   // The organization itself (ADR 0037, section 8): the target is its id, the name typed its slug.
   // Owners only; checked by the control plane only.
   'organization.delete': { permission: 'organization.delete', scope: 'organization' },
