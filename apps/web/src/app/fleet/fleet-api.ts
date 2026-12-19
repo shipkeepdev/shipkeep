@@ -8,6 +8,8 @@ export type NodeMetrics = Schema<'NodeMetricsDto'>;
 export type JoinToken = Schema<'JoinTokenIssuedDto'>;
 export type NodeReplica = Schema<'NodeReplicaDto'>;
 export type NodeReplicaList = Schema<'NodeReplicaListDto'>;
+export type ServerVolume = Schema<'OrganizationVolumeDto'>;
+export type ServerVolumeList = Schema<'OrganizationVolumeListDto'>;
 export type AgentUpgradeOverview = Schema<'AgentUpgradeOverviewDto'>;
 export type AgentUpgrade = Schema<'AgentUpgradeDto'>;
 export type UntrackedContainer = Schema<'UntrackedContainerDto'>;
@@ -41,6 +43,20 @@ export class FleetApi extends WorkspaceApi {
     return this.required(() =>
       this.client.GET('/api/v1/organizations/{organizationId}/nodes/{nodeId}/replicas', {
         params: { path: { organizationId, nodeId } },
+      }),
+    );
+  }
+  /**
+   * The volumes servers store, the fullest first and at most 200: those of one server, or those to
+   * warn about in the organization (ADR 0038, section 9).
+   */
+  volumes(
+    organizationId: string,
+    query: { readonly nodeId?: string; readonly usage?: 'high' },
+  ): Promise<ServerVolumeList> {
+    return this.required(() =>
+      this.client.GET('/api/v1/organizations/{organizationId}/volumes', {
+        params: { path: { organizationId }, query },
       }),
     );
   }

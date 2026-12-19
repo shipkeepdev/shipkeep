@@ -5,6 +5,7 @@ import {
   claimVolumes,
   declaredSizes,
   dockerVolumeName,
+  fullest,
   namedVolumes,
   releaseVolumes,
   type StoredVolume,
@@ -142,5 +143,32 @@ describe('volumes of a release (ADR 0038)', () => {
       // A deployment keeps at most 512 characters of its error.
       expect(split?.length).toBeLessThan(512);
     });
+  });
+});
+
+describe('fullest', () => {
+  const volume = (name: string, usedBytes: number | null, detachedAt: Date | null = null) => ({
+    id: name,
+    name,
+    sizeBytes: 100,
+    usedBytes,
+    detachedAt,
+  });
+  const names = (volumes: readonly { name: string }[]) => volumes.map(({ name }) => name);
+  const volumes = [
+    volume('logs', 10),
+    volume('new', null),
+    volume('mail', 80),
+    volume('cache', 10),
+    volume('files', 130),
+    volume('old', 200, new Date()),
+  ];
+
+  it('puts the fullest first and those never measured last, names deciding a tie', () => {
+    expect(names(fullest(volumes))).toEqual(['old', 'files', 'mail', 'cache', 'logs', 'new']);
+  });
+
+  it('keeps only those to warn about: from 80 % of their size, and mounted by something', () => {
+    expect(names(fullest(volumes, 'high'))).toEqual(['files', 'mail']);
   });
 });

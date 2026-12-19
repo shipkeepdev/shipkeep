@@ -1464,6 +1464,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/volumes": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listVolumes"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/github": {
         readonly parameters: {
             readonly query?: never;
@@ -1760,6 +1776,22 @@ export type paths = {
             readonly cookie?: never;
         };
         readonly get: operations["organizationUsage"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/volumes": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listOrganizationVolumes"];
         readonly put?: never;
         readonly post?: never;
         readonly delete?: never;
@@ -2997,6 +3029,44 @@ export type components = {
         readonly OrganizationUsageDto: {
             readonly quotas: readonly components["schemas"]["QuotaUsageDto"][];
         };
+        readonly OrganizationVolumeDto: {
+            /** @description The application that uses it; null for a database, or once it is deleted. */
+            readonly application: components["schemas"]["NamedRefDto"] | null;
+            /** @description The managed database that uses it; null for an application, or once it is deleted. */
+            readonly database: components["schemas"]["NamedRefDto"] | null;
+            /**
+             * Format: date-time
+             * @description Since when no release mounts it; null while the application uses it.
+             */
+            readonly detachedAt: string | null;
+            readonly environment: components["schemas"]["NamedRefDto"];
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: date-time */
+            readonly measuredAt: string | null;
+            /** @description Its name under `volumes` in the configuration. */
+            readonly name: string;
+            /** Format: uuid */
+            readonly nodeId: string;
+            /** @description The server that stores it, and runs the application. */
+            readonly nodeName: string;
+            readonly project: components["schemas"]["NamedRefDto"];
+            /** @description The size it is declared with, which its server keeps room for. Not a limit. */
+            readonly sizeBytes: number;
+            /**
+             * @description `high` from 80 % of its size, `over` past it; null before its server measured it.
+             * @enum {string|null}
+             */
+            readonly usage: "ok" | "high" | "over" | null;
+            /** @description What it held at `measuredAt`; null before its server measured it. */
+            readonly usedBytes: number | null;
+        };
+        readonly OrganizationVolumeListDto: {
+            /** @description The fullest first, at most 200. */
+            readonly items: readonly components["schemas"]["OrganizationVolumeDto"][];
+            /** @description True when there are more than listed. */
+            readonly truncated: boolean;
+        };
         readonly OutputLineDto: {
             /** @description The line as the builder or the release command wrote it, its secrets redacted. */
             readonly line: string;
@@ -3398,6 +3468,36 @@ export type components = {
              */
             readonly password: string;
             readonly token: string;
+        };
+        readonly VolumeDto: {
+            /**
+             * Format: date-time
+             * @description Since when no release mounts it; null while the application uses it.
+             */
+            readonly detachedAt: string | null;
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: date-time */
+            readonly measuredAt: string | null;
+            /** @description Its name under `volumes` in the configuration. */
+            readonly name: string;
+            /** Format: uuid */
+            readonly nodeId: string;
+            /** @description The server that stores it, and runs the application. */
+            readonly nodeName: string;
+            /** @description The size it is declared with, which its server keeps room for. Not a limit. */
+            readonly sizeBytes: number;
+            /**
+             * @description `high` from 80 % of its size, `over` past it; null before its server measured it.
+             * @enum {string|null}
+             */
+            readonly usage: "ok" | "high" | "over" | null;
+            /** @description What it held at `measuredAt`; null before its server measured it. */
+            readonly usedBytes: number | null;
+        };
+        readonly VolumeListDto: {
+            /** @description By name, detached ones included. */
+            readonly items: readonly components["schemas"]["VolumeDto"][];
         };
         readonly WrittenConfigChangeDto: {
             /** @description The pull request's branch, with via pull_request. */
@@ -6100,6 +6200,30 @@ export interface operations {
             };
         };
     };
+    readonly listVolumes: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly applicationId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["VolumeListDto"];
+                };
+            };
+        };
+    };
     readonly createGithubApplication: {
         readonly parameters: {
             readonly query?: never;
@@ -6698,6 +6822,32 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["OrganizationUsageDto"];
+                };
+            };
+        };
+    };
+    readonly listOrganizationVolumes: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description Only those this server stores. */
+                readonly nodeId?: string;
+                /** @description Only those to warn about: from 80 % of their size or past it, mounted, on a server that was not removed. */
+                readonly usage?: "high";
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["OrganizationVolumeListDto"];
                 };
             };
         };

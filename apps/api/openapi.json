@@ -5779,6 +5779,72 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/volumes": {
+      "get": {
+        "operationId": "listVolumes",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/delete": {
       "post": {
         "operationId": "deleteApplication",
@@ -6297,6 +6363,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UntrackedRemovalDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/volumes": {
+      "get": {
+        "operationId": "listOrganizationVolumes",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "required": false,
+            "in": "query",
+            "description": "Only those this server stores.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "usage",
+            "required": false,
+            "in": "query",
+            "description": "Only those to warn about: from 80 % of their size or past it, mounted, on a server that was not removed.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "high"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationVolumeListDto"
                 }
               }
             }
@@ -11744,6 +11868,92 @@
           "truncated"
         ]
       },
+      "VolumeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name under `volumes` in the configuration."
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeName": {
+            "type": "string",
+            "description": "The server that stores it, and runs the application."
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "description": "The size it is declared with, which its server keeps room for. Not a limit."
+          },
+          "usedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "What it held at `measuredAt`; null before its server measured it."
+          },
+          "measuredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "usage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ok",
+              "high",
+              "over",
+              null
+            ],
+            "description": "`high` from 80 % of its size, `over` past it; null before its server measured it."
+          },
+          "detachedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since when no release mounts it; null while the application uses it."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nodeId",
+          "nodeName",
+          "sizeBytes",
+          "usedBytes",
+          "measuredAt",
+          "usage",
+          "detachedAt"
+        ]
+      },
+      "VolumeListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "By name, detached ones included.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VolumeDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "DeleteApplicationDto": {
         "type": "object",
         "properties": {
@@ -12104,6 +12314,129 @@
         },
         "required": [
           "actionId"
+        ]
+      },
+      "OrganizationVolumeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name under `volumes` in the configuration."
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeName": {
+            "type": "string",
+            "description": "The server that stores it, and runs the application."
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "description": "The size it is declared with, which its server keeps room for. Not a limit."
+          },
+          "usedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "What it held at `measuredAt`; null before its server measured it."
+          },
+          "measuredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "usage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ok",
+              "high",
+              "over",
+              null
+            ],
+            "description": "`high` from 80 % of its size, `over` past it; null before its server measured it."
+          },
+          "detachedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since when no release mounts it; null while the application uses it."
+          },
+          "application": {
+            "description": "The application that uses it; null for a database, or once it is deleted.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedRefDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "database": {
+            "description": "The managed database that uses it; null for an application, or once it is deleted.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedRefDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "$ref": "#/components/schemas/NamedRefDto"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/NamedRefDto"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nodeId",
+          "nodeName",
+          "sizeBytes",
+          "usedBytes",
+          "measuredAt",
+          "usage",
+          "detachedAt",
+          "application",
+          "database",
+          "project",
+          "environment"
+        ]
+      },
+      "OrganizationVolumeListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "The fullest first, at most 200.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationVolumeDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when there are more than listed."
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
         ]
       },
       "OpenExecSessionDto": {
