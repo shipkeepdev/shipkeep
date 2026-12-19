@@ -344,10 +344,75 @@ export const FR: Readonly<Record<string, string>> = {
     'Le serveur qui garde les données de cette base a été retiré.',
   'The organization has no backup storage.': "L'organisation n'a pas de stockage de sauvegarde.",
   Restoring: 'Restauration',
+  'Where to restore it': 'Où la restaurer',
+  'Restoring in place replaces the data of this database. An administrator of this environment can do it.':
+    'Restaurer en place remplace les données de cette base. Un administrateur de cet environnement peut le faire.',
+  'This backup takes the place of what the database holds now. What was written since is no longer served: it is kept on a detached volume, named with the date, until someone deletes it.':
+    "Cette sauvegarde prend la place de ce que la base contient. Ce qui a été écrit depuis n'est plus servi : c'est gardé sur un volume détaché, nommé avec la date, jusqu'à ce que quelqu'un le supprime.",
+  'It goes on while the backup is restored beside it, then stops for the time of a restart.':
+    "La base continue pendant que la sauvegarde est restaurée à côté, puis s'arrête le temps d'un redémarrage.",
+  'The backup is restored beside it, then the database starts on that data.':
+    'La sauvegarde est restaurée à côté, puis la base démarre sur ces données.',
+  '{server} needs room for both: {cores}, {memory} of memory and {disk} of disk more.':
+    '{server} doit avoir de la place pour les deux : {cores}, {memory} de mémoire et {disk} de disque en plus.',
+  '{server} needs room for it: {cores}, {memory} of memory and {disk} of disk.':
+    '{server} doit avoir de la place pour elle : {cores}, {memory} de mémoire et {disk} de disque.',
+  'Apps that no longer reach it are deployed again, beside it. Those that cannot follow are named before anything starts.':
+    "Les applications qui ne la joignent plus sont déployées de nouveau, à côté d'elle. Celles qui ne peuvent pas suivre sont nommées avant que quoi que ce soit commence.",
+  '{server} does not answer, so it can take nothing: choose another server. Until it is back, apps there may still write to its old data.':
+    "{server} ne répond pas et ne peut donc rien recevoir : choisissez un autre serveur. Tant qu'il n'est pas revenu, des applications peuvent encore y écrire dans les anciennes données.",
+  '{server} was removed from Shipkeep: the backup is restored on another server.':
+    '{server} a été retiré de Shipkeep : la sauvegarde est restaurée sur un autre serveur.',
+  'A backup is under way. The restore can be asked once it has ended.':
+    "Une sauvegarde est en cours. La restauration peut être demandée une fois qu'elle est terminée.",
+  'Its last good backup: {age}.': 'Sa dernière sauvegarde réussie : {age}.',
+  'Choose a server': 'Choisir un serveur',
+  '{server}, where it is now': '{server}, où elle est maintenant',
+  'Type this name to confirm:': 'Saisissez ce nom pour confirmer :',
+  'These apps cannot follow the database there, and would not reach it:':
+    'Ces applications ne peuvent pas y suivre la base, et ne la joindraient plus :',
+  'its volumes are on another server': 'ses volumes sont sur un autre serveur',
+  'that server has no room for it': "ce serveur n'a pas la place pour elle",
+  'the server it runs on does not answer: it is deployed again by itself once that server is back':
+    "le serveur où elle tourne ne répond pas : elle est déployée de nouveau d'elle-même une fois qu'il est revenu",
+  'Asking…': 'Demande en cours…',
+  'Restore without them': 'Restaurer sans elles',
+  'Every app can follow now. Ask for it again.':
+    'Toutes les applications peuvent suivre maintenant. Demandez-la de nouveau.',
+  'What the database has now stays until the restored one serves, so both need their room:':
+    "Ce que la base a maintenant reste jusqu'à ce que la base restaurée serve : il faut de la place pour les deux.",
+  'This database does not hold the backup it was created from yet: start it, which restores that one again.':
+    'Cette base ne contient pas encore la sauvegarde dont elle est issue : démarrez-la, ce qui restaure celle-ci de nouveau.',
+  'This database is being restored: back it up once that has ended.':
+    'Cette base est en cours de restauration : sauvegardez-la une fois la restauration terminée.',
+  'A restore of this database was under way.': 'Une restauration de cette base était en cours.',
+  'A restore goes into a new database by default. In place, it asks for the name of this database, and only an administrator of this environment can do it.':
+    'Par défaut, une restauration se fait dans une nouvelle base. En place, elle demande de taper le nom de cette base, et seul un administrateur de cet environnement peut la faire.',
+  'A backup is being restored beside it since {at}. This database goes on until that data is whole, and nothing else can be asked of it.':
+    "Une sauvegarde est restaurée à côté depuis le {at}. Cette base continue jusqu'à ce que ces données soient complètes, et rien d'autre ne peut lui être demandé.",
+  'It moves to the restored data: apps are disconnected for the time of a restart.':
+    "Elle passe aux données restaurées : les applications sont déconnectées le temps d'un redémarrage.",
+  'The restored data serves. The apps that its new server left out of reach are being deployed again.':
+    'Les données restaurées servent. Les applications que son nouveau serveur a mises hors de portée sont déployées de nouveau.',
+  'The restored data serves, but these apps do not reach this database:':
+    'Les données restaurées servent, mais ces applications ne joignent pas cette base :',
+  'The restore asked on {at} did not hold: this database has the data it had.':
+    "La restauration demandée le {at} n'a pas abouti : cette base a les données qu'elle avait.",
+  '{servers} does not answer, and may still run this database as it was before its restore: apps there may still write to the old data. Shipkeep stops it as soon as that server is back.':
+    "{servers} ne répond pas et fait peut-être encore tourner cette base telle qu'elle était avant sa restauration : des applications peuvent encore y écrire dans les anciennes données. Shipkeep l'arrête dès que ce serveur revient.",
+  'The restored database did not accept connections within 10 minutes.':
+    "La base restaurée n'a pas accepté de connexions en 10 minutes.",
+  'The server of the restored data was removed from Shipkeep.':
+    'Le serveur des données restaurées a été retiré de Shipkeep.',
+  'The database as it was did not come back either':
+    "La base telle qu'elle était n'est pas revenue non plus",
+  'What its restore in place replaced stays on a detached volume. The page of its environment lists it until someone deletes it.':
+    "Ce que sa restauration en place a remplacé reste sur un volume détaché. La page de son environnement le liste jusqu'à ce que quelqu'un le supprime.",
+  'See it there': "L'y voir",
+  'The backup is restored on another server, then the database starts there.':
+    'La sauvegarde est restaurée sur un autre serveur, puis la base y démarre.',
   'Restore the backup of {at}': 'Restaurer la sauvegarde du {at}',
   'Backup of': 'Sauvegarde du',
-  'Choose a backup. It is restored into a new database, beside the one there is: nothing is overwritten.':
-    "Choisissez une sauvegarde. Elle est restaurée dans une nouvelle base, à côté de l'actuelle : rien n'est écrasé.",
   'A new database {name} is created beside it. Nothing is overwritten.':
     "Une nouvelle base {name} est créée à côté. Rien n'est écrasé.",
   'A new database {name} is created with its data. Nothing is overwritten.':
@@ -1162,8 +1227,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Too many organizations were created from your network today. Try again later.':
     "Trop d'organisations ont été créées depuis votre réseau aujourd'hui. Réessayez plus tard.",
   'Volumes nothing uses': "Volumes que plus rien n'utilise",
-  'Files left by an application that was deleted, or that no longer names the volume in its shipkeep.yml. They stay on their server until you delete them.':
-    "Des fichiers laissés par une application supprimée, ou qui ne nomme plus le volume dans son shipkeep.yml. Ils restent sur leur serveur jusqu'à ce que vous les supprimiez.",
+  'Files left by an application that was deleted, or that no longer names the volume in its shipkeep.yml, and by a database that was restored in place. They stay on their server until you delete them.':
+    "Des fichiers laissés par une application supprimée, ou qui ne nomme plus le volume dans son shipkeep.yml, et par une base restaurée en place. Ils restent sur leur serveur jusqu'à ce que vous les supprimiez.",
   'The volumes of this environment could not be read.':
     "Les volumes de cet environnement n'ont pas pu être lus.",
   'on {server} · unused since {since}': 'sur {server} · inutilisé depuis le {since}',
@@ -1181,6 +1246,15 @@ export const FR: Readonly<Record<string, string>> = {
   'The files of {name} are deleted.': 'Les fichiers de {name} sont supprimés.',
   'The entry of {name} is removed. Its files stay on the disk of {server}.':
     "L'entrée de {name} est retirée. Ses fichiers restent sur le disque de {server}.",
+  'A restore uses this volume. Delete it once the restore has ended.':
+    'Une restauration utilise ce volume. Supprimez-le une fois la restauration terminée.',
+  'A restore writes to it now, since {at}.':
+    'Une restauration y écrit en ce moment, depuis le {at}.',
+  'Left by a restore that failed on {at}.': 'Laissé par une restauration qui a échoué le {at}.',
+  'What its database held before it was restored on {at}.':
+    "Ce que sa base contenait avant d'être restaurée le {at}.",
+  'It holds what its database had before it was restored: what was written after that backup is nowhere else.':
+    "Il contient ce que sa base avait avant d'être restaurée : ce qui a été écrit après cette sauvegarde n'est nulle part ailleurs.",
   'This volume is used again, so its files were not deleted.':
     "Ce volume est de nouveau utilisé : ses fichiers n'ont pas été supprimés.",
   'A copy of this volume is under way. Delete it once the copy has ended.':

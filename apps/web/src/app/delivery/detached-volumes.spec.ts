@@ -5,7 +5,7 @@ import { FR } from '../ui/fr';
 import { I18n } from '../ui/i18n';
 
 import { DeliveryApi, type EnvironmentVolume } from './delivery-api';
-import { DetachedVolumes, REFUSED } from './detached-volumes';
+import { DetachedVolumes, REFUSED, restoreText } from './detached-volumes';
 import { DEFAULT_VOLUME } from './volume-view.spec-helpers';
 
 const environment = { organizationId: 'o1', projectId: 'p1', environmentId: 'e1' };
@@ -169,6 +169,28 @@ describe('the volumes nothing uses (ADR 0038, section 8)', () => {
     const page = await open();
     await page.press('Delete');
     expect(page.text()).toContain('If web names this volume again');
+  });
+
+  it('says what a restore has to do with one, and what only that one still holds', async () => {
+    const at = '2026-12-19T10:00:00Z';
+    const of = (what: 'fills' | 'failed' | 'replaced', id: string) => ({
+      ...exports,
+      id,
+      name: `data-${what}`,
+      restore: { what, backupId: 'b1', at },
+    });
+    items = [of('replaced', 'v1'), of('failed', 'v4'), of('fills', 'v5')];
+    const page = await open();
+    const rows = [...page.root.querySelectorAll('li')].map((row) => row.textContent);
+    expect(rows[0]).toContain('What its database held before it was restored on');
+    expect(rows[1]).toContain('Left by a restore that failed on');
+    // Nothing can be asked of the one it writes to.
+    expect(rows[2]).toContain('A restore writes to it now');
+    expect(page.root.querySelectorAll('li button')).toHaveLength(2);
+    await page.press('Delete');
+    expect(page.text()).toContain('what was written after that backup is nowhere else');
+    for (const volume of items) expect(FR[restoreText(volume)?.t ?? '']).toBeTruthy();
+    expect(restoreText(exports)).toBeNull();
   });
 
   it('gives each refusal in words, in French too, and reads the list again', async () => {

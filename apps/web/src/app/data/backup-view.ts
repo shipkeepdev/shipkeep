@@ -77,6 +77,7 @@ export const SKIPPED: ReadonlyMap<string, string> = new Map([
   ['database_not_running', 'The database was not running.'],
   ['database_server_removed', 'The server that holds the data of this database was removed.'],
   ['backup_target_missing', 'The organization has no backup storage.'],
+  ['database_restoring', 'A restore of this database was under way.'],
 ]);
 
 export interface BackupStateView extends Status {

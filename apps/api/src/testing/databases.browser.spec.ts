@@ -470,10 +470,10 @@ describe('managed databases in Chromium', () => {
       await expect
         .poll(() => page.evaluate<string>('document.activeElement.id'))
         .toBe('restore-title');
-      await page.keyboard.press('Tab');
-      expect(await page.evaluate<string>('document.activeElement.textContent.trim()')).toBe(
-        'Change its name, place or size',
-      );
+      for (const next of ['To a new database', 'In place', 'Change its name, place or size']) {
+        await page.keyboard.press('Tab');
+        expect(await page.evaluate<string>('document.activeElement.textContent.trim()')).toBe(next);
+      }
       await readable(page);
       await page.keyboard.press('Enter');
       await panel.getByLabel('Name', { exact: true }).waitFor();
@@ -505,6 +505,69 @@ describe('managed databases in Chromium', () => {
       await page.keyboard.press('Enter');
       await page.getByRole('heading', { name: 'pg-ancienne', level: 1 }).waitFor();
       await status.getByText('being restored', { exact: true }).waitFor();
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('restores a backup in place of a database on its name, from the keyboard', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'restores-in-place@example.com');
+      const place = await organization(page, 'atelier-in-place');
+      const { organizationId, projectId, environmentId } = place;
+      const databaseId = await add(place, 'pg-factures');
+      const targetId = await addStorage(organizationId);
+      await addBackup(place, { databaseId, databaseName: 'pg-factures', targetId });
+      await page.goto(
+        `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}/databases/${databaseId}?section=backups`,
+      );
+      const enter = async (name: string | RegExp) => {
+        await page.getByRole('button', { name, exact: true }).focus();
+        await page.keyboard.press('Enter');
+      };
+      await enter(/^Restore the backup of /);
+      await enter('In place');
+      const panel = page.getByRole('region', { name: 'Restoring', exact: true });
+      await panel.getByText('edge-1 needs room for both', { exact: false }).waitFor();
+      await readable(page);
+      const name = panel.getByRole('textbox', { name: /^Type this name to confirm/ });
+      await name.fill('pg-facture');
+      await page.keyboard.press('Enter');
+      expect(await panel.getByRole('button', { name: 'Restore in place' }).isDisabled()).toBe(true);
+      await name.fill('pg-factures');
+      await readable(page);
+      await page.keyboard.press('Enter');
+      const status = page.getByRole('status');
+      await status.getByText('A backup is being restored beside it', { exact: false }).waitFor();
+      await status.getByText('live', { exact: true }).waitFor();
+      expect(await page.getByRole('button', { name: 'Restart', exact: true }).count()).toBe(0);
+      await readable(page);
+
+      // Its server answers: it did not hold, then it did and one application stayed behind.
+      const ends = (data: Record<string, unknown>) =>
+        database().runTenant(organizationId, () =>
+          database().client.restore.updateMany({
+            where: { databaseId },
+            data: { endedAt: new Date(), ...data },
+          }),
+        );
+      await ends({
+        state: 'failed',
+        failure: 'The backup was not restored: the archive is not in the bucket.',
+      });
+      await page.reload();
+      await status
+        .getByText('did not hold: this database has the data it had.', { exact: false })
+        .waitFor();
+      await page.getByRole('button', { name: 'Restart', exact: true }).waitFor();
+      await readable(page);
+      const left = { id: uuidv7(), name: 'worker-mails', reason: 'volumes', message: 'unused' };
+      await ends({ state: 'incomplete', failure: 'unused', applications: [left] });
+      await page.reload();
+      await status.getByText('its volumes are on another server', { exact: true }).waitFor();
+      await readable(page);
     } finally {
       await context.close();
     }

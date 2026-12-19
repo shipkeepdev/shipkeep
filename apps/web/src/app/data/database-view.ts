@@ -66,13 +66,18 @@ export function databaseState({
   state,
   container,
   updatedAt,
+  restore,
 }: {
   readonly state: string;
+  readonly restore?: Pick<NonNullable<Database['restore']>, 'inPlace' | 'state'> | null;
   readonly container: { readonly state: string | null; readonly observedAt: string | null };
   readonly updatedAt: string;
 }): DatabaseStateView {
   const known = STATES.get(state);
   if (!known) return settled(state, GREY);
+  // It goes on, and nothing else may be asked until the restored data took over.
+  if (restore?.inPlace && (restore.state === 'restoring' || restore.state === 'switching'))
+    return { ...known, underway: true, actions: [] };
   // What its server reported since the last operation ended says more than the operation did.
   const since = container.observedAt !== null && container.observedAt >= updatedAt;
   return state === 'running' && since && container.state !== 'running'
@@ -173,7 +178,11 @@ export function failureParts(failure: string): readonly string[] {
   return rest.startsWith(': ') ? [step, rest.slice(2, -1)] : [failure];
 }
 
-const NO_RETURN = 'The previous version did not come back either';
+/** Neither what was tried nor what there was before runs. */
+const NO_RETURN = [
+  'The previous version did not come back either',
+  'The database as it was did not come back either',
+];
 /** A failed deletion: what is left, the step with its reason, and what to do. */
 const DELETION =
   /^(The data (?:is still|may still be) there)\. (Its (?:container|volume) was not .+\.) (Delete the database again, or start it)\.$/;
@@ -191,11 +200,12 @@ export function failureSentences(failure: string): {
   readonly kept: boolean;
 } {
   const kept = !DATA_AT_STAKE.some((start) => failure.startsWith(start));
-  const at = failure.indexOf(` ${NO_RETURN}: `);
-  if (at > 0) {
-    const back = failure.slice(at + NO_RETURN.length + 3);
+  for (const neither of NO_RETURN) {
+    const at = failure.indexOf(` ${neither}: `);
+    if (at <= 0) continue;
+    const back = failure.slice(at + neither.length + 3);
     return {
-      sentences: [failureParts(failure.slice(0, at)), [NO_RETURN, ...failureParts(back)]],
+      sentences: [failureParts(failure.slice(0, at)), [neither, ...failureParts(back)]],
       kept,
     };
   }
@@ -252,6 +262,11 @@ const REFUSED: ReadonlyMap<string, string> = new Map([
     'backup_major_newer',
     'This backup comes from a later version of the engine: choose that version, or a later one.',
   ],
+  [
+    'database_unrestored',
+    'This database does not hold the backup it was created from yet: start it, which restores that one again.',
+  ],
+  ['database_restoring', 'This database is being restored: back it up once that has ended.'],
   ['backup_restoring', 'This backup is being restored: delete it once that has ended.'],
   [
     'backup_schedule_protected',
