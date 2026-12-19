@@ -1,7 +1,7 @@
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
 import { advance, type DeploymentState, restored, stop } from '@shipkeep/domain';
 
-import { containerName } from './container-plan';
+import { containerName, healthPlan } from './container-plan';
 import {
   type Allocation,
   type PipelineContext,
@@ -137,6 +137,7 @@ class World {
       previous: this.previous,
       previousHosts: this.previousHosts,
       serving: this.serving,
+      servingHealth: healthPlan(this.config),
       volumes: this.volumes,
       steps: new Map([...this.outcomes]),
     };
@@ -522,6 +523,33 @@ describe('a recreate deployment (ADR 0038)', () => {
     world.finish({ step: running.step, state: 'running' });
     simulate(world);
     world.expectPrevious('task');
+  });
+
+  it('checks the previous release behind the page before it gives its routes back', () => {
+    const steps = (config: ShipkeepConfig, recheck?: StepState) => {
+      const world = simulate(new World(config), (step) =>
+        step.kind === 'start_container' && step.key.includes(':start:')
+          ? { state: 'failed' }
+          : recheck && step.key.includes(':recheck:')
+            ? { state: recheck }
+            : undefined,
+      );
+      world.expectPrevious(`recheck ${recheck ?? 'healthy'}`);
+      return [...world.asked.keys()]
+        .map((key) => key.split(':')[2] ?? '')
+        .filter((name) => ['restart', 'recheck', 'restore'].includes(name));
+    };
+    const all = ['restart', 'restart', 'recheck', 'recheck', 'restore', 'restore'];
+    expect(steps(full)).toEqual(all);
+    // It serves as it did before, also when its check fails or nobody heard of its end.
+    for (const state of ['failed', 'compensated', 'expired'] as const)
+      expect(steps(full, state), state).toEqual(all);
+    // Nothing to wait for without a health check, and no visitor to keep waiting without a route.
+    expect(steps({ ...full, run: { port: 3000 } })).toEqual(
+      all.filter((name) => name !== 'recheck'),
+    );
+    const { domains: _none, ...internal } = full;
+    expect(steps(internal)).toEqual(['restart', 'restart']);
   });
 
   it('removes a release task whose end no one knows, before the previous release starts', () => {
