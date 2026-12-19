@@ -338,7 +338,7 @@ func TestGuardChecksTheAddressItConnectsTo(t *testing.T) {
 		"[64:ff9b::a9fe:a9fe]:80": false,
 		"not-an-address:443":      false,
 	} {
-		if err := guard("tcp4", address, nil); (err == nil) != allowed {
+		if err := Guard()("tcp4", address, nil); (err == nil) != allowed {
 			t.Errorf("guard(%s) = %v", address, err)
 		}
 	}
@@ -353,7 +353,7 @@ func TestGuardChecksTheAddressItConnectsTo(t *testing.T) {
 		}
 	}()
 	proxy := New(slog.New(slog.NewTextHandler(io.Discard, nil)), DefaultLimits)
-	if _, err := proxy.connect(context.Background(), netip.MustParseAddrPort(listener.Addr().String())); !errors.Is(err, errNotPublic) {
+	if _, err := proxy.connect(context.Background(), netip.MustParseAddrPort(listener.Addr().String())); !errors.Is(err, ErrNotPublic) {
 		t.Fatalf("connect to loopback: %v", err)
 	}
 	select {
