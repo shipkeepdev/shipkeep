@@ -168,6 +168,8 @@ describe('the logs panel', () => {
       [...shown.querySelectorAll('[role="log"] .text-rose')].map((e) => e.textContent),
     ).toEqual(['ERROR', expect.stringContaining('no such table')]);
     expect(filters(shown)).toEqual(['live']);
+    // Its lines scroll: the keyboard reaches them.
+    expect(shown.querySelector('[role="log"]')?.getAttribute('tabindex')).toBe('0');
 
     TestBed.resetTestingModule();
     const application = mount(answer);
