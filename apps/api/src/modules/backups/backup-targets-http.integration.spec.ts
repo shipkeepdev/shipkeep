@@ -22,7 +22,7 @@ import {
 } from './domain/backup-target';
 
 /** Obviously fake values: no real key has this shape. */
-const KEY_ID = 'AKIAFAKEFAKEFAKE0001';
+const KEY_ID = 'FAKEKEYFAKEKEY000001';
 const FIRST = 'sk_test_fake_backup_secret_one';
 const SECOND = 'sk_test_fake_backup_secret_two';
 

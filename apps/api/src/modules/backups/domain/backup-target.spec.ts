@@ -101,8 +101,8 @@ describe('backupCredentials', () => {
   const FAKE = 'sk_test_fake_secret_access_key';
 
   it('takes what storages issue', () => {
-    const credentials = backupCredentials('AKIAFAKEFAKEFAKE0001', new Secret(`${FAKE}/+=`));
-    expect(credentials.accessKeyId).toBe('AKIAFAKEFAKEFAKE0001');
+    const credentials = backupCredentials('FAKEKEYFAKEKEY000001', new Secret(`${FAKE}/+=`));
+    expect(credentials.accessKeyId).toBe('FAKEKEYFAKEKEY000001');
     expect(credentials.secretAccessKey.expose()).toBe(`${FAKE}/+=`);
     expect(JSON.stringify(credentials)).not.toContain(FAKE);
   });
@@ -125,7 +125,7 @@ describe('backupCredentials', () => {
   });
 
   it('shows the end of a long key id only', () => {
-    expect(accessKeyHint('AKIAFAKEFAKEFAKE0001')).toBe('0001');
+    expect(accessKeyHint('FAKEKEYFAKEKEY000001')).toBe('0001');
     // Four characters of a short one would be too much of it.
     expect(accessKeyHint('minioadmin')).toBe('');
   });
