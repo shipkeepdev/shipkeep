@@ -19,11 +19,11 @@ export const CONFIRMABLE_ACTIONS = {
   'node.container.remove': { permission: 'node.manage', scope: 'organization' },
   // The target is the application id; the permission is checked on its environment.
   'application.delete': { permission: 'environment.update', scope: 'environment' },
-  // A backup target (ADR 0038, section 6): its identity goes with it, and only the recovery key
-  // reads what its bucket holds. Checked by the control plane only.
   // A backup, and its archive when Shipkeep removes them (ADR 0038, section 8): the target is its id,
   // the name typed its database's. Checked by the control plane only.
   'backup.delete': { permission: 'database.delete', scope: 'environment' },
+  // A backup target (ADR 0038, section 6): its identity goes with it, and only the recovery key
+  // reads what its bucket holds. Checked by the control plane only.
   'backup_target.delete': { permission: 'organization.update', scope: 'organization' },
   // The organization itself (ADR 0037, section 8): the target is its id, the name typed its slug.
   // Owners only; checked by the control plane only.
