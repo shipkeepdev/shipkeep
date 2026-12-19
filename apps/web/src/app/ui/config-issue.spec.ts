@@ -24,6 +24,7 @@ describe('configuration messages in French (#273)', () => {
       ['must NOT be valid', "n'est pas autorisé ici"],
       ['must be at most 256 CPUs', 'doit être au plus 256 CPU'],
       ['must be between 6Mi and 1Ti', 'doit être entre 6Mi et 1Ti'],
+      ['is already declared in databases', 'est déjà une variable de databases'],
       [
         'must be 1 with volumes: two containers writing the same files would corrupt them',
         'doit être 1 avec des volumes : deux conteneurs qui écrivent dans les mêmes fichiers les corrompraient',

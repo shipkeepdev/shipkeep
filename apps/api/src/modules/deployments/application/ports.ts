@@ -2,8 +2,11 @@ import type { Actor, DeploymentState, Secret } from '@shipkeep/domain';
 import type { ActionRequest } from '@shipkeep/proto-ts';
 import type { RegistryLogin } from '../../registries/domain/registry-credential';
 
-import type { Application } from '../../apps/domain/application';
+import type { ShipkeepConfig } from '@shipkeep/config-schema';
+
+import type { Application, ApplicationTarget } from '../../apps/domain/application';
 import type { AgentActionView } from '../../fleet/domain/agent-action';
+import type { ReferencedDatabase } from '../domain/databases';
 import type {
   AddressKey,
   HeldAddress,
@@ -113,6 +116,25 @@ export interface StoredAllocation extends Allocation {
   readonly serverRemoved?: boolean;
 }
 
+export const REFERENCED_DATABASES = Symbol('ReferencedDatabases');
+/** The managed databases an application refers to (ADR 0038). Runs inside `runTenant`. */
+export interface ReferencedDatabases {
+  /** Those of the environment that the configuration names; one it does not have is left out. */
+  of(
+    environment: ApplicationTarget,
+    config: ShipkeepConfig,
+  ): Promise<readonly ReferencedDatabase[]>;
+  /**
+   * The connection string of each variable of `databases`, for a container to get. Refused when
+   * one of them is not there any more.
+   */
+  connections(
+    environment: ApplicationTarget,
+    config: ShipkeepConfig,
+    zone: string,
+  ): Promise<ReadonlyMap<string, Secret>>;
+}
+
 export const PIPELINE_STORE = Symbol('PipelineStore');
 /** What the pipeline worker reads and writes; every method runs inside `runTenant`. */
 export interface PipelineStore {
@@ -136,6 +158,8 @@ export interface PipelineStore {
    * not finished reads as expired.
    */
   steps(deploymentId: string): Promise<Map<string, StepOutcome>>;
+  /** The same for the actions whose key starts with `prefix`, such as a database's operation. */
+  stepsUnder(prefix: string): Promise<Map<string, StepOutcome>>;
   nodes(organizationId: string): Promise<NodeView[]>;
   /**
    * The unreleased private address of each of these replicas that has one (ADR 0034), by

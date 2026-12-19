@@ -67,6 +67,7 @@ const FRENCH: readonly (readonly [RegExp, (match: RegExpExecArray) => string | n
     /^must be at least the timeout, (\w+) by default$/,
     (m) => `doit être au moins le délai d'attente, ${m[1]} par défaut`,
   ],
+  [/^is already declared in (env|secrets|databases)$/, (m) => `est déjà une variable de ${m[1]}`],
   [/^is too long to be counted$/, () => 'est trop long pour être compté'],
   [/^document exceeds (\d+) bytes$/, (m) => `le document dépasse ${m[1]} octets`],
   [/^invalid YAML$/, () => 'YAML invalide'],

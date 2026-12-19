@@ -55,6 +55,19 @@ const build = {
 const TASK = '019d0000-0000-7000-8000-0000000000c1';
 const task = { ...build, actionId: TASK, output: 'release' } as const;
 
+it("labels a managed database's line with the database, never as an application (ADR 0038)", () => {
+  const { applicationId: _application, ...place } = target;
+  const [record] = logRecords(
+    [entry({ line: 'database system is ready to accept connections' })],
+    [{ ...place, databaseId: 'd1' }],
+    scope,
+    NOW,
+    new LineKeys(),
+  );
+  expect(record).toMatchObject({ db: 'd1', env: 'e1', instance: '1' });
+  expect(record).not.toHaveProperty('app');
+});
+
 describe('build output (ADR 0032)', () => {
   it("is a container's line or an action's output, never both nor neither", () => {
     expect(validEntries([entry({ container: '', actionId: ACTION })])).toHaveLength(1);

@@ -181,6 +181,26 @@ describe('valueIssues', () => {
     );
   });
 
+  it('refuses a variable declared twice, in env, secrets or databases (ADR 0038)', () => {
+    const database = (env: string) => ({ ref: 'orders-db', env });
+    expect(
+      issues({
+        env: { LOG_LEVEL: 'info', TOKEN: 'x' },
+        secrets: ['TOKEN', 'API_KEY'],
+        databases: [database('LOG_LEVEL'), database('API_KEY'), database('URL'), database('URL')],
+      }),
+    ).toEqual([
+      { path: '/secrets/0', message: 'is already declared in env' },
+      { path: '/databases/0/env', message: 'is already declared in env' },
+      { path: '/databases/1/env', message: 'is already declared in secrets' },
+      { path: '/databases/3/env', message: 'is already declared in databases' },
+    ]);
+    // One database may have two names.
+    expect(
+      issues({ env: { A: '1' }, secrets: ['B'], databases: [database('C'), database('D')] }),
+    ).toEqual([]);
+  });
+
   it('is part of the validation every consumer runs', () => {
     expect(validateShipkeepConfig({ ...base, resources: { memory: '5Mi' } })).toEqual({
       ok: false,

@@ -140,7 +140,7 @@ describe('the allocation of a database with PostgreSQL', () => {
     ]);
   });
 
-  it('is no replica on the server’s page, nor a target of application metrics and logs', async () => {
+  it('is no replica on the server’s page, and labels its metrics and logs itself', async () => {
     const page = await fixture.get(`${fixture.root}/nodes/${nodeId}/replicas`).expect(200);
     expect((page.body as { items: { container: string }[] }).items).toEqual([
       expect.objectContaining({ container: REPLICA }),
@@ -150,7 +150,17 @@ describe('the allocation of a database with PostgreSQL', () => {
         .get<MetricsTargets>(METRICS_TARGETS)
         .onNode(fixture.organizationId, nodeId, [allocation.container, REPLICA], []),
     );
-    expect(targets.containers).toEqual([expect.objectContaining({ container: REPLICA })]);
+    expect(targets.containers).toHaveLength(2);
+    expect(targets.containers).toContainEqual(
+      expect.objectContaining({ container: REPLICA, applicationId }),
+    );
+    expect(targets.containers).toContainEqual({
+      container: allocation.container,
+      replica: 0,
+      projectId: fixture.projectId,
+      environmentId: fixture.environmentId,
+      databaseId: database.id,
+    });
   });
 
   it('keeps its /27, and answers to its name on the private network', async () => {
