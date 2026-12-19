@@ -580,6 +580,12 @@
     outline: 2px solid var(--color-rose);
     outline-offset: 2px;
   }
+  .auth-neutral input.check:focus-visible::before {
+    outline-color: var(--color-silver);
+  }
+  input.check[aria-invalid='true']::before {
+    border-color: rgb(255 92 92 / 70%);
+  }
   input.check:disabled::before {
     @apply border-[#24242a] bg-[#24242a];
   }
