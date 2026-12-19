@@ -1,5 +1,5 @@
 import { type ShipkeepConfig, volumePath } from '@shipkeep/config-schema';
-import { ConflictError, type PlacementRejection } from '@shipkeep/domain';
+import { ConflictError, type PlacementRejection, usageLevel } from '@shipkeep/domain';
 
 import { sizeBytes } from './container-plan';
 
@@ -23,6 +23,18 @@ export interface StoredVolume {
   readonly serverRemoved: boolean;
   /** Since when no release of the application mounts it. */
   readonly detachedAt: Date | null;
+}
+
+interface Named {
+  readonly id: string;
+  readonly name: string;
+}
+/** A volume with whose it is, as its server's page and the Overview show it. */
+export interface OwnedVolume extends StoredVolume {
+  /** Null for a database's, and once its application is deleted. */
+  readonly application: Named | null;
+  readonly project: Named;
+  readonly environment: Named;
 }
 
 /** One of a release's `volumes`, as its containers mount it. */
@@ -77,6 +89,26 @@ export function declaredSizes(config: ShipkeepConfig): Map<string, number> {
 /** What a volume has not used yet of `size`: all of it before it was measured. */
 export function unusedBytes(volume: Pick<StoredVolume, 'usedBytes'>, size: number): number {
   return Math.max(0, size - (volume.usedBytes ?? 0));
+}
+
+/**
+ * The volumes in the order people look for them: the fullest first, those never measured last.
+ * `high` keeps those to warn about: from 80 % of their size, and mounted, since a detached one
+ * does not grow.
+ */
+export function fullest<
+  T extends Pick<StoredVolume, 'id' | 'name' | 'sizeBytes' | 'usedBytes' | 'detachedAt'>,
+>(volumes: readonly T[], usage?: 'high'): T[] {
+  const share = ({ usedBytes, sizeBytes }: T) => (usedBytes === null ? -1 : usedBytes / sizeBytes);
+  return volumes
+    .filter(
+      (volume) =>
+        !usage ||
+        (volume.detachedAt === null && usageLevel(volume.usedBytes, volume.sizeBytes) !== 'ok'),
+    )
+    .sort(
+      (a, b) => share(b) - share(a) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+    );
 }
 
 /**

@@ -60,6 +60,7 @@ import { ExecSessionController } from './interface/exec-session.controller';
 import { ExecSocket } from './interface/exec-socket';
 import { UntrackedContainers } from './application/untracked-containers';
 import { NodeReplicasController } from './interface/node-replicas.controller';
+import { OrganizationVolumesController } from './interface/organization-volumes.controller';
 import { QuotasModule } from '../quotas/quotas.module';
 import { LegalModule } from '../legal/legal.module';
 
@@ -80,7 +81,12 @@ import { LegalModule } from '../legal/legal.module';
     RegistriesModule,
     OperationsModule,
   ],
-  controllers: [DeploymentController, NodeReplicasController, ExecSessionController],
+  controllers: [
+    DeploymentController,
+    NodeReplicasController,
+    OrganizationVolumesController,
+    ExecSessionController,
+  ],
   providers: [
     DeploymentCommands,
     UntrackedContainers,
