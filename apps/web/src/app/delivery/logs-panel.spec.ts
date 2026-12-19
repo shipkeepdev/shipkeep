@@ -7,6 +7,7 @@ import {
   DeliveryApi,
   type EnvironmentRef,
   type LogLine,
+  type LogOwner,
 } from './delivery-api';
 import { LogsPanel } from './logs-panel';
 import { FORWARD_ROUNDS } from './logs-view';
@@ -34,7 +35,9 @@ interface Driven {
   lines(): LogLine[];
 }
 
-function mount(logs: (query: Query) => Promise<ApplicationLogs>) {
+const APPLICATION: LogOwner = { applicationId: '01900000-0000-7000-8000-0000000000a1' };
+
+function mount(logs: (query: Query) => Promise<ApplicationLogs>, owner: LogOwner = APPLICATION) {
   const asked: Query[] = [];
   TestBed.configureTestingModule({
     imports: [LogsPanel],
@@ -53,13 +56,18 @@ function mount(logs: (query: Query) => Promise<ApplicationLogs>) {
   TestBed.inject(I18n).use('en');
   const fixture = TestBed.createComponent(LogsPanel);
   fixture.componentRef.setInput('environment', environment);
-  fixture.componentRef.setInput('owner', {
-    applicationId: '01900000-0000-7000-8000-0000000000a1',
-  });
+  fixture.componentRef.setInput('owner', owner);
   // Not shown: the test drives the reads itself, instead of the live timer.
   fixture.componentRef.setInput('active', false);
   fixture.detectChanges();
-  return { panel: fixture.componentInstance as unknown as Driven, asked };
+  return {
+    panel: fixture.componentInstance as unknown as Driven,
+    asked,
+    element: () => {
+      fixture.detectChanges();
+      return fixture.nativeElement as HTMLElement;
+    },
+  };
 }
 
 describe('the logs panel', () => {
@@ -131,5 +139,40 @@ describe('the logs panel', () => {
     expect(tick?.stream).toBe('stderr');
     expect(tick?.from).toBeUndefined();
     expect(panel.lines().map((l) => l.stream)).toEqual(['stderr']);
+  });
+
+  it('shows the level of a database’s lines, where an application has its stream', async () => {
+    const lines = [
+      { ...line(3_000, 'stderr'), line: '2026-11-25 12:00:03.000 UTC [9] ERROR:  no such table' },
+      { ...line(2_000, 'stderr'), line: '2026-11-25 12:00:02.000 UTC [1] LOG:  ready' },
+      { ...line(1_000), line: 'Skipping initialization' },
+    ];
+    const answer = () => Promise.resolve({ kept: true, lines });
+    /** The cells of each row after its time. */
+    const cells = (element: HTMLElement) =>
+      [...element.querySelectorAll('[role="log"] > div')].map((row) =>
+        [...row.children].slice(1).map((cell) => cell.textContent.trim()),
+      );
+    const filters = (element: HTMLElement) =>
+      [...element.querySelectorAll('button')].map((button) => button.textContent.trim());
+    const database = mount(answer, { databaseId: '01900000-0000-7000-8000-0000000000b1' });
+    await database.panel.load(true);
+    const shown = database.element();
+    expect(cells(shown)).toEqual([
+      ['ERROR', 'no such table'],
+      ['LOG', 'ready'],
+      ['', 'Skipping initialization'],
+    ]);
+    // Only what deserves attention has a color: the engine writes everything to stderr.
+    expect(
+      [...shown.querySelectorAll('[role="log"] .text-rose')].map((e) => e.textContent),
+    ).toEqual(['ERROR', expect.stringContaining('no such table')]);
+    expect(filters(shown)).toEqual(['live']);
+
+    TestBed.resetTestingModule();
+    const application = mount(answer);
+    await application.panel.load(true);
+    expect(cells(application.element())[0]).toEqual(['r0', 'stderr', lines[0]?.line]);
+    expect(filters(application.element())).toEqual(['All', 'stdout', 'stderr', 'live']);
   });
 });

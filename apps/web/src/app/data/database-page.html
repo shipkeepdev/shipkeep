@@ -68,7 +68,7 @@
 
         @if (refusal() ?? runner.problem(); as problem) {
           <div class="alert flex-wrap items-center" role="alert">
-            <span class="min-w-[200px] flex-1">{{ problem | t }}</span>
+            <span class="min-w-[200px] flex-1 max-sm:basis-full">{{ problem | t }}</span>
             <a class="btn btn-xs" [routerLink]="['/orgs', organizationId(), 'servers']">{{
               'Servers' | t
             }}</a>
@@ -76,7 +76,7 @@
         }
         @if (failure(); as why) {
           <div class="alert flex-wrap items-center" role="alert">
-            <div class="flex min-w-[200px] flex-1 flex-col gap-1">
+            <div class="flex min-w-[200px] flex-1 max-sm:basis-full flex-col gap-1">
               <span>{{ why }}</span>
               <span class="text-fg3">{{
                 'Nothing was undone: its data, its address and its server are kept. Starting it tries again from there.'
@@ -89,7 +89,7 @@
           </div>
         } @else if (s?.down) {
           <div class="alert flex-wrap items-center" role="alert">
-            <span class="min-w-[200px] flex-1">{{
+            <span class="min-w-[200px] flex-1 max-sm:basis-full">{{
               'Its server says that its container stopped by itself. The agent starts it again; its last lines say why.'
                 | t
             }}</span>
