@@ -469,9 +469,19 @@ func TestRecoverCancelsAnOperationThatNeverStarted(t *testing.T) {
 	}
 }
 
-// ADR 0032: a build runs in its own lane, so the server's other actions go on meanwhile, while two
-// builds, like two other actions, still run one at a time.
+// ADR 0032, ADR 0038: a build and a copy each run in their own lane, so the server's other actions
+// go on meanwhile, while two builds, or two copies, like two other actions, run one at a time.
 func TestLanesRunSideBySideAndEachOneAtATime(t *testing.T) {
+	for _, long := range []struct {
+		lane Lane
+		kind string
+	}{{BuildLane, "build_image"}, {CopyLane, "dump_database"}} {
+		t.Run(long.kind, func(t *testing.T) { lanesRunSideBySide(t, long.lane, long.kind) })
+	}
+}
+
+func lanesRunSideBySide(t *testing.T, long Lane, kind string) {
+	t.Helper()
 	store, err := Open(t.Context(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -500,33 +510,38 @@ func TestLanesRunSideBySideAndEachOneAtATime(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := store.Execute(t.Context(), operation(1, "build_image"), blocking("build", BuildLane), nil)
+		_, err := store.Execute(t.Context(), operation(1, kind), blocking("long", long), nil)
 		done <- err
 	}()
 	<-held
-	// While the build runs, an action of the default lane runs to the end.
-	var ranDefault bool
+	// While it runs, an action of every other lane runs to the end.
 	bounded, stop := context.WithTimeout(t.Context(), 5*time.Second)
 	defer stop()
-	if op, err := store.Execute(bounded, operation(2, "create_container"), quick(DefaultLane, &ranDefault), nil); err != nil || op.State != Succeeded || !ranDefault {
-		t.Fatalf("default lane blocked by a build: %v %v", op.State, err)
+	for lane := range laneCount {
+		var ran bool
+		if lane == long {
+			continue
+		}
+		if op, err := store.Execute(bounded, operation(10+int(lane), "create_container"), quick(lane, &ran), nil); err != nil || op.State != Succeeded || !ran {
+			t.Fatalf("lane %d blocked by lane %d: %v %v", lane, long, op.State, err)
+		}
 	}
-	// A second build waits for the first.
+	// A second one waits for the first.
 	waiting, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	var ranBuild bool
-	if _, err := store.Execute(waiting, operation(3, "build_image"), quick(BuildLane, &ranBuild), nil); err == nil || ranBuild {
-		t.Fatalf("two builds ran at once: %v", err)
+	var ranSecond bool
+	if _, err := store.Execute(waiting, operation(3, kind), quick(long, &ranSecond), nil); err == nil || ranSecond {
+		t.Fatalf("two of one lane ran at once: %v", err)
 	}
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if op, err := store.Execute(t.Context(), operation(4, "build_image"), quick(BuildLane, &ranBuild), nil); err != nil || op.State != Succeeded || !ranBuild {
-		t.Fatalf("build after the first: %v %v", op.State, err)
+	if op, err := store.Execute(t.Context(), operation(4, kind), quick(long, &ranSecond), nil); err != nil || op.State != Succeeded || !ranSecond {
+		t.Fatalf("the one after the first: %v %v", op.State, err)
 	}
 	// A lane this agent does not know is refused before anything is recorded.
-	if _, err := store.Execute(t.Context(), operation(5, "build_image"), Plan{Version: "v1", Lane: laneCount, Steps: quick(BuildLane, &ranBuild).Steps}, nil); err == nil {
+	if _, err := store.Execute(t.Context(), operation(5, kind), Plan{Version: "v1", Lane: laneCount, Steps: quick(long, &ranSecond).Steps}, nil); err == nil {
 		t.Fatal("an unknown lane was accepted")
 	}
 }

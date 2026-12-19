@@ -8,9 +8,13 @@ import { createGrpcTransport } from '@connectrpc/connect-node';
 import type { INestApplication } from '@nestjs/common';
 import * as x509 from '@peculiar/x509';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import { Secret } from '@shipkeep/domain';
 import {
+  type ActionRequest,
+  ActionUpdateSchema,
   AgentGatewayService,
   type ConnectRequestSchema,
+  DumpDatabaseSchema,
   EnsureNetworkSchema,
   OperationState,
 } from '@shipkeep/proto-ts';
@@ -25,6 +29,7 @@ import { resetDatabase } from '../../testing/reset-database';
 
 import { AgentActions } from './application/agent-actions';
 import { IssueJoinToken } from './application/issue-join-token';
+import { type CopyToSign, TransferSigning } from './application/transfer-signing';
 import {
   createCaCertificate,
   createNodeCertificate,
@@ -578,6 +583,82 @@ describe('agent gateway over real HTTP/2 TLS and PostgreSQL', () => {
       code: Code.InvalidArgument,
       rawMessage: 'invalid certificate request',
     });
+  });
+
+  it('signs parts for the node that runs the copy, and for no other', async () => {
+    const [owner, other] = [await enroll('copies-owner'), await enroll('copies-other')];
+    const actions = app.get(AgentActions);
+    const queue = async (key: string, action: ActionRequest['action'], deadline = 60_000) =>
+      (
+        await actions.enqueue({
+          organizationId: org,
+          nodeId: owner.result.nodeId,
+          idempotencyKey: key,
+          action,
+          deadline: new Date(Date.now() + deadline),
+          actor: { kind: 'system' },
+        })
+      ).id;
+    const dump = {
+      case: 'dumpDatabase' as const,
+      value: create(DumpDatabaseSchema, { containerId: 'sk-db-r1-0', database: 'app' }),
+    };
+    const copy = await queue('test:dump', dump);
+    const network = await queue('test:not-a-copy', {
+      case: 'ensureNetwork',
+      value: create(EnsureNetworkSchema, { name: 'sk-test' }),
+    });
+    const late = await queue('test:late', dump, 1);
+    const ask = (actionId: string, credentials?: { cert: string; key: string }, change = {}) =>
+      client(credentials).signTransfer({ actionId, firstPart: 1, count: 2, ...change });
+    // No backup can run yet: nothing is signed, even for the copy's own node.
+    await expect(ask(copy, owner)).rejects.toMatchObject({ code: Code.NotFound });
+
+    const signed: CopyToSign[] = [];
+    app.get(TransferSigning).use({
+      sign: (asked) => {
+        signed.push(asked);
+        return Promise.resolve(
+          [asked.firstPart, asked.firstPart + 1].map((number) => ({
+            number,
+            url: new Secret(`https://s3.example.com/backups/a?partNumber=${String(number)}`),
+          })),
+        );
+      },
+    });
+    const answer = await ask(copy, owner);
+    expect(answer.parts.map(({ number, url }) => [number, url])).toEqual([
+      [1, 'https://s3.example.com/backups/a?partNumber=1'],
+      [2, 'https://s3.example.com/backups/a?partNumber=2'],
+    ]);
+    expect(answer.validFor?.seconds).toBe(900n);
+    expect(signed).toMatchObject([
+      { organizationId: org, nodeId: owner.result.nodeId, actionId: copy, kind: 'dumpDatabase' },
+    ]);
+    // Another server's copy, an action that copies nothing, one past its deadline and one that
+    // does not exist get the same answer, and none reaches the signer.
+    for (const [actionId, credentials] of [
+      [copy, other],
+      [network, owner],
+      [late, owner],
+      ['0192f0c0-0000-7000-8000-0000000000ff', owner],
+    ] as const)
+      await expect(ask(actionId, credentials)).rejects.toMatchObject({
+        code: Code.NotFound,
+        rawMessage: 'transfer not found',
+      });
+    for (const change of [{ firstPart: 0 }, { firstPart: 10_000 }, { count: 33 }])
+      await expect(ask(copy, owner, change)).rejects.toMatchObject({ code: Code.InvalidArgument });
+    await expect(ask(copy)).rejects.toMatchObject({ code: Code.Unauthenticated });
+    // Once it ended, its URLs are not renewed.
+    await actions.record(
+      { organizationId: org, nodeId: owner.result.nodeId, serial: '' },
+      create(ActionUpdateSchema, { actionId: copy, state: OperationState.FAILED }),
+    );
+    await expect(ask(copy, owner)).rejects.toMatchObject({ code: Code.NotFound });
+    await revoke(owner.result.nodeId);
+    await expect(ask(copy, owner)).rejects.toMatchObject({ code: Code.Unauthenticated });
+    expect(signed).toHaveLength(1);
   });
 
   it('delivers queued actions on every stream until the agent reports a final state', async () => {

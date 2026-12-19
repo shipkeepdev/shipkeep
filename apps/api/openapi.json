@@ -8552,6 +8552,7 @@
               "builder_unavailable",
               "database_not_ready",
               "database_missing",
+              "copy_running",
               "unknown",
               null
             ],
@@ -11208,6 +11209,7 @@
               "builder_unavailable",
               "database_not_ready",
               "database_missing",
+              "copy_running",
               "unknown",
               null
             ]
