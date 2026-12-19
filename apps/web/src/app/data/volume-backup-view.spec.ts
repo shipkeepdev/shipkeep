@@ -6,6 +6,7 @@ import { LEVELS } from './backup-view';
 import {
   backupCell,
   failureOfRestore,
+  isNews,
   lastRestore,
   restoreRequest,
   volumeRefusalOf,
@@ -120,6 +121,10 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
       });
       expect(FR[failureOfRestore(failure)], failure).toBeTruthy();
     }
+    const failed = lastRestore([of({ state: 'failed', endedAt: '2026-12-19T10:20:00.000Z' })]);
+    const days = (n: number) => Date.parse('2026-12-19T10:20:00.000Z') + n * 24 * 3_600_000;
+    expect(failed && [isNews(failed, days(6)), isNews(failed, days(8))]).toEqual([true, false]);
+    expect(going && isNews(going, days(30))).toBe(true);
     // Words this version does not know are not shown as they are.
     expect(failureOfRestore('<b>odd</b>')).not.toContain('odd');
   });

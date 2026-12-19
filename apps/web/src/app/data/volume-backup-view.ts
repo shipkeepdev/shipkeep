@@ -63,6 +63,7 @@ export interface LastRestore {
   readonly deploymentId: string | null;
   readonly stage: VolumeRestore['state'];
   readonly failure: string | null;
+  readonly endedAt: string | null;
 }
 /** The last restore into an application: one deployment brings several volumes back. */
 export function lastRestore(restores: readonly VolumeRestore[]): LastRestore | null {
@@ -78,8 +79,15 @@ export function lastRestore(restores: readonly VolumeRestore[]): LastRestore | n
     deploymentId: latest.deploymentId,
     stage: latest.state,
     failure: latest.failure,
+    endedAt: latest.endedAt,
   };
 }
+
+/** How long a page says that a restore changed nothing: the list of deployments keeps it. */
+const FAILURE_SHOWN_MS = 7 * 24 * 3_600_000;
+/** Whether the last restore is worth saying: it goes on, or changed nothing lately. */
+export const isNews = ({ stage, endedAt }: LastRestore, now = Date.now()): boolean =>
+  stage !== 'succeeded' && (endedAt === null || now - Date.parse(endedAt) < FAILURE_SHOWN_MS);
 
 const CANCELLED =
   'The deployment that brought the data back was cancelled. The app runs on the data it had.';

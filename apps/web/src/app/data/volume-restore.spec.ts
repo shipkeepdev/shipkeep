@@ -178,9 +178,6 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
     );
     expect(panel.find('Move the app')?.disabled).toBe(true);
     await panel.write('volume-restore-server', 's2');
-    await panel.write('restore-of-cache', '');
-    expect(panel.text()).toContain('Choose one for: cache.');
-    await panel.write('restore-of-cache', 'c1');
     await panel.press('Move the app');
     expect(sent[0]?.[2]).toEqual({
       serverId: 's2',
@@ -215,6 +212,56 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
     await panel.write('volume-restore-server', '');
     expect(panel.text()).not.toContain('On another server');
     expect(panel.find('Restore in place')?.disabled).toBe(false);
+  });
+
+  it('leaves to the person what only a deleted volume left', async () => {
+    stored[uploads.id] = [];
+    const panel = await open(null);
+    await panel.write('volume-restore-name', 'web');
+    await panel.write('volume-restore-server', 's2');
+    expect(panel.text()).toContain('Choose one for: uploads.');
+    expect(panel.find('Move the app')?.disabled).toBe(true);
+    await panel.write('restore-of-uploads', 'old');
+    expect(panel.text()).not.toContain('Choose one for');
+    expect(panel.find('Move the app')?.disabled).toBe(false);
+  });
+
+  it('takes back what it filled for a move, and keeps what the person chose', async () => {
+    const asked = () => sent.at(-1)?.[2];
+    const panel = await open(of('u1', uploads));
+    await panel.write('volume-restore-name', 'web');
+    await panel.write('volume-restore-server', 's2');
+    expect(panel.value('restore-of-cache')).toBe('c1');
+    // Back to its own server: nobody chose anything for the other volume, so it stays as it is.
+    await panel.write('volume-restore-server', '');
+    expect(panel.value('restore-of-cache')).toBe('');
+    await panel.press('Restore in place');
+    expect(asked()).toEqual({ volumes: [{ name: 'uploads', backupId: 'u1' }] });
+
+    // One picked by hand meanwhile is the person's, wherever the app goes.
+    await panel.write('volume-restore-server', 's2');
+    stored['v2'] = [of('c2', cache), of('c1', cache)];
+    await panel.write('restore-of-cache', 'c1');
+    await panel.write('volume-restore-server', '');
+    expect(panel.value('restore-of-cache')).toBe('c1');
+    await panel.press('Restore in place');
+    expect(asked()).toEqual({
+      volumes: [
+        { name: 'uploads', backupId: 'u1' },
+        { name: 'cache', backupId: 'c1' },
+      ],
+    });
+  });
+
+  it('fills nothing when a backup ends while the app stays on its server', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    stored['v2'] = [of('c2', cache, { state: 'copying', endedAt: null })];
+    const panel = await open(of('u1', uploads));
+    stored['v2'] = [of('c2', cache)];
+    vi.advanceTimersByTime(3000);
+    await panel.settle();
+    expect(panel.root.querySelectorAll('#restore-of-cache option')).toHaveLength(2);
+    expect(panel.value('restore-of-cache')).toBe('');
   });
 
   it('asks nothing while its server does not answer: the restore would wait for it', async () => {

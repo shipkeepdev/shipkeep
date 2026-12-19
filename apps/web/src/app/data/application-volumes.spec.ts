@@ -269,11 +269,18 @@ describe('the persistent storage of an application (ADR 0038)', () => {
       `deployments/${RESTORED_VOLUME.deploymentId ?? ''}`,
     );
     expect(page.find('Move to another server')?.disabled).toBe(true);
-    restores = [{ ...RESTORED_VOLUME, state: 'failed', failure: 'secret words' }];
+    restores = [
+      { ...RESTORED_VOLUME, state: 'failed', failure: 'secret words', endedAt: hours(7 * 24 - 1) },
+    ];
     page.fixture.componentRef.setInput('revision', 1);
     await page.settle();
     expect(page.text()).toContain('changed nothing.');
     expect(page.text()).not.toContain('secret words');
+    // A week later, the list of deployments alone still says it.
+    restores = [{ ...restores[0], endedAt: hours(7 * 24 + 1) }];
+    page.fixture.componentRef.setInput('revision', 3);
+    await page.settle();
+    expect(page.text()).not.toContain('The restore of');
     restores = [RESTORED_VOLUME];
     page.fixture.componentRef.setInput('revision', 2);
     await page.settle();
