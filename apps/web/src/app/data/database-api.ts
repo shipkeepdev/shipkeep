@@ -117,16 +117,14 @@ export class DatabaseApi extends WorkspaceApi {
       }),
     );
   }
-  /** The last 100 of the whole environment, those of deleted databases included. */
-  async environmentBackups(environment: EnvironmentRef): Promise<readonly Backup[]> {
-    return (
-      await this.required(() =>
-        this.client.GET(
-          '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/backups',
-          { params: { path: environment } },
-        ),
-      )
-    ).items;
+  /** Those of the environment's deleted databases, the last 100: the live ones do not count. */
+  orphanBackups(environment: EnvironmentRef): Promise<Schema<'BackupListDto'>> {
+    return this.required(() =>
+      this.client.GET(
+        '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/backups',
+        { params: { path: environment, query: { deleted: 'true' } } },
+      ),
+    );
   }
   /** Deletes a backup that has ended, once the control plane accepted its database's name. */
   async removeBackup(environment: EnvironmentRef, backupId: string, name: string): Promise<void> {

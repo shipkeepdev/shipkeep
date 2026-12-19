@@ -27,6 +27,8 @@ describe('the Databases pages (ADR 0038)', () => {
   let harness: RouterTestingHarness;
   let routes: Partial<Record<string, () => Response>>;
   let sent: string[];
+  /** Every address asked, with its query. */
+  let asked: string[];
   let copied: string[];
   let database: Database;
   /** What a POST that has no route of its own gets. */
@@ -34,6 +36,7 @@ describe('the Databases pages (ADR 0038)', () => {
 
   beforeEach(async () => {
     sent = [];
+    asked = [];
     copied = [];
     database = DATABASE;
     answer = undefined;
@@ -76,7 +79,9 @@ describe('the Databases pages (ADR 0038)', () => {
         {
           provide: IDENTITY_FETCH,
           useValue: (request: Request) => {
-            const call = `${request.method} ${new URL(request.url).pathname}`;
+            const { pathname, search } = new URL(request.url);
+            const call = `${request.method} ${pathname}`;
+            asked.push(`${pathname}${search}`);
             if (request.method === 'POST') sent.push(call);
             if (request.method === 'POST' && answer) return answer(request);
             return Promise.resolve(routes[call]?.() ?? json({}, 404));
@@ -589,14 +594,12 @@ describe('the Databases pages (ADR 0038)', () => {
       });
       routes[`GET ${E}/backups`] = () =>
         json({
-          items: [
-            good,
-            of('pg-ancienne-1', 'o1'),
-            of('pg-ancienne-1', 'o2'),
-            of('pg-ancienne-2', 'o3'),
-          ],
+          items: [of('pg-ancienne-1', 'o1'), of('pg-ancienne-1', 'o2'), of('pg-ancienne-2', 'o3')],
+          truncated: true,
         });
       await open(`/orgs/${ORG}/databases`);
+      // Asked for apart: those of live databases would fill the list (the API's own test).
+      expect(asked).toContain(`${E}/backups?deleted=true`);
       const section = () => element().querySelector('[aria-labelledby=orphans-title]');
       const rows = [...(section()?.querySelectorAll('li') ?? [])].map((row) =>
         row.textContent.replace(/\s+/g, ' '),
@@ -604,6 +607,9 @@ describe('the Databases pages (ADR 0038)', () => {
       expect(rows).toHaveLength(2);
       expect(rows[0]).toContain('PostgreSQL 18 · Client Lumen · production · 2 good backups');
       expect(rows[1]).toContain('1 good backup');
+      expect(section()?.textContent).toContain(
+        'Only the 100 latest are listed for Client Lumen · production.',
+      );
       await press('Show');
       expect(section()?.querySelectorAll('ul ul li')).toHaveLength(2);
       // Who does not administer the environment reads them, without a button that fails.

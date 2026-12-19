@@ -11,6 +11,7 @@ import {
 
 import { AccessApi } from '../access/access-api';
 import { type EnvironmentRef } from '../delivery/delivery-api';
+import { Icon } from '../shell/icon';
 import { T } from '../ui/i18n';
 
 import { BackupHistory } from './backup-history';
@@ -34,7 +35,7 @@ interface Left {
  */
 @Component({
   selector: 'sk-orphan-backups',
-  imports: [BackupHistory, T],
+  imports: [BackupHistory, Icon, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col gap-3 empty:hidden' },
   template: `
@@ -88,6 +89,15 @@ interface Left {
             }
           </ul>
         }
+        @for (place of cut(); track place) {
+          <div class="note">
+            <sk-icon name="info-circle" class="text-mute" />
+            <span>{{
+              'Only the 100 latest are listed for {place}. The older ones show once you delete some.'
+                | t: { place }
+            }}</span>
+          </div>
+        }
       </section>
     }
   `,
@@ -98,6 +108,8 @@ export class OrphanBackups {
   readonly organizationId = input.required<string>();
   private readonly left = signal<readonly Left[]>([]);
   protected readonly unread = signal(false);
+  /** The environments that have more of them than one answer lists. */
+  protected readonly cut = signal<readonly string[]>([]);
   protected readonly open = signal<string | null>(null);
   protected readonly rows = computed(() =>
     this.left().map((left) => {
@@ -121,6 +133,7 @@ export class OrphanBackups {
       this.organizationId();
       untracked(() => {
         this.left.set([]);
+        this.cut.set([]);
         this.open.set(null);
         void this.load();
       });
@@ -137,12 +150,12 @@ export class OrphanBackups {
     if (!organizationId) return;
     try {
       const places = await this.api.places(organizationId);
+      const cut: string[] = [];
       const left = await Promise.all(
         places.map(async ({ project, environment }): Promise<readonly Left[]> => {
           const ref = { organizationId, projectId: project.id, environmentId: environment.id };
-          const orphans = (await this.api.environmentBackups(ref)).filter(
-            ({ databaseId }) => databaseId === null,
-          );
+          const { items: orphans, truncated } = await this.api.orphanBackups(ref);
+          if (truncated) cut.push(`${project.name} · ${environment.name}`);
           if (!orphans.length) return [];
           const administers = await this.access.administers(ref);
           // Two deleted databases may have had one name: each has its own folder in the bucket.
@@ -162,6 +175,7 @@ export class OrphanBackups {
         }),
       );
       if (load !== this.#loads) return;
+      this.cut.set(cut.sort());
       this.left.set(left.flat().sort((a, b) => a.name.localeCompare(b.name)));
       this.unread.set(false);
     } catch {

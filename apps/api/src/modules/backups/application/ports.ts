@@ -149,6 +149,9 @@ export type BackupChange = Partial<
 >;
 export const BACKUP_STORE = Symbol('BackupStore');
 /** Every method runs inside `runTenant` for the organization. */
+/** Where backups are looked for: a whole environment, one database, or (null) deleted ones. */
+export type BackupPlace = BackedUpEnvironment & { readonly databaseId?: string | null };
+
 export interface BackupStore {
   /** Records a backup with the random bytes of its first line, which the store encrypts. */
   insert(backup: Backup, secret: Secret): Promise<void>;
@@ -161,10 +164,11 @@ export interface BackupStore {
     id: string,
   ): Promise<Backup | undefined>;
   /**
-   * The latest backups, the last one first, of a database or of the whole environment, where those
-   * of deleted databases are found.
+   * The latest backups, the last one first, of a database or of the whole environment. A null
+   * `databaseId` keeps those of deleted databases, which those of live ones would otherwise push
+   * out of any list that stops somewhere.
    */
-  list(place: BackedUpEnvironment & Partial<BackedUpDatabase>, limit: number): Promise<Backup[]>;
+  list(place: BackupPlace, limit: number): Promise<Backup[]>;
   /** Whether a backup of the database has not ended. */
   underway(databaseId: string): Promise<boolean>;
   /** Whether a backup to the target has not ended. */

@@ -382,6 +382,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Last good backup: {age}.': 'Dernière sauvegarde réussie : {age}.',
   'Its backups could not be read.': "Ses sauvegardes n'ont pas pu être lues.",
   'Keep the backup': 'Garder la sauvegarde',
+  'Only the 100 latest are listed for {place}. The older ones show once you delete some.':
+    'Seules les 100 dernières sont listées pour {place}. Les plus anciennes apparaissent quand vous en supprimez.',
   'New database': 'Nouvelle base de données',
   'New environment name': 'Nom du nouvel environnement',
   'New owner': 'Nouveau propriétaire',

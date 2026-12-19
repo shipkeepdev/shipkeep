@@ -153,7 +153,7 @@ function purpose(id: string): string {
   return `backup:${id}:secret`;
 }
 
-/** The backups of one database, or of an environment, that nobody removed. */
+/** The backups of one database, of deleted ones (null) or of an environment, that nobody removed. */
 function within({
   organizationId,
   projectId,
