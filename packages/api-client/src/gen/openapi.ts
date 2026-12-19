@@ -1464,6 +1464,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/volumes": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listVolumes"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/github": {
         readonly parameters: {
             readonly query?: never;
@@ -3219,6 +3235,25 @@ export type components = {
              */
             readonly password: string;
             readonly token: string;
+        };
+        readonly VolumeDto: {
+            /**
+             * Format: date-time
+             * @description Since when no release mounts it; null while the application uses it.
+             */
+            readonly detachedAt: string | null;
+            /** Format: uuid */
+            readonly id: string;
+            /** @description Its name under `volumes` in the configuration. */
+            readonly name: string;
+            /** Format: uuid */
+            readonly nodeId: string;
+            /** @description The server that stores it, and runs the application. */
+            readonly nodeName: string;
+        };
+        readonly VolumeListDto: {
+            /** @description By name, detached ones included. */
+            readonly items: readonly components["schemas"]["VolumeDto"][];
         };
         readonly WrittenConfigChangeDto: {
             /** @description The pull request's branch, with via pull_request. */
@@ -5917,6 +5952,30 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["DeploymentDto"];
+                };
+            };
+        };
+    };
+    readonly listVolumes: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly applicationId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["VolumeListDto"];
                 };
             };
         };
