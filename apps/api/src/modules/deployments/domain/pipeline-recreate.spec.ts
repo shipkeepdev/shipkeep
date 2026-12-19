@@ -11,6 +11,7 @@ import {
   type StepState,
 } from './pipeline';
 import type { DeploymentRecord } from './release';
+import type { ReleaseVolume } from './volumes';
 
 /**
  * `deploy.strategy: recreate` (ADR 0038), against agents that keep their containers and routes:
@@ -48,6 +49,16 @@ const minimal: ShipkeepConfig = {
   run: { port: 3000 },
   deploy: { strategy: 'recreate' },
 };
+/** One replica that keeps files in two volumes: `recreate` without the configuration asking. */
+const withVolumes: ShipkeepConfig = {
+  ...full,
+  scale: { replicas: 1 },
+  deploy: { drain_timeout: '20s' },
+  volumes: [
+    { name: 'uploads', path: '/app/uploads' },
+    { name: 'cache', path: '/app/cache' },
+  ],
+};
 const replica = (release: number, index: number, nodeId: string): Allocation => ({
   index,
   nodeId,
@@ -75,6 +86,9 @@ class World {
   readonly routes = new Map<string, { hosts: readonly string[]; to: readonly string[] }>();
   readonly states: DeploymentState[] = ['queued'];
   readonly log: string[] = [];
+  /** The release's volumes: recorded once claimed, then made on the servers. */
+  volumes: ReleaseVolume[];
+  readonly made = new Set<string>();
   problem: string | null = null;
 
   constructor(
@@ -83,6 +97,7 @@ class World {
     readonly previousHosts: readonly string[] = config.domains ? [OLD_HOST] : [],
     readonly serving: readonly Allocation[] = previous,
   ) {
+    this.volumes = (config.volumes ?? []).map((volume) => ({ ...volume, dockerName: null }));
     this.deployment = {
       id: '0190f5a8-7b1c-7e2d-8f3a-00000000000d',
       organizationId: '0190f5a8-7b1c-7e2d-8f3a-00000000000e',
@@ -122,6 +137,7 @@ class World {
       previous: this.previous,
       previousHosts: this.previousHosts,
       serving: this.serving,
+      volumes: this.volumes,
       steps: new Map([...this.outcomes]),
     };
   }
@@ -139,6 +155,10 @@ class World {
         this.allocations = Array.from({ length: decision.replicas }, (_, index) =>
           replica(2, index, NODES[index % 2] ?? NODES[0]),
         );
+        return true;
+      case 'claim_volumes':
+        expect(decision.nodeId).toBe(NODES[0]);
+        this.volumes = this.volumes.map((v) => ({ ...v, dockerName: `sk-vol-${v.name}` }));
         return true;
       case 'run':
         for (const step of decision.steps) {
@@ -182,6 +202,8 @@ class World {
 
   /** The agent starts on an action: a release task then runs. */
   begin(asked: Asked) {
+    if (asked.step.kind === 'run_release_task' || asked.step.kind === 'create_container')
+      this.expectItsData(asked.step.container.volumes);
     if (asked.step.kind === 'run_release_task') this.change(TASK, 'running');
     this.set({ ...asked, state: 'running' });
   }
@@ -223,6 +245,9 @@ class World {
   private act(step: PipelineStep): boolean {
     this.log.push(step.key.split(':').slice(2).join(':'));
     switch (step.kind) {
+      case 'ensure_volume':
+        this.made.add(step.volume);
+        return true;
       case 'create_container':
         this.change(step.container.name, 'created');
         return true;
@@ -266,6 +291,14 @@ class World {
     for (const { to } of this.routes.values())
       if (state === 'stopped' && to.includes(container))
         throw new Error(`${container} stopped while a route serves it`);
+  }
+
+  /** No container of the release is ever made without every volume, already there. */
+  private expectItsData(mounted: readonly { name: string; path: string }[]) {
+    const wanted = (this.config.volumes ?? []).map((v) => `sk-vol-${v.name} ${v.path}`);
+    const found = mounted.map(({ name, path }) => `${name} ${path}`);
+    if (found.join() !== wanted.join() || mounted.some(({ name }) => !this.made.has(name)))
+      throw new Error(`a container without its data: ${found.join() || 'nothing mounted'}`);
   }
 
   /** The servers as they were before the deployment, and the application free again. */
@@ -367,8 +400,44 @@ describe('a recreate deployment (ADR 0038)', () => {
     expect(internal.log.filter((step) => step.startsWith('stop'))).toHaveLength(2);
   });
 
+  it('makes the volumes before anything stops, then mounts them in the task and the replica', () => {
+    const world = simulate(new World(withVolumes));
+    expect(world.deployment.state).toBe('succeeded');
+    const steps = world.log.map((step) => step.split(':').slice(0, 2).join(':'));
+    expect(steps.slice(0, 8)).toEqual([
+      `net:${NODES[0]}`,
+      `pull:${NODES[0]}`,
+      'volume:uploads',
+      'volume:cache',
+      `page:${NODES[0]}`,
+      `page:${OLD_NODE}`,
+      `stop:${PREVIOUS[0]?.container ?? ''}`,
+      `stop:${PREVIOUS[1]?.container ?? ''}`,
+    ]);
+  });
+
+  it('never makes a container without its data, nor two replicas with volumes', () => {
+    const world = new World(withVolumes);
+    while (world.deployment.state !== 'releasing') {
+      world.decide();
+      for (const asked of world.unsettled()) world.finish(asked);
+    }
+    world.volumes = world.volumes.map((volume, index) =>
+      index ? volume : { ...volume, dockerName: null },
+    );
+    expect(() => plan(world.context())).toThrow(
+      expect.objectContaining({ code: 'volumes_not_there' }),
+    );
+    // A release made before the validators refused it.
+    const twice = simulate(new World({ ...withVolumes, scale: { replicas: 2 } }));
+    expect(twice.deployment.error).toBe(
+      'An application with volumes runs one replica: set scale.replicas to 1.',
+    );
+    twice.expectPrevious('two replicas');
+  });
+
   it('puts the previous release back when any step before the end of the switch fails', () => {
-    for (const config of [full, minimal])
+    for (const config of [full, minimal, withVolumes])
       for (const target of simulate(new World(config)).asked.keys())
         for (const [state, acts] of [
           ['compensated', false],
@@ -580,7 +649,7 @@ describe('recreate properties (ADR 0038)', () => {
       const next = random(seed);
       const pick = <T>(items: readonly T[]): T | undefined =>
         items[Math.floor(next() * items.length)];
-      const world = new World(next() < 0.7 ? full : minimal);
+      const world = new World(pick([full, minimal, withVolumes]) ?? full);
       const trouble = next() < 0.75;
       const refusals = new Map<string, number>();
       let idle = 0;

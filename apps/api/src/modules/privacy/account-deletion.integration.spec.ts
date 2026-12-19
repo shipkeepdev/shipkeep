@@ -641,6 +641,7 @@ describe('account deletion against PostgreSQL', () => {
       'logs',
       'metrics',
       'secrets',
+      'volumes',
     ]);
     // No secret material of the account, whatever its form.
     const stored = await admin.query<{ value: string }>(

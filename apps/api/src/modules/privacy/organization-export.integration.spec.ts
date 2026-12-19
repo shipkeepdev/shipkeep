@@ -208,6 +208,7 @@ describe('organization export against PostgreSQL', () => {
       'logs',
       'metrics',
       'secrets',
+      'volumes',
     ]);
     expect(byType('dpa_acceptance')).toEqual([
       expect.objectContaining({
