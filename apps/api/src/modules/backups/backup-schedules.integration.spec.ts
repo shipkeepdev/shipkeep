@@ -6,7 +6,8 @@ import { JobQueue } from '../../platform/jobs/job-queue';
 import { auditLog } from '../../testing/audit-log';
 import { runningDatabase, storedTarget } from '../../testing/backed-up-database';
 import { MemoryBackupStorage } from '../../testing/memory-backup-storage';
-import { tenantHttpFixture } from '../../testing/tenant-http';
+import { type TenantActor, tenantHttpFixture } from '../../testing/tenant-http';
+import { ApiTokenCommands } from '../identity/application/api-token-commands';
 
 import { BackupSchedules } from './application/backup-schedules';
 import { BACKUP_STORAGE } from './application/ports';
@@ -154,6 +155,96 @@ describe('the schedules of backups with PostgreSQL', () => {
     await ask('environmentViewer').expect(404);
     await ask('environmentDeveloper').expect(204);
     expect(await stored()).toBeDefined();
+  });
+
+  it('is changed and removed only by who may delete the database, once there is one', async () => {
+    const before = await stored();
+    const audited = async () =>
+      auditLog().count({ where: { action: { startsWith: 'database.backup_schedule_' } } });
+    const count = await audited();
+    const ask = async (actor: TenantActor, path: string, body: object) => {
+      await fixture.prisma.identityThrottle.deleteMany();
+      return fixture.post(`${database}/backup-schedule${path}`, actor, body);
+    };
+    const same = { cron: '0 3 * * *', keep: 14 };
+    // What would have retention remove the good backups of a database just emptied.
+    const changes: readonly (readonly [string, object])[] = [
+      ['', { ...same, keep: 1 }],
+      ['', { ...same, cron: '*/15 * * * *' }],
+      ['/remove', {}],
+    ];
+    for (const actor of ['projectDeveloper', 'environmentDeveloper'] as const) {
+      for (const [path, body] of changes) {
+        const refused = await ask(actor, path, body);
+        expect(refused.status, `${actor} ${path}`).toBe(403);
+        expect(refused.body).toMatchObject({
+          code: 'backup_schedule_protected',
+          detail: expect.stringMatching(/Only an administrator of the environment/) as string,
+        });
+      }
+      // The same again changes nothing.
+      expect((await ask(actor, '', same)).status).toBe(204);
+    }
+    for (const actor of [
+      'member',
+      'projectViewer',
+      'environmentViewer',
+      'restrictedAdmin',
+      'outsider',
+    ] as const)
+      for (const [path, body] of changes) {
+        // Those who may not deploy learn nothing of it.
+        expect((await ask(actor, path, body)).status, `${actor} ${path}`).toBe(404);
+      }
+    expect(await stored()).toEqual(before);
+    expect(await shown()).toMatchObject({ schedule: same });
+    expect(await audited()).toBe(count);
+    for (const [index, actor] of (
+      ['owner', 'admin', 'projectAdmin', 'environmentAdmin'] as const
+    ).entries())
+      expect((await ask(actor, '', { ...same, keep: 20 + index })).status, actor).toBe(204);
+    expect((await ask('environmentAdmin', '/remove', {})).status).toBe(204);
+    expect(await stored()).toBeUndefined();
+    expect((await ask('environmentDeveloper', '', same)).status).toBe(204);
+  });
+
+  it('is not changed by a token that may only deploy, whoever it belongs to', async () => {
+    const { token } = await fixture.app.get(ApiTokenCommands).create(
+      fixture.owner,
+      {
+        name: 'Deploys only',
+        expiresAt: new Date(Date.now() + HOUR),
+        scopes: [
+          {
+            permission: 'deploy.run',
+            organizationId: fixture.organizationId,
+            projectId: fixture.projectId,
+            environmentId: fixture.environmentId,
+          },
+        ],
+      },
+      fixture.password,
+      {},
+    );
+    const ask = (path: string, body: object) =>
+      fixture
+        .http()
+        .post(`${database}/backup-schedule${path}`)
+        .set('Authorization', `Bearer ${token.expose()}`)
+        .send(body);
+    await ask('', { cron: '0 3 * * *' }).expect(204);
+    for (const [path, body] of [
+      ['', { cron: '0 3 * * *', keep: 1 }],
+      ['/remove', {}],
+    ] as const)
+      expect((await ask(path, body).expect(403)).body).toMatchObject({
+        code: 'backup_schedule_protected',
+      });
+    expect(await shown()).toMatchObject({ schedule: { keep: 14 } });
+    // It sets the first one, as it deploys.
+    await post('/remove').expect(204);
+    await ask('', { cron: '0 3 * * *', keep: 7 }).expect(204);
+    expect(await shown()).toMatchObject({ schedule: { keep: 7 } });
   });
 
   it('makes one backup for each due time, by the system', async () => {

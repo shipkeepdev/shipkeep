@@ -3011,6 +3011,9 @@
         "responses": {
           "204": {
             "description": ""
+          },
+          "403": {
+            "description": "backup_schedule_protected: changing or removing a schedule takes database.delete too, since it decides which backups are kept."
           }
         },
         "security": [
@@ -3070,6 +3073,9 @@
         "responses": {
           "204": {
             "description": ""
+          },
+          "403": {
+            "description": "backup_schedule_protected: changing or removing a schedule takes database.delete too, since it decides which backups are kept."
           }
         },
         "security": [

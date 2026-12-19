@@ -54,6 +54,17 @@ const SPEC_7: Readonly<Partial<Record<string, readonly TenantActor[]>>> = {
   'member.manage@environment': ['owner', 'admin', 'projectAdmin', 'environmentAdmin'],
 };
 
+/**
+ * Routes whose command asks for a stronger permission than the route, once it knows what is there:
+ * it then answers 403 and says who can. Their own tests call them as every role.
+ */
+const STRONGER: Readonly<Record<string, readonly [permission: string, when: string]>> = {
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backup-schedule':
+    ['database.delete', 'to change the schedule there is; not for the first one'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backup-schedule/remove':
+    ['database.delete', 'always'],
+};
+
 function decision(route: RouteRow, actor: TenantActor): boolean {
   if (route.access?.kind !== 'tenant') throw new Error(`${route.path} is not a tenant route`);
   return allowsTenantAction(
@@ -91,6 +102,18 @@ function markdown(routes: readonly RouteRow[]): string {
       `| ${route.method} | \`${route.path}\` | ${access(route)} | ${route.bearer ?? '-'} | ${cells.join(' | ')} |`,
     );
   }
+  lines.push(
+    '',
+    '## Asked by the command itself',
+    '',
+    'These routes let in who the table says, then need a stronger permission: 403, with who can.',
+    '',
+    '| Route | Permission | When |',
+    '| --- | --- | --- |',
+    ...Object.entries(STRONGER).map(
+      ([route, [permission, when]]) => `| \`${route}\` | ${permission} | ${when} |`,
+    ),
+  );
   return `${lines.join('\n')}\n`;
 }
 
@@ -163,6 +186,11 @@ describe('route and role matrix', () => {
       else expect(route.bearer, route.path).toBe('profile.read');
       expect(route.path, route.path).not.toMatch(/\/(members|bindings|api-tokens)(\/|$)/);
     }
+  });
+
+  it('names routes that exist where a command asks for more than its route', () => {
+    const known = routes.map((route) => `${route.method} ${route.path}`);
+    for (const route of Object.keys(STRONGER)) expect(known).toContain(route);
   });
 
   it('keeps the generated matrix document current', async () => {
