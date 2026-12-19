@@ -33,15 +33,8 @@ import {
 import { RegistryGrants } from '../../registries/application/registry-grants';
 import { DOCKER_HUB_SERVER, type RegistryLogin } from '../../registries/domain/registry-credential';
 import { SECRET_STORE, type SecretStore } from '../../secrets/application/ports';
-import { CONTAINER_POOL } from '../../fleet/application/ports';
-import {
-  containerAddressOf,
-  containerBlockOf,
-  environmentSubnetOf,
-} from '../../fleet/domain/wireguard';
 import { containerName, type HealthPlan, healthPlan } from '../domain/container-plan';
-import { routedBlock } from '../domain/private-network-set';
-import { type ServerNetwork, serverNetwork } from '../domain/private-addresses';
+import { onNetwork } from '../domain/private-addresses';
 import {
   acceptsDockerHubCredentials,
   credentialServer,
@@ -49,14 +42,13 @@ import {
   pinnedReference,
 } from '../domain/image-reference';
 import {
-  NETWORK_WAIT_MS,
   type PipelineContext,
   type PipelineDecision,
   type PipelineStep,
   plan,
   recovery,
 } from '../domain/pipeline';
-import { type NodeView, placementRequest, schedulableNodes } from '../domain/placement';
+import { placementRequest, schedulableNodes } from '../domain/placement';
 import type { DeploymentRecord, Release } from '../domain/release';
 import { namedVolumes, releaseVolumes, type StoredVolume, volumesRefusal } from '../domain/volumes';
 import {
@@ -80,10 +72,9 @@ import {
   PIPELINE_STORE,
   type PipelineApplication,
   type PipelineStore,
-  type RoutedAddress,
 } from './ports';
 import { ApplicationVolumes } from './application-volumes';
-import { PrivateAddresses } from './private-addresses';
+import { WorkloadNetworks } from './workload-networks';
 
 /** Agent actions get an hour: release tasks and health probes are bounded well below it. */
 /** The states of a build action that has ended: its token is no longer needed. */
@@ -140,8 +131,7 @@ export class DeploymentPipeline {
     private readonly grants: RegistryGrants,
     @Inject(REGISTRY_SERVICE) private readonly registryHost: string,
     @Inject(BUILD_TOKENS) private readonly buildTokens: BuildTokens,
-    private readonly addresses: PrivateAddresses,
-    @Inject(CONTAINER_POOL) private readonly pool: string,
+    private readonly networks: WorkloadNetworks,
     private readonly volumes: ApplicationVolumes,
   ) {}
 
@@ -358,26 +348,14 @@ export class DeploymentPipeline {
     if (!application || !release) return undefined;
     let allocations = placed;
     // A replica with a private address runs on its environment's routed network (ADR 0034).
-    const routes = this.pool
-      ? await this.pipeline.routedAddresses(allocations.map((allocation) => allocation.id))
-      : new Map<string, RoutedAddress>();
+    const routes = await this.networks.routes(
+      allocations.map((allocation) => allocation.id),
+      now,
+    );
     const zone = routes.size ? await this.pipeline.zone(application.environmentId) : undefined;
     allocations = allocations.map((allocation) => {
-      const route = routes.get(allocation.id);
-      if (!route) return allocation;
-      const subnet = environmentSubnetOf(
-        containerBlockOf(this.pool, route.wireguardIp),
-        route.index,
-      );
-      return {
-        ...allocation,
-        routed: {
-          subnet,
-          address: containerAddressOf(subnet, route.host),
-          named: route.named,
-          waitedOut: now.getTime() - route.givenAt.getTime() > NETWORK_WAIT_MS,
-        },
-      };
+      const routed = routes.get(allocation.id);
+      return routed ? { ...allocation, routed } : allocation;
     });
     // A stop places nothing: every placed replica is one it removes, whatever its release. A
     // maintenance change places nothing either, and only changes the routes of every placed
@@ -465,18 +443,14 @@ export class DeploymentPipeline {
       const now = clock();
       // Where the environment's replicas run on its routed network, each takes one of its
       // addresses there, and a server that cannot serve that network takes none (ADR 0034).
-      const networks = await this.serverNetworks(application, nodes);
+      const networks = await this.networks.choose(application, nodes);
       const names = new Map(nodes.map((node) => [node.name, node.id]));
       // The data decides the server: only the one that stores every volume there is (ADR 0038).
       const stored = namedVolumes(config, await this.volumes.of(application.id));
       const scheduler = schedulableNodes(nodes, load, now).map((schedulable) => {
         const id = names.get(schedulable.name) ?? '';
         const held = stored.filter((volume) => volume.nodeId === id).map((volume) => volume.id);
-        const node = { ...schedulable, volumes: held };
-        const network = networks.get(id);
-        if (network?.kind === 'routed') return { ...node, freeAddresses: network.freeAddresses };
-        if (network?.kind === 'unready') return { ...node, privateNetworkUnready: true };
-        return node;
+        return onNetwork({ ...schedulable, volumes: held }, networks.get(id));
       });
       let request: PlacementRequest;
       let placed: ReturnType<typeof schedule>;
@@ -510,8 +484,15 @@ export class DeploymentPipeline {
       ) {
         // In the same transaction: a private network set run releases a /27 that no placed
         // replica holds, and an address whose replica is not placed (ADR 0034).
-        const failure = await this.giveAddresses(application, context.release.id, networks);
-        if (failure) return this.failInTransaction(loaded, failure, now);
+        const replicas = (await this.pipeline.allocations(application.id)).filter(
+          (allocation) => allocation.releaseId === context.release.id,
+        );
+        try {
+          await this.networks.give(application, replicas, networks);
+        } catch (error: unknown) {
+          if (!isDomainError(error)) throw error;
+          return this.failInTransaction(loaded, error.message, now);
+        }
         await this.events.publish([
           this.event('deployment.placed', application, 'deployment', context.deployment.id, now, {
             replicas: allocations.length,
@@ -521,68 +502,6 @@ export class DeploymentPipeline {
       }
       return 'continue';
     });
-  }
-
-  /**
-   * The network the application's replicas take on each server, by node id (ADR 0034): its
-   * environment's routed network where `serverNetwork` says so, while the container pool is on and
-   * the agent takes the environment's zone. Otherwise, and on a server left out, its plain one.
-   */
-  private async serverNetworks(
-    application: PipelineApplication,
-    nodes: readonly NodeView[],
-  ): Promise<Map<string, ServerNetwork>> {
-    if (!this.pool) return new Map();
-    // A slug the agent would not take leaves the environment on its plain networks.
-    if (!(await this.pipeline.zone(application.environmentId))) return new Map();
-    const on = await this.pipeline.environmentNetworks(
-      application.organizationId,
-      application.environmentId,
-      application.id,
-    );
-    return new Map(
-      nodes.map((node) => [node.id, serverNetwork(routedBlock(node, this.pool), on.get(node.id))]),
-    );
-  }
-
-  /**
-   * Gives each replica of the release placed where its environment's routed network runs the
-   * environment's /27 on that server and an address in it (ADR 0034); the others keep their plain
-   * network. Placement counted the addresses left, so this fails only if a /27 or the addresses
-   * of a server were taken since, which the organization's lock prevents.
-   */
-  private async giveAddresses(
-    application: PipelineApplication,
-    releaseId: string,
-    networks: ReadonlyMap<string, ServerNetwork>,
-  ): Promise<string | undefined> {
-    if (![...networks.values()].some((network) => network.kind === 'routed')) return undefined;
-    const replicas = (await this.pipeline.allocations(application.id)).filter(
-      (allocation) => allocation.releaseId === releaseId,
-    );
-    try {
-      for (const replica of replicas) {
-        const network = networks.get(replica.nodeId);
-        if (network?.kind !== 'routed') continue;
-        const subnet = await this.addresses.subnetFor({
-          organizationId: application.organizationId,
-          projectId: application.projectId,
-          environmentId: application.environmentId,
-          nodeId: replica.nodeId,
-          block: network.block,
-        });
-        await this.addresses.addressFor({
-          organizationId: application.organizationId,
-          allocationId: replica.id,
-          nodeId: replica.nodeId,
-          subnet,
-        });
-      }
-    } catch (error: unknown) {
-      if (!isDomainError(error)) throw error;
-      return error.message;
-    }
-    return undefined;
   }
 
   /** Enqueues steps; returns a failure reason when one cannot be built (for example a secret). */

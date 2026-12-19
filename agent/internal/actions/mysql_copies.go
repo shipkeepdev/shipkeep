@@ -2,7 +2,6 @@ package actions
 
 import (
 	"context"
-	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -75,7 +74,7 @@ func (mysqlEngine) dumpCause(said string) string {
 
 // endDump ends the sessions of the dumps' account. A database has one dump at a time.
 func (mysqlEngine) endDump(ctx context.Context, client databaseClient, _ string) error {
-	return mysqlEndQuietly(ctx, client, func(session mysqlSessionOf) bool { return session.user == mysqlReader })
+	return mysqlEnd(ctx, client, func(session mysqlSessionOf) bool { return session.user == mysqlReader }, false, true)
 }
 
 // restoresUnder takes the application's login and nothing else.
@@ -135,13 +134,5 @@ func (mysqlEngine) restoreCause(said string) string {
 // endRestore ends the sessions of the application's login from inside the container, which is where a
 // restore runs and no application does. A backup cannot hide its session from that.
 func (e mysqlEngine) endRestore(ctx context.Context, client databaseClient, _ string, login *databaseLogin, _ string) error {
-	return mysqlEndQuietly(ctx, client, func(session mysqlSessionOf) bool { return session.user == login.name && session.inside() })
-}
-
-// mysqlEndQuietly takes an engine that does not answer for one that has no session left.
-func mysqlEndQuietly(ctx context.Context, client databaseClient, whose func(mysqlSessionOf) bool) error {
-	if err := mysqlEnd(ctx, client, whose, false); err != nil && !errors.Is(err, errMysqlEnded) {
-		return err
-	}
-	return nil
+	return mysqlEnd(ctx, client, func(session mysqlSessionOf) bool { return session.user == login.name && session.inside() }, false, true)
 }

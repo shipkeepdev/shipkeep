@@ -31,7 +31,7 @@ type databaseEngine interface {
 	dump(database, action string) docker.ExecConfig
 	// dumpCause is the fixed cause for what dump's tool said when it failed.
 	dumpCause(said string) string
-	// endDump ends in the engine what a dump that failed left there.
+	// endDump ends in the engine what a dump that failed left there, and fails until nothing is left.
 	endDump(ctx context.Context, client databaseClient, action string) error
 
 	// restoresUnder says whether a restore runs under login, which is nil when the action has none.
@@ -41,7 +41,7 @@ type databaseEngine interface {
 	restore(ctx context.Context, client databaseClient, database string, login *databaseLogin, action string) (docker.ExecConfig, error)
 	// restoreCause is the fixed cause for what restore's tool said when it failed.
 	restoreCause(said string) string
-	// endRestore ends in the engine what a restore that failed left there.
+	// endRestore ends in the engine what a restore that failed left there, and fails until nothing is left.
 	endRestore(ctx context.Context, client databaseClient, database string, login *databaseLogin, action string) error
 }
 

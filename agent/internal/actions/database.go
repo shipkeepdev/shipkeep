@@ -50,7 +50,7 @@ type databaseLogin struct {
 // through engine inside the database's container.
 func WithDatabases(engine ExecEngine) Option {
 	return func(o *handlerOptions) {
-		o.databases = &databaseSettings{engine: engine, timeout: 2 * time.Minute, readiness: time.Minute, poll: time.Second, ending: 10 * time.Second}
+		o.databases = &databaseSettings{engine: engine, timeout: 2 * time.Minute, readiness: time.Minute, poll: time.Second, ending: 10 * time.Second, closing: 10 * time.Minute}
 	}
 }
 
@@ -61,6 +61,8 @@ type databaseSettings struct {
 	timeout, readiness, poll time.Duration
 	// ending is how long a client may take to end once its output has.
 	ending time.Duration
+	// closing is how long the engine is asked again to end the sessions of a copy that failed.
+	closing time.Duration
 	// archiver sends dumps, when the agent can; locks mark the database one is made of.
 	archiver Archiver
 	locks    *intentlock.Locks

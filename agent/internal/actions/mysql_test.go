@@ -318,15 +318,52 @@ func TestDumpMySQLSaysWhyItFailed(t *testing.T) {
 	} {
 		for engine := range mysqlEngines {
 			fake := newMysqlDump(engine, dumpRun{chunks: dumped.chunks, stderr: said, code: 2})
-			fake.sessions = []string{"6\tapp\t10.0.0.9:1\tapp\tQuery\n7\tshipkeep_dump\tlocalhost\tapp\tQuery\ndone\n", "6\tapp\t10.0.0.9:1\tapp\tQuery\n7\tshipkeep_dump\tlocalhost\tapp\tKilled\ndone\n"}
+			const app, others = "6\tapp\t10.0.0.9:1\tapp\tQuery\n", "7\tshipkeep_dump\tlocalhost\tapp\t"
+			fake.sessions = []string{app + others + "Query\ndone\n", app + others + "Killed\ndone\n", app + "done\n"}
 			update := dump(t, fake, &fakeArchiver{}, dumpMysqlRequest(engine))
 			if update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED || update.GetError() != want {
 				t.Errorf("%s, %q: %v", engine, said, update)
 			}
-			// The dumps' session is ended, and the application's is not.
-			if script := fake.inputs[len(fake.inputs)-3]; script != "KILL CONNECTION 7;\n" {
+			// The dumps' session is ended once, waited for until it is gone, and the application's stays.
+			if script := fake.inputs[2]; script != "KILL CONNECTION 7;\n" || len(fake.sessions) != 0 {
 				t.Errorf("%s: after the failure:\n%s", engine, script)
 			}
+		}
+	}
+}
+
+// A copy that failed is over once the engine says that none of its sessions is left. An engine that
+// refuses the client, or keeps a session, is asked again, and the action has not ended meanwhile.
+func TestCopiesOfMySQLEndWithTheirSessions(t *testing.T) {
+	const reader, gone = "7\tshipkeep_dump\tlocalhost\tapp\t", "6\tapp\t10.0.0.9:1\tapp\tQuery\ndone\n"
+	refused := psqlRun{code: 1, stderr: "ERROR 1040 (HY000): Too many connections"}
+	failing := dumpRun{chunks: dumped.chunks, code: 2}
+	for engine := range mysqlEngines {
+		fake := newMysqlDump(engine, failing)
+		fake.ending = []psqlRun{refused, {stdout: reader + "Query\ndone\n"}, {code: 1}, {stdout: reader + "Killed\ndone\n"}, refused, {stdout: gone}}
+		if update := dump(t, fake, &fakeArchiver{}, dumpMysqlRequest(engine)); update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED || len(fake.ending) != 1 {
+			t.Errorf("%s: %v, %d answers left", engine, update, len(fake.ending))
+		}
+		for name, answer := range map[string]psqlRun{
+			"refuses the client": refused, "keeps a session": {stdout: reader + "Query\ndone\n"}, "is undoing its last statement": {stdout: reader + "Killed\ndone\n"},
+			"says nothing": {}, "answers, then fails": {stdout: gone, code: 1}, "answers another question": answered("present", "done"),
+		} {
+			fake := newMysqlDump(engine, failing)
+			fake.ending = []psqlRun{answer}
+			if update := dump(t, fake, &fakeArchiver{}, dumpMysqlRequest(engine)); update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATING {
+				t.Errorf("%s %s: %v", engine, name, update)
+			}
+		}
+		// A copy that never began asks nothing: it has no session, and someone else's is not its own.
+		idle := newMysqlDump(engine, failing)
+		idle.asked = refused
+		if update := dump(t, idle, &fakeArchiver{}, dumpMysqlRequest(engine)); update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED || strings.Contains(strings.Join(idle.inputs, ""), mysqlList) {
+			t.Errorf("%s: a dump that never began: %v", engine, update)
+		}
+		held := newMysqlRestore(engine, restoreRun{})
+		held.asked = answered("present", "holding", "done")
+		if update := restore(t, held, &fakeLibrary{}, restoreMysqlRequest(engine)); update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED || strings.Contains(strings.Join(held.inputs, ""), mysqlList) {
+			t.Errorf("%s: a restore that was refused: %v", engine, update)
 		}
 	}
 }
@@ -433,7 +470,7 @@ func TestRestoreMySQLSaysWhyItFailed(t *testing.T) {
 			if update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED || update.GetError() != want {
 				t.Errorf("%s, %q: %v", engine, said[:min(len(said), 80)], update)
 			}
-			if script := fake.inputs[len(fake.inputs)-3]; script != "KILL CONNECTION 18;\n" {
+			if script := fake.inputs[2]; script != "KILL CONNECTION 18;\n" || len(fake.sessions) != 0 {
 				t.Errorf("%s: after the failure:\n%s", engine, script)
 			}
 		}

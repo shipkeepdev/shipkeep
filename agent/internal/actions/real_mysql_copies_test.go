@@ -8,6 +8,7 @@ package actions
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -20,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -56,6 +58,32 @@ var mysqlFacts = []string{
 	"SELECT routine_type, routine_name, definer, security_type FROM information_schema.routines WHERE routine_schema = 'app' ORDER BY routine_name",
 	"SELECT trigger_name, definer FROM information_schema.triggers WHERE trigger_schema = 'app'", "SELECT event_name, definer, status FROM information_schema.events WHERE event_schema = 'app'",
 	"SELECT table_name, definer, security_type FROM information_schema.views WHERE table_schema = 'app'", "SELECT seven()",
+}
+
+// breaking is a storage that breaks midway, once during returned, while the tool has more to print.
+type breaking struct {
+	*copier
+	during func()
+}
+
+func (b *breaking) Upload(ctx context.Context, job transfer.Job, source transfer.Source) (transfer.Result, error) {
+	return b.Client.Upload(ctx, job, func(ctx context.Context, archive io.Writer) error {
+		return source(ctx, &breakingArchive{archive: archive, during: b.during})
+	})
+}
+
+type breakingArchive struct {
+	archive io.Writer
+	size    int
+	during  func()
+}
+
+func (b *breakingArchive) Write(data []byte) (int, error) {
+	if b.size += len(data); b.size > 2<<20 {
+		b.during()
+		return 0, errors.New("the storage broke")
+	}
+	return b.archive.Write(data)
 }
 
 func TestRealMySQLAndMariaDBRestoreWhatWasDumpedAndNothingElse(t *testing.T) {
@@ -169,6 +197,47 @@ func TestRealMySQLAndMariaDBRestoreWhatWasDumpedAndNothingElse(t *testing.T) {
 			if control.Stored() {
 				t.Fatal("a dump that failed left an archive")
 			}
+
+			// The storage breaks while the tool still runs, and the engine then refuses everyone, its
+			// administrator included. The copy is over only once the engine answers and the session is gone.
+			var refusing time.Time
+			broken := &breaking{copier: archiver, during: func() {
+				if len(agent.sessionsOf(major, ids[source], mysqlReader, true)) != 1 {
+					t.Error("no dump is running")
+				}
+				// More sessions than the limit that is set then: the dump's own end makes no room either.
+				var opening sync.WaitGroup
+				for range 14 {
+					opening.Go(func() {
+						instance, err := agent.engine.CreateExec(t.Context(), ids[source], docker.ExecConfig{User: "mysql", Argv: []string{engine.name(), "-uroot", "--execute=SELECT SLEEP(20)"}})
+						if err == nil {
+							_, err = agent.engine.StartExec(t.Context(), instance)
+						}
+						if err != nil {
+							t.Error(err)
+						}
+					})
+				}
+				opening.Wait()
+				for since := time.Now(); len(agent.sessionsOf(major, ids[source], "root", true)) < 14; time.Sleep(50 * time.Millisecond) {
+					if time.Since(since) > 10*time.Second {
+						t.Error("the administrator's sessions do not open")
+						return
+					}
+				}
+				agent.asRoot(major, ids[source], "SET GLOBAL max_connections = 10")
+				if said, code := agent.inside(t.Context(), ids[source], docker.ExecConfig{User: "mysql", Argv: []string{engine.name(), "-uroot", "--execute=SELECT 1"}}); code == 0 || !strings.Contains(said, "1040") {
+					t.Errorf("the engine refuses nobody: %d, %s", code, said)
+				}
+				refusing = time.Now()
+			}}
+			agent.dispatcher.Handlers["dump_database"] = DockerHandlers(probe.engine, acceptAll{}, probe.store, WithDatabases(DockerExec(probe.engine)), WithBackups(broken), WithIntentLocks(locks))["dump_database"]
+			if update := dump(); update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED || time.Since(refusing) < 5*time.Second {
+				t.Fatalf("an engine that refuses everyone: %v after %s", update, time.Since(refusing))
+			}
+			ended("an engine that refused everyone", source)
+			agent.asRoot(major, ids[source], "SET GLOBAL max_connections = 151")
+			agent.dispatcher.Handlers["dump_database"] = handlers["dump_database"]
 
 			// The dump, while the application writes, and holds a transaction open.
 			archiver.midway.during = func() { asApp(source, "INSERT INTO audit VALUES (1)", "CREATE TABLE later(id int)") }

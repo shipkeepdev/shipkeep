@@ -203,7 +203,7 @@ REVOKE GRANT OPTION ON *.* FROM '{login}'@'%';
 			return true
 		}
 	}
-	if err := mysqlEnd(ctx, client, outside, cut || others == "closed"); err != nil {
+	if err := mysqlEnd(ctx, client, outside, cut || others == "closed", false); err != nil {
 		return err
 	}
 	_, err = mysqlTell(ctx, client, fill(mysqlSession+"ALTER USER '{login}'@'%' ACCOUNT UNLOCK"+e.pick(` ATTRIBUTE '{"shipkeep": "{new} {old}"}'`, "")+";\nSELECT 'open';\n"+mysqlDone), "open")
@@ -240,8 +240,12 @@ var (
 	mysqlSessionLine = regexp.MustCompile(`^([0-9]{1,20})\t([^\t]*)\t([^\t]*)\t[^\t]*\t([^\t]*)(?:\t|$)`)
 )
 
-// mysqlSessionOf is who a session is, and from where.
-type mysqlSessionOf struct{ id, user, host string }
+// mysqlSessionOf is who a session is, and from where. One that is leaving was told to end: it runs
+// nothing more, and may still undo what its last statement did.
+type mysqlSessionOf struct {
+	id, user, host string
+	leaving        bool
+}
 
 // inside says whether the session comes from the container itself: through its socket, or its own
 // loopback. Applications are in other containers.
@@ -250,7 +254,7 @@ func (s mysqlSessionOf) inside() bool {
 	return host == "localhost"
 }
 
-// mysqlSessionsIn reads the list, but the sessions that were already told to end.
+// mysqlSessionsIn reads the list.
 func mysqlSessionsIn(output string) ([]mysqlSessionOf, bool) {
 	list, done := strings.CutSuffix(output, "done\n")
 	if !done {
@@ -262,9 +266,7 @@ func mysqlSessionsIn(output string) ([]mysqlSessionOf, bool) {
 		if found == nil {
 			return nil, false
 		}
-		if found[4] != "Killed" {
-			sessions = append(sessions, mysqlSessionOf{id: found[1], user: found[2], host: found[3]})
-		}
+		sessions = append(sessions, mysqlSessionOf{id: found[1], user: found[2], host: found[3], leaving: found[4] == "Killed"})
 	}
 	return sessions, true
 }
@@ -298,8 +300,8 @@ func mysqlTell(ctx context.Context, client databaseClient, script []byte, answer
 
 // mysqlEnd ends the sessions that whose says, until none is left. One that the engine let in just
 // before its account was closed is not listed at once: after something was closed, it looks again a
-// moment later.
-func mysqlEnd(ctx context.Context, client databaseClient, whose func(mysqlSessionOf) bool, closed bool) error {
+// moment later. gone waits for those that are leaving too.
+func mysqlEnd(ctx context.Context, client databaseClient, whose func(mysqlSessionOf) bool, closed, gone bool) error {
 	for range maxMysqlPasses {
 		output, code, err := client.read(ctx, []byte(mysqlSession+mysqlList+mysqlDone), maxMysqlSessions)
 		if err != nil {
@@ -309,13 +311,17 @@ func mysqlEnd(ctx context.Context, client databaseClient, whose func(mysqlSessio
 		if code != 0 || !read {
 			return fmt.Errorf("%w with code %d", errMysqlEnded, code)
 		}
-		var kills strings.Builder
+		kills, leaving := strings.Builder{}, false
 		for _, session := range sessions {
-			if whose(session) {
+			switch {
+			case !whose(session):
+			case session.leaving:
+				leaving = gone
+			default:
 				kills.WriteString("KILL CONNECTION " + session.id + ";\n")
 			}
 		}
-		if kills.Len() == 0 && !closed {
+		if kills.Len() == 0 && !closed && !leaving {
 			return nil
 		}
 		if kills.Len() > 0 {
