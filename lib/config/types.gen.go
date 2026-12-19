@@ -59,7 +59,7 @@ type Cpu string
 type Cron string
 
 type Databases []struct {
-	// Secret name that receives the connection string.
+	// Environment variable that receives the connection string of the database.
 	Env EnvName `json:"env" yaml:"env" mapstructure:"env"`
 
 	// Managed database in the same environment.
@@ -275,6 +275,9 @@ type Volumes []struct {
 
 	// Path corresponds to the JSON schema field "path".
 	Path ContainerPath `json:"path" yaml:"path" mapstructure:"path"`
+
+	// Size corresponds to the JSON schema field "size".
+	Size *Size `json:"size,omitempty,omitzero" yaml:"size,omitempty" mapstructure:"size,omitempty"`
 }
 
 type VolumesElemBackup struct {

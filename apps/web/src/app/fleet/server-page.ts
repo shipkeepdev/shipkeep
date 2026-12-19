@@ -21,8 +21,9 @@ import { type IconName } from '../shell/icons';
 import { I18n, LocalDate, T } from '../ui/i18n';
 import { Notice } from '../ui/notice';
 
-import { FleetApi, type FleetNode, type NodeReplicaList } from './fleet-api';
+import { FleetApi, type FleetNode, type NodeReplicaList, type ServerVolumeList } from './fleet-api';
 import { NodeMetricsPanel } from './node-metrics';
+import { ServerVolumes } from './server-volumes';
 import { UntrackedContainers } from './untracked-containers';
 import { serverView, type Text } from './server-view';
 
@@ -55,6 +56,7 @@ const COLUMNS =
     NgTemplateOutlet,
     NodeMetricsPanel,
     RouterLink,
+    ServerVolumes,
     T,
     UntrackedContainers,
   ],
@@ -117,6 +119,17 @@ const COLUMNS =
                 </button>
               </div>
             </div>
+
+            @if (v.warnings.length) {
+              <div class="note note-warn items-center" role="status">
+                <sk-icon name="alert-triangle" class="text-amber" />
+                <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+                  @for (warning of v.warnings; track warning.t) {
+                    <span>{{ say(warning) }}</span>
+                  }
+                </div>
+              </div>
+            }
 
             <div class="grid items-start gap-7 md:grid-cols-[210px_minmax(0,1fr)]">
               <nav
@@ -234,6 +247,7 @@ const COLUMNS =
                         <span>{{ 'Only the first 200 replicas are listed.' | t }}</span>
                       </div>
                     }
+                    <sk-server-volumes [organizationId]="organizationId()" [volumes]="volumes()" />
                     <sk-untracked-containers
                       [organizationId]="organizationId()"
                       [nodeId]="nodeId()"
@@ -313,6 +327,8 @@ export class ServerPage {
   );
   protected readonly node = signal<FleetNode | null>(null);
   private readonly replicas = signal<NodeReplicaList | null>(null);
+  /** Null when they cannot be read: the rest of the page does not need them. */
+  protected readonly volumes = signal<ServerVolumeList | null>(null);
   protected readonly state = signal<'loading' | 'ready' | 'missing' | 'failed'>('loading');
   private readonly now = signal(Date.now());
   protected readonly nodes = computed(() => {
@@ -322,7 +338,9 @@ export class ServerPage {
   protected readonly view = computed(() => {
     const node = this.node();
     const replicas = this.replicas();
-    return node && replicas ? serverView(this.organizationId(), node, replicas, this.now()) : null;
+    return node && replicas
+      ? serverView(this.organizationId(), node, replicas, this.now(), this.volumes()?.items)
+      : null;
   });
   #revision = 0;
 
@@ -333,6 +351,7 @@ export class ServerPage {
       untracked(() => {
         this.node.set(null);
         this.replicas.set(null);
+        this.volumes.set(null);
         this.state.set('loading');
         void this.load();
       });
@@ -366,13 +385,15 @@ export class ServerPage {
     const organizationId = this.organizationId();
     const nodeId = this.nodeId();
     try {
-      const [node, replicas] = await Promise.all([
+      const [node, replicas, volumes] = await Promise.all([
         this.api.node(organizationId, nodeId),
         this.api.nodeReplicas(organizationId, nodeId),
+        this.api.volumes(organizationId, { nodeId }).catch(() => null),
       ]);
       if (revision !== this.#revision) return;
       this.node.set(node);
       this.replicas.set(replicas);
+      this.volumes.set(volumes);
       this.state.set('ready');
     } catch (error: unknown) {
       if (revision !== this.#revision) return;

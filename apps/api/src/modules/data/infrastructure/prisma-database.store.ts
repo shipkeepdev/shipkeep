@@ -110,6 +110,12 @@ export class PrismaDatabaseStore implements DatabaseStore {
     return new Map(rows.map(({ id, ...backups }) => [id, backups]));
   }
 
+  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]> {
+    const { organizationId, projectId, environmentId } = target;
+    const name = { in: [...names] };
+    return this.read({ organizationId, projectId, environmentId, name }, names.length);
+  }
+
   async move(
     database: Parameters<DatabaseStore['move']>[0],
     to: Parameters<DatabaseStore['move']>[1],
@@ -120,11 +126,30 @@ export class PrismaDatabaseStore implements DatabaseStore {
       data: {
         state: to.state,
         failure: to.failure,
+        image: to.image,
+        previousImage: to.previousImage,
+        updateFailure: to.updateFailure,
+        rotationCuts: to.rotationCuts,
+        rotationFailure: to.rotationFailure,
         updatedAt: now,
         ...(to.operation === undefined ? {} : { operation: to.operation, operationAt: now }),
       },
     });
     return moved.count === 1;
+  }
+
+  async volumeMade(databaseId: string, now: Date): Promise<string | undefined> {
+    const { volume } = this.unitOfWork.client;
+    const made = await volume.findFirst({
+      where: { databaseId, detachedAt: null, madeAt: null },
+      select: { id: true },
+    });
+    if (!made) return undefined;
+    const { count } = await volume.updateMany({
+      where: { id: made.id, madeAt: null },
+      data: { madeAt: now, updatedAt: now },
+    });
+    return count ? made.id : undefined;
   }
 
   private async read(where: Prisma.DatabaseWhereInput, take: number): Promise<StoredDatabase[]> {
@@ -137,15 +162,18 @@ export class PrismaDatabaseStore implements DatabaseStore {
     });
     const volumes = await client.volume.findMany({
       where: { databaseId: { in: rows.map((row) => row.id) }, detachedAt: null },
-      select: { databaseId: true, dockerName: true },
+      select: { databaseId: true, dockerName: true, madeAt: true },
     });
-    const attached = new Map(volumes.map((volume) => [volume.databaseId, volume.dockerName]));
+    const attached = new Map(volumes.map((volume) => [volume.databaseId, volume]));
     return rows.flatMap((row) => stored(row, attached.get(row.id)));
   }
 }
 
 /** Nothing while a database lacks its place: both are written with it, and go with it. */
-function stored(row: Row, volume: string | undefined): StoredDatabase[] {
+function stored(
+  row: Row,
+  volume: { readonly dockerName: string; readonly madeAt: Date | null } | undefined,
+): StoredDatabase[] {
   const { allocations, memoryBytes, diskBytes, ...columns } = row;
   const [allocation] = allocations as (Row['allocations'][number] | undefined)[];
   if (!allocation || volume === undefined) return [];
@@ -164,7 +192,8 @@ function stored(row: Row, volume: string | undefined): StoredDatabase[] {
         nodeName: node.name,
         nodeRemoved: node.status === 'removed',
         container: allocation.container,
-        volume,
+        volume: volume.dockerName,
+        volumeMade: volume.madeAt !== null,
       },
       observed: observation
         ? {

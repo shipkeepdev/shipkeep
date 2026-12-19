@@ -80,7 +80,12 @@
                 class="grid grid-cols-[30px_minmax(0,1fr)] items-center gap-1.5 text-[10.5px] text-dim"
               >
                 <span>{{ 'Disk' | t }}</span>
-                <div class="bar"><span class="bg-fg2" [style.width.%]="n.disk ?? 0"></span></div>
+                <div class="bar">
+                  <span
+                    [class]="n.diskHigh ? 'bg-amber' : 'bg-fg2'"
+                    [style.width.%]="n.disk ?? 0"
+                  ></span>
+                </div>
               </div>
               <div class="truncate text-[10.5px] text-dim">{{ n.spec || '—' }}</div>
             </div>

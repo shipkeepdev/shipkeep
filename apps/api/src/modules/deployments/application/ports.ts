@@ -2,8 +2,11 @@ import type { Actor, DeploymentState, Secret } from '@shipkeep/domain';
 import type { ActionRequest } from '@shipkeep/proto-ts';
 import type { RegistryLogin } from '../../registries/domain/registry-credential';
 
-import type { Application } from '../../apps/domain/application';
+import type { ShipkeepConfig } from '@shipkeep/config-schema';
+
+import type { Application, ApplicationTarget } from '../../apps/domain/application';
 import type { AgentActionView } from '../../fleet/domain/agent-action';
+import type { ReferencedDatabase } from '../domain/databases';
 import type {
   AddressKey,
   HeldAddress,
@@ -25,7 +28,7 @@ import type { OwningApplication, UnmatchedContainer } from '../domain/untracked-
 import type { Allocation, StepOutcome } from '../domain/pipeline';
 import type { NodeLoad, NodeView, ReplacingRelease } from '../domain/placement';
 import type { DeploymentRecord, DeploymentTrigger, Release, ReleaseDraft } from '../domain/release';
-import type { StoredVolume } from '../domain/volumes';
+import type { OwnedVolume, StoredVolume } from '../domain/volumes';
 
 /** What a server may still hold of an application (#474). */
 export interface Leftovers {
@@ -37,6 +40,17 @@ export interface Leftovers {
     readonly container: string | null;
   }[];
   readonly routes: readonly { readonly nodeId: string; readonly deploymentId: string }[];
+}
+
+/** An application with containers that use a managed database, or that are about to (ADR 0038). */
+export interface ApplicationOfDatabase {
+  readonly id: string;
+  readonly name: string;
+  /** When the oldest of its placed replicas that refer to the database was placed. */
+  readonly replicasSince: Date | null;
+  readonly deploying: boolean;
+  /** Its last deployment asked by a rotation, and why it did not succeed. */
+  readonly rotation: { readonly startedAt: Date; readonly error: string | null } | null;
 }
 
 export const DEPLOYMENT_STORE = Symbol('DeploymentStore');
@@ -62,8 +76,11 @@ export interface DeploymentStore {
     now: Date,
     commitSha?: string | null,
   ): Promise<Release | undefined>;
-  /** Copies an earlier release as the next number (rollback); undefined on a concurrent insert. */
-  copyRelease(source: Release, actorId: string, now: Date): Promise<Release | undefined>;
+  /**
+   * Copies an earlier release as the next number; undefined on a concurrent insert. `actorId` is
+   * null for the system.
+   */
+  copyRelease(source: Release, actorId: string | null, now: Date): Promise<Release | undefined>;
   release(applicationId: string, releaseId: string): Promise<Release | undefined>;
   /** The application's newest release, undefined before its first. */
   latestRelease(applicationId: string): Promise<Release | undefined>;
@@ -72,6 +89,8 @@ export interface DeploymentStore {
    * that deployment was a stop, since nothing serves after it.
    */
   serving(applicationId: string): Promise<DeploymentRecord | undefined>;
+  /** Those of the environment that use this database, by name. */
+  usingDatabase(environmentId: string, database: string): Promise<ApplicationOfDatabase[]>;
   /** Succeeded deployments of these releases, which a successful rollback supersedes. */
   succeededOf(applicationId: string, releaseIds: readonly string[]): Promise<DeploymentRecord[]>;
   /** Inserts a queued deployment; undefined when another one is active (SPEC 4 invariant). */
@@ -111,6 +130,25 @@ export interface StoredAllocation extends Allocation {
   readonly memoryBytes: number;
   /** Its server was removed: nothing can be asked of it, and it holds nothing any more. */
   readonly serverRemoved?: boolean;
+}
+
+export const REFERENCED_DATABASES = Symbol('ReferencedDatabases');
+/** The managed databases an application refers to (ADR 0038). Runs inside `runTenant`. */
+export interface ReferencedDatabases {
+  /** Those of the environment that the configuration names; one it does not have is left out. */
+  of(
+    environment: ApplicationTarget,
+    config: ShipkeepConfig,
+  ): Promise<readonly ReferencedDatabase[]>;
+  /**
+   * The connection string of each variable of `databases`, for a container to get. Refused when
+   * one of them is not there any more.
+   */
+  connections(
+    environment: ApplicationTarget,
+    config: ShipkeepConfig,
+    zone: string,
+  ): Promise<ReadonlyMap<string, Secret>>;
 }
 
 export const PIPELINE_STORE = Symbol('PipelineStore');
@@ -200,18 +238,36 @@ export interface NewVolume {
   readonly sizeBytes: number;
 }
 
+export interface VolumeFilter {
+  readonly nodeId?: string;
+  readonly usage?: 'high';
+}
+
 export const VOLUME_STORE = Symbol('VolumeStore');
 /** The volumes of applications (ADR 0038); every method runs inside `runTenant`. */
 export interface VolumeStore {
   /** The application's volumes, detached ones included, by name. */
   ofApplication(applicationId: string): Promise<StoredVolume[]>;
+  /**
+   * Run under `runTenant(organizationId)`: at most `limit` volumes of the organization, the
+   * fullest first, of one server or of those to warn about (`high`), which are not on a removed
+   * server.
+   */
+  ofOrganization(
+    organizationId: string,
+    filter: VolumeFilter,
+    limit: number,
+  ): Promise<OwnedVolume[]>;
   create(
     application: Omit<PipelineApplication, 'name' | 'repository'>,
     volumes: readonly NewVolume[],
     now: Date,
   ): Promise<void>;
   attach(ids: readonly string[], now: Date): Promise<void>;
+  resize(id: string, sizeBytes: number, now: Date): Promise<void>;
   detach(ids: readonly string[], now: Date): Promise<void>;
+  /** Their servers have them: from now on they must exist there. */
+  made(ids: readonly string[], now: Date): Promise<void>;
 }
 
 export const OBSERVATION_STORE = Symbol('ObservationStore');

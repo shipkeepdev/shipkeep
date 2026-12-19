@@ -71,6 +71,8 @@ export interface StepOutcome {
    * this far: a deployment's failure message is built from the code.
    */
   readonly reason?: ActionReason | null;
+  /** When its action ended. */
+  readonly endedAt?: Date;
 }
 
 export interface PipelineContext {
@@ -134,6 +136,8 @@ export type PipelineStep = { readonly key: string; readonly nodeId: string } & (
       readonly kind: 'ensure_volume';
       readonly volume: string;
       readonly labels: Readonly<Record<string, string>>;
+      /** The server made it before: it creates nothing in its place (ADR 0038, section 1). */
+      readonly mustExist: boolean;
     }
   | {
       readonly kind: 'build_image';
@@ -184,6 +188,8 @@ export type PipelineDecision =
   | { readonly kind: 'place'; readonly replicas: number }
   /** Record the volumes the release declares on its server: new ones, detached ones (ADR 0038). */
   | { readonly kind: 'claim_volumes'; readonly nodeId: string }
+  /** Record that the server has every volume of the release: from now on they must exist. */
+  | { readonly kind: 'volumes_made' }
   /** Enqueue these actions (already-enqueued keys are no-ops); no steps means wait. */
   | { readonly kind: 'run'; readonly steps: readonly PipelineStep[] }
   /** The current stage is complete: move the aggregate to its next state. */
@@ -324,13 +330,16 @@ function stopPrevious(context: PipelineContext): Progress | PipelineDecision {
   return all(context.previous.map((replica) => chain(context, [stopReplica(context, replica)])));
 }
 
-/** The release's volumes on the server of its one replica: recorded first, then made in Docker. */
+/**
+ * The release's volumes on the server of its one replica: recorded first, then made in Docker,
+ * then recorded as made, before any container writes to them.
+ */
 function ensureVolumes(context: PipelineContext): Progress | PipelineDecision {
   const nodeId = context.allocations[0]?.nodeId;
   if (!nodeId) return { status: 'done' };
   if (context.volumes.some((volume) => volume.dockerName === null))
     return { kind: 'claim_volumes', nodeId };
-  return chain(
+  const ensured = chain(
     context,
     context.volumes.map((volume) => ({
       kind: 'ensure_volume',
@@ -341,8 +350,12 @@ function ensureVolumes(context: PipelineContext): Progress | PipelineDecision {
         'shipkeep.application': context.application.id,
         'shipkeep.volume': volume.name,
       },
+      mustExist: volume.made,
     })),
   );
+  if (ensured.status === 'done' && context.volumes.some((volume) => !volume.made))
+    return { kind: 'volumes_made' };
+  return ensured;
 }
 
 /**
@@ -805,6 +818,7 @@ function failedStep(context: PipelineContext): string | undefined {
     if (built) return built;
     if (outcome.reason === 'image_volume_undeclared') return IMAGE_VOLUME_UNDECLARED;
     if (outcome.reason === 'container_name_taken') return CONTAINER_NAME_TAKEN;
+    if (outcome.reason === 'volume_missing') return VOLUME_MISSING;
     const text = outcome.reason ? reasonText(outcome.reason) : null;
     return `Step ${step} ${outcome.state}${text ? `: ${text}` : '.'}`;
   }
@@ -825,6 +839,13 @@ const IMAGE_VOLUME_UNDECLARED =
  */
 const CONTAINER_NAME_TAKEN =
   'The server did not create the container: another container already has its name. After a restore from an older backup, it is likely the container of a deployment that the backup does not know, and each such deployment makes one more attempt fail: deploy again until one succeeds. That container then shows as untracked on the page of its server, where it can be removed once you have checked that it is no longer needed.';
+
+/**
+ * A volume the server made before and no longer has (ADR 0038, section 1). It is asked for before
+ * the previous release stops, which keeps running if it can.
+ */
+const VOLUME_MISSING =
+  'The server no longer has a volume of this application that it made before: its disk was replaced, or the volume was removed there. Nothing was stopped and nothing was started, since the application would start without its data. Restore the disk of that server, or give the volume another name in the configuration to start with it empty.';
 
 /** What a failed pull says, by cause: what happened, in words that tell what to check. */
 export const PULL_FAILURES: Partial<Record<ActionReason, string>> = {

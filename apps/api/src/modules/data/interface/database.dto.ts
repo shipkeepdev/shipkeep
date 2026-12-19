@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -14,7 +15,14 @@ import {
 import { ApplicationEnvironmentPathDto } from '../../apps/interface/application.dto';
 import { OBSERVED_STATES } from '../../deployments/domain/observations';
 import type { DatabaseView } from '../application/database-commands';
-import { DATABASE_LIMITS, DATABASE_NAME, DATABASE_PORT, DATABASE_STATES } from '../domain/database';
+import {
+  DATABASE_LIMITS,
+  DATABASE_NAME,
+  DATABASE_PORT,
+  DATABASE_STATES,
+  imageVersion,
+  newerImage,
+} from '../domain/database';
 import { ENGINES } from '../domain/engine-catalogue';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -79,6 +87,17 @@ export class CreateDatabaseDto {
   serverId?: string;
 }
 
+export class RotatePasswordDto {
+  @ApiPropertyOptional({
+    description:
+      'After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after.',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  immediately?: boolean;
+}
+
 export class DatabaseServerDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
@@ -109,6 +128,10 @@ export class DatabaseBackupsDto {
   })
   underway!: boolean;
 }
+export class DatabaseUpdateDto {
+  @ApiProperty({ description: 'The minor version it brings.' }) version!: string;
+  @ApiProperty({ description: 'The official image, by tag and digest.' }) image!: string;
+}
 export class DatabaseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
@@ -121,7 +144,7 @@ export class DatabaseDto {
   @ApiProperty({
     enum: DATABASE_STATES,
     description:
-      'creating, starting, restarting and stopping are under way. After failed, start tries again.',
+      'creating, starting, restarting, stopping, updating and rotating are under way; the database keeps running while it rotates. After failed, start tries again.',
   })
   state!: string;
   @ApiProperty({
@@ -130,6 +153,25 @@ export class DatabaseDto {
     description: 'Why the last operation failed, when the state is failed.',
   })
   failure!: string | null;
+  @ApiProperty({
+    type: DatabaseUpdateDto,
+    nullable: true,
+    description: 'The newer image of its version, to apply with update. Null when it runs it.',
+  })
+  update!: DatabaseUpdateDto | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Why the last update was undone: the database runs the image it had before.',
+  })
+  updateFailure!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'Why the last rotation of its password did not finish, with the applications concerned.',
+  })
+  rotationFailure!: string | null;
   @ApiProperty({ description: 'Its name on the private network of its environment, for life.' })
   address!: string;
   @ApiProperty({ type: 'integer' }) port!: number;
@@ -150,6 +192,7 @@ export function databaseDto({
   address,
   backup,
 }: DatabaseView): DatabaseDto {
+  const image = newerImage(database);
   return {
     id: database.id,
     name: database.name,
@@ -161,6 +204,9 @@ export function databaseDto({
     diskBytes: database.diskBytes,
     state: database.state,
     failure: database.failure,
+    update: image === null ? null : { version: imageVersion(image) ?? database.major, image },
+    updateFailure: database.updateFailure,
+    rotationFailure: database.rotationFailure,
     address,
     port: DATABASE_PORT,
     server: { id: place.nodeId, name: place.nodeName },

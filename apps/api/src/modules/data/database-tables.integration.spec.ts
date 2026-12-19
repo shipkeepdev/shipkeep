@@ -96,6 +96,7 @@ describe('database tables against PostgreSQL', () => {
     name: 'app',
     password_enc: Buffer.from('fake ciphertext'),
     created_at: new Date(),
+    given_from: new Date(),
     ...overrides,
   });
   const application = (name: string, environment_id = fixture.environmentId) => ({
@@ -168,12 +169,11 @@ describe('database tables against PostgreSQL', () => {
     ).rejects.toMatchObject({ constraint: 'database_logins_database_fkey' });
   });
 
-  it('lets the runtime role delete neither, nor change a password in place', async () => {
+  it('lets the runtime role delete no database, nor change a password in place', async () => {
     const own = await database();
     await mine(() => insertRow(runtime, 'database_logins', login(own.id)));
     for (const statement of [
       'DELETE FROM databases',
-      'DELETE FROM database_logins',
       "UPDATE database_logins SET password_enc = ''",
     ])
       await expect(mine(() => runtime.query(statement))).rejects.toMatchObject({
@@ -219,6 +219,17 @@ describe('database tables against PostgreSQL', () => {
       ]);
       await insertRow(runtime, 'database_logins', login(id, { name: 'app_2' }));
     });
+    // Another one waits for the engine to take it: one at a time.
+    const pending = (name: string) =>
+      mine(() => insertRow(runtime, 'database_logins', login(id, { name, given_from: null })));
+    await pending('app_3');
+    await expect(pending('app_4')).rejects.toMatchObject({
+      constraint: 'database_logins_pending_key',
+    });
+    // Whatever asks, the one in use stays.
+    await mine(() => runtime.query('DELETE FROM database_logins WHERE database_id = $1', [id]));
+    const left = await admin.query('SELECT name FROM database_logins WHERE database_id = $1', [id]);
+    expect(left.rows).toEqual([{ name: 'app_2' }]);
   });
 
   it('keeps a password encrypted, for its own login and environment alone', async () => {
