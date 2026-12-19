@@ -2,9 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { Secret } from '@shipkeep/domain';
 
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
-import type { Backup as Row } from '../../../platform/prisma/generated/client';
+import type { Backup as Row, Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { BackupChange, BackupStore } from '../application/ports';
+import type { BackupChange, BackupScope, BackupStore } from '../application/ports';
 import { type Backup, BACKUP_STATES, backupFailure } from '../domain/backup';
 
 /** A read of a backup never takes its random bytes: only `secret` does. */
@@ -155,15 +155,16 @@ function purpose(id: string): string {
   return `backup:${id}:secret`;
 }
 
-/** The backups of one database, or of an environment, that nobody removed. */
-function within({
-  organizationId,
-  projectId,
-  environmentId,
-  databaseId,
-}: Parameters<BackupStore['list']>[0]) {
-  const environment = { organizationId, projectId, environmentId, deletedAt: null };
-  return databaseId === undefined ? environment : { ...environment, databaseId };
+/** The backups of an organization, an environment or one database, that nobody removed. */
+function within(scope: BackupScope): Prisma.BackupWhereInput {
+  const { organizationId, projectId, environmentId, databaseId } = scope;
+  return {
+    organizationId,
+    deletedAt: null,
+    ...(projectId === undefined ? {} : { projectId }),
+    ...(environmentId === undefined ? {} : { environmentId }),
+    ...(databaseId === undefined ? {} : { databaseId }),
+  };
 }
 
 function shown({ sizeBytes, ordinal: _order, ...row }: Omit<Row, 'secretEnc'>): Backup {
