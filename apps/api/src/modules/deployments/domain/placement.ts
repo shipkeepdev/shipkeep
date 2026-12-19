@@ -195,6 +195,8 @@ export interface PlacedVolume {
   /** Null for a database's, and once the application is deleted: then it is detached. */
   readonly applicationId: string | null;
   readonly detachedAt: Date | null;
+  /** A restore writes to it, though nothing serves from it yet. */
+  readonly filling?: boolean;
 }
 
 /**
@@ -210,7 +212,7 @@ export function withVolumes(
   const all = new Map(loads);
   for (const { nodeId, ...volume } of volumes) {
     const attached = volume.detachedAt === null;
-    const promised = attached || volume.applicationId !== null;
+    const promised = attached || volume.applicationId !== null || volume.filling === true;
     const load = all.get(nodeId) ?? { cpuMillis: 0, memoryBytes: 0, applications: [] };
     const { unusedBytes: before, overSize } = load.volumes ?? { unusedBytes: 0, overSize: false };
     all.set(nodeId, {

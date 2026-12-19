@@ -28,13 +28,13 @@ export type DatabaseStep = keyof typeof STEPS;
  * the last one, on the volume that holds the data. It stops first, in its own time, since two
  * engines on one volume would corrupt it, and only once its image and its network are ready.
  */
-const RUN: readonly DatabaseStep[] = (Object.keys(STEPS) as DatabaseStep[]).filter(
+export const RUN: readonly DatabaseStep[] = (Object.keys(STEPS) as DatabaseStep[]).filter(
   (step) => step !== 'restore',
 );
 /** A new database that is to hold a backup takes it last, once its login can write there. */
 const RESTORE: readonly DatabaseStep[] = [...RUN, 'restore'];
 /** From the first step that stops something: what brings back the image an update replaced. */
-const REPLACE = RUN.slice(RUN.indexOf('stop'));
+export const REPLACE = RUN.slice(RUN.indexOf('stop'));
 /** The keys of those steps, which run with the image the database had before its update. */
 const BACK = 'back:';
 
@@ -127,7 +127,10 @@ export function planDatabase(context: DatabaseContext, now: Date): DatabaseDecis
 }
 
 /** A restore that fails undoes nothing either: whatever is left on the server serves nobody. */
-function planRestore(context: DatabaseContext, now: Date): DatabaseDecision {
+export function planRestore(
+  context: Omit<DatabaseContext, 'state'>,
+  now: Date,
+): Exclude<DatabaseDecision, { readonly kind: 'done' }> {
   const walked = walk(context, RESTORE, '', now);
   if (walked.kind === 'ask') return walked;
   const { outcome } = latest(context.steps, 'restore');

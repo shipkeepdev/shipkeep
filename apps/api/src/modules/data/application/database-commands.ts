@@ -15,6 +15,7 @@ import {
   agentsWithoutDatabases,
   ask,
   copyRunning,
+  databaseBusy,
   type Database,
   type DatabaseOperation,
   type DatabaseRequest,
@@ -38,6 +39,7 @@ import {
   type DatabaseStore,
   type DatabaseTransaction,
   type DatabaseWaker,
+  restoringInPlace,
   type StoredDatabase,
   unrestored,
 } from './ports';
@@ -103,6 +105,7 @@ export class DatabaseCommands {
       await this.store.lock(id);
       const stored = await this.found(target, id);
       const { database, place } = stored;
+      if (restoringInPlace(stored)) throw databaseBusy(database.state);
       const state = ask(database.state, operation, unrestored(stored));
       if (place.nodeRemoved) throw SERVER_REMOVED();
       if (await this.store.copying(id)) throw copyRunning();
@@ -142,7 +145,11 @@ export class DatabaseCommands {
     now = new Date(),
   ): Promise<DatabaseView> {
     return this.scoped(context, 'deploy.run', target, async () => {
-      const { database, place } = await this.found(target, id);
+      // A restore in place gives the new volume the logins there are: none changes meanwhile.
+      await this.store.lock(id);
+      const stored = await this.found(target, id);
+      const { database, place } = stored;
+      if (restoringInPlace(stored)) throw databaseBusy(database.state);
       const state = ask(database.state, 'rotate');
       if (place.nodeRemoved) throw SERVER_REMOVED();
       await this.assertAgent(target.organizationId, place.nodeId);

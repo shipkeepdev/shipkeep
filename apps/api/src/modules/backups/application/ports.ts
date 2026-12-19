@@ -193,7 +193,18 @@ export interface BackupStore {
 }
 
 export type RestoreChange = Partial<
-  Pick<Restore, 'state' | 'failure' | 'soiled' | 'actionId' | 'endedAt'>
+  Pick<
+    Restore,
+    | 'state'
+    | 'failure'
+    | 'soiled'
+    | 'actionId'
+    | 'previousAllocationId'
+    | 'previousVolumeId'
+    | 'resumes'
+    | 'previousStopped'
+    | 'endedAt'
+  >
 >;
 export const RESTORE_STORE = Symbol('RestoreStore');
 /** The restores of backups. Every method runs inside `runTenant` for the organization. */

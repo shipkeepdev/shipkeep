@@ -15,7 +15,7 @@ import { GUARDED_LIMITS, GuardedHttps } from '../platform/net/guarded-https';
 import { addressPolicy } from '../platform/net/private-networks';
 
 import { httpsFront } from './https-front';
-import { DATABASE_OWNER, type RealServer, realServer } from './real-server';
+import { type RealServer, realServer } from './real-server';
 import { s3Storage } from './s3-storage';
 import { tenantHttpFixture, type TenantHttpFixture } from './tenant-http';
 
@@ -116,8 +116,14 @@ export async function backedUpServer(): Promise<BackedUpServer> {
       })
       .expect(201);
     const psql = async (databaseId: string, ...statements: string[]): Promise<string> => {
-      const [{ id }] = await server.containers(databaseId, DATABASE_OWNER);
-      const { output, exitCode } = await container.exec(container.getById(id), [
+      // The one that serves: a restore in place runs another beside it.
+      const placed = await fixture.database.runTenant(fixture.organizationId, () =>
+        fixture.database.client.allocation.findFirstOrThrow({
+          where: { databaseId, state: 'placed' },
+          select: { container: true },
+        }),
+      );
+      const { output, exitCode } = await container.exec(container.getById(placed.container), [
         ...['psql', '-XAtq', '-U', 'postgres', '-d', 'app', '-v', 'ON_ERROR_STOP=1'],
         ...statements.flatMap((statement) => ['-c', statement]),
       ]);

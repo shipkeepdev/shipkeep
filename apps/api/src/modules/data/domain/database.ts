@@ -6,9 +6,10 @@ import type { RotationProblem } from './database-rotation';
 import { ENGINES } from './engine-catalogue';
 
 /**
- * What a managed database does (ADR 0038, section 2). An operation is under way in the first eight:
+ * What a managed database does (ADR 0038, section 2). An operation is under way in the first nine:
  * it ends in `running`, `stopped`, or `failed` with its reason; a deletion ends with the database.
  * One that is `restoring` is created from a backup, and serves nobody before it holds all of it.
+ * One that is `switching` moves to the volume a restore in place filled beside it.
  */
 export const DATABASE_STATES = [
   'creating',
@@ -18,6 +19,7 @@ export const DATABASE_STATES = [
   'stopping',
   'updating',
   'rotating',
+  'switching',
   'deleting',
   'running',
   'stopped',
@@ -33,6 +35,7 @@ export type UnderwayState = Extract<
   | 'stopping'
   | 'updating'
   | 'rotating'
+  | 'switching'
   | 'deleting'
 >;
 const UNDERWAY: ReadonlySet<DatabaseState> = new Set<UnderwayState>([
@@ -43,6 +46,7 @@ const UNDERWAY: ReadonlySet<DatabaseState> = new Set<UnderwayState>([
   'stopping',
   'updating',
   'rotating',
+  'switching',
   'deleting',
 ]);
 
@@ -122,12 +126,7 @@ export function ask(
   operation: DatabaseOperation,
   unrestored = false,
 ): UnderwayState {
-  if (isUnderway(state))
-    throw new ConflictError(
-      'database_busy',
-      'Another operation of this database is under way. Try again once it has ended.',
-      { state },
-    );
+  if (isUnderway(state)) throw databaseBusy(state);
   // Whatever its last operation left, its container and its volume can go.
   if (operation === 'delete') return 'deleting';
   const refused = (message: string) => new ConflictError(`database_${state}`, message, { state });
@@ -145,6 +144,15 @@ export function ask(
   if (operation === 'stop') return 'stopping';
   if (state === 'failed') throw refused('The last operation of the database failed: start it.');
   return ({ update: 'updating', rotate: 'rotating', restart: 'restarting' } as const)[operation];
+}
+
+/** One operation at a time for each database, the restore beside it included. */
+export function databaseBusy(state?: DatabaseState): ConflictError {
+  return new ConflictError(
+    'database_busy',
+    'Another operation of this database is under way. Try again once it has ended.',
+    state === undefined ? {} : { state },
+  );
 }
 
 /**
@@ -321,9 +329,16 @@ export function newPassword(random: Uint8Array): Secret {
 /** Its volume's name among its own: those a restore set aside have others (ADR 0038, section 7). */
 export const VOLUME_NAME = 'data';
 
-/** Its container's name, which no replica's looks like. */
-export function databaseContainer(database: Pick<Database, 'id' | 'name'>): string {
-  return `sk-${database.name.slice(0, 24)}-${database.id.slice(-12)}-db`;
+/**
+ * Its container's name, which no replica's looks like. A restore in place makes another container,
+ * beside the one that serves: `restore` is the end of its id.
+ */
+export function databaseContainer(
+  database: Pick<Database, 'id' | 'name'>,
+  restore?: string,
+): string {
+  const name = `sk-${database.name.slice(0, 24)}-${database.id.slice(-12)}-db`;
+  return restore === undefined ? name : `${name}-${restore}`;
 }
 
 /** The last release whose agent knows neither a database's container nor `ConfigureDatabase`. */

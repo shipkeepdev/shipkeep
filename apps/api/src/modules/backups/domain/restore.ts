@@ -28,6 +28,15 @@ export interface Restore {
   readonly failure: string | null;
   /** Its volume may hold part of the backup: no other restore starts on it. */
   readonly soiled: boolean;
+  /** In place: the container that fills the volume, then serves from it. */
+  readonly allocationId: string | null;
+  /** In place, once it took over: what served before, where it goes back when it does not run. */
+  readonly previousAllocationId: string | null;
+  readonly previousVolumeId: string | null;
+  /** What served before ran then, so it runs again if it comes back. */
+  readonly resumes: boolean;
+  /** Its server stopped it for the switch. Otherwise it may still run there, and be written to. */
+  readonly previousStopped: boolean;
   /** The action of its server that reads the archive, once it is asked. */
   readonly actionId: string | null;
   readonly createdAt: Date;

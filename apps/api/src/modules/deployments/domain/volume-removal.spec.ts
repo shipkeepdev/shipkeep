@@ -63,7 +63,10 @@ describe('the removal of a volume (ADR 0038, section 8)', () => {
   });
 
   it('is refused while something uses the volume, and says what to do first', () => {
-    const refusal = (overrides: Partial<OwnedVolume>, server = { ready: true, copying: false }) => {
+    const refusal = (
+      overrides: Partial<OwnedVolume>,
+      server = { ready: true, copying: false, restoring: false },
+    ) => {
       try {
         refuseRemoval(volume(overrides), server, NOW);
       } catch (error: unknown) {
@@ -83,9 +86,16 @@ describe('the removal of a volume (ADR 0038, section 8)', () => {
       code: 'volume_attached',
       message: 'The database orders uses this volume: its data goes with the database.',
     });
-    expect(refusal({}, { ready: true, copying: true })?.code).toBe('volume_being_copied');
+    expect(refusal({}, { ready: true, copying: true, restoring: false })?.code).toBe(
+      'volume_being_copied',
+    );
+    // Nor a volume that a restore fills or may go back to, even once its server was removed.
+    for (const serverRemoved of [false, true])
+      expect(
+        refusal({ serverRemoved }, { ready: true, copying: false, restoring: true })?.code,
+      ).toBe('volume_restoring');
     expect(refusal({ removal: asked() })?.code).toBe('volume_removal_requested');
-    expect(refusal({}, { ready: false, copying: false })).toMatchObject({
+    expect(refusal({}, { ready: false, copying: false, restoring: false })).toMatchObject({
       code: 'server_not_connected',
       message:
         'The server edge-1 is not connected, and only it can delete this data. Try again once it is back.',
@@ -94,10 +104,16 @@ describe('the removal of a volume (ADR 0038, section 8)', () => {
     expect(refusal({ removal: asked({ state: 'failed' }) })).toBeUndefined();
     // A server that was removed never answers: there only the record goes, whatever it was doing.
     expect(
-      refusal({ serverRemoved: true, removal: asked() }, { ready: false, copying: false }),
+      refusal(
+        { serverRemoved: true, removal: asked() },
+        { ready: false, copying: false, restoring: false },
+      ),
     ).toBeUndefined();
     expect(
-      refusal({ serverRemoved: true, detachedAt: null }, { ready: false, copying: false })?.code,
+      refusal(
+        { serverRemoved: true, detachedAt: null },
+        { ready: false, copying: false, restoring: false },
+      )?.code,
     ).toBe('volume_attached');
   });
 });
