@@ -1562,8 +1562,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Visible to administrators': 'Visible par les administrateurs',
   Volume: 'Volume',
   'Volumes and backups': 'Volumes et sauvegardes',
-  'Volumes are not supported yet: a container keeps what it writes only until it is replaced, at the next deployment.':
-    "Les volumes ne sont pas encore pris en charge : un conteneur garde ce qu'il écrit seulement jusqu'à son remplacement, au déploiement suivant.",
+  'No volume: what a container writes is lost when it is replaced, at the next deployment. Declare volumes: in shipkeep.yml to keep files.':
+    "Aucun volume : ce qu'un conteneur écrit est perdu quand il est remplacé, au déploiement suivant. Déclarez volumes: dans shipkeep.yml pour garder des fichiers.",
   'Volumes mounted into containers. An app with a volume stays attached to its server.':
     'Volumes montés dans les conteneurs. Une app avec volume reste attachée à son serveur.',
   Vulnerabilities: 'Vulnérabilités',
