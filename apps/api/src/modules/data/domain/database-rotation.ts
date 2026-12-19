@@ -15,7 +15,7 @@ export interface DatabaseUser {
   /** A deployment of it is under way, or puts its previous release back. */
   readonly deploying: boolean;
   /** Its last deployment asked by a rotation. */
-  readonly rotation: { readonly startedAt: Date; readonly error: string | null } | null;
+  readonly redeploy: { readonly startedAt: Date; readonly error: string | null } | null;
 }
 
 /** What is left of a rotation that did not finish. */
@@ -132,7 +132,7 @@ export function planRotation(context: RotationContext, now: Date): RotationDecis
   const outdated = users.filter(
     ({ replicasSince }) => replicasSince !== null && replicasSince < logins.givenFrom,
   );
-  const asked = (user: DatabaseUser) => user.rotation && user.rotation.startedAt >= startedAt;
+  const asked = (user: DatabaseUser) => user.redeploy && user.redeploy.startedAt >= startedAt;
   const applications = outdated
     .filter((user) => !user.deploying && !asked(user) && !context.refused.has(user.id))
     .map(({ id }) => id);
@@ -158,12 +158,12 @@ function incomplete(
   { cuts, refused }: RotationContext,
   outdated: readonly DatabaseUser[],
 ): { readonly failure: string; readonly problem: RotationProblem } {
-  const left = outdated.map(({ id, name, rotation }) => {
+  const left = outdated.map(({ id, name, redeploy }) => {
     const refusal = refused.get(id);
     return {
       name,
       reason: refusal?.reason ?? ('deployment_failed' as const),
-      why: refusal?.message ?? rotation?.error,
+      why: refusal?.message ?? redeploy?.error,
     };
   });
   const names = left.map(({ name, why }) => (why ? `${name} (${why})` : name)).join(', ');

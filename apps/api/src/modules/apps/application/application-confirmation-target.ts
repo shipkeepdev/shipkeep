@@ -23,6 +23,8 @@ export class ApplicationConfirmationTarget implements ConfirmationTargetResolver
 
   onModuleInit(): void {
     this.targets.register('application.delete', this);
+    // Its volumes replaced by what backups hold: its name is typed too (ADR 0038, section 7).
+    this.targets.register('volume.restore', this);
   }
 
   /** Called inside the requester's tenant transaction. */

@@ -87,6 +87,8 @@ const WITH_SECRETS: ReadonlySet<string> = new Set([
   'configureDatabase',
   'dumpDatabase',
   'restoreDatabase',
+  'backupVolume',
+  'restoreVolume',
 ]);
 
 /**
@@ -209,13 +211,31 @@ export class AgentActions {
     volume: string,
     now: Date,
   ): Promise<boolean> {
+    return (await this.copies(organizationId, nodeId, now)).some((copy) => copy.volume === volume);
+  }
+
+  /**
+   * Whether a backup that freezes what uses one of these volumes has not ended on the node: the
+   * server stops none of it meanwhile (ADR 0038, section 6). Runs inside the caller's `runTenant`.
+   */
+  async pausing(
+    organizationId: string,
+    nodeId: string,
+    volumes: readonly string[],
+    now: Date,
+  ): Promise<boolean> {
+    return (await this.copies(organizationId, nodeId, now)).some(
+      (copy) => 'pause' in copy && copy.pause && volumes.includes(copy.volume),
+    );
+  }
+
+  private async copies(organizationId: string, nodeId: string, now: Date) {
     const copies = await this.store.unfinished(organizationId, nodeId, COPIES, now);
-    return copies.some(({ payload }) => {
+    return copies.flatMap(({ payload }) => {
       const { action } = fromBinary(ActionRequestSchema, payload);
-      return (
-        (action.case === 'backupVolume' || action.case === 'restoreVolume') &&
-        action.value.volume === volume
-      );
+      return action.case === 'backupVolume' || action.case === 'restoreVolume'
+        ? [action.value]
+        : [];
     });
   }
 
@@ -401,22 +421,26 @@ export class AgentActions {
 
   /**
    * Takes the passwords out of a `ConfigureDatabase` that has ended, the random bytes out of a
-   * `DumpDatabase`, and the target's key and the login's password out of a `RestoreDatabase` with
-   * them, in the transaction that ends it (ADR 0038, sections 4, 6 and 7): the queue keeps its history, encrypted, and no
-   * secret with it. An expired `ConfigureDatabase` or `RestoreDatabase` is not sent again, since it
-   * has nothing to undo (`deliverable`); an expired dump is, as it was.
+   * backup, and the target's key and the login's password out of a restore with them, in the
+   * transaction that ends it (ADR 0038, sections 4, 6 and 7): the queue keeps its history, encrypted,
+   * and no secret with it. An expired `ConfigureDatabase` or restore is not sent again, since it has
+   * nothing to undo (`deliverable`); an expired backup is, as it was.
    */
   private async forgetSecrets(record: AgentActionRecord): Promise<void> {
     if (!WITH_SECRETS.has(record.kind)) return;
     const request = fromBinary(ActionRequestSchema, record.payload);
     if (request.action.case === 'configureDatabase')
       for (const login of request.action.value.logins) login.password = '';
-    else if (request.action.case === 'restoreDatabase' && request.action.value.s3Target) {
+    else if (
+      (request.action.case === 'restoreDatabase' || request.action.case === 'restoreVolume') &&
+      request.action.value.s3Target
+    ) {
       request.action.value.s3Target.identity = '';
       request.action.value.s3Target.firstLine = '';
-      if (request.action.value.login) request.action.value.login.password = '';
+      if (request.action.case === 'restoreDatabase' && request.action.value.login)
+        request.action.value.login.password = '';
     } else if (
-      request.action.case === 'dumpDatabase' &&
+      (request.action.case === 'dumpDatabase' || request.action.case === 'backupVolume') &&
       request.action.value.s3Target &&
       record.state !== 'expired'
     )

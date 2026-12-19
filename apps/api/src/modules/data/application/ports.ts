@@ -18,6 +18,8 @@ export interface StoredDatabase {
     readonly stopReason: StopReason | null;
     readonly observedAt: Date;
   } | null;
+  /** What its volume held at `measuredAt`; both null before its server measured it. */
+  readonly volume: { readonly usedBytes: number | null; readonly measuredAt: Date | null };
   /** Its last restore, ended or not. */
   readonly restore: Restore | null;
   /**
@@ -26,11 +28,19 @@ export interface StoredDatabase {
    */
   readonly formerServers: readonly { readonly id: string; readonly name: string }[];
 }
-/** A restore in place runs beside it, or takes over: nothing else changes the database meanwhile. */
+/** A restore in place that has not ended. */
 export function restoringInPlace({
   restore,
 }: Pick<StoredDatabase, 'restore'>): Restore | undefined {
   return restore?.inPlace && restore.endedAt === null ? restore : undefined;
+}
+/**
+ * One that runs beside the database, or takes over: nothing else changes the database meanwhile.
+ * Once the restored data serves, only its applications are still to follow.
+ */
+export function beingReplaced(stored: Pick<StoredDatabase, 'restore'>): boolean {
+  const restore = restoringInPlace(stored);
+  return restore !== undefined && restore.state !== 'redeploying';
 }
 /** It was created from a backup, and does not hold it yet: it is restored before it serves. */
 export function unrestored({ restore }: Pick<StoredDatabase, 'restore'>): boolean {
@@ -67,6 +77,8 @@ export interface DatabaseStore {
   find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined>;
   byId(id: string): Promise<StoredDatabase | undefined>;
   list(target: DatabaseTarget): Promise<StoredDatabase[]>;
+  /** Those of several environments, by name; at most `limit`. */
+  ofEnvironments(environmentIds: readonly string[], limit: number): Promise<StoredDatabase[]>;
   /** Keeps its state as it is read from now on, until the transaction ends. */
   lock(id: string): Promise<void>;
   /**

@@ -5,8 +5,10 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 /** How many successful backups of a schedule are kept; as `volumes[].backup.keep` in shipkeep.yml. */
 export const SCHEDULE_KEEP = { min: 1, max: 365, default: 14 } as const;
-/** Two backups of a database are at least this far apart: each one reads all of it. */
+/** Two backups of one database or volume are at least this far apart: each one reads all of it. */
 export const MIN_INTERVAL_MS = 15 * MINUTE;
+/** How many minutes a run waits for what its database or application is at: a restart, a release. */
+export const SCHEDULE_PATIENCE = 30;
 /** A schedule whose next time is further away than this would pass for a backup that never runs. */
 const MAX_WAIT_MS = 366 * DAY;
 const MAX_LENGTH = 128;
@@ -16,15 +18,19 @@ const ITEM = `(?:\\*|${VALUE}(?:-${VALUE})?)(?:/[0-9]{1,2})?`;
 /** The five usual fields, and none of the extensions parsers add: seconds, `L`, `#`, `H`, `@daily`. */
 const CRON = new RegExp(`^${ITEM}(?:,${ITEM})*(?: ${ITEM}(?:,${ITEM})*){4}$`);
 
-/** When a database is backed up, in UTC, and how many of those backups are kept. */
+/** When a database or a volume is backed up, in UTC, and how many of those backups are kept. */
 export interface BackupSchedule {
   readonly id: string;
   readonly organizationId: string;
   readonly projectId: string;
   readonly environmentId: string;
-  readonly databaseId: string;
+  /** One of the two. A volume's schedule comes from its application's configuration. */
+  readonly databaseId: string | null;
+  readonly volumeId: string | null;
   readonly cron: string;
   readonly keep: number;
+  /** What uses the volume is frozen while it is read. */
+  readonly pause: boolean;
   /** When its last due time was dealt with, by a backup or by skipping it. */
   readonly lastRunAt: Date | null;
   /** Why its last run was skipped; both null once one is not. */
@@ -58,7 +64,7 @@ export function backupCron(input: string, now: Date): string {
   if (first - +now > MAX_WAIT_MS)
     throw invalid('This schedule is not due within a year: choose one that comes round sooner.');
   if (times.some((time, index) => time - (times[index - 1] ?? 0) < MIN_INTERVAL_MS))
-    throw invalid('A database is backed up at most every 15 minutes: leave more time between two.');
+    throw invalid('A backup is made at most every 15 minutes: leave more time between two.');
   return cron;
 }
 
@@ -120,6 +126,9 @@ const SKIPPED = {
   database_not_running: 'The database was not running.',
   database_restoring: 'A restore in place of the database was under way.',
   database_server_removed: 'The server that holds the data of this database was removed.',
+  volume_not_ready: 'The volume was not on its server yet, or was being deleted.',
+  volume_server_removed: 'The server that holds this volume was removed.',
+  application_deploying: 'A deployment of the application was under way.',
   backup_target_missing: 'The organization has no backup target.',
 } as const;
 export type SkipReason = keyof typeof SKIPPED;
@@ -133,6 +142,20 @@ export function skipReason(error: unknown): SkipReason | undefined {
 }
 export function storedReason(code: string | null): SkipReason | undefined {
   return SKIP_REASONS.find((reason) => reason === code);
+}
+
+/**
+ * Whether the configuration of a volume may change its schedule in place. One that keeps fewer
+ * backups, or makes them at other times, would have the good ones of before removed sooner, and
+ * whoever may deploy writes the configuration. The schedule is then replaced by a new one, which
+ * counts its own backups alone: those of before stay until someone who may delete the volume
+ * removes them.
+ */
+export function keepsSchedule(
+  current: Pick<BackupSchedule, 'cron' | 'keep'>,
+  next: Pick<BackupSchedule, 'cron' | 'keep'>,
+): boolean {
+  return next.cron === current.cron && next.keep >= current.keep;
 }
 
 /**

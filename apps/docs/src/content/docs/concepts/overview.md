@@ -30,6 +30,7 @@ description: Organizations, projects, environments, servers, applications, relea
   - A volume is on one server, the one of the first deployment, so the application runs there, with one replica.
   - Each deployment stops the previous release before it starts the new one, so that two never write the same files. Visitors see a maintenance page meanwhile. If the new release fails, the previous one starts again, with the files as they are: a deployment never takes data back.
   - Removing the entry, or deleting the application, deletes no file: the volume stays on its server.
+  - `shipkeep volume list` shows what stayed, with its size, and `shipkeep volume remove` deletes one with its files, once nothing uses it and its exact name is given. Nothing brings them back.
   - Volumes are not backed up yet, and moving one to another server is planned.
 - **Rollback**: deploys an earlier release that succeeded, the same way, with its image and its configuration. It builds nothing and does not run the release command again.
   - For an application from GitHub, the installation's registry keeps the images of the six releases most recently deployed with success, and of any release a deployment still runs. A daily job removes the others.

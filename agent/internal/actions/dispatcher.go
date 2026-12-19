@@ -66,6 +66,12 @@ var failureTexts = withTransferTexts(map[string]string{
 	causeRestoreDenied:              "the backup holds what only the engine's administrator may create",
 	causeDatabaseNotEmpty:           "the database already holds something",
 	causeCopyInterrupted:            "the agent stopped during the backup or the restore",
+	causeVolumeChanged:              "the volume changed while it was backed up",
+	causeVolumeUnsupported:          "the volume holds something no backup keeps, such as a device",
+	causeVolumeNotEmpty:             "the volume already holds something",
+	causeArchiveUnsafe:              "the backup holds something no volume may",
+	causePauseFailed:                "the container could not be paused",
+	causePauseTooLong:               "the backup took longer than a container may stay paused",
 })
 
 // withTransferTexts adds why a backup could not be sent (agent/internal/transfer).

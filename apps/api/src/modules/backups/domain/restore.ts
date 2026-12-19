@@ -1,12 +1,23 @@
 import { ConflictError } from '@shipkeep/domain';
 
+import { APART_REASONS, type LeftBehind } from '../../deployments/domain/databases';
+
 import type { Backup } from './backup';
 
 /**
  * Where a restore stands (ADR 0038, section 7). The data goes into a volume that nothing else uses;
- * then, in place only, that volume takes over from the one there is. It ends in one of the last two.
+ * then, in place only, that volume takes over from the one there is, and the applications that it
+ * left out of reach are deployed again. It ends in one of the last three: `incomplete` when the
+ * restored data serves, and some applications do not reach it.
  */
-export const RESTORE_STATES = ['restoring', 'switching', 'succeeded', 'failed'] as const;
+export const RESTORE_STATES = [
+  'restoring',
+  'switching',
+  'redeploying',
+  'succeeded',
+  'incomplete',
+  'failed',
+] as const;
 export type RestoreState = (typeof RESTORE_STATES)[number];
 
 /** A restore of a backup, as stored. Its environment is where the data goes. */
@@ -16,7 +27,10 @@ export interface Restore {
   readonly projectId: string;
   readonly environmentId: string;
   readonly backupId: string;
-  readonly databaseId: string;
+  /** The one it is for: a database, or an application with the deployment that brings it there. */
+  readonly databaseId: string | null;
+  readonly applicationId: string | null;
+  readonly deploymentId: string | null;
   /** The volume it fills; null once that one is deleted. */
   readonly volumeId: string | null;
   /** The name that volume has for its owner, or will have once it took over. */
@@ -24,8 +38,10 @@ export interface Restore {
   /** It takes the place of the data there is, once it is restored beside it. */
   readonly inPlace: boolean;
   readonly state: RestoreState;
-  /** Why it failed, in fixed words; null in every other state. */
+  /** Why it failed or is incomplete, in fixed words; null in every other state. */
   readonly failure: string | null;
+  /** When it is incomplete: the applications that do not reach the data, and why. */
+  readonly applications: readonly LeftBehind[] | null;
   /** Its volume may hold part of the backup: no other restore starts on it. */
   readonly soiled: boolean;
   /** In place: the container that fills the volume, then serves from it. */
@@ -93,5 +109,16 @@ export function archiveRanges(
       first,
       last: Math.min(first + partSizeBytes, sizeBytes) - 1,
     };
+  });
+}
+
+/** Applications as stored; null when they are none that this release writes. */
+export function leftBehind(value: unknown): readonly LeftBehind[] | null {
+  if (!Array.isArray(value)) return null;
+  return (value as unknown[]).flatMap((entry) => {
+    const { id, name, reason, message } = (entry ?? {}) as Record<string, unknown>;
+    return typeof id === 'string' && typeof name === 'string' && typeof message === 'string'
+      ? [{ id, name, message, reason: APART_REASONS.find((one) => one === reason) ?? 'other' }]
+      : [];
   });
 }

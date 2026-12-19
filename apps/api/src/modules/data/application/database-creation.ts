@@ -141,7 +141,8 @@ export class DatabaseCreation {
       }),
     ]);
     await this.waker.wake(organizationId, id);
-    const stored = { database, place, observed: null, restore, formerServers: [] };
+    const volume = { usedBytes: null, measuredAt: null };
+    const stored = { database, place, observed: null, volume, restore, formerServers: [] };
     return { stored, zone };
   }
 
@@ -195,11 +196,14 @@ export class DatabaseCreation {
       environmentId,
       backupId,
       databaseId,
+      applicationId: null,
+      deploymentId: null,
       volumeId,
       volumeName: VOLUME_NAME,
       inPlace: allocationId !== undefined,
       state: 'restoring',
       failure: null,
+      applications: null,
       soiled: false,
       actionId: null,
       allocationId: allocationId ?? null,

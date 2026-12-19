@@ -64,8 +64,18 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   archive_missing: 'archive not in the bucket',
   archive_replaced: 'not the archive of this backup',
   archive_damaged: 'archive cut short or changed',
+  volume_changed: 'volume changed during the backup',
+  volume_unsupported: 'volume holds a device',
+  volume_not_empty: 'volume not empty',
+  archive_unsafe: 'unsafe archive',
+  pause_failed: 'container not paused',
+  pause_too_long: 'pause too long',
   unknown: 'unknown error',
 };
+
+/** Why an agent refused or failed an action, in a few words; null when it gave no known reason. */
+export const reasonText = (reason: AgentAction['reason']): string | null =>
+  reason ? REASONS[reason] : null;
 
 /** `startContainer` → `StartContainer`, the name in the closed action list (SPEC 3.3). */
 export function actionName(kind: string): string {
@@ -88,7 +98,7 @@ export function agentActionRow(action: AgentAction): AgentActionRow {
     server: action.nodeName,
     result,
     values,
-    reason: action.reason ? REASONS[action.reason] : null,
+    reason: reasonText(action.reason),
     deploymentId: action.deploymentId,
   };
 }

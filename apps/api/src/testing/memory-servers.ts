@@ -1,5 +1,13 @@
+import { createHash } from 'node:crypto';
+
 import { create } from '@bufbuild/protobuf';
-import { type ActionRequest, ActionUpdateSchema, OperationState } from '@shipkeep/proto-ts';
+import {
+  type ActionRequest,
+  type ActionResult,
+  ActionUpdateSchema,
+  HealthCheckResultSchema,
+  OperationState,
+} from '@shipkeep/proto-ts';
 
 import { AgentActions } from '../modules/fleet/application/agent-actions';
 
@@ -62,7 +70,7 @@ export class MemoryServers {
         create(ActionUpdateSchema, {
           actionId,
           state: error === undefined ? OperationState.SUCCEEDED : OperationState.COMPENSATED,
-          ...(error === undefined ? {} : { error }),
+          ...(error === undefined ? { result: { result: answer(action) } } : { error }),
         }),
         this.clock(),
       );
@@ -102,13 +110,14 @@ export class MemoryServers {
         return undefined;
       }
       case 'stopContainer': {
-        const container = containers.get(action.value.containerId);
+        const container = containers.get(named(containers, action.value.containerId));
         if (container) container.running = false;
         return undefined;
       }
       case 'removeContainer':
-        if (containers.get(action.value.containerId)?.running) return 'action failed';
-        containers.delete(action.value.containerId);
+        if (containers.get(named(containers, action.value.containerId))?.running)
+          return 'action failed';
+        containers.delete(named(containers, action.value.containerId));
         return undefined;
       case 'createContainer': {
         const { name, mounts, networkAliases } = action.value.spec ?? {};
@@ -116,28 +125,35 @@ export class MemoryServers {
         if (containers.has(name)) return 'a container with this name already exists on the server';
         const source = mounts?.[0]?.source;
         const volume = source?.case === 'volumeName' ? source.value : '';
-        if (!volumes.has(volume)) throw new Error(`${name} mounts a volume that does not exist`);
+        // An application's may have none.
+        if (volume && !volumes.has(volume))
+          throw new Error(`${name} mounts a volume that does not exist`);
         containers.set(name, { running: false, volume, names: networkAliases ?? [], logins: [] });
         return undefined;
       }
       case 'startContainer': {
-        const container = containers.get(action.value.containerId);
+        const container = containers.get(named(containers, action.value.containerId));
         if (!container) return 'action failed';
         for (const other of containers.values())
-          if (other !== container && other.running && other.volume === container.volume)
+          if (
+            container.volume &&
+            other !== container &&
+            other.running &&
+            other.volume === container.volume
+          )
             throw new Error(`two engines on ${container.volume}`);
         container.running = true;
         if (volumes.get(container.volume) === NOTHING) volumes.set(container.volume, EMPTY);
         return undefined;
       }
       case 'configureDatabase': {
-        const container = containers.get(action.value.containerId);
+        const container = containers.get(named(containers, action.value.containerId));
         if (!container?.running) return 'the database does not accept connections';
         container.logins = action.value.logins.map(({ name }) => name);
         return undefined;
       }
       case 'restoreDatabase': {
-        const container = containers.get(action.value.containerId);
+        const container = containers.get(named(containers, action.value.containerId));
         if (!container?.running || !container.logins.length) throw new Error('restored too early');
         if (volumes.get(container.volume) !== EMPTY) return 'the database already holds something';
         volumes.set(container.volume, this.stopsHalfway ? PART : this.backup);
@@ -147,4 +163,18 @@ export class MemoryServers {
         return undefined;
     }
   }
+}
+
+/** What the agent answers beside its success, where a deployment reads it. */
+function answer({ case: kind, value }: Action): ActionResult['result'] {
+  if (kind === 'healthCheck')
+    return { case: 'healthCheck', value: create(HealthCheckResultSchema, { healthy: true }) };
+  if (kind === 'createContainer')
+    return { case: 'containerId', value: idOf(value.spec?.name ?? '') };
+  return { case: undefined };
+}
+const idOf = (name: string) => createHash('sha256').update(name).digest('hex');
+/** The name of a container, which an action gives by its name or its id. */
+function named(containers: ReadonlyMap<string, unknown>, reference: string): string {
+  return [...containers.keys()].find((name) => idOf(name) === reference) ?? reference;
 }

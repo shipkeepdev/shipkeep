@@ -49,9 +49,11 @@ export interface ApplicationOfDatabase {
   readonly name: string;
   /** When the oldest of its placed replicas that refer to the database was placed. */
   readonly replicasSince: Date | null;
+  /** Those replicas, and where each one is. */
+  readonly replicas: readonly { readonly allocationId: string; readonly nodeId: string }[];
   readonly deploying: boolean;
-  /** Its last deployment asked by a rotation, and why it did not succeed. */
-  readonly rotation: { readonly startedAt: Date; readonly error: string | null } | null;
+  /** Its last deployment with the trigger asked about, and why it did not succeed. */
+  readonly redeploy: { readonly startedAt: Date; readonly error: string | null } | null;
 }
 
 export const DEPLOYMENT_STORE = Symbol('DeploymentStore');
@@ -91,7 +93,11 @@ export interface DeploymentStore {
    */
   serving(applicationId: string): Promise<DeploymentRecord | undefined>;
   /** Those of the environment that use this database, by name. */
-  usingDatabase(environmentId: string, database: string): Promise<ApplicationOfDatabase[]>;
+  usingDatabase(
+    environmentId: string,
+    database: string,
+    trigger: DeploymentTrigger,
+  ): Promise<ApplicationOfDatabase[]>;
   /** Succeeded deployments of these releases, which a successful rollback supersedes. */
   succeededOf(applicationId: string, releaseIds: readonly string[]): Promise<DeploymentRecord[]>;
   /** Inserts a queued deployment; undefined when another one is active (SPEC 4 invariant). */
@@ -257,6 +263,13 @@ export const VOLUME_COPIES = Symbol('VolumeCopies');
 /** The copies of volumes under way on servers (AgentActions); runs inside `runTenant`. */
 export interface VolumeCopies {
   copying(organizationId: string, nodeId: string, dockerName: string, now: Date): Promise<boolean>;
+  /** Whether a backup keeps what uses one of these volumes paused. */
+  pausing(
+    organizationId: string,
+    nodeId: string,
+    dockerNames: readonly string[],
+    now: Date,
+  ): Promise<boolean>;
 }
 
 export const VOLUME_STORE = Symbol('VolumeStore');
@@ -284,6 +297,7 @@ export interface VolumeStore {
   /** Forgets a removal that failed: the volume is used again. */
   attach(ids: readonly string[], now: Date): Promise<void>;
   resize(id: string, sizeBytes: number, now: Date): Promise<void>;
+  rename(id: string, name: string, now: Date): Promise<void>;
   detach(ids: readonly string[], now: Date): Promise<void>;
   /** Run under `runTenant(organizationId)`: a volume, whatever uses it. */
   find(organizationId: string, id: string): Promise<OwnedVolume | undefined>;

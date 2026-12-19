@@ -133,8 +133,15 @@ export interface BackedUpEnvironment {
 export interface BackedUpDatabase extends BackedUpEnvironment {
   readonly databaseId: string;
 }
-/** An organization, one of its environments, or one database there. */
-export type BackupScope = Pick<BackedUpDatabase, 'organizationId'> & Partial<BackedUpDatabase>;
+/** The path of a volume of an application, as the API names it. */
+export interface BackedUpVolume extends BackedUpEnvironment {
+  readonly volumeId: string;
+}
+/** An organization, one of its environments, or one database or volume there. */
+export type BackupScope = Pick<BackedUpDatabase, 'organizationId'> &
+  Partial<BackedUpDatabase & BackedUpVolume>;
+/** One database, or one volume. */
+export type BackupOwner = { readonly databaseId: string } | { readonly volumeId: string };
 /** What a step of a backup writes; what it leaves out stays as it was. */
 export type BackupChange = Partial<
   Pick<
@@ -156,6 +163,17 @@ export type BackupChange = Partial<
     | 'deletedAt'
   >
 >;
+/**
+ * Where backups are listed: one database or volume, or a whole environment, of one kind or of both.
+ * `deleted` keeps those that deleted databases or volumes left, which the others would otherwise push
+ * out of any list that stops somewhere.
+ */
+export type BackupPlace = BackedUpEnvironment & {
+  readonly databaseId?: string;
+  readonly volumeId?: string;
+  readonly subject?: Backup['subject'] | undefined;
+  readonly deleted?: boolean;
+};
 export const BACKUP_STORE = Symbol('BackupStore');
 /** Every method runs inside `runTenant` for the organization. */
 export interface BackupStore {
@@ -165,17 +183,14 @@ export interface BackupStore {
   lock(id: string): Promise<Backup | undefined>;
   byId(id: string): Promise<Backup | undefined>;
   /**
-   * One of the organization, of that environment or of that database of its own. A removed one is
-   * not found.
+   * One of the organization, of that environment, or of that database or volume of its own. A
+   * removed one is not found.
    */
   find(place: BackupScope, id: string): Promise<Backup | undefined>;
-  /**
-   * The latest backups, the last one first, of a database or of the whole environment, where those
-   * of deleted databases are found.
-   */
-  list(place: BackedUpEnvironment & Partial<BackedUpDatabase>, limit: number): Promise<Backup[]>;
-  /** Whether a backup of the database has not ended. */
-  underway(databaseId: string): Promise<boolean>;
+  /** The latest backups of a place, the last one first. */
+  list(place: BackupPlace, limit: number): Promise<Backup[]>;
+  /** Whether a backup of it has not ended. */
+  underway(owner: BackupOwner): Promise<boolean>;
   /** Whether a backup to the target, or a restore from it, has not ended. */
   usesTarget(targetId: string): Promise<boolean>;
   /**
@@ -183,8 +198,8 @@ export interface BackupStore {
    * none of a target whose bucket does, nor of one that is gone.
    */
   beyond(scheduleId: string, keep: number, limit: number): Promise<Backup[]>;
-  /** The size of the last archive made of the database. */
-  lastSize(databaseId: string): Promise<number | undefined>;
+  /** The size of the last archive made of it. */
+  lastSize(owner: BackupOwner): Promise<number | undefined>;
   /** The backup whose copy is that very action, and who runs it. */
   byAction(actionId: string): Promise<Backup | undefined>;
   change(id: string, change: BackupChange, now: Date): Promise<void>;
@@ -197,6 +212,7 @@ export type RestoreChange = Partial<
     Restore,
     | 'state'
     | 'failure'
+    | 'applications'
     | 'soiled'
     | 'actionId'
     | 'previousAllocationId'
@@ -212,23 +228,31 @@ export interface RestoreStore {
   insert(restore: Restore): Promise<void>;
   /** The restore whose data that very action brings, while it does. */
   byAction(actionId: string): Promise<Restore | undefined>;
+  byId(id: string): Promise<Restore | undefined>;
+  /** Those a deployment of an application makes. */
+  ofDeployment(deploymentId: string): Promise<Restore[]>;
+  /** The latest ones of an application, the last one first. */
+  ofApplication(applicationId: string, limit: number): Promise<Restore[]>;
   /** Whether a restore of the backup has not ended: nothing removes it meanwhile. */
   reads(backupId: string): Promise<boolean>;
   change(id: string, change: RestoreChange, now: Date): Promise<void>;
 }
 
 export const BACKUP_SCHEDULE_STORE = Symbol('BackupScheduleStore');
-/** The schedules of databases, one each. Every method runs inside `runTenant`. */
+/** The schedules of databases and volumes, one each. Every method runs inside `runTenant`. */
 export interface BackupScheduleStore {
   find(id: string): Promise<BackupSchedule | undefined>;
   /** The schedule, which nobody else changes until the transaction ends. */
   lock(id: string): Promise<BackupSchedule | undefined>;
-  ofDatabase(databaseId: string): Promise<BackupSchedule | undefined>;
+  of(owner: BackupOwner): Promise<BackupSchedule | undefined>;
   insert(schedule: BackupSchedule): Promise<void>;
   change(
     id: string,
     change: Partial<
-      Pick<BackupSchedule, 'cron' | 'keep' | 'setAt' | 'lastRunAt' | 'skippedAt' | 'skipReason'>
+      Pick<
+        BackupSchedule,
+        'cron' | 'keep' | 'pause' | 'setAt' | 'lastRunAt' | 'skippedAt' | 'skipReason'
+      >
     >,
   ): Promise<void>;
   remove(id: string): Promise<void>;

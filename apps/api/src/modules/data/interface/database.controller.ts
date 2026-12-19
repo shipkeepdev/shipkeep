@@ -14,9 +14,11 @@ import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
 import { RequireTenant } from '../../identity/interface/route-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
+import { OrganizationPathDto } from '../../organizations/interface/resource.dto';
 import { DatabaseCommands, databaseView } from '../application/database-commands';
 import { DatabaseDeletion } from '../application/database-deletion';
 import { DatabaseRestores } from '../application/database-restores';
+import { OrganizationDatabases } from '../application/organization-databases';
 import type { DatabaseOperation, DatabaseTarget } from '../domain/database';
 
 import {
@@ -31,6 +33,8 @@ import {
   engineListDto,
   RestoreBackupDto,
   RestoreInPlaceDto,
+  organizationDatabaseDto,
+  OrganizationDatabaseListDto,
   DeleteDatabaseDto,
   RotatePasswordDto,
 } from './database.dto';
@@ -51,7 +55,23 @@ export class DatabaseController {
     private readonly databases: DatabaseCommands,
     private readonly restores: DatabaseRestores,
     private readonly deletion: DatabaseDeletion,
+    private readonly organization: OrganizationDatabases,
   ) {}
+
+  /** Of every environment this account may read. For a session alone: a token is for fewer. */
+  @Get(':organizationId/databases')
+  @RequireTenant('organization.read', 'organization')
+  @ApiOkResponse({ type: OrganizationDatabaseListDto })
+  async listOrganizationDatabases(
+    @Req() request: IdentityRequest,
+    @Param() path: OrganizationPathDto,
+  ): Promise<OrganizationDatabaseListDto> {
+    const { items, truncated } = await this.organization.list(
+      resourceContext(request),
+      path.organizationId,
+    );
+    return { items: items.map(organizationDatabaseDto), truncated };
+  }
 
   @Get(DATABASES)
   @RequireTenant('environment.read', 'environment')
@@ -136,13 +156,14 @@ export class DatabaseController {
   async restoreInPlace(
     @Req() request: IdentityRequest,
     @Param() path: BackupPathDto,
-    @Body() { confirmation, serverId }: RestoreInPlaceDto,
+    @Body() { confirmation, serverId, leavingBehind }: RestoreInPlaceDto,
   ): Promise<DatabaseDto> {
     const context = resourceContext(request);
     const { databaseId, backupId } = path;
     await this.restores.inPlace(context, { ...target(path), databaseId }, backupId, {
       confirmation: new Secret(confirmation),
       ...(serverId === undefined ? {} : { serverId }),
+      ...(leavingBehind === undefined ? {} : { leavingBehind }),
     });
     return databaseDto(await this.databases.get(context, target(path), databaseId));
   }

@@ -68,6 +68,7 @@ export type Volumes = {
   backup?: {
     schedule: Cron;
     keep?: number;
+    pause?: boolean;
   };
 }[];
 /**

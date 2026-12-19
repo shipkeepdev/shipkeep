@@ -41,6 +41,11 @@ func (e runningEngine) StopContainer(ctx context.Context, id string, timeout int
 	return e.fakeEngine.StopContainer(ctx, id, timeout)
 }
 
+func (runningEngine) PausedContainers(context.Context) ([]docker.ContainerSummary, error) {
+	return nil, nil
+}
+func (runningEngine) UnpauseContainer(context.Context, string) error { return nil }
+
 // running reports whether the fake's one container runs.
 func (e runningEngine) running() bool {
 	e.mu.Lock()

@@ -72,4 +72,42 @@ export class PrismaTenantAccessStore implements TenantAccessStore {
       },
     };
   }
+
+  async everywhere(
+    userId: string,
+    organizationId: string,
+  ): ReturnType<TenantAccessStore['everywhere']> {
+    const { client } = this.database;
+    const member = await client.membership.findFirst({
+      where: { organizationId, userId, user: { status: 'active', emailVerifiedAt: { not: null } } },
+      select: { id: true, orgRole: true, organization: { select: { purgeAt: true } } },
+    });
+    if (!member) return undefined;
+    const bindings = await client.roleBinding.findMany({
+      where: { organizationId, membershipId: member.id },
+      select: { projectId: true, environmentId: true, role: true },
+    });
+    const environments = await client.environment.findMany({
+      where: { organizationId },
+      select: {
+        id: true,
+        name: true,
+        protected: true,
+        project: { select: { id: true, name: true, slug: true } },
+      },
+    });
+    return {
+      deleting: member.organization.purgeAt !== null,
+      membership: {
+        organizationId,
+        role: member.orgRole,
+        bindings: bindings.map(({ projectId, environmentId, role }) => ({
+          projectId,
+          role,
+          ...(environmentId ? { environmentId } : {}),
+        })),
+      },
+      environments,
+    };
+  }
 }

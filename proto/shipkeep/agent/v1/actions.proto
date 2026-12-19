@@ -430,21 +430,30 @@ message ExecSession {
   string user = 6;
 }
 
-// Stream a volume to S3 as an encrypted tar.
+// Back a volume up to S3 (ADR 0038, section 6): Docker's own archive of it, read through a container
+// made from an empty image and never started. A volume in use is copied file by file, not at one
+// instant, unless `pause` says otherwise.
 message BackupVolume {
   string volume = 1;
   S3Target s3_target = 2;
+  // Freeze the containers that use the volume while it is read, 15 minutes at most. They run again
+  // whatever happens to the copy, and an agent that stopped meanwhile unfreezes them when it starts.
+  bool pause = 3;
 }
 
-// Restore a volume from S3. Overwriting an existing volume is destructive: the agent then requires a
-// confirmation token whose action is `restore_volume` and whose target is the volume name (ADR 0013).
-// Restoring into a volume that does not exist yet needs no token.
+// Restore a backup into a volume that exists, holds nothing and is used by no container (ADR 0038,
+// section 7). A volume that holds anything is refused, whatever token comes with it: a restore in
+// place goes into a new volume beside the old one. An entry that would leave the volume is refused.
 message RestoreVolume {
   string volume = 1;
+  // With the target's identity, and the first line of the backup to restore.
   S3Target s3_target = 2;
-  // Expected SHA-256 of the encrypted archive, verified before extraction.
+  // SHA-256 of the archive as it was sent, encrypted: 64 hexadecimal digits.
   string expected_sha256 = 3;
+  // Read by nothing: the agent never overwrites (ADR 0038 replaces this part of ADR 0013).
   string confirmation_token = 4 [debug_redact = true];
+  // Size of the archive as it was sent, encrypted.
+  uint64 expected_size_bytes = 5;
 }
 
 // Engine-native logical dump of a managed database to S3.

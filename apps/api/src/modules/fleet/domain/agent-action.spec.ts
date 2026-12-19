@@ -92,6 +92,12 @@ describe('summarizeAction', () => {
       'the archive is not in the bucket': 'archive_missing',
       "the archive in the bucket is not this backup's": 'archive_replaced',
       'the archive is cut short, or was changed': 'archive_damaged',
+      'the volume changed while it was backed up': 'volume_changed',
+      'the volume holds something no backup keeps, such as a device': 'volume_unsupported',
+      'the volume already holds something': 'volume_not_empty',
+      'the backup holds something no volume may': 'archive_unsafe',
+      'the container could not be paused': 'pause_failed',
+      'the backup took longer than a container may stay paused': 'pause_too_long',
     } as const;
     for (const [error, reason] of Object.entries(causes)) {
       // A failed step is usually undone, so its action ends compensated.

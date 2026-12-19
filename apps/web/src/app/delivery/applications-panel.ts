@@ -26,6 +26,7 @@ import {
   type Deployment,
   type EnvironmentRef,
 } from './delivery-api';
+import { DetachedVolumes } from './detached-volumes';
 import { GithubApplicationForm } from './github-application-form';
 
 /** Starting point for a new application: an image, a port and a health check. */
@@ -45,7 +46,15 @@ run:
 /** Applications of an environment, and creating one from a shipkeep.yml document. */
 @Component({
   selector: 'sk-applications-panel',
-  imports: [GithubApplicationForm, Icon, IssueText, ReactiveFormsModule, RouterLink, T],
+  imports: [
+    DetachedVolumes,
+    GithubApplicationForm,
+    Icon,
+    IssueText,
+    ReactiveFormsModule,
+    RouterLink,
+    T,
+  ],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -123,6 +132,8 @@ run:
           </div>
         </div>
       </div>
+
+      <sk-detached-volumes [environment]="environment()" />
 
       <section
         class="card flex flex-col gap-3 p-5"
