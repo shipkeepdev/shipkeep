@@ -24,7 +24,11 @@ import type { WireGuardMembership } from '../application/wireguard-membership';
 import { REPORT_BURST, REPORT_EVERY_MS } from '../domain/report-budget';
 import { NodeStream } from './node-stream';
 
-const idle = { deliverable: () => Promise.resolve([]), record: () => Promise.resolve() };
+const idle = {
+  deliverable: () => Promise.resolve([]),
+  givenUp: () => Promise.resolve([]),
+  record: () => Promise.resolve(),
+};
 const queue = (fake: object) => fake as unknown as AgentActions;
 const delivered: StateReport[] = [];
 const reports = {
@@ -175,6 +179,7 @@ describe('stream timeouts and failure boundaries', () => {
     const fake = {
       deliverable: (_identity: unknown, sent: ReadonlySet<string>) =>
         Promise.resolve<ActionRequest[]>(sent.has(action.actionId) ? [] : [action]),
+      givenUp: () => Promise.resolve([]),
       record: (_identity: unknown, update: ActionUpdate) => {
         recorded.push(update);
         return Promise.resolve();
@@ -375,10 +380,10 @@ describe('stream timeouts and failure boundaries', () => {
       msg: { case: 'heartbeat', value: { leaseEpoch: 1n, sentAt: { seconds: 1n, nanos: 0 } } },
     });
 
-  const streamOf = (authenticate: AuthenticateNode) =>
+  const streamOf = (authenticate: AuthenticateNode, actions = queue(idle)) =>
     new NodeStream(
       authenticate,
-      queue(idle),
+      actions,
       liveness,
       reports,
       new MetricsReports(),
@@ -422,8 +427,52 @@ describe('stream timeouts and failure boundaries', () => {
     // Idle, the stream yields nothing more: this settles when it ends.
     const ended = stream.next();
     void ended.catch(() => undefined);
-    return { frames, ended };
+    return { frames, stream, ended };
   }
+
+  it('tells a server which copies were given up, again until they end', async () => {
+    vi.useFakeTimers();
+    const copy = create(ActionRequestSchema, { actionId: '019d0000-0000-7000-8000-00000000000b' });
+    let givenUp: string[] = [];
+    const actions = queue({
+      ...idle,
+      deliverable: (_identity: unknown, sent: ReadonlySet<string>) =>
+        Promise.resolve(sent.has(copy.actionId) ? [] : [copy]),
+      givenUp: () => Promise.resolve(givenUp),
+    });
+    try {
+      const { frames, stream, ended } = await budgeted({ value: 1 }, (authenticate) =>
+        streamOf(authenticate, actions),
+      );
+      const said: string[] = [];
+      const reading = (async () => {
+        for (let frame = await ended; !frame.done; frame = await stream.next()) {
+          const { msg } = frame.value;
+          said.push(
+            msg.case === 'cancelAction' ? `cancel ${msg.value.actionId}` : String(msg.case),
+          );
+        }
+      })();
+      const pass = async (seconds: number) => {
+        for (let second = 0; second < seconds; second++) {
+          frames.push(heartbeat());
+          await vi.advanceTimersByTimeAsync(1000);
+        }
+        return said.splice(0);
+      };
+      expect(await pass(6)).toEqual(['actionRequest']);
+      givenUp = [copy.actionId];
+      // However often the stream looks, and as long as the action lasts.
+      expect(await pass(10)).toEqual([`cancel ${copy.actionId}`, `cancel ${copy.actionId}`]);
+      givenUp = [];
+      expect(await pass(10)).toEqual([]);
+      frames.end();
+      await vi.advanceTimersByTimeAsync(0);
+      await reading;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('handles a burst of state reports within its budget, the latest held back for its turn', async () => {
     vi.useFakeTimers();
