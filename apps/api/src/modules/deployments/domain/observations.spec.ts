@@ -9,7 +9,7 @@ const NOW = new Date('2026-11-07T12:00:00Z');
 const ago = (ms: number) => new Date(NOW.getTime() - ms);
 const allocation = (observation: ObservedAllocation['observation']): ObservedAllocation => ({
   id: 'a1',
-  applicationId: 'app',
+  owner: { applicationId: 'app' },
   environmentId: 'env',
   container: 'sk-web-1',
   observation,
@@ -26,7 +26,7 @@ describe('observationChanges', () => {
     expect(observationChanges([allocation(null)], [running], NOW)).toEqual([
       {
         allocationId: 'a1',
-        applicationId: 'app',
+        owner: { applicationId: 'app' },
         environmentId: 'env',
         container: 'sk-web-1',
         containerId: running.containerId,

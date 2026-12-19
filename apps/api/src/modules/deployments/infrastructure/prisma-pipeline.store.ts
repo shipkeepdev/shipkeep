@@ -50,16 +50,22 @@ export class PrismaPipelineStore implements PipelineStore {
       where: { applicationId, state: 'placed' },
       orderBy: [{ releaseId: 'asc' }, { replica: 'asc' }],
     });
-    return rows.map((row) => ({
-      id: row.id,
-      releaseId: row.releaseId,
-      index: row.replica,
-      nodeId: row.nodeId,
-      container: row.container,
-      port: row.port,
-      cpuMillis: row.cpuMillis,
-      memoryBytes: Number(row.memoryBytes),
-    }));
+    return rows.flatMap(({ releaseId, ...row }) =>
+      releaseId === null
+        ? []
+        : [
+            {
+              id: row.id,
+              releaseId,
+              index: row.replica,
+              nodeId: row.nodeId,
+              container: row.container,
+              port: row.port,
+              cpuMillis: row.cpuMillis,
+              memoryBytes: Number(row.memoryBytes),
+            },
+          ],
+    );
   }
 
   async place(
@@ -234,12 +240,15 @@ export class PrismaPipelineStore implements PipelineStore {
         where: { organizationId },
         _count: { _all: true },
       }),
+      // Its other applications' replicas, and its databases.
       client.allocation.findMany({
         where: {
           organizationId,
           state: 'placed',
-          applicationId: { not: applicationId },
-          application: { environmentId },
+          OR: [
+            { applicationId: { not: applicationId }, application: { environmentId } },
+            { database: { environmentId } },
+          ],
         },
         select: { id: true, nodeId: true },
       }),
