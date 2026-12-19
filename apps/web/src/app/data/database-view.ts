@@ -34,6 +34,8 @@ const STATES: ReadonlyMap<string, DatabaseStateView> = new Map([
   ['starting', underway('starting')],
   ['restarting', underway('restarting')],
   ['stopping', underway('stopping')],
+  ['updating', underway('updating')],
+  ['rotating', underway('changing its password')],
   ['running', settled('live', GREEN, 'restart', 'stop')],
   ['stopped', settled('stopped', GREY, 'start')],
   ['failed', settled('failed', RED, 'start', 'stop')],

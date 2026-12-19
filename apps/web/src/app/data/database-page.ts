@@ -16,7 +16,7 @@ import { PageCrumbs } from '../dashboard/page-crumbs';
 import { type Application, DeliveryApi } from '../delivery/delivery-api';
 import { LiveEvents } from '../delivery/live-events';
 import { LogsPanel } from '../delivery/logs-panel';
-import { size, volumeUse } from '../delivery/volume-view';
+import { volumeUse } from '../delivery/volume-view';
 import { IdentityRequestError } from '../identity/identity-api';
 import { MutationRunner } from '../identity/mutation-runner';
 import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
@@ -148,7 +148,7 @@ export class DatabasePage {
     const database = this.database();
     const used = database?.volume.usedBytes;
     if (!database) return '';
-    const volume = [database.volume.name, typeof used === 'number' ? size(used) : ''];
+    const volume = [database.volume.name, typeof used === 'number' ? this.i18n.size(used) : ''];
     return [
       engineOf(database).title,
       this.projectName(),
@@ -200,8 +200,8 @@ export class DatabasePage {
       case 'limits':
         return [
           { label: 'CPU', value: this.cores(cpuMillis) },
-          { label: 'Memory', value: size(memoryBytes) },
-          { label: 'Disk', hint: 'What its server keeps for it', value: size(diskBytes) },
+          { label: 'Memory', value: this.i18n.size(memoryBytes) },
+          { label: 'Disk', hint: 'What its server keeps for it', value: this.i18n.size(diskBytes) },
         ];
       default:
         return [];

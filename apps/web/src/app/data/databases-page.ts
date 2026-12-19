@@ -77,7 +77,7 @@ const UNDERWAY_MS = 3_000;
                   class="shrink-0"
                   [style.color]="r.use.color"
                   [attr.title]="'{used} of {size}' | t: r.use.values"
-                  >{{ r.use.values.used }}</span
+                  >{{ '{used}' | t: r.use.values }}</span
                 >
               </div>
               <!-- The last backup takes the next line (M5.2f): nothing above moves. -->

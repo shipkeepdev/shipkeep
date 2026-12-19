@@ -180,6 +180,8 @@ describe('server page (#264)', () => {
     expect(text).toContain('edge-1');
     expect(text).toContain('Époque');
     expect(text).toMatch(/il y a \d+ s/);
+    await open(`/orgs/${ORG}/servers/${NODE}`);
+    expect(element().textContent).toContain('8 Gio');
     await open(`/orgs/${ORG}/servers/${NODE}?section=resources`);
     expect(element().textContent).toContain('Aucune réplique ne tourne sur ce serveur.');
     expect(element().textContent).toContain('Seules les 200 premières répliques sont listées.');
@@ -189,6 +191,7 @@ describe('server page (#264)', () => {
     await open(`/orgs/${ORG}/servers`);
     await open(`/orgs/${ORG}/servers/${NODE}?section=resources`);
     expect(element().textContent).toContain('0,25');
+    expect(element().textContent).toContain('256 Mio');
     expect(element().textContent).not.toContain('0.25');
   });
 
