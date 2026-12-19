@@ -49,7 +49,7 @@ type ComposeExposeElem struct {
 }
 
 // Absolute path inside the container. No parent directory segments; not under
-// /proc, /sys, /dev, /etc or /var/run.
+// /proc, /sys, /dev, /etc, /run or /var/run.
 type ContainerPath string
 
 // CPU limit in cores ("0.5") or millicores ("500m"), greater than zero.

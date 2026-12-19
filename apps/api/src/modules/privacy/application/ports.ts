@@ -217,12 +217,15 @@ export const EXPORT_RECORDS = [
   'application',
   'secret',
   'registry_credential',
+  'backup_target',
   'github_app',
   'release',
   'deployment',
   'domain',
   'server',
   'volume',
+  'database',
+  'database_login',
   'audit_event',
 ] as const;
 export type ExportRecord = (typeof EXPORT_RECORDS)[number];

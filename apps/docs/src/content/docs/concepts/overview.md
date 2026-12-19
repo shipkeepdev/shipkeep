@@ -26,6 +26,11 @@ description: Organizations, projects, environments, servers, applications, relea
   5. Each server pulls the image, creates and starts the containers, and checks their health.
   6. When every replica is healthy, the routes switch to them, then the previous replicas are drained and stopped.
 - **Failure**: a deployment that fails before the switch leaves the previous release serving, untouched. A failure during the switch puts the previous routes back.
+- **Volume**: files that outlive the containers of an application, named under `volumes` in its `shipkeep.yml`. They are kept through deployments, failed ones included, rollbacks and restarts.
+  - A volume is on one server, the one of the first deployment, so the application runs there, with one replica.
+  - Each deployment stops the previous release before it starts the new one, so that two never write the same files. Visitors see a maintenance page meanwhile. If the new release fails, the previous one starts again, with the files as they are: a deployment never takes data back.
+  - Removing the entry, or deleting the application, deletes no file: the volume stays on its server.
+  - Volumes are not backed up yet, and moving one to another server is planned.
 - **Rollback**: deploys an earlier release that succeeded, the same way, with its image and its configuration. It builds nothing and does not run the release command again.
   - For an application from GitHub, the installation's registry keeps the images of the six releases most recently deployed with success, and of any release a deployment still runs. A daily job removes the others.
   - A rollback to a release whose image was removed is not refused up front: it fails when a server has to pull the image and does not hold it already, and the release that serves keeps serving.

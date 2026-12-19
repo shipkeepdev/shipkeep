@@ -14,6 +14,7 @@ import {
 import { type ActionReason, reasonText } from '../../fleet/domain/agent-action';
 
 import { type DeploymentRecord, repositoryPath } from './release';
+import { type ReleaseVolume, volumesNotThere } from './volumes';
 
 /** One replica of the release on a node (SPEC 4 `Allocation`), placed before it starts. */
 export interface Allocation {
@@ -103,6 +104,10 @@ export interface PipelineContext {
    * its switch starts the serving ones again, and only those (ADR 0038).
    */
   readonly serving: readonly Allocation[];
+  /** The health check of the release they run, when it has one. */
+  readonly servingHealth: HealthPlan | null;
+  /** The release's volumes, on the server of its one replica (ADR 0038). */
+  readonly volumes: readonly ReleaseVolume[];
   /** Outcomes of this deployment's agent actions, by idempotency key. */
   readonly steps: ReadonlyMap<string, StepOutcome>;
 }
@@ -116,6 +121,11 @@ export type PipelineStep = { readonly key: string; readonly nodeId: string } & (
       readonly subnet?: string;
     }
   | { readonly kind: 'pull_image'; readonly image: string }
+  | {
+      readonly kind: 'ensure_volume';
+      readonly volume: string;
+      readonly labels: Readonly<Record<string, string>>;
+    }
   | {
       readonly kind: 'build_image';
       /** What builds the image (ADR 0030). */
@@ -163,6 +173,8 @@ export type PipelineDecision =
   | { readonly kind: 'record_build'; readonly digest: string }
   /** Place this many replicas and store the allocations (SPEC 6). */
   | { readonly kind: 'place'; readonly replicas: number }
+  /** Record the volumes the release declares on its server: new ones, detached ones (ADR 0038). */
+  | { readonly kind: 'claim_volumes'; readonly nodeId: string }
   /** Enqueue these actions (already-enqueued keys are no-ops); no steps means wait. */
   | { readonly kind: 'run'; readonly steps: readonly PipelineStep[] }
   /** The current stage is complete: move the aggregate to its next state. */
@@ -266,7 +278,7 @@ export function recovery(context: PipelineContext, routing: RoutingOutcome): Pip
  * A `recreate` deployment on its way to the release command (ADR 0038): the new release is placed
  * and its image pulled while the previous one still serves; the maintenance page takes the routes
  * once the requests under way have drained; then every previous replica stops. They are kept, and
- * removed once the new release serves.
+ * removed once the new release serves. The release's volumes are ready before anything stops.
  */
 function stopPrevious(context: PipelineContext): Progress | PipelineDecision {
   const image = context.release.pinnedImage;
@@ -280,6 +292,8 @@ function stopPrevious(context: PipelineContext): Progress | PipelineDecision {
     ),
   );
   if (prepared.status !== 'done') return prepared;
+  const stored = ensureVolumes(context);
+  if (!('status' in stored) || stored.status !== 'done') return stored;
   const routed = context.previousHosts.length ? byNode(context.serving).keys() : [];
   const pages = all(
     [...routed].map((nodeId) =>
@@ -301,13 +315,35 @@ function stopPrevious(context: PipelineContext): Progress | PipelineDecision {
   return all(context.previous.map((replica) => chain(context, [stopReplica(context, replica)])));
 }
 
+/** The release's volumes on the server of its one replica: recorded first, then made in Docker. */
+function ensureVolumes(context: PipelineContext): Progress | PipelineDecision {
+  const nodeId = context.allocations[0]?.nodeId;
+  if (!nodeId) return { status: 'done' };
+  if (context.volumes.some((volume) => volume.dockerName === null))
+    return { kind: 'claim_volumes', nodeId };
+  return chain(
+    context,
+    context.volumes.map((volume) => ({
+      kind: 'ensure_volume',
+      key: key(context, `volume:${volume.name}`),
+      nodeId,
+      volume: volume.dockerName ?? '',
+      labels: {
+        'shipkeep.application': context.application.id,
+        'shipkeep.volume': volume.name,
+      },
+    })),
+  );
+}
+
 /**
  * Puts the previous release back after a `recreate` deployment that failed or was cancelled before
  * its switch was over (ADR 0038), from what its steps did, so that it resumes after any restart:
  * 1. the actions under way end: one could still start a container of the new release;
  * 2. the new release goes: its routes where nothing was routed before, its task, its replicas;
  * 3. the previous replicas that were asked to stop start again;
- * 4. their routes come back, on the servers that were asked for the page.
+ * 4. their health is checked while the page still shows, since they take a moment to answer;
+ * 5. their routes come back, on the servers that were asked for the page, healthy or not.
  * Each waits for the one before it, so the two releases never run together.
  */
 function restorePrevious(context: PipelineContext): PipelineDecision {
@@ -342,15 +378,37 @@ function restorePrevious(context: PipelineContext): PipelineDecision {
   if (restarted.steps) return { kind: 'run', steps: restarted.steps };
 
   // The replicas that came back serve, also when another one did not.
+  const back = context.serving.filter(
+    (replica) => !restarted.refused.has(restart(replica)) && asked(`page:${replica.nodeId}`),
+  );
+  const checks = healthChecks(context, back);
+  const unasked = checks.filter((step) => !context.steps.has(step.key));
+  if (unasked.length) return { kind: 'run', steps: unasked };
+  // Only its end counts: a release that does not answer serves as it did before.
+  if (checks.some((step) => UNSETTLED.has(context.steps.get(step.key)?.state ?? 'queued')))
+    return { kind: 'run', steps: [] };
+
   const routed = attempt(
     context,
-    [...byNode(context.serving.filter((replica) => !restarted.refused.has(restart(replica))))]
-      .filter(([nodeId]) => asked(`page:${nodeId}`))
-      .map(([nodeId, replicas]) => restoreRoute(context, nodeId, replicas)),
+    [...byNode(back)].map(([nodeId, replicas]) => restoreRoute(context, nodeId, replicas)),
   );
   if (routed.steps) return { kind: 'run', steps: routed.steps };
   const problem = restarted.refused.size || routed.refused.size ? NOT_RESTORED : null;
   return { kind: 'restored', problem };
+}
+
+/** One health check per replica that started again, as its own deployment made it. */
+function healthChecks(context: PipelineContext, back: readonly Allocation[]): PipelineStep[] {
+  const health = context.servingHealth;
+  if (!health) return [];
+  return back.map((replica) => ({
+    kind: 'health_check',
+    key: key(context, `recheck:${replica.container}`),
+    nodeId: replica.nodeId,
+    containerId: replica.container,
+    health,
+    deadlineMs: healthDeadlineMs(health),
+  }));
 }
 
 const NOT_RESTORED =
@@ -469,7 +527,14 @@ function decide(context: PipelineContext, progress: Progress | PipelineDecision)
 }
 
 function place(context: PipelineContext): PipelineDecision {
-  return { kind: 'place', replicas: context.release.config.scale?.replicas ?? 1 };
+  const replicas = context.release.config.scale?.replicas ?? 1;
+  // Refused on save too: this holds for a release made before that (ADR 0038, one writer).
+  if (replicas > 1 && context.volumes.length)
+    return {
+      kind: 'fail',
+      reason: 'An application with volumes runs one replica: set scale.replicas to 1.',
+    };
+  return { kind: 'place', replicas };
 }
 
 /**
@@ -599,9 +664,13 @@ function health(context: PipelineContext, allocation: Allocation): Progress {
       nodeId: allocation.nodeId,
       containerId,
       health: probe,
-      deadlineMs: Math.min(probe.startPeriodMs + HEALTH_GRACE_MS, MAX_HEALTH_DEADLINE_MS),
+      deadlineMs: healthDeadlineMs(probe),
     },
   ]);
+}
+
+function healthDeadlineMs(health: HealthPlan): number {
+  return Math.min(health.startPeriodMs + HEALTH_GRACE_MS, MAX_HEALTH_DEADLINE_MS);
 }
 
 function switchRoutes(context: PipelineContext): Progress {
@@ -804,6 +873,11 @@ function plannedContainer(
 ): ContainerPlan {
   const { routed } = allocation;
   const zone = context.application.zone;
+  // Never without its data: every volume is there, or the container is not made.
+  const volumes = context.volumes.map(({ dockerName, path }) => {
+    if (dockerName === null) throw volumesNotThere();
+    return { name: dockerName, path };
+  });
   return containerPlan({
     config: context.release.config,
     image,
@@ -817,6 +891,7 @@ function plannedContainer(
       'shipkeep.deployment': context.deployment.id,
     },
     task,
+    volumes,
     ...(routed && zone ? { routed: { address: routed.address, zone } } : {}),
   });
 }

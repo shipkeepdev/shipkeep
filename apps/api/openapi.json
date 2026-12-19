@@ -2374,6 +2374,309 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/backup-targets": {
+      "get": {
+        "operationId": "listBackupTargets",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupTargetsListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      },
+      "post": {
+        "operationId": "createBackupTarget",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact API origin.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "description": "Session-bound CSRF proof.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBackupTargetDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupTargetCreatedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/backup-targets/{targetId}/settings": {
+      "post": {
+        "operationId": "updateBackupTarget",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact API origin.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "description": "Session-bound CSRF proof.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBackupTargetDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupTargetDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/backup-targets/{targetId}/default": {
+      "post": {
+        "operationId": "setDefaultBackupTarget",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact API origin.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "description": "Session-bound CSRF proof.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupTargetDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/backup-targets/{targetId}/remove": {
+      "post": {
+        "operationId": "removeBackupTarget",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact API origin.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "description": "Session-bound CSRF proof.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveBackupTargetDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/github-app/repositories": {
       "get": {
         "operationId": "listGithubRepositories",
@@ -8948,6 +9251,7 @@
               "node.remove",
               "node.container.remove",
               "application.delete",
+              "backup_target.delete",
               "organization.delete"
             ]
           },
@@ -9130,6 +9434,238 @@
           "access_token",
           "expires_in",
           "issued_at"
+        ]
+      },
+      "BackupTargetDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string",
+            "example": "https://s3.fr-par.scw.cloud"
+          },
+          "region": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string",
+            "description": "Empty, or a folder path that ends with `/`."
+          },
+          "pathStyle": {
+            "type": "boolean"
+          },
+          "retention": {
+            "type": "string",
+            "enum": [
+              "shipkeep",
+              "bucket"
+            ],
+            "description": "Who removes old backups: `shipkeep`, or `bucket` when its own rules do. With `bucket`, credentials that cannot delete are accepted."
+          },
+          "isDefault": {
+            "type": "boolean",
+            "description": "The target an environment uses unless it names another."
+          },
+          "accessKeyHint": {
+            "type": "string",
+            "description": "Last characters of the access key id; empty for a short one."
+          },
+          "credentialsVersion": {
+            "type": "integer",
+            "description": "Incremented each time they are replaced."
+          },
+          "publicKey": {
+            "type": "string",
+            "example": "age1pq1…",
+            "description": "The age public key the backups of this target are encrypted to: hybrid post-quantum, 1959 characters."
+          },
+          "testedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the credentials last passed the test."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "endpoint",
+          "region",
+          "bucket",
+          "prefix",
+          "pathStyle",
+          "retention",
+          "isDefault",
+          "accessKeyHint",
+          "credentialsVersion",
+          "publicKey",
+          "testedAt",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "BackupTargetsListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupTargetDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "CreateBackupTargetDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "example": "backups-par"
+          },
+          "endpoint": {
+            "type": "string",
+            "maxLength": 512,
+            "example": "https://s3.fr-par.scw.cloud",
+            "description": "HTTPS address of the storage, without the bucket and without credentials."
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 32,
+            "example": "fr-par"
+          },
+          "bucket": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 63,
+            "example": "acme-backups"
+          },
+          "prefix": {
+            "type": "string",
+            "maxLength": 255,
+            "default": "",
+            "example": "shipkeep/",
+            "description": "Folder of the bucket the backups go to; empty for its root."
+          },
+          "pathStyle": {
+            "type": "boolean",
+            "default": true,
+            "description": "The bucket in the path of a request (`true`), or in its host name."
+          },
+          "retention": {
+            "type": "string",
+            "enum": [
+              "shipkeep",
+              "bucket"
+            ],
+            "default": "shipkeep",
+            "description": "Who removes old backups: `shipkeep`, or `bucket` when its own rules do. With `bucket`, credentials that cannot delete are accepted."
+          },
+          "accessKeyId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "secretAccessKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "writeOnly": true,
+            "description": "Secret access key. Never returned."
+          }
+        },
+        "required": [
+          "name",
+          "endpoint",
+          "region",
+          "bucket",
+          "accessKeyId",
+          "secretAccessKey"
+        ]
+      },
+      "BackupTargetCreatedDto": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/BackupTargetDto"
+          },
+          "recoveryKey": {
+            "type": "string",
+            "example": "AGE-SECRET-KEY-PQ-1…",
+            "description": "The recovery key: the age identity that reads every backup of this target, with age 1.3 or later. Shown once, by this answer alone."
+          }
+        },
+        "required": [
+          "target",
+          "recoveryKey"
+        ]
+      },
+      "UpdateBackupTargetDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "retention": {
+            "type": "string",
+            "enum": [
+              "shipkeep",
+              "bucket"
+            ],
+            "description": "Who removes old backups: `shipkeep`, or `bucket` when its own rules do. With `bucket`, credentials that cannot delete are accepted."
+          },
+          "accessKeyId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "With `secretAccessKey`, replaces the credentials. Left out, they stay."
+          },
+          "secretAccessKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "writeOnly": true,
+            "description": "Secret access key. Never returned."
+          }
+        },
+        "required": [
+          "name",
+          "retention"
+        ]
+      },
+      "RemoveBackupTargetDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "A confirmation token for `backup_target.delete` (SPEC 3.6)."
+          }
+        },
+        "required": [
+          "confirmation"
         ]
       },
       "GithubRepositoryDto": {

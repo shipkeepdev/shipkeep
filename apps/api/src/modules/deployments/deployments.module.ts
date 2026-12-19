@@ -14,6 +14,7 @@ import { RegistriesModule } from '../registries/registries.module';
 import { SecretsModule } from '../secrets/secrets.module';
 
 import { AllocationObservations } from './application/allocation-observations';
+import { ApplicationVolumes } from './application/application-volumes';
 import { DeploymentCommands } from './application/deployment-commands';
 import { PushDeployments } from './application/push-deployments';
 import { SuspendedDeployments } from './application/suspended-deployments';
@@ -33,6 +34,7 @@ import {
   PIPELINE_STORE,
   PRIVATE_ADDRESS_STORE,
   PRIVATE_NETWORK_STORE,
+  VOLUME_STORE,
 } from './application/ports';
 import { DeploymentQueue } from './infrastructure/deployment-queue';
 import { DeploymentWorker } from './infrastructure/deployment-worker';
@@ -48,6 +50,7 @@ import { PrismaPrivateAddressStore } from './infrastructure/prisma-private-addre
 import { PrivateAddresses } from './application/private-addresses';
 import { PrivateNetworkSets } from './application/private-network-sets';
 import { PrismaPrivateNetworkStore } from './infrastructure/prisma-private-network.store';
+import { PrismaVolumeStore } from './infrastructure/prisma-volume.store';
 import { PrivateNetworkSetsQueue } from './infrastructure/private-network-sets-queue';
 import { RegistryResolver } from './infrastructure/registry/registry-resolver';
 import { DeploymentController } from './interface/deployment.controller';
@@ -96,6 +99,8 @@ import { LegalModule } from '../legal/legal.module';
     { provide: DEPLOYMENT_STEPS, useClass: PrismaDeploymentSteps },
     DeploymentQueue,
     { provide: DEPLOYMENT_WAKER, useExisting: DeploymentQueue },
+    { provide: VOLUME_STORE, useClass: PrismaVolumeStore },
+    ApplicationVolumes,
     DeploymentPipeline,
     SuspendedDeployments,
     { provide: OBSERVATION_STORE, useClass: PrismaObservationStore },
