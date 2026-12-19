@@ -48,7 +48,7 @@ Dedicated control planes (#619) are no longer the first step. They stay the answ
 
 The maintainer chose these:
 
-- **One VPS from the hosting partner is\*hosting,** under a sponsorship. The maintainer confirms with the partner that it may serve a public production service.
+- **One VPS at OVHcloud,** rented by the maintainer (2026-12-19). The sponsored VPS of is\*hosting, the first choice, serves tests instead, so that the service depends on no sponsorship.
 - **A single server at first,** with no high availability.
 - **A nightly encrypted backup off-site,** at another provider, on S3-compatible storage in an EU region, with a restore tested regularly.
 - **Hetzner Cloud was judged too expensive for now.** It is the fallback.
@@ -58,8 +58,8 @@ Proposed:
 - **Installation.** The VPS runs the control-plane-only installation (ADR 0028) from a signed release bundle.
   - No customer workload ever runs on it. Its agent refuses every action but `CollectFacts` and `UpgradeAgent`, and belongs to an organization of the operator's own.
   - The single machine (ADR 0021) is not used: it would run customers' code beside the key-encryption key.
-- **Location.** A location in the EU, chosen with the partner, for GDPR and for the sovereignty segment of PRODUCT.md. The partner and the backup provider are sub-processors, listed in the privacy policy and the DPA.
-- **Size.** 4 vCPU and 8 GB of memory, and the largest disk the partner offers: the disk is what quotas share (section 6).
+- **Location.** Strasbourg, France: in the EU, for GDPR and for the sovereignty segment of PRODUCT.md. OVHcloud and the backup provider are sub-processors, listed in the privacy policy and the DPA.
+- **Size.** 4 vCPU, 8 GB of memory and a 75 GB disk. The disk is what quotas share (section 6), so it is the first limit to watch.
 - **Ports.**
   - 80 and 443: the interface, the API and the registry;
   - 7443: the agents;
@@ -72,7 +72,7 @@ Proposed:
   - Sign-up is then closed, and accounts are created on the server (ADR 0020).
   - Meanwhile it can host the real-server acceptance of v0.1.0 (PLAN, step 5).
   - Setting SMTP is what opens sign-up.
-- **Exit plan.** If the partner ends the sponsorship or the VPS is lost, the newest archive is restored on a new VPS, at Hetzner Cloud by default. `cloud.shipkeep.dev` then points there, and the agents reconnect with their certificates (ADR 0026). What is lost:
+- **Exit plan.** If the VPS is lost, or OVHcloud no longer suits, the newest archive is restored on a new VPS, at Hetzner Cloud by default. `cloud.shipkeep.dev` then points there, and the agents reconnect with their certificates (ADR 0026). What is lost:
   - up to a day of changes;
   - the images, which the next deployment builds again (ADR 0030). Until then, a rollback to a release whose image is gone is refused, and the runbook says so;
   - the history of logs and metrics.
@@ -430,7 +430,7 @@ The maintainer decided on monitoring with alerts, a status page away from the co
   - It alerts the maintainer by email and by a push to the phone.
 - **The status page,** fed by that monitor, on a host other than the VPS and its provider.
 - **The bucket.**
-  - It is at another provider than the partner, in an EU region.
+  - It is at another provider than OVHcloud, in an EU region.
   - It has versioning or object lock, and a lifecycle of 30 days.
   - Its access key is limited to its prefix (ADR 0026).
 - **The identity:** two offline copies, away from the host.
@@ -468,7 +468,6 @@ docs/PLAN.md, "Shipkeep Cloud", lists the work in order with its issues. The ope
 - **The legal entity,** the texts of the terms, the privacy policy and the DPA, and the addresses for abuse reports and privacy requests.
 - **The transactional email provider.**
 - **The monitor and the host of the status page.**
-- **The partner's confirmation** of production use, the VPS's EU location and its disk.
 - **The provider of the off-site bucket,** for example Backblaze B2 or Scaleway in their EU regions.
 - **The quota numbers** if section 6's defaults do not suit, and the 7-day grace period of section 8.
 
@@ -489,8 +488,8 @@ docs/PLAN.md, "Shipkeep Cloud", lists the work in order with its issues. The ope
 - **A single VPS.**
   - An outage stops everything but the running applications.
   - A disaster loses up to a day of changes, the images, and the history of logs and metrics.
-  - The sponsorship is a dependency, with an exit plan (section 2).
-- **Small recurring costs,** all the maintainer's to choose: the bucket, the email provider and the monitor.
+  - The host is one supplier, with an exit plan (section 2).
+- **Small recurring costs,** all the maintainer's to choose: the VPS, the bucket, the email provider and the monitor.
 
 ## Alternatives considered
 
@@ -507,4 +506,5 @@ docs/PLAN.md, "Shipkeep Cloud", lists the work in order with its issues. The ope
 - **Retention per organization in VictoriaLogs** (several instances, or its tenants). Plans that sell a longer retention will need it. One free tier does not.
 - **A `/8` pool with unique ranges** (65,536 organizations). It collides with more customers' networks, and still caps the count.
 - **An IPv6 mesh** (section 10).
+- **The sponsored VPS of is\*hosting as the host.** Free, but the service would end with the sponsorship. It serves tests.
 - **Hetzner Cloud now.** Too expensive for now; it is the fallback.
