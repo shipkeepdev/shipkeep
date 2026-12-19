@@ -56,6 +56,7 @@ Zero required approvals: with one maintainer, GitHub does not let an author appr
 ## Apps and repository settings
 
 - Renovate opens dependency updates (`renovate.json`).
+- The images of managed databases (`engine-catalogue.ts`, ADR 0038) come in a pull request of their own, "database engines", never to another major. The `Database images` job checks that Docker Hub holds each digest for amd64 and arm64, and that it is the version its tag says, on every pull request and every week. It is not a required check, and it only warns when Docker Hub does not answer.
 - Private vulnerability reporting is enabled in the repository's security settings.
 - CodeRabbit reviews pull requests (ADR 0018, `.coderabbit.yaml`).
 - Shipwright reviews maintainers' pull requests under the conditions of ADR 0035 (no draft, no fork, no bot author; a change that is only documentation is left alone), and any pull request when an owner, a member or a collaborator comments `/shipwright review` on it (`docs/SHIPWRIGHT_RELAY.md`).

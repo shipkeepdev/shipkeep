@@ -45,7 +45,8 @@ type ContainerConfig struct {
 	ExposedPorts map[string]struct{} `json:"ExposedPorts,omitempty"`
 	StopTimeout  *int                `json:"StopTimeout,omitempty"`
 	HostConfig   HostConfig          `json:"HostConfig"`
-	// NetworkingConfig gives the container its address on a routed network (ADR 0034).
+	// NetworkingConfig gives the container its address on a routed network (ADR 0034), or the names
+	// it answers to on an ordinary one (ADR 0038).
 	NetworkingConfig *NetworkingConfig `json:"NetworkingConfig,omitempty"`
 }
 
@@ -54,9 +55,11 @@ type NetworkingConfig struct {
 	EndpointsConfig map[string]EndpointSettings `json:"EndpointsConfig"`
 }
 
-// EndpointSettings is the part of an endpoint the agent sets: its fixed address.
+// EndpointSettings is the part of an endpoint the agent sets: its fixed address and its names.
 type EndpointSettings struct {
 	IPAMConfig *EndpointIPAMConfig `json:"IPAMConfig,omitempty"`
+	// Aliases are names Docker's DNS answers with the container's address, on that network only.
+	Aliases []string `json:"Aliases,omitempty"`
 }
 
 // EndpointIPAMConfig is the fixed address of an endpoint.
@@ -93,6 +96,7 @@ type HostConfig struct {
 	ReadonlyRootfs bool              `json:"ReadonlyRootfs"`
 	NanoCPUs       int64             `json:"NanoCpus,omitempty"`
 	Memory         int64             `json:"Memory,omitempty"`
+	ShmSize        int64             `json:"ShmSize,omitempty"`
 	PidsLimit      int64             `json:"PidsLimit"`
 	RestartPolicy  RestartPolicy     `json:"RestartPolicy"`
 	IpcMode        string            `json:"IpcMode"`
