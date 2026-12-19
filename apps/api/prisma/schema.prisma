@@ -758,6 +758,12 @@ model Database {
   cpuMillis      Int             @map("cpu_millis")
   memoryBytes    BigInt          @map("memory_bytes")
   diskBytes      BigInt          @map("disk_bytes")
+  state          String          @db.VarChar(16)
+  /// Why its last operation failed; set exactly when its state is `failed`.
+  failure        String?         @db.VarChar(512)
+  /// Counts its operations: the actions of each one have keys of their own.
+  operation      Int
+  operationAt    DateTime        @map("operation_at") @db.Timestamptz(6)
   createdAt      DateTime        @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime        @map("updated_at") @db.Timestamptz(6)
   environment    Environment     @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: Restrict, onUpdate: Restrict, map: "databases_environment_fkey")

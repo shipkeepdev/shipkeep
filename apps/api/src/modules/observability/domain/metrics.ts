@@ -112,10 +112,13 @@ export interface Workload {
   readonly environmentId: string;
   readonly applicationId: string;
 }
-export interface ContainerTarget extends Workload {
+/** A placed container: an application's replica, or a managed database's (ADR 0038). */
+export type ContainerTarget = (
+  Workload | (Omit<Workload, 'applicationId'> & { readonly databaseId: string })
+) & {
   readonly container: string;
   readonly replica: number;
-}
+};
 export interface HostTarget extends Workload {
   readonly hostname: string;
 }
@@ -188,11 +191,13 @@ export function samples(
   return out;
 }
 
-function workload(target: Workload): Record<string, string> {
+function workload(target: Workload | ContainerTarget): Record<string, string> {
   return {
     project_id: target.projectId,
     environment_id: target.environmentId,
-    application_id: target.applicationId,
+    ...('databaseId' in target
+      ? { database_id: target.databaseId }
+      : { application_id: target.applicationId }),
   };
 }
 
