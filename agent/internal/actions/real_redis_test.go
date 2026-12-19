@@ -47,7 +47,7 @@ func (a *realAgent) createRedis(name string, spec *agentv1.ContainerSpec) string
 	spec.Name, spec.ImageRef, spec.DatabaseEngine = name, redisImage, agentv1.DatabaseEngine_DATABASE_ENGINE_REDIS
 	spec.Command = []string{
 		"redis-server", "--include", "/data/shipkeep.con[f]", "--protected-mode", "yes", "--save", "", "--appendonly", "yes",
-		"--maxmemory", "268435456", "--maxmemory-policy", "noeviction", "--enable-debug-command", "local", "--oom-score-adj", "yes", "--repl-diskless-sync-delay", "0", "--repl-timeout", "900",
+		"--maxmemory", "268435456", "--maxmemory-policy", "noeviction", "--enable-debug-command", "local", "--oom-score-adj", "yes", "--repl-diskless-sync-delay", "0",
 	}
 	spec.Mounts = []*agentv1.Mount{{ContainerPath: "/data", Source: &agentv1.Mount_VolumeName{VolumeName: volume}}}
 	spec.Resources = &agentv1.Resources{CpuMillis: 2000, MemoryBytes: 768 << 20}
@@ -89,6 +89,7 @@ func (a *realAgent) crashRedis(container string) {
 			a.must("start", itStart(container), time.Minute)
 		} else if err == nil && state.State.Running {
 			if run := a.redisFacts(container)["run_id"]; run != "" && run != before {
+				a.awaitRedis(container)
 				return
 			}
 		}
@@ -337,11 +338,12 @@ func TestRealRedisRestoresWhatWasDumpedAndNothingElse(t *testing.T) {
 	}
 	facts := func(container string) string {
 		t.Helper()
-		var all []string
-		for _, command := range [][]string{
+		commands := [][]string{
 			{"DBSIZE"}, {"-n", "3", "GET", "other"}, {"-n", "15", "GET", "last"}, {"FCALL", "seven", "0"}, {"FT._LIST"}, {"JSON.GET", "j"}, {"TS.GET", "series"}, {"BF.EXISTS", "bloom", "1"}, {"XINFO", "GROUPS", "x"}, {"LRANGE", "l", "0", "-1"},
 			{"DEBUG", "DIGEST"}, {"OBJECT", "ENCODING", "h"}, {"EVAL", "return redis.sha1hex(redis.call('GET', 'a\\r\\nFLUSHALL\\r\\n\"'))", "0"},
-		} {
+		}
+		all := make([]string, 0, len(commands))
+		for _, command := range commands {
 			all = append(all, root(container, command...))
 		}
 		return strings.Join(all, "\n")
@@ -475,6 +477,12 @@ func TestRealRedisRestoresWhatWasDumpedAndNothingElse(t *testing.T) {
 		agent.dispatcher.Handle(ctx, req, first.send)
 		if files := left(); !strings.Contains(files, "dump.rdb") {
 			t.Fatalf("stopped at %s: %s, %v", command, files, first.updates)
+		}
+		if index == 0 {
+			// The next agent removes the backup as it starts, whether the action comes again or not.
+			if err := RemoveLeftBackups(t.Context(), DockerExec(probe.engine), probe.engine.ManagedContainers); err != nil || strings.Contains(left(), "dump.rdb") {
+				t.Errorf("an agent that starts: %v, %s", err, left())
+			}
 		}
 		out := &recorder{}
 		agent.dispatcher.Handle(t.Context(), req, out.send)

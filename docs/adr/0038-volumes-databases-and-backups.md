@@ -100,16 +100,19 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 - **The application's login** has a password of 32 random bytes, made by the control plane, kept through `EnvelopeService` and written with letters and digits that need no escaping.
 - It owns its database and nothing else: it is not the engine's administrator. A stolen connection string cannot run programs in the container or read another database.
 - **The administrator** has no password to leak where the engine allows it. Only a process inside the container reaches it.
+  - **Redis and MongoDB do not allow it.** Neither can keep a login to the inside of its container, so theirs has a generated password. It is kept as the application's and travels in the three database actions alone (`administrator_password`). No application gets it, and rotating the application's password does not change it.
+  - The environment's network would accept it. Nothing there knows it, and it would open no more than what the administrator can do: read, change or stop that one database, and run no program.
 - The password reaches the engine over an exec's standard input, or as a hash. It is never in an argument, an environment variable or `docker inspect` of the database.
 
 | Engine         | Administrator                                     | How the application's password gets there                              |
 | -------------- | ------------------------------------------------- | ---------------------------------------------------------------------- |
 | PostgreSQL     | Local socket; its password is random and unknown  | SQL on `psql`'s standard input, as a SCRAM verifier the agent computes |
 | MySQL, MariaDB | `root` at `localhost` only, without a password    | SQL on the client's standard input                                     |
-| Redis          | None: one login, the default user off             | Its SHA-256 in an ACL file on the volume                               |
+| Redis          | A generated password, kept like the application's | Its SHA-256 in a file on the volume that Redis includes                |
 | MongoDB        | A generated password, kept like the application's | A script on `mongosh`'s standard input                                 |
 
 - MongoDB has no local administrator without a password. Its tools get it on standard input, or from a file on the container's tmpfs that the agent removes after use.
+- **Redis's first start** has no login yet. It refuses the network by itself (`protected-mode`), and the first `ConfigureDatabase` comes from inside, as MySQL's `root` does.
 - `redis-cli` gets it from the environment of its own exec, which the container's configuration does not keep and `ps` does not show.
 - One new action, `ConfigureDatabase`, does this: it makes a database's logins exactly a given set, and nothing else.
 - **In an application,** the connection string is a secret under the name of `databases[].env`, for example `postgresql://app:…@billing-db.production.shop.internal:5432/app`. It is built when the container is created and travels like every secret (SPEC 9).
@@ -146,7 +149,7 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 - The agent runs the tool as an exec in the database's own container, with arguments from a fixed template of the agent: no shell, no program on the host, no user text but a validated database name. The tool's version is then the engine's.
 - **A volume in use is copied file by file, not at one instant.** SQLite files can come out broken. `volumes[].backup.pause: true` freezes the container during the copy, which is then what a crash would have left. An agent that stopped meanwhile unfreezes it when it starts. The documentation says to use it for SQLite.
 
-**The path of the data.** The tool's output goes through age, then to the bucket in parts. Nothing is written in clear, or at all, to the server's disk.
+**The path of the data.** The tool's output goes through age, then to the bucket in parts. Nothing is written in clear, or at all, to the server's disk, but for a restore of Redis, which only loads a file: that one is on the database's own volume, where the same data is in clear anyway, until it is loaded.
 
 - **Parts.** One pre-signed PUT stops at 5 GiB, so every backup is a multipart upload. Parts have one size per backup, 16 to 64 MiB from the last measured size, kept in the agent's memory one at a time. 10,000 parts make 156 GiB at 16 MiB and 625 GiB at 64 MiB: a larger one is refused before it starts, or fails saying so.
 - **Signing.** A new call of the gateway, `SignTransfer`, gives the agent the URLs of the next parts, 32 at a time for 15 minutes. It answers only for a running backup or restore of that very server, so a stolen URL writes one part of one upload, or reads one encrypted archive.
@@ -235,10 +238,11 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 Each pull request marked "action" below carries the `security-review` label and malicious inputs for every field (rule 2).
 
 - `ContainerSpec`: `network_aliases` (at most 2, on an ordinary network only, each a label or a name under `.internal`) and `shm_bytes` (PostgreSQL needs more than Docker's 64 MiB; counted in the memory limit).
-- `ConfigureDatabase`, a new action: engine, container, database, the whole set of logins. Names match `^[a-z][a-z0-9_]{0,30}$`, passwords a fixed alphabet and length, so that nothing in the SQL needs escaping. For MySQL and MariaDB, and for them alone, the same name twice is one login with two passwords, the new one first: their rotation has no second login. PostgreSQL refuses it.
+- `ConfigureDatabase`, a new action: engine, container, database, the whole set of logins. Names match `^[a-z][a-z0-9_]{0,30}$`, passwords a fixed alphabet and length, so that nothing in the SQL needs escaping. For MySQL, MariaDB and Redis, and for them alone, the same name twice is one login with two passwords, the new one first: their rotation has no second login. PostgreSQL refuses it.
 - `EnsureVolume.must_exist`: the server made the volume before, so an agent that does not find it creates nothing and fails with `volume_missing`. `EnsureVolume.scratch`, `BackupVolume.pause`.
 - `S3Target`: the public key, the identity (redacted), the first line of the archive (redacted), the part size. `presigned_url` and `encryption_key_ref` are deprecated and stay unset.
 - `RestoreDatabase`: the archive's size, beside its SHA-256: a restore asks for ranges, and knows an object of another size before it reads it. Its `confirmation_token` is read by nothing. For MySQL and MariaDB, and for them alone, `login` is the application's login (redacted): a restore runs under it, and these engines let only their administrator in without a password. `RestoreVolume` has the same size, and no login.
+- `ConfigureDatabase`, `DumpDatabase` and `RestoreDatabase`: `administrator_password` (redacted), for Redis and MongoDB, and refused for the others.
 - `TransferResult`: the number of parts and the counts for restore tests.
 - `gateway.proto`: `SignTransfer`, and the volumes' sizes in state reports.
 - The agent gains `filippo.io/age` (BSD-3-Clause) and, for S3, plain HTTPS to signed URLs, without an SDK. The API gains `@aws-sdk/s3-request-presigner` (Apache-2.0).

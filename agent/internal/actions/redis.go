@@ -62,8 +62,8 @@ func (redisEngine) accepts(_ string, logins []databaseLogin) bool {
 // redisTool is one of the engine's programs, under the image's own account. The password is in the
 // environment of that one exec, which Docker shows in no description and `ps` does not show.
 func (e redisEngine) redisTool(options ...string) docker.ExecConfig {
-	argv := []string{"redis-cli", "-h", "127.0.0.1", "-p", "6379", "-t", "5", "--user", redisAdministrator, "--no-auth-warning"}
-	return docker.ExecConfig{User: "redis", Argv: append(argv, options...), Env: []secret.String{secret.NewString("REDISCLI_AUTH=" + e.administrator.Expose())}}
+	argv := slices.Concat([]string{"redis-cli", "-h", "127.0.0.1", "-p", "6379", "-t", "5", "--user", redisAdministrator, "--no-auth-warning"}, options)
+	return docker.ExecConfig{User: "redis", Argv: argv, Env: []secret.String{secret.NewString("REDISCLI_AUTH=" + e.administrator.Expose())}}
 }
 
 // client reads commands on its standard input, and answers each with one line of JSON. Before the

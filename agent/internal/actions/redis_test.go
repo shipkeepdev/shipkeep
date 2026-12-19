@@ -53,6 +53,8 @@ type fakeRedis struct {
 	// after runs once the agent asked for what it holds, by the same keys.
 	after    map[string]func()
 	archives []string
+	// blind is a Docker that reads no file.
+	blind bool
 }
 
 // untouched are the logins of a Redis that was never configured: anybody inside is in.
@@ -106,6 +108,20 @@ func (f *fakeRedis) InspectExec(_ context.Context, id string) (docker.ExecState,
 	var index int
 	_, _ = fmt.Sscanf(id, "%x", &index)
 	return docker.ExecState{Exited: true, ExitCode: f.codes["exec "+id]}, nil
+}
+
+// ReadArchive finds the files of the volume.
+func (f *fakeRedis) ReadArchive(_ context.Context, _, path string) (io.ReadCloser, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.blind {
+		return nil, errors.New("docker GET archive: status 500")
+	}
+	content, found := f.files[path]
+	if !found {
+		return nil, docker.ErrNotFound
+	}
+	return io.NopCloser(strings.NewReader(content)), nil
 }
 
 // WriteArchive notes the files of an archive, with their size and their mode.
@@ -679,12 +695,16 @@ func TestRestoreRedisLeavesNoBackupBehind(t *testing.T) {
 		"Redis restarts before it is written down": {func(f *fakeRedis, _ *fakeLibrary) {
 			f.after["BGREWRITEAOF"] = func() { f.run = strings.Repeat("b", 40) }
 		}, failed, 1, ""},
+		"it takes more memory than there is": {func(f *fakeRedis, _ *fakeLibrary) {
+			f.rewritten = []string{"err"}
+			f.after["BGREWRITEAOF"] = func() { f.container.State.OOMKilled = true }
+		}, "the database ran out of memory", 1, ""},
 		"a key came in meanwhile": {func(f *fakeRedis, _ *fakeLibrary) {
 			f.after["install"] = func() { f.keyspace = "# Keyspace\r\ndb0:keys=1,expires=0,avg_ttl=0,subexpiry=0\r\n" }
 		}, "the database already holds something", 0, ""},
 		"it keeps no append-only file": {func(f *fakeRedis, _ *fakeLibrary) {
 			f.answers["INFO server"] = []psqlRun{{stdout: "\"PONG\"\nrun_id:a\r\naof_enabled:0\r\n"}, {stdout: "\"PONG\"\nrun_id:a\r\naof_enabled:1\r\nloading:0\r\nrdb_bgsave_in_progress:0\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\n"}}
-		}, errFailed, 0, ""},
+		}, failed, 0, ""},
 		"the database stops": {func(f *fakeRedis, _ *fakeLibrary) {
 			f.after["DEBUG RELOAD"] = func() { f.container.State.Running, f.container.State.Status = false, "exited" }
 			f.answers["BGREWRITEAOF"] = []psqlRun{{code: 1}}
@@ -727,13 +747,54 @@ func TestRestoreRedisIsNotResumedAfterARestart(t *testing.T) {
 	}
 }
 
+// An agent that starts after a restore nobody will ask for again removes the backup it left, in a database
+// that runs or not, and touches nothing else.
+func TestAnAgentThatStartsRemovesTheBackupsThatAreLeft(t *testing.T) {
+	const left = "REDIS0012 in clear"
+	summary := func(labels map[string]string, state string) docker.ContainerSummary {
+		return docker.ContainerSummary{ID: dbID, Names: []string{"/" + dbContainer}, Labels: labels, State: state}
+	}
+	managed := map[string]string{docker.ManagedLabel: "true", DatabaseLabel: "redis"}
+	for name, test := range map[string]struct {
+		container docker.ContainerSummary
+		change    func(*fakeRedis)
+		ran       []string
+		written   int
+		fails     bool
+	}{
+		"it runs":               {summary(managed, "running"), nil, []string{"rm -f /data/dump.rdb"}, 0, false},
+		"it is stopped":         {summary(managed, "exited"), nil, nil, 1, false},
+		"stopped, with nothing": {summary(managed, "exited"), func(f *fakeRedis) { delete(f.files, redisDump) }, nil, 0, false},
+		"Docker does not look":  {summary(managed, "exited"), func(f *fakeRedis) { f.blind = true }, nil, 0, true},
+		"it is not removed":     {summary(managed, "running"), func(f *fakeRedis) { f.codes["rm"] = 1; f.answers["rm"] = []psqlRun{{code: 1}} }, []string{"rm -f /data/dump.rdb"}, 0, true},
+		"another engine":        {summary(map[string]string{docker.ManagedLabel: "true", DatabaseLabel: "mysql"}, "running"), nil, nil, 0, false},
+		"somebody else's":       {summary(map[string]string{DatabaseLabel: "redis"}, "running"), nil, nil, 0, false},
+		"an application":        {summary(map[string]string{docker.ManagedLabel: "true"}, "running"), nil, nil, 0, false},
+	} {
+		redis := configuredRedis()
+		redis.files[redisDump] = left
+		if test.change != nil {
+			test.change(redis)
+		}
+		err := RemoveLeftBackups(t.Context(), redis, func(context.Context) ([]docker.ContainerSummary, error) {
+			return []docker.ContainerSummary{test.container}, nil
+		})
+		if (err != nil) != test.fails || !slices.Equal(redis.events(), test.ran) || len(redis.archives) != test.written {
+			t.Errorf("%s: %v, ran %q, emptied %v", name, err, redis.events(), redis.archives)
+		}
+	}
+	if err := RemoveLeftBackups(t.Context(), nil, func(context.Context) ([]docker.ContainerSummary, error) { return nil, errors.New("status 500") }); err == nil {
+		t.Error("a Docker that lists nothing is no error")
+	}
+}
+
 // What is accepted can only fill a name and hashes: the commands and the file stay the same.
 func FuzzConfigureRedis(f *testing.F) {
 	f.Add("app", dbPassword1, dbPassword2, dbAdministrator, "x")
 	f.Add("app on nopass", "'", "\n", "x\nFLUSHALL", "a\"\nFLUSHALL\n")
 	f.Add("default", strings.Repeat("a", 42)+"\n", dbPassword2, dbAdministrator, "\\x00")
 	hash := regexp.MustCompile(`#[0-9a-f]{64}`)
-	run := func(login, first, second, administrator, intruder string) (string, bool) {
+	run := func(login, first, second, administrator string) (string, bool) {
 		known, err := knownEngine(agentv1.DatabaseEngine_DATABASE_ENGINE_REDIS, administrator)
 		if err != nil {
 			return "", false
@@ -750,13 +811,13 @@ func FuzzConfigureRedis(f *testing.F) {
 		text := strings.Join(redis.events(), "\n") + redis.files[redisUsers]
 		return hash.ReplaceAllString(strings.ReplaceAll(text, " "+login+" ", " LOGIN "), "#"), true
 	}
-	plain, _ := run("a", dbPassword1, dbPassword2, dbAdministrator, "")
+	plain, _ := run("a", dbPassword1, dbPassword2, dbAdministrator)
 	quoted := regexp.MustCompile(`^"(?:\\x[0-9a-f]{2})*"$`)
 	f.Fuzz(func(t *testing.T, login, first, second, administrator, intruder string) {
 		if word := redisQuote(intruder); !quoted.MatchString(word) || len(word) != 2+4*len(intruder) {
 			t.Fatalf("%q is written %s", intruder, word)
 		}
-		text, accepted := run(login, first, second, administrator, intruder)
+		text, accepted := run(login, first, second, administrator)
 		if !accepted {
 			return
 		}

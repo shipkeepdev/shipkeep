@@ -99,16 +99,16 @@ func (s *databaseSettings) restore(ctx context.Context, ref string, engine datab
 		begins()
 		return s.feed(ctx, container.ID, tool, engine.restoreCause, archive)
 	})
+	if err == nil {
+		// Only now is every byte known to be the backup's.
+		err = engine.load(ctx, databaseClient{settings: s, container: container.ID, config: engine.client()}, backup)
+	}
 	if err != nil {
 		var caused causeError
 		if errors.As(err, &caused) && caused.cause == causeRestoreFailed && s.outOfMemory(ctx, container) {
 			err = errors.Join(causeError{cause: causeOutOfMemory}, err)
 		}
 		return journal.Outcome{}, fmt.Errorf("restore the database: %w", err)
-	}
-	// Only now is every byte known to be the backup's.
-	if err := engine.load(ctx, databaseClient{settings: s, container: container.ID, config: engine.client()}, backup); err != nil {
-		return journal.Outcome{}, err
 	}
 	outcome := transferOutcome(container.ID, result)
 	// Everything is back. A count that fails takes nothing from that.

@@ -103,7 +103,11 @@ func (f *fakeDatabase) StartExec(ctx context.Context, _ docker.ExecInstance) (At
 
 func (f *fakeDatabase) ResizeExec(context.Context, string, uint32, uint32) error { return nil }
 
-// WriteArchive is for an engine that leaves a file, which none of these does.
+// ReadArchive and WriteArchive are for an engine that leaves a file, which none of these does.
+func (f *fakeDatabase) ReadArchive(context.Context, string, string) (io.ReadCloser, error) {
+	return nil, errors.New("nothing is read in these databases")
+}
+
 func (f *fakeDatabase) WriteArchive(context.Context, string, string, io.Reader) error {
 	return errors.New("nothing is written in these databases")
 }

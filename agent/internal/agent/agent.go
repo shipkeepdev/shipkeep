@@ -115,6 +115,9 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	if err := actions.RemoveVolumeHelper(ctx, engine); err != nil {
 		a.logger.Warn("the container of an interrupted backup or restore was not removed", "error", err)
 	}
+	if err := actions.RemoveLeftBackups(ctx, actions.DockerExec(engine), engine.ManagedContainers); err != nil {
+		a.logger.Warn("the backup an interrupted restore left in a database was not removed", "error", err)
+	}
 	// One Caddy client for the whole agent: its lock orders every read-then-write on routes, so the
 	// control plane's route keeper, the reconciler and the route actions must share it.
 	router, err := caddy.New(a.cfg.Caddy.AdminSocket)

@@ -169,7 +169,7 @@ func (e redisEngine) load(ctx context.Context, client databaseClient, _ database
 	failed := causeError{cause: causeRestoreFailed}
 	before, err := redisSettled(ctx, client)
 	if err != nil {
-		return err
+		return fmt.Errorf("prepare to load the backup: %w", errors.Join(failed, err))
 	}
 	if err := redisHoldsNothing(ctx, client); err != nil {
 		return err
@@ -185,7 +185,7 @@ func (e redisEngine) load(ctx context.Context, client databaseClient, _ database
 		after, err := redisSettled(ctx, client)
 		switch {
 		case err != nil:
-			return err
+			return fmt.Errorf("write the backup down: %w", errors.Join(failed, err))
 		case after["run_id"] != before["run_id"]:
 			return fmt.Errorf("the database restarted while it was restored: %w", failed)
 		case after["aof_rewrites"] != before["aof_rewrites"] && after["aof_last_bgrewrite_status"] == "ok" && after["aof_last_write_status"] == "ok":

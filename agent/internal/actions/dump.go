@@ -236,6 +236,45 @@ func (s *databaseSettings) endCopy(ctx context.Context, ref string, engine datab
 	}
 }
 
+// RemoveLeftBackups removes the backups in clear of the restores that were under way when the agent
+// stopped (ADR 0038, section 7). It runs before any action does: the control plane may not ask for those
+// again. One that fails keeps none of the others waiting.
+func RemoveLeftBackups(ctx context.Context, host DatabaseHost, list func(context.Context) ([]docker.ContainerSummary, error)) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	containers, err := list(ctx)
+	if err != nil {
+		return err
+	}
+	settings := &databaseSettings{engine: host, poll: 100 * time.Millisecond, ending: 10 * time.Second}
+	var failures []error
+	for _, container := range containers {
+		for _, engine := range databaseEngines {
+			if file := engine.leaves(); file != "" && container.Labels[DatabaseLabel] == engine.name() && container.Labels[docker.ManagedLabel] == "true" {
+				failures = append(failures, settings.forget(ctx, container, engine, file))
+			}
+		}
+	}
+	return errors.Join(failures...)
+}
+
+// forget removes file from the volume of a database, or empties it there when the database does not run.
+func (s *databaseSettings) forget(ctx context.Context, container docker.ContainerSummary, engine databaseEngine, file string) error {
+	if container.State == "running" {
+		_, err := databaseClient{settings: s, container: container.ID, config: engine.client()}.tool(ctx, nil, "rm", "-f", file)
+		return err
+	}
+	left, err := s.engine.ReadArchive(ctx, container.ID, file)
+	if errors.Is(err, docker.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("look for a backup a restore left: %w", err)
+	}
+	_ = left.Close()
+	return s.empty(ctx, container.ID, file)
+}
+
 // empty has Docker put an empty file in the place of file, in a container that does not run.
 func (s *databaseSettings) empty(ctx context.Context, container, file string) error {
 	var archive bytes.Buffer

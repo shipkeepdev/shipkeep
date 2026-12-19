@@ -59,7 +59,8 @@ func WithDatabases(engine DatabaseHost) Option {
 // DatabaseHost is the Docker a database runs in.
 type DatabaseHost interface {
 	ExecEngine
-	// WriteArchive unpacks a tar archive in a directory of a container, which may be stopped.
+	// ReadArchive and WriteArchive read and unpack files of a container, which may be stopped.
+	ReadArchive(ctx context.Context, id, path string) (io.ReadCloser, error)
 	WriteArchive(ctx context.Context, id, path string, archive io.Reader) error
 }
 
