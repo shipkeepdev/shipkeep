@@ -37,6 +37,7 @@ export const PRIVATE_NETWORK_CHANGES = new Set([
   'deployment.failed',
   'deployment.cancelled',
   'deployment.rolled_back',
+  'deployment.restored',
   'fleet.node.removed',
   'fleet.node.wireguard_address_assigned',
   'fleet.node.wireguard_key_changed',

@@ -2229,6 +2229,8 @@ export type components = {
              * @enum {string|null}
              */
             readonly maintenance: "enter" | "leave" | null;
+            /** @description True when the previous release stops before the new one starts (`deploy.strategy: recreate`, ADR 0038): the deployment then goes through `stopping`. */
+            readonly recreate: boolean;
             /** @description True when a release command runs before the switch. */
             readonly release: boolean;
             /** Format: uuid */
@@ -2236,7 +2238,7 @@ export type components = {
             /** Format: date-time */
             readonly startedAt: string;
             /** @enum {string} */
-            readonly state: "queued" | "building" | "built" | "releasing" | "scheduling" | "starting" | "health_checking" | "switching" | "draining" | "succeeded" | "failed" | "cancelled" | "rolled_back";
+            readonly state: "queued" | "building" | "built" | "stopping" | "releasing" | "scheduling" | "starting" | "health_checking" | "switching" | "draining" | "succeeded" | "failed" | "cancelled" | "rolled_back";
             /** @description True for a stop: nothing is started, and the routes and running replicas are removed. */
             readonly stop: boolean;
             /** @enum {string} */
@@ -2253,11 +2255,11 @@ export type components = {
              */
             readonly at: string;
             /** @enum {string|null} */
-            readonly from: "queued" | "building" | "built" | "releasing" | "scheduling" | "starting" | "health_checking" | "switching" | "draining" | "succeeded" | "failed" | "cancelled" | "rolled_back" | null;
+            readonly from: "queued" | "building" | "built" | "stopping" | "releasing" | "scheduling" | "starting" | "health_checking" | "switching" | "draining" | "succeeded" | "failed" | "cancelled" | "rolled_back" | null;
             /** @description For `failed`. */
             readonly reason: string | null;
             /** @enum {string} */
-            readonly to: "queued" | "building" | "built" | "releasing" | "scheduling" | "starting" | "health_checking" | "switching" | "draining" | "succeeded" | "failed" | "cancelled" | "rolled_back";
+            readonly to: "queued" | "building" | "built" | "stopping" | "releasing" | "scheduling" | "starting" | "health_checking" | "switching" | "draining" | "succeeded" | "failed" | "cancelled" | "rolled_back";
         };
         readonly DeploymentTimelineDto: {
             /** @description Agent actions the deployment requested, oldest first, at most 200. */

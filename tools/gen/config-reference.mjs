@@ -50,7 +50,7 @@ const NOTES = {
   databases: 'Refused for now: managed databases are planned. An empty list is accepted.',
   previews: 'Refused for now, unless `enabled: false`: preview environments are planned.',
   'deploy.strategy':
-    'Every deployment is `rolling`: the new replicas start, the traffic switches, then the previous ones stop. `recreate` is refused for now.',
+    'With `rolling`, the default, the new replicas start, the traffic switches, then the previous ones stop. With `recreate`, the previous ones stop first, so two releases never run together: visitors see a maintenance page from then until the new release is healthy. The image is built and pulled before anything stops. When the deployment fails or is cancelled before the switch, the previous release starts again.',
   'deploy.keep_images': 'Refused for now: servers do not remove old images yet.',
   compose: 'Compose applications are planned: the control plane does not deploy them yet.',
 };
@@ -68,6 +68,7 @@ const DEFAULTS = {
   'resources.cpu': '`1`',
   'resources.memory': '`512Mi`',
   'resources.disk': '`1Gi`',
+  'deploy.strategy': '`rolling`',
   'scale.replicas': '`1`',
   'scale.placement.spread': '`node`',
   'deploy.drain_timeout': '`30s`, at most `5m`',

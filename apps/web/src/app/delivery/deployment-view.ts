@@ -48,6 +48,7 @@ const QUEUED: Readonly<Record<DeploymentKind, string>> = {
 const STEPS: Readonly<Partial<Record<Deployment['state'], { label: string; icon: IconName }>>> = {
   queued: { label: 'Queued', icon: 'clock' },
   building: { label: 'Build', icon: 'hammer' },
+  stopping: { label: 'Previous release stopping', icon: 'player-pause' },
   releasing: { label: 'Release command', icon: 'database' },
   scheduling: { label: 'Placement', icon: 'route' },
   starting: { label: 'Starting', icon: 'player-play' },

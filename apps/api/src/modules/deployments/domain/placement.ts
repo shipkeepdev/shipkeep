@@ -112,6 +112,8 @@ export interface PlacedReplica {
 export interface ReplacingRelease {
   readonly applicationId: string;
   readonly releaseId: string;
+  /** They stop before it starts (ADR 0038): the two releases never need room side by side. */
+  readonly recreate?: boolean;
 }
 
 /**
@@ -120,7 +122,8 @@ export interface ReplacingRelease {
  * removed when it fails, so only one of the two releases keeps its reservation. Counting both
  * would refuse every new release of an application on a node that the application fills. They
  * still count in `applications`, which only ranks nodes for spread, and in `replaced`, which
- * `schedulableNodes` counts on a node that hosts the control plane (ADR 0021).
+ * `schedulableNodes` counts on a node that hosts the control plane (ADR 0021), except for a
+ * `recreate` deployment, which stops them first.
  *
  * `replicas` must come from one read: taking the replaced replicas from an earlier read could
  * free the room of replicas that were stopped in between, and so free it twice.
@@ -136,6 +139,7 @@ export function nodeLoads(
       replacing !== undefined &&
       replica.applicationId === replacing.applicationId &&
       replica.releaseId !== replacing.releaseId;
+    const beside = replaced && !replacing.recreate;
     const before = current.replaced ?? { cpuMillis: 0, memoryBytes: 0 };
     loads.set(replica.nodeId, {
       cpuMillis: current.cpuMillis + (replaced ? 0 : replica.cpuMillis),
@@ -143,11 +147,11 @@ export function nodeLoads(
       applications: current.applications.includes(replica.applicationId)
         ? current.applications
         : [...current.applications, replica.applicationId],
-      ...(replaced || current.replaced
+      ...(beside || current.replaced
         ? {
             replaced: {
-              cpuMillis: before.cpuMillis + (replaced ? replica.cpuMillis : 0),
-              memoryBytes: before.memoryBytes + (replaced ? replica.memoryBytes : 0),
+              cpuMillis: before.cpuMillis + (beside ? replica.cpuMillis : 0),
+              memoryBytes: before.memoryBytes + (beside ? replica.memoryBytes : 0),
             },
           }
         : {}),

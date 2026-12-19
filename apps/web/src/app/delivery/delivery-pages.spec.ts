@@ -491,6 +491,24 @@ describe('delivery screens', () => {
       expect(posts().at(-1)).toBe(`${BASE}/applications/${APP}/maintenance/leave`);
     });
 
+    it('shows the stop of the previous release only for a recreate deployment (ADR 0038)', async () => {
+      const stopping = { ...deployment('stopping'), recreate: true };
+      let deployments: unknown[] = [stopping];
+      routes = {
+        [`GET ${BASE}/applications/${APP}`]: () => json(application),
+        [`GET ${BASE}/applications/${APP}/deployments`]: () => json({ items: deployments }),
+      };
+      await harness.navigateByUrl(danger.replace('?section=danger', ''));
+      await settle();
+      const card = () => element().querySelector('#panel-deployments .card')?.textContent ?? '';
+      expect(card()).toContain('stopping the previous release');
+      expect(card()).toContain('Stop previous');
+      deployments = [{ ...deployment('starting'), recreate: false }];
+      sources[0]?.emit({ applicationId: APP });
+      await settle();
+      expect(card()).not.toContain('Stop previous');
+    });
+
     it('keeps the second click of maintenance and stop disabled once a deployment has started', async () => {
       const live = { ...deployment('succeeded'), id: 'd-new', releaseId: 'r-new', stop: false };
       let deployments: unknown[] = [live];

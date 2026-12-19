@@ -122,7 +122,7 @@ compose:
   - `disk` (default `1Gi`, between `64Mi` and `1Ti`) is the size each container's writable layer may reach. It is not reserved by placement. The agent measures it and stops a container above it, with the reason `disk_limit` (ADR 0022).
   - `run.read_only_root: true` runs each container with a read-only root filesystem and a `64Mi` tmpfs at `/tmp`, which counts in its memory: it then writes only there and to its volumes. Off by default.
   - The release task runs under the same limits. It needs no reservation of its own: it runs on the first replica's node before that replica starts, in the room already reserved for it.
-- The control plane refuses what the schema describes but no deployment applies yet, on save and again on deploy (`unsupported_config_field`, with the field's JSON pointer), rather than ignore it: a volume that is not mounted would lose what the application writes there at its next deployment. Refused for now: a non-empty `volumes` or `databases`, `previews` unless `enabled: false`, `deploy.strategy: recreate` (every deployment is rolling), and `deploy.keep_images`. Each is accepted again when the feature that applies it lands.
+- The control plane refuses what the schema describes but no deployment applies yet, on save and again on deploy (`unsupported_config_field`, with the field's JSON pointer), rather than ignore it: a volume that is not mounted would lose what the application writes there at its next deployment. Refused for now: a non-empty `volumes` or `databases`, `previews` unless `enabled: false`, and `deploy.keep_images`. Each is accepted again when the feature that applies it lands.
 - Domains: valid hostnames, max 50 per app, wildcard only with DNS-01 configured.
 - Volume paths: absolute, no `..`, not under `/proc`, `/sys`, `/dev`, `/etc`, `/var/run`.
 - Compose files are parsed and validated by the control plane, as an allow list that fails closed: a key is translated to what the typed `ContainerSpec` can express, ignored with a warning when it has no effect on safety (`container_name`, `hostname`, `networks`, `logging`), or refused with its reason.
@@ -593,13 +593,28 @@ Installation keys are created at application bootstrap, after every module has s
 ### 5.1 Deployment
 
 ```text
-queued -> building -> built -> releasing -> scheduling -> starting -> health_checking -> switching -> draining -> succeeded
+queued -> building -> built -> stopping -> releasing -> scheduling -> starting -> health_checking -> switching -> draining -> succeeded
 any state -> failed      (previous release keeps serving)
 any state -> cancelled   (user cancel; same guarantee)
 succeeded -> rolled_back (when a later rollback targets the previous release)
 ```
 
-- `releasing` is skipped when no release command is defined.
+- `releasing` is skipped when no release command is defined, and `stopping` unless the release's `deploy.strategy` is `recreate`.
+- `recreate` (ADR 0038) stops the previous release before the new one starts: the two never run at the same time. Any application can ask for it; `rolling` is the default. The strategy is the one of the release deployed, a rollback's included, recorded in the plan (`recreate`).
+  - `stopping` places the new replicas, ensures their network and pulls the image on their servers, all while the previous release serves. Then each server that routes to it gets an `UpsertRoute` with the maintenance page (ADR 0025), on the previous release's hostnames, which succeeds once the requests under way have drained (`deploy.drain_timeout`). Then every previous replica stops (10 s at most). Its container stays.
+  - The release command, the start, the health check and the switch follow as for any deployment. `draining` removes the page where nothing serves any more, then the previous containers.
+  - **Ended before the switch is over,** failed or cancelled, the deployment puts the previous release back. Each step waits for the one before:
+    1. the actions under way end, since one could still start a container of the new release;
+    2. the new release goes: the routes the switch added where nothing was routed, the release task if nobody knows how it ended, the new replicas;
+    3. the previous replicas that were asked to stop start again;
+    4. their routes come back, with their hostnames.
+  - What the release command or the new version wrote elsewhere, in a database for example, stays.
+  - The deployment is `failed` or `cancelled` at once, with its reason, and `restoring` in the database until that is done. Meanwhile it holds its application like an unfinished deployment: deploying, rolling back, stopping and changing maintenance are refused with 409 `previous_release_restoring`, and a push waits. `deployment.restored` is audited at the end, with `outcome` `complete` or `incomplete`.
+  - The next step always follows from the outcomes stored, so a control plane that restarts goes on from there, and an agent that restarts resumes or undoes what it was doing, then gets the next action.
+  - A step that expired, because its server was out of reach, is asked again without limit, and one its server refused up to 5 times, each time under a new key (`d:<deployment>:<step>:r<n>`). Past that, the deployment's error says that the previous release could not be put back, and the application takes deployments again. The previous release does not start while the removal of the new one is not confirmed.
+  - A server that is out of reach holds the restoration until it answers or is removed. Nothing is asked of a removed server.
+  - The new release takes the room of the one it stops, so placement counts no `surge` beside the control plane (section 6).
+  - An agent from before the maintenance page (`0.1.0-alpha.3` or earlier) refuses it: the deployment fails before anything stops, and says to update the agent.
 - A stop is a deployment whose plan has `stop`: `queued -> draining -> succeeded`. It starts nothing, resolves no image and places nothing, so it works when the registry is unreachable or the nodes are full.
   - `draining` removes the application's route on every node that served, then stops and removes every placed replica of the application, whatever its release.
   - Success marks those allocations stopped, which frees what they reserved (section 6). The application, its releases and its history stay.
@@ -610,12 +625,13 @@ succeeded -> rolled_back (when a later rollback targets the previous release)
   - Every replica keeps running and keeps its reservation, whether the change succeeds or fails.
   - A failure or a cancellation during `switching` puts back what the routes served: the replicas when entering, the page when leaving.
   - The application is in maintenance when its last succeeded deployment entered it. A stop that succeeds afterwards ends it.
-- A failure before `switching` never changes routing.
+- A failure before `switching` never changes routing, except with `recreate`, which puts it back as above.
 - A failure during `switching` restores the previous route atomically: the previous release's replicas, with the hostnames that release declared, not those of the failed one (issue #485). A node the switch routed where nothing was routed before loses that route. The hostnames come from the newest release among the previous replicas, which never changes, so a restarted worker builds the same restoration.
-- The aggregate is `packages/domain/src/lib/deployment.ts`. A deployment's plan, fixed when it is queued, records whether it builds (image sources skip `building` and `built`) and whether it runs a release command. Stopping it as failed or cancelled reports whether traffic is untouched (before `switching`), must be restored (during it) or already on the new release (`draining`). Failure reasons are stored bounded to 512 characters, without control characters.
+- The aggregate is `packages/domain/src/lib/deployment.ts`. A deployment's plan, fixed when it is queued, records whether it builds (image sources skip `building` and `built`) and whether it runs a release command. Stopping it as failed or cancelled reports whether traffic is untouched (before `switching`), must be restored (during it, or from `stopping` on with `recreate`) or already on the new release (`draining`). Failure reasons are stored bounded to 512 characters, without control characters.
 
 - The pipeline planner (`apps/api/src/modules/deployments/domain/pipeline.ts`, PLAN M3.4c3b) is a pure function from what was observed to what comes next. The worker (M3.4c4) applies its decision and calls it again whenever an agent action finishes, so every stage resumes after a restart. A run that throws is queued again after 15 s, doubling up to 5 min, instead of through pg-boss retries, which end; at start and every 5 minutes, the worker also queues again each deployment whose latest run failed for good. A deployment never waits for a wake that nothing would send (issue #486). Its inputs are the deployment, the release, the placed replicas, the replicas of the serving release and the outcomes of earlier actions. Its decision is one of: resolve the image, place N replicas, enqueue actions (idempotency key `d:<deployment>:<step>`), advance, fail, or done.
   - `queued` resolves the image digest.
+  - `stopping` (`recreate` only) places the replicas, prepares their servers, puts the maintenance page on the previous release's routes, then stops it, as above.
   - `releasing` places the replicas, then ensures the environment network, pulls the image and runs the release task on the first replica's node.
   - `scheduling` places the replicas if that was not already done.
   - `building` (ADR 0030), for a Git application with `build.type` `dockerfile`, `railpack` or `nixpacks`: the replicas are placed first, and the server of the first one builds with `BuildImage` (key `d:<deployment>:build`), at the release's commit, its context and Dockerfile read as the agent reads paths (`./api/` is `api`, `.` the root, `Dockerfile` by default; Railpack and Nixpacks take none). It fetches `https://github.com/<repository>.git` with a token of the organization's GitHub App, minted outside any transaction, that reads that repository's contents only. Once the build action has ended (succeeded, failed, cancelled or expired), the next run of the deployment asks GitHub to revoke the token, outside any transaction, then clears it from the stored action and audits `deployment.build_token_revoked` (`ended`: `github`) in one transaction: never while BuildKit may still fetch, and once, since a later run finds it cleared. When GitHub cannot be asked, the token stays in the action and the run answers `wait`, so the deployment's job comes back and asks again, across restarts; 70 minutes after the build was queued the token has expired by itself, and it is cleared without GitHub (`ended`: `expiry`). A token minted for a build that this run did not queue (the deployment moved on, a step could not be prepared, or another run queued the build first) is revoked at once. It pushes the release's image, `<control plane host>/<organization>/<application>:<release number>`, with a registry grant that pushes, valid until the action's deadline. The digest it answers becomes the release's, audited as `release.image_built` (`digest`, `commitSha`). A failed build says why: its output, its time limit, or a server without a builder (`--migrate yes`). GitHub out of reach makes the run wait and try again.
@@ -630,13 +646,14 @@ succeeded -> rolled_back (when a later rollback targets the previous release)
   - `recovery` then:
     - force-removes the new replicas that were created, which never served traffic;
     - if the switch was interrupted, restores the previous upstreams and removes the route from nodes that only hosted new replicas;
-    - does nothing once draining began, because the new release already serves.
+    - does nothing once draining began, because the new release already serves;
+    - asks nothing of a server that was removed. Its unfinished actions read as expired, so a deployment never waits for it, and its replicas are marked stopped when the next deployment succeeds.
   - The worker (`DeploymentPipeline`, run from the pg-boss queue `deployment-run`):
     - The `stately` policy keeps at most one queued and one active run per deployment.
     - Deploying and cancelling send a run in the command's transaction. Every final agent action whose key belongs to a deployment wakes it, and a run that waits on agents is checked again after 15 s.
     - A run applies decisions until the deployment waits or finishes. The image is resolved outside any transaction. Placement uses `placeReplicas` over the nodes as they are observed, and fails with each node's rejection reason when a replica does not fit.
     - Steps are enqueued with the system actor and a one-hour deadline. Transitions compare-and-swap the state, so concurrent runs cannot both apply.
-    - Audit events: `release.image_resolved`, `deployment.placed`, `deployment.advanced` (`from`, `to`) and `deployment.failed` (`reason`, `routing`).
+    - Audit events: `release.image_resolved`, `deployment.placed`, `deployment.advanced` (`from`, `to`), `deployment.failed` (`reason`, `routing`) and `deployment.restored` (`outcome`).
     - Success stops the replaced replicas. Failure and cancellation run `recovery` and stop the deployment's own replicas.
     - The worker starts with the agent gateway in `main.ts`.
   - Steps become proto actions in `deployments/infrastructure/agent-steps.ts`. Secret values are injected there at enqueue time, so they travel only inside the encrypted action payload. A full pipeline run is kept as golden vectors (`agent/internal/actions/testdata/control-plane-actions.txt`), and a Go test plans each one with the agent's own handlers, so the planner and the agent validators cannot drift apart.
@@ -679,7 +696,7 @@ The algorithm is `placeReplica` and `placeReplicas` in `packages/domain/src/lib/
 - A node whose agent reported no architecture, CPU count or memory has no capacity. It is rejected with `architecture`, `cpu` or `memory`, even for a replica that reserves nothing, and the other nodes are still considered.
 - A replica reserves the CPU and memory limits its container runs under: `resources`, or the defaults of section 2.2. `resourceLimits` (`apps/api/src/modules/deployments/domain/container-plan.ts`) gives the placement request, the `Allocation` and the container spec the same two values. A node's capacity is its CPU count and its memory as its agent reports them, minus the control plane reservation it reports (`reserved_cpu_millis`, `reserved_memory_bytes`, ADR 0021; zero except on the machine that hosts the control plane), and placement never lets the reservations on a node exceed it.
 - Placements of one organization run one at a time. `place` takes a transaction-level PostgreSQL advisory lock for the organization (`PipelineStore.lockPlacement`) before it reads the nodes and their load, and holds it until its replicas are stored or the transaction rolls back. Two deployments placed at the same moment therefore cannot both count the same room as free: the second one reads the load with the first one's replicas in it. It also reads the time once it holds the lock, so a node whose heartbeats stopped while it waited is not counted as ready.
-- A deployment does not count the replicas it replaces (`nodeLoads`): they stop when it succeeds, and its own replicas are removed when it fails, so one of the two releases keeps the reservation. Without this, an application that fills its node could never deploy its next release. The load and the replaced replicas come from one query, so a replica stopped in between cannot free its room twice. Both releases run from `starting` to `draining`: for that time the limits on a node can exceed its capacity by those of the replaced replicas. A node that reports a control plane reservation is the exception (ADR 0021): there the replaced replicas keep counting until the deployment ends (`surge`), and a new release that does not fit beside them is refused with `surge` before anything starts, so that the overlap never takes the room of PostgreSQL and the API.
+- A deployment does not count the replicas it replaces (`nodeLoads`): they stop when it succeeds, and its own replicas are removed when it fails, so one of the two releases keeps the reservation. Without this, an application that fills its node could never deploy its next release. The load and the replaced replicas come from one query, so a replica stopped in between cannot free its room twice. Both releases run from `starting` to `draining`: for that time the limits on a node can exceed its capacity by those of the replaced replicas. A node that reports a control plane reservation is the exception (ADR 0021): there the replaced replicas keep counting until the deployment ends (`surge`), and a new release that does not fit beside them is refused with `surge` before anything starts, so that the overlap never takes the room of PostgreSQL and the API. A `recreate` deployment has no such overlap (section 5.1): the replicas it replaces never count.
 
 ## 7. RBAC
 
@@ -842,7 +859,8 @@ In production, the API serves `dist/apps/web/browser` (override with `WEB_DIST_D
 - Deployments (PLAN M3.4b2), under `…/applications/{applicationId}`:
   - `POST …/deployments` (201, `deploy.run`) snapshots the configuration as the next release (numbered per application) and queues a deployment.
     - The plan skips `building` and `built` for image sources, and runs `releasing` only when `release.command` is set.
-    - It is refused with 409 `secrets_missing` (listing the names) while a referenced secret is unset, and with 409 `deployment_in_progress` while another deployment is unfinished.
+    - It is refused with 409 `secrets_missing` (listing the names) while a referenced secret is unset, and with 409 `deployment_in_progress` while another deployment is unfinished, or `previous_release_restoring` while the last one puts the previous release back (`recreate`, section 5.1).
+    - `recreate` is true on a deployment that goes through `stopping`, in every deployment answer.
   - `GET …/replicas` (`environment.read`) lists the placed replicas with their node, container and what the agent last saw (`state`, null until seen; `stopReason`, `disk_limit` while a container the agent stopped for its disk budget exists and is `exited` or `dead`, otherwise null; `observedAt`). A change of the stop reason is audited with the observation: every `allocation.observed` event carries `stopReason`, null when there is none.
   - `GET …/deployments` lists the 50 most recent deployments; `GET …/deployments/{deploymentId}` reads one; `GET …/releases` lists the 50 most recent releases (`environment.read`).
   - `GET …/agent-actions` (`environment.read`, issue #263) lists the agent actions the application's deployments requested, newest first, with `cursor`/`limit` (1–100, default 50); `nextCursor` is null on the last page.
@@ -1196,9 +1214,10 @@ ADR 0037, section 9 (#711). For an installation that offers its service to other
 
 - Resource limits (issue #301). Reservations equal limits, so with the defaults a node runs as many applications as it has CPUs, unless they declare less. Still open:
   - a reservation smaller than the limit, quotas per environment, and capacity kept back for the node's own services (agent, Caddy, Docker);
-  - `deploy.strategy: recreate`, which would stop the serving release first and avoid the overlap described in section 6: the pipeline always starts the new release next to the old one;
   - health check and release durations outside what the agent accepts, for example a release timeout above one hour, pass validation and fail when that step runs;
   - containers created before the limits became mandatory keep running without them, with a reservation of zero, until their application is deployed again.
+
+- `recreate` (ADR 0038, section 5.1): a deployment that ends while the new release's server is out of reach does not start the previous release elsewhere, since nobody can tell that the new one stopped. The application shows the maintenance page until that server answers or is removed. Fencing (ADR 0008) would let the previous release start again without it.
 
 - Deleting an application (issue #256) needs `environment.update`, because the permission catalog has no `application.delete`. A dedicated permission would let a role delete applications without changing environment settings, at the cost of a change to the role model and to API token scopes.
 

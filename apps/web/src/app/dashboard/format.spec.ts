@@ -11,6 +11,11 @@ describe('deployment status', () => {
     expect(deploymentStatus('cancelled', true).label).toBe('cancelled');
   });
 
+  it('does not read as a stop of the application while it stops the previous release (ADR 0038)', () => {
+    expect(deploymentStatus('stopping').label).toBe('stopping the previous release');
+    expect(deploymentStatus('releasing').label).toBe('releasing');
+  });
+
   it('names a maintenance change for what it does to the application (ADR 0025)', () => {
     expect(deploymentStatus('succeeded', false, 'enter')).toMatchObject({
       label: 'in maintenance',
