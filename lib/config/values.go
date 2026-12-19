@@ -107,6 +107,7 @@ func valueIssues(document any) []Issue {
 		issues = append(issues, Issue{Path: "/scale/replicas", Message: "must be 1 with volumes: two containers writing the same files would corrupt them"})
 	}
 	issues = append(issues, volumeIssues(document)...)
+	issues = append(issues, variableIssues(document)...)
 	// Every duration the deployment pipeline reads. A value it cannot count would fail there.
 	for _, path := range [][]string{
 		{"run", "healthcheck", "interval"},
@@ -163,6 +164,35 @@ func volumeIssues(document any) []Issue {
 			}
 		}
 		names[name], paths[target] = true, true
+	}
+	return issues
+}
+
+// variableIssues checks that a variable has one source (ADR 0038): env, secrets or a database's
+// connection string. Two of one name would leave it to the container to choose.
+func variableIssues(document any) []Issue {
+	var issues []Issue
+	declared := map[string]string{}
+	declare := func(name, source, path string) {
+		if first, twice := declared[name]; twice {
+			issues = append(issues, Issue{Path: path, Message: "is already declared in " + first})
+			return
+		}
+		declared[name] = source
+	}
+	env, _ := at(document, "env").(map[string]any)
+	for name := range env {
+		declare(name, "env", "")
+	}
+	secrets, _ := at(document, "secrets").([]any)
+	for index, secret := range secrets {
+		name, _ := secret.(string)
+		declare(name, "secrets", "/secrets/"+strconv.Itoa(index))
+	}
+	databases, _ := at(document, "databases").([]any)
+	for index, database := range databases {
+		name, _ := text(database, "env")
+		declare(name, "databases", "/databases/"+strconv.Itoa(index)+"/env")
 	}
 	return issues
 }

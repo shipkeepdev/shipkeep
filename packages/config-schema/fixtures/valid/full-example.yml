@@ -40,7 +40,7 @@ env:
   LOG_LEVEL: info
 
 secrets:
-  - DATABASE_URL
+  - SESSION_KEY
   - STRIPE_KEY
 
 volumes:
