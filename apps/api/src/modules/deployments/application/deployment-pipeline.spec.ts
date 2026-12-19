@@ -93,6 +93,8 @@ function world(
         ...volumes,
         ...created.map((v) => ({
           ...v,
+          usedBytes: null,
+          measuredAt: null,
           serverName: nodes.find((node) => node.id === v.nodeId)?.name ?? '',
           serverRemoved: false,
           detachedAt: null,
@@ -101,6 +103,10 @@ function world(
       return Promise.resolve();
     },
     attach: (ids) => mark(ids, null),
+    resize: (id, sizeBytes) => {
+      volumes = volumes.map((v) => (v.id === id ? { ...v, sizeBytes } : v));
+      return Promise.resolve();
+    },
     detach: (ids, at) => mark(ids, at),
   };
   /** Addresses given by allocation id (ADR 0034), and whether their server's set names them. */
@@ -818,7 +824,8 @@ describe('DeploymentPipeline', () => {
     expect(await short.subject.run(ORG, short.deployment.id, () => NOW)).toBe('done');
     expect(short.deployment).toMatchObject({
       state: 'failed',
-      error: 'No node can run replica 1 of 1 (edge-1: disk).',
+      error:
+        'No node can run replica 1 of 1 (edge-1: not enough free disk space, beside what its volumes may still take).',
     });
     const enough = world({ nodes: [node(3 * 2 ** 30)] });
     await enough.subject.run(ORG, enough.deployment.id, () => NOW);
@@ -1476,6 +1483,9 @@ describe('DeploymentPipeline', () => {
       id: `volume-${name}`,
       name,
       dockerName: dockerVolumeName(APP, name),
+      sizeBytes: 5 * 2 ** 30,
+      usedBytes: null,
+      measuredAt: null,
       nodeId: OTHER,
       serverName: 'edge-2',
       serverRemoved: false,
@@ -1525,6 +1535,25 @@ describe('DeploymentPipeline', () => {
           source: { case: 'volumeName', value: 'sk-vol-0123456789ab-uploads' },
         },
       ]);
+    });
+
+    it('keeps the size the release declares, from the moment it is placed', async () => {
+      const declared = (size: string) => ({
+        config: { ...config, volumes: [{ name: 'uploads', path: '/srv/uploads', size }] },
+      });
+      const first = files(declared('10Gi'));
+      await drive(first);
+      expect(first.volumes).toMatchObject([{ name: 'uploads', sizeBytes: 10 * 2 ** 30 }]);
+      // A later release raises it; one that says the same changes nothing.
+      const raised = files({ volumes: [volume('uploads')], ...declared('20Gi') });
+      await raised.subject.run(ORG, raised.deployment.id, () => NOW);
+      expect(raised.volumes).toMatchObject([{ sizeBytes: 20 * 2 ** 30 }]);
+      expect(raised.events.find((event) => event.type === 'volume.resized')?.payload).toMatchObject(
+        { name: 'uploads', from: 5 * 2 ** 30, to: 20 * 2 ** 30 },
+      );
+      const same = files({ volumes: [volume('uploads')] }, 'uploads');
+      await drive(same);
+      expect(changes(same)).toEqual([]);
     });
 
     it('runs where its data is, and attaches again an entry that came back', async () => {

@@ -1,9 +1,15 @@
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
-import type { PlacementRequest, Resources, SchedulableNode } from '@shipkeep/domain';
+import {
+  type PlacementRequest,
+  type Resources,
+  type SchedulableNode,
+  usageLevel,
+} from '@shipkeep/domain';
 
 import { observedStatus } from '../../fleet/domain/node';
 
 import { diskBudget, resourceLimits } from './container-plan';
+import { addedVolumeBytes, type StoredVolume, unusedBytes } from './volumes';
 
 /** What placement needs from a node record. */
 export interface NodeView {
@@ -31,6 +37,16 @@ export interface NodeLoad {
    * when there are some; they count again on a node with a control plane reservation (ADR 0021).
    */
   readonly replaced?: Resources;
+  /** Its volumes, whoever they belong to, detached ones included (ADR 0038, section 9). */
+  readonly volumes?: VolumeLoad;
+}
+
+/** What the volumes of a node take of its disk, beside what they hold already. */
+export interface VolumeLoad {
+  /** What they have not used yet of their declared sizes, which the node keeps for them. */
+  readonly unusedBytes: number;
+  /** One of them holds more than its declared size. */
+  readonly overSize: boolean;
 }
 
 /**
@@ -95,6 +111,12 @@ export function schedulableNodes(
         volumes: [],
         // A node that reported no free disk is not checked (ADR 0022).
         ...withDiskFree(diskFree(node.facts['disk_free_bytes'])),
+        ...(used?.volumes
+          ? {
+              diskReservedBytes: used.volumes.unusedBytes,
+              volumeOverSize: used.volumes.overSize,
+            }
+          : {}),
       };
     });
 }
@@ -160,21 +182,53 @@ export function nodeLoads(
   return loads;
 }
 
+/** A stored volume, as the load of its node needs it. */
+export interface PlacedVolume {
+  readonly nodeId: string;
+  readonly sizeBytes: number;
+  /** Null before its server measured it: all of its size is then kept. */
+  readonly usedBytes: number | null;
+}
+
+/**
+ * Adds the volumes of each node to its load. Every volume counts, a database's like an
+ * application's, and a detached one: its size stays promised while it can be attached again.
+ */
+export function withVolumes(
+  loads: ReadonlyMap<string, NodeLoad>,
+  volumes: readonly PlacedVolume[],
+): Map<string, NodeLoad> {
+  const all = new Map(loads);
+  for (const { nodeId, ...volume } of volumes) {
+    const load = all.get(nodeId) ?? { cpuMillis: 0, memoryBytes: 0, applications: [] };
+    const { unusedBytes: before, overSize } = load.volumes ?? { unusedBytes: 0, overSize: false };
+    all.set(nodeId, {
+      ...load,
+      volumes: {
+        unusedBytes: before + unusedBytes(volume, volume.sizeBytes),
+        overSize: overSize || usageLevel(volume.usedBytes, volume.sizeBytes) === 'over',
+      },
+    });
+  }
+  return all;
+}
+
 /**
  * The placement request of an image application's replicas (SPEC 2 `scale`, `resources`). It
- * reserves the limits the containers run under, defaults included. `volumes` are the ids of its
- * volumes that exist already: they decide its server (ADR 0038).
+ * reserves the limits the containers run under, defaults included. `stored` are those of its
+ * volumes that exist already: they decide its server, and the others need their room (ADR 0038).
  */
 export function placementRequest(
   applicationId: string,
   config: ShipkeepConfig,
-  volumes: readonly string[] = [],
+  stored: readonly StoredVolume[] = [],
 ): PlacementRequest {
   return {
     app: applicationId,
     architectures: ARCHITECTURES,
     resources: resourceLimits(config),
     diskBytes: diskBudget(config),
+    volumeBytes: addedVolumeBytes(config, stored),
     labels: Object.fromEntries(
       Object.entries(config.scale?.placement?.labels ?? {}).filter(
         (entry): entry is [string, string] => typeof entry[1] === 'string',
@@ -183,7 +237,7 @@ export function placementRequest(
     ports: [],
     spread: config.scale?.placement?.spread ?? 'node',
     nodes: config.scale?.placement?.nodes ?? [],
-    volumes,
+    volumes: stored.map((volume) => volume.id),
   };
 }
 

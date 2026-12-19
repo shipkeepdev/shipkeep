@@ -209,6 +209,7 @@ export interface VolumeStore {
     now: Date,
   ): Promise<void>;
   attach(ids: readonly string[], now: Date): Promise<void>;
+  resize(id: string, sizeBytes: number, now: Date): Promise<void>;
   detach(ids: readonly string[], now: Date): Promise<void>;
 }
 

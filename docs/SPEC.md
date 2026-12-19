@@ -74,6 +74,7 @@ secrets: # names only; values set in UI, CLI or API
 volumes:
   - name: uploads
     path: /app/uploads
+    size: 20Gi # what the server keeps for it, 5Gi by default
     backup: { schedule: '0 3 * * *', keep: 14 }
 
 databases:
@@ -114,6 +115,7 @@ compose:
   - A duration the pipeline reads (`run.healthcheck.interval`, `timeout` and `start_period`, `release.timeout`, `deploy.drain_timeout`) that is too long to be counted.
   - `scale.replicas` above 1 with a non-empty `volumes` (ADR 0038): a volume lives on one server, and two containers writing the same files would corrupt them.
   - `deploy.strategy: rolling` with a non-empty `volumes`, for the same reason: two releases would write the same files.
+  - `volumes[].size` below `64Mi` or above `16Ti`.
   - Two `volumes` with one `name`, or at one `path` however it is written (`/data`, `/data/`, `//data`), and one at `/tmp` with `run.read_only_root`, which has its own.
 - `name`: `^[a-z][a-z0-9-]{1,38}[a-z0-9]$`.
 - `run.command`, `release.command`: arrays of strings, max 64 items, each max 4096 bytes. No shell is ever implied.
@@ -127,6 +129,7 @@ compose:
 - The control plane refuses what the schema describes but no deployment applies yet, on save and again on deploy (`unsupported_config_field`, with the field's JSON pointer), rather than ignore it. Refused for now: `volumes[].backup` (there is no backup target yet, and a backup that never runs must not look like one), a non-empty `databases`, `previews` unless `enabled: false`, and `deploy.keep_images`. Each is accepted again when the feature that applies it lands.
 - Domains: valid hostnames, max 50 per app, wildcard only with DNS-01 configured.
 - Volumes: at most 15 per app, since the agent mounts at most 16 things and a read-only root takes one. Paths are absolute, at most 1024 characters, without `..`, and not under `/proc`, `/sys`, `/dev`, `/etc`, `/run` or `/var/run`.
+  - `size` (default `5Gi`, between `64Mi` and `16Ti`) is the room the server keeps for the volume (ADR 0038, section 9), which placement reserves until the volume has filled it (section 6). Docker's local volumes have no size limit, so it is not one either: a volume may pass it, and nothing is stopped for it.
 - Compose files are parsed and validated by the control plane, as an allow list that fails closed: a key is translated to what the typed `ContainerSpec` can express, ignored with a warning when it has no effect on safety (`container_name`, `hostname`, `networks`, `logging`), or refused with its reason.
   - Refused among others: `privileged` (even `false`), `pid`, `ipc`, `uts`, `userns_mode`, every `network_mode`, `cap_add` beyond an allow list (`NET_BIND_SERVICE`, `CHOWN`, `SETUID`, `SETGID`), `cap_drop`, `devices`, `security_opt` other than `no-new-privileges` (which the agent always sets), `entrypoint`, `build`, `env_file`, volume and network drivers or `external`.
   - All bind mounts are refused, including inside the application's data directory and the Docker socket: `ContainerSpec` mounts only named volumes and tmpfs. Use named volumes declared under `volumes`.
@@ -648,7 +651,8 @@ succeeded -> rolled_back (when a later rollback targets the previous release)
   - A container is never made without its volumes: one that is missing, detached or on another server fails the deployment.
   - Once a release serves, the volumes it does not name are _detached_ (`detached_at`): their data stays on the server, nothing mounts them, and an entry that comes back attaches its volume again. A deployment that fails, a stop and maintenance detach nothing. Deleting the application detaches all of them.
   - What the release command or the new version wrote to a volume stays when the deployment fails: the previous release comes back, its data does not.
-  - Audited: `volume.created`, `volume.attached` and `volume.detached`, with the name, the server and the application.
+  - The declared size of each volume is kept with it (`size_bytes`), in the transaction that places the release: what a placement reserved is what the next one counts, even when the deployment fails later. A volume that the release no longer names keeps its own.
+  - Audited: `volume.created`, `volume.attached`, `volume.detached` and `volume.resized` (with both sizes), with the name, the server and the application.
 - A stop is a deployment whose plan has `stop`: `queued -> draining -> succeeded`. It starts nothing, resolves no image and places nothing, so it works when the registry is unreachable or the nodes are full.
   - `draining` removes the application's route on every node that served, then stops and removes every placed replica of the application, whatever its release.
   - Success marks those allocations stopped, which frees what they reserved (section 6). The application, its releases, its history and its volumes stay.
@@ -714,7 +718,7 @@ starting -> unhealthy -> (restart within policy) -> starting | failed
 
 ## 6. Scheduling
 
-1. Filter nodes: never a machine whose agent reports the role `control-plane-only` (ADR 0028), status `ready`, required labels, architecture matches the image, free CPU and memory reservations, free disk for the disk budget, required ports free, volume affinity for stateful workloads.
+1. Filter nodes: never a machine whose agent reports the role `control-plane-only` (ADR 0028), status `ready`, required labels, architecture matches the image, free CPU and memory reservations, free disk for the disk budget and the volumes, no volume past its size, required ports free, volume affinity for stateful workloads.
 2. Rank: prefer nodes without another replica of the same app (spread), then lowest reserved memory ratio, then lowest reserved CPU ratio, then node name for determinism.
 3. A workload with volumes is pinned to the node that stores all of them (ADR 0038).
 4. Scheduling is deterministic given the same inputs (unit-testable without a cluster).
@@ -727,7 +731,10 @@ The algorithm is `placeReplica` and `placeReplicas` in `packages/domain/src/lib/
 - Resource ratios compare exactly (integer cross-multiplication), never as rounded floats.
 - `placeReplicas` places replicas one after another, each seeing the reservations, ports and spread of the previous ones, and reports how many did not fit.
 - Disk (ADR 0022) is a check, not a reservation: a replica fits a node only if the free disk its agent last reported (`disk_free_bytes`) minus the disk budgets this placement already put there leaves the replica's budget plus 2 GiB (`DISK_MARGIN_BYTES`). A node that reported no free disk is not checked.
-- An unplaced replica returns one rejection reason per node: `volume`, `volumes_split`, `not_ready`, `architecture`, `labels`, `not_allowed`, `cpu`, `memory`, `surge`, `disk` or `ports`, checked in that order, for operator explanations.
+- Volumes (ADR 0038, section 9) are reserved: from the same free disk, placement also subtracts what each volume stored on the node has not used yet of its declared size, or all of it before its first measurement. Every volume counts, a detached one and a database's included. The replica then needs its budget, the margin, and the room its own volumes add: the size of those it creates, and the part of a raised size that is not promised yet.
+  - A node that holds a volume past its declared size takes nothing new (`volume_over_size`), until that size is raised or the data reduced.
+  - Neither holds back a workload that is already on the node, because it runs there or its volumes are there: its next release replaces it. It only needs the disk budget and the margin to be really free, unless it raises a size, which is checked against every reservation. Otherwise a warning about a disk would stop the deployments that repair it.
+- An unplaced replica returns one rejection reason per node: `volume`, `volumes_split`, `not_ready`, `architecture`, `labels`, `not_allowed`, `cpu`, `memory`, `surge`, `volume_over_size`, `disk` or `ports`, checked in that order, for operator explanations.
 - A node whose agent reported no architecture, CPU count or memory has no capacity. It is rejected with `architecture`, `cpu` or `memory`, even for a replica that reserves nothing, and the other nodes are still considered.
 - A replica reserves the CPU and memory limits its container runs under: `resources`, or the defaults of section 2.2. `resourceLimits` (`apps/api/src/modules/deployments/domain/container-plan.ts`) gives the placement request, the `Allocation` and the container spec the same two values. A node's capacity is its CPU count and its memory as its agent reports them, minus the control plane reservation it reports (`reserved_cpu_millis`, `reserved_memory_bytes`, ADR 0021; zero except on the machine that hosts the control plane), and placement never lets the reservations on a node exceed it.
 - Placements of one organization run one at a time. `place` takes a transaction-level PostgreSQL advisory lock for the organization (`PipelineStore.lockPlacement`) before it reads the nodes and their load, and holds it until its replicas are stored or the transaction rolls back. Two deployments placed at the same moment therefore cannot both count the same room as free: the second one reads the load with the first one's replicas in it. It also reads the time once it holds the lock, so a node whose heartbeats stopped while it waited is not counted as ready.
