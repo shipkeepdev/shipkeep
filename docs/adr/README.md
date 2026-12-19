@@ -17,7 +17,7 @@ These records are public and permanent, like everything in this repository. They
 - its accounts, its domain registrar and the people who hold its keys;
 - what is still missing before one company opens or sells a service.
 
-Write the requirement instead. "The backup is at another provider than the host" helps everyone who runs Shipkeep; the name of that provider helps nobody. The same goes for secrets and for a weakness that is not fixed yet, which goes to [SECURITY.md](../../SECURITY.md).
+Write the requirement instead. "The backup is at another provider than the host" helps everyone who runs Shipkeep; the name of that provider helps nobody. A provider is named when the code depends on it, such as GitHub or an S3 storage that behaves in its own way. The same goes for secrets and for a weakness that is not fixed yet, which goes to [SECURITY.md](../../SECURITY.md).
 
 ## How
 
