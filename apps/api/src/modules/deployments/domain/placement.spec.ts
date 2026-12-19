@@ -168,6 +168,17 @@ describe('nodeLoads', () => {
     );
   });
 
+  it('counts a database, which no deployment replaces and which is no application', () => {
+    const database = { ...replica('app-a', 'release-1'), applicationId: null, releaseId: null };
+    expect(
+      nodeLoads([database, ...serving], { applicationId: 'app-a', releaseId: 'release-2' }),
+    ).toEqual(
+      new Map([
+        ['id-edge-1', { ...DEFAULT_LIMITS, applications: ['app-a'], replaced: DEFAULT_LIMITS }],
+      ]),
+    );
+  });
+
   it('lets a new release take the room of the replicas it replaces', () => {
     // Counting both releases, a node the application fills could never run its next release.
     expect(

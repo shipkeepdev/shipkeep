@@ -28,6 +28,8 @@ jobs:
           - { package: ./agent/internal/actions, target: FuzzRouteValidation }
           - { package: ./agent/internal/actions, target: FuzzHealthSpec }
           - { package: ./agent/internal/actions, target: FuzzContainerSpec }
+          - { package: ./agent/internal/actions, target: FuzzContainerNetworkAliases }
+          - { package: ./agent/internal/actions, target: FuzzConfigureDatabase }
           - { package: ./agent/internal/actions, target: FuzzMountTargets }
           - { package: ./agent/internal/actions, target: FuzzResourceAndImageValidation }
           - { package: ./agent/internal/confirm, target: FuzzParseNeverAcceptsAlteredTokens }

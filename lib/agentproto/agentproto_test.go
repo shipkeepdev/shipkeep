@@ -8,7 +8,7 @@ import (
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 )
 
-// The 24 actions of SPEC section 3.3. Changing this list is a contract change (CLAUDE.md, rule 2).
+// The 25 actions of SPEC section 3.3. Changing this list is a contract change (CLAUDE.md, rule 2).
 var specActions = []string{
 	"ensure_network",
 	"pull_image",
@@ -34,6 +34,7 @@ var specActions = []string{
 	"stop_stateful_workloads",
 	"upgrade_control_plane",
 	"configure_private_network",
+	"configure_database",
 }
 
 func TestActionKindsMatchSpec(t *testing.T) {

@@ -1677,6 +1677,8 @@ export const FR: Readonly<Record<string, string>> = {
   'build failed': 'build en échec',
   'build took too long': 'build trop long',
   'builder not answering': 'le builder ne répond pas',
+  'database not answering': 'la base de données ne répond pas',
+  'database not found in its container': 'base de données absente de son conteneur',
   'stopped: disk limit': 'arrêté : limite disque',
   'docker cleanup · 4.2 GiB freed': 'docker cleanup · 4,2 Gio libérés',
   down: 'hors service',
