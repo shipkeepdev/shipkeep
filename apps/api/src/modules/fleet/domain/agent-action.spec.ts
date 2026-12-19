@@ -70,6 +70,8 @@ describe('summarizeAction', () => {
       // ConfigureDatabase (ADR 0038)
       'the database does not accept connections': 'database_not_ready',
       'the database does not exist in its container': 'database_missing',
+      // StopContainer, RemoveContainer and RemoveVolume during a copy (ADR 0038)
+      'a backup or a restore of it is running': 'copy_running',
     } as const;
     for (const [error, reason] of Object.entries(causes)) {
       // A failed step is usually undone, so its action ends compensated.
