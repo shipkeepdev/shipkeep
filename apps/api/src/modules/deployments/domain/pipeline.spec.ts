@@ -95,6 +95,7 @@ function context(world: World, config: ShipkeepConfig): PipelineContext {
     previous,
     previousHosts: world.previousHosts,
     serving: previous,
+    volumes: [],
     steps: world.steps,
   };
 }

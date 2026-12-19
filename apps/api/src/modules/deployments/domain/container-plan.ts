@@ -29,6 +29,8 @@ export interface ContainerPlan {
   /** A read-only root filesystem with a bounded tmpfs at /tmp (`run.read_only_root`). */
   readonly readOnlyRoot: boolean;
   readonly restart: 'always' | 'never';
+  /** The application's volumes, by their name in Docker, and where each is mounted (ADR 0038). */
+  readonly volumes: readonly { readonly name: string; readonly path: string }[];
   /**
    * On a routed network (ADR 0034): the address the control plane gave the container in its
    * environment's /27, and its DNS search domain, the environment's zone. Absent on any other.
@@ -115,6 +117,7 @@ export function containerPlan(input: {
   readonly network: string;
   readonly labels: Readonly<Record<string, string>>;
   readonly task: boolean;
+  readonly volumes?: ContainerPlan['volumes'];
   readonly routed?: { readonly address: string; readonly zone: string };
 }): ContainerPlan {
   const { config } = input;
@@ -135,6 +138,7 @@ export function containerPlan(input: {
     diskBytes: diskBudget(config),
     readOnlyRoot: config.run?.read_only_root === true,
     restart: input.task ? 'never' : 'always',
+    volumes: [...(input.volumes ?? [])],
     ...(input.routed ? { routed: { ...input.routed } } : {}),
   };
 }

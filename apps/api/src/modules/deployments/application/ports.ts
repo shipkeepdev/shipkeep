@@ -25,6 +25,7 @@ import type { OwningApplication, UnmatchedContainer } from '../domain/untracked-
 import type { Allocation, StepOutcome } from '../domain/pipeline';
 import type { NodeLoad, NodeView, ReplacingRelease } from '../domain/placement';
 import type { DeploymentRecord, DeploymentTrigger, Release, ReleaseDraft } from '../domain/release';
+import type { StoredVolume } from '../domain/volumes';
 
 /** What a server may still hold of an application (#474). */
 export interface Leftovers {
@@ -187,6 +188,29 @@ export interface PipelineApplication {
   readonly name: string;
   /** A Git application's repository (ADR 0031); null for an image application. */
   readonly repository: { readonly installationId: number; readonly repositoryId: number } | null;
+}
+
+export interface NewVolume {
+  readonly id: string;
+  readonly name: string;
+  readonly nodeId: string;
+  readonly dockerName: string;
+  readonly sizeBytes: number;
+}
+
+export const VOLUME_STORE = Symbol('VolumeStore');
+/** The volumes of applications (ADR 0038); every method runs inside `runTenant`. */
+export interface VolumeStore {
+  /** The application's volumes, detached ones included, by name. */
+  ofApplication(applicationId: string): Promise<StoredVolume[]>;
+  create(
+    application: Omit<PipelineApplication, 'name' | 'repository'>,
+    volumes: readonly NewVolume[],
+    now: Date,
+  ): Promise<void>;
+  attach(ids: readonly string[], now: Date): Promise<void>;
+  resize(id: string, sizeBytes: number, now: Date): Promise<void>;
+  detach(ids: readonly string[], now: Date): Promise<void>;
 }
 
 export const OBSERVATION_STORE = Symbol('ObservationStore');

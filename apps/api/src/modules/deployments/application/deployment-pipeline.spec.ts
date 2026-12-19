@@ -12,6 +12,9 @@ import { nodeLoads, type NodeView } from '../domain/placement';
 import type { EnvironmentOnServer } from '../domain/private-addresses';
 import type { DeploymentRecord, Release } from '../domain/release';
 
+import { dockerVolumeName, type StoredVolume } from '../domain/volumes';
+
+import { ApplicationVolumes } from './application-volumes';
 import { DeploymentPipeline } from './deployment-pipeline';
 import type { PrivateAddresses } from './private-addresses';
 import type {
@@ -21,6 +24,7 @@ import type {
   ImageResolver,
   PipelineStore,
   StoredAllocation,
+  VolumeStore,
 } from './ports';
 
 type QueuedAction = Parameters<ActionQueue['enqueue']>[0];
@@ -73,8 +77,38 @@ function world(
     zone?: string;
     /** How the environment stands on each server, by node id; nothing of it runs anywhere by default. */
     environment?: ReadonlyMap<string, EnvironmentOnServer>;
+    /** The application's volumes when the deployment starts (ADR 0038). */
+    volumes?: StoredVolume[];
   } = {},
 ) {
+  let volumes: StoredVolume[] = [...(options.volumes ?? [])];
+  const mark = (ids: readonly string[], detachedAt: Date | null) => {
+    volumes = volumes.map((v) => (ids.includes(v.id) ? { ...v, detachedAt } : v));
+    return Promise.resolve();
+  };
+  const volumeStore: VolumeStore = {
+    ofApplication: () => Promise.resolve(volumes),
+    create: (_application, created) => {
+      volumes = [
+        ...volumes,
+        ...created.map((v) => ({
+          ...v,
+          usedBytes: null,
+          measuredAt: null,
+          serverName: nodes.find((node) => node.id === v.nodeId)?.name ?? '',
+          serverRemoved: false,
+          detachedAt: null,
+        })),
+      ];
+      return Promise.resolve();
+    },
+    attach: (ids) => mark(ids, null),
+    resize: (id, sizeBytes) => {
+      volumes = volumes.map((v) => (v.id === id ? { ...v, sizeBytes } : v));
+      return Promise.resolve();
+    },
+    detach: (ids, at) => mark(ids, at),
+  };
   /** Addresses given by allocation id (ADR 0034), and whether their server's set names them. */
   const given = new Map<string, { nodeId: string; index: number; host: number }>();
   let named = false;
@@ -330,6 +364,7 @@ function world(
     { buildToken: () => Promise.resolve(undefined), clearBuildToken: () => Promise.resolve(false) },
     addresses,
     options.pool ?? '',
+    new ApplicationVolumes(volumeStore, bus),
   );
 
   /** Agents finish every queued action successfully. */
@@ -360,6 +395,9 @@ function world(
     },
     get allocations() {
       return allocations;
+    },
+    get volumes() {
+      return volumes;
     },
     whileWaitingForTheRowLock(work: () => void) {
       beforeRowLock = work;
@@ -786,7 +824,8 @@ describe('DeploymentPipeline', () => {
     expect(await short.subject.run(ORG, short.deployment.id, () => NOW)).toBe('done');
     expect(short.deployment).toMatchObject({
       state: 'failed',
-      error: 'No node can run replica 1 of 1 (edge-1: disk).',
+      error:
+        'No node can run replica 1 of 1 (edge-1: not enough free disk space, beside what its volumes may still take).',
     });
     const enough = world({ nodes: [node(3 * 2 ** 30)] });
     await enough.subject.run(ORG, enough.deployment.id, () => NOW);
@@ -1427,6 +1466,175 @@ describe('DeploymentPipeline', () => {
         `restore:${NODE}`,
       ]);
       expect(during.deployment.restoring).toBe(false);
+    });
+  });
+
+  describe('an application with volumes (ADR 0038)', () => {
+    const OTHER = '0190f5a8-7b1c-7e2d-8f3a-00000000000b';
+    const node = (id: string, name: string, facts: NodeView['facts'] = READY_FACTS): NodeView => ({
+      id,
+      name,
+      status: 'ready',
+      lastHeartbeatAt: NOW,
+      labels: {},
+      facts,
+    });
+    const volume = (name: string, overrides: Partial<StoredVolume> = {}): StoredVolume => ({
+      id: `volume-${name}`,
+      name,
+      dockerName: dockerVolumeName(APP, name),
+      sizeBytes: 5 * 2 ** 30,
+      usedBytes: null,
+      measuredAt: null,
+      nodeId: OTHER,
+      serverName: 'edge-2',
+      serverRemoved: false,
+      detachedAt: null,
+      ...overrides,
+    });
+    const files = (options: Parameters<typeof world>[0] = {}, ...names: string[]) =>
+      world({
+        nodes: [node(NODE, 'edge-1'), node(OTHER, 'edge-2')],
+        config: { ...config, volumes: names.map((name) => ({ name, path: `/srv/${name}` })) },
+        plan: { build: false, release: false, recreate: true },
+        ...options,
+      });
+    const drive = async (w: ReturnType<typeof world>) => {
+      for (
+        let round = 0;
+        round < 20 && (await w.subject.run(ORG, w.deployment.id, () => NOW)) === 'wait';
+        round++
+      )
+        w.agentsFinish();
+    };
+    const changes = (w: ReturnType<typeof world>) =>
+      w.events
+        .filter((event) => event.type.startsWith('volume.'))
+        .map((event) => [event.type, event.payload['name'], event.payload['nodeId']]);
+
+    it('records each volume where the first release is placed, then makes and mounts it', async () => {
+      const w = files({}, 'uploads');
+      await drive(w);
+      expect(w.deployment.state).toBe('succeeded');
+      expect(w.volumes).toMatchObject([
+        {
+          name: 'uploads',
+          dockerName: 'sk-vol-0123456789ab-uploads',
+          nodeId: NODE,
+          detachedAt: null,
+        },
+      ]);
+      expect(changes(w)).toEqual([['volume.created', 'uploads', NODE]]);
+      const kinds = [...w.queued.values()].map((action) => action.kind);
+      expect(kinds.indexOf('ensureVolume')).toBeGreaterThan(-1);
+      expect(kinds.indexOf('ensureVolume')).toBeLessThan(kinds.indexOf('createContainer'));
+      const created = [...w.queued.values()].find((a) => a.kind === 'createContainer')?.action;
+      expect(created?.case === 'createContainer' && created.value.spec?.mounts).toMatchObject([
+        {
+          containerPath: '/srv/uploads',
+          source: { case: 'volumeName', value: 'sk-vol-0123456789ab-uploads' },
+        },
+      ]);
+    });
+
+    it('keeps the size the release declares, from the moment it is placed', async () => {
+      const declared = (size: string) => ({
+        config: { ...config, volumes: [{ name: 'uploads', path: '/srv/uploads', size }] },
+      });
+      const first = files(declared('10Gi'));
+      await drive(first);
+      expect(first.volumes).toMatchObject([{ name: 'uploads', sizeBytes: 10 * 2 ** 30 }]);
+      // A later release raises it; one that says the same changes nothing.
+      const raised = files({ volumes: [volume('uploads')], ...declared('20Gi') });
+      await raised.subject.run(ORG, raised.deployment.id, () => NOW);
+      expect(raised.volumes).toMatchObject([{ sizeBytes: 20 * 2 ** 30 }]);
+      expect(raised.events.find((event) => event.type === 'volume.resized')?.payload).toMatchObject(
+        { name: 'uploads', from: 5 * 2 ** 30, to: 20 * 2 ** 30 },
+      );
+      const same = files({ volumes: [volume('uploads')] }, 'uploads');
+      await drive(same);
+      expect(changes(same)).toEqual([]);
+    });
+
+    it('runs where its data is, and attaches again an entry that came back', async () => {
+      // edge-1 would come first: the data is on edge-2. `logs` is new, and goes there too.
+      const w = files({ volumes: [volume('uploads', { detachedAt: NOW })] }, 'uploads', 'logs');
+      await drive(w);
+      expect(w.deployment.state).toBe('succeeded');
+      expect(w.allocations).toMatchObject([{ nodeId: OTHER }]);
+      expect(w.volumes).toMatchObject([
+        { name: 'uploads', detachedAt: null },
+        { name: 'logs', nodeId: OTHER, detachedAt: null },
+      ]);
+      expect(changes(w)).toEqual([
+        ['volume.created', 'logs', OTHER],
+        ['volume.attached', 'uploads', OTHER],
+      ]);
+    });
+
+    it('detaches what a release no longer names once it serves, and deletes nothing', async () => {
+      const w = files({ volumes: [volume('uploads'), volume('cache')] }, 'uploads');
+      await drive(w);
+      expect(w.volumes).toMatchObject([
+        { name: 'uploads', detachedAt: null },
+        { name: 'cache', detachedAt: NOW },
+      ]);
+      expect(changes(w)).toEqual([['volume.detached', 'cache', OTHER]]);
+      expect([...w.queued.values()].some((action) => action.kind === 'removeVolume')).toBe(false);
+    });
+
+    it('detaches nothing while a release that mounts it may come back, or after a stop', async () => {
+      const failed = files({ volumes: [volume('uploads')], secrets: [] });
+      await drive(failed);
+      expect(failed.deployment.state).toBe('failed');
+      const stopped = files({
+        volumes: [volume('uploads')],
+        plan: { build: false, release: false, stop: true },
+      });
+      await drive(stopped);
+      expect(stopped.deployment.state).toBe('succeeded');
+      for (const w of [failed, stopped]) {
+        expect(w.volumes).toMatchObject([{ name: 'uploads', detachedAt: null }]);
+        expect(changes(w)).toEqual([]);
+      }
+    });
+
+    it('fails in plain words when the server of its data cannot take it', async () => {
+      const full = files(
+        {
+          nodes: [
+            node(NODE, 'edge-1'),
+            node(OTHER, 'edge-2', { ...READY_FACTS, memory_bytes: 2 ** 20 }),
+          ],
+          volumes: [volume('uploads')],
+        },
+        'uploads',
+      );
+      await drive(full);
+      expect(full.deployment.error).toBe(
+        'The volumes of this application are on edge-2, so it runs only there, and that server cannot take it now: not enough free memory.',
+      );
+      const lost = files(
+        {
+          nodes: [node(NODE, 'edge-1')],
+          volumes: [volume('uploads', { serverRemoved: true })],
+        },
+        'uploads',
+      );
+      await drive(lost);
+      expect(lost.deployment.error).toMatch(
+        /^The data of this application is on a server that was removed\./,
+      );
+      const split = files(
+        { volumes: [volume('uploads'), volume('cache', { nodeId: NODE, serverName: 'edge-1' })] },
+        'uploads',
+        'cache',
+      );
+      await drive(split);
+      expect(split.deployment.error).toMatch(
+        /^The volumes of this application are on different servers,/,
+      );
+      for (const w of [full, lost, split]) expect(w.allocations).toEqual([]);
     });
   });
 

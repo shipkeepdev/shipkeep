@@ -46,11 +46,19 @@ const NOTES = {
   secrets:
     'Set the values on the environment first: a deployment that names a secret with no value is refused before it starts.',
   volumes:
-    'Refused for now: volumes are not mounted yet, so what an application wrote there would be lost at its next deployment. An empty list is accepted.',
+    'Files that outlive the container: they are kept through deployments, rollbacks and restarts. A volume is created on the server of the first deployment, and the application then runs there. It has one replica, and each deployment stops it for a moment (`deploy.strategy`). Removing an entry deletes nothing: the volume stays on its server, and is mounted again if the entry comes back.',
+  'volumes[].name':
+    'The application finds its volume again by this name: another name is another volume, empty.',
+  'volumes[].path':
+    'Where the volume is mounted, in the release command too. When the volume is empty, Docker copies there what the image holds at this path, with its owner.',
+  'volumes[].size':
+    'What the volume is expected to hold, between `64Mi` and `16Ti`. The server keeps that room for it: a deployment is refused where it is not free. Nothing stops a volume from growing past its size, so Shipkeep measures it about every ten minutes and warns from 80 %. Past its size, the application keeps running, and its server takes no new application until you raise the size, with a deployment, or remove files.',
+  'volumes[].backup':
+    'Refused for now: there is nowhere to send a backup yet. Copy what matters elsewhere yourself.',
   databases: 'Refused for now: managed databases are planned. An empty list is accepted.',
   previews: 'Refused for now, unless `enabled: false`: preview environments are planned.',
   'deploy.strategy':
-    'With `rolling`, the default, the new replicas start, the traffic switches, then the previous ones stop. With `recreate`, the previous ones stop first, so two releases never run together: visitors see a maintenance page from then until the new release is healthy. The image is built and pulled before anything stops. When the deployment fails or is cancelled before the switch, the previous release starts again.',
+    'With `rolling`, the default, the new replicas start, the traffic switches, then the previous ones stop. With `recreate`, the previous ones stop first, so two releases never run together: visitors see a maintenance page from then until the new release is healthy. The image is built and pulled before anything stops. When the deployment fails or is cancelled before the switch, the previous release starts again. An application with `volumes` always uses `recreate`, and an explicit `rolling` is refused: two releases would write the same files.',
   'deploy.keep_images': 'Refused for now: servers do not remove old images yet.',
   compose: 'Compose applications are planned: the control plane does not deploy them yet.',
 };
@@ -68,7 +76,8 @@ const DEFAULTS = {
   'resources.cpu': '`1`',
   'resources.memory': '`512Mi`',
   'resources.disk': '`1Gi`',
-  'deploy.strategy': '`rolling`',
+  'volumes[].size': '`5Gi`',
+  'deploy.strategy': '`rolling`, or `recreate` with `volumes`',
   'scale.replicas': '`1`',
   'scale.placement.spread': '`node`',
   'deploy.drain_timeout': '`30s`, at most `5m`',

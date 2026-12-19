@@ -31,8 +31,12 @@ export interface SchedulableNode {
    * which case its disk is not checked.
    */
   readonly diskFreeBytes?: number;
-  /** Disk budgets of the replicas this placement already put on the node. */
+  /** Disk budgets and new volumes of the replicas this placement already put on the node. */
   readonly diskPlannedBytes?: number;
+  /** What the volumes stored on the node have not used yet of their declared sizes (ADR 0038). */
+  readonly diskReservedBytes?: number;
+  /** A volume on the node holds more than its declared size: the node takes nothing new. */
+  readonly volumeOverSize?: boolean;
   /**
    * Private addresses the application's environment has left on the node, where its replicas run
    * on the environment's routed network (ADR 0034): each replica placed there takes one. Absent
@@ -56,6 +60,11 @@ export interface PlacementRequest {
   readonly resources: Resources;
   /** Disk budget of each replica (ADR 0022): checked against free disk, not reserved. */
   readonly diskBytes?: number;
+  /**
+   * Declared sizes of the volumes the workload creates where it is placed, and what it adds to
+   * those that exist (ADR 0038, section 9): room the node must have left beside its promises.
+   */
+  readonly volumeBytes?: number;
   /** Labels the node must carry with exactly these values. */
   readonly labels: Readonly<Record<string, string>>;
   /** Host ports the replica binds. */
@@ -81,6 +90,7 @@ export type PlacementRejection =
   | 'memory'
   | 'surge'
   | 'disk'
+  | 'volume_over_size'
   | 'ports'
   | 'volume'
   | 'volumes_split'
@@ -109,6 +119,8 @@ export function describeRejection(code: PlacementRejection, nodeName: string): s
       return `${nodeName} cannot fit both releases alongside the control plane reservation`;
     case 'disk':
       return `${nodeName} does not have enough disk space for the replica and the required margin`;
+    case 'volume_over_size':
+      return `${nodeName} holds a volume that has grown past its size, and takes nothing new until that size is raised or the volume reduced`;
     case 'ports':
       return `${nodeName} already uses a required host port`;
     case 'addresses':
@@ -185,7 +197,8 @@ export function placeReplicas(
             },
             usedPorts: [...node.usedPorts, ...request.ports],
             apps: node.apps.includes(request.app) ? node.apps : [...node.apps, request.app],
-            diskPlannedBytes: (node.diskPlannedBytes ?? 0) + (request.diskBytes ?? 0),
+            diskPlannedBytes:
+              (node.diskPlannedBytes ?? 0) + (request.diskBytes ?? 0) + (request.volumeBytes ?? 0),
             ...(node.freeAddresses === undefined ? {} : { freeAddresses: node.freeAddresses - 1 }),
           }
         : node,
@@ -226,11 +239,24 @@ function reject(request: PlacementRequest, node: SchedulableNode): PlacementReje
       node.capacity.memoryBytes
   )
     return 'surge';
-  // Free disk must hold the replica's budget, the budgets already planned there and a margin.
+  // A workload whose volumes are there, or that runs there, replaces itself: it takes no promised
+  // room and adds nothing, so neither what others were promised nor a volume past its size holds
+  // back its next release (ADR 0038). Otherwise a warning about a disk would stop its repairs.
+  const added = request.volumeBytes ?? 0;
+  const settled = volumes.length > 0 || node.apps.includes(request.app);
+  if (node.volumeOverSize === true && !settled) return 'volume_over_size';
+  // Free disk must hold the replica's budget, its new volumes, what is already planned there, what
+  // the node's volumes may still write, and a margin.
+  const reserved = settled && added === 0 ? 0 : (node.diskReservedBytes ?? 0);
   if (
-    request.diskBytes !== undefined &&
+    (request.diskBytes !== undefined || request.volumeBytes !== undefined) &&
     node.diskFreeBytes !== undefined &&
-    node.diskFreeBytes - (node.diskPlannedBytes ?? 0) - request.diskBytes < DISK_MARGIN_BYTES
+    node.diskFreeBytes -
+      reserved -
+      (node.diskPlannedBytes ?? 0) -
+      (request.diskBytes ?? 0) -
+      added <
+      DISK_MARGIN_BYTES
   )
     return 'disk';
   if (request.ports.some((port) => node.usedPorts.includes(port))) return 'ports';
@@ -271,6 +297,7 @@ function assertRequest(request: PlacementRequest): void {
     request.architectures.length === 0 ||
     !validResources(request.resources) ||
     !optionalAmount(request.diskBytes) ||
+    !optionalAmount(request.volumeBytes) ||
     !request.ports.every(validPort) ||
     new Set(request.ports).size !== request.ports.length ||
     request.volumes?.includes('') ||
@@ -287,6 +314,7 @@ function assertNode(node: SchedulableNode): void {
     (node.surge !== undefined && !validResources(node.surge)) ||
     !optionalAmount(node.diskFreeBytes) ||
     !optionalAmount(node.diskPlannedBytes) ||
+    !optionalAmount(node.diskReservedBytes) ||
     !optionalAmount(node.freeAddresses) ||
     !node.usedPorts.every(validPort)
   )

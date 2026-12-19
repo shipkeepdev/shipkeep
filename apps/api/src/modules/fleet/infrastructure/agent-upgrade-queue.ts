@@ -61,16 +61,16 @@ export class AgentUpgradeQueue implements AgentUpgradeWaker, OnModuleInit, OnMod
   }
 
   async wake(organizationId: string, upgradeId: string, delaySeconds = 0): Promise<void> {
-    await this.jobs.send(
-      AGENT_UPGRADE_QUEUE,
-      { organizationId, upgradeId },
-      {
-        singletonKey: upgradeId,
-        ...(delaySeconds > 0 ? { startAfter: delaySeconds } : {}),
-        // Joins the current transaction when there is one (fixed queue name and schema).
-        ...(this.database.inTransaction() ? { db: fromPrisma(this.database.client) } : {}),
-      },
-    );
+    const job = { organizationId, upgradeId };
+    const options = {
+      singletonKey: upgradeId,
+      // Joins the current transaction when there is one (fixed queue name and schema).
+      ...(this.database.inTransaction() ? { db: fromPrisma(this.database.client) } : {}),
+    };
+    if (delaySeconds > 0)
+      await this.jobs.send(AGENT_UPGRADE_QUEUE, job, { ...options, startAfter: delaySeconds });
+    // Brings forward the check that waits for later, which `send` would leave at its time.
+    else await this.jobs.upsert(AGENT_UPGRADE_QUEUE, job, { ...options, startAfter: 0 });
   }
 
   private async onEvent(event: DomainEvent): Promise<void> {

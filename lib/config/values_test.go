@@ -45,6 +45,33 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 			"scale:\n  replicas: 1e2\nvolumes:\n  - name: uploads\n    path: /app/uploads\n",
 			[]config.Issue{{Path: "/scale/replicas", Message: "must be 1 with volumes: two containers writing the same files would corrupt them"}},
 		},
+		"a rolling strategy with a volume": {
+			"deploy:\n  strategy: rolling\nvolumes:\n  - name: data\n    path: /data\n",
+			[]config.Issue{{Path: "/deploy/strategy", Message: "must be recreate with volumes: two releases writing the same files would corrupt them"}},
+		},
+		"two volumes with one name": {
+			"volumes:\n  - name: data\n    path: /data\n  - name: data\n    path: /cache\n",
+			[]config.Issue{{Path: "/volumes/1/name", Message: "is already the name of another volume"}},
+		},
+		"two volumes at one path": {
+			"volumes:\n  - name: data\n    path: /data\n  - name: cache\n    path: //data/./\n",
+			[]config.Issue{{Path: "/volumes/1/path", Message: "is already mounted"}},
+		},
+		"a volume too small, and one too large": {
+			"volumes:\n  - name: data\n    path: /data\n    size: 63Mi\n  - name: cache\n    path: /cache\n    size: 17Ti\n",
+			[]config.Issue{
+				{Path: "/volumes/0/size", Message: "must be between 64Mi and 16Ti"},
+				{Path: "/volumes/1/size", Message: "must be between 64Mi and 16Ti"},
+			},
+		},
+		"a path the agent refuses, written otherwise": {
+			"volumes:\n  - name: data\n    path: //proc/app\n  - name: cache\n    path: /./\n  - name: dots\n    path: /a..b\n",
+			[]config.Issue{
+				{Path: "/volumes/0/path", Message: "must be outside /proc, /sys, /dev, /etc, /run and /var/run"},
+				{Path: "/volumes/1/path", Message: "must be outside /proc, /sys, /dev, /etc, /run and /var/run"},
+				{Path: "/volumes/2/path", Message: "must be outside /proc, /sys, /dev, /etc, /run and /var/run"},
+			},
+		},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -65,6 +92,7 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 		"largest limits":   "resources:\n  cpu: 256000m\n  memory: 1Ti\n",
 		"a month of drain": "deploy:\n  drain_timeout: 720h\n",
 		"one writer":       "scale:\n  replicas: 1.0\nvolumes:\n  - name: uploads\n    path: /app/uploads\n",
+		"volumes apart":    "volumes:\n  - name: data\n    path: /data\n  - name: tmp\n    path: /tmp\n  - name: runner\n    path: /runner\ndeploy:\n  strategy: recreate\n",
 		"no volume":        "scale:\n  replicas: 3\nvolumes: []\n",
 	} {
 		t.Run(name, func(t *testing.T) {

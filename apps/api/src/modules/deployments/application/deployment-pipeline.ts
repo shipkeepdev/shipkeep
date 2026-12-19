@@ -58,6 +58,7 @@ import {
 } from '../domain/pipeline';
 import { type NodeView, placementRequest, schedulableNodes } from '../domain/placement';
 import type { DeploymentRecord, Release } from '../domain/release';
+import { namedVolumes, releaseVolumes, type StoredVolume, volumesRefusal } from '../domain/volumes';
 import {
   agentAction,
   type BuildAccess,
@@ -81,6 +82,7 @@ import {
   type PipelineStore,
   type RoutedAddress,
 } from './ports';
+import { ApplicationVolumes } from './application-volumes';
 import { PrivateAddresses } from './private-addresses';
 
 /** Agent actions get an hour: release tasks and health probes are bounded well below it. */
@@ -140,6 +142,7 @@ export class DeploymentPipeline {
     @Inject(BUILD_TOKENS) private readonly buildTokens: BuildTokens,
     private readonly addresses: PrivateAddresses,
     @Inject(CONTAINER_POOL) private readonly pool: string,
+    private readonly volumes: ApplicationVolumes,
   ) {}
 
   /**
@@ -266,6 +269,17 @@ export class DeploymentPipeline {
       case 'place':
         // Placement may wait for a lock: it reads the time itself, once it holds it.
         return this.place(loaded, decision.replicas, clock);
+      case 'claim_volumes':
+        await this.tenant(application, () =>
+          this.volumes.claim(
+            application,
+            context.release.config,
+            decision.nodeId,
+            SYSTEM_ACTOR,
+            now,
+          ),
+        );
+        return 'continue';
       case 'run':
         if (decision.steps.length) {
           // A build fetches its repository with a token of the organization's GitHub App, minted
@@ -381,6 +395,7 @@ export class DeploymentPipeline {
     // of the previous replicas', read from that release, which never changes (issue #485). A
     // maintenance change keeps the release, and so its hostnames.
     const servedBy = maintenance ? release : await this.newestRelease(previous, release.id);
+    const volumes = release.config.volumes?.length ? await this.volumes.of(application.id) : [];
     return {
       application,
       previousReleases: maintenance ? [] : [...new Set(replaced.map((a) => a.releaseId))],
@@ -411,6 +426,7 @@ export class DeploymentPipeline {
         previous,
         previousHosts: [...(servedBy?.config.domains ?? [])],
         serving: previous.filter((a) => a.releaseId === servedBy?.id),
+        volumes: releaseVolumes(release.config, volumes, ownReplicas[0]?.nodeId),
         steps,
       },
     };
@@ -450,8 +466,13 @@ export class DeploymentPipeline {
       // addresses there, and a server that cannot serve that network takes none (ADR 0034).
       const networks = await this.serverNetworks(application, nodes);
       const names = new Map(nodes.map((node) => [node.name, node.id]));
-      const scheduler = schedulableNodes(nodes, load, now).map((node) => {
-        const network = networks.get(names.get(node.name) ?? '');
+      // The data decides the server: only the one that stores every volume there is (ADR 0038).
+      const stored = namedVolumes(config, await this.volumes.of(application.id));
+      const scheduler = schedulableNodes(nodes, load, now).map((schedulable) => {
+        const id = names.get(schedulable.name) ?? '';
+        const held = stored.filter((volume) => volume.nodeId === id).map((volume) => volume.id);
+        const node = { ...schedulable, volumes: held };
+        const network = networks.get(id);
         if (network?.kind === 'routed') return { ...node, freeAddresses: network.freeAddresses };
         if (network?.kind === 'unready') return { ...node, privateNetworkUnready: true };
         return node;
@@ -459,8 +480,8 @@ export class DeploymentPipeline {
       let request: PlacementRequest;
       let placed: ReturnType<typeof schedule>;
       try {
-        request = placementRequest(application.id, config);
-        placed = schedule(request, replicas, scheduler);
+        request = placementRequest(application.id, config, stored);
+        placed = schedule(request, replicas, scheduler, stored);
       } catch (error: unknown) {
         // Same rule as for the planner: a release that cannot be scheduled fails, it is not retried.
         if (!isDomainError(error)) throw error;
@@ -485,6 +506,8 @@ export class DeploymentPipeline {
           now,
         )
       ) {
+        // Its server keeps the sizes it declares from here on: the next placement counts them.
+        await this.volumes.resize(application, config, SYSTEM_ACTOR, now);
         // In the same transaction: a private network set run releases a /27 that no placed
         // replica holds, and an address whose replica is not placed (ADR 0034).
         const failure = await this.giveAddresses(application, context.release.id, networks);
@@ -732,6 +755,9 @@ export class DeploymentPipeline {
         await this.pipeline.stop(application.id, loaded.previousReleases, now);
         // Domains the configuration dropped are free once no placed release serves them (#302).
         await this.releaseDomains(application, now);
+        // Nothing mounts the volumes this release no longer names. A stop keeps them all.
+        if (!current.plan.stop && !current.plan.maintenance)
+          await this.volumes.detach(application, context.release.config, SYSTEM_ACTOR, now);
         // SPEC 5.1: a succeeded rollback supersedes the deployment it replaced.
         if (current.trigger === 'rollback')
           for (const replaced of await this.deployments.succeededOf(
@@ -878,9 +904,12 @@ function schedule(
   request: PlacementRequest,
   replicas: number,
   nodes: readonly SchedulableNode[],
+  volumes: readonly StoredVolume[],
 ): { readonly nodes: readonly string[] } | { readonly failure: string } {
   const placed = placeReplicas(request, replicas, nodes);
   if (placed.unplaced === 0) return { nodes: placed.nodes };
+  const pinned = volumesRefusal(volumes, placed.rejections ?? {}, (why) => REJECTIONS[why] ?? why);
+  if (pinned) return { failure: pinned };
   // Why the failing replica was refused, beside the replicas placed before it. Without a node to
   // refuse it, the organization has no server that runs applications: none, or only control
   // plane machines (ADR 0028).
@@ -902,6 +931,9 @@ export const NO_SERVER = 'no server runs applications; add one on the Servers pa
  * (ADR 0021): lowering its limits or placing it on another server makes room.
  */
 const REJECTIONS: Partial<Record<PlacementRejection, string>> = {
+  disk: 'not enough free disk space, beside what its volumes may still take',
+  volume_over_size:
+    'one of its volumes has grown past its size; raise that size or remove files to place anything new there',
   surge:
     'the old and the new release do not fit together beside the control plane reservation; lower the limits or place the application on another server',
   addresses:

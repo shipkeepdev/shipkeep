@@ -20,7 +20,7 @@ interface VolumeRow {
 }
 
 /**
- * The `volumes` table (ADR 0038, #732) against PostgreSQL, before anything writes to it: with the
+ * The `volumes` table (ADR 0038, #732) against PostgreSQL, whatever writes to it: with the
  * runtime role's grants and policies, one organization never sees or reaches another's, and no
  * deletion of something else takes a volume's row with it.
  */

@@ -1,6 +1,14 @@
+import type { ShipkeepConfig } from '@shipkeep/config-schema';
 import { placeReplica, placeReplicas } from '@shipkeep/domain';
 
-import { nodeLoads, type NodeView, placementRequest, schedulableNodes } from './placement';
+import {
+  nodeLoads,
+  type NodeView,
+  type PlacedVolume,
+  placementRequest,
+  schedulableNodes,
+  withVolumes,
+} from './placement';
 
 const NOW = new Date('2026-11-05T12:00:00Z');
 /** One CPU and 512 MiB: what an application without `resources` runs under (#301). */
@@ -131,6 +139,107 @@ describe('placementRequest', () => {
       nodes: ['edge-1', 'edge-1'],
       unplaced: 1,
       rejections: { 'edge-1': 'cpu' },
+    });
+  });
+});
+
+describe('withVolumes (ADR 0038, section 9)', () => {
+  const GiB = 2 ** 30;
+  const volume = (
+    nodeId: string,
+    sizeBytes: number,
+    usedBytes: number | null,
+    over: Partial<PlacedVolume> = {},
+  ): PlacedVolume => ({
+    nodeId,
+    sizeBytes,
+    usedBytes,
+    applicationId: 'app-a',
+    detachedAt: null,
+    ...over,
+  });
+
+  it('keeps on each node what its volumes have not used, all of it before a measurement', () => {
+    const load = { cpuMillis: 500, memoryBytes: GiB, applications: ['app-a'] };
+    const loads = withVolumes(new Map([['id-edge-1', load]]), [
+      volume('id-edge-1', 5 * GiB, 2 * GiB),
+      volume('id-edge-1', 5 * GiB, null),
+      // On a node that runs nothing.
+      volume('id-edge-2', 5 * GiB, 5 * GiB),
+      volume('id-edge-3', 5 * GiB, 6 * GiB),
+    ]);
+    expect(Object.fromEntries(loads)).toEqual({
+      'id-edge-1': { ...load, volumes: { unusedBytes: 8 * GiB, overSize: false } },
+      'id-edge-2': {
+        cpuMillis: 0,
+        memoryBytes: 0,
+        applications: [],
+        volumes: { unusedBytes: 0, overSize: false },
+      },
+      'id-edge-3': expect.objectContaining({ volumes: { unusedBytes: 0, overSize: true } }),
+    });
+  });
+
+  it('keeps the room of a detached volume while its application can take it back', () => {
+    const detachedAt = NOW;
+    const loads = withVolumes(new Map(), [
+      volume('id-edge-1', 5 * GiB, 2 * GiB, { detachedAt }),
+      // Its application is deleted: nothing writes there again, so nothing is promised.
+      volume('id-edge-2', 5 * GiB, 2 * GiB, { detachedAt, applicationId: null }),
+      // A database's, attached: no application, and its room is kept.
+      volume('id-edge-3', 5 * GiB, 2 * GiB, { applicationId: null }),
+    ]);
+    const unused = (node: string) => loads.get(node)?.volumes?.unusedBytes;
+    expect([unused('id-edge-1'), unused('id-edge-2'), unused('id-edge-3')]).toEqual([
+      3 * GiB,
+      0,
+      3 * GiB,
+    ]);
+  });
+
+  it('closes no node for a detached volume past its size: it cannot grow, nor be raised', () => {
+    const loads = withVolumes(new Map(), [
+      volume('id-edge-1', GiB, 2 * GiB, { detachedAt: NOW }),
+      volume('id-edge-2', GiB, 2 * GiB, { detachedAt: NOW, applicationId: null }),
+    ]);
+    expect([...loads.values()].map((load) => load.volumes?.overSize)).toEqual([false, false]);
+  });
+
+  it('stays an exact number, however many volumes a node was given', () => {
+    const many = Array.from({ length: 600 }, () => volume('id-edge-1', 16 * 1024 * GiB, null));
+    expect(withVolumes(new Map(), many).get('id-edge-1')?.volumes?.unusedBytes).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+  });
+
+  it('gives them to the scheduler: a volume is placed where its size is left', () => {
+    const facts = { architecture: 'amd64', cpu_count: 2, memory_bytes: 4 * GiB };
+    const nodes = schedulableNodes(
+      ['edge-1', 'edge-2', 'edge-3'].map((name) =>
+        node(name, { facts: { ...facts, disk_free_bytes: 20 * GiB } }),
+      ),
+      withVolumes(new Map(), [
+        volume('id-edge-1', 15 * GiB, GiB),
+        volume('id-edge-2', GiB, 2 * GiB),
+        volume('id-edge-3', 12 * GiB, GiB),
+      ]),
+      NOW,
+    );
+    const config: ShipkeepConfig = {
+      version: 1,
+      name: 'files',
+      build: { type: 'image', image: 'nginx' },
+      run: { port: 80 },
+      volumes: [{ name: 'uploads', path: '/srv', size: '6Gi' }],
+    };
+    expect(placeReplica(placementRequest('app-a', config), nodes)).toEqual({
+      placed: true,
+      node: 'edge-3',
+    });
+    const larger = { ...config, volumes: [{ name: 'uploads', path: '/srv', size: '7Gi' }] };
+    expect(placeReplica(placementRequest('app-a', larger), nodes)).toEqual({
+      placed: false,
+      rejections: { 'edge-1': 'disk', 'edge-2': 'volume_over_size', 'edge-3': 'disk' },
     });
   });
 });

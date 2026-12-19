@@ -51,7 +51,7 @@ export type EnvName = string;
  */
 export type Secrets = EnvName[];
 /**
- * Absolute path inside the container. No parent directory segments; not under /proc, /sys, /dev, /etc or /var/run.
+ * Absolute path inside the container. No parent directory segments; not under /proc, /sys, /dev, /etc, /run or /var/run.
  */
 export type ContainerPath = string;
 /**
@@ -59,11 +59,12 @@ export type ContainerPath = string;
  */
 export type Cron = string;
 /**
- * @maxItems 50
+ * @maxItems 15
  */
 export type Volumes = {
   name: ResourceName;
   path: ContainerPath;
+  size?: Size;
   backup?: {
     schedule: Cron;
     keep?: number;

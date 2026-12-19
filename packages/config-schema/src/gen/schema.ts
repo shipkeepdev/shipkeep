@@ -184,17 +184,17 @@ export const shipkeepSchema = {
       }
     },
     "containerPath": {
-      "description": "Absolute path inside the container. No parent directory segments; not under /proc, /sys, /dev, /etc or /var/run.",
+      "description": "Absolute path inside the container. No parent directory segments; not under /proc, /sys, /dev, /etc, /run or /var/run.",
       "type": "string",
       "pattern": "^/",
-      "maxLength": 4096,
+      "maxLength": 1024,
       "not": {
         "anyOf": [
           {
             "pattern": "(^|/)\\.\\.(/|$)"
           },
           {
-            "pattern": "^/(proc|sys|dev|etc|var/run)(/|$)"
+            "pattern": "^/(proc|sys|dev|etc|run|var/run)(/|$)"
           },
           {
             "const": "/"
@@ -481,7 +481,7 @@ export const shipkeepSchema = {
     },
     "volumes": {
       "type": "array",
-      "maxItems": 50,
+      "maxItems": 15,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -495,6 +495,9 @@ export const shipkeepSchema = {
           },
           "path": {
             "$ref": "#/$defs/containerPath"
+          },
+          "size": {
+            "$ref": "#/$defs/size"
           },
           "backup": {
             "type": "object",
