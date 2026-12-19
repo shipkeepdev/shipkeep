@@ -1298,9 +1298,11 @@ type S3Target struct {
 	//
 	// Deprecated: Marked as deprecated in shipkeep/agent/v1/actions.proto.
 	EncryptionKeyRef string `protobuf:"bytes,5,opt,name=encryption_key_ref,json=encryptionKeyRef,proto3" json:"encryption_key_ref,omitempty"`
-	// The target's age public key, `age1...` (X25519), for a backup.
+	// The target's age public key, for a backup: a hybrid one, post-quantum, `age1pq1...`, of exactly
+	// 1,959 characters. An X25519 key (`age1...`) is refused.
 	Recipient string `protobuf:"bytes,6,opt,name=recipient,proto3" json:"recipient,omitempty"`
-	// The target's age identity, for a restore alone. The agent never keeps it.
+	// The target's age identity, `AGE-SECRET-KEY-PQ-1...`, for a restore alone. The agent never keeps
+	// it.
 	Identity string `protobuf:"bytes,7,opt,name=identity,proto3" json:"identity,omitempty"`
 	// The archive's first line, inside the encryption, without its line break:
 	// `shipkeep-backup 1 <backup id> <subject> <64 hexadecimal digits>`, where the subject is

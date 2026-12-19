@@ -632,14 +632,16 @@ export type S3Target = Message<"shipkeep.agent.v1.S3Target"> & {
   encryptionKeyRef: string;
 
   /**
-   * The target's age public key, `age1...` (X25519), for a backup.
+   * The target's age public key, for a backup: a hybrid one, post-quantum, `age1pq1...`, of exactly
+   * 1,959 characters. An X25519 key (`age1...`) is refused.
    *
    * @generated from field: string recipient = 6;
    */
   recipient: string;
 
   /**
-   * The target's age identity, for a restore alone. The agent never keeps it.
+   * The target's age identity, `AGE-SECRET-KEY-PQ-1...`, for a restore alone. The agent never keeps
+   * it.
    *
    * @generated from field: string identity = 7;
    */

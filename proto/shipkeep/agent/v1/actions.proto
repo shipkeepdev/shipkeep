@@ -201,9 +201,11 @@ message S3Target {
   google.protobuf.Timestamp expires_at = 4 [deprecated = true];
   // Deprecated: the agent holds no key of a target. Never set.
   string encryption_key_ref = 5 [deprecated = true];
-  // The target's age public key, `age1...` (X25519), for a backup.
+  // The target's age public key, for a backup: a hybrid one, post-quantum, `age1pq1...`, of exactly
+  // 1,959 characters. An X25519 key (`age1...`) is refused.
   string recipient = 6;
-  // The target's age identity, for a restore alone. The agent never keeps it.
+  // The target's age identity, `AGE-SECRET-KEY-PQ-1...`, for a restore alone. The agent never keeps
+  // it.
   string identity = 7 [debug_redact = true];
   // The archive's first line, inside the encryption, without its line break:
   // `shipkeep-backup 1 <backup id> <subject> <64 hexadecimal digits>`, where the subject is
