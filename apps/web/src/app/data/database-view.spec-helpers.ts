@@ -9,6 +9,7 @@ export const DATABASE: Database = {
   image: `postgres:18.7-trixie@sha256:${'d'.repeat(64)}`,
   cpuMillis: 1000,
   memoryBytes: 2 ** 30,
+  dataMemoryBytes: null,
   diskBytes: 10 * 2 ** 30,
   state: 'running',
   failure: null,

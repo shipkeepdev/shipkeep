@@ -12354,6 +12354,7 @@
               "postgresql",
               "mysql",
               "mariadb",
+              "redis",
               null
             ]
           },
@@ -16316,7 +16317,8 @@
             "enum": [
               "postgresql",
               "mysql",
-              "mariadb"
+              "mariadb",
+              "redis"
             ]
           },
           "major": {
@@ -16331,6 +16333,13 @@
           },
           "memoryBytes": {
             "type": "integer"
+          },
+          "dataMemoryBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "What its data may fill of its memory, where the engine keeps all of it there: once it is full, writes are refused and reads go on."
           },
           "diskBytes": {
             "type": "integer"
@@ -16456,6 +16465,7 @@
           "image",
           "cpuMillis",
           "memoryBytes",
+          "dataMemoryBytes",
           "diskBytes",
           "state",
           "failure",
@@ -16512,7 +16522,8 @@
             "enum": [
               "postgresql",
               "mysql",
-              "mariadb"
+              "mariadb",
+              "redis"
             ]
           },
           "major": {
@@ -16527,6 +16538,13 @@
           },
           "memoryBytes": {
             "type": "integer"
+          },
+          "dataMemoryBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "What its data may fill of its memory, where the engine keeps all of it there: once it is full, writes are refused and reads go on."
           },
           "diskBytes": {
             "type": "integer"
@@ -16646,6 +16664,7 @@
           "image",
           "cpuMillis",
           "memoryBytes",
+          "dataMemoryBytes",
           "diskBytes",
           "state",
           "failure",
@@ -16704,7 +16723,8 @@
             "enum": [
               "postgresql",
               "mysql",
-              "mariadb"
+              "mariadb",
+              "redis"
             ]
           },
           "name": {
@@ -16721,6 +16741,20 @@
             "type": "integer",
             "description": "The least memory a database of it takes."
           },
+          "dataMemoryPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The part of its memory that its data may fill, in percent, for an engine that keeps all of it there: once it is full, writes are refused. Null for one whose disk is the limit."
+          },
+          "leastDiskPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The least disk such an engine takes, in percent of its memory. Null for the others."
+          },
           "versions": {
             "description": "Newest first: the first is the default.",
             "type": "array",
@@ -16735,6 +16769,8 @@
           "license",
           "port",
           "minMemoryBytes",
+          "dataMemoryPercent",
+          "leastDiskPercent",
           "versions"
         ]
       },
@@ -16765,7 +16801,8 @@
             "enum": [
               "postgresql",
               "mysql",
-              "mariadb"
+              "mariadb",
+              "redis"
             ]
           },
           "major": {
@@ -16778,7 +16815,8 @@
               "9.7",
               "8.4",
               "12.3",
-              "11.8"
+              "11.8",
+              "8.2"
             ]
           },
           "cpuMillis": {
@@ -16830,7 +16868,8 @@
               "9.7",
               "8.4",
               "12.3",
-              "11.8"
+              "11.8",
+              "8.2"
             ]
           },
           "cpuMillis": {
