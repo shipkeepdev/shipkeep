@@ -568,6 +568,18 @@ func TestAnInterruptedStepKeepsTheCauseOfItsPlan(t *testing.T) {
 			t.Fatalf("%+v, %v, %d compensations", op, err, compensated)
 		}
 	}
+	// Past its deadline, the journal cannot tell a process that stopped from a step that was still running
+	// when the time was up: the deadline is the one thing it knows, and the dispatcher says it.
+	overdue := request()
+	overdue.ID, overdue.Key = "019d0000-0000-7000-8000-0000000000dd", "overdue"
+	late, over := context.WithTimeout(t.Context(), time.Millisecond)
+	defer over()
+	if _, err := store.Execute(late, overdue, plan(func(ctx context.Context) (Outcome, error) { <-ctx.Done(); return Outcome{}, ctx.Err() }), nil); err == nil {
+		t.Fatal("a step outlived its deadline")
+	}
+	if op, err := store.Recover(t.Context(), overdue, again, nil); !errors.Is(err, ErrOperationFailed) || op.State != Compensated || op.Cause != "" || compensated != 2 {
+		t.Fatalf("%+v, %v, %d compensations", op, err, compensated)
+	}
 	// A cause that is none, or that a step which simply runs again could never give, is a mistake.
 	for _, step := range []Step{{Interrupted: "Not a code"}, {Interrupted: "copy_interrupted", RetrySafe: true}} {
 		step.Name, step.Apply, step.Compensate = "dump", again.Steps[0].Apply, again.Steps[0].Compensate

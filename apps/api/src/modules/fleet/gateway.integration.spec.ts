@@ -590,16 +590,19 @@ describe('agent gateway over real HTTP/2 TLS and PostgreSQL', () => {
   it('signs parts for the node that runs the copy, and for no other', async () => {
     const [owner, other] = [await enroll('copies-owner'), await enroll('copies-other')];
     const actions = app.get(AgentActions);
-    const queue = async (key: string, action: ActionRequest['action'], deadline = 60_000) =>
+    const queue = async (key: string, action: ActionRequest['action'], askedAt = Date.now()) =>
       (
-        await actions.enqueue({
-          organizationId: org,
-          nodeId: owner.result.nodeId,
-          idempotencyKey: key,
-          action,
-          deadline: new Date(Date.now() + deadline),
-          actor: { kind: 'system' },
-        })
+        await actions.enqueue(
+          {
+            organizationId: org,
+            nodeId: owner.result.nodeId,
+            idempotencyKey: key,
+            action,
+            deadline: new Date(askedAt + 60_000),
+            actor: { kind: 'system' },
+          },
+          new Date(askedAt),
+        )
       ).id;
     const dump = {
       case: 'dumpDatabase' as const,
@@ -610,7 +613,7 @@ describe('agent gateway over real HTTP/2 TLS and PostgreSQL', () => {
       case: 'ensureNetwork',
       value: create(EnsureNetworkSchema, { name: 'sk-test' }),
     });
-    const late = await queue('test:late', dump, 1);
+    const late = await queue('test:late', dump, Date.now() - 61_000);
     const ask = (actionId: string, credentials?: { cert: string; key: string }, change = {}) =>
       client(credentials).signTransfer({ actionId, firstPart: 1, count: 2, ...change });
     // No backup asked for it: nothing is signed, even for the copy's own node.
