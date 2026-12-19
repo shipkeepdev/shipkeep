@@ -147,6 +147,20 @@ describe('valueIssues', () => {
     expect(at('/process', '/runtime', '/var/runner')).toEqual([]);
   });
 
+  it('bounds the size a volume is declared with', () => {
+    const sized = (...sizes: string[]) =>
+      issues({
+        volumes: sizes.map((size, i) => ({ name: `v-${String(i)}`, path: `/${String(i)}`, size })),
+      });
+    expect(sized('64Mi', '16Ti', '5Gi')).toEqual([]);
+    expect(sized('5Gi', '63Mi', '17Ti')).toEqual(
+      [1, 2].map((i) => ({
+        path: `/volumes/${String(i)}/size`,
+        message: 'must be between 64Mi and 16Ti',
+      })),
+    );
+  });
+
   it('is part of the validation every consumer runs', () => {
     expect(validateShipkeepConfig({ ...base, resources: { memory: '5Mi' } })).toEqual({
       ok: false,

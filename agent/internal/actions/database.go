@@ -159,7 +159,8 @@ func (s *databaseSettings) ask(ctx context.Context, ref string, engine databaseE
 	}
 }
 
-// database is the running container ref names, when Shipkeep created it as a database of engine.
+// database is the running container ref names, when Shipkeep created it as a database of engine. One that
+// does not run comes with the error, for its state.
 func (s *databaseSettings) database(ctx context.Context, ref string, engine databaseEngine) (docker.Container, error) {
 	container, err := managedExecTarget(ctx, s.engine, ref)
 	switch {
@@ -168,7 +169,7 @@ func (s *databaseSettings) database(ctx context.Context, ref string, engine data
 	case container.Config.Labels[DatabaseLabel] != engine.name():
 		return docker.Container{}, errNotDatabase
 	case !container.State.Running || container.State.Status != "running":
-		return docker.Container{}, causeError{cause: causeDatabaseNotReady}
+		return container, causeError{cause: causeDatabaseNotReady}
 	}
 	return container, nil
 }
