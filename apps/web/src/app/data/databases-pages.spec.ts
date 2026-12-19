@@ -751,7 +751,13 @@ describe('the Databases pages (ADR 0038)', () => {
       });
       routes[`GET ${E}/backups`] = () =>
         json({
-          items: [of('pg-ancienne-1', 'o1'), of('pg-ancienne-1', 'o2'), of('pg-ancienne-2', 'o3')],
+          items: [
+            of('pg-ancienne-1', 'o1'),
+            of('pg-ancienne-1', 'o2'),
+            of('pg-ancienne-2', 'o3'),
+            // One of a volume, which this page has no name for.
+            { ...of('files-data', 'o4'), subject: 'volume', databaseName: null, engine: null },
+          ],
           truncated: true,
         });
       await open(`/orgs/${ORG}/databases`);

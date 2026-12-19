@@ -1,6 +1,7 @@
 import { type ShipkeepConfig, validateShipkeepConfig } from '@shipkeep/config-schema';
 import { ConflictError, InvalidInputError } from '@shipkeep/domain';
 
+import { backupCron } from '../../backups/domain/backup-schedule';
 import { type NodeStatus, observedStatus } from '../../fleet/domain/node';
 import { canonicalIpAddress } from '../../fleet/domain/node-address';
 
@@ -73,13 +74,6 @@ const UNAPPLIED: readonly {
   readonly present: (config: ShipkeepConfig) => boolean;
 }[] = [
   {
-    field: (config) =>
-      `/volumes/${String(config.volumes?.findIndex((volume) => volume.backup) ?? 0)}/backup`,
-    what: 'volumes[].backup',
-    why: 'there is nowhere to send a backup yet, and one that never runs must not look like one.',
-    present: (config) => config.volumes?.some((volume) => volume.backup) ?? false,
-  },
-  {
     field: '/previews',
     what: 'previews',
     why: 'preview environments are planned. Leave previews out, or set enabled: false.',
@@ -101,6 +95,38 @@ export function assertConfigApplied(config: ShipkeepConfig): void {
       'unsupported_config_field',
       `${unapplied.what} is not supported yet: ${unapplied.why}`,
       { field: typeof unapplied.field === 'string' ? unapplied.field : unapplied.field(config) },
+    );
+}
+
+/**
+ * Refuses a `volumes[].backup.schedule` that comes round too often, or almost never: the schema
+ * tells the form of five fields, not what they mean.
+ */
+function assertBackupSchedules(config: ShipkeepConfig, now: Date): void {
+  for (const [index, { backup }] of (config.volumes ?? []).entries())
+    if (backup)
+      try {
+        backupCron(backup.schedule, now);
+      } catch (error: unknown) {
+        if (!(error instanceof InvalidInputError)) throw error;
+        throw new InvalidInputError(error.code, error.message, {
+          field: `/volumes/${String(index)}/backup/schedule`,
+        });
+      }
+}
+
+/** Whether a volume has a schedule, which is worth nothing without somewhere to send its backups. */
+export function backsUpVolumes(config: ShipkeepConfig): boolean {
+  return config.volumes?.some(({ backup }) => backup) ?? false;
+}
+
+/** A backup that never runs must not look like one (ADR 0038, section 6). */
+export function assertBackupTarget(config: ShipkeepConfig, hasTarget: boolean): void {
+  if (backsUpVolumes(config) && !hasTarget)
+    throw new ConflictError(
+      'backup_target_missing',
+      'This configuration backs a volume up (volumes[].backup), and the organization has no backup target. An administrator adds one first.',
+      { field: `/volumes/${String(config.volumes?.findIndex(({ backup }) => backup))}/backup` },
     );
 }
 
@@ -127,6 +153,7 @@ export function applicationConfig(
       'An application created without a repository runs an image (build.type: image): to build one, create the application from its repository.',
     );
   assertConfigApplied(config);
+  assertBackupSchedules(config, new Date());
   // BuildKit reads BUILDKIT_… arguments as its own settings, such as each application's cache
   // namespace: an application never sets them (ADR 0030).
   if (Object.keys(config.build?.args ?? {}).some((name) => name.startsWith('BUILDKIT_')))

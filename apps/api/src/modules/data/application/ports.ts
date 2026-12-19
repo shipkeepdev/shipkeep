@@ -2,7 +2,7 @@ import type { Secret } from '@shipkeep/domain';
 
 import type { ObservedState, StopReason } from '../../deployments/domain/observations';
 import type { BackupSchedule } from '../../backups/domain/backup-schedule';
-import type { BackupRetention } from '../../backups/domain/backup-target';
+import type { BackupStanding } from '../../backups/domain/backups-row';
 import type { Restore } from '../../backups/domain/restore';
 import type { LastTest, RestoreTest, TestedSoFar } from '../../backups/domain/restore-test';
 import type { AgentActions } from '../../fleet/application/agent-actions';
@@ -48,21 +48,10 @@ export function unrestored({ restore }: Pick<StoredDatabase, 'restore'>): boolea
   return restore !== null && !restore.inPlace && restore.state !== 'succeeded';
 }
 
-/** What a database's backups come to (ADR 0038, section 6). */
-export interface DatabaseBackups {
-  /** When its last backup that succeeded ended; null when none ever did. */
-  readonly lastSucceededAt: Date | null;
-  /** Its server may be copying it: what `copying` answers. */
-  readonly underway: boolean;
+/** What a database's backups come to, with its restore tests (ADR 0038, sections 6 and 7). */
+export interface DatabaseBackups extends BackupStanding {
   readonly schedule:
-    | (Pick<
-        BackupSchedule,
-        'cron' | 'keep' | 'restoreTestsSince' | 'setAt' | 'skippedAt' | 'skipReason'
-      > & {
-        /** Of the default target: who removes the old ones. Null without one. */
-        readonly retention: BackupRetention | null;
-      })
-    | null;
+    (NonNullable<BackupStanding['schedule']> & Pick<BackupSchedule, 'restoreTestsSince'>) | null;
   readonly tests: TestedSoFar & {
     /** Its last restore test, ended or not. */
     readonly last: (RestoreTest & LastTest) | null;

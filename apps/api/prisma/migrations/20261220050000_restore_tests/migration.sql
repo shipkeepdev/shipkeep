@@ -3,10 +3,15 @@
 
 -- What its server counted while it made the backup. Null when it did not, or when they changed.
 ALTER TABLE backups ADD COLUMN tables bigint CHECK (tables >= 0);
+ALTER TABLE backups ADD CONSTRAINT backups_tables_subject_check
+  CHECK (subject = 'database' OR tables IS NULL);
 
 -- Since when one of its backups is tested every week; null while none is. Off until someone asks for
 -- it: a bucket can charge for what is read.
 ALTER TABLE backup_schedules ADD COLUMN restore_tests_since timestamptz(6);
+-- The files of a volume have no engine to say that they came back.
+ALTER TABLE backup_schedules ADD CONSTRAINT backup_schedules_restore_tests_check
+  CHECK (volume_id IS NULL OR restore_tests_since IS NULL);
 
 CREATE TABLE restore_tests (
   -- A backup is tested once at most.

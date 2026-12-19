@@ -19,7 +19,7 @@ import type { StoredPart } from './domain/backup-upload';
 import { BackupRemovals } from './application/backup-removals';
 import { BACKUP_STORAGE, BACKUP_STORE, type BackupStore } from './application/ports';
 import { RestoreTests } from './application/restore-tests';
-import type { Backup } from './domain/backup';
+import type { DatabaseBackup } from './domain/backup';
 
 const GiB = 2 ** 30;
 const MINUTE = 60_000;
@@ -166,7 +166,7 @@ describe('the restore tests of backups', () => {
       JSON.stringify(changes),
     ]);
   /** A good backup of the schedule, made now. */
-  const backedUp = (changes: Partial<Backup> = {}) => {
+  const backedUp = (changes: Partial<DatabaseBackup> = {}) => {
     const at = clock();
     const made = {
       createdAt: at,
@@ -178,13 +178,13 @@ describe('the restore tests of backups', () => {
     };
     return storedBackup(fixture, targetId, { ...made, ...changes });
   };
-  const run = ({ id }: Pick<Backup, 'id'>) =>
+  const run = ({ id }: Pick<DatabaseBackup, 'id'>) =>
     fixture.app.get(RestoreTests).run(fixture.organizationId, id, clock);
   const shown = async () => {
     const { body } = await fixture.get(database()).expect(200);
     return (body as { backup: { restoreTests: Tests } }).backup.restoreTests;
   };
-  const tested = async ({ id }: Pick<Backup, 'id'>) =>
+  const tested = async ({ id }: Pick<DatabaseBackup, 'id'>) =>
     (
       (await fixture.get(`${database()}/backups/${id}`).expect(200)).body as {
         restoreTest: Test | null;
@@ -193,7 +193,7 @@ describe('the restore tests of backups', () => {
   /** The steps the server was asked, by their keys. */
   const asked = () => servers.asked.map(({ key }) => key.replace(/^rt:[^:]+:/, ''));
   /** Runs a test to its end, its server answering and the time passing. */
-  async function play(backup: Pick<Backup, 'id'>): Promise<void> {
+  async function play(backup: Pick<DatabaseBackup, 'id'>): Promise<void> {
     for (let round = 0; round < 80; round++) {
       const seconds = await run(backup);
       if (seconds === undefined) return;
@@ -209,7 +209,7 @@ describe('the restore tests of backups', () => {
     expect([...servers.held(edge).values()], what).toEqual([LIVE]);
     expect(servers.serving('orders-db'), what).toEqual([{ nodeId: edge, holds: LIVE }]);
   }
-  const audited = async ({ id }: Pick<Backup, 'id'>) =>
+  const audited = async ({ id }: Pick<DatabaseBackup, 'id'>) =>
     (
       await auditLog().findMany({
         where: { action: { startsWith: 'database.restore_test_' } },
@@ -218,7 +218,7 @@ describe('the restore tests of backups', () => {
     )
       .map(({ action, actorId, metadata }) => ({ action, actorId, ...(metadata as object) }))
       .filter((event) => (event as { backupId?: string }).backupId === id);
-  const actions = async (event: Pick<Backup, 'id'>) =>
+  const actions = async (event: Pick<DatabaseBackup, 'id'>) =>
     (await audited(event)).map(({ action }) => action.replace('database.restore_test_', ''));
 
   it('restores the backup apart, counts its tables, and leaves nothing', async () => {

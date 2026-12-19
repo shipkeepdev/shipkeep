@@ -422,7 +422,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M5.3a** `RestoreDatabase` for PostgreSQL (**action**).
   - [x] **M5.3b** Restore into a new database on any server, and in place.
   - [ ] **M5.3c** Restores in the web and the CLI.
-  - [ ] **M5.3d** `BackupVolume` and `RestoreVolume`, and moving an application with a volume (**action**).
+  - [x] **M5.3d** `BackupVolume` and `RestoreVolume`, and moving an application with a volume (**action**).
   - [x] **M5.3e** Weekly restore tests in scratch volumes (**action**).
   - [ ] **M5.3f** Guides, a restore by hand with the recovery key, acceptance on real servers. On AWS itself, check that S3 compares the `Content-MD5` of a part, which its signed address does not cover.
   - Acceptance: restore to a different node in E2E.

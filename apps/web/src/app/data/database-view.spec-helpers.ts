@@ -1,14 +1,5 @@
 import { type Backup, type Database, type Engine } from './database-api';
 
-/** Restore tests that nobody turned on. */
-export const NO_TESTS: Database['backup']['restoreTests'] = {
-  enabled: false,
-  level: 'off',
-  lastPassedAt: null,
-  nextAt: null,
-  last: null,
-};
-
 /** A running PostgreSQL that uses about half its disk, as the API answers it. */
 export const DATABASE: Database = {
   id: '0190f5a8-7b1c-7e2d-8f3a-0000000000f1',
@@ -48,7 +39,7 @@ export const DATABASE: Database = {
     underway: false,
     level: 'never',
     schedule: null,
-    restoreTests: NO_TESTS,
+    restoreTests: { enabled: false, level: 'off', lastPassedAt: null, nextAt: null, last: null },
   },
   restore: null,
   formerServers: [],
@@ -88,13 +79,19 @@ export const ENGINES: readonly Engine[] = [
 /** A backup that succeeded last night, as the API answers it. */
 export const BACKUP: Backup = {
   id: '0190f5a8-7b1c-7e2d-8f3a-0000000000e1',
+  subject: 'database',
   databaseId: DATABASE.id,
   databaseName: DATABASE.name,
   engine: 'postgresql',
   major: '18',
-  cpuMillis: 1000,
-  memoryBytes: 2 ** 30,
-  diskBytes: 10 * 2 ** 30,
+  applicationId: null,
+  applicationName: null,
+  volumeId: null,
+  volumeName: null,
+  pause: false,
+  cpuMillis: DATABASE.cpuMillis,
+  memoryBytes: DATABASE.memoryBytes,
+  diskBytes: DATABASE.diskBytes,
   scheduled: true,
   restoreTest: null,
   state: 'succeeded',
@@ -110,6 +107,7 @@ export const BACKUP: Backup = {
   },
   sizeBytes: 2.1 * 2 ** 30,
   sha256: 'a'.repeat(64),
+  restoreTest: null,
   createdAt: '2026-12-19T02:00:00.000Z',
   endedAt: '2026-12-19T02:01:48.000Z',
 };

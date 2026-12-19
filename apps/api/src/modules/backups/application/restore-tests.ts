@@ -29,7 +29,7 @@ import { PIPELINE_STORE, type PipelineStore } from '../../deployments/applicatio
 import { type NodeView, schedulableNodes } from '../../deployments/domain/placement';
 import { MAX_ACTION_LIFETIME_MS } from '../../fleet/domain/agent-action';
 import { type NodeStatus, observedStatus } from '../../fleet/domain/node';
-import type { Backup } from '../domain/backup';
+import type { Backup, DatabaseBackup } from '../domain/backup';
 import {
   type ClearingStep,
   noRoom,
@@ -114,7 +114,7 @@ export class RestoreTests {
     if (!test) return this.start(organizationId, backupId, now);
     if (test.clearedAt) return 'done';
     const backup = await this.backups.byId(backupId);
-    if (!backup) throw new NotFoundError('backup');
+    if (backup?.subject !== 'database') throw new NotFoundError('backup');
     const node = (await this.pipeline.nodes(organizationId)).find(({ id }) => id === test.nodeId);
     // A server that is away ends nothing itself: what it was asked too long ago ends here.
     if (node) await this.actions.expireOverdue(organizationId, test.nodeId, now);
@@ -165,10 +165,12 @@ export class RestoreTests {
   /** Records the test of a backup that is due for one, or why its server has no room for it. */
   private async start(organizationId: string, backupId: string, now: Date): Promise<Round> {
     const made = await this.backups.byId(backupId);
-    const { databaseId } = made ?? {};
+    // Of a volume, it has no engine to answer for it.
+    if (made?.subject !== 'database') return 'done';
+    const { databaseId } = made;
     // Removed since, or its database was: there is nothing to prove any more.
-    if (!made?.scheduleId || !databaseId || made.state !== 'succeeded') return 'done';
-    if (!(await this.schedules.ofDatabase(databaseId))?.restoreTestsSince) return 'done';
+    if (!made.scheduleId || !databaseId || made.state !== 'succeeded') return 'done';
+    if (!(await this.schedules.of({ databaseId }))?.restoreTestsSince) return 'done';
     // One placement at a time per organization (SPEC 6): nothing else takes that room meanwhile.
     await this.pipeline.lockPlacement(organizationId);
     if (await this.tests.lock(backupId)) return 'continue';
@@ -177,7 +179,9 @@ export class RestoreTests {
     const last = await this.tests.last(databaseId);
     if (last && (!last.clearedAt || !testDue(last, made.createdAt))) return 'done';
     // Locked from here on: neither it nor its target goes while it is tested.
-    const backup = await this.restores.restorable({ organizationId }, backupId).catch(refused);
+    const backup = await this.restores
+      .restorable({ organizationId }, backupId, 'database')
+      .catch(refused);
     if (!backup) return 'done';
 
     const { nodeId } = stored.place;
@@ -231,7 +235,7 @@ export class RestoreTests {
   private async action(
     step: Exclude<TestStep, 'restore'>,
     test: RestoreTest,
-    backup: Backup,
+    backup: DatabaseBackup,
   ): Promise<ActionRequest['action'] | undefined> {
     switch (step) {
       case 'probe':
@@ -272,18 +276,18 @@ export class RestoreTests {
    * password comes from the bytes drawn for that backup, which it does not tell. It opens nothing
    * once the test is over, and is written nowhere else.
    */
-  private async login(backup: Backup): Promise<{ name: string; password: Secret }> {
+  private async login(backup: DatabaseBackup): Promise<{ name: string; password: Secret }> {
     return { name: ENGINE_LOGIN, password: await this.password(backup, 'login') };
   }
 
   /** That of its engine's administrator, where it has one: made the same way, and another one. */
-  private async administrator(backup: Backup): Promise<Secret | undefined> {
+  private async administrator(backup: DatabaseBackup): Promise<Secret | undefined> {
     return engineRuntime(backup.engine).administered
       ? this.password(backup, 'administrator')
       : undefined;
   }
 
-  private async password(backup: Backup, of: 'login' | 'administrator'): Promise<Secret> {
+  private async password(backup: DatabaseBackup, of: 'login' | 'administrator'): Promise<Secret> {
     const drawn = await this.backups.secret(backup);
     return newPassword(
       createHmac('sha256', drawn.expose()).update(`restore-test:${of}:${backup.id}`).digest(),
@@ -363,7 +367,7 @@ function clearing(step: ClearingStep, test: RestoreTest): ActionRequest['action'
  * What the engine needs to take that backup in: the memory it starts with, or all that the database had
  * where the data itself is in memory; and the disk its restore fills.
  */
-function leastRoom(backup: Backup): { memoryBytes: number; diskBytes: number } {
+function leastRoom(backup: DatabaseBackup): { memoryBytes: number; diskBytes: number } {
   const engine = ENGINES.find(({ id }) => id === backup.engine);
   return {
     memoryBytes: engine?.dataMemoryPercent ? backup.memoryBytes : (engine?.minMemoryBytes ?? 0),
@@ -372,7 +376,7 @@ function leastRoom(backup: Backup): { memoryBytes: number; diskBytes: number } {
 }
 
 /** The image a restore of that backup would run; undefined once this release has none for it. */
-function engineImage(backup: Backup): string | undefined {
+function engineImage(backup: DatabaseBackup): string | undefined {
   try {
     return databaseToRestore(backup, { name: backup.databaseName }).image;
   } catch (error: unknown) {

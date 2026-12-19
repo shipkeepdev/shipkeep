@@ -2992,11 +2992,24 @@
             "name": "deleted",
             "required": false,
             "in": "query",
-            "description": "Only those of deleted databases, which the backups of live ones would otherwise push out of the list.",
+            "description": "Only those that deleted databases left, or deleted volumes with subject=volume. Those of live ones would otherwise push them out of the list.",
             "schema": {
               "type": "string",
               "enum": [
                 "true"
+              ]
+            }
+          },
+          {
+            "name": "subject",
+            "required": false,
+            "in": "query",
+            "description": "Only those of this kind. Left out: both, or databases with deleted=true.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "database",
+                "volume"
               ]
             }
           }
@@ -3214,6 +3227,507 @@
           },
           "403": {
             "description": "backup_schedule_protected: changing or removing a schedule takes database.delete too, since it decides which backups are kept."
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes/{volumeId}/backups": {
+      "get": {
+        "operationId": "listVolumeBackups",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "volumeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      },
+      "post": {
+        "operationId": "createVolumeBackup",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "volumeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVolumeBackupDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes/{volumeId}/backups/{backupId}": {
+      "get": {
+        "operationId": "getVolumeBackup",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "volumeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "backupId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes/{volumeId}/backups/{backupId}/cancel": {
+      "post": {
+        "operationId": "cancelVolumeBackup",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "volumeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "backupId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volume-backups/{backupId}/remove": {
+      "post": {
+        "operationId": "removeVolumeBackup",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "backupId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveVolumeBackupDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/volumes/restore": {
+      "post": {
+        "operationId": "restoreVolumes",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreVolumesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumesRestoringDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/volumes/restores": {
+      "get": {
+        "operationId": "listVolumeRestores",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationRestoreListDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -10764,7 +11278,6 @@
               "builder_unavailable",
               "database_not_ready",
               "database_missing",
-              "database_denied",
               "copy_running",
               "dump_failed",
               "dump_view_broken",
@@ -10780,7 +11293,6 @@
               "restore_failed",
               "out_of_memory",
               "restore_denied",
-              "restore_no_room",
               "database_not_empty",
               "archive_missing",
               "archive_replaced",
@@ -11188,9 +11700,11 @@
               "application.delete",
               "volume.remove",
               "database.delete",
-              "backup.delete",
-              "backup_target.delete",
               "database.restore",
+              "backup.delete",
+              "volume_backup.delete",
+              "volume.restore",
+              "backup_target.delete",
               "organization.delete"
             ]
           },
@@ -11617,7 +12131,6 @@
               "dump_view_broken",
               "database_not_ready",
               "database_missing",
-              "database_denied",
               "database_stopped",
               "copy_running",
               "copy_interrupted",
@@ -11633,6 +12146,13 @@
               "target_removed",
               "server_unreachable",
               "agent_outdated",
+              "volume_missing",
+              "volume_removed",
+              "volume_changed",
+              "volume_unsupported",
+              "pause_failed",
+              "pause_too_long",
+              "application_deploying",
               "backup_failed"
             ]
           },
@@ -11796,6 +12316,14 @@
             "type": "string",
             "format": "uuid"
           },
+          "subject": {
+            "type": "string",
+            "enum": [
+              "database",
+              "volume"
+            ],
+            "description": "What it copied. The fields of the other kind are null: databaseName, engine, major, cpuMillis and memoryBytes, or applicationName and volumeName."
+          },
           "databaseId": {
             "type": [
               "string",
@@ -11805,26 +12333,73 @@
             "description": "Null once the database was deleted."
           },
           "databaseName": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "engine": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "postgresql",
               "mysql",
               "mariadb",
-              "redis"
+              null
             ]
           },
           "major": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "applicationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Null once the application was deleted."
+          },
+          "applicationName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "volumeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Null once the volume was deleted."
+          },
+          "volumeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pause": {
+            "type": "boolean",
+            "description": "The application was paused while its volume was read: the files stood still."
           },
           "cpuMillis": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "description": "What the database had when it was backed up, with memoryBytes and diskBytes: a restore into a new one gives it as much by default."
           },
           "memoryBytes": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "diskBytes": {
@@ -11915,10 +12490,16 @@
         },
         "required": [
           "id",
+          "subject",
           "databaseId",
           "databaseName",
           "engine",
           "major",
+          "applicationId",
+          "applicationName",
+          "volumeId",
+          "volumeName",
+          "pause",
           "cpuMillis",
           "memoryBytes",
           "diskBytes",
@@ -11993,53 +12574,74 @@
           "cron"
         ]
       },
-      "ReleaseDto": {
+      "CreateVolumeBackupDto": {
         "type": "object",
         "properties": {
-          "id": {
+          "pause": {
+            "type": "boolean",
+            "description": "Pause the application while its volume is read, 15 minutes at most, so that its files stand still: use it for SQLite. As volumes[].backup.pause says when left out, false without one."
+          }
+        }
+      },
+      "RemoveVolumeBackupDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
             "type": "string",
-            "format": "uuid"
-          },
-          "number": {
-            "type": "integer"
-          },
-          "image": {
-            "type": "string"
-          },
-          "imageDigest": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Set once the image is resolved."
-          },
-          "config": {
-            "type": "object",
-            "additionalProperties": true
-          },
-          "configSha": {
-            "type": "string"
-          },
-          "createdBy": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
+            "maxLength": 2048,
+            "description": "Confirmation token for `volume_backup.delete` on this backup (SPEC 3.6)."
           }
         },
         "required": [
-          "id",
-          "number",
-          "image",
-          "imageDigest",
-          "config",
-          "configSha",
-          "createdBy",
-          "createdAt"
+          "confirmation"
+        ]
+      },
+      "VolumeToRestoreDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 40,
+            "description": "A name of `volumes` in the configuration of the release that serves."
+          },
+          "backupId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A backup of a volume that succeeded."
+          }
+        },
+        "required": [
+          "name",
+          "backupId"
+        ]
+      },
+      "RestoreVolumesDto": {
+        "type": "object",
+        "properties": {
+          "volumes": {
+            "minItems": 1,
+            "maxItems": 15,
+            "description": "The backup that fills each volume. On another server, every volume the application has.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VolumeToRestoreDto"
+            }
+          },
+          "serverId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Where the application runs afterwards; the server of its data when left out."
+          },
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Confirmation token for `volume.restore` on this application (SPEC 3.6)."
+          }
+        },
+        "required": [
+          "volumes",
+          "confirmation"
         ]
       },
       "DeploymentDto": {
@@ -12149,6 +12751,162 @@
           "error",
           "startedAt",
           "finishedAt"
+        ]
+      },
+      "ApplicationRestoreDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "backupId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "volumeName": {
+            "type": "string",
+            "description": "The volume it replaces, by its name in the configuration."
+          },
+          "volumeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The volume it fills; null once that one is deleted."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "restoring",
+              "switching",
+              "redeploying",
+              "succeeded",
+              "incomplete",
+              "failed"
+            ],
+            "description": "restoring: the data goes into a new volume, and the application runs as before. switching: the deployment starts it on that volume."
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed, in words."
+          },
+          "deploymentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The deployment that does it, which can be cancelled like another."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "backupId",
+          "volumeName",
+          "volumeId",
+          "state",
+          "failure",
+          "deploymentId",
+          "createdAt",
+          "endedAt"
+        ]
+      },
+      "VolumesRestoringDto": {
+        "type": "object",
+        "properties": {
+          "deployment": {
+            "$ref": "#/components/schemas/DeploymentDto"
+          },
+          "restores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationRestoreDto"
+            }
+          }
+        },
+        "required": [
+          "deployment",
+          "restores"
+        ]
+      },
+      "ApplicationRestoreListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "The last 50, the latest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationRestoreDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ReleaseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "image": {
+            "type": "string"
+          },
+          "imageDigest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set once the image is resolved."
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "configSha": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "image",
+          "imageDigest",
+          "config",
+          "configSha",
+          "createdBy",
+          "createdAt"
         ]
       },
       "QueuedDeploymentDto": {
@@ -12410,7 +13168,6 @@
               "builder_unavailable",
               "database_not_ready",
               "database_missing",
-              "database_denied",
               "copy_running",
               "dump_failed",
               "dump_view_broken",
@@ -12426,7 +13183,6 @@
               "restore_failed",
               "out_of_memory",
               "restore_denied",
-              "restore_no_room",
               "database_not_empty",
               "archive_missing",
               "archive_replaced",
@@ -12569,7 +13325,6 @@
               "builder_unavailable",
               "database_not_ready",
               "database_missing",
-              "database_denied",
               "copy_running",
               "dump_failed",
               "dump_view_broken",
@@ -12585,7 +13340,6 @@
               "restore_failed",
               "out_of_memory",
               "restore_denied",
-              "restore_no_room",
               "database_not_empty",
               "archive_missing",
               "archive_replaced",
@@ -13074,6 +13828,127 @@
           "actionId"
         ]
       },
+      "BackupSkippedDto": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "backup_running",
+              "database_not_running",
+              "database_restoring",
+              "database_server_removed",
+              "volume_not_ready",
+              "volume_server_removed",
+              "application_deploying",
+              "backup_target_missing"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "The reason in words."
+          }
+        },
+        "required": [
+          "at",
+          "reason",
+          "message"
+        ]
+      },
+      "BackupScheduleDto": {
+        "type": "object",
+        "properties": {
+          "cron": {
+            "type": "string",
+            "description": "Five fields, in UTC: minute, hour, day of the month, month, day of the week."
+          },
+          "keep": {
+            "type": "integer",
+            "description": "Successful backups of the schedule that are kept, when Shipkeep removes them."
+          },
+          "retention": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "shipkeep",
+              "bucket",
+              null
+            ],
+            "description": "Who removes old backups, from the default target: with bucket, keep removes nothing. Null without a target."
+          },
+          "nextRunAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "skipped": {
+            "description": "Why the last due time made no backup. Null once one does.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupSkippedDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "cron",
+          "keep",
+          "retention",
+          "nextRunAt",
+          "skipped"
+        ]
+      },
+      "BackupStandingDto": {
+        "type": "object",
+        "properties": {
+          "lastSucceededAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When its last backup that succeeded ended, whatever failed since. Null: never backed up."
+          },
+          "underway": {
+            "type": "boolean",
+            "description": "Its server may be copying it: a database is then neither stopped nor changed, and a volume is not deleted."
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "never",
+              "current",
+              "late",
+              "unscheduled"
+            ],
+            "description": "never: no good backup yet. current. late: two due times passed since the last good one, or since the schedule was set. unscheduled: a good backup, and no schedule."
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupScheduleDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "lastSucceededAt",
+          "underway",
+          "level",
+          "schedule"
+        ]
+      },
       "VolumeRestoreDto": {
         "type": "object",
         "properties": {
@@ -13203,6 +14078,17 @@
           "environment": {
             "$ref": "#/components/schemas/NamedRefDto"
           },
+          "backup": {
+            "description": "Its backups, and the schedule that volumes[].backup gives it. Null for the volume of a managed database, which shows its own.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupStandingDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "restore": {
             "description": "Why a detached volume is there, when a restore left it; null for any other.",
             "anyOf": [
@@ -13231,6 +14117,7 @@
           "database",
           "project",
           "environment",
+          "backup",
           "restore"
         ]
       },
@@ -15204,81 +16091,6 @@
           "usage"
         ]
       },
-      "BackupSkippedDto": {
-        "type": "object",
-        "properties": {
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "reason": {
-            "type": "string",
-            "enum": [
-              "backup_running",
-              "database_not_running",
-              "database_restoring",
-              "database_server_removed",
-              "backup_target_missing"
-            ]
-          },
-          "message": {
-            "type": "string",
-            "description": "The reason in words."
-          }
-        },
-        "required": [
-          "at",
-          "reason",
-          "message"
-        ]
-      },
-      "BackupScheduleDto": {
-        "type": "object",
-        "properties": {
-          "cron": {
-            "type": "string",
-            "description": "Five fields, in UTC: minute, hour, day of the month, month, day of the week."
-          },
-          "keep": {
-            "type": "integer",
-            "description": "Successful backups of the schedule that are kept, when Shipkeep removes them."
-          },
-          "retention": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "shipkeep",
-              "bucket",
-              null
-            ],
-            "description": "Who removes old backups, from the default target: with bucket, keep removes nothing. Null without a target."
-          },
-          "nextRunAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "skipped": {
-            "description": "Why the last due time made no backup. Null once one does.",
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BackupSkippedDto"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "cron",
-          "keep",
-          "retention",
-          "nextRunAt",
-          "skipped"
-        ]
-      },
       "RestoreTestsDto": {
         "type": "object",
         "properties": {
@@ -15346,7 +16158,7 @@
           },
           "underway": {
             "type": "boolean",
-            "description": "Its server may be copying it: it is then neither stopped nor changed."
+            "description": "Its server may be copying it: a database is then neither stopped nor changed, and a volume is not deleted."
           },
           "level": {
             "type": "string",
@@ -15489,8 +16301,7 @@
             "enum": [
               "postgresql",
               "mysql",
-              "mariadb",
-              "redis"
+              "mariadb"
             ]
           },
           "major": {
@@ -15505,13 +16316,6 @@
           },
           "memoryBytes": {
             "type": "integer"
-          },
-          "dataMemoryBytes": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "What its data may fill of its memory, where the engine keeps all of it there: once it is full, writes are refused and reads go on."
           },
           "diskBytes": {
             "type": "integer"
@@ -15641,7 +16445,6 @@
           "image",
           "cpuMillis",
           "memoryBytes",
-          "dataMemoryBytes",
           "diskBytes",
           "state",
           "failure",
@@ -15699,8 +16502,7 @@
             "enum": [
               "postgresql",
               "mysql",
-              "mariadb",
-              "redis"
+              "mariadb"
             ]
           },
           "major": {
@@ -15715,13 +16517,6 @@
           },
           "memoryBytes": {
             "type": "integer"
-          },
-          "dataMemoryBytes": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "What its data may fill of its memory, where the engine keeps all of it there: once it is full, writes are refused and reads go on."
           },
           "diskBytes": {
             "type": "integer"
@@ -15845,7 +16640,6 @@
           "image",
           "cpuMillis",
           "memoryBytes",
-          "dataMemoryBytes",
           "diskBytes",
           "state",
           "failure",
@@ -15905,8 +16699,7 @@
             "enum": [
               "postgresql",
               "mysql",
-              "mariadb",
-              "redis"
+              "mariadb"
             ]
           },
           "name": {
@@ -15923,20 +16716,6 @@
             "type": "integer",
             "description": "The least memory a database of it takes."
           },
-          "dataMemoryPercent": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "The part of its memory that its data may fill, in percent, for an engine that keeps all of it there: once it is full, writes are refused. Null for one whose disk is the limit."
-          },
-          "leastDiskPercent": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "The least disk such an engine takes, in percent of its memory. Null for the others."
-          },
           "versions": {
             "description": "Newest first: the first is the default.",
             "type": "array",
@@ -15951,8 +16730,6 @@
           "license",
           "port",
           "minMemoryBytes",
-          "dataMemoryPercent",
-          "leastDiskPercent",
           "versions"
         ]
       },
@@ -15983,8 +16760,7 @@
             "enum": [
               "postgresql",
               "mysql",
-              "mariadb",
-              "redis"
+              "mariadb"
             ]
           },
           "major": {
@@ -15997,8 +16773,7 @@
               "9.7",
               "8.4",
               "12.3",
-              "11.8",
-              "8.2"
+              "11.8"
             ]
           },
           "cpuMillis": {
@@ -16050,8 +16825,7 @@
               "9.7",
               "8.4",
               "12.3",
-              "11.8",
-              "8.2"
+              "11.8"
             ]
           },
           "cpuMillis": {

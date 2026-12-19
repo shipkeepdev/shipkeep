@@ -453,6 +453,24 @@ func TestRestoreMySQLRunsUnderTheApplicationsLogin(t *testing.T) {
 	}
 }
 
+// The client only says that it lost its connection when the kernel kills the engine, or itself: the
+// agent asks Docker. What the engine refused stays what it is.
+func TestRestoreMySQLThatRanOutOfMemorySaysSo(t *testing.T) {
+	for engine := range mysqlEngines {
+		for said, want := range map[string]string{
+			"ERROR 2013 (HY000) at line 3: Lost connection to MySQL server during query\n": "the database ran out of memory",
+			"": "the database ran out of memory",
+			"ERROR 1142 (42000) at line 3: SELECT command denied to user 'app'\n": "the backup holds what only the engine's administrator may create",
+		} {
+			fake := &hungryEngine{restoreEngine: newMysqlRestore(engine, restoreRun{code: 1, after: 5, stderr: said})}
+			fake.sessions = []string{"19\troot\tlocalhost\tapp\tQuery\ndone\n"}
+			if update := restore(t, fake, &fakeLibrary{pieces: backup}, restoreMysqlRequest(engine)); update.GetError() != want {
+				t.Errorf("%s, %q: %v", engine, said, update)
+			}
+		}
+	}
+}
+
 func TestRestoreMySQLNeedsAnEmptyDatabaseAndItsLogin(t *testing.T) {
 	const notReady = "the database does not accept connections"
 	for name, test := range map[string]struct {

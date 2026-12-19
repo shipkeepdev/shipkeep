@@ -26,15 +26,20 @@ export const CONFIRMABLE_ACTIONS = {
   // A managed database with its data (ADR 0038, section 8): the target is its id, the name typed
   // its own. Once it is spent, the control plane signs `volume.remove` for its volume alone.
   'database.delete': { permission: 'database.delete', scope: 'environment' },
-  // A backup, and its archive when Shipkeep removes them (ADR 0038, section 8): the target is its id,
-  // the name typed its database's. Checked by the control plane only.
-  'backup.delete': { permission: 'database.delete', scope: 'environment' },
-  // A backup target (ADR 0038, section 6): its identity goes with it, and only the recovery key
-  // reads what its bucket holds. Checked by the control plane only.
-  'backup_target.delete': { permission: 'organization.update', scope: 'organization' },
   // A backup in place of a managed database (ADR 0038, section 7): the target is the database's id,
   // the name typed its own. Checked by the control plane only: no agent overwrites anything.
   'database.restore': { permission: 'database.delete', scope: 'environment' },
+  // A backup, and its archive when Shipkeep removes them (ADR 0038, section 8): the target is its id,
+  // the name typed its database's. Checked by the control plane only.
+  'backup.delete': { permission: 'database.delete', scope: 'environment' },
+  // The same for a backup of a volume, whose name is typed.
+  'volume_backup.delete': { permission: 'volume.delete', scope: 'environment' },
+  // An application's volumes replaced by what backups hold (ADR 0038, section 7): the target is the
+  // application's id, the name typed the application's. Checked by the control plane only.
+  'volume.restore': { permission: 'volume.delete', scope: 'environment' },
+  // A backup target (ADR 0038, section 6): its identity goes with it, and only the recovery key
+  // reads what its bucket holds. Checked by the control plane only.
+  'backup_target.delete': { permission: 'organization.update', scope: 'organization' },
   // The organization itself (ADR 0037, section 8): the target is its id, the name typed its slug.
   // Owners only; checked by the control plane only.
   'organization.delete': { permission: 'organization.delete', scope: 'organization' },
