@@ -74,6 +74,37 @@ export class PrismaAgentActionStore implements AgentActionStore {
     });
   }
 
+  async requestCancel(
+    organizationId: string,
+    id: string,
+    kinds: readonly ActionKind[],
+    now: Date,
+  ): Promise<void> {
+    await this.database.client.agentAction.updateMany({
+      where: {
+        id,
+        organizationId,
+        kind: { in: [...kinds] },
+        state: { in: UNFINISHED },
+        cancelRequestedAt: null,
+      },
+      data: { cancelRequestedAt: now },
+    });
+  }
+
+  async givenUp(organizationId: string, nodeId: string): Promise<string[]> {
+    const rows = await this.database.client.agentAction.findMany({
+      where: {
+        organizationId,
+        nodeId,
+        state: { in: UNFINISHED },
+        cancelRequestedAt: { not: null },
+      },
+      select: { id: true },
+    });
+    return rows.map(({ id }) => id);
+  }
+
   async findByKey(
     organizationId: string,
     nodeId: string,
@@ -301,7 +332,7 @@ export class PrismaAgentActionStore implements AgentActionStore {
       purpose(row.id),
       Buffer.from(row.payloadEnc),
     );
-    const { payloadEnc: _encrypted, ...columns } = row;
+    const { payloadEnc: _encrypted, cancelRequestedAt: _givenUp, ...columns } = row;
     return {
       ...columns,
       payload: new Uint8Array(payload),
