@@ -225,7 +225,7 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
             ]
           : [
               note(
-                'Volumes are not supported yet: a container keeps what it writes only until it is replaced, at the next deployment.',
+                'No volume: what a container writes is lost when it is replaced, at the next deployment. Declare volumes: in shipkeep.yml to keep files.',
               ),
             ],
       };

@@ -1,14 +1,14 @@
 ---
 title: Move an application to Shipkeep
-description: Move a stateless application from Docker Compose, Coolify or another platform to Shipkeep, by hand, then switch its domain.
+description: Move an application from Docker Compose, Coolify or another platform to Shipkeep, by hand, then switch its domain.
 ---
 
-Shipkeep runs container images, and builds them from GitHub repositories. An application moves when it runs from an image or builds from a GitHub repository, and keeps its data elsewhere, in a database or an object store it reaches over the network. An import from Coolify that does this for you is planned.
+Shipkeep runs container images, and builds them from GitHub repositories. An application moves when it runs from an image or builds from a GitHub repository, and keeps its data in files, on a [volume](#4-move-its-files), or elsewhere, in a database or an object store it reaches over the network. An import from Coolify that does this for you is planned.
 
 :::caution[What cannot move yet]
 
-- **Data on a volume.** Shipkeep does not mount volumes yet and refuses `volumes` in `shipkeep.yml`. Keep a database or any other stateful service where it runs today, and give the application its address in a secret.
-- **Databases.** Managed databases are planned, and Shipkeep refuses `databases` in `shipkeep.yml`. Keep each database where it runs today.
+- **Databases.** Managed databases are planned, and Shipkeep refuses `databases` in `shipkeep.yml`. Keep each database where it runs today, and give the application its address in a secret.
+- **Files that several replicas share.** An application with a volume runs one replica, on one server. To run more, keep the files in an object store.
 - **Builds from another forge.** Shipkeep builds from GitHub only; GitLab, Gitea and Bitbucket are planned. From another forge, build the image in your CI, push it to a registry, and deploy that image.
 - **Compose files.** Shipkeep runs one container per application. Move each service you need as an application of its own.
   :::
@@ -35,7 +35,7 @@ How the settings of a Compose service map:
 | `deploy.replicas`                        | `scale.replicas`                                                                                                |
 | `deploy.resources.limits`                | `resources.cpu` and `resources.memory`, which placement also reserves on the server.                            |
 | Traefik or Caddy labels for a domain     | `domains:`                                                                                                      |
-| `volumes:`                               | Not yet: keep the data outside the container.                                                                   |
+| `volumes: ["data:/var/lib/app"]`         | `volumes: [{ name: data, path: /var/lib/app }]`. A host directory cannot be mounted.                            |
 | `depends_on:` a database                 | Keep the database where it is, and pass its address as a secret, such as `DATABASE_URL`.                        |
 
 For example, a web service that reads its database from `DATABASE_URL`:
@@ -72,7 +72,18 @@ The [reference](/reference/shipkeep-yml/) lists every field, and what Shipkeep d
 
 The database is shared during this time, so both copies must agree on its schema. A `release` command, such as a migration, runs before each new release takes the traffic.
 
-## 4. Switch the domain
+## 4. Move its files
+
+Skip this for an application that keeps no files. Shipkeep has no import for a volume yet, and does not back volumes up yet: keep the old copy, and your own backups.
+
+1. Deploy the application once on Shipkeep, with its `volumes`. This creates the volume, on one server: the application runs there from now on.
+2. Stop the old application, so that its files no longer change.
+3. Copy the files into the running application, from its **Terminal** tab or with a tool of its own, such as an export it can import. The volume's name on the server is `sk-vol-…`, as `docker volume ls` shows there.
+4. Check the application on its new name before you switch the domain.
+
+From then on, each deployment of this application stops it for a moment: visitors see a maintenance page while the new release starts, since two releases must never write the same files.
+
+## 5. Switch the domain
 
 1. A day before, lower the TTL of your domain's DNS record, for example to 300 seconds.
 2. Add your domain to `domains`, and deploy that change:
