@@ -24,6 +24,7 @@ import { TenantAccess } from '../../organizations/application/tenant-access';
 import {
   agentsWithoutDatabases,
   ask,
+  copyRunning,
   type Database,
   databaseContainer,
   type DatabaseOperation,
@@ -162,9 +163,11 @@ export class DatabaseCommands {
     now = new Date(),
   ): Promise<DatabaseView> {
     return this.scoped(context, 'deploy.run', target, async () => {
+      await this.store.lock(id);
       const { database, place } = await this.found(target, id);
       const state = ask(database.state, operation);
       if (place.nodeRemoved) throw SERVER_REMOVED();
+      if (await this.store.copying(id)) throw copyRunning();
       if (operation !== 'stop') await this.assertAgent(target.organizationId, place.nodeId);
       const next = { state, failure: null, operation: database.operation + 1 };
       // Another operation came first: what it left is read again and refused as such.

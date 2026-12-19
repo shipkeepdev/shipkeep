@@ -9,6 +9,7 @@ import {
   type ObservedState,
   stopReason,
 } from '../../deployments/domain/observations';
+import { COPYING } from '../../backups/domain/backup';
 import type { DatabaseStore, StoredDatabase } from '../application/ports';
 import {
   type Database,
@@ -75,7 +76,8 @@ export class PrismaDatabaseStore implements DatabaseStore {
   }
 
   async find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined> {
-    return (await this.read({ ...target, id }, 1)).at(0);
+    const { organizationId, projectId, environmentId } = target;
+    return (await this.read({ organizationId, projectId, environmentId, id }, 1)).at(0);
   }
 
   async byId(id: string): Promise<StoredDatabase | undefined> {
@@ -85,6 +87,19 @@ export class PrismaDatabaseStore implements DatabaseStore {
   list(target: DatabaseTarget): Promise<StoredDatabase[]> {
     const { organizationId, projectId, environmentId } = target;
     return this.read({ organizationId, projectId, environmentId }, MAX_LISTED);
+  }
+
+  async lock(id: string): Promise<void> {
+    await this.unitOfWork.client.$queryRaw`
+      SELECT id FROM databases WHERE id = ${id}::uuid FOR UPDATE`;
+  }
+
+  async copying(id: string): Promise<boolean> {
+    const underway = await this.unitOfWork.client.backup.findFirst({
+      where: { databaseId: id, state: { in: [...COPYING] } },
+      select: { id: true },
+    });
+    return underway !== null;
   }
 
   async move(

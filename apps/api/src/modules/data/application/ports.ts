@@ -32,6 +32,13 @@ export interface DatabaseStore {
   find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined>;
   byId(id: string): Promise<StoredDatabase | undefined>;
   list(target: DatabaseTarget): Promise<StoredDatabase[]>;
+  /** Keeps its state as it is read from now on, until the transaction ends. */
+  lock(id: string): Promise<void>;
+  /**
+   * Whether its server may be copying it for a backup: it is then neither stopped nor changed. With
+   * `lock` first, no backup starts in between.
+   */
+  copying(id: string): Promise<boolean>;
   /**
    * Moves the database from the state and operation it was read in; false when another change came
    * first. A new operation has its own number and time.
