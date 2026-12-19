@@ -401,8 +401,8 @@ export class AgentActions {
 
   /**
    * Takes the passwords out of a `ConfigureDatabase` that has ended, the random bytes out of a
-   * `DumpDatabase`, and the target's key out of a `RestoreDatabase` with them, in the transaction
-   * that ends it (ADR 0038, sections 4, 6 and 7): the queue keeps its history, encrypted, and no
+   * `DumpDatabase`, and the target's key and the login's password out of a `RestoreDatabase` with
+   * them, in the transaction that ends it (ADR 0038, sections 4, 6 and 7): the queue keeps its history, encrypted, and no
    * secret with it. An expired `ConfigureDatabase` or `RestoreDatabase` is not sent again, since it
    * has nothing to undo (`deliverable`); an expired dump is, as it was.
    */
@@ -414,6 +414,7 @@ export class AgentActions {
     else if (request.action.case === 'restoreDatabase' && request.action.value.s3Target) {
       request.action.value.s3Target.identity = '';
       request.action.value.s3Target.firstLine = '';
+      if (request.action.value.login) request.action.value.login.password = '';
     } else if (
       request.action.case === 'dumpDatabase' &&
       request.action.value.s3Target &&

@@ -355,7 +355,7 @@ func TestRealPostgreSQLHoldingNothing(t *testing.T) {
 			ask := func() string {
 				t.Helper()
 				settings := databaseSettings{engine: DockerExec(agent.engine), timeout: time.Minute, readiness: time.Minute, poll: time.Second, ending: 10 * time.Second}
-				output, code, err := settings.run(t.Context(), id, postgresClient(), []byte(postgresEmpty("app")))
+				output, code, err := settings.run(t.Context(), id, postgresClient(), []byte(postgresEmpty("app")), maxDatabaseOutput)
 				if err != nil || code != 0 {
 					t.Fatalf("%q, code %d, %v", output, code, err)
 				}

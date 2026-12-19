@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
@@ -36,17 +35,24 @@ func (s *databaseSettings) restoreHandler() Handler {
 func restoreDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (journal.Plan, error) {
 	action := req.GetRestoreDatabase()
 	ref, database, id := action.GetContainerId(), action.GetDatabase(), req.GetActionId()
-	engine, err := engineName(action.GetEngine())
+	engine, err := knownEngine(action.GetEngine())
 	if err != nil {
 		return journal.Plan{}, err
 	}
+	var login *databaseLogin
+	if action.GetLogin() != nil {
+		valid, err := validLogin(engine, action.GetLogin())
+		if err != nil {
+			return journal.Plan{}, err
+		}
+		login = &valid
+	}
 	backup, err := transfer.NewRestore(id, action.GetS3Target(), action.GetExpectedSizeBytes(), action.GetExpectedSha256())
-	if err != nil || !containerRef.MatchString(ref) || !databaseName.MatchString(database) || postgresKeeps(database) ||
-		!strings.HasPrefix(backup.Subject(), engine+"-") {
+	if err != nil || !containerRef.MatchString(ref) || !validDatabase(engine, database) || !engine.restoresUnder(login) ||
+		!strings.HasPrefix(backup.Subject(), engine.name()+"-") {
 		return journal.Plan{}, errInput
 	}
-	// idle: this process ran the step, and never got to pg_restore. One that stopped tells the next
-	// nothing.
+	// idle: this process ran the step, and never got to the tool. One that stopped tells the next nothing.
 	idle := false
 	return journal.Plan{Version: "restore-database-v1", Lane: journal.CopyLane, Steps: []journal.Step{{
 		Name: "restore",
@@ -55,35 +61,37 @@ func restoreDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (jo
 		Interrupted: causeCopyInterrupted,
 		Apply: func(ctx context.Context) (journal.Outcome, error) {
 			idle = true
-			return settings.restore(ctx, ref, engine, database, id, backup, func() { idle = false })
+			return settings.restore(ctx, ref, engine, database, login, id, backup, func() { idle = false })
 		},
 		Compensate: func(ctx context.Context) error {
 			if idle {
 				return nil
 			}
-			return settings.endCopy(ctx, ref, engine, postgresEndRestore(database, id))
+			return settings.endCopy(ctx, ref, engine, func(ctx context.Context, client databaseClient) error {
+				return engine.endRestore(ctx, client, database, login, id)
+			})
 		},
 	}}}, nil
 }
 
 // restore marks the database as being copied, asks whether it is ready and empty, then gives it the
 // backup. It calls begins just before the engine's tool does.
-func (s *databaseSettings) restore(ctx context.Context, ref, engine, database, id string, backup transfer.Restore, begins func()) (journal.Outcome, error) {
+func (s *databaseSettings) restore(ctx context.Context, ref string, engine databaseEngine, database string, login *databaseLogin, id string, backup transfer.Restore, begins func()) (journal.Outcome, error) {
 	container, done, err := s.copied(ctx, ref, engine)
 	if err != nil {
 		return journal.Outcome{}, err
 	}
 	defer done()
-	var login string
-	if _, err := s.ask(ctx, ref, engine, func() ([]byte, error) { return []byte(postgresEmpty(database)), nil }, func(output string, code int) error {
-		login, err = postgresEmptyAnswer(database, output, code)
+	var tool docker.ExecConfig
+	if _, err := s.ask(ctx, ref, engine, func(ctx context.Context, client databaseClient) (err error) {
+		tool, err = engine.restore(ctx, client, database, login, id)
 		return err
 	}); err != nil {
 		return journal.Outcome{}, err
 	}
 	result, err := s.archiver.Download(ctx, backup, func(ctx context.Context, archive io.ReadCloser) error {
 		begins()
-		return s.feed(ctx, container.ID, postgresRestore(database, login, id), archive)
+		return s.feed(ctx, container.ID, tool, engine.restoreCause, archive)
 	})
 	if err != nil {
 		return journal.Outcome{}, fmt.Errorf("restore the database: %w", err)
@@ -92,7 +100,7 @@ func (s *databaseSettings) restore(ctx context.Context, ref, engine, database, i
 }
 
 // copied is the running database ref names, marked as being copied until done.
-func (s *databaseSettings) copied(ctx context.Context, ref, engine string) (docker.Container, func(), error) {
+func (s *databaseSettings) copied(ctx context.Context, ref string, engine databaseEngine) (docker.Container, func(), error) {
 	container, err := s.database(ctx, ref, engine)
 	if err != nil {
 		return docker.Container{}, nil, err
@@ -106,8 +114,8 @@ func (s *databaseSettings) copied(ctx context.Context, ref, engine string) (dock
 
 // feed gives archive to a tool in the container. It returns no error only when the tool ended with 0
 // after it was given all of it. When the archive fails, the tool's input ends early: one that writes
-// in a single transaction then changes nothing.
-func (s *databaseSettings) feed(ctx context.Context, container string, tool docker.ExecConfig, archive io.ReadCloser) error {
+// in a single transaction then changes nothing. cause reads what the tool said of its failure.
+func (s *databaseSettings) feed(ctx context.Context, container string, tool docker.ExecConfig, cause func(said string) string, archive io.ReadCloser) error {
 	failed := causeError{cause: causeRestoreFailed}
 	instance, err := s.engine.CreateExec(ctx, container, tool)
 	if err != nil {
@@ -137,13 +145,13 @@ func (s *databaseSettings) feed(ctx context.Context, container string, tool dock
 		// when it ended by itself.
 		_ = attached.Close()
 		listened := <-ended
-		return errors.Join(said.failure(), err, listened)
+		return errors.Join(causeError{cause: cause(said.String())}, err, listened)
 	}
 	if err := <-ended; err != nil {
 		return errors.Join(failed, err)
 	}
 	if code, err := s.exitCode(ctx, instance.ID); err != nil || code != 0 {
-		return errors.Join(said.failure(), err)
+		return errors.Join(causeError{cause: cause(said.String())}, err)
 	}
 	return nil
 }
@@ -157,9 +165,12 @@ func (i attachedInput) Write(data []byte) (int, error) { return i.exec.Write(dat
 // fixed cause to give, and is then dropped.
 type lastWords struct{ text []byte }
 
-// toolError is what pg_restore itself says of an error. The statement it was running comes after it, on
-// lines of its own, and can say anything.
-var toolError = regexp.MustCompile(`(?m)^pg_restore: error: .*$`)
+func (w *lastWords) String() string { return string(w.text) }
+
+func (w *lastWords) add(data []byte) {
+	w.text = append(w.text, data...)
+	w.text = w.text[max(0, len(w.text)-maxSaid):]
+}
 
 // listen reads what the tool says until it ends.
 func (w *lastWords) listen(attached AttachedExec) error {
@@ -171,20 +182,6 @@ func (w *lastWords) listen(attached AttachedExec) error {
 		if err != nil {
 			return fmt.Errorf("read the client: %w", err)
 		}
-		w.text = append(w.text, data...)
-		w.text = w.text[max(0, len(w.text)-maxSaid):]
-	}
-}
-
-// failure is why the tool failed, as far as a fixed text can say. Ask once listen returned.
-func (w *lastWords) failure() error {
-	text := strings.Join(toolError.FindAllString(string(w.text), -1), "\n")
-	switch {
-	case strings.Contains(text, "No space left on device"):
-		return causeError{cause: docker.CauseDiskFull}
-	case strings.Contains(text, "permission denied"), strings.Contains(text, "must be superuser"):
-		return causeError{cause: causeRestoreDenied}
-	default:
-		return causeError{cause: causeRestoreFailed}
+		w.add(data)
 	}
 }

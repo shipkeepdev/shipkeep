@@ -5,7 +5,6 @@ import {
   ask,
   connectionString,
   databaseContainer,
-  dataPath,
   DATABASE_STATES,
   type DatabaseOperation,
   imageVersion,
@@ -16,7 +15,6 @@ import {
   nextLogin,
   outcomeOf,
   runsDatabases,
-  sharedMemoryBytes,
 } from './database';
 
 const GiB = 2 ** 30;
@@ -121,6 +119,20 @@ describe('a new database', () => {
     expect(newDatabase({ name: 'old', engine: 'postgresql', major: '16' }).image).toMatch(
       /^postgres:16\./,
     );
+    expect(newDatabase({ name: 'shop-db', engine: 'mysql' })).toMatchObject({
+      major: '9.7',
+      image: expect.stringMatching(/^mysql:9\.7\./) as string,
+    });
+  });
+
+  it('has the least memory its engine runs with', () => {
+    const created = (engine: string, memoryBytes: number) => () =>
+      newDatabase({ name: 'shop-db', engine, memoryBytes });
+    expect(created('mariadb', 2 ** 28)().memoryBytes).toBe(2 ** 28);
+    expect(created('mysql', 2 ** 29)().memoryBytes).toBe(2 ** 29);
+    expect(created('mysql', 2 ** 28)).toThrow(
+      'memoryBytes is a whole number from 536870912 to 1099511627776 for MySQL.',
+    );
   });
 
   it.each([
@@ -129,6 +141,8 @@ describe('a new database', () => {
     [{ name: 'ab' }, 'invalid_database_name'],
     [{ engine: 'mongodb' }, 'invalid_database_engine'],
     [{ major: '15' }, 'invalid_database_version'],
+    [{ engine: 'mysql', major: '18' }, 'invalid_database_version'],
+    [{ engine: 'mysql', major: '9.8' }, 'invalid_database_version'],
     [{ cpuMillis: 99 }, 'invalid_database_size'],
     [{ memoryBytes: 2 ** 27 }, 'invalid_database_size'],
     [{ memoryBytes: GiB + 0.5 }, 'invalid_database_size'],
@@ -151,29 +165,31 @@ describe('a new database', () => {
   });
 
   it('replaces its login with one of another name, whose sessions end with it', () => {
-    expect(nextLogin(['app'])).toBe('app_2');
-    expect(nextLogin(['app_2'])).toBe('app');
+    const next = (...used: string[]) => nextLogin('postgresql', used);
+    expect(next('app')).toBe('app_2');
+    expect(next('app_2')).toBe('app');
     // Two are left of a rotation that did not finish.
-    expect(nextLogin(['app', 'app_2'])).toBe('app_3');
+    expect(next('app', 'app_2')).toBe('app_3');
+  });
+
+  it('keeps its login where the engine takes two passwords for one', () => {
+    for (const engine of ['mysql', 'mariadb'])
+      expect(nextLogin(engine, ['app', 'app'])).toBe('app');
   });
 
   it('is connected to with one URL, which nothing shows', () => {
     const login = { name: 'app', password: new Secret('fixture') };
-    const url = connectionString({ name: 'billing-db' }, 'production.shop.internal', login);
+    const to = (engine: string) =>
+      connectionString({ name: 'billing-db', engine }, 'production.shop.internal', login);
+    const url = to('postgresql');
     expect(url.expose()).toBe(
       'postgresql://app:fixture@billing-db.production.shop.internal:5432/app',
     );
     expect(`${String(url)} ${JSON.stringify({ url })}`).not.toContain('fixture');
-  });
-
-  it('keeps its data where its image does, with shared memory inside its limit', () => {
-    expect(['16', '17', '18', '19'].map(dataPath)).toEqual([
-      '/var/lib/postgresql/data',
-      '/var/lib/postgresql/data',
-      '/var/lib/postgresql',
-      '/var/lib/postgresql',
-    ]);
-    expect([GiB / 4, GiB, 100 * GiB].map(sharedMemoryBytes)).toEqual([GiB / 16, GiB / 4, GiB]);
+    for (const engine of ['mysql', 'mariadb'])
+      expect(to(engine).expose()).toBe(
+        'mysql://app:fixture@billing-db.production.shop.internal:3306/app',
+      );
   });
 
   it('has a container named after it, unlike any replica', () => {

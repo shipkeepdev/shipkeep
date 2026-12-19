@@ -58,6 +58,9 @@ describe('databases over HTTP with PostgreSQL', () => {
     for (const [body, status] of [
       [{ name: 'orders-db', engine: 'mongodb' }, 400],
       [{ name: 'orders-db', major: '12' }, 400],
+      [{ name: 'orders-db', engine: 'mysql', major: '18' }, 400],
+      // MySQL runs with 512 MiB at least, where the others take 256.
+      [{ name: 'orders-db', engine: 'mysql', memoryBytes: 2 ** 28 }, 400],
       [{ name: 'Orders' }, 400],
       [{ name: 'orders-db', cpuMillis: 1 }, 400],
       [{ name: 'orders-db', password: 'mine' }, 400],
@@ -65,6 +68,24 @@ describe('databases over HTTP with PostgreSQL', () => {
     ] as const)
       await create(body).expect(status);
     expect((await admin.query('SELECT 1 FROM databases')).rowCount).toBe(0);
+  });
+
+  it('lists the engines it offers to whoever reads the environment', async () => {
+    const path = `${fixture.environment}/database-engines`;
+    const { body } = await fixture.get(path, 'environmentViewer').expect(200);
+    const { items } = body as {
+      items: { id: string; versions: { major: string; version: string }[] }[];
+    };
+    expect(items.map(({ id }) => id)).toEqual(['postgresql', 'mysql', 'mariadb']);
+    expect(items[1]).toMatchObject({
+      name: 'MySQL',
+      license: 'GPL-2.0',
+      port: 3306,
+      minMemoryBytes: 2 ** 29,
+    });
+    for (const { versions } of items)
+      for (const { major, version } of versions) expect(version.startsWith(`${major}.`)).toBe(true);
+    await fixture.get(path, 'outsider').expect(404);
   });
 
   it('names the server to upgrade instead of asking an older agent', async () => {

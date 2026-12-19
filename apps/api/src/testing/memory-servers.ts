@@ -16,6 +16,7 @@ interface Container {
 /** What a volume holds: nothing, an engine's empty database, or the text a test gave it. */
 const NOTHING = '';
 const EMPTY = 'an empty database';
+const PART = 'part of a backup';
 
 /**
  * Servers in memory that do what a control plane asks of them about databases, as the agent does:
@@ -33,6 +34,9 @@ export class MemoryServers {
   readonly away = new Set<string>();
   /** In place of doing an action: what its server answers. */
   refuse: (action: Action, key: string, nodeId: string) => string | undefined = () => undefined;
+
+  /** Why a restore ends once part of the backup is there, where nothing undoes it (MySQL, MariaDB). */
+  stopsHalfway: string | undefined;
 
   constructor(
     private readonly fixture: TenantHttpFixture,
@@ -136,8 +140,8 @@ export class MemoryServers {
         const container = containers.get(action.value.containerId);
         if (!container?.running || !container.logins.length) throw new Error('restored too early');
         if (volumes.get(container.volume) !== EMPTY) return 'the database already holds something';
-        volumes.set(container.volume, this.backup);
-        return undefined;
+        volumes.set(container.volume, this.stopsHalfway ? PART : this.backup);
+        return this.stopsHalfway;
       }
       default:
         return undefined;

@@ -46,9 +46,9 @@ const AGAIN_MS = 15_000;
 const SERVER_PATIENCE_MS = 60 * 60_000;
 
 /**
- * The restores after which the volume may hold part of the backup, or all of it: one whose end is not
- * known, and one that found something there. Any other was undone: it is a single transaction
- * (SPEC 3.3). Should that prove wrong, the next try finds the volume not empty, and this says so.
+ * The restores after which the volume may hold part of the backup, or all of it, where a restore is a
+ * single transaction (SPEC 3.3): one whose end is not known, and one that found something there. Any
+ * other was undone. Should that prove wrong, the next try finds the volume not empty, and this says so.
  */
 const SOILING: ReadonlySet<ActionReason | null> = new Set([
   null,
@@ -61,6 +61,8 @@ const SOILING: ReadonlySet<ActionReason | null> = new Set([
 
 export interface DatabaseContext {
   readonly state: DatabaseState;
+  /** A restore that fails leaves nothing. Where it is no single transaction, any may leave a part. */
+  readonly restoresWhole: boolean;
   /** When its operation was asked. */
   readonly startedAt: Date;
   /** When its server was last heard of. */
@@ -99,12 +101,16 @@ const IN_FLIGHT: ReadonlySet<StepOutcome['state']> = new Set([
   'running',
   'compensating',
 ]);
+/** Its server may still do it. */
+export function underway({ state }: StepOutcome): boolean {
+  return IN_FLIGHT.has(state);
+}
 
 /**
  * The next thing a database's operation needs, as a pure function of what was observed: it resumes
  * after any restart. A step that fails ends the operation and undoes nothing: the next start or stop
  * begins again from whatever is on the server. An update alone is undone (ADR 0038, section 2): the
- * previous image runs again on the same volume, which every minor of a PostgreSQL major reads.
+ * previous image runs again on the same volume, which every minor of a major reads.
  */
 export function planDatabase(context: DatabaseContext, now: Date): DatabaseDecision {
   const { state } = context;
@@ -145,7 +151,8 @@ export function planRestore(
       : { kind: 'wait' };
   }
   const { step, failure } = walked;
-  const soiled = step === 'restore' && SOILING.has(outcome?.reason ?? null);
+  const soiled =
+    step === 'restore' && (!context.restoresWhole || SOILING.has(outcome?.reason ?? null));
   return { kind: 'settle', failure, ...(soiled ? { soiled } : {}) };
 }
 
@@ -172,7 +179,7 @@ export function walk(
           : { kind: 'wait' };
       return { kind: 'ask', step, key };
     }
-    if (IN_FLIGHT.has(outcome.state)) return { kind: 'wait' };
+    if (underway(outcome)) return { kind: 'wait' };
     if (outcome.state === 'succeeded') continue;
     if (outcome.reason === 'database_not_ready') {
       const since = (from: Date) => now.getTime() - from.getTime();

@@ -31,6 +31,8 @@ import {
   DatabasePathDto,
   organizationDatabaseDto,
   OrganizationDatabaseListDto,
+  EngineListDto,
+  engineListDto,
   RestoreBackupDto,
   RestoreInPlaceDto,
   DeleteDatabaseDto,
@@ -39,6 +41,7 @@ import {
 
 const DATABASES = ':organizationId/projects/:projectId/environments/:environmentId/databases';
 const DATABASE = `${DATABASES}/:databaseId`;
+const ENGINES = DATABASES.replace(/databases$/, 'database-engines');
 const BACKUP = DATABASES.replace(/databases$/, 'backups/:backupId');
 
 /** Managed databases (ADR 0038). No route returns a password, and none publishes a port. */
@@ -80,6 +83,15 @@ export class DatabaseController {
   ): Promise<DatabaseListDto> {
     const items = await this.databases.list(resourceContext(request), target(path));
     return { items: items.map(databaseDto) };
+  }
+
+  /** The engines and the versions a database can be created with. */
+  @Get(ENGINES)
+  @RequireTenant('environment.read', 'environment')
+  @AllowApiToken('environment.read')
+  @ApiOkResponse({ type: EngineListDto })
+  listEngines(@Param() _path: DatabaseEnvironmentPathDto): EngineListDto {
+    return engineListDto();
   }
 
   @Get(DATABASE)

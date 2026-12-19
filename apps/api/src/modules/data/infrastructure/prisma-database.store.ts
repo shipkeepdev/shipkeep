@@ -17,7 +17,6 @@ import { storedRestore } from '../../backups/infrastructure/prisma-restore.store
 import type { DatabaseBackups, DatabaseStore, StoredDatabase } from '../application/ports';
 import {
   type Database,
-  DATABASE_PORT,
   DATABASE_STATES,
   type DatabasePlace,
   type DatabaseState,
@@ -25,6 +24,7 @@ import {
   VOLUME_NAME,
 } from '../domain/database';
 import { rotationProblem } from '../domain/database-rotation';
+import { engineRuntime } from '../domain/engine-runtime';
 
 const MAX_LISTED = 200;
 const ROW = {
@@ -60,7 +60,7 @@ export class PrismaDatabaseStore implements DatabaseStore {
         nodeId: place.nodeId,
         replica: 0,
         container: place.container,
-        port: DATABASE_PORT,
+        port: engineRuntime(database.engine).port,
         cpuMillis: database.cpuMillis,
         memoryBytes: BigInt(memoryBytes),
         state: 'placed',

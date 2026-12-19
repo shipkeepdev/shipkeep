@@ -134,6 +134,7 @@ export const ACTION_REASONS = [
   'database_missing',
   'copy_running',
   'dump_failed',
+  'dump_view_broken',
   'copy_interrupted',
   'storage_refused',
   'storage_full',
@@ -193,6 +194,7 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   'a backup or a restore of it is running': 'copy_running',
   // Why a backup failed (ADR 0038, agent/internal/transfer).
   "the database's dump failed": 'dump_failed',
+  'a view of the database refers to something that no longer exists': 'dump_view_broken',
   'the agent stopped during the backup or the restore': 'copy_interrupted',
   'the storage refused the backup': 'storage_refused',
   'no space in the bucket': 'storage_full',
@@ -235,6 +237,7 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'database_missing',
   'copy_running',
   'dump_failed',
+  'dump_view_broken',
   'copy_interrupted',
   'storage_refused',
   'storage_full',
