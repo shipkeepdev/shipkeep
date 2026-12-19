@@ -64,12 +64,16 @@ export class DeploymentQueue implements DeploymentWaker, OnModuleInit, OnModuleD
       deploymentId,
       ...(failures > 0 ? { failures } : {}),
     };
-    await this.jobs.send(DEPLOYMENT_QUEUE, job, {
+    const options = {
       singletonKey: deploymentId,
-      ...(delaySeconds > 0 ? { startAfter: delaySeconds } : {}),
       // Joins the current transaction when there is one (fixed queue name and schema).
       ...(this.database.inTransaction() ? { db: fromPrisma(this.database.client) } : {}),
-    });
+    };
+    if (delaySeconds > 0)
+      await this.jobs.send(DEPLOYMENT_QUEUE, job, { ...options, startAfter: delaySeconds });
+    // Only one job waits per deployment, often a check for later (DeploymentWorker): it is brought
+    // forward, since `send` would drop this one and leave the run to that check's time.
+    else await this.jobs.upsert(DEPLOYMENT_QUEUE, job, { ...options, startAfter: 0 });
   }
 
   private async onEvent(event: DomainEvent): Promise<void> {

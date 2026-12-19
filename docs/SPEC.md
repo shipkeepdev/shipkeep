@@ -667,7 +667,7 @@ succeeded -> rolled_back (when a later rollback targets the previous release)
     - asks nothing of a server that was removed. Its unfinished actions read as expired, so a deployment never waits for it, and its replicas are marked stopped when the next deployment succeeds.
   - The worker (`DeploymentPipeline`, run from the pg-boss queue `deployment-run`):
     - The `stately` policy keeps at most one queued and one active run per deployment.
-    - Deploying and cancelling send a run in the command's transaction. Every final agent action whose key belongs to a deployment wakes it, and a run that waits on agents is checked again after 15 s.
+    - Deploying and cancelling send a run in the command's transaction. Every final agent action whose key belongs to a deployment wakes it at once, and a run that waits on agents is checked again after 15 s. The wake brings that check forward, since the queue keeps one waiting job per deployment and would drop a second one.
     - A run applies decisions until the deployment waits or finishes. The image is resolved outside any transaction. Placement uses `placeReplicas` over the nodes as they are observed, and fails with each node's rejection reason when a replica does not fit.
     - Steps are enqueued with the system actor and a one-hour deadline. Transitions compare-and-swap the state, so concurrent runs cannot both apply.
     - Audit events: `release.image_resolved`, `deployment.placed`, `deployment.advanced` (`from`, `to`), `deployment.failed` (`reason`, `routing`) and `deployment.restored` (`outcome`).
