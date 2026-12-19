@@ -92,6 +92,7 @@ type handlerOptions struct {
 	exec            *execSettings
 	databases       *databaseSettings
 	archiver        Archiver
+	volumes         VolumeEngine
 	builds          *buildSettings
 	tasks           *taskOutput
 	mesh            Mesh
@@ -224,6 +225,11 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 			handlers["dump_database"] = databases.dumpHandler()
 			handlers["restore_database"] = databases.restoreHandler()
 		}
+	}
+	if settings.volumes != nil && settings.archiver != nil {
+		volumes := &volumeSettings{engine: settings.volumes, archiver: settings.archiver, locks: settings.locks, pause: longestPause}
+		handlers["backup_volume"] = volumes.backupHandler()
+		handlers["restore_volume"] = volumes.restoreHandler()
 	}
 	return handlers
 }
