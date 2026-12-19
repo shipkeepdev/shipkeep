@@ -48,6 +48,9 @@ var Commands = []Command{
 	{Name: "db start", Args: "DATABASE", Summary: "Start a database, or try again after a failure"},
 	{Name: "db stop", Args: "DATABASE", Summary: "Stop a database; its data and its address are kept"},
 	{Name: "db restart", Args: "DATABASE", Summary: "Restart a database"},
+	{Name: "db update", Args: "DATABASE", Summary: "Update a database to the newer image of its version; it restarts"},
+	{Name: "db rotate-password", Args: "DATABASE", Summary: "Change a database's password and deploy the applications that use it again"},
+	{Name: "db delete", Args: "DATABASE", Summary: "Delete a database with its data, given its name again with --confirm"},
 	{Name: "server remove", Args: "SERVER_ID", Summary: "Remove a server, given its exact name with --confirm"},
 }
 
@@ -61,7 +64,7 @@ var usage = func() string {
 	var text strings.Builder
 	text.WriteString("Usage: shipkeep <command> [flags]\n\n")
 	for _, command := range Commands {
-		fmt.Fprintf(&text, "  %-16s %s\n", command.Name, command.Summary)
+		fmt.Fprintf(&text, "  %-18s %s\n", command.Name, command.Summary)
 	}
 	text.WriteString("\n" + usageFooter)
 	return text.String()

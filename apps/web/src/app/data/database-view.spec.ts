@@ -7,7 +7,10 @@ import {
   databaseWarning,
   engineOf,
   failureParts,
+  failureSentences,
   linkedApplications,
+  newerVersion,
+  rotationView,
 } from './database-view';
 import { DATABASE } from './database-view.spec-helpers';
 
@@ -15,9 +18,9 @@ describe('what a database can do in each state (ADR 0038)', () => {
   const actions = (state: string) => databaseState({ ...DATABASE, state }).actions;
 
   it('offers what the control plane accepts, and nothing while an operation is under way', () => {
-    expect(actions('running')).toEqual(['restart', 'stop']);
-    expect(actions('stopped')).toEqual(['start']);
-    expect(actions('failed')).toEqual(['start', 'stop']);
+    expect(actions('running')).toEqual(['restart', 'stop', 'update', 'rotate', 'delete']);
+    expect(actions('stopped')).toEqual(['start', 'delete']);
+    expect(actions('failed')).toEqual(['start', 'stop', 'delete']);
     for (const state of [
       'creating',
       'starting',
@@ -25,6 +28,7 @@ describe('what a database can do in each state (ADR 0038)', () => {
       'stopping',
       'updating',
       'rotating',
+      'deleting',
     ]) {
       expect(actions(state)).toEqual([]);
       const { underway, label } = databaseState({ ...DATABASE, state });
@@ -107,11 +111,107 @@ describe('what went wrong', () => {
       expect(failureParts(failure)).toEqual(parts);
       for (const part of parts) expect(FR[part], part).toBeTruthy();
     }
+    expect(FR['The newer version did not accept connections within 10 minutes.']).toBeTruthy();
     // A sentence of its own stays whole.
     const whole =
       'The container was not created: another container already has its name on the server.';
     expect(failureParts(whole)).toEqual([whole]);
     expect(FR[whole]).toBeTruthy();
+  });
+
+  it('reads a failed deletion and an update that did not come back, sentence by sentence', () => {
+    for (const [failure, sentences, kept] of [
+      [
+        'The data is still there. Its volume was not deleted: a container on the server still uses the volume. Delete the database again, or start it.',
+        [
+          ['The data is still there'],
+          ['Its volume was not deleted', 'a container on the server still uses the volume'],
+          ['Delete the database again, or start it'],
+        ],
+        false,
+      ],
+      [
+        'The data may still be there. Its volume was not deleted. Delete the database again, or start it.',
+        [
+          ['The data may still be there'],
+          ['Its volume was not deleted'],
+          ['Delete the database again, or start it'],
+        ],
+        false,
+      ],
+      [
+        'The container was not started: no space left on the server. The previous version did not come back either: The container was not started.',
+        [
+          ['The container was not started', 'no space left on the server'],
+          ['The previous version did not come back either', 'The container was not started'],
+        ],
+        true,
+      ],
+      [
+        'The container was not started: no space left on the server.',
+        [['The container was not started', 'no space left on the server']],
+        true,
+      ],
+    ] as const) {
+      expect(failureSentences(failure)).toEqual({ sentences, kept });
+      for (const part of sentences.flat()) expect(FR[part], part).toBeTruthy();
+    }
+    // Sentences of their own, after which nobody says that the data is kept.
+    for (const whole of [
+      'The server did not say in time whether the data is gone. Check that it is connected, then delete the database again.',
+      'The data is still there. The five minutes of the confirmation passed before the volume could be deleted. Delete the database again, with a new confirmation, or start it.',
+      'The server no longer has the volume of this database: its disk was replaced, or the volume was removed there. Nothing was started, since the database would start empty. Restore the disk of that server, then start it again.',
+    ]) {
+      expect(failureSentences(whole)).toEqual({ sentences: [[whole]], kept: false });
+      expect(FR[whole], whole).toBeTruthy();
+    }
+  });
+
+  it('says what is left of a change of password, and what to do about it', () => {
+    const applications = [
+      { name: 'web', reason: 'deployment_failed' },
+      { name: 'api', reason: 'maintenance' },
+      // Of a later release.
+      { name: 'jobs', reason: 'hibernating' },
+    ];
+    const left = rotationView({ code: 'applications_left', applications, detail: null });
+    expect(left).toMatchObject({
+      next: 'finish',
+      applications: [
+        { name: 'web', why: 'its deployment failed' },
+        { name: 'api', why: 'it is in maintenance' },
+        { name: 'jobs', why: 'it could not be deployed again' },
+      ],
+    });
+    for (const [code, next] of [
+      ['applications_cut', null],
+      ['password_not_set', 'retry'],
+      ['password_unknown', 'retry'],
+      ['old_password_kept', 'finish'],
+    ] as const) {
+      const view = rotationView({
+        code,
+        applications: [],
+        detail: "The database's login was not set.",
+      });
+      expect(view?.next, code).toBe(next);
+      expect(FR[view?.text ?? ''], code).toBeTruthy();
+    }
+    for (const { why } of left?.applications ?? []) expect(FR[why], why).toBeTruthy();
+    // One this page does not know: the sentence of the control plane is shown instead.
+    expect(rotationView({ code: 'moved', applications: [], detail: null })).toBeNull();
+  });
+
+  it('tells a newer version from the same one built again', () => {
+    const image = `postgres:18.7-trixie@sha256:${'e'.repeat(64)}`;
+    const update = { version: '18.7', image };
+    expect(newerVersion(DATABASE)).toBeNull();
+    expect(
+      newerVersion({ ...DATABASE, image: image.replace('18.7', '18.6'), update }),
+    ).toMatchObject({ values: { version: 'PostgreSQL 18.7', current: '18.6' } });
+    const again = newerVersion({ ...DATABASE, update });
+    expect(again?.values).toEqual({ version: 'PostgreSQL 18.7' });
+    for (const { t } of [again].flatMap((one) => one ?? [])) expect(FR[t]).toBeTruthy();
   });
 
   it('warns about a volume from 80 % of its size, in words a person can act on', () => {

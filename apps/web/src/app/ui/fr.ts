@@ -17,6 +17,10 @@ export const FR: Readonly<Record<string, string>> = {
   '{used} of {size} · {server}': '{used} sur {size} · {server}',
   '{used} of {size} · {server} takes nothing new':
     '{used} sur {size} · {server} ne prend plus rien de nouveau',
+  '{version} is available, and this database runs {current}.':
+    '{version} est disponible, et cette base tourne en {current}.',
+  '{version} was built again, with the fixes of the system under it.':
+    "{version} a été reconstruite, avec les correctifs du système qu'elle contient.",
   '+{n} more': '+{n} de plus',
   ', expires': ', expire le',
   ", then review your changes. Saving does not deploy them. Reference secrets by name; keep their values in the environment's Secrets section.":
@@ -108,8 +112,13 @@ export const FR: Readonly<Record<string, string>> = {
     'De 3 à 40 minuscules, chiffres et tirets, en commençant par une lettre. Il fait partie de son adresse, pour toujours.',
   '3. Start shipkeep-agent. It checks the fingerprint, enrolls, then deletes the token.':
     "3. Démarrez shipkeep-agent. Il vérifie l'empreinte, s'inscrit, puis supprime le jeton.",
+  'a container on the server still uses the volume':
+    'un conteneur du serveur utilise encore le volume',
+  'A copy of this database is under way. Try again once it has ended.':
+    "Une copie de cette base est en cours. Réessayez une fois qu'elle est terminée.",
   'A database lives in an environment: create a project and an environment first.':
     "Une base vit dans un environnement : créez d'abord un projet et un environnement.",
+  'a quota refused its deployment': 'un quota a refusé son déploiement',
   'action deadline exceeded': "l'action n'a pas fini à temps",
   'action failed': "l'action a échoué",
   'action not supported by this agent': 'son agent ne connaît pas cette action',
@@ -126,7 +135,9 @@ export const FR: Readonly<Record<string, string>> = {
   'As the image names it, with its port if it has one. Docker Hub is docker.io.':
     "Tel que l'image le nomme, avec son port s'il en a un. Docker Hub s'écrit docker.io.",
   B: 'o',
+  'Change the password': 'Changer le mot de passe',
   'changing its password': 'changement du mot de passe',
+  'Changing…': 'Changement…',
   'Choose where images come from': "Choisir d'où viennent les images",
   'Another admin becomes an owner, and you become an admin.':
     'Un autre admin devient propriétaire, et vous devenez admin.',
@@ -139,13 +150,20 @@ export const FR: Readonly<Record<string, string>> = {
     'Les applications et leur configuration sont copiées, sans être déployées. Les domaines, les valeurs des secrets et les données restent ici : définissez les secrets dans le nouvel environnement avant de déployer.',
   'Clone {name}': 'Cloner {name}',
   'Cloning…': 'Clonage…',
+  'Database name': 'Nom de la base',
   'Database not found': 'Base introuvable',
   'Database sections': 'Sections de la base',
+  'Delete the database': 'Supprimer la base',
+  'Delete the database again, or start it': 'Supprimez la base à nouveau, ou démarrez-la',
+  'Deletes its container and its volume, with all its data.':
+    'Supprime son conteneur et son volume, avec toutes ses données.',
+  deleting: 'suppression',
   'Deployments in the last hour': 'Déploiements de la dernière heure',
   'Deployments of this organization pull private images with the credentials stored for the registry of the image. A password is encrypted and never shown again: it can only be replaced.':
     "Les déploiements de cette organisation récupèrent les images privées avec les identifiants enregistrés pour le registre de l'image. Un mot de passe est chiffré et n'est plus jamais affiché : il peut seulement être remplacé.",
   'Find a page, project, environment, application, server or member':
     'Trouver une page, un projet, un environnement, une application, un serveur ou un membre',
+  'Finish the change': 'Terminer le changement',
   'Four steps. {done} of 4 done.': 'Quatre étapes. {done} sur 4 faites.',
   'From {min} to {max}': 'De {min} à {max}',
   'From a shipkeep.yml with an image, in an environment of a project.':
@@ -157,19 +175,28 @@ export const FR: Readonly<Record<string, string>> = {
   'it cannot run this database': 'il ne peut pas faire tourner cette base',
   "it cannot serve this environment's private network now":
     "il ne peut pas servir le réseau privé de cet environnement pour l'instant",
+  'it could not be deployed again': "elle n'a pas pu être redéployée",
   'It does not run: start it from the top of the page.':
     'Elle ne tourne pas : démarrez-la en haut de la page.',
   'it has no private address left for this environment':
     "il n'a plus d'adresse privée pour cet environnement",
+  'it is in maintenance': 'elle est en maintenance',
   'it is not ready: its agent does not answer': "il n'est pas prêt : son agent ne répond pas",
   'It keeps the data, and the database stays on it.':
     'Il garde les données, et la base reste dessus.',
+  'It leaked': 'Il a fuité',
   'It runs on one of your servers, and only its environment reaches it.':
     'Elle tourne sur un de vos serveurs, et seul son environnement la joint.',
   'Its administrator creates accounts and resets passwords, on the server that runs Shipkeep.':
     'Son administrateur crée les comptes et réinitialise les mots de passe, sur le serveur qui exécute Shipkeep.',
+  'Its volume was not deleted': "Son volume n'a pas été supprimé",
+  'Keep the current one': "Garder l'actuel",
+  'Keep the database': 'Garder la base',
   'Keep them': 'Les garder',
   KiB: 'Kio',
+  Later: 'Plus tard',
+  'Linked apps lose their connection while it restarts. If the new version does not run, the one it has comes back.':
+    "Les apps liées perdent leur connexion pendant qu'elle redémarre. Si la nouvelle version ne tourne pas, l'actuelle revient.",
   'Linked apps lose their connection. Its data, its address and its place on the server are kept.':
     'Les apps liées perdront leur connexion. Ses données, son adresse et sa place sur le serveur sont conservées.',
   'Linked apps receive the whole address in the variable they name, at their next deployment. The password is never shown in the interface.':
@@ -253,6 +280,10 @@ export const FR: Readonly<Record<string, string>> = {
   'The container was not stopped': "Le conteneur n'a pas été arrêté",
   'The data applications and databases keep on this server, measured about every ten minutes.':
     'Les données que les applications et les bases gardent sur ce serveur, mesurées toutes les dix minutes environ.',
+  'The data is still there': 'Les données sont toujours là',
+  'The data is still there. The five minutes of the confirmation passed before the volume could be deleted. Delete the database again, with a new confirmation, or start it.':
+    'Les données sont toujours là. Les cinq minutes de la confirmation sont passées avant que le volume puisse être supprimé. Supprimez la base à nouveau, avec une nouvelle confirmation, ou démarrez-la.',
+  'The data may still be there': 'Les données sont peut-être encore là',
   'The database did not accept connections within 10 minutes. It may still be recovering from a crash, or its data directory may be damaged: check its logs, then start it again.':
     "La base n'a pas accepté de connexion en 10 minutes. Elle se remet peut-être encore d'un arrêt brutal, ou son dossier de données est endommagé : consultez ses logs, puis démarrez-la à nouveau.",
   'the database does not exist in its container': "la base n'existe pas dans son conteneur",
@@ -267,11 +298,23 @@ export const FR: Readonly<Record<string, string>> = {
     'Les images de cette organisation remplissent son quota de registre. Les déploiements qui construisent attendent que la rétention des images libère de la place ; les retours arrière fonctionnent toujours.',
   'The last operation of this database failed: start it.':
     'La dernière opération de cette base a échoué : démarrez-la.',
+  'The last update was undone: the database runs the image it had.':
+    "La dernière mise à jour a été annulée : la base tourne sur l'image qu'elle avait.",
   'The members could not be read. Try again.': "Les membres n'ont pas pu être lus. Réessayez.",
   "The name of this environment, or its project's slug, cannot be part of an address: each starts with a letter and has at most 40 lowercase letters, digits and hyphens. Rename it, then create the database.":
     "Le nom de cet environnement, ou le slug de son projet, ne peut pas faire partie d'une adresse : chacun commence par une lettre et a au plus 40 minuscules, chiffres et tirets. Renommez-le, puis créez la base.",
+  'The newer version did not accept connections within 10 minutes.':
+    "La nouvelle version n'a pas accepté de connexion en 10 minutes.",
   'The next deployment that must pull a private image from this registry will fail. Containers that already run are not affected.':
     'Le prochain déploiement qui devra récupérer une image privée de ce registre échouera. Les conteneurs déjà en marche ne sont pas touchés.',
+  'The old password is refused at once. Linked apps are without the database until they have been deployed again, which starts right after.':
+    "L'ancien mot de passe est refusé tout de suite. Les apps liées n'ont plus accès à la base tant qu'elles n'ont pas été redéployées, ce qui commence aussitôt.",
+  'The old password no longer works, and these apps still use it: they are without this database until you deploy them.':
+    "L'ancien mot de passe ne fonctionne plus, et ces apps l'utilisent encore : elles n'ont plus accès à cette base tant que vous ne les déployez pas.",
+  'The old password still works, because these apps still use it. Deploy them, then finish the change.':
+    "L'ancien mot de passe fonctionne toujours, car ces apps l'utilisent encore. Déployez-les, puis terminez le changement.",
+  'The old password works until each of them has been deployed again with the new one.':
+    "L'ancien mot de passe fonctionne jusqu'à ce que chacune ait été redéployée avec le nouveau.",
   'The one-command installer needs HTTPS and a production build. Set this server up by hand:':
     "L'installeur en une commande demande HTTPS et un build de production. Configurez ce serveur à la main :",
   '3. Start shipkeep-agent. It verifies the fingerprint, enrolls, then deletes the token.':
@@ -812,6 +855,7 @@ export const FR: Readonly<Record<string, string>> = {
   Guest: 'Invité',
   'HMAC-SHA256 · X-Shipkeep-Signature header': 'HMAC-SHA256 · en-tête X-Shipkeep-Signature',
   'HMAC-signed POST': 'POST signé HMAC',
+  'How to change it': 'Comment le changer',
   'HTTP → HTTPS redirect': 'Redirection HTTP → HTTPS',
   'Headless CMS.': 'CMS headless.',
   'Health check': 'Health check',
@@ -828,12 +872,23 @@ export const FR: Readonly<Record<string, string>> = {
   'Identity and build of the application. Every value comes from its shipkeep.yml.':
     "Identité et build de l'application. Chaque valeur vient de son shipkeep.yml.",
   'If a server fails': 'En cas de panne',
+  'The password was changed, but the old one was not removed and still works.':
+    "Le mot de passe a été changé, mais l'ancien n'a pas été retiré et fonctionne toujours.",
+  'The password was not changed, and the current one still works.':
+    "Le mot de passe n'a pas été changé, et l'actuel fonctionne toujours.",
   'The previous container was not removed': "Le conteneur précédent n'a pas été supprimé",
+  'The previous version did not come back either':
+    "La version précédente n'est pas revenue non plus",
+  'the server did not answer in time': "le serveur n'a pas répondu à temps",
   'the server did not answer in time. Check that it is connected, then try again':
     "le serveur n'a pas répondu à temps. Vérifiez qu'il est connecté, puis réessayez",
   "The server did not apply the private network set that names this environment's network within 10 minutes. Its agent may refuse it: the server's page says why it cannot serve routed networks.":
     "Le serveur n'a pas appliqué en 10 minutes le réseau privé de cet environnement. Son agent le refuse peut-être : la page du serveur dit pourquoi il ne peut pas servir de réseau routé.",
   "The server did not pull the engine's image": "Le serveur n'a pas téléchargé l'image du moteur",
+  'The server did not say in time whether the data is gone. Check that it is connected, then delete the database again.':
+    "Le serveur n'a pas dit à temps si les données ont disparu. Vérifiez qu'il est connecté, puis supprimez la base à nouveau.",
+  'The server no longer has the volume of this database: its disk was replaced, or the volume was removed there. Nothing was started, since the database would start empty. Restore the disk of that server, then start it again.':
+    "Le serveur n'a plus le volume de cette base : son disque a été remplacé, ou le volume y a été supprimé. Rien n'a été démarré, car la base démarrerait vide. Restaurez le disque de ce serveur, puis démarrez-la à nouveau.",
   'The server that holds the data of this database was removed, so it cannot run.':
     'Le serveur qui contient les données de cette base a été retiré : elle ne peut pas tourner.',
   "the server's Docker does not go through its egress proxy":
@@ -844,8 +899,12 @@ export const FR: Readonly<Record<string, string>> = {
   'The volume {name} is {percent} % full: {used} of {size}. Raise its size in shipkeep.yml and deploy, or remove files.':
     'Le volume {name} est plein à {percent} % : {used} sur {size}. Augmentez sa taille dans shipkeep.yml et déployez, ou supprimez des fichiers.',
   'the volume is not on the server any more': "le volume n'est plus sur le serveur",
+  'These apps use this database: {apps}. Remove it from their configuration and deploy them, or stop them, then delete it.':
+    'Ces apps utilisent cette base : {apps}. Retirez-la de leur configuration et déployez-les, ou arrêtez-les, puis supprimez-la.',
   'This account already owns as many organizations as it may. Ask the operator of this installation for more.':
     "Ce compte possède déjà autant d'organisations qu'il le peut. Demandez-en davantage à l'opérateur de cette installation.",
+  'This database already runs the newest version offered.':
+    'Cette base tourne déjà sur la version la plus récente proposée.',
   'This database already runs.': 'Cette base tourne déjà.',
   'This database could not be read.': "Cette base n'a pas pu être lue.",
   'This database does not exist in this environment, or you cannot see it.':
@@ -872,6 +931,8 @@ export const FR: Readonly<Record<string, string>> = {
   'This server runs them for an application of this organization, but no deployment it knows placed them here: after a restore from an older backup, they belong to deployments the backup does not know. Remove one once you have checked that it is no longer needed; its volumes stay.':
     "Ce serveur les fait tourner pour une application de cette organisation, mais aucun déploiement connu ne les y a placés : après la restauration d'une sauvegarde plus ancienne, ils appartiennent à des déploiements que la sauvegarde ne connaît pas. Supprimez-en un une fois vérifié qu'il ne sert plus ; ses volumes restent.",
   'The server removes {name} within a minute.': 'Le serveur supprime {name} dans la minute.',
+  Update: 'Mettre à jour',
+  'Update now': 'Mettre à jour maintenant',
   updating: 'mise à jour',
   Usage: 'Utilisation',
   'What its server keeps for it': 'Ce que son serveur lui réserve',
@@ -952,6 +1013,11 @@ export const FR: Readonly<Record<string, string>> = {
     'Ses certificats sont révoqués et son agent est déconnecté.',
   'Its certificates are revoked and its agent is disconnected. Its stateless instances are rescheduled elsewhere. Irreversible action: type':
     'Ses certificats sont révoqués et son agent est déconnecté. Ses instances sans état sont replacées ailleurs. Action irréversible : tapez',
+  'Its container was not removed': "Son conteneur n'a pas été supprimé",
+  'Its container was not stopped': "Son conteneur n'a pas été arrêté",
+  'Its data on {server} is deleted for good: Shipkeep keeps no copy of it.':
+    "Ses données sur {server} sont supprimées pour de bon : Shipkeep n'en garde aucune copie.",
+  'its deployment failed': 'son déploiement a échoué',
   'Its instances are rescheduled, then it leaves the fleet.':
     'Ses instances sont replacées puis il quitte la flotte.',
   'Its password is made for it and never shown: the applications that refer to it receive it.':
@@ -1762,6 +1828,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Without a heartbeat, the server becomes suspect.': 'Sans heartbeat, le serveur devient suspect.',
   'Without a heartbeat, the server becomes suspect. Routing stops sending it new requests.':
     'Sans heartbeat, le serveur devient suspect. Le routage cesse de lui envoyer de nouvelles requêtes.',
+  'Without cutting the linked apps': 'Sans couper les apps liées',
   'Without protection, developers can deploy here, set secrets and open container sessions.':
     'Sans protection, les développeurs peuvent déployer ici, définir des secrets et ouvrir des sessions dans les conteneurs.',
   'Workflow automation.': 'Automatisation de workflows.',
@@ -2333,6 +2400,10 @@ export const FR: Readonly<Record<string, string>> = {
   'Open the App on GitHub': 'Ouvrir l’App sur GitHub',
   'Back to the integrations': 'Retour aux intégrations',
   'From a GitHub repository': 'Depuis un dépôt GitHub',
+  'Its server did not say whether the password was changed. Change it again.':
+    "Son serveur n'a pas dit si le mot de passe a été changé. Changez-le à nouveau.",
+  'Its server is not connected, and only it can delete this data. Try again once it is back.':
+    "Son serveur n'est pas connecté, et lui seul peut supprimer ces données. Réessayez quand il est de retour.",
   'Its server says that its container stopped by itself. The agent starts it again; its last lines say why.':
     "Son serveur dit que son conteneur s'est arrêté de lui-même. L'agent le redémarre ; ses dernières lignes disent pourquoi.",
   'Its shipkeep.yml is the configuration. A push to the branch deploys it, unless the environment is protected.':

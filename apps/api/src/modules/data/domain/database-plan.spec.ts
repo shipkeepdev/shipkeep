@@ -107,6 +107,15 @@ describe('the steps of a database (ADR 0038)', () => {
         key: 'back:stop',
         previous: true,
       });
+      // The database runs again: nobody has to start it.
+      const steps = { 'back:stop': {}, 'back:remove': {}, 'back:create': {}, 'back:start': {} };
+      expect(
+        planDatabase(context('updating', { ...started, ...steps, 'back:configure': {} }), at(36)),
+      ).toEqual({
+        kind: 'settle',
+        failure: null,
+        undone: 'The newer version did not accept connections within 10 minutes.',
+      });
       const back = {
         ...started,
         'back:stop': {},

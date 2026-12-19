@@ -279,6 +279,67 @@ shipkeep db restart DATABASE [flags]
       how long to follow the operation (default 15m0s)
 ```
 
+## `shipkeep db update`
+
+Update a database to the newer image of its version; it restarts.
+
+```text
+shipkeep db update DATABASE [flags]
+
+  --env string
+      environment ID
+  --no-wait
+      return once the operation is asked for
+  --org string
+      organization ID
+  --project string
+      project ID
+  --timeout duration
+      how long to follow the operation (default 15m0s)
+```
+
+## `shipkeep db rotate-password`
+
+Change a database's password and deploy the applications that use it again.
+
+```text
+shipkeep db rotate-password DATABASE [flags]
+
+  --env string
+      environment ID
+  --immediately
+      after a leak: refuse the old password first; applications lose the database until they are deployed again
+  --no-wait
+      return once the operation is asked for
+  --org string
+      organization ID
+  --project string
+      project ID
+  --timeout duration
+      how long to follow the operation (default 15m0s)
+```
+
+## `shipkeep db delete`
+
+Delete a database with its data, given its name again with --confirm.
+
+```text
+shipkeep db delete DATABASE [flags]
+
+  --confirm string
+      the database's exact name; its data cannot be recovered
+  --env string
+      environment ID
+  --no-wait
+      return once the operation is asked for
+  --org string
+      organization ID
+  --project string
+      project ID
+  --timeout duration
+      how long to follow the operation (default 15m0s)
+```
+
 ## `shipkeep server remove`
 
 Remove a server, given its exact name with --confirm.

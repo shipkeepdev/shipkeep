@@ -9,7 +9,7 @@ import {
   untracked,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 
 import { PageCrumbs } from '../dashboard/page-crumbs';
@@ -26,8 +26,15 @@ import { ShellContext } from '../shell/shell-context';
 import { Brand } from '../ui/brand';
 import { I18n, LocalDate, T } from '../ui/i18n';
 
-import { type Database, type DatabaseAction, DatabaseApi } from './database-api';
+import {
+  type Database,
+  type DatabaseAction,
+  DatabaseApi,
+  type DatabaseOperation,
+} from './database-api';
+import { DatabaseDanger } from './database-danger';
 import { DatabaseMetricsPanel } from './database-metrics';
+import { DatabasePassword } from './database-password';
 import {
   configLines,
   connectionUrl,
@@ -35,9 +42,12 @@ import {
   databaseWarning,
   ENGINE_DATABASE,
   engineOf,
-  failureParts,
+  failureSentences,
   linkedApplications,
   LOGIN,
+  newerVersion,
+  refusalOf,
+  rotationView,
 } from './database-view';
 
 type SectionKey = 'general' | 'connection' | 'storage' | 'limits' | 'logs' | 'metrics' | 'danger';
@@ -61,18 +71,6 @@ const SECTIONS: readonly Section[] = [
   { k: 'danger', label: 'Danger zone', icon: 'alert-triangle', head: 'Operations' },
 ];
 
-/** Why an operation was refused, in words, by problem code (SPEC 5.4). */
-const REFUSALS: Readonly<Record<string, string>> = {
-  database_busy: 'Another operation of this database is under way. Try again once it has ended.',
-  database_running: 'This database already runs.',
-  database_stopped: 'This database is stopped.',
-  database_failed: 'The last operation of this database failed: start it.',
-  database_server_removed:
-    'The server that holds the data of this database was removed, so it cannot run.',
-  agent_upgrade_required:
-    'The agent of its server is too old to run databases. Upgrade it on the Servers page, then try again.',
-};
-
 /** How often the page reads the database again: soon while an operation is under way. */
 const UNDERWAY_MS = 3_000;
 const IDLE_MS = 30_000;
@@ -82,12 +80,23 @@ interface Field {
   readonly hint?: string;
   readonly value: string;
   readonly tag?: string;
+  readonly action?: 'rotate';
 }
 
 /** 13 Database: one managed database (ADR 0038). */
 @Component({
   selector: 'sk-database-page',
-  imports: [Brand, DatabaseMetricsPanel, Icon, LocalDate, LogsPanel, RouterLink, T],
+  imports: [
+    Brand,
+    DatabaseDanger,
+    DatabaseMetricsPanel,
+    DatabasePassword,
+    Icon,
+    LocalDate,
+    LogsPanel,
+    RouterLink,
+    T,
+  ],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './database-page.html',
@@ -113,8 +122,10 @@ export class DatabasePage {
   protected readonly sections = SECTIONS;
   protected readonly columns =
     'sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,1fr)] max-sm:grid-cols-1 max-sm:gap-1.5';
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly wanted = toSignal(
-    inject(ActivatedRoute).queryParamMap.pipe(map((params) => params.get('section'))),
+    this.route.queryParamMap.pipe(map((params) => params.get('section'))),
   );
   protected readonly section = computed(
     () => SECTIONS.find(({ k }) => k === this.wanted()) ?? SECTIONS[0],
@@ -159,10 +170,33 @@ export class DatabasePage {
   });
   protected readonly failure = computed(() => {
     const failure = this.database()?.failure;
-    if (!failure) return null;
-    const parts = failureParts(failure).map((part) => this.i18n.t(part));
-    const text = parts.join(this.i18n.language() === 'fr' ? ' : ' : ': ');
-    return text.endsWith('.') ? text : `${text}.`;
+    return failure ? { text: this.sentences(failure), kept: failureSentences(failure).kept } : null;
+  });
+  /**
+   * What did not hold while the database still runs: an update undone, a password not wholly
+   * changed. Not beside a failure, which would contradict them.
+   */
+  protected readonly undone = computed(() => {
+    const database = this.database();
+    const why = database?.state === 'failed' ? null : database?.updateFailure;
+    return why ? this.sentences(why) : null;
+  });
+  protected readonly rotation = computed(() => {
+    const database = this.database();
+    if (!database?.rotationFailure || database.state === 'failed') return null;
+    const { rotationProblem, rotationFailure } = database;
+    const view = rotationProblem && rotationView(rotationProblem);
+    return view
+      ? {
+          ...view,
+          text: this.i18n.t(view.text),
+          detail: view.detail && this.sentences(view.detail),
+        }
+      : { text: rotationFailure, detail: null, applications: [], next: 'retry' as const };
+  });
+  protected readonly newer = computed(() => {
+    const database = this.database();
+    return database && this.can('update') ? newerVersion(database) : null;
   });
   protected readonly linked = computed(() => {
     const [database, applications] = [this.database(), this.applications()];
@@ -184,6 +218,7 @@ export class DatabasePage {
             hint: 'Never shown: each application that refers to this database receives it.',
             value: '••••••••••',
             tag: 'secret',
+            action: 'rotate',
           },
         ];
       case 'connection':
@@ -213,8 +248,10 @@ export class DatabasePage {
   });
   protected readonly copied = signal<string | null>(null);
   protected readonly refusal = signal<string | null>(null);
-  /** Stopping cuts the applications: it is asked once more, in place. */
-  protected readonly stopping = signal(false);
+  /** Updating cuts the applications for a moment: it is asked once more, in place. */
+  protected readonly updating = signal(false);
+  /** The choice of how to change the password is open. */
+  protected readonly changing = signal(false);
   #revision = 0;
 
   constructor() {
@@ -227,7 +264,8 @@ export class DatabasePage {
         this.environmentName.set(null);
         this.loading.set('loading');
         this.refusal.set(null);
-        this.stopping.set(false);
+        this.updating.set(false);
+        this.changing.set(false);
         this.runner.reset();
         void this.refresh();
         void this.around();
@@ -277,18 +315,44 @@ export class DatabasePage {
     return this.state()?.actions.includes(action) ?? false;
   }
 
-  protected async operate(action: DatabaseAction): Promise<void> {
+  protected async operate(action: DatabaseOperation): Promise<void> {
     const id = this.databaseId();
-    this.refusal.set(null);
-    const outcome = await this.runner.run({ id, action }, () =>
-      this.api.operate(this.environment(), id, action),
+    await this.ask(id, { id, action }, () => this.api.operate(this.environment(), id, action));
+    this.updating.set(false);
+  }
+
+  /** Goes on with a change of password that left the old one alive: no other one is made. */
+  protected async finishRotation(): Promise<void> {
+    const id = this.databaseId();
+    await this.ask(id, { id, finish: true }, () =>
+      this.api.rotatePassword(this.environment(), id, false),
     );
-    this.stopping.set(false);
+  }
+
+  /** The password is being changed, or its choice was asked from a box of another section. */
+  protected rotated(database: Database): void {
+    this.changing.set(false);
+    if (database.id === this.databaseId()) this.database.set(database);
+  }
+
+  protected choosePassword(): void {
+    this.changing.set(true);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { section: 'general' } });
+  }
+
+  /** Its data is gone: there is nothing to show here any more. */
+  protected leave(): void {
+    void this.router.navigate(['/orgs', this.organizationId(), 'databases']);
+  }
+
+  private async ask(id: string, body: object, request: () => Promise<Database>): Promise<void> {
+    this.refusal.set(null);
+    const outcome = await this.runner.run(body, request);
     if (outcome.ok) {
       if (id === this.databaseId()) this.database.set(outcome.value);
       return;
     }
-    const known = REFUSALS[this.runner.problemCode() ?? ''] as string | undefined;
+    const known = refusalOf(this.runner.problemCode());
     if (known) {
       this.refusal.set(known);
       // Nothing happened, and the page now shows why: the next try is a new one.
@@ -315,9 +379,10 @@ export class DatabasePage {
       this.loading.set('ready');
     } catch (error: unknown) {
       if (revision !== this.#revision) return;
-      if (error instanceof IdentityRequestError && error.status === 404)
-        this.loading.set('missing');
-      else if (this.loading() !== 'ready') this.loading.set('failed');
+      if (error instanceof IdentityRequestError && error.status === 404) {
+        if (this.database()?.state === 'deleting') this.leave();
+        else this.loading.set('missing');
+      } else if (this.loading() !== 'ready') this.loading.set('failed');
     }
   }
 
@@ -332,6 +397,15 @@ export class DatabasePage {
     if (environment !== this.environment()) return;
     if (applications) this.applications.set(applications);
     if (named) this.environmentName.set(named.name);
+  }
+
+  /** A failure of the control plane, each of its parts in the interface's language. */
+  private sentences(failure: string): string {
+    const colon = this.i18n.language() === 'fr' ? ' : ' : ': ';
+    return failureSentences(failure)
+      .sentences.map((parts) => parts.map((part) => this.i18n.t(part)).join(colon))
+      .map((text) => (text.endsWith('.') ? text : `${text}.`))
+      .join(' ');
   }
 
   private cores(cpuMillis: number): string {

@@ -77,11 +77,13 @@
         @if (failure(); as why) {
           <div class="alert flex-wrap items-center" role="alert">
             <div class="flex min-w-[200px] flex-1 max-sm:basis-full flex-col gap-1">
-              <span>{{ why }}</span>
-              <span class="text-fg3">{{
-                'Nothing was undone: its data, its address and its server are kept. Starting it tries again from there.'
-                  | t
-              }}</span>
+              <span>{{ why.text }}</span>
+              @if (why.kept) {
+                <span class="text-fg3">{{
+                  'Nothing was undone: its data, its address and its server are kept. Starting it tries again from there.'
+                    | t
+                }}</span>
+              }
             </div>
             <a class="btn btn-xs" [routerLink]="[]" [queryParams]="{ section: 'logs' }">{{
               'See its logs' | t
@@ -96,6 +98,103 @@
             <a class="btn btn-xs" [routerLink]="[]" [queryParams]="{ section: 'logs' }">{{
               'See its logs' | t
             }}</a>
+          </div>
+        }
+        @if (undone(); as why) {
+          <div class="note note-warn flex-wrap items-center" role="status">
+            <span class="min-w-[200px] flex-1 max-sm:basis-full"
+              >{{ 'The last update was undone: the database runs the image it had.' | t }}
+              {{ why }}</span
+            >
+            @if (newer()) {
+              <button
+                type="button"
+                class="btn btn-xs"
+                [disabled]="busy"
+                (click)="operate('update')"
+              >
+                {{ 'Try again' | t }}
+              </button>
+            }
+          </div>
+        } @else if (newer(); as n) {
+          <div class="note flex-wrap items-center" role="status">
+            <span class="min-w-[200px] flex-1 max-sm:basis-full"
+              >{{ n.t | t: n.values }}
+              @if (updating()) {
+                {{
+                  'Linked apps lose their connection while it restarts. If the new version does not run, the one it has comes back.'
+                    | t
+                }}
+              }
+            </span>
+            @if (updating()) {
+              <span class="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  class="btn btn-xs btn-primary"
+                  [disabled]="busy"
+                  (click)="operate('update')"
+                >
+                  {{ 'Update now' | t }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-xs"
+                  [disabled]="busy"
+                  (click)="updating.set(false)"
+                >
+                  {{ 'Later' | t }}
+                </button>
+              </span>
+            } @else {
+              <button
+                type="button"
+                class="btn btn-xs"
+                [disabled]="busy"
+                (click)="updating.set(true)"
+              >
+                {{ 'Update' | t }}
+              </button>
+            }
+          </div>
+        }
+        @if (rotation(); as r) {
+          <div class="note note-warn flex-wrap items-center" role="status">
+            <div class="flex min-w-[200px] flex-1 max-sm:basis-full flex-col gap-1">
+              <span
+                >{{ r.text }}
+                @if (r.detail) {
+                  {{ r.detail }}
+                }
+              </span>
+              @if (r.applications.length) {
+                <ul class="flex flex-col gap-0.5">
+                  @for (app of r.applications; track app.name) {
+                    <li>
+                      <span class="font-mono text-[12px] text-fg">{{ app.name }}</span>
+                      <span class="ml-1.5 text-fg3">{{ app.why | t }}</span>
+                    </li>
+                  }
+                </ul>
+              }
+            </div>
+            @if (can('rotate')) {
+              @if (r.next === 'finish') {
+                <button
+                  type="button"
+                  class="btn btn-xs"
+                  [disabled]="busy"
+                  (click)="finishRotation()"
+                >
+                  {{ 'Finish the change' | t }}
+                </button>
+              } @else if (r.next === 'retry' && !changing()) {
+                <button type="button" class="btn btn-xs" (click)="choosePassword()">
+                  {{ 'Change the password' | t }}
+                </button>
+              }
+            }
           </div>
         }
         @if (warning(); as w) {
@@ -152,6 +251,16 @@
                           f.tag | t
                         }}</span>
                       }
+                      @if (f.action && can(f.action) && !changing()) {
+                        <button
+                          type="button"
+                          class="btn btn-xs -my-1 font-sans"
+                          [attr.aria-label]="'Change the password' | t"
+                          (click)="changing.set(true)"
+                        >
+                          {{ 'Change' | t }}
+                        </button>
+                      }
                     </div>
                   </div>
                 }
@@ -192,6 +301,16 @@
             }
 
             @switch (section().k) {
+              @case ('general') {
+                @if (changing() && can('rotate')) {
+                  <sk-database-password
+                    [environment]="environment()"
+                    [databaseId]="d.id"
+                    (changed)="rotated($event)"
+                    (closed)="changing.set(false)"
+                  />
+                }
+              }
               @case ('connection') {
                 <div class="note note-ours">
                   <sk-icon name="shield-lock" class="text-rose" />
@@ -263,55 +382,14 @@
                 />
               }
               @case ('danger') {
-                <!-- Its deletion takes the next row (M5.1f). -->
-                <div
-                  class="overflow-hidden rounded-2xl border border-[rgb(255_92_92/35%)] bg-black"
-                >
-                  <div class="flex items-center justify-between gap-4 px-5 py-4 max-sm:flex-wrap">
-                    <div>
-                      <div class="text-[13.5px]">{{ 'Stop the database' | t }}</div>
-                      <div class="mt-[3px] text-[12px] text-mute2">
-                        {{
-                          (can('stop')
-                            ? 'Linked apps lose their connection. Its data, its address and its place on the server are kept.'
-                            : s?.underway
-                              ? 'An operation is under way.'
-                              : 'It does not run: start it from the top of the page.'
-                          ) | t
-                        }}
-                      </div>
-                    </div>
-                    @if (stopping()) {
-                      <div class="flex flex-wrap gap-2.5">
-                        <button
-                          class="btn btn-danger"
-                          type="button"
-                          [disabled]="busy || !can('stop')"
-                          (click)="operate('stop')"
-                        >
-                          {{ (runner.busy() ? 'Stopping…' : 'Stop it now') | t }}
-                        </button>
-                        <button
-                          class="btn"
-                          type="button"
-                          [disabled]="runner.busy()"
-                          (click)="stopping.set(false)"
-                        >
-                          {{ 'Keep it running' | t }}
-                        </button>
-                      </div>
-                    } @else {
-                      <button
-                        class="btn btn-danger"
-                        type="button"
-                        [disabled]="busy || !can('stop')"
-                        (click)="stopping.set(true)"
-                      >
-                        {{ 'Stop' | t }}
-                      </button>
-                    }
-                  </div>
-                </div>
+                <sk-database-danger
+                  [environment]="environment()"
+                  [database]="d"
+                  [actions]="s?.actions ?? []"
+                  [underway]="s?.underway ?? false"
+                  (asked)="refresh()"
+                  (forgotten)="leave()"
+                />
               }
             }
           </div>

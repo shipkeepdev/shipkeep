@@ -169,6 +169,9 @@
   .btn-xs {
     @apply rounded-xl px-[11px] py-[5px] text-[11.5px] text-fg2;
   }
+  .btn-xs.btn-primary {
+    @apply text-black;
+  }
   .btn-danger {
     @apply border-[rgb(255_92_92/45%)] px-[13px] py-[7px] text-[12px] text-rose;
   }
