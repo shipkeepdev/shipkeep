@@ -552,7 +552,8 @@ export type ContainerSpec = Message<"shipkeep.agent.v1.ContainerSpec"> & {
   /**
    * A container for a restore test (ADR 0038, section 7). It has no network at all, so nothing but the
    * agent reaches it, and Docker does not start it again. It mounts scratch volumes alone, and no other
-   * container mounts one: what a scratch volume holds never came from an application.
+   * container mounts one: what a scratch volume holds never came from an application. Beside them it may
+   * mount a tmpfs.
    *
    * @generated from field: bool scratch = 25;
    */
@@ -1527,8 +1528,8 @@ export type RestoreDatabase = Message<"shipkeep.agent.v1.RestoreDatabase"> & {
   /**
    * MySQL and MariaDB only, and required there: the login of the application, as ConfigureDatabase
    * made it. The restore runs under it, and these engines let no one else in without its password.
-   * Refused for PostgreSQL, whose agent finds a login that needs none inside the container, and for
-   * Redis, where only the administrator loads a backup.
+   * Refused for PostgreSQL, whose agent finds a login that needs none inside the container, for Redis,
+   * where only the administrator loads a backup, and for MongoDB, whose agent makes a login for it.
    *
    * @generated from field: shipkeep.agent.v1.DatabaseLogin login = 8;
    */
@@ -1559,7 +1560,8 @@ export type DatabaseLogin = Message<"shipkeep.agent.v1.DatabaseLogin"> & {
    * `^[a-z][a-z0-9_]{0,30}$`, and no name the engine or the agent keeps: for PostgreSQL, `postgres`,
    * `public`, `none`, `pg_...` and `<database>_owner`; for MySQL and MariaDB, `root`, `mysql`,
    * `mariadb`, `healthcheck`, `event_scheduler`, `public`, `none`, `current_...` and `shipkeep_...`;
-   * for Redis, `default`, `shipkeep` and `shipkeep_...`.
+   * for Redis, `default`, `shipkeep` and `shipkeep_...`; for MongoDB, `admin`, `config`, `local`,
+   * `test` and `shipkeep...`.
    *
    * @generated from field: string name = 1;
    */
@@ -1589,8 +1591,7 @@ export const DatabaseLoginSchema: GenMessage<DatabaseLogin> = /*@__PURE__*/
  */
 export type ConfigureDatabase = Message<"shipkeep.agent.v1.ConfigureDatabase"> & {
   /**
-   * The engine the container was created with (`ContainerSpec.database_engine`). PostgreSQL, MySQL,
-   * MariaDB and Redis for now.
+   * The engine the container was created with (`ContainerSpec.database_engine`).
    *
    * @generated from field: shipkeep.agent.v1.DatabaseEngine engine = 1;
    */
@@ -1604,6 +1605,7 @@ export type ConfigureDatabase = Message<"shipkeep.agent.v1.ConfigureDatabase"> &
   /**
    * The database the logins own, which exists already: `^[a-z][a-z0-9_]{0,30}$`, and not one of the
    * engine's own. Redis numbers its databases, and its login has them all: the name only has to match.
+   * MongoDB makes a database when something is first written there.
    *
    * @generated from field: string database = 3;
    */
@@ -1612,11 +1614,11 @@ export type ConfigureDatabase = Message<"shipkeep.agent.v1.ConfigureDatabase"> &
   /**
    * The whole set, never a difference: 1 login, or 2 while a password is rotated.
    *
-   * PostgreSQL: two logins have distinct names. MySQL, MariaDB and Redis: they have one name and two
-   * passwords, and are then one login that accepts both, the first being its new one. The other form
-   * is refused for each engine.
+   * PostgreSQL and MongoDB: two logins have distinct names. MySQL, MariaDB and Redis: they have one
+   * name and two passwords, and are then one login that accepts both, the first being its new one. The
+   * other form is refused for each engine.
    *
-   * None of the three says which password opened a session. The open sessions of a login whose
+   * None of these three says which password opened a session. The open sessions of a login whose
    * password changes stay when one of its passwords was accepted before, and end when none was: a
    * leaked password is replaced by a single new one.
    *
@@ -1628,7 +1630,8 @@ export type ConfigureDatabase = Message<"shipkeep.agent.v1.ConfigureDatabase"> &
    * Redis only, and required there: the password of the engine's administrator, `shipkeep`, with the
    * grammar of a login's. Redis cannot keep a login to the inside of its container, so this one has a
    * password, which no application gets. The first ConfigureDatabase of a new database sets it. Refused
-   * for PostgreSQL, MySQL and MariaDB, whose administrator is let in from inside alone.
+   * for the others, whose administrator is let in from inside alone. MongoDB's has a password too, which
+   * is drawn in the container and kept on the volume: nobody gives it one.
    *
    * @generated from field: string administrator_password = 5;
    */

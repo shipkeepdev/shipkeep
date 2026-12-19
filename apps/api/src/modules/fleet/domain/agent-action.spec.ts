@@ -78,6 +78,8 @@ describe('summarizeAction', () => {
       // DumpDatabase (ADR 0038)
       "the database's dump failed": 'dump_failed',
       'a view of the database refers to something that no longer exists': 'dump_view_broken',
+      'a collection of the database was renamed during the backup': 'dump_collection_renamed',
+      'the backup lasted longer than the database keeps its changes': 'dump_outlived_changes',
       'the agent stopped during the backup or the restore': 'copy_interrupted',
       'the storage refused the backup': 'storage_refused',
       'no space in the bucket': 'storage_full',

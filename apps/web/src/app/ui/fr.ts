@@ -1739,6 +1739,8 @@ export const FR: Readonly<Record<string, string>> = {
   'backup or restore running': 'sauvegarde ou restauration en cours',
   'dump failed': 'échec de la copie de la base',
   'a view of the database is broken': 'une vue de la base est cassée',
+  'collection renamed during the backup': 'collection renommée pendant la sauvegarde',
+  'backup too long for the database': 'sauvegarde trop longue pour la base',
   'interrupted by a stop of the agent': 'interrompu par un arrêt de l’agent',
   'storage refused the backup': 'stockage : sauvegarde refusée',
   'no space in the bucket': 'plus de place dans le bucket',

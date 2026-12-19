@@ -566,7 +566,7 @@ func TestRestoreDatabaseRefusesMaliciousInput(t *testing.T) {
 	if update := restore(t, newRestoreEngine(restoreRun{}), &fakeLibrary{}, req); update.GetError() != errInvalid {
 		t.Errorf("an empty action: %v", update)
 	}
-	for _, engine := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, 99} {
+	for _, engine := range []agentv1.DatabaseEngine{6, 99} {
 		req := restoreRequest("restore:engine")
 		req.GetRestoreDatabase().Engine = engine
 		if update := restore(t, newRestoreEngine(restoreRun{}), &fakeLibrary{}, req); update.GetError() != errUnsupported {

@@ -590,7 +590,7 @@ func TestDumpDatabaseRefusesMaliciousInput(t *testing.T) {
 		t.Errorf("an empty action: %v", update)
 	}
 	// An engine this agent cannot dump yet is said to be unsupported: the server needs an upgrade.
-	for _, engine := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, 99} {
+	for _, engine := range []agentv1.DatabaseEngine{6, 99} {
 		req := dumpRequest("dump:engine")
 		req.GetDumpDatabase().Engine = engine
 		if update := dump(t, newDumpEngine(dumped), &fakeArchiver{}, req); update.GetError() != errUnsupported {

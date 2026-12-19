@@ -24,18 +24,23 @@ const causeScratch = "scratch_refused"
 func isScratch(labels map[string]string) bool { return labels[ScratchLabel] == "true" }
 
 // scratchSpec refuses a container of a restore test that could be reached, reach anything, outlive its
-// test by itself, or keep anything outside its scratch volumes.
+// test by itself, or keep anything outside its scratch volumes and its memory.
 func scratchSpec(spec *agentv1.ContainerSpec) error {
 	if spec.GetNetwork() != "" || len(spec.GetNetworkAliases()) > 0 || spec.GetIpv4Address() != "" || spec.GetDnsSearch() != "" ||
 		len(spec.GetDnsServers()) > 0 || len(spec.GetPorts()) > 0 ||
 		spec.GetDatabaseEngine() == agentv1.DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED ||
-		spec.GetRestartPolicy().GetMode() != agentv1.RestartPolicy_MODE_NEVER || len(spec.GetMounts()) == 0 {
+		spec.GetRestartPolicy().GetMode() != agentv1.RestartPolicy_MODE_NEVER {
 		return errInput
 	}
+	onVolume := false
 	for _, mount := range spec.GetMounts() {
-		if mount.GetVolumeName() == "" {
+		if mount.GetVolumeName() == "" && mount.GetTmpfs() == nil {
 			return errInput
 		}
+		onVolume = onVolume || mount.GetVolumeName() != ""
+	}
+	if !onVolume {
+		return errInput
 	}
 	return nil
 }

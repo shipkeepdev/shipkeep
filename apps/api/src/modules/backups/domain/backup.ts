@@ -22,6 +22,10 @@ const FAILURES = {
   dump_failed: "The database's dump failed. Its logs may say why.",
   dump_view_broken:
     'A view of the database refers to something that no longer exists, so the engine dumps nothing. Remove it or repair it, then back the database up.',
+  dump_collection_renamed:
+    'A collection was renamed while the database was backed up, as an aggregation that ends with $out does, and the engine cannot end a backup then.',
+  dump_outlived_changes:
+    'The backup lasted longer than the database keeps its changes, so it could not end at one instant. Back it up when less is written to it, or use a database with a larger disk.',
   database_not_ready: 'The database did not accept connections.',
   database_missing: 'The database does not exist in its container.',
   database_denied: "The database refuses its administrator's password.",
@@ -62,6 +66,7 @@ export function dumpFailure(reason: ActionReason | null): BackupFailure {
 
 /** What another attempt, from the beginning, may well not meet again. */
 export const PASSING: ReadonlySet<BackupFailure> = new Set<BackupFailure>([
+  'dump_collection_renamed',
   'copy_interrupted',
   'copy_running',
   'database_not_ready',

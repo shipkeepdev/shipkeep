@@ -27,6 +27,10 @@ const (
 	// causeDumpViewBroken: MySQL and MariaDB dump nothing of a database that has a view of something
 	// that is gone. Which view it is stays in the engine: the user asks it there.
 	causeDumpViewBroken = "dump_view_broken"
+	// causeDumpRenamed: MongoDB cannot end a dump during which a collection changed its name.
+	causeDumpRenamed = "dump_collection_renamed"
+	// causeDumpTooLong: MongoDB no longer has the changes of the moment at which the dump began.
+	causeDumpTooLong = "dump_outlived_changes"
 	// causeCopyInterrupted: the agent stopped during the copy, which nothing can take up again.
 	causeCopyInterrupted = "copy_interrupted"
 	// dumpChunk is how much of a dump is read at a time.
@@ -95,12 +99,23 @@ func (s *databaseSettings) dump(ctx context.Context, ref string, engine database
 	if err != nil {
 		return journal.Outcome{}, err
 	}
+	client := databaseClient{settings: s, container: container.ID, config: engine.client()}
+	lending, lends := engine.(lendingEngine)
 	result, err := s.archiver.Upload(ctx, job, func(ctx context.Context, archive io.Writer) error {
 		begins()
+		if lends {
+			if err := lending.lend(ctx, client, database, false); err != nil {
+				return errors.Join(causeError{cause: causeDumpFailed}, err)
+			}
+		}
 		return s.stream(ctx, container.ID, engine.dump(database, id), engine.dumpCause, archive)
 	})
 	if err != nil {
 		return journal.Outcome{}, fmt.Errorf("dump the database: %w", err)
+	}
+	if lends {
+		// The archive is whole. A login that stays opens nothing from outside, and the next copy drops it.
+		_ = lending.takeBack(ctx, client, false)
 	}
 	outcome := transferOutcome(container.ID, result)
 	// The dump is one snapshot, taken between the two counts: when they agree, so does it. The archive is
