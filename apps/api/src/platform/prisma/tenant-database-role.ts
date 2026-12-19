@@ -22,6 +22,8 @@ export const TENANT_TABLES = [
   'secrets',
   'applications',
   'volumes',
+  'databases',
+  'database_logins',
   'releases',
   'deployments',
   'allocations',

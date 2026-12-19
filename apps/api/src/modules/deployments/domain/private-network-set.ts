@@ -96,12 +96,12 @@ export interface HeldSubnet {
   readonly projectSlug: string;
 }
 
-/** An unreleased container address, with its application's name and whether it serves. */
+/** An unreleased container address, with its application's or database's name and whether it serves. */
 export interface HeldAddress {
   readonly nodeId: string;
   readonly index: number;
   readonly host: number;
-  readonly application: string | null;
+  readonly name: string | null;
   /** Its replica is placed: neither stopped nor deleted. */
   readonly placed: boolean;
   /** Placed, and last seen by its server in a state that keeps its names (keepsNames). */
@@ -240,14 +240,13 @@ export function privateNetworkSetFor(
     const mine = new Set(own.map((subnet) => `${subnet.nodeId}/${String(subnet.index)}`));
     const byLabel = new Map<string, string[]>();
     for (const address of addresses) {
-      if (!address.serving || address.application === null || !LABEL.test(address.application))
-        continue;
+      if (!address.serving || address.name === null || !LABEL.test(address.name)) continue;
       if (!mine.has(`${address.nodeId}/${String(address.index)}`)) continue;
       const subnet = subnetText(address);
       if (subnet === undefined) continue;
-      const list = byLabel.get(address.application) ?? [];
+      const list = byLabel.get(address.name) ?? [];
       list.push(containerAddressOf(subnet, address.host));
-      byLabel.set(address.application, list);
+      byLabel.set(address.name, list);
     }
     const names = [...byLabel]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
