@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { Readable } from 'node:stream';
 
 import {
   AbortMultipartUploadCommand,
@@ -7,7 +6,8 @@ import {
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
-  S3Client,
+  ListMultipartUploadsCommand,
+  ListPartsCommand,
   S3ServiceException,
   UploadPartCommand,
 } from '@aws-sdk/client-s3';
@@ -15,7 +15,6 @@ import {
 import {
   type GuardedFailure,
   GuardedHttpsError,
-  type GuardedRequest,
   type GuardedTransport,
 } from '../../../platform/net/guarded-https';
 import type { BackupTargetTester } from '../application/ports';
@@ -26,6 +25,8 @@ import {
   BackupTargetTestError,
   type BackupTestFailure,
 } from '../domain/backup-target';
+
+import { s3Connection } from './s3-connection';
 
 /** The whole test. A browser waits 20 seconds, and the answer to a creation holds its key. */
 const TEST_MS = 15_000;
@@ -50,22 +51,12 @@ const CREDENTIAL_CODES: ReadonlySet<string> = new Set([
   'RequestTimeTooSkewed',
 ]);
 
-/** A signed request, as the SDK hands it to what sends it. */
-interface SignedRequest {
-  readonly protocol: string;
-  readonly hostname: string;
-  readonly port?: number;
-  readonly path: string;
-  readonly method: string;
-  readonly query?: Readonly<Record<string, string | string[] | null>>;
-  readonly headers: Readonly<Record<string, string>>;
-  readonly body?: unknown;
-}
-type Step = 'write' | 'read' | 'delete';
+type Step = 'write' | 'list' | 'abort' | 'read' | 'delete';
 
 /**
  * The test of a backup target (ADR 0038, section 6), with the calls a backup makes: an upload in
- * parts, its completion, a read and a deletion. Every request goes through the guarded transport,
+ * parts, the lists it is checked against, its completion, a read and a deletion, then an upload
+ * that is given up. Every request goes through the guarded transport,
  * which resolves and checks the address, refuses to follow a redirect and bounds time and size.
  */
 export class S3TargetTester implements BackupTargetTester {
@@ -76,22 +67,7 @@ export class S3TargetTester implements BackupTargetTester {
     credentials: BackupCredentials,
     retention: BackupRetention,
   ): Promise<void> {
-    const guarded = new GuardedHandler(this.transport);
-    const s3 = new S3Client({
-      endpoint: location.endpoint,
-      region: location.region,
-      forcePathStyle: location.pathStyle,
-      credentials: {
-        accessKeyId: credentials.accessKeyId,
-        secretAccessKey: credentials.secretAccessKey.expose(),
-      },
-      requestHandler: guarded,
-      // One try: the person who saves the target tries again.
-      maxAttempts: 1,
-      // Not every compatible storage knows the checksums the SDK adds by default.
-      requestChecksumCalculation: 'WHEN_REQUIRED',
-      responseChecksumValidation: 'WHEN_REQUIRED',
-    });
+    const { s3, last } = s3Connection(this.transport, location, credentials);
     const deadline = { abortSignal: AbortSignal.timeout(TEST_MS) };
     const cleanup = () => ({ abortSignal: AbortSignal.timeout(CLEANUP_MS) });
     const object = {
@@ -104,7 +80,7 @@ export class S3TargetTester implements BackupTargetTester {
       try {
         return await work();
       } catch (error: unknown) {
-        throw new BackupTargetTestError(failureOf(step, error, guarded.status));
+        throw new BackupTargetTestError(failureOf(step, error, last.status));
       }
     };
     try {
@@ -113,8 +89,8 @@ export class S3TargetTester implements BackupTargetTester {
       );
       const part = { ...object, UploadId: upload.UploadId };
       try {
-        await attempt('write', async () => {
-          const { ETag } = await s3.send(
+        const { ETag } = await attempt('write', () =>
+          s3.send(
             new UploadPartCommand({
               ...part,
               PartNumber: 1,
@@ -123,15 +99,32 @@ export class S3TargetTester implements BackupTargetTester {
               ContentMD5: createHash('md5').update(content).digest('base64'),
             }),
             deadline,
-          );
-          await s3.send(
+          ),
+        );
+        // How a backup finds its upload again after a stop, and checks it before completing it.
+        const { Uploads } = await attempt('list', () =>
+          s3.send(
+            new ListMultipartUploadsCommand({ Bucket: object.Bucket, Prefix: object.Key }),
+            deadline,
+          ),
+        );
+        const { Parts } = await attempt('list', () =>
+          s3.send(new ListPartsCommand(part), deadline),
+        );
+        if (
+          !Uploads?.some(({ UploadId }) => UploadId === part.UploadId) ||
+          Parts?.at(0)?.Size !== content.length
+        )
+          throw new BackupTargetTestError('multipart_refused');
+        await attempt('write', () =>
+          s3.send(
             new CompleteMultipartUploadCommand({
               ...part,
               MultipartUpload: { Parts: [{ PartNumber: 1, ETag }] },
             }),
             deadline,
-          );
-        });
+          ),
+        );
       } catch (error: unknown) {
         await s3.send(new AbortMultipartUploadCommand(part), cleanup()).catch(() => undefined);
         throw error;
@@ -157,6 +150,12 @@ export class S3TargetTester implements BackupTargetTester {
         )
           throw error;
       }
+      const { UploadId } = await attempt('write', () =>
+        s3.send(new CreateMultipartUploadCommand(object), deadline),
+      );
+      await attempt('abort', () =>
+        s3.send(new AbortMultipartUploadCommand({ ...object, UploadId }), deadline),
+      );
     } finally {
       s3.destroy();
     }
@@ -174,60 +173,4 @@ function failureOf(step: Step, error: unknown, status: number | undefined): Back
   if (status === 404) return step === 'read' ? 'content_changed' : 'bucket_not_found';
   if (step === 'write' && (status === 405 || status === 501)) return 'multipart_refused';
   return 'storage_failed';
-}
-
-/**
- * The SDK's requests over the guarded transport. It keeps the status of the last answer: an error
- * whose body is not the XML the SDK expects has none.
- */
-class GuardedHandler {
-  status: number | undefined;
-
-  constructor(private readonly transport: GuardedTransport) {}
-
-  async handle(
-    request: SignedRequest,
-    options?: { readonly abortSignal?: unknown },
-  ): Promise<{
-    response: { statusCode: number; headers: Record<string, string>; body: Readable };
-  }> {
-    this.status = undefined;
-    const search = Object.entries(request.query ?? {})
-      .flatMap(([name, value]) =>
-        [value].flat().map((one) => `${escaped(name)}=${escaped(one ?? '')}`),
-      )
-      .join('&');
-    const host = `${request.hostname}${request.port ? `:${String(request.port)}` : ''}`;
-    const answer = await this.transport.request(
-      new URL(`${request.protocol}//${host}${request.path}${search && `?${search}`}`),
-      {
-        method: request.method as GuardedRequest['method'],
-        headers: request.headers,
-        // The test sends small values in memory, never a stream.
-        body: request.body as GuardedRequest['body'],
-        signal: options?.abortSignal instanceof AbortSignal ? options.abortSignal : undefined,
-      },
-    );
-    this.status = answer.status;
-    const headers: Record<string, string> = {};
-    for (const [name, value] of Object.entries(answer.headers))
-      if (value !== undefined) headers[name] = value;
-    return {
-      response: { statusCode: answer.status, headers, body: Readable.from([answer.body]) },
-    };
-  }
-  updateHttpClientConfig(): void {
-    // The guarded transport has no setting the SDK may change.
-  }
-  httpHandlerConfigs(): Record<string, never> {
-    return {};
-  }
-}
-
-/** Percent-encoding as AWS signatures count it: everything but letters, digits and `-._~`. */
-function escaped(text: string): string {
-  return encodeURIComponent(text).replace(
-    /[!'()*]/g,
-    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
 }
