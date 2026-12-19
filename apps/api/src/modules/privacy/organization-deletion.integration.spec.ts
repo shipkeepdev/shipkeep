@@ -344,6 +344,24 @@ describe('organization deletion against PostgreSQL', () => {
        VALUES ($1, $3, $4, 'dpa', '1', now()), ($2, $3, NULL, 'terms', '1', now())`,
       [uuidv7(), uuidv7(), fixture.actors.owner.id, organizationId],
     );
+    // So do its volumes' rows (#732), one attached and one whose application is gone: they hold
+    // back its environment and the server it removed, until the purge.
+    await admin.query(
+      `INSERT INTO volumes (id, organization_id, project_id, environment_id, application_id,
+         node_id, name, docker_name, size_bytes, detached_at, created_at, updated_at)
+       SELECT v.id, $3, $4, $5, v.application_id, n.id, 'uploads', v.docker_name, 1, v.detached_at,
+         now(), now()
+       FROM nodes n, (VALUES
+         ($1::uuid, (SELECT a.id FROM applications a WHERE a.organization_id = $3 LIMIT 1),
+           'sk-attached', NULL::timestamptz),
+         ($2::uuid, NULL, 'sk-detached', now())) AS v(id, application_id, docker_name, detached_at)
+       WHERE n.organization_id = $3`,
+      [uuidv7(), uuidv7(), organizationId, fixture.projectId, fixture.environmentId],
+    );
+    expect(
+      (await admin.query('SELECT 1 FROM volumes WHERE organization_id = $1', [organizationId]))
+        .rowCount,
+    ).toBe(2);
     eraser.metricsFailures = 1;
     eraser.logsRunning = 1;
     const tags = registry.deleted.length;

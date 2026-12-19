@@ -222,6 +222,7 @@ export const EXPORT_RECORDS = [
   'deployment',
   'domain',
   'server',
+  'volume',
   'audit_event',
 ] as const;
 export type ExportRecord = (typeof EXPORT_RECORDS)[number];
