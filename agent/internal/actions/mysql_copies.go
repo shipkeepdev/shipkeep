@@ -2,7 +2,6 @@ package actions
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -42,18 +41,18 @@ func (e mysqlEngine) tables(ctx context.Context, client databaseClient, database
 	if err != nil {
 		return 0, err
 	}
-	answer := mysqlTablesAnswer.FindStringSubmatch(output)
-	if code != 0 || answer == nil {
-		return 0, mysqlRefusal(output, code)
-	}
-	count, err := strconv.ParseUint(answer[1], 10, 32)
-	if err != nil {
-		return 0, fmt.Errorf("count the tables: %w", err)
-	}
-	return uint32(count), nil
+	return mysqlTablesAnswer(output, code)
 }
 
-var mysqlTablesAnswer = regexp.MustCompile(`^present\n([0-9]{1,10})\ndone\n$`)
+// mysqlTablesAnswer reads that count.
+func mysqlTablesAnswer(output string, code int) (uint32, error) {
+	text, found := strings.CutPrefix(output, "present\n")
+	text, done := strings.CutSuffix(text, "\ndone\n")
+	if count, err := strconv.ParseUint(text, 10, 32); code == 0 && found && done && err == nil {
+		return uint32(count), nil
+	}
+	return 0, mysqlRefusal(output, code)
+}
 
 // dump is the engine's own tool, under an account that reads that database and writes nothing. A
 // snapshot of the InnoDB tables, with the triggers, the routines and the events. No comment: the

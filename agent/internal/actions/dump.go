@@ -197,25 +197,31 @@ func (s *databaseSettings) exitCode(ctx context.Context, id string) (int, error)
 // Docker cannot stop an exec's process: without this, the tool would go on reading for nobody, and
 // keep its locks, which hold up the application's own schema changes. It returns no error only when the
 // engine said that no session is left. One that does not answer, or keeps a session, is asked again:
-// only other copies of this server wait meanwhile. After ten minutes, the journal tries again when the
-// action comes back.
+// only other copies of this server wait meanwhile. After ten minutes, a call that Docker never answered
+// included, the journal tries again when the action comes back.
 func (s *databaseSettings) endCopy(ctx context.Context, ref string, engine databaseEngine, end func(context.Context, databaseClient) error) error {
-	patience := time.Now().Add(s.closing)
+	ctx, cancel := context.WithTimeout(ctx, s.closing)
+	defer cancel()
 	for {
 		container, err := s.database(ctx, ref, engine)
+		// A paused container keeps its sessions, and answers nobody until it goes on.
+		paused := container.State.Status == "paused"
 		var caused causeError
 		switch {
-		case errors.Is(err, docker.ErrNotFound), errors.Is(err, errForeign), errors.Is(err, errNotDatabase), errors.As(err, &caused):
+		case errors.Is(err, docker.ErrNotFound), errors.Is(err, errForeign), errors.Is(err, errNotDatabase), errors.As(err, &caused) && !paused:
 			return nil // gone or stopped, and the copy with it, or never copied
-		case err != nil:
+		case err != nil && !paused:
 			return err
 		}
 		client := databaseClient{settings: s, container: container.ID, config: engine.client()}
-		if err = end(ctx, client); err == nil || time.Now().After(patience) {
-			return err
+		if err == nil {
+			err = end(ctx, client)
 		}
-		if err := client.pause(ctx); err != nil {
-			return fmt.Errorf("end the copy: %w", err)
+		if err == nil {
+			return nil
+		}
+		if late := client.pause(ctx); late != nil {
+			return fmt.Errorf("end the copy: %w", errors.Join(err, late))
 		}
 	}
 }
