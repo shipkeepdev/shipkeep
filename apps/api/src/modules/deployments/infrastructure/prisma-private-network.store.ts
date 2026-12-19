@@ -120,6 +120,7 @@ export class PrismaPrivateNetworkStore implements PrivateNetworkStore {
         id: true,
         state: true,
         application: { select: { name: true } },
+        database: { select: { name: true } },
         observation: { select: { state: true } },
       },
     });
@@ -130,7 +131,7 @@ export class PrismaPrivateNetworkStore implements PrivateNetworkStore {
         nodeId: row.nodeId,
         index: row.subnetIndex,
         host: row.host,
-        application: allocation?.application.name ?? null,
+        name: (allocation?.application ?? allocation?.database)?.name ?? null,
         placed: allocation?.state === 'placed',
         serving: allocation?.state === 'placed' && keepsNames(allocation.observation?.state),
       };
@@ -163,8 +164,10 @@ export class PrismaPrivateNetworkStore implements PrivateNetworkStore {
     const rows = await this.database.client.$queryRaw<
       { node_id: string; environment_id: string }[]
     >`
-      SELECT DISTINCT a.node_id, ap.environment_id
-      FROM allocations a JOIN applications ap ON ap.id = a.application_id
+      SELECT DISTINCT a.node_id, coalesce(ap.environment_id, d.environment_id) AS environment_id
+      FROM allocations a
+      LEFT JOIN applications ap ON ap.id = a.application_id
+      LEFT JOIN databases d ON d.id = a.database_id
       WHERE a.organization_id = ${organizationId}::uuid AND a.state = 'placed'`;
     return rows.map((row) => ({ nodeId: row.node_id, environmentId: row.environment_id }));
   }

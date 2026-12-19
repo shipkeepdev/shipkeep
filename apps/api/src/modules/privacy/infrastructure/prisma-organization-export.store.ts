@@ -214,6 +214,34 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
         take: limit,
       })
     ).map((row) => ({ ...row, createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt) })),
+  // Where its backups go: never the credentials nor a key, the public one included (ADR 0038).
+  backup_target: async (client, organizationId, after, limit) =>
+    (
+      await client.backupTarget.findMany({
+        where: { organizationId, ...after },
+        select: {
+          id: true,
+          name: true,
+          endpoint: true,
+          region: true,
+          bucket: true,
+          prefix: true,
+          pathStyle: true,
+          retention: true,
+          isDefault: true,
+          testedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map((row) => ({
+      ...row,
+      testedAt: iso(row.testedAt),
+      createdAt: iso(row.createdAt),
+      updatedAt: iso(row.updatedAt),
+    })),
   // Its identity on GitHub, never its private key, webhook secret or client secret (ADR 0031).
   github_app: async (client, organizationId, after) =>
     after.id
@@ -317,6 +345,7 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
           projectId: true,
           environmentId: true,
           applicationId: true,
+          databaseId: true,
           nodeId: true,
           name: true,
           dockerName: true,
@@ -336,6 +365,45 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
       createdAt: iso(row.createdAt),
       updatedAt: iso(row.updatedAt),
     })),
+  // What each database is, never what it holds (ADR 0038).
+  database: async (client, organizationId, after, limit) =>
+    (
+      await client.database.findMany({
+        where: { organizationId, ...after },
+        select: {
+          id: true,
+          projectId: true,
+          environmentId: true,
+          name: true,
+          engine: true,
+          major: true,
+          image: true,
+          cpuMillis: true,
+          memoryBytes: true,
+          diskBytes: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map((row) => ({
+      ...row,
+      memoryBytes: row.memoryBytes.toString(),
+      diskBytes: row.diskBytes.toString(),
+      createdAt: iso(row.createdAt),
+      updatedAt: iso(row.updatedAt),
+    })),
+  // The name, never the password (ADR 0038, section 4).
+  database_login: async (client, organizationId, after, limit) =>
+    (
+      await client.databaseLogin.findMany({
+        where: { organizationId, ...after },
+        select: { id: true, databaseId: true, name: true, createdAt: true, retiredAt: true },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map((row) => ({ ...row, createdAt: iso(row.createdAt), retiredAt: iso(row.retiredAt) })),
   audit_event: async (client, organizationId, after, limit) =>
     (
       await client.auditEvent.findMany({

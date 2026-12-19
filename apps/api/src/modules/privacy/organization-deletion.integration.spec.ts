@@ -3,6 +3,7 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { agentCsr, enrollTestNode } from '../../testing/enroll-test-node';
 import { auditLog } from '../../testing/audit-log';
+import { databaseAllocationRow, databaseRow, insertRow } from '../../testing/database-rows';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import { ConfirmationCommands } from '../confirmations/application/confirmation-commands';
 import { EnrollNode } from '../fleet/application/enroll-node';
@@ -344,6 +345,15 @@ describe('organization deletion against PostgreSQL', () => {
        VALUES ($1, $3, $4, 'dpa', '1', now()), ($2, $3, NULL, 'terms', '1', now())`,
       [uuidv7(), uuidv7(), fixture.actors.owner.id, organizationId],
     );
+    // So do its backup targets and their identities (#229).
+    await admin.query(
+      `INSERT INTO backup_targets (id, organization_id, name, endpoint, region, bucket, prefix,
+         path_style, retention, is_default, access_key_hint, credentials_enc, version, recipient,
+         identity_enc, tested_at, created_at, updated_at)
+       VALUES ($1, $2, 'backups-par', 'https://s3.example.com', 'fr-par', 'acme-backups', '',
+         true, 'shipkeep', true, '', '\\x00', 1, $3, '\\x00', now(), now(), now())`,
+      [uuidv7(), organizationId, `age1pq1${'q'.repeat(1952)}`],
+    );
     // So do its volumes' rows (#732), one attached and one whose application is gone: they hold
     // back its environment and the server it removed, until the purge.
     await admin.query(
@@ -362,6 +372,36 @@ describe('organization deletion against PostgreSQL', () => {
       (await admin.query('SELECT 1 FROM volumes WHERE organization_id = $1', [organizationId]))
         .rowCount,
     ).toBe(2);
+    // And its database (#228), with its login, its container's allocation and its volume.
+    const database = databaseRow(fixture);
+    const { rows: servers } = await admin.query<{ id: string }>(
+      'SELECT id FROM nodes WHERE organization_id = $1',
+      [organizationId],
+    );
+    const allocation = databaseAllocationRow(database, servers[0].id);
+    await insertRow(admin, 'databases', database);
+    await insertRow(admin, 'allocations', allocation);
+    await insertRow(admin, 'database_logins', {
+      id: uuidv7(),
+      organization_id: organizationId,
+      database_id: database.id,
+      name: 'app',
+      password_enc: Buffer.from('fake ciphertext'),
+      created_at: new Date(),
+    });
+    await admin.query(
+      `INSERT INTO volumes (id, organization_id, project_id, environment_id, database_id, node_id,
+         name, docker_name, size_bytes, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 'data', 'sk-database', 1, now(), now())`,
+      [
+        uuidv7(),
+        organizationId,
+        fixture.projectId,
+        fixture.environmentId,
+        database.id,
+        allocation.node_id,
+      ],
+    );
     eraser.metricsFailures = 1;
     eraser.logsRunning = 1;
     const tags = registry.deleted.length;

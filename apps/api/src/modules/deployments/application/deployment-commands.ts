@@ -67,6 +67,7 @@ import {
   stopDraft,
 } from '../domain/release';
 
+import { ApplicationVolumes } from './application-volumes';
 import {
   ACTION_HISTORY,
   DEPLOYMENT_STEPS,
@@ -125,6 +126,7 @@ export class DeploymentCommands {
     @Inject(ACTION_QUEUE) private readonly queue: ActionQueue,
     @Inject(REGISTRY_SERVICE) private readonly registryHost: string,
     private readonly quotas: OrganizationQuotas,
+    private readonly volumes: ApplicationVolumes,
   ) {}
 
   /**
@@ -515,6 +517,8 @@ export class DeploymentCommands {
           context.userId,
           now,
         );
+        // Its data outlives it, detached, on the servers that hold it (ADR 0038, section 8).
+        await this.volumes.detach(application, undefined, resourceActor(context), now);
         if (!(await this.applications.delete(application))) throw new NotFoundError('application');
         await this.events.publish([
           this.event('application.deleted', context, application, application.id, now, {

@@ -3,6 +3,8 @@ import { isIP } from 'node:net';
 import { LEGAL_VERSION, Secret } from '@shipkeep/domain';
 import { z } from 'zod';
 
+import { parsePrivateNetworks } from '../net/private-networks';
+
 const nodeEnv = z.enum(['development', 'test', 'production']).default('development');
 
 const port = z.coerce.number().int().min(1).max(65535);
@@ -170,6 +172,27 @@ export const configSchema = z
      */
     VICTORIAMETRICS_URL: z.preprocess(emptyAsUnset, httpUrl.optional()),
     REGISTRY_URL: httpUrl.default('http://localhost:5000'),
+    /**
+     * The private networks a backup target's storage may be on (ADR 0038, section 6), beside every
+     * public address: `192.168.10.0/24,10.0.0.5/32`. Unset, none. Never the loopback or link-local
+     * addresses. The servers have a setting of their own: the control plane alone opens nothing.
+     */
+    SHIPKEEP_BACKUP_PRIVATE_NETWORKS: z.preprocess(
+      emptyAsUnset,
+      z
+        .string()
+        .max(2048)
+        .transform((value, context) => {
+          const networks = parsePrivateNetworks(value);
+          if (networks) return networks;
+          context.addIssue({
+            code: 'custom',
+            message: 'must list private networks such as 192.168.10.0/24,10.0.0.5/32',
+          });
+          return z.NEVER;
+        })
+        .optional(),
+    ),
     /**
      * Quotas per organization (ADR 0037, section 6), each unlimited when unset; an organization's
      * own override replaces it. Servers enrolled; images in the registry; log bytes a UTC day;

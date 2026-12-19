@@ -23,8 +23,13 @@ export default defineConfig(() => ({
     environment: 'node',
     include: ['src/**/*.spec.ts'],
     setupFiles: ['src/test-setup.ts'],
-    // Integration tests have their own config (vitest.integration.config.mts).
-    exclude: ['**/node_modules/**', 'src/**/*.integration.spec.ts', 'src/**/*.browser.spec.ts'],
+    // These have their own configs (vitest.integration, vitest.browser and vitest.server).
+    exclude: [
+      '**/node_modules/**',
+      'src/**/*.integration.spec.ts',
+      'src/**/*.browser.spec.ts',
+      'src/**/*.server.spec.ts',
+    ],
     reporters: ['default'],
     coverage: {
       reportsDirectory: './test-output/vitest/coverage',
