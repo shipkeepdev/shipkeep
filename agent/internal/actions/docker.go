@@ -90,6 +90,7 @@ type handlerOptions struct {
 	routeBook       *RouteBook
 	upgrader        *Upgrader
 	exec            *execSettings
+	databases       *databaseSettings
 	builds          *buildSettings
 	tasks           *taskOutput
 	mesh            Mesh
@@ -213,6 +214,9 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 		handlers["exec_session"] = Handler{Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
 			return execSession(exec, req.GetExecSession())
 		}, Result: resourceResult}
+	}
+	if settings.databases != nil {
+		handlers["configure_database"] = settings.databases.handler()
 	}
 	return handlers
 }

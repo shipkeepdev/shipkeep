@@ -126,6 +126,25 @@ describe('agent action rows', () => {
     }
   });
 
+  it("says why a database's logins were not set, in French too (ADR 0038)", () => {
+    const labels = {
+      database_not_ready: 'database not answering',
+      database_missing: 'database not found in its container',
+    } as const;
+    for (const [reason, label] of Object.entries(labels)) {
+      const row = agentActionRow({
+        ...base,
+        kind: 'configureDatabase',
+        state: 'compensated',
+        outcome: 'compensated',
+        reason: reason as keyof typeof labels,
+      });
+      expect(row.action).toBe('ConfigureDatabase');
+      expect(row.reason).toBe(label);
+      expect(FR[label], label).toBeTruthy();
+    }
+  });
+
   it('says that a backup or a restore held a stop back, in French too (ADR 0038)', () => {
     const { reason } = agentActionRow({
       ...base,

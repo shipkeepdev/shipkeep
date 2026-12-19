@@ -128,6 +128,8 @@ export const ACTION_REASONS = [
   'build_failed',
   'build_timeout',
   'builder_unavailable',
+  'database_not_ready',
+  'database_missing',
   'copy_running',
   'unknown',
 ] as const;
@@ -164,6 +166,9 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   'the build failed: its output says why': 'build_failed',
   'the build did not finish in time': 'build_timeout',
   "the server's builder does not answer": 'builder_unavailable',
+  // Why a ConfigureDatabase failed (ADR 0038).
+  'the database does not accept connections': 'database_not_ready',
+  'the database does not exist in its container': 'database_missing',
   // Why a stop or a removal was refused (ADR 0038).
   'a backup or a restore of it is running': 'copy_running',
 };
@@ -186,6 +191,8 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'build_failed',
   'build_timeout',
   'builder_unavailable',
+  'database_not_ready',
+  'database_missing',
   'copy_running',
 ]);
 

@@ -54,6 +54,8 @@ var failureTexts = map[string]string{
 	causeBuildFailed:                "the build failed: its output says why",
 	causeBuildTimeout:               "the build did not finish in time",
 	causeBuilderUnavailable:         "the server's builder does not answer",
+	causeDatabaseNotReady:           "the database does not accept connections",
+	causeDatabaseMissing:            "the database does not exist in its container",
 	causeCopyRunning:                intentlock.ErrCopying.Error(),
 }
 

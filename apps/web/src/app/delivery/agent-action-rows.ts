@@ -42,6 +42,8 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   build_failed: 'build failed',
   build_timeout: 'build took too long',
   builder_unavailable: 'builder not answering',
+  database_not_ready: 'database not answering',
+  database_missing: 'database not found in its container',
   copy_running: 'backup or restore running',
   unknown: 'unknown error',
 };

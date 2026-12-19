@@ -2078,6 +2078,7 @@ type ActionRequest struct {
 	//	*ActionRequest_StopStatefulWorkloads
 	//	*ActionRequest_UpgradeControlPlane
 	//	*ActionRequest_ConfigurePrivateNetwork
+	//	*ActionRequest_ConfigureDatabase
 	Action        isActionRequest_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2364,6 +2365,15 @@ func (x *ActionRequest) GetConfigurePrivateNetwork() *ConfigurePrivateNetwork {
 	return nil
 }
 
+func (x *ActionRequest) GetConfigureDatabase() *ConfigureDatabase {
+	if x != nil {
+		if x, ok := x.Action.(*ActionRequest_ConfigureDatabase); ok {
+			return x.ConfigureDatabase
+		}
+	}
+	return nil
+}
+
 type isActionRequest_Action interface {
 	isActionRequest_Action()
 }
@@ -2464,6 +2474,10 @@ type ActionRequest_ConfigurePrivateNetwork struct {
 	ConfigurePrivateNetwork *ConfigurePrivateNetwork `protobuf:"bytes,33,opt,name=configure_private_network,json=configurePrivateNetwork,proto3,oneof"`
 }
 
+type ActionRequest_ConfigureDatabase struct {
+	ConfigureDatabase *ConfigureDatabase `protobuf:"bytes,34,opt,name=configure_database,json=configureDatabase,proto3,oneof"`
+}
+
 func (*ActionRequest_EnsureNetwork) isActionRequest_Action() {}
 
 func (*ActionRequest_PullImage) isActionRequest_Action() {}
@@ -2511,6 +2525,8 @@ func (*ActionRequest_StopStatefulWorkloads) isActionRequest_Action() {}
 func (*ActionRequest_UpgradeControlPlane) isActionRequest_Action() {}
 
 func (*ActionRequest_ConfigurePrivateNetwork) isActionRequest_Action() {}
+
+func (*ActionRequest_ConfigureDatabase) isActionRequest_Action() {}
 
 type CancelAction struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2992,7 +3008,7 @@ const file_shipkeep_agent_v1_gateway_proto_rawDesc = "" +
 	"\vserver_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"serverTime\x12\x18\n" +
 	"\ametrics\x18\x06 \x01(\bR\ametrics\x12\x12\n" +
-	"\x04logs\x18\a \x01(\bR\x04logs\"\xda\x0f\n" +
+	"\x04logs\x18\a \x01(\bR\x04logs\"\xb1\x10\n" +
 	"\rActionRequest\x12\x1b\n" +
 	"\taction_id\x18\x01 \x01(\tR\bactionId\x12'\n" +
 	"\x0fidempotency_key\x18\x02 \x01(\tR\x0eidempotencyKey\x12(\n" +
@@ -3025,7 +3041,8 @@ const file_shipkeep_agent_v1_gateway_proto_rawDesc = "" +
 	"\rupgrade_agent\x18\x1e \x01(\v2\x1f.shipkeep.agent.v1.UpgradeAgentH\x00R\fupgradeAgent\x12b\n" +
 	"\x17stop_stateful_workloads\x18\x1f \x01(\v2(.shipkeep.agent.v1.StopStatefulWorkloadsH\x00R\x15stopStatefulWorkloads\x12\\\n" +
 	"\x15upgrade_control_plane\x18  \x01(\v2&.shipkeep.agent.v1.UpgradeControlPlaneH\x00R\x13upgradeControlPlane\x12h\n" +
-	"\x19configure_private_network\x18! \x01(\v2*.shipkeep.agent.v1.ConfigurePrivateNetworkH\x00R\x17configurePrivateNetworkB\b\n" +
+	"\x19configure_private_network\x18! \x01(\v2*.shipkeep.agent.v1.ConfigurePrivateNetworkH\x00R\x17configurePrivateNetwork\x12U\n" +
+	"\x12configure_database\x18\" \x01(\v2$.shipkeep.agent.v1.ConfigureDatabaseH\x00R\x11configureDatabaseB\b\n" +
 	"\x06action\"C\n" +
 	"\fCancelAction\x12\x1b\n" +
 	"\taction_id\x18\x01 \x01(\tR\bactionId\x12\x16\n" +
@@ -3140,12 +3157,13 @@ var file_shipkeep_agent_v1_gateway_proto_goTypes = []any{
 	(*StopStatefulWorkloads)(nil),    // 56: shipkeep.agent.v1.StopStatefulWorkloads
 	(*UpgradeControlPlane)(nil),      // 57: shipkeep.agent.v1.UpgradeControlPlane
 	(*ConfigurePrivateNetwork)(nil),  // 58: shipkeep.agent.v1.ConfigurePrivateNetwork
-	(*Route)(nil),                    // 59: shipkeep.agent.v1.Route
-	(*WireGuardPeer)(nil),            // 60: shipkeep.agent.v1.WireGuardPeer
-	(*ExecStreamRequest)(nil),        // 61: shipkeep.agent.v1.ExecStreamRequest
-	(*ShipLogsRequest)(nil),          // 62: shipkeep.agent.v1.ShipLogsRequest
-	(*ExecStreamResponse)(nil),       // 63: shipkeep.agent.v1.ExecStreamResponse
-	(*ShipLogsResponse)(nil),         // 64: shipkeep.agent.v1.ShipLogsResponse
+	(*ConfigureDatabase)(nil),        // 59: shipkeep.agent.v1.ConfigureDatabase
+	(*Route)(nil),                    // 60: shipkeep.agent.v1.Route
+	(*WireGuardPeer)(nil),            // 61: shipkeep.agent.v1.WireGuardPeer
+	(*ExecStreamRequest)(nil),        // 62: shipkeep.agent.v1.ExecStreamRequest
+	(*ShipLogsRequest)(nil),          // 63: shipkeep.agent.v1.ShipLogsRequest
+	(*ExecStreamResponse)(nil),       // 64: shipkeep.agent.v1.ExecStreamResponse
+	(*ShipLogsResponse)(nil),         // 65: shipkeep.agent.v1.ShipLogsResponse
 }
 var file_shipkeep_agent_v1_gateway_proto_depIdxs = []int32{
 	4,  // 0: shipkeep.agent.v1.SignTransferResponse.parts:type_name -> shipkeep.agent.v1.SignedPart
@@ -3211,29 +3229,30 @@ var file_shipkeep_agent_v1_gateway_proto_depIdxs = []int32{
 	56, // 60: shipkeep.agent.v1.ActionRequest.stop_stateful_workloads:type_name -> shipkeep.agent.v1.StopStatefulWorkloads
 	57, // 61: shipkeep.agent.v1.ActionRequest.upgrade_control_plane:type_name -> shipkeep.agent.v1.UpgradeControlPlane
 	58, // 62: shipkeep.agent.v1.ActionRequest.configure_private_network:type_name -> shipkeep.agent.v1.ConfigurePrivateNetwork
-	59, // 63: shipkeep.agent.v1.RoutingTable.routes:type_name -> shipkeep.agent.v1.Route
-	33, // 64: shipkeep.agent.v1.RoutingTable.generated_at:type_name -> google.protobuf.Timestamp
-	60, // 65: shipkeep.agent.v1.PeerList.peers:type_name -> shipkeep.agent.v1.WireGuardPeer
-	33, // 66: shipkeep.agent.v1.LeaseRenewal.expires_at:type_name -> google.protobuf.Timestamp
-	31, // 67: shipkeep.agent.v1.ConfigUpdate.heartbeat_interval:type_name -> google.protobuf.Duration
-	31, // 68: shipkeep.agent.v1.ConfigUpdate.reconcile_interval:type_name -> google.protobuf.Duration
-	5,  // 69: shipkeep.agent.v1.AgentGatewayService.Enroll:input_type -> shipkeep.agent.v1.EnrollRequest
-	7,  // 70: shipkeep.agent.v1.AgentGatewayService.RenewCertificate:input_type -> shipkeep.agent.v1.RenewCertificateRequest
-	9,  // 71: shipkeep.agent.v1.AgentGatewayService.Connect:input_type -> shipkeep.agent.v1.ConnectRequest
-	61, // 72: shipkeep.agent.v1.AgentGatewayService.ExecStream:input_type -> shipkeep.agent.v1.ExecStreamRequest
-	62, // 73: shipkeep.agent.v1.AgentGatewayService.ShipLogs:input_type -> shipkeep.agent.v1.ShipLogsRequest
-	2,  // 74: shipkeep.agent.v1.AgentGatewayService.SignTransfer:input_type -> shipkeep.agent.v1.SignTransferRequest
-	6,  // 75: shipkeep.agent.v1.AgentGatewayService.Enroll:output_type -> shipkeep.agent.v1.EnrollResponse
-	8,  // 76: shipkeep.agent.v1.AgentGatewayService.RenewCertificate:output_type -> shipkeep.agent.v1.RenewCertificateResponse
-	10, // 77: shipkeep.agent.v1.AgentGatewayService.Connect:output_type -> shipkeep.agent.v1.ConnectResponse
-	63, // 78: shipkeep.agent.v1.AgentGatewayService.ExecStream:output_type -> shipkeep.agent.v1.ExecStreamResponse
-	64, // 79: shipkeep.agent.v1.AgentGatewayService.ShipLogs:output_type -> shipkeep.agent.v1.ShipLogsResponse
-	3,  // 80: shipkeep.agent.v1.AgentGatewayService.SignTransfer:output_type -> shipkeep.agent.v1.SignTransferResponse
-	75, // [75:81] is the sub-list for method output_type
-	69, // [69:75] is the sub-list for method input_type
-	69, // [69:69] is the sub-list for extension type_name
-	69, // [69:69] is the sub-list for extension extendee
-	0,  // [0:69] is the sub-list for field type_name
+	59, // 63: shipkeep.agent.v1.ActionRequest.configure_database:type_name -> shipkeep.agent.v1.ConfigureDatabase
+	60, // 64: shipkeep.agent.v1.RoutingTable.routes:type_name -> shipkeep.agent.v1.Route
+	33, // 65: shipkeep.agent.v1.RoutingTable.generated_at:type_name -> google.protobuf.Timestamp
+	61, // 66: shipkeep.agent.v1.PeerList.peers:type_name -> shipkeep.agent.v1.WireGuardPeer
+	33, // 67: shipkeep.agent.v1.LeaseRenewal.expires_at:type_name -> google.protobuf.Timestamp
+	31, // 68: shipkeep.agent.v1.ConfigUpdate.heartbeat_interval:type_name -> google.protobuf.Duration
+	31, // 69: shipkeep.agent.v1.ConfigUpdate.reconcile_interval:type_name -> google.protobuf.Duration
+	5,  // 70: shipkeep.agent.v1.AgentGatewayService.Enroll:input_type -> shipkeep.agent.v1.EnrollRequest
+	7,  // 71: shipkeep.agent.v1.AgentGatewayService.RenewCertificate:input_type -> shipkeep.agent.v1.RenewCertificateRequest
+	9,  // 72: shipkeep.agent.v1.AgentGatewayService.Connect:input_type -> shipkeep.agent.v1.ConnectRequest
+	62, // 73: shipkeep.agent.v1.AgentGatewayService.ExecStream:input_type -> shipkeep.agent.v1.ExecStreamRequest
+	63, // 74: shipkeep.agent.v1.AgentGatewayService.ShipLogs:input_type -> shipkeep.agent.v1.ShipLogsRequest
+	2,  // 75: shipkeep.agent.v1.AgentGatewayService.SignTransfer:input_type -> shipkeep.agent.v1.SignTransferRequest
+	6,  // 76: shipkeep.agent.v1.AgentGatewayService.Enroll:output_type -> shipkeep.agent.v1.EnrollResponse
+	8,  // 77: shipkeep.agent.v1.AgentGatewayService.RenewCertificate:output_type -> shipkeep.agent.v1.RenewCertificateResponse
+	10, // 78: shipkeep.agent.v1.AgentGatewayService.Connect:output_type -> shipkeep.agent.v1.ConnectResponse
+	64, // 79: shipkeep.agent.v1.AgentGatewayService.ExecStream:output_type -> shipkeep.agent.v1.ExecStreamResponse
+	65, // 80: shipkeep.agent.v1.AgentGatewayService.ShipLogs:output_type -> shipkeep.agent.v1.ShipLogsResponse
+	3,  // 81: shipkeep.agent.v1.AgentGatewayService.SignTransfer:output_type -> shipkeep.agent.v1.SignTransferResponse
+	76, // [76:82] is the sub-list for method output_type
+	70, // [70:76] is the sub-list for method input_type
+	70, // [70:70] is the sub-list for extension type_name
+	70, // [70:70] is the sub-list for extension extendee
+	0,  // [0:70] is the sub-list for field type_name
 }
 
 func init() { file_shipkeep_agent_v1_gateway_proto_init() }
@@ -3285,6 +3304,7 @@ func file_shipkeep_agent_v1_gateway_proto_init() {
 		(*ActionRequest_StopStatefulWorkloads)(nil),
 		(*ActionRequest_UpgradeControlPlane)(nil),
 		(*ActionRequest_ConfigurePrivateNetwork)(nil),
+		(*ActionRequest_ConfigureDatabase)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
