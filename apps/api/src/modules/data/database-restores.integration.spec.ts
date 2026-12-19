@@ -175,6 +175,7 @@ describe('a backup restored into a new database', () => {
       sizeBytes: 33 * MiB,
       sha256: 'b'.repeat(64),
       parts: 3,
+      tables: 12,
       createdAt: at,
       updatedAt: at,
       endedAt: at,

@@ -60,9 +60,13 @@ describe('planBackup', () => {
     for (const state of ['queued', 'pending', 'running', 'compensating'] as const)
       expect(dump({ state })).toEqual({ kind: 'wait' });
     expect(plan({ state: 'copying' })).toEqual({ kind: 'wait' });
+    // With the tables it counted, when it could.
+    for (const tables of [0, 12])
+      expect(dump({ state: 'succeeded', transfer: ARCHIVE, tables })).toMatchObject({ tables });
     expect(dump({ state: 'succeeded', transfer: ARCHIVE })).toEqual({
       kind: 'complete',
       archive: ARCHIVE,
+      tables: null,
     });
     expect(plan({ state: 'completing' })).toEqual({ kind: 'operate' });
     expect(plan({ state: 'completing' }, { operation: ended({ completed: true }) })).toEqual({

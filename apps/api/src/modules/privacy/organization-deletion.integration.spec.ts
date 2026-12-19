@@ -10,6 +10,7 @@ import {
   databaseRow,
   insertRow,
   restoreRow,
+  restoreTestRow,
 } from '../../testing/database-rows';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import { ConfirmationCommands } from '../confirmations/application/confirmation-commands';
@@ -417,6 +418,7 @@ describe('organization deletion against PostgreSQL', () => {
     await insertRow(admin, 'backups', backup);
     // A restore that nobody will end: its servers are gone.
     await insertRow(admin, 'restores', restoreRow(backup, database));
+    await insertRow(admin, 'restore_tests', restoreTestRow(backup, servers[0].id));
     eraser.metricsFailures = 1;
     eraser.logsRunning = 1;
     const tags = registry.deleted.length;

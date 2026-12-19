@@ -9,6 +9,9 @@ import {
   skipText,
 } from '../domain/backup-schedule';
 import { BACKUP_RETENTIONS } from '../domain/backup-target';
+import { nextTestDue, RESTORE_TEST_LEVELS, restoreTestLevel } from '../domain/restore-test';
+
+import { RestoreTestDto, restoreTestDto } from './restore-test.dto';
 
 export class BackupSkippedDto {
   @ApiProperty({ format: 'date-time' }) at!: string;
@@ -41,6 +44,37 @@ export class BackupScheduleDto {
   })
   skipped!: BackupSkippedDto | null;
 }
+/** Once a week, a good backup of the schedule goes into a scratch database, which is thrown away. */
+export class RestoreTestsDto {
+  @ApiProperty({ description: 'Set with the schedule.' }) enabled!: boolean;
+  @ApiProperty({
+    enum: RESTORE_TEST_LEVELS,
+    description:
+      'off. pending: none has passed lately, and none is late. current: one passed. late: two were due since the last one that passed, or since they were enabled, so nothing is proved any more. failed: the last one that ran to its end failed. late and failed are for someone to look at.',
+  })
+  level!: string;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description: 'When the last one that passed ended, whatever came since.',
+  })
+  lastPassedAt!: string | null;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'When the backup that is tested next is due: the test starts once it has succeeded. Null while they are off.',
+  })
+  nextAt!: string | null;
+  @ApiProperty({
+    type: RestoreTestDto,
+    nullable: true,
+    description: 'The last one, whatever it came to. Null when none was ever due.',
+  })
+  last!: RestoreTestDto | null;
+}
 export class DatabaseBackupsDto {
   @ApiProperty({
     type: String,
@@ -61,11 +95,12 @@ export class DatabaseBackupsDto {
   })
   level!: string;
   @ApiProperty({ type: BackupScheduleDto, nullable: true }) schedule!: BackupScheduleDto | null;
+  @ApiProperty({ type: RestoreTestsDto }) restoreTests!: RestoreTestsDto;
 }
 
 /** What a database shows of its backups (ADR 0038, section 6), its times worked out. */
 export function databaseBackupsDto(
-  { lastSucceededAt, underway, schedule }: DatabaseBackups,
+  { lastSucceededAt, underway, schedule, tests }: DatabaseBackups,
   now = new Date(),
 ): DatabaseBackupsDto {
   return {
@@ -85,6 +120,13 @@ export function databaseBackupsDto(
               message: skipText(schedule.skipReason),
             }
           : null,
+    },
+    restoreTests: {
+      enabled: Boolean(schedule?.restoreTestsSince),
+      level: restoreTestLevel(schedule, tests, now),
+      lastPassedAt: tests.lastPassedAt?.toISOString() ?? null,
+      nextAt: (schedule && nextTestDue(schedule, tests.last, now)?.toISOString()) ?? null,
+      last: tests.last && restoreTestDto(tests.last),
     },
   };
 }

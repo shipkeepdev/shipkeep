@@ -142,6 +142,7 @@ export class BackupRequests {
       sizeBytes: null,
       sha256: null,
       parts: null,
+      tables: null,
       createdAt: now,
       updatedAt: now,
       endedAt: null,

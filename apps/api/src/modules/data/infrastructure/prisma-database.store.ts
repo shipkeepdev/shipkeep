@@ -14,6 +14,7 @@ import { storedReason } from '../../backups/domain/backup-schedule';
 import { BACKUP_RETENTIONS } from '../../backups/domain/backup-target';
 import type { Restore } from '../../backups/domain/restore';
 import { storedRestore } from '../../backups/infrastructure/prisma-restore.store';
+import { LAST, lastTest } from '../../backups/infrastructure/prisma-restore-test.store';
 import type { DatabaseBackups, DatabaseStore, StoredDatabase } from '../application/ports';
 import {
   type Database,
@@ -110,8 +111,14 @@ export class PrismaDatabaseStore implements DatabaseStore {
   async backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>> {
     // One look in a partial index for each, however many backups succeeded or failed.
     const rows = await this.unitOfWork.client.$queryRaw<BackupsRow[]>`
-      SELECT d.id, s.cron, s.keep, s.set_at AS "setAt", s.skipped_at AS "skippedAt",
-        s.skip_reason AS "skipReason",
+      SELECT d.id, s.cron, s.keep, s.restore_tests_since AS "restoreTestsSince",
+        s.set_at AS "setAt", s.skipped_at AS "skippedAt", s.skip_reason AS "skipReason",
+        (SELECT t.backup_id FROM restore_tests t WHERE t.database_id = d.id
+          ORDER BY t.ordinal DESC LIMIT 1) AS "testedBackupId",
+        (SELECT t.ended_at FROM restore_tests t WHERE t.database_id = d.id
+          AND t.state = 'passed' ORDER BY t.ordinal DESC LIMIT 1) AS "lastPassedAt",
+        (SELECT t.state FROM restore_tests t WHERE t.database_id = d.id
+          AND t.state IN ('passed', 'failed') ORDER BY t.ordinal DESC LIMIT 1) AS "testConclusion",
         (SELECT t.retention FROM backup_targets t WHERE t.is_default) AS retention,
         (SELECT b.ended_at FROM backups b WHERE b.database_id = d.id AND b.state = 'succeeded'
           AND b.deleted_at IS NULL ORDER BY b.ordinal DESC LIMIT 1) AS "lastSucceededAt",
@@ -119,7 +126,17 @@ export class PrismaDatabaseStore implements DatabaseStore {
           AND b.state = ANY(${[...COPYING]}::text[])) AS underway
       FROM unnest(${[...ids]}::uuid[]) AS d(id)
         LEFT JOIN backup_schedules s ON s.database_id = d.id`;
-    return new Map(rows.map((row) => [row.id, backupsOf(row)]));
+    const tested = rows.flatMap(({ testedBackupId }) => testedBackupId ?? []);
+    const tests = tested.length
+      ? await this.unitOfWork.client.restoreTest.findMany({
+          where: { backupId: { in: tested } },
+          include: LAST,
+        })
+      : [];
+    const last = new Map(tests.map((test) => [test.backupId, lastTest(test)]));
+    return new Map(
+      rows.map((row) => [row.id, backupsOf(row, last.get(row.testedBackupId ?? '') ?? null)]),
+    );
   }
 
   named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]> {
@@ -286,21 +303,30 @@ interface BackupsRow extends Pick<DatabaseBackups, 'lastSucceededAt' | 'underway
   readonly id: string;
   readonly cron: string | null;
   readonly keep: number | null;
+  readonly restoreTestsSince: Date | null;
   readonly setAt: Date | null;
   readonly skippedAt: Date | null;
   readonly skipReason: string | null;
   readonly retention: string | null;
+  readonly testedBackupId: string | null;
+  readonly lastPassedAt: Date | null;
+  readonly testConclusion: string | null;
 }
-function backupsOf({ lastSucceededAt, underway, ...row }: BackupsRow): DatabaseBackups {
-  const { cron, keep, setAt, skippedAt } = row;
+function backupsOf(
+  { lastSucceededAt, underway, ...row }: BackupsRow,
+  last: DatabaseBackups['tests']['last'],
+): DatabaseBackups {
+  const { cron, keep, restoreTestsSince, setAt, skippedAt, lastPassedAt } = row;
+  const tests = { last, lastPassedAt, failing: row.testConclusion === 'failed' };
   if (cron === null || keep === null || setAt === null)
-    return { lastSucceededAt, underway, schedule: null };
+    return { lastSucceededAt, underway, schedule: null, tests };
   const skipReason = storedReason(row.skipReason) ?? null;
   const retention = BACKUP_RETENTIONS.find((known) => known === row.retention) ?? null;
   return {
     lastSucceededAt,
     underway,
-    schedule: { cron, keep, setAt, skippedAt, skipReason, retention },
+    schedule: { cron, keep, restoreTestsSince, setAt, skippedAt, skipReason, retention },
+    tests,
   };
 }
 

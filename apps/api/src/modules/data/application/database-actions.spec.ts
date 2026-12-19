@@ -1,10 +1,15 @@
 import { create, toBinary, toJsonString } from '@bufbuild/protobuf';
 import { Secret } from '@shipkeep/domain';
-import { type ActionRequest, ActionRequestSchema } from '@shipkeep/proto-ts';
+import { type ActionRequest, ActionRequestSchema, RestartPolicy_Mode } from '@shipkeep/proto-ts';
 
 import type { DatabaseStep } from '../domain/database-plan';
 
-import { databaseAction, type PlacedDatabase, restoreAction } from './database-actions';
+import {
+  databaseAction,
+  eraseScratchAction,
+  type PlacedDatabase,
+  restoreAction,
+} from './database-actions';
 
 const ID = '0190f5a8-7b1c-7e2d-8f3a-0123456789ab';
 const PASSWORD = 'fakePasswordOfLettersAndDigits0123456789abc';
@@ -21,35 +26,15 @@ const STEPS: readonly Exclude<DatabaseStep, 'restore'>[] = [
 const placed: PlacedDatabase = {
   database: {
     id: ID,
-    organizationId: ID,
-    projectId: ID,
     environmentId: ID,
     name: 'billing-db',
-    engine: 'postgresql',
     major: '18',
     image: `postgres:18.7-trixie@sha256:${'c'.repeat(64)}`,
     cpuMillis: 1000,
     memoryBytes: 2 ** 30,
-    diskBytes: 10 * 2 ** 30,
-    state: 'creating',
-    failure: null,
-    operation: 1,
-    operationAt: new Date(0),
-    createdAt: new Date(0),
-    updatedAt: new Date(0),
-    previousImage: null,
-    updateFailure: null,
-    rotationCuts: false,
-    rotationFailure: null,
-    rotationProblem: null,
   },
   place: {
-    allocationId: ID,
-    nodeId: ID,
-    nodeName: 'edge-1',
-    nodeRemoved: false,
     container: 'sk-billing-db-0123456789ab-db',
-    volumeId: ID,
     volume: 'sk-vol-0123456789ab-data',
     volumeMade: false,
   },
@@ -128,6 +113,33 @@ describe('the agent actions of a database (ADR 0038)', () => {
     expect(container?.network).not.toBe(spec(databaseAction('create', placed))?.network);
   });
 
+  it('gives a restore test a container that nothing reaches, on a volume to throw away', () => {
+    const scratch = { ...placed, scratch: true, zone: '' };
+    expect(databaseAction('volume', scratch)).toMatchObject({
+      value: { scratch: true, mustExist: false, labels: {} },
+    });
+    expect(databaseAction('volume', placed)).toMatchObject({ value: { scratch: false } });
+    const container = spec(databaseAction('create', scratch));
+    expect(container).toMatchObject({
+      scratch: true,
+      network: '',
+      networkAliases: [],
+      ipv4Address: '',
+      dnsSearch: '',
+      ports: [],
+      labels: {},
+      restartPolicy: { mode: RestartPolicy_Mode.NEVER },
+    });
+    expect(spec(databaseAction('create', placed))).toMatchObject({
+      scratch: false,
+      restartPolicy: { mode: RestartPolicy_Mode.ALWAYS },
+    });
+    expect(eraseScratchAction(placed.place)).toMatchObject({
+      case: 'removeVolume',
+      value: { name: placed.place.volume, confirmationToken: '' },
+    });
+  });
+
   it('carries the password in ConfigureDatabase alone', () => {
     for (const action of all(placed)) {
       const text = toJsonString(ActionRequestSchema, create(ActionRequestSchema, { action }));
@@ -136,8 +148,11 @@ describe('the agent actions of a database (ADR 0038)', () => {
   });
 
   it('is what the agent accepts: the vectors its Go tests plan', async () => {
+    const scratch = { ...placed, zone: '', scratch: true };
+    const test = (['volume', 'create'] as const).map((step) => databaseAction(step, scratch));
     const lines = [placed, { ...placed, routed }]
       .flatMap(all)
+      .concat(eraseScratchAction(placed.place), test)
       .map((action) => {
         const bytes = toBinary(ActionRequestSchema, create(ActionRequestSchema, { action }));
         return `${String(action.case)} ${Buffer.from(bytes).toString('base64')}\n`;

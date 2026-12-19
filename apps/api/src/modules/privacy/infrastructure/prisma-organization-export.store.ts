@@ -251,6 +251,7 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
           databaseId: true,
           cron: true,
           keep: true,
+          restoreTestsSince: true,
           lastRunAt: true,
           createdAt: true,
           setAt: true,
@@ -260,6 +261,7 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
       })
     ).map((row) => ({
       ...row,
+      restoreTestsSince: iso(row.restoreTestsSince),
       lastRunAt: iso(row.lastRunAt),
       createdAt: iso(row.createdAt),
       setAt: iso(row.setAt),
@@ -321,6 +323,33 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
         take: limit,
       })
     ).map((row) => ({ ...row, createdAt: iso(row.createdAt), endedAt: iso(row.endedAt) })),
+  // Of a backup, which has one at most: its id is that backup's.
+  restore_test: async (client, organizationId, after, limit) =>
+    (
+      await client.restoreTest.findMany({
+        where: { organizationId, ...(after.id ? { backupId: after.id } : {}) },
+        select: {
+          backupId: true,
+          databaseId: true,
+          nodeId: true,
+          state: true,
+          reason: true,
+          expectedTables: true,
+          foundTables: true,
+          createdAt: true,
+          endedAt: true,
+        },
+        orderBy: { backupId: 'asc' },
+        take: limit,
+      })
+    ).map(({ backupId, ...row }) => ({
+      id: backupId,
+      ...row,
+      expectedTables: row.expectedTables === null ? null : Number(row.expectedTables),
+      foundTables: row.foundTables === null ? null : Number(row.foundTables),
+      createdAt: iso(row.createdAt),
+      endedAt: iso(row.endedAt),
+    })),
   // Its identity on GitHub, never its private key, webhook secret or client secret (ADR 0031).
   github_app: async (client, organizationId, after) =>
     after.id

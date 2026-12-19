@@ -382,6 +382,11 @@ export class PrismaPipelineStore implements PipelineStore {
       select: { volumeId: true },
     });
     const filling = new Set(restores.map(({ volumeId }) => volumeId));
+    // What a restore test makes on its server, until nothing of it is left there.
+    const tests = await this.database.client.restoreTest.findMany({
+      where: { organizationId, clearedAt: null },
+      select: { nodeId: true, cpuMillis: true, memoryBytes: true, diskBytes: true },
+    });
     const volumes = await this.database.client.volume.findMany({
       where: { organizationId },
       select: {
@@ -395,15 +400,26 @@ export class PrismaPipelineStore implements PipelineStore {
     });
     return withVolumes(
       nodeLoads(
-        rows.map((row) => ({ ...row, memoryBytes: Number(row.memoryBytes) })),
+        [...rows, ...tests.map((test) => ({ ...test, applicationId: null, releaseId: null }))].map(
+          (row) => ({ ...row, memoryBytes: Number(row.memoryBytes) }),
+        ),
         replacing,
       ),
-      volumes.map(({ id, sizeBytes, usedBytes, ...volume }) => ({
-        ...volume,
-        filling: filling.has(id),
-        sizeBytes: Number(sizeBytes),
-        usedBytes: usedBytes === null ? null : Number(usedBytes),
-      })),
+      [
+        ...volumes.map(({ id, sizeBytes, usedBytes, ...volume }) => ({
+          ...volume,
+          filling: filling.has(id),
+          sizeBytes: Number(sizeBytes),
+          usedBytes: usedBytes === null ? null : Number(usedBytes),
+        })),
+        ...tests.map(({ nodeId, diskBytes }) => ({
+          nodeId,
+          sizeBytes: Number(diskBytes),
+          usedBytes: null,
+          applicationId: null,
+          detachedAt: null,
+        })),
+      ],
     );
   }
 }
@@ -449,7 +465,15 @@ export function outcome(row: {
       ? { imageDigest: digest }
       : {}),
     ...sentArchive(nested('transfer')),
+    ...counted(nested('transfer')?.['tables']),
   };
+}
+
+/** A 32-bit number in the JSON form of a message, or nothing. */
+function counted(tables: unknown): { tables: number } | undefined {
+  return typeof tables === 'number' && Number.isInteger(tables) && tables >= 0 && tables < 2 ** 32
+    ? { tables }
+    : undefined;
 }
 
 /** Only one that can be: a backup is completed with these numbers, or not at all. */

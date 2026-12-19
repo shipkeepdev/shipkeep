@@ -115,6 +115,7 @@ export async function storedBackup(
     sizeBytes: 33 * 2 ** 20,
     sha256: 'b'.repeat(64),
     parts: 3,
+    tables: 12,
     createdAt: at,
     updatedAt: at,
     endedAt: at,
