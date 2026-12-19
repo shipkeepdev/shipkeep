@@ -123,6 +123,16 @@ export class PrismaNodeStore implements NodeStore {
     });
   }
 
+  async mergeFacts(organizationId: string, id: string, facts: NodeFacts): Promise<boolean> {
+    // One statement: reading the facts first would write back those another report just replaced.
+    const merged = JSON.stringify(facts);
+    const count = await this.database.client.$executeRaw`
+      UPDATE nodes SET facts = facts || ${merged}::jsonb
+      WHERE organization_id = ${organizationId}::uuid AND id = ${id}::uuid
+        AND status <> 'removed' AND facts || ${merged}::jsonb <> facts`;
+    return count === 1;
+  }
+
   async setPeerListVersion(
     organizationId: string,
     id: string,
