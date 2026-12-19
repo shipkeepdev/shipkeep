@@ -1,0 +1,372 @@
+import { create } from '@bufbuild/protobuf';
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import {
+  type Actor,
+  ConflictError,
+  createEvent,
+  type DomainEvent,
+  NotFoundError,
+  type Secret,
+} from '@shipkeep/domain';
+import { type ActionRequest, RestoreVolumeSchema } from '@shipkeep/proto-ts';
+import { v7 as uuidv7 } from 'uuid';
+
+import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { APPLICATION_STORE, type ApplicationStore } from '../../apps/application/ports';
+import type { Application } from '../../apps/domain/application';
+import { ConfirmationVerifier } from '../../confirmations/application/confirmation-verifier';
+import { agentsWithoutDatabases, runsDatabases } from '../../data/domain/database';
+import {
+  DEPLOYMENT_STORE,
+  DEPLOYMENT_WAKER,
+  type DeploymentStore,
+  type DeploymentWaker,
+  PIPELINE_STORE,
+  type PipelineStore,
+  VOLUME_STORE,
+  type VolumeStore,
+} from '../../deployments/application/ports';
+import {
+  type RestoringVolumes,
+  VolumeRestoring,
+} from '../../deployments/application/volume-restoring';
+import { applicationInMaintenance, inMaintenance } from '../../deployments/domain/maintenance';
+import {
+  deploymentInProgress,
+  type DeploymentRecord,
+  type Release,
+  rollbackDraft,
+} from '../../deployments/domain/release';
+import {
+  declaredSizes,
+  dockerVolumeName,
+  type RestoredVolume,
+} from '../../deployments/domain/volumes';
+import { type NodeStatus, observedStatus } from '../../fleet/domain/node';
+import {
+  resourceActor,
+  type ResourceSecurityContext as SecurityContext,
+} from '../../identity/application/resource-security-context';
+import type { VolumeBackup } from '../domain/backup';
+import type { Restore } from '../domain/restore';
+import {
+  beside,
+  deploymentFailed,
+  RestoreNeedsDeployError,
+  restoringServer,
+  type VolumeRestoreRequest,
+} from '../domain/volume-restore';
+
+import { BackupAccess } from './backup-access';
+import { backupEvent } from './backup-requests';
+import { BackupRestores } from './backup-restores';
+import { type BackedUpEnvironment, RESTORE_STORE, type RestoreStore } from './ports';
+
+/** The path of an application, as the API names it. */
+export interface RestoredApplication extends BackedUpEnvironment {
+  readonly applicationId: string;
+}
+/** The restores one answer lists: the last ones. */
+const MAX_LISTED = 50;
+
+/**
+ * The volumes of an application restored in place (ADR 0038, section 7), on their server or on
+ * another one, which is how an application with volumes moves. The data goes into new volumes, then
+ * a `recreate` deployment of the release that serves starts the application on them. Until then
+ * nothing changes; afterwards the previous volumes are kept, detached, and named with the date.
+ */
+@Injectable()
+export class VolumeRestores implements RestoringVolumes, OnModuleInit {
+  constructor(
+    @Inject(RESTORE_STORE) private readonly store: RestoreStore,
+    @Inject(APPLICATION_STORE) private readonly applications: ApplicationStore,
+    @Inject(DEPLOYMENT_STORE) private readonly deployments: DeploymentStore,
+    @Inject(DEPLOYMENT_WAKER) private readonly waker: DeploymentWaker,
+    @Inject(PIPELINE_STORE) private readonly pipeline: PipelineStore,
+    @Inject(VOLUME_STORE) private readonly volumes: VolumeStore,
+    private readonly restoring: VolumeRestoring,
+    private readonly backups: BackupRestores,
+    private readonly confirmations: ConfirmationVerifier,
+    private readonly access: BackupAccess,
+    private readonly events: DomainEventBus,
+  ) {}
+
+  onModuleInit(): void {
+    this.restoring.use(this);
+    this.events.subscribe((event) => this.onEvent(event));
+  }
+
+  /**
+   * Records the new volumes and queues the deployment, on a confirmation of the application's typed
+   * name. It takes the permission to delete a volume, since the application leaves its data, the one
+   * to deploy, and the one to deploy where each backup comes from: whoever may only read production
+   * could otherwise take its data elsewhere.
+   */
+  restore(
+    context: SecurityContext,
+    path: RestoredApplication,
+    request: VolumeRestoreRequest,
+    confirmation: Secret,
+    now = new Date(),
+  ): Promise<{ deployment: DeploymentRecord; restores: Restore[] }> {
+    return this.access.run(context, 'volume.delete', path, async () => {
+      if (!(await this.access.allows(context, 'deploy.run', path)))
+        throw new RestoreNeedsDeployError();
+      const application = await this.locked(path);
+      const source = await this.source(application);
+      const stored = await this.volumes.ofApplication(application.id);
+      const nodeId = restoringServer(source.config, stored, request);
+      await this.assertServer(application.organizationId, nodeId, now);
+      // Each stays, with its target, until the restore that reads it has ended.
+      const backups: { name: string; backup: VolumeBackup }[] = [];
+      for (const { name, backupId } of request.volumes)
+        backups.push({ name, backup: await this.backup(context, path, backupId) });
+      const confirmationId = await this.confirmations.consume(
+        confirmation,
+        {
+          organizationId: application.organizationId,
+          action: 'volume.restore',
+          target: application.id,
+        },
+        context.userId,
+        now,
+      );
+
+      const draft = rollbackDraft(source);
+      const release = await this.deployments.copyRelease(source, context.userId, now);
+      const deployment =
+        release && (await this.deployments.queue(release, draft, 'restore', context.userId, now));
+      if (!deployment) throw deploymentInProgress();
+      const actor = resourceActor(context);
+      const restores = await this.record(application, source, deployment, nodeId, backups, now);
+      await this.publish(application, release, deployment, actor, now, {
+        restoreOf: source.number,
+        confirmationId,
+        nodeId,
+        volumes: backups.map(({ name }) => name).join(','),
+      });
+      // Where the data comes from too: whoever reads its audit log sees where it went.
+      await this.events.publish(
+        backups.map(({ backup }) =>
+          backupEvent('backup_restore_requested', backup, actor, now, {
+            intoApplicationId: application.id,
+            intoProjectId: application.projectId,
+            intoEnvironmentId: application.environmentId,
+            deploymentId: deployment.id,
+          }),
+        ),
+      );
+      await this.waker.wake(application.organizationId, deployment.id);
+      return { deployment, restores };
+    });
+  }
+
+  list(
+    context: SecurityContext,
+    { applicationId, ...target }: RestoredApplication,
+  ): Promise<Restore[]> {
+    return this.access.run(context, 'environment.read', target, async () => {
+      if (!(await this.applications.find(target, applicationId)))
+        throw new NotFoundError('application');
+      return this.store.ofApplication(applicationId, MAX_LISTED);
+    });
+  }
+
+  /** Nobody deploys it, changes it or deletes it until the transaction ends. */
+  private async locked({ applicationId, ...target }: RestoredApplication): Promise<Application> {
+    const found = await this.applications.find(target, applicationId);
+    if (!found || !(await this.applications.lock(found))) throw new NotFoundError('application');
+    const running = await this.deployments.active(found.id);
+    if (running) throw deploymentInProgress(running.state);
+    return found;
+  }
+
+  /** The release that serves, or the last one of an application that is stopped. */
+  private async source({ id }: Application): Promise<Release> {
+    const serving = await this.deployments.serving(id);
+    if (inMaintenance(serving)) throw applicationInMaintenance();
+    const release = serving
+      ? await this.deployments.release(id, serving.releaseId)
+      : await this.deployments.latestRelease(id);
+    if (!release?.imageDigest)
+      throw new ConflictError(
+        'application_never_deployed',
+        'This application was never deployed: deploy it once, then restore its data.',
+      );
+    return release;
+  }
+
+  private async assertServer(organizationId: string, nodeId: string, now: Date): Promise<void> {
+    const node = (await this.pipeline.nodes(organizationId)).find(({ id }) => id === nodeId);
+    if (!node) throw new NotFoundError('node');
+    const status = observedStatus({ ...node, status: node.status as NodeStatus }, now);
+    if (status !== 'ready')
+      throw new ConflictError(
+        'server_unreachable',
+        `The server ${node.name} is not ready: a restore needs it connected.`,
+      );
+    // The same release of the agent brought both.
+    if (!runsDatabases(node.facts['agent_version'])) throw agentsWithoutDatabases([node.name]);
+  }
+
+  private async backup(
+    context: SecurityContext,
+    { organizationId, projectId, environmentId }: RestoredApplication,
+    backupId: string,
+  ): Promise<VolumeBackup> {
+    const backup = await this.backups.restorable({ organizationId }, backupId, 'volume');
+    const elsewhere = backup.projectId !== projectId || backup.environmentId !== environmentId;
+    // One they may not deploy is hidden, as its environment may be.
+    if (elsewhere && !(await this.access.allows(context, 'deploy.run', backup)))
+      throw new NotFoundError('backup');
+    return backup;
+  }
+
+  /** The new volumes, beside those there are, and what fills each. */
+  private async record(
+    application: Application,
+    { config }: Release,
+    deployment: DeploymentRecord,
+    nodeId: string,
+    backups: readonly { readonly name: string; readonly backup: VolumeBackup }[],
+    now: Date,
+  ): Promise<Restore[]> {
+    const { organizationId, projectId, environmentId, id: applicationId } = application;
+    const sizes = declaredSizes(config);
+    const made = backups.map(({ name, backup }) => ({ name, backup, volumeId: uuidv7() }));
+    await this.volumes.create(
+      application,
+      made.map(({ name, backup, volumeId }) => ({
+        id: volumeId,
+        name: beside(name, volumeId),
+        nodeId,
+        // The server may hold the previous one, whose name in Docker follows from the file.
+        dockerName: dockerVolumeName(applicationId, volumeId.slice(-12)),
+        sizeBytes: sizes.get(name) ?? backup.diskBytes,
+      })),
+      now,
+    );
+    const restores = made.map(({ name, backup, volumeId }): Restore => ({
+      id: uuidv7(),
+      organizationId,
+      projectId,
+      environmentId,
+      backupId: backup.id,
+      databaseId: null,
+      applicationId,
+      deploymentId: deployment.id,
+      volumeId,
+      volumeName: name,
+      inPlace: true,
+      state: 'restoring',
+      failure: null,
+      soiled: false,
+      actionId: null,
+      createdAt: now,
+      updatedAt: now,
+      endedAt: null,
+    }));
+    for (const restore of restores) await this.store.insert(restore);
+    return restores;
+  }
+
+  /** What the pipeline asks, in its own transaction (RestoringVolumes). */
+  async of(deploymentId: string): Promise<RestoredVolume[]> {
+    return (await this.store.ofDeployment(deploymentId)).flatMap((restore) =>
+      restore.volumeId
+        ? [
+            {
+              restoreId: restore.id,
+              name: restore.volumeName,
+              volumeId: restore.volumeId,
+              restored: restore.state !== 'restoring',
+            },
+          ]
+        : [],
+    );
+  }
+
+  async action(restoreId: string, volume: string): Promise<ActionRequest['action']> {
+    const restore = await this.store.byId(restoreId);
+    if (!restore) throw new NotFoundError('restore');
+    const archive = await this.backups.archive(restore.organizationId, restore.backupId);
+    return { case: 'restoreVolume', value: create(RestoreVolumeSchema, { volume, ...archive }) };
+  }
+
+  asked(restoreId: string, actionId: string, now: Date): Promise<void> {
+    return this.store.change(restoreId, { actionId }, now);
+  }
+
+  restored(deploymentId: string, now: Date): Promise<void> {
+    return this.move(deploymentId, { state: 'switching' }, now);
+  }
+
+  succeeded(deploymentId: string, now: Date): Promise<void> {
+    return this.move(deploymentId, { state: 'succeeded', endedAt: now }, now);
+  }
+
+  private async move(
+    deploymentId: string,
+    change: Parameters<RestoreStore['change']>[1],
+    now: Date,
+  ): Promise<void> {
+    for (const { id, endedAt } of await this.store.ofDeployment(deploymentId))
+      if (!endedAt) await this.store.change(id, change, now);
+  }
+
+  /**
+   * A deployment that ended otherwise leaves the application on the data it had. What it had
+   * restored stays too, detached, until somebody deletes it: nothing here deletes data.
+   */
+  private async onEvent({ type, target, occurredAt: now }: DomainEvent): Promise<void> {
+    if (type !== 'deployment.failed' && type !== 'deployment.cancelled') return;
+    const left = (await this.store.ofDeployment(target.id)).filter(({ endedAt }) => !endedAt);
+    if (!left.length) return;
+    const failure = deploymentFailed(type === 'deployment.cancelled');
+    for (const { id, actionId } of left)
+      await this.store.change(
+        id,
+        { state: 'failed', failure, soiled: actionId !== null, endedAt: now },
+        now,
+      );
+    await this.volumes.detach(
+      left.flatMap(({ volumeId }) => volumeId ?? []),
+      now,
+    );
+  }
+
+  private publish(
+    { organizationId, projectId, environmentId, id: applicationId }: Application,
+    release: Release,
+    deployment: DeploymentRecord,
+    actor: Actor,
+    occurredAt: Date,
+    payload: Readonly<Record<string, string | number>>,
+  ): Promise<void> {
+    const event = (type: string, target: string, id: string, extra: object) =>
+      createEvent({
+        type,
+        organizationId,
+        actor,
+        target: { type: target, id },
+        payload: { projectId, environmentId, applicationId, ...extra },
+        occurredAt,
+      });
+    return this.events.publish([
+      event('release.created', 'release', release.id, {
+        number: release.number,
+        image: release.image,
+        configSha: release.configSha,
+        copyOf: payload['restoreOf'],
+      }),
+      event('deployment.queued', 'deployment', deployment.id, {
+        releaseId: release.id,
+        trigger: deployment.trigger,
+      }),
+      event('application.restore_requested', 'application', applicationId, {
+        ...payload,
+        deploymentId: deployment.id,
+      }),
+    ]);
+  }
+}

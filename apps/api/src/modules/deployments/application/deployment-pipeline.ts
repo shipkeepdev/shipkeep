@@ -18,6 +18,7 @@ import {
 } from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { MAX_ACTION_LIFETIME_MS } from '../../fleet/domain/agent-action';
 import {
   APPLICATION_STORE,
   type ApplicationStore,
@@ -56,7 +57,12 @@ import {
 } from '../domain/pipeline';
 import { placementRequest, schedulableNodes } from '../domain/placement';
 import type { DeploymentRecord, Release } from '../domain/release';
-import { namedVolumes, releaseVolumes, volumesRefusal } from '../domain/volumes';
+import {
+  namedVolumes,
+  releaseVolumes,
+  type RestoredVolume,
+  volumesRefusal,
+} from '../domain/volumes';
 import {
   agentAction,
   type BuildAccess,
@@ -84,6 +90,7 @@ import {
   type VolumeCopies,
 } from './ports';
 import { ApplicationVolumes } from './application-volumes';
+import { VolumeRestoring } from './volume-restoring';
 import { WorkloadNetworks } from './workload-networks';
 
 /** Agent actions get an hour: release tasks and health probes are bounded well below it. */
@@ -116,6 +123,8 @@ interface Loaded {
   readonly application: PipelineApplication;
   /** Releases whose replicas this deployment replaces. */
   readonly previousReleases: readonly string[];
+  /** The volumes it fills from backups, with trigger `restore` only (ADR 0038, section 7). */
+  readonly restoring: readonly RestoredVolume[];
   /** Servers of the application's replicas that were removed: nothing is asked of them. */
   readonly removedServers: ReadonlySet<string>;
 }
@@ -145,6 +154,7 @@ export class DeploymentPipeline {
     private readonly volumes: ApplicationVolumes,
     @Inject(REFERENCED_DATABASES) private readonly databases: ReferencedDatabases,
     @Inject(VOLUME_COPIES) private readonly copies: Pick<VolumeCopies, 'pausing'>,
+    private readonly restoring: VolumeRestoring,
   ) {}
 
   /**
@@ -280,6 +290,7 @@ export class DeploymentPipeline {
               decision.nodeId,
               SYSTEM_ACTOR,
               now,
+              loaded.restoring,
             ),
           );
         } catch (error: unknown) {
@@ -290,7 +301,18 @@ export class DeploymentPipeline {
         return 'continue';
       case 'volumes_made':
         await this.tenant(application, () =>
-          this.volumes.made(application, context.release.config, SYSTEM_ACTOR, now),
+          this.volumes.made(
+            application,
+            context.release.config,
+            SYSTEM_ACTOR,
+            now,
+            loaded.restoring,
+          ),
+        );
+        return 'continue';
+      case 'volumes_restored':
+        await this.tenant(application, () =>
+          this.restoring.volumes.restored(context.deployment.id, now),
         );
         return 'continue';
       case 'run':
@@ -396,19 +418,15 @@ export class DeploymentPipeline {
     // of the previous replicas', read from that release, which never changes (issue #485). A
     // maintenance change keeps the release, and so its hostnames.
     const servedBy = maintenance ? release : await this.newestRelease(previous, release.id);
-    const volumes = release.config.volumes?.length ? await this.volumes.of(application.id) : [];
-    const mounted = volumes.filter((volume) => volume.detachedAt === null);
-    const paused =
-      (deployment.state === 'stopping' || deployment.state === 'draining') &&
-      mounted.length > 0 &&
-      (await this.copies.pausing(
-        application.organizationId,
-        mounted[0].nodeId,
-        mounted.map((volume) => volume.dockerName),
-        now,
-      ));
+    const restoring =
+      deployment.trigger === 'restore' ? await this.restoring.volumes.of(deployment.id) : [];
+    const volumes = release.config.volumes?.length
+      ? await this.volumes.of(application.id, restoring)
+      : [];
+    const stops = deployment.state === 'stopping' || deployment.state === 'draining';
     return {
       application,
+      restoring,
       previousReleases: maintenance ? [] : [...new Set(replaced.map((a) => a.releaseId))],
       removedServers: new Set(
         allocations.filter((a) => a.serverRemoved).map((allocation) => allocation.nodeId),
@@ -438,11 +456,23 @@ export class DeploymentPipeline {
         previousHosts: [...(servedBy?.config.domains ?? [])],
         serving: previous.filter((a) => a.releaseId === servedBy?.id),
         servingHealth: servedBy ? servingHealth(servedBy) : null,
-        volumes: releaseVolumes(release.config, volumes, ownReplicas[0]?.nodeId),
-        paused,
+        volumes: releaseVolumes(release.config, volumes, ownReplicas[0]?.nodeId, restoring),
+        paused: stops && volumes.length > 0 && (await this.paused(application, previous, now)),
         steps,
       },
     };
+  }
+
+  /** Whether a backup keeps what mounts the application's volumes paused, where its replicas are. */
+  private async paused(
+    { id, organizationId }: PipelineApplication,
+    replicas: readonly { readonly nodeId: string }[],
+    now: Date,
+  ): Promise<boolean> {
+    const names = (await this.volumes.of(id)).map((volume) => volume.dockerName);
+    for (const nodeId of new Set(replicas.map((replica) => replica.nodeId)))
+      if (await this.copies.pausing(organizationId, nodeId, names, now)) return true;
+    return false;
   }
 
   /** The newest release among these replicas', other than the one deployed; none without any. */
@@ -487,7 +517,7 @@ export class DeploymentPipeline {
       );
       const routed = (database: ReferencedDatabase) => routes.has(database.allocationId);
       // The data decides the server: only the one that stores every volume there is.
-      const stored = namedVolumes(config, await this.volumes.of(application.id));
+      const stored = namedVolumes(config, await this.volumes.of(application.id, loaded.restoring));
       const scheduler = schedulableNodes(nodes, load, now).map((schedulable) => {
         const node = byName.get(schedulable.name);
         if (!node) return schedulable;
@@ -626,16 +656,23 @@ export class DeploymentPipeline {
     for (const step of steps) {
       let action: ReturnType<typeof agentAction>;
       try {
-        action = agentAction(step, values, registries, build);
+        action =
+          step.kind === 'restore_volume'
+            ? await this.restoring.volumes.action(step.restoreId, step.volume)
+            : agentAction(step, values, registries, build);
       } catch (error: unknown) {
         return { failure: reason(error, 'A step could not be prepared.'), queued };
       }
-      const { created } = await this.actions.enqueue({
+      const { id, created } = await this.actions.enqueue({
         organizationId: loaded.application.organizationId,
         nodeId: step.nodeId,
         idempotencyKey: step.key,
         action,
-        deadline,
+        // A volume takes the time its archive takes to come: hours, for a large one.
+        deadline:
+          step.kind === 'restore_volume'
+            ? new Date(now.getTime() + MAX_ACTION_LIFETIME_MS)
+            : deadline,
         actor: SYSTEM_ACTOR,
         origin: {
           applicationId: loaded.application.id,
@@ -643,6 +680,8 @@ export class DeploymentPipeline {
         },
       });
       if (step.kind === 'build_image') queued = created;
+      if (step.kind === 'restore_volume')
+        await this.restoring.volumes.asked(step.restoreId, id, now);
     }
     return { queued };
   }
@@ -737,6 +776,12 @@ export class DeploymentPipeline {
         await this.pipeline.stop(application.id, loaded.previousReleases, now);
         // Domains the configuration dropped are free once no placed release serves them (#302).
         await this.releaseDomains(application, now);
+        // The restored volumes are the application's from here on, and the previous ones are kept.
+        if (loaded.restoring.length) {
+          const set = `${now.toISOString().slice(0, 10).replaceAll('-', '')}-${String(context.release.number)}`;
+          await this.volumes.takeOver(application, loaded.restoring, set, SYSTEM_ACTOR, now);
+          await this.restoring.volumes.succeeded(current.id, now);
+        }
         // Nothing mounts the volumes this release no longer names. A stop keeps them all.
         if (!current.plan.stop && !current.plan.maintenance)
           await this.volumes.detach(application, context.release.config, SYSTEM_ACTOR, now);

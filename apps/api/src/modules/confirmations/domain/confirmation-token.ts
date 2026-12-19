@@ -24,6 +24,9 @@ export const CONFIRMABLE_ACTIONS = {
   'backup.delete': { permission: 'database.delete', scope: 'environment' },
   // The same for a backup of a volume, whose name is typed.
   'volume_backup.delete': { permission: 'volume.delete', scope: 'environment' },
+  // An application's volumes replaced by what backups hold (ADR 0038, section 7): the target is the
+  // application's id, the name typed the application's. Checked by the control plane only.
+  'volume.restore': { permission: 'volume.delete', scope: 'environment' },
   // A backup target (ADR 0038, section 6): its identity goes with it, and only the recovery key
   // reads what its bucket holds. Checked by the control plane only.
   'backup_target.delete': { permission: 'organization.update', scope: 'organization' },

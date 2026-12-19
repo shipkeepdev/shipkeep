@@ -145,6 +145,12 @@ export type PipelineStep = { readonly key: string; readonly nodeId: string } & (
       readonly mustExist: boolean;
     }
   | {
+      readonly kind: 'restore_volume';
+      readonly volume: string;
+      /** The restore whose backup fills it (ADR 0038, section 7). */
+      readonly restoreId: string;
+    }
+  | {
       readonly kind: 'build_image';
       /** What builds the image (ADR 0030). */
       readonly builder: 'dockerfile' | 'railpack' | 'nixpacks';
@@ -195,6 +201,8 @@ export type PipelineDecision =
   | { readonly kind: 'claim_volumes'; readonly nodeId: string }
   /** Record that the server has every volume of the release: from now on they must exist. */
   | { readonly kind: 'volumes_made' }
+  /** Record that the server has the data of every volume the deployment restores. */
+  | { readonly kind: 'volumes_restored' }
   /** Enqueue these actions (already-enqueued keys are no-ops); no steps means wait. */
   | { readonly kind: 'run'; readonly steps: readonly PipelineStep[] }
   /** The current stage is complete: move the aggregate to its next state. */
@@ -338,7 +346,8 @@ function stopPrevious(context: PipelineContext): Progress | PipelineDecision {
 
 /**
  * The release's volumes on the server of its one replica: recorded first, then made in Docker,
- * then recorded as made, before any container writes to them.
+ * then recorded as made, before any container writes to them. Those that a restore fills then get
+ * their data.
  */
 function ensureVolumes(context: PipelineContext): Progress | PipelineDecision {
   const nodeId = context.allocations[0]?.nodeId;
@@ -359,9 +368,24 @@ function ensureVolumes(context: PipelineContext): Progress | PipelineDecision {
       mustExist: volume.made,
     })),
   );
-  if (ensured.status === 'done' && context.volumes.some((volume) => !volume.made))
-    return { kind: 'volumes_made' };
-  return ensured;
+  if (ensured.status !== 'done') return ensured;
+  if (context.volumes.some((volume) => !volume.made)) return { kind: 'volumes_made' };
+  const restoring = context.volumes.flatMap((volume) =>
+    volume.restoreId ? [{ ...volume, restoreId: volume.restoreId }] : [],
+  );
+  if (!restoring.length) return ensured;
+  // One after the other, as its server does them: the previous release serves meanwhile.
+  const filled = chain(
+    context,
+    restoring.map(({ name, dockerName, restoreId }) => ({
+      kind: 'restore_volume',
+      key: key(context, `data:${name}`),
+      nodeId,
+      volume: dockerName ?? '',
+      restoreId,
+    })),
+  );
+  return filled.status === 'done' ? { kind: 'volumes_restored' } : filled;
 }
 
 /**

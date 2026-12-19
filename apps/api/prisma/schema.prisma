@@ -835,7 +835,10 @@ model Restore {
   projectId      String       @map("project_id") @db.Uuid
   environmentId  String       @map("environment_id") @db.Uuid
   backupId       String       @map("backup_id") @db.Uuid
-  databaseId     String       @map("database_id") @db.Uuid
+  /// One of the two. An application's data comes with the deployment that starts it there.
+  databaseId     String?      @map("database_id") @db.Uuid
+  applicationId  String?      @map("application_id") @db.Uuid
+  deploymentId   String?      @map("deployment_id") @db.Uuid
   /// The volume it fills; null once that one is deleted.
   volumeId       String?      @map("volume_id") @db.Uuid
   volumeName     String       @map("volume_name") @db.VarChar(63)
@@ -854,6 +857,8 @@ model Restore {
   backup         Backup       @relation(fields: [organizationId, backupId], references: [organizationId, id], onDelete: NoAction, onUpdate: Restrict, map: "restores_backup_fkey")
 
   @@index([databaseId, ordinal(sort: Desc)])
+  @@index([applicationId, ordinal(sort: Desc)])
+  @@index([deploymentId])
   @@index([actionId])
   @@map("restores")
 }

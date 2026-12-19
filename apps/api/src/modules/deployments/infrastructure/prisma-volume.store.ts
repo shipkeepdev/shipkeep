@@ -139,6 +139,10 @@ export class PrismaVolumeStore implements VolumeStore {
     });
   }
 
+  async rename(id: string, name: string, now: Date): Promise<void> {
+    await this.database.client.volume.updateMany({ where: { id }, data: { name, updatedAt: now } });
+  }
+
   async detach(ids: readonly string[], now: Date): Promise<void> {
     await this.mark(ids, { detachedAt: now }, now);
   }

@@ -137,6 +137,13 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
     ['volume.backup_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/volumes/:volumeId/backups/:backupId/cancel':
     ['volume.backup_cancel_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/volumes/restore':
+    [
+      'application.restore_requested',
+      'volume.backup_restore_requested',
+      'release.created',
+      'deployment.queued',
+    ],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/volume-backups/:backupId/remove':
     ['volume.backup_deleted'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/clone': [
