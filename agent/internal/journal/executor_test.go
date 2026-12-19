@@ -545,3 +545,50 @@ func lanesRunSideBySide(t *testing.T, long Lane, kind string) {
 		t.Fatal("an unknown lane was accepted")
 	}
 }
+
+// A step that cannot run twice says why it was undone when the process stopped during it: the cause
+// its plan gives, kept with the operation. One that failed keeps its own.
+func TestAnInterruptedStepKeepsTheCauseOfItsPlan(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	compensated := 0
+	plan := func(apply func(context.Context) (Outcome, error)) Plan {
+		return Plan{Version: "v1", Lane: CopyLane, Steps: []Step{{Name: "dump", Interrupted: "copy_interrupted", Apply: apply, Compensate: func(context.Context) error { compensated++; return nil }}}}
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	if _, err := store.Execute(ctx, request(), plan(func(context.Context) (Outcome, error) { stop(); return Outcome{}, ctx.Err() }), nil); err == nil || compensated != 0 {
+		t.Fatalf("the process stopped: %v, %d compensations", err, compensated)
+	}
+	again := plan(func(context.Context) (Outcome, error) { t.Error("ran twice"); return Outcome{}, nil })
+	for range 2 { // the second finds what the first recorded
+		if op, err := store.Execute(t.Context(), request(), again, nil); !errors.Is(err, ErrOperationFailed) || op.State != Compensated || op.Cause != "copy_interrupted" || compensated != 1 {
+			t.Fatalf("%+v, %v, %d compensations", op, err, compensated)
+		}
+	}
+	// A cause that is none, or that a step which simply runs again could never give, is a mistake.
+	for _, step := range []Step{{Interrupted: "Not a code"}, {Interrupted: "copy_interrupted", RetrySafe: true}} {
+		step.Name, step.Apply, step.Compensate = "dump", again.Steps[0].Apply, again.Steps[0].Compensate
+		if _, err := store.Execute(t.Context(), request(), Plan{Version: "v2", Steps: []Step{step}}, nil); err == nil {
+			t.Errorf("accepted %q", step.Interrupted)
+		}
+	}
+}
+
+// What a copy sent is kept with its operation, so that a replay answers it.
+func TestACopysResultIsReplayed(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	want := Outcome{ResourceID: "db", Digest: "sha256:" + strings.Repeat("ab", 32), Size: 5 << 40, Parts: 10_000, Millis: 86_400_000}
+	plan := Plan{Version: "v1", Lane: CopyLane, Steps: []Step{{Name: "dump", Apply: func(context.Context) (Outcome, error) { return want, nil }, Compensate: func(context.Context) error { return nil }}}}
+	for range 2 {
+		if op, err := store.Execute(t.Context(), request(), plan, nil); err != nil || op.Result != want {
+			t.Fatalf("%+v, %v", op.Result, err)
+		}
+	}
+}
