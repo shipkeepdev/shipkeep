@@ -1,6 +1,8 @@
 import type { Secret } from '@shipkeep/domain';
 
 import type { ObservedState, StopReason } from '../../deployments/domain/observations';
+import type { BackupSchedule } from '../../backups/domain/backup-schedule';
+import type { BackupRetention } from '../../backups/domain/backup-target';
 import type { AgentActions } from '../../fleet/application/agent-actions';
 import type { Database, DatabasePlace, DatabaseState, DatabaseTarget } from '../domain/database';
 import type { RotationProblem } from '../domain/database-rotation';
@@ -19,6 +21,20 @@ export interface StoredDatabase {
   readonly volume: { readonly usedBytes: number | null; readonly measuredAt: Date | null };
 }
 
+/** What a database's backups come to (ADR 0038, section 6). */
+export interface DatabaseBackups {
+  /** When its last backup that succeeded ended; null when none ever did. */
+  readonly lastSucceededAt: Date | null;
+  /** Its server may be copying it: what `copying` answers. */
+  readonly underway: boolean;
+  readonly schedule:
+    | (Pick<BackupSchedule, 'cron' | 'keep' | 'setAt' | 'skippedAt' | 'skipReason'> & {
+        /** Of the default target: who removes the old ones. Null without one. */
+        readonly retention: BackupRetention | null;
+      })
+    | null;
+}
+
 export interface DatabaseTransaction {
   runTenant<T>(organizationId: string, work: () => Promise<T>): Promise<T>;
 }
@@ -35,6 +51,15 @@ export interface DatabaseStore {
   find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined>;
   byId(id: string): Promise<StoredDatabase | undefined>;
   list(target: DatabaseTarget): Promise<StoredDatabase[]>;
+  /** Keeps its state as it is read from now on, until the transaction ends. */
+  lock(id: string): Promise<void>;
+  /**
+   * Whether its server may be copying it for a backup: it is then neither stopped nor changed. With
+   * `lock` first, no backup starts in between.
+   */
+  copying(id: string): Promise<boolean>;
+  /** Those of each of these databases. */
+  backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>>;
   /** Those of the environment with these names, however many it has. */
   named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]>;
   /**

@@ -130,7 +130,10 @@ export function ask(state: DatabaseState, operation: DatabaseOperation): Underwa
   return ({ update: 'updating', rotate: 'rotating', restart: 'restarting' } as const)[operation];
 }
 
-/** Nothing stops, replaces or deletes a database that is being copied (ADR 0038, section 6). */
+/**
+ * What its server would answer (`copy_running`), said before anything is asked of it: a copy that
+ * loses its database fails, and the stop would wait for as long as the copy lasts.
+ */
 export function copyRunning(): ConflictError {
   return new ConflictError(
     'copy_running',

@@ -141,6 +141,21 @@ func (g *testGateway) RenewCertificate(ctx context.Context, request *agentv1.Ren
 	return &agentv1.RenewCertificateResponse{CertPem: cert}, err
 }
 
+// SignTransfer signs the parts of one action, for a node that shows its certificate.
+func (g *testGateway) SignTransfer(ctx context.Context, request *agentv1.SignTransferRequest) (*agentv1.SignTransferResponse, error) {
+	remote, ok := peer.FromContext(ctx)
+	if !ok {
+		return nil, status.Error(codes.Unauthenticated, "missing peer")
+	}
+	if auth, ok := remote.AuthInfo.(credentials.TLSInfo); !ok || len(auth.State.VerifiedChains) == 0 {
+		return nil, status.Error(codes.Unauthenticated, "missing client certificate")
+	}
+	if request.GetActionId() != "copy" {
+		return nil, status.Error(codes.NotFound, "transfer not found")
+	}
+	return &agentv1.SignTransferResponse{Parts: []*agentv1.SignedPart{{Number: request.GetFirstPart()}, {Number: request.GetFirstPart() + request.GetCount() - 1}}}, nil
+}
+
 func startGateway(t *testing.T, validHostname bool, configure ...func(*x509.Certificate)) (string, *testGateway) {
 	t.Helper()
 	pub, key, err := ed25519.GenerateKey(rand.Reader)

@@ -10,7 +10,10 @@ import {
   type ObservedState,
   stopReason,
 } from '../../deployments/domain/observations';
-import type { DatabaseStore, StoredDatabase } from '../application/ports';
+import { COPYING } from '../../backups/domain/backup';
+import { storedReason } from '../../backups/domain/backup-schedule';
+import { BACKUP_RETENTIONS } from '../../backups/domain/backup-target';
+import type { DatabaseBackups, DatabaseStore, StoredDatabase } from '../application/ports';
 import {
   type Database,
   DATABASE_PORT,
@@ -82,7 +85,8 @@ export class PrismaDatabaseStore implements DatabaseStore {
   }
 
   async find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined> {
-    return (await this.read({ ...target, id }, 1)).at(0);
+    const { organizationId, projectId, environmentId } = target;
+    return (await this.read({ organizationId, projectId, environmentId, id }, 1)).at(0);
   }
 
   async byId(id: string): Promise<StoredDatabase | undefined> {
@@ -92,6 +96,30 @@ export class PrismaDatabaseStore implements DatabaseStore {
   list(target: DatabaseTarget): Promise<StoredDatabase[]> {
     const { organizationId, projectId, environmentId } = target;
     return this.read({ organizationId, projectId, environmentId }, MAX_LISTED);
+  }
+
+  async lock(id: string): Promise<void> {
+    await this.unitOfWork.client.$queryRaw`
+      SELECT id FROM databases WHERE id = ${id}::uuid FOR UPDATE`;
+  }
+
+  async copying(id: string): Promise<boolean> {
+    return (await this.backups([id])).get(id)?.underway === true;
+  }
+
+  async backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>> {
+    // One look in a partial index for each, however many backups succeeded or failed.
+    const rows = await this.unitOfWork.client.$queryRaw<BackupsRow[]>`
+      SELECT d.id, s.cron, s.keep, s.set_at AS "setAt", s.skipped_at AS "skippedAt",
+        s.skip_reason AS "skipReason",
+        (SELECT t.retention FROM backup_targets t WHERE t.is_default) AS retention,
+        (SELECT b.ended_at FROM backups b WHERE b.database_id = d.id AND b.state = 'succeeded'
+          AND b.deleted_at IS NULL ORDER BY b.ordinal DESC LIMIT 1) AS "lastSucceededAt",
+        EXISTS (SELECT 1 FROM backups b WHERE b.database_id = d.id AND b.ended_at IS NULL
+          AND b.state = ANY(${[...COPYING]}::text[])) AS underway
+      FROM unnest(${[...ids]}::uuid[]) AS d(id)
+        LEFT JOIN backup_schedules s ON s.database_id = d.id`;
+    return new Map(rows.map((row) => [row.id, backupsOf(row)]));
   }
 
   named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]> {
@@ -202,6 +230,28 @@ export class PrismaDatabaseStore implements DatabaseStore {
     const attached = new Map(volumes.map((volume) => [volume.databaseId, volume]));
     return rows.flatMap((row) => stored(row, attached.get(row.id)));
   }
+}
+
+interface BackupsRow extends Pick<DatabaseBackups, 'lastSucceededAt' | 'underway'> {
+  readonly id: string;
+  readonly cron: string | null;
+  readonly keep: number | null;
+  readonly setAt: Date | null;
+  readonly skippedAt: Date | null;
+  readonly skipReason: string | null;
+  readonly retention: string | null;
+}
+function backupsOf({ lastSucceededAt, underway, ...row }: BackupsRow): DatabaseBackups {
+  const { cron, keep, setAt, skippedAt } = row;
+  if (cron === null || keep === null || setAt === null)
+    return { lastSucceededAt, underway, schedule: null };
+  const skipReason = storedReason(row.skipReason) ?? null;
+  const retention = BACKUP_RETENTIONS.find((known) => known === row.retention) ?? null;
+  return {
+    lastSucceededAt,
+    underway,
+    schedule: { cron, keep, setAt, skippedAt, skipReason, retention },
+  };
 }
 
 function scope({ environmentId }: Database): string {

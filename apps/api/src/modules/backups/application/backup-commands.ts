@@ -1,0 +1,158 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { ConflictError, NotFoundError, type Secret } from '@shipkeep/domain';
+
+import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { ConfirmationVerifier } from '../../confirmations/application/confirmation-verifier';
+import { DATABASE_STORE, type DatabaseStore } from '../../data/application/ports';
+import {
+  resourceActor,
+  type ResourceSecurityContext as SecurityContext,
+} from '../../identity/application/resource-security-context';
+import { assertCancellable, type Backup } from '../domain/backup';
+import type { BackupRetention } from '../domain/backup-target';
+
+import { BackupAccess } from './backup-access';
+import { BackupRemovals } from './backup-removals';
+import { backupEvent, BackupRequests } from './backup-requests';
+import {
+  type BackedUpDatabase,
+  type BackedUpEnvironment,
+  BACKUP_STORE,
+  BACKUP_TARGET_STORE,
+  BACKUP_WAKER,
+  type BackupStore,
+  type BackupTargetStore,
+  type BackupWaker,
+} from './ports';
+
+/** The backups one answer lists: the last ones. */
+const MAX_LISTED = 100;
+
+/** A backup as it is read, with who removes it: null once its target is gone. */
+export interface BackupView extends Backup {
+  readonly retention: BackupRetention | null;
+}
+
+/**
+ * Backups of a managed database asked by a person (ADR 0038, section 6). Asking for one and giving
+ * one up follow the rule of a deployment (`deploy.run`: developers on unprotected environments
+ * only, SPEC 7); reading needs `environment.read`. Nothing here returns a key, a credential or an
+ * address of the storage that opens anything.
+ */
+@Injectable()
+export class BackupCommands {
+  constructor(
+    @Inject(BACKUP_STORE) private readonly store: BackupStore,
+    @Inject(BACKUP_TARGET_STORE) private readonly targets: BackupTargetStore,
+    @Inject(BACKUP_WAKER) private readonly waker: BackupWaker,
+    @Inject(DATABASE_STORE) private readonly databases: DatabaseStore,
+    private readonly requests: BackupRequests,
+    private readonly removals: BackupRemovals,
+    private readonly confirmations: ConfirmationVerifier,
+    private readonly access: BackupAccess,
+    private readonly events: DomainEventBus,
+  ) {}
+
+  /** Records a backup of a running database and answers at once: its server makes it afterwards. */
+  create(context: SecurityContext, path: BackedUpDatabase, now = new Date()): Promise<BackupView> {
+    return this.access.run(context, 'deploy.run', path, async () =>
+      this.view(await this.requests.record(path, { actor: resourceActor(context) }, now)),
+    );
+  }
+
+  /**
+   * Gives a backup up. Its server stops once it asks for more addresses, or once the last ones
+   * lapsed; what it had sent is then removed.
+   */
+  cancel(
+    context: SecurityContext,
+    path: BackedUpDatabase,
+    id: string,
+    now = new Date(),
+  ): Promise<BackupView> {
+    return this.access.run(context, 'deploy.run', path, async () => {
+      found(await this.store.find(path, id));
+      const backup = found(await this.store.lock(id));
+      assertCancellable(backup);
+      if (backup.cancelledAt) return this.view(backup);
+      await this.store.change(id, { cancelledAt: now }, now);
+      await this.events.publish([
+        backupEvent('backup_cancel_requested', backup, resourceActor(context), now),
+      ]);
+      await this.waker.wake(path.organizationId, id);
+      return this.view({ ...backup, cancelledAt: now, updatedAt: now });
+    });
+  }
+
+  get(context: SecurityContext, path: BackedUpDatabase, id: string): Promise<BackupView> {
+    return this.access.run(context, 'environment.read', path, async () =>
+      this.view(found(await this.store.find(path, id))),
+    );
+  }
+
+  /** Those of a database, or of a whole environment, where the ones of deleted databases are. */
+  list(
+    context: SecurityContext,
+    path: BackedUpEnvironment & Partial<BackedUpDatabase>,
+  ): Promise<BackupView[]> {
+    return this.access.run(context, 'environment.read', path, async () => {
+      const { databaseId } = path;
+      if (databaseId !== undefined && !(await this.databases.find(path, databaseId)))
+        throw new NotFoundError('database');
+      return this.views(path.organizationId, await this.store.list(path, MAX_LISTED));
+    });
+  }
+
+  /**
+   * Removes a backup that has ended, with the confirmation of its database's typed name: its
+   * archive can then be restored no more. Whoever may delete a database may delete its copies.
+   */
+  remove(
+    context: SecurityContext,
+    path: BackedUpEnvironment,
+    id: string,
+    confirmation: Secret,
+    now = new Date(),
+  ): Promise<void> {
+    return this.access.run(context, 'database.delete', path, async () => {
+      found(await this.store.find(path, id));
+      const backup = found(await this.store.lock(id));
+      if (backup.deletedAt) throw new NotFoundError('backup');
+      if (!backup.endedAt)
+        throw new ConflictError(
+          'backup_running',
+          'This backup is under way: cancel it, then delete it once it has ended.',
+        );
+      const confirmationId = await this.confirmations.consume(
+        confirmation,
+        { organizationId: path.organizationId, action: 'backup.delete', target: id },
+        context.userId,
+        now,
+      );
+      await this.removals.remove(backup, resourceActor(context), now, {
+        reason: 'requested',
+        confirmationId,
+      });
+    });
+  }
+
+  private async view(backup: Backup): Promise<BackupView> {
+    const [view] = await this.views(backup.organizationId, [backup]);
+    return view;
+  }
+
+  private async views(organizationId: string, backups: readonly Backup[]): Promise<BackupView[]> {
+    const targets = new Map(
+      (await this.targets.list(organizationId)).map(({ id, retention }) => [id, retention]),
+    );
+    return backups.map((backup) => ({
+      ...backup,
+      retention: targets.get(backup.targetId ?? '') ?? null,
+    }));
+  }
+}
+
+function found(backup: Backup | undefined): Backup {
+  if (!backup) throw new NotFoundError('backup');
+  return backup;
+}

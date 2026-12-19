@@ -14,6 +14,10 @@ import {
 } from 'class-validator';
 
 import { ApplicationEnvironmentPathDto } from '../../apps/interface/application.dto';
+import {
+  DatabaseBackupsDto,
+  databaseBackupsDto,
+} from '../../backups/interface/database-backups.dto';
 import { OBSERVED_STATES } from '../../deployments/domain/observations';
 import type { DatabaseView } from '../application/database-commands';
 import {
@@ -229,6 +233,7 @@ export class DatabaseDto {
   @ApiProperty({ type: DatabaseServerDto }) server!: DatabaseServerDto;
   @ApiProperty({ type: DatabaseContainerDto }) container!: DatabaseContainerDto;
   @ApiProperty({ type: DatabaseVolumeDto }) volume!: DatabaseVolumeDto;
+  @ApiProperty({ type: DatabaseBackupsDto }) backup!: DatabaseBackupsDto;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
@@ -237,7 +242,7 @@ export class DatabaseListDto {
 }
 
 export function databaseDto(view: DatabaseView): DatabaseDto {
-  const { database, place, observed, address, volume } = view;
+  const { database, place, observed, address, volume, backup } = view;
   const image = newerImage(database);
   return {
     id: database.id,
@@ -273,6 +278,7 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
       measuredAt: volume.measuredAt?.toISOString() ?? null,
       usage: volume.usedBytes === null ? null : usageLevel(volume.usedBytes, database.diskBytes),
     },
+    backup: databaseBackupsDto(backup),
     createdAt: database.createdAt.toISOString(),
     updatedAt: database.updatedAt.toISOString(),
   };

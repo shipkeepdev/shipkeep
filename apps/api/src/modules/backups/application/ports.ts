@@ -1,0 +1,227 @@
+import type { Secret } from '@shipkeep/domain';
+
+import type { AgentActions } from '../../fleet/application/agent-actions';
+import type { Backup } from '../domain/backup';
+import type { BackupSchedule } from '../domain/backup-schedule';
+import type {
+  BackupCredentials,
+  BackupKeyPair,
+  BackupLocation,
+  BackupRetention,
+  BackupTarget,
+} from '../domain/backup-target';
+import type { StorageFailure, StoredPart } from '../domain/backup-upload';
+
+export const BACKUP_TARGET_STORE = Symbol('BackupTargetStore');
+/** Every method runs inside `runTenant` for the organization. The store encrypts and decrypts. */
+export interface BackupTargetStore {
+  /** Serializes the changes of one organization's targets until the transaction ends. */
+  lock(organizationId: string): Promise<void>;
+  /** All of them, by name. */
+  list(organizationId: string): Promise<BackupTarget[]>;
+  find(organizationId: string, id: string): Promise<BackupTarget | undefined>;
+  insert(
+    organizationId: string,
+    target: BackupLocation & {
+      readonly name: string;
+      readonly retention: BackupRetention;
+      readonly isDefault: boolean;
+    },
+    secrets: { readonly credentials: BackupCredentials; readonly keys: BackupKeyPair },
+    now: Date,
+  ): Promise<BackupTarget>;
+  /**
+   * Changes the target `current` as it was read; undefined when it was removed, or its credentials
+   * were replaced, meanwhile. `tested`: the change passed its test.
+   */
+  update(
+    organizationId: string,
+    current: BackupTarget,
+    change: {
+      readonly name: string;
+      readonly retention: BackupRetention;
+      readonly credentials?: BackupCredentials | undefined;
+      readonly tested: boolean;
+    },
+    now: Date,
+  ): Promise<BackupTarget | undefined>;
+  /** Makes `id` the organization's only default. */
+  makeDefault(organizationId: string, id: string, now: Date): Promise<void>;
+  remove(organizationId: string, id: string): Promise<void>;
+  /** The decrypted credentials, to sign a request. */
+  credentials(organizationId: string, id: string): Promise<BackupCredentials | undefined>;
+  /** The decrypted identity, for a restore. No route reads it. */
+  identity(organizationId: string, id: string): Promise<Secret | undefined>;
+}
+
+export const BACKUP_TARGET_TESTER = Symbol('BackupTargetTester');
+/** Asks the storage, never inside a transaction. */
+export interface BackupTargetTester {
+  /**
+   * Writes a small object as a backup is written (an upload in parts), reads it back and deletes
+   * it. Throws `BackupTargetTestError` with what is missing. With the retention left to the
+   * bucket, an object that cannot be deleted is accepted, and stays.
+   */
+  test(
+    location: BackupLocation,
+    credentials: BackupCredentials,
+    retention: BackupRetention,
+  ): Promise<void>;
+}
+
+/** Where one archive is in a target's bucket, with what signs the requests about it. */
+export interface ArchivePlace {
+  readonly location: BackupLocation;
+  readonly credentials: BackupCredentials;
+  readonly key: string;
+}
+/** What the storage answered, in one fixed word: its own text may quote the request. */
+export class BackupStorageError extends Error {
+  constructor(readonly failure: StorageFailure) {
+    super(`backup storage: ${failure}`);
+    this.name = 'BackupStorageError';
+  }
+}
+export const BACKUP_STORAGE = Symbol('BackupStorage');
+/**
+ * The uploads and the archives of a target, never asked inside a transaction. Each method throws a
+ * `BackupStorageError`, and stops when `signal` aborts.
+ */
+export interface BackupStorage {
+  /** The unfinished uploads of that very key. */
+  uploads(place: ArchivePlace, signal: AbortSignal): Promise<string[]>;
+  start(place: ArchivePlace, signal: AbortSignal): Promise<string>;
+  /** The parts the storage holds, in their order; undefined when it has no such upload. */
+  parts(
+    place: ArchivePlace,
+    uploadId: string,
+    signal: AbortSignal,
+  ): Promise<StoredPart[] | undefined>;
+  complete(
+    place: ArchivePlace,
+    uploadId: string,
+    parts: readonly StoredPart[],
+    signal: AbortSignal,
+  ): Promise<void>;
+  /** Nothing when there is no such upload any more. */
+  abort(place: ArchivePlace, uploadId: string, signal: AbortSignal): Promise<void>;
+  /** The size of the archive; undefined when there is none. */
+  size(place: ArchivePlace, signal: AbortSignal): Promise<number | undefined>;
+  remove(place: ArchivePlace, signal: AbortSignal): Promise<void>;
+  /** The addresses that write these parts for `validForSeconds`. Asks the storage nothing. */
+  sign(
+    place: ArchivePlace,
+    uploadId: string,
+    parts: { readonly first: number; readonly count: number },
+    validForSeconds: number,
+  ): Promise<{ readonly number: number; readonly url: Secret }[]>;
+}
+
+export interface BackedUpEnvironment {
+  readonly organizationId: string;
+  readonly projectId: string;
+  readonly environmentId: string;
+}
+/** The path of a database, as the API names it. */
+export interface BackedUpDatabase extends BackedUpEnvironment {
+  readonly databaseId: string;
+}
+/** What a step of a backup writes; what it leaves out stays as it was. */
+export type BackupChange = Partial<
+  Pick<
+    Backup,
+    | 'state'
+    | 'failure'
+    | 'attempt'
+    | 'objectKey'
+    | 'cancelledAt'
+    | 'retryAt'
+    | 'operationId'
+    | 'actionId'
+    | 'uploadId'
+    | 'partSizeBytes'
+    | 'sizeBytes'
+    | 'sha256'
+    | 'parts'
+    | 'endedAt'
+    | 'deletedAt'
+  >
+>;
+export const BACKUP_STORE = Symbol('BackupStore');
+/** Every method runs inside `runTenant` for the organization. */
+export interface BackupStore {
+  /** Records a backup with the random bytes of its first line, which the store encrypts. */
+  insert(backup: Backup, secret: Secret): Promise<void>;
+  /** The backup, which nobody else changes until the transaction ends. */
+  lock(id: string): Promise<Backup | undefined>;
+  byId(id: string): Promise<Backup | undefined>;
+  /** One of the environment, or of one of its databases. A removed one is not found. */
+  find(
+    place: BackedUpEnvironment & Partial<BackedUpDatabase>,
+    id: string,
+  ): Promise<Backup | undefined>;
+  /**
+   * The latest backups, the last one first, of a database or of the whole environment, where those
+   * of deleted databases are found.
+   */
+  list(place: BackedUpEnvironment & Partial<BackedUpDatabase>, limit: number): Promise<Backup[]>;
+  /** Whether a backup of the database has not ended. */
+  underway(databaseId: string): Promise<boolean>;
+  /** Whether a backup to the target has not ended. */
+  usesTarget(targetId: string): Promise<boolean>;
+  /**
+   * The good backups of a schedule beyond the `keep` latest ones, whose archives Shipkeep removes:
+   * none of a target whose bucket does, nor of one that is gone.
+   */
+  beyond(scheduleId: string, keep: number, limit: number): Promise<Backup[]>;
+  /** The size of the last archive made of the database. */
+  lastSize(databaseId: string): Promise<number | undefined>;
+  /** The backup whose copy is that very action, and who runs it. */
+  byAction(actionId: string): Promise<Backup | undefined>;
+  change(id: string, change: BackupChange, now: Date): Promise<void>;
+  /** The random bytes, decrypted, in hexadecimal. */
+  secret(backup: Pick<Backup, 'id' | 'organizationId'>): Promise<Secret>;
+}
+
+export const BACKUP_SCHEDULE_STORE = Symbol('BackupScheduleStore');
+/** The schedules of databases, one each. Every method runs inside `runTenant`. */
+export interface BackupScheduleStore {
+  find(id: string): Promise<BackupSchedule | undefined>;
+  /** The schedule, which nobody else changes until the transaction ends. */
+  lock(id: string): Promise<BackupSchedule | undefined>;
+  ofDatabase(databaseId: string): Promise<BackupSchedule | undefined>;
+  insert(schedule: BackupSchedule): Promise<void>;
+  change(
+    id: string,
+    change: Partial<
+      Pick<BackupSchedule, 'cron' | 'keep' | 'setAt' | 'lastRunAt' | 'skippedAt' | 'skipReason'>
+    >,
+  ): Promise<void>;
+  remove(id: string): Promise<void>;
+  /** How many the organization has. */
+  count(organizationId: string): Promise<number>;
+}
+
+export const BACKUP_SCHEDULER = Symbol('BackupScheduler');
+/** Runs a schedule at its times, from the transaction that sets it to the one that removes it. */
+export interface BackupScheduler {
+  start(schedule: Pick<BackupSchedule, 'id' | 'organizationId' | 'cron'>): Promise<void>;
+  stop(id: string): Promise<void>;
+}
+
+export const BACKUP_WAKER = Symbol('BackupWaker');
+/** Runs a backup, with the transaction that asks for it. */
+export interface BackupWaker {
+  wake(organizationId: string, backupId: string): Promise<void>;
+}
+
+export const BACKUP_ACTIONS = Symbol('BackupActions');
+export type BackupActions = Pick<AgentActions, 'enqueue' | 'expireOverdue'>;
+
+export const BACKUP_KEY_GENERATOR = Symbol('BackupKeyGenerator');
+export type BackupKeyGenerator = () => Promise<BackupKeyPair>;
+
+export const BACKUP_TRANSACTION = Symbol('BackupTransaction');
+export interface BackupTransaction {
+  runTenant<T>(organizationId: string, work: () => Promise<T>): Promise<T>;
+}

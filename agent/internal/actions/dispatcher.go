@@ -16,7 +16,9 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
+	"github.com/shipkeepdev/shipkeep/agent/internal/intentlock"
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
+	"github.com/shipkeepdev/shipkeep/agent/internal/transfer"
 	"github.com/shipkeepdev/shipkeep/lib/agentproto"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 )
@@ -35,7 +37,7 @@ const (
 // What a failed step tells the control plane about its cause. The journal keeps a cause code;
 // only the codes listed here become a text, each text is fixed, and anything else is errFailed.
 // The control plane knows the same texts (SPEC 3.4).
-var failureTexts = map[string]string{
+var failureTexts = withTransferTexts(map[string]string{
 	docker.CauseRegistryDenied:      "registry refused the pull",
 	docker.CauseImageNotFound:       "image not found in the registry",
 	docker.CauseRegistryUnreachable: "registry unreachable from the server",
@@ -57,6 +59,17 @@ var failureTexts = map[string]string{
 	causeBuilderUnavailable:         "the server's builder does not answer",
 	causeDatabaseNotReady:           "the database does not accept connections",
 	causeDatabaseMissing:            "the database does not exist in its container",
+	causeCopyRunning:                intentlock.ErrCopying.Error(),
+	causeDumpFailed:                 "the database's dump failed",
+	causeCopyInterrupted:            "the agent stopped during the backup or the restore",
+})
+
+// withTransferTexts adds why a backup could not be sent (agent/internal/transfer).
+func withTransferTexts(texts map[string]string) map[string]string {
+	for _, failure := range transfer.Failures {
+		texts[failure.Cause()] = failure.Error()
+	}
+	return texts
 }
 
 // failureText is the fixed text for a failed operation: its cause when the agent lists it.
@@ -162,6 +175,11 @@ func (d *Dispatcher) Handle(ctx context.Context, req *agentv1.ActionRequest, sen
 		return
 	}
 	plan, err := handler.Plan(req)
+	if errors.Is(err, errEngine) {
+		// Known to the contract, not to this agent: the server needs an upgrade.
+		send(failure(id, errUnsupported, now))
+		return
+	}
 	if err != nil {
 		send(failure(id, errInvalid, now))
 		return

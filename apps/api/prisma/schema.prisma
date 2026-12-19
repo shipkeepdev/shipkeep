@@ -72,6 +72,9 @@ model Organization {
   confirmations        ConfirmationToken[]
   registries           RegistryCredential[]
   registryGrants       RegistryGrant[]
+  backupTargets        BackupTarget[]
+  backups              Backup[]
+  backupSchedules      BackupSchedule[]
   agentUpgrades        AgentUpgrade[]
   externalOperations   ExternalOperation[]
   githubApp            GithubApp?
@@ -141,6 +144,7 @@ model Environment {
   applications Application[]
   volumes      Volume[]
   databases    Database[]
+  backups      Backup[]
 
   @@unique([projectId, name])
   @@unique([organizationId, projectId, id])
@@ -720,6 +724,111 @@ model Volume {
   @@unique([nodeId, dockerName])
   @@index([organizationId, environmentId])
   @@map("volumes")
+}
+
+/// An S3-compatible bucket an organization's backups go to, with its age key pair (ADR 0038). Row
+/// security. One default per organization: a partial unique index, in the migration only.
+model BackupTarget {
+  id             String       @id @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(64)
+  endpoint       String       @db.VarChar(512)
+  region         String       @db.VarChar(32)
+  bucket         String       @db.VarChar(63)
+  prefix         String       @db.VarChar(255)
+  pathStyle      Boolean      @map("path_style")
+  /// `shipkeep` or `bucket`: who removes old backups.
+  retention      String       @db.VarChar(16)
+  isDefault      Boolean      @map("is_default")
+  accessKeyHint  String       @map("access_key_hint") @db.VarChar(4)
+  credentialsEnc Bytes        @map("credentials_enc")
+  version        Int
+  /// The age public key, hybrid post-quantum (`age1pq1…`); its identity is the secret half.
+  recipient      String       @db.VarChar(1959)
+  identityEnc    Bytes        @map("identity_enc")
+  testedAt       DateTime     @map("tested_at") @db.Timestamptz(6)
+  createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @map("updated_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([organizationId, name])
+  @@unique([organizationId, id])
+  @@map("backup_targets")
+}
+
+/// A backup of a managed database (ADR 0038, section 6): where its archive is and how it went. Row
+/// security. It outlives its database and its target, so both may be null. One is under way per
+/// database: partial unique index backups_database_underway_key. Its last good one has a partial
+/// index too, backups_database_succeeded_idx.
+model Backup {
+  id             String       @id @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  projectId      String       @map("project_id") @db.Uuid
+  environmentId  String       @map("environment_id") @db.Uuid
+  databaseId     String?      @map("database_id") @db.Uuid
+  databaseName   String       @map("database_name") @db.VarChar(40)
+  engine         String       @db.VarChar(16)
+  major          String       @db.VarChar(8)
+  targetId       String?      @map("target_id") @db.Uuid
+  endpoint       String       @db.VarChar(512)
+  bucket         String       @db.VarChar(63)
+  objectKey      String       @map("object_key") @db.VarChar(1024)
+  state          String       @db.VarChar(16)
+  /// Why the last attempt failed, as a code.
+  failure        String?      @db.VarChar(32)
+  attempt        Int
+  cancelledAt    DateTime?    @map("cancelled_at") @db.Timestamptz(6)
+  retryAt        DateTime?    @map("retry_at") @db.Timestamptz(6)
+  operationId    String?      @map("operation_id") @db.Uuid
+  actionId       String?      @map("action_id") @db.Uuid
+  uploadId       String?      @map("upload_id") @db.VarChar(1024)
+  /// The 32 random bytes of the archive's first line, encrypted.
+  secretEnc      Bytes        @map("secret_enc")
+  partSizeBytes  Int          @map("part_size_bytes")
+  sizeBytes      BigInt?      @map("size_bytes")
+  sha256         String?      @db.VarChar(64)
+  parts          Int?
+  createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @map("updated_at") @db.Timestamptz(6)
+  endedAt        DateTime?    @map("ended_at") @db.Timestamptz(6)
+  /// Asked for by a schedule; which one, until it is removed.
+  scheduled      Boolean      @default(false)
+  scheduleId     String?      @map("schedule_id") @db.Uuid
+  /// Removed by retention or by a person: hidden since, its archive with it.
+  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  /// The order they were asked in, whatever the clock said. An identity column.
+  ordinal        BigInt       @default(autoincrement())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  environment    Environment  @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: NoAction, onUpdate: Restrict, map: "backups_environment_fkey")
+
+  @@index([databaseId, ordinal(sort: Desc)])
+  @@index([environmentId, ordinal(sort: Desc)])
+  @@index([targetId])
+  @@index([actionId])
+  @@map("backups")
+}
+
+/// When a database is backed up, in UTC, and how many of those backups are kept (ADR 0038, section
+/// 6). Row security. At most one per database.
+model BackupSchedule {
+  id             String       @id @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  projectId      String       @map("project_id") @db.Uuid
+  environmentId  String       @map("environment_id") @db.Uuid
+  databaseId     String       @unique @map("database_id") @db.Uuid
+  /// Five fields.
+  cron           String       @db.VarChar(128)
+  keep           Int
+  lastRunAt      DateTime?    @map("last_run_at") @db.Timestamptz(6)
+  /// Why its last run was skipped; null once one is not.
+  skippedAt      DateTime?    @map("skipped_at") @db.Timestamptz(6)
+  skipReason     String?      @map("skip_reason") @db.VarChar(32)
+  createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
+  setAt          DateTime     @map("set_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([organizationId, id])
+  @@map("backup_schedules")
 }
 
 /// A managed database of an environment (ADR 0038): one container, one volume, on one server. Row
