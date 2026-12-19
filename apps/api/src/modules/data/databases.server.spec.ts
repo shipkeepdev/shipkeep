@@ -85,9 +85,9 @@ describe('a managed database on a real server', () => {
   };
   /** Runs SQL as the application's login from a container of its own, as an application would. */
   async function sql(statement: string, secret = password): Promise<{ code: number; out: string }> {
-    const [image, digest] = [database.image.split(':')[0], database.image.split('@')[1]];
     const client = await server.docker.createContainer({
-      Image: `${String(image)}@${String(digest)}`,
+      // As the agent pulled it: by digest, without the tag.
+      Image: database.image.replace(/:[^@]+@/, '@'),
       User: 'postgres',
       Env: [`PGPASSWORD=${secret}`, 'PGCONNECT_TIMEOUT=5'],
       Entrypoint: ['psql'],
