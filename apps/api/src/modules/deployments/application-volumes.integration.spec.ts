@@ -56,7 +56,8 @@ describe('volumes of an application with PostgreSQL', () => {
   }
   /**
    * Deploys, with the servers succeeding at everything, and answers how it ended. With `gone`,
-   * they have no volume that must exist, as after their disk was replaced.
+   * they have no volume that must exist, as after their disk was replaced. Without `answered`,
+   * they do nothing yet.
    */
   async function deploy(
     id: string,
@@ -75,12 +76,13 @@ describe('volumes of an application with PostgreSQL', () => {
     }
     const queued = await fixture.post(`${path}/deployments`, 'owner', {}).expect(201);
     const deploymentId = (queued.body as { deployment: { id: string } }).deployment.id;
-    return follow(id, deploymentId, answered);
+    return follow(id, deploymentId, gone, answered);
   }
   /** Runs a deployment, whose server does what it is asked, or does not answer yet. */
   async function follow(
     id: string,
     deploymentId: string,
+    gone = false,
     answered = true,
   ): Promise<{ id: string; state: string; error: string | null }> {
     const path = `${fixture.environment}/applications/${id}`;
@@ -281,6 +283,7 @@ describe('volumes of an application with PostgreSQL', () => {
     expect(await deploy(large.id, sized('large', '17Gi'))).toMatchObject({ state: 'succeeded' });
     expect(await audited(large.id)).toEqual([
       ['volume.created', 'data'],
+      ['volume.made', 'data'],
       ['volume.resized', 'data'],
     ]);
 
@@ -298,7 +301,7 @@ describe('volumes of an application with PostgreSQL', () => {
     });
     // 10 GiB of the 20 that are free: its server has not pulled the image yet.
     const early = await create('early', []);
-    const waiting = await deploy(early, sized('early', '10Gi'), false);
+    const waiting = await deploy(early, sized('early', '10Gi'), false, false);
     expect(waiting.error).toBeNull();
     expect(await volumes(early)).toEqual([]);
     const late = await create('late', []);
