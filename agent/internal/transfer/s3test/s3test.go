@@ -30,6 +30,9 @@ import (
 
 const bucket = "sk-it-backups"
 
+// storage bounds each request, its answer's body included: a storage that hangs fails its test.
+var storage = http.Client{Timeout: 5 * time.Minute}
+
 // The whole test binary trusts the storage's certificate, as a server whose operator added it would:
 // Go reads this variable once, so it is set before anything connects.
 func init() {
@@ -99,7 +102,7 @@ func (c *ControlPlane) send(method, path string, query url.Values, headers map[s
 	for name, value := range headers {
 		request.Header.Set(name, value)
 	}
-	response, err := http.DefaultClient.Do(request)
+	response, err := storage.Do(request)
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -142,6 +145,13 @@ func (c *ControlPlane) Start() {
 		c.t.Fatalf("start the upload: %d %s", status, body)
 	}
 	c.upload = created.UploadID
+	// A test that stops here leaves none of its parts: the removal of the archive keeps an upload.
+	upload := url.Values{"uploadId": {created.UploadID}}
+	c.t.Cleanup(func() {
+		if status, body := c.read(c.Do(http.MethodDelete, upload, nil, "")); status != http.StatusNoContent && status != http.StatusNotFound { //nolint:bodyclose // read closes it
+			c.t.Errorf("drop the upload: %d %s", status, body)
+		}
+	})
 }
 
 // SignTransfer answers as the gateway's call does (transfer.Signer).
@@ -211,5 +221,8 @@ func (c *ControlPlane) Abort() error {
 // Stored reports whether the bucket holds the archive.
 func (c *ControlPlane) Stored() bool {
 	status, _ := c.read(c.Do(http.MethodHead, nil, nil, "")) //nolint:bodyclose // read closes it
+	if status != http.StatusOK && status != http.StatusNotFound {
+		c.t.Fatalf("ask for the archive: %d", status)
+	}
 	return status == http.StatusOK
 }
