@@ -3110,8 +3110,6 @@ export const FR: Readonly<Record<string, string>> = {
     'Sources Git et stockage S3 partagés par l’organisation.',
   'Buckets of your own, where the backups of databases and volumes go. Each one is tested when you save it, and its backups are encrypted before they leave your servers.':
     'Vos propres buckets, où vont les sauvegardes des bases de données et des volumes. Chacun est testé quand vous l’enregistrez, et ses sauvegardes sont chiffrées avant de quitter vos serveurs.',
-  'No backup is made yet: databases and volumes will use these storages in a coming version.':
-    'Aucune sauvegarde n’est encore faite : les bases de données et les volumes utiliseront ces stockages dans une prochaine version.',
   'Only owners and administrators of the organization manage its storages.':
     'Seuls les propriétaires et les administrateurs de l’organisation gèrent ses stockages.',
   'The storages could not be read.': 'Les stockages n’ont pas pu être lus.',
