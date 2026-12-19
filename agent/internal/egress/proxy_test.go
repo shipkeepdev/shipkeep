@@ -417,3 +417,28 @@ func TestLeavesTimeForTheNextAddress(t *testing.T) {
 		t.Fatalf("dialed %v", dialed)
 	}
 }
+
+// ADR 0038: an operator opens private networks to backups. Nothing else opens with them, and an
+// address is judged as the socket will use it.
+func TestGuardLetsThroughOnlyWhatIsPublicOrOpened(t *testing.T) {
+	guard := Guard(netip.MustParsePrefix("10.0.0.5/32"), netip.MustParsePrefix("fd12::/64"))
+	for address, allowed := range map[string]bool{
+		"8.8.8.8:443":            true,
+		"10.0.0.5:9000":          true,
+		"[::ffff:10.0.0.5]:9000": true,
+		"[fd12::7]:9000":         true,
+		"10.0.0.6:9000":          false,
+		"[fd12:0:0:1::7]:9000":   false,
+		"[fd12::7%eth0]:9000":    false,
+		"127.0.0.1:9000":         false,
+		"169.254.169.254:80":     false,
+		"[::1]:9000":             false,
+		"storage.internal:9000":  false,
+		"10.0.0.5":               false,
+		"":                       false,
+	} {
+		if err := guard("tcp", address, nil); (err == nil) != allowed || err != nil && !errors.Is(err, ErrNotPublic) {
+			t.Errorf("%q: %v", address, err)
+		}
+	}
+}
