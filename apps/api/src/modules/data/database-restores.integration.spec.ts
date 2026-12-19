@@ -449,6 +449,29 @@ describe('a backup restored into a new database', () => {
     expect(mounted(await agent(database))).toEqual(second);
   });
 
+  it('gives MySQL the login it restores under, and leaves the volume of any failure', async () => {
+    const backup = await backedUp({ engine: 'mysql', major: '8.4' });
+    const database = await restored(backup);
+    expect(database).toMatchObject({ engine: 'mysql', major: '8.4' });
+    const failed = await agent(database, ({ case: kind }) =>
+      kind === 'restoreDatabase' ? "the database's restore failed" : undefined,
+    );
+    const configured = failed.find((action) => action.case === 'configureDatabase')?.value;
+    expect(restoreOf(failed)).toMatchObject({
+      login: { name: 'app', password: expect.stringMatching(/^[0-9A-Za-z]{43}$/) as string },
+      s3Target: { firstLine: `shipkeep-backup 1 ${backup.id} mysql-8.4 ${RANDOM}` },
+    });
+    expect(configured).toMatchObject({ logins: [{ ...restoreOf(failed).login }] });
+    expect((await read(database)).state).toBe('failed');
+
+    // Its tables are not created in a transaction: what came before the failure is there.
+    expect((await start(database)).state).toBe('restoring');
+    const again = await agent(database);
+    expect(mounted(again)).not.toEqual(mounted(failed));
+    expect((await read(database)).state).toBe('running');
+    expect((await volumes()).map(({ detached }) => detached)).toEqual([true, false]);
+  });
+
   it('goes on from anywhere after the control plane was killed', async () => {
     const backup = await backedUp();
     let cut = 0;
