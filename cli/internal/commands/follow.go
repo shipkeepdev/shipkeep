@@ -66,10 +66,10 @@ func (w *watch) next(ctx context.Context, out any) error {
 			continue // The next turn says why following stopped.
 		case !client.Passes(err):
 			return err
+		case w.failed == 0: // One bad answer is tried again, however long it took to come.
+			_, _ = fmt.Fprintln(w.notes, "The control plane does not answer. Trying again…")
 		case time.Since(w.good) >= w.patience:
 			return fmt.Errorf("stopped following %s. The control plane was %s without a good answer: %w", w.goesOn, w.patience, err)
-		case w.failed == 0:
-			_, _ = fmt.Fprintln(w.notes, "The control plane does not answer. Trying again…")
 		}
 		w.failed++
 	}

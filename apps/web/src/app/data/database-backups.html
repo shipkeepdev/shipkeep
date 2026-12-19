@@ -19,6 +19,27 @@
     <span class="min-w-[200px] flex-1">{{ w.t | t: w.values }}</span>
   </div>
 }
+@if (tests(); as tested) {
+  @if (tested.grave) {
+    <div
+      class="flex-wrap items-center"
+      [class]="tested.level === 'failed' ? 'alert' : 'note note-warn'"
+      [attr.role]="tested.level === 'failed' ? 'alert' : 'status'"
+    >
+      <span class="min-w-[200px] flex-1"
+        >{{
+          (tested.level === 'failed'
+            ? 'The last backup tested would not come back: do not count on it.'
+            : 'Two restore tests were due and none passed, so nothing proves that these backups come back.'
+          ) | t
+        }}
+        @if (tested.why) {
+          {{ tested.why | t }}
+        }
+      </span>
+    </div>
+  }
+}
 @if (skipped(); as s) {
   <div class="note note-warn" role="status">
     <sk-icon name="alert-triangle" class="text-amber" />
@@ -111,12 +132,31 @@
       }
     </div>
   </div>
+  @if (tests(); as tested) {
+    <div class="field-row">
+      <div>
+        <div class="field-label">{{ 'Verify by restoring' | t }}</div>
+        @if (tested.skipped; as why) {
+          <div class="field-hint">{{ 'The last test was not run.' | t }} {{ why | t }}</div>
+        }
+        @if (tested.clearing) {
+          <div class="field-hint">
+            {{ 'Its server still holds what the last test made. It goes by itself.' | t }}
+          </div>
+        }
+      </div>
+      <div class="field-box" [style.color]="tested.color">
+        {{ tested.t | t: tested.values }}
+      </div>
+    </div>
+  }
 </div>
 
 @if (editing()) {
   <sk-backup-schedule-form
     [current]="schedule()"
     [bucket]="bucket()"
+    [tested]="database().backup.restoreTests.enabled"
     [busy]="runner.busy()"
     (saved)="save($event)"
     (closed)="ask('none')"

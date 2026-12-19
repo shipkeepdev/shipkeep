@@ -9,7 +9,7 @@ import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
 import { I18n } from '../ui/i18n';
 
 import { type Database } from './database-api';
-import { BACKUP, DATABASE, ENGINES, RESTORE } from './database-view.spec-helpers';
+import { BACKUP, DATABASE, ENGINES, RESTORE, RESTORE_TEST } from './database-view.spec-helpers';
 import { VOLUME_BACKUP } from './volume-backup-view.spec-helpers';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
@@ -722,8 +722,13 @@ describe('the Databases pages (ADR 0038)', () => {
       await settle();
       // The page reads the database again meanwhile: what was chosen stays.
       database = { ...database };
+      // Proposed with its cost, and off until someone wants it.
+      expect(text()).toContain('some storages charge for that');
+      const tests = element().querySelector<HTMLInputElement>('#schedule-tests');
+      expect(tests?.checked).toBe(false);
+      tests?.click();
       await press('Save the schedule');
-      expect(body).toEqual({ cron: '30 23 * * 0', keep: 14 });
+      expect(body).toEqual({ cron: '30 23 * * 0', keep: 14, restoreTests: true });
       expect(sent).toEqual([`POST ${E}/databases/${DATABASE.id}/backup-schedule`]);
       expect(element().querySelector('form')).toBeNull();
     });
@@ -892,6 +897,77 @@ describe('the Databases pages (ADR 0038)', () => {
       expect(text()).toContain('La base ne tournait pas.');
       expect(text()).toContain("Il n'y a plus de place dans le bucket.");
       expect(text()).not.toContain('secret words');
+    });
+  });
+
+  describe('its restore tests (ADR 0038, section 7)', () => {
+    const B = `${E}/databases/${DATABASE.id}/backups`;
+    const schedule = {
+      cron: '0 2 * * *',
+      keep: 14,
+      retention: 'shipkeep' as const,
+      nextRunAt: '2026-12-20T02:00:00Z',
+      skipped: null,
+    };
+    const stand = (
+      restoreTests: Partial<Database['backup']['restoreTests']>,
+      restoreTest: typeof BACKUP.restoreTest,
+    ) => {
+      database = {
+        ...database,
+        backup: {
+          ...DATABASE.backup,
+          level: 'current',
+          lastSucceededAt: BACKUP.endedAt,
+          schedule,
+          restoreTests: { ...DATABASE.backup.restoreTests, enabled: true, ...restoreTests },
+        },
+      };
+      routes[`GET ${B}`] = () => json({ items: [{ ...BACKUP, restoreTest }] });
+    };
+
+    it('show that a backup came back', async () => {
+      stand({ level: 'current', lastPassedAt: new Date().toISOString() }, RESTORE_TEST);
+      await open(`${detail}?section=backups`);
+      expect(text()).toContain('every week, the last test passed just now');
+      expect(text()).toContain('encrypted, verified');
+      expect(element().querySelector('[role=alert]')).toBeNull();
+      await open(`/orgs/${ORG}/databases`);
+      expect(text()).toContain('encrypted, verified');
+    });
+
+    it('say in red, in French, that one would not, and why, in the words of the page', async () => {
+      TestBed.inject(I18n).use('fr');
+      const failed = {
+        ...RESTORE_TEST,
+        state: 'failed',
+        reason: 'archive_missing',
+        message: 'secret words',
+      } as const;
+      stand({ level: 'failed', last: failed }, failed);
+      await open(`${detail}?section=backups`);
+      const alert = element().querySelector('[role=alert]')?.textContent;
+      expect(alert).toContain('La dernière sauvegarde testée ne reviendrait pas');
+      expect(alert).toContain("L'archive n'est plus dans le bucket.");
+      expect(element().querySelector('ul[aria-label="Sauvegardes"]')?.textContent).toContain(
+        'ne reviendrait pas',
+      );
+      expect(text()).not.toContain('secret words');
+    });
+
+    it('tell that one was not run, and what its server still holds, without alarm', async () => {
+      const skipped = {
+        ...RESTORE_TEST,
+        state: 'skipped',
+        reason: 'no_memory',
+        clearing: true,
+      } as const;
+      stand({ level: 'pending', nextAt: '2026-12-20T02:00:00Z', last: skipped }, skipped);
+      await open(`${detail}?section=backups`);
+      expect(text()).toContain('The last test was not run. The server had no memory left');
+      expect(text()).toContain('It goes by itself.');
+      expect(text()).toContain('stored, encrypted');
+      expect(element().querySelector('[role=alert]')).toBeNull();
     });
   });
 

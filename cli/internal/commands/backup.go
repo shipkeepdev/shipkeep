@@ -38,6 +38,22 @@ type backup struct {
 	} `json:"destination"`
 	SizeBytes *int64 `json:"sizeBytes"`
 	CreatedAt string `json:"createdAt"`
+	// RestoreTest is what restoring it into a scratch database came to; nil when it was not tested.
+	RestoreTest *restoreTest `json:"restoreTest"`
+}
+
+type restoreTest struct {
+	State          string  `json:"state"`
+	Message        *string `json:"message"`
+	ExpectedTables *int64  `json:"expectedTables"`
+}
+
+// message is why it failed or was not run, or "" when the control plane gives no reason.
+func (t *restoreTest) message() string {
+	if t == nil || t.Message == nil {
+		return ""
+	}
+	return client.Clean(*t.Message)
 }
 
 type backupList struct {
@@ -59,6 +75,44 @@ type databaseBackups struct {
 			Message string `json:"message"`
 		} `json:"skipped"`
 	} `json:"schedule"`
+	// RestoreTests is nil for a volume, whose backups are not tested.
+	RestoreTests *restoreTests `json:"restoreTests"`
+}
+
+type restoreTests struct {
+	Enabled      bool         `json:"enabled"`
+	Level        string       `json:"level"`
+	LastPassedAt *string      `json:"lastPassedAt"`
+	NextAt       *string      `json:"nextAt"`
+	Last         *restoreTest `json:"last"`
+}
+
+// stand says how the weekly restore tests stand, as the control plane gives their level.
+func (r *restoreTests) stand() string {
+	if r == nil || !r.Enabled {
+		return "off"
+	}
+	text := "every week"
+	skipped := r.Last != nil && r.Last.State == "skipped"
+	switch {
+	case r.Level == "failed":
+		text += ", and the last backup tested would not come back"
+		if r.Last != nil && r.Last.State == "failed" {
+			return text + ": " + r.Last.message()
+		}
+	case r.Level == "late":
+		text += ", but no test has passed lately"
+	case r.LastPassedAt != nil && skipped:
+		text += ", the last one that passed ended " + moment(*r.LastPassedAt)
+	case r.LastPassedAt != nil:
+		text += ", the last test passed " + moment(*r.LastPassedAt)
+	case r.NextAt != nil:
+		text += ", the next test comes with the backup of " + moment(*r.NextAt)
+	}
+	if skipped {
+		text += ". The last test was not run: " + r.Last.message()
+	}
+	return text
 }
 
 // last is when the last good backup ended, and that it is late when the control plane says so.
@@ -102,7 +156,10 @@ func (b backup) origin() (kind, name, application string) {
 
 func (b backup) state() string {
 	state := client.Clean(b.State)
-	if b.Failure == nil || b.State == "succeeded" || b.State == "cancelled" {
+	if b.State == "succeeded" {
+		return state + b.tested()
+	}
+	if b.Failure == nil || b.State == "cancelled" {
 		return state
 	}
 	state += ": " + client.Clean(b.Failure.Message)
@@ -110,6 +167,26 @@ func (b backup) state() string {
 		state += " Next try " + moment(*b.RetryAt) + "."
 	}
 	return state
+}
+
+// tested is what its restore test says of it. One that was not run says nothing.
+func (b backup) tested() string {
+	if b.RestoreTest == nil {
+		return ""
+	}
+	switch b.RestoreTest.State {
+	case "passed":
+		if b.RestoreTest.ExpectedTables == nil {
+			return ", and a test restored it; its tables were not compared, as the backup did not record how many it has"
+		}
+		return ", and a test restored it"
+	case "running":
+		return ", being tested"
+	case "failed":
+		return ", but it would not come back: " + b.RestoreTest.message()
+	default:
+		return ""
+	}
 }
 
 func (b backup) size() string {
@@ -301,6 +378,7 @@ func (a *App) backupSchedule(ctx context.Context, name string, args []string) er
 	where := a.targetFlags(set)
 	cron := set.String("cron", "", `when, as five fields in UTC, such as "0 3 * * *" for every day at 03:00`)
 	keep := set.Int("keep", 0, "how many of its backups are kept, from 1 to 365; by default 14, or what it keeps already")
+	tests := set.Bool("restore-tests", false, "restore one of its backups every week into a scratch database, to check that it comes back; its whole archive is read from the bucket, which some storages charge for")
 	remove := set.Bool("remove", false, "make no more backups; those it made stay")
 	if err := parse(set, args); err != nil {
 		return err
@@ -308,8 +386,8 @@ func (a *App) backupSchedule(ctx context.Context, name string, args []string) er
 	given := map[string]bool{}
 	set.Visit(func(one *flag.Flag) { given[one.Name] = true })
 	switch {
-	case *remove && (given["cron"] || given["keep"]):
-		return errors.New("--remove takes neither --cron nor --keep")
+	case *remove && (given["cron"] || given["keep"] || given["restore-tests"]):
+		return errors.New("--remove takes no other setting of the schedule")
 	case given["keep"] && (*keep < 1 || *keep > 365):
 		return errors.New("--keep is a number from 1 to 365")
 	case given["cron"] && *cron == "":
@@ -332,8 +410,11 @@ func (a *App) backupSchedule(ctx context.Context, name string, args []string) er
 		_, _ = fmt.Fprintf(a.Out, "Database %s: no longer backed up on a schedule; the backups it made stay\n", name)
 		return nil
 	}
-	if given["cron"] || given["keep"] {
+	if given["cron"] || given["keep"] || given["restore-tests"] {
 		body := map[string]any{"cron": *cron}
+		if given["restore-tests"] {
+			body["restoreTests"] = *tests
+		}
 		if !given["cron"] {
 			if current == nil {
 				return errors.New("this database has no schedule yet: give --cron too")
@@ -354,7 +435,7 @@ func (a *App) backupSchedule(ctx context.Context, name string, args []string) er
 			return err
 		}
 	}
-	_, _ = fmt.Fprintf(a.Out, "Schedule: %s\nLast good backup: %s\n", found.Backup.plan(), found.Backup.last())
+	_, _ = fmt.Fprintf(a.Out, "Schedule: %s\nLast good backup: %s\nRestore tests: %s\n", found.Backup.plan(), found.Backup.last(), found.Backup.RestoreTests.stand())
 	if found.Backup.Schedule != nil && found.Backup.Schedule.Skipped != nil {
 		skipped := found.Backup.Schedule.Skipped
 		_, _ = fmt.Fprintf(a.Out, "The one due %s was not made: %s\n", moment(skipped.At), client.Clean(skipped.Message))

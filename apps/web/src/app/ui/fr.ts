@@ -1346,6 +1346,69 @@ export const FR: Readonly<Record<string, string>> = {
   'Backups of deleted databases and volumes': 'Sauvegardes de bases et de volumes supprimés',
   'An app of this environment with a volume of this name can take one of them back: its storage section offers them when it restores.':
     'Une application de cet environnement qui a un volume de ce nom peut en reprendre une : sa section stockage les propose quand elle restaure.',
+  'The restored data does not have as many tables as the backup recorded.':
+    "Les données restaurées n'ont pas autant de tables que la sauvegarde en avait noté.",
+  'The restored database did not answer when its tables were counted.':
+    "La base restaurée n'a pas répondu quand ses tables ont été comptées.",
+  'The engine refused what the backup holds.': 'Le moteur a refusé ce que la sauvegarde contient.',
+  "The backup holds what only the engine's administrator may create.":
+    "La sauvegarde contient ce que seul l'administrateur du moteur peut créer.",
+  'The archive is not in the bucket any more.': "L'archive n'est plus dans le bucket.",
+  "The archive in the bucket is not this backup's.":
+    "L'archive du bucket n'est pas celle de cette sauvegarde.",
+  'The archive is cut short, or was changed.': "L'archive est incomplète, ou a été modifiée.",
+  'The storage refused to give the backup back: check the credentials and the permissions of the backup storage.':
+    'Le stockage a refusé de rendre la sauvegarde : vérifiez les identifiants et les droits du stockage de sauvegarde.',
+  'The server had no processor left for a second database beside what it runs.':
+    "Le serveur n'avait plus de processeur pour une deuxième base à côté de ce qu'il fait tourner.",
+  'The server had no memory left for a second database beside what it runs.':
+    "Le serveur n'avait plus de mémoire pour une deuxième base à côté de ce qu'il fait tourner.",
+  'The server had no disk space left for the restored data beside what it holds.':
+    "Le serveur n'avait plus de place sur le disque pour les données restaurées à côté de ce qu'il garde.",
+  'The server took nothing new when the test was due.':
+    'Le serveur ne prenait rien de nouveau au moment du test.',
+  'The server stopped answering during the test.':
+    'Le serveur a cessé de répondre pendant le test.',
+  'The server was removed during the test.': 'Le serveur a été retiré pendant le test.',
+  'The agent of its server is too old for restore tests. Upgrade it on the Servers page.':
+    "L'agent de son serveur est trop ancien pour les tests de restauration. Mettez-le à jour sur la page Serveurs.",
+  "The server did not pull the engine's image.": "Le serveur n'a pas téléchargé l'image du moteur.",
+  'The scratch database did not accept connections.':
+    "La base d'essai n'a pas accepté de connexions.",
+  'The agent of its server stopped during the test.':
+    "L'agent de son serveur s'est arrêté pendant le test.",
+  'The scratch database ran out of memory: a test gives it 1 GiB at most. The backup may well come back into a database with more.':
+    "La base d'essai a manqué de mémoire : un test lui donne 1 Gio au plus. La sauvegarde peut très bien revenir dans une base qui en a davantage.",
+  'The test could not be run on the server.': "Le test n'a pas pu se faire sur le serveur.",
+  'The test of this backup failed.': 'Le test de cette sauvegarde a échoué.',
+  'encrypted, verified': 'chiffrée, vérifiée',
+  'encrypted, being tested': 'chiffrée, test en cours',
+  'would not come back': 'ne reviendrait pas',
+  'It came back. How many tables it should have was not recorded, so nothing was compared.':
+    "Elle est revenue. Le nombre de tables attendu n'avait pas été noté : rien n'a été comparé.",
+  'every week': 'chaque semaine',
+  'every week, no test has ended yet': "chaque semaine, aucun test n'est encore terminé",
+  'every week, the next test comes with the backup of {at}':
+    'chaque semaine, le prochain test vient avec la sauvegarde du {at}',
+  'every week, the last test passed {age}': 'chaque semaine, le dernier test a réussi {age}',
+  'every week, the last one that passed is {n} d old':
+    'chaque semaine, le dernier réussi date de {n} j',
+  'every week, but no test has passed lately':
+    "chaque semaine, mais aucun test n'a réussi dernièrement",
+  'every week, and the last backup tested would not come back':
+    'chaque semaine, et la dernière sauvegarde testée ne reviendrait pas',
+  'Verify by restoring': 'Vérifier en restaurant',
+  'Restore one into a scratch database every week, to check that it comes back':
+    "En restaurer une dans une base d'essai chaque semaine, pour vérifier qu'elle revient",
+  'Its whole archive is read from the bucket each time: some storages charge for that. The scratch database is thrown away.':
+    "Son archive entière est lue depuis le bucket à chaque fois, ce que certains stockages font payer. La base d'essai est jetée.",
+  'The last backup tested would not come back: do not count on it.':
+    'La dernière sauvegarde testée ne reviendrait pas : ne comptez pas sur elle.',
+  'Two restore tests were due and none passed, so nothing proves that these backups come back.':
+    "Deux tests de restauration étaient prévus et aucun n'a réussi : rien ne prouve que ces sauvegardes reviennent.",
+  'The last test was not run.': "Le dernier test n'a pas eu lieu.",
+  'Its server still holds what the last test made. It goes by itself.':
+    'Son serveur garde encore ce que le dernier test a créé. Cela part tout seul.',
   'from the next deployment on': 'à partir du prochain déploiement',
   'The deployment that brought the data back was cancelled. The app runs on the data it had.':
     "Le déploiement qui ramenait les données a été annulé. L'application tourne sur les données qu'elle avait.",
