@@ -830,6 +830,8 @@ model Restore {
   inPlace              Boolean      @map("in_place")
   state                String       @db.VarChar(16)
   failure              String?      @db.VarChar(512)
+  /// When it is incomplete: the applications that do not reach the data, with the reasons.
+  applications         Json?
   /// Its volume may hold part of the backup.
   soiled               Boolean      @default(false)
   actionId             String?      @map("action_id") @db.Uuid

@@ -2,8 +2,10 @@ package actions
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
@@ -18,6 +20,9 @@ const (
 GRANT SELECT, SHOW VIEW, TRIGGER, EVENT ON ` + "`{pattern}`" + `.* TO '` + mysqlReader + `'@'localhost';
 GRANT {routines} TO '` + mysqlReader + `'@'localhost';
 `
+	// MariaDB lists a table that keeps its history as another kind, and a sequence as one more.
+	mysqlTables = `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '{database}' AND table_type IN ('BASE TABLE', 'SYSTEM VERSIONED');
+`
 	// mysqlHolds looks for every kind of thing these engines keep in a database. A trigger belongs to
 	// a table, and a sequence or a view is listed with them. MySQL has libraries since 9.2.
 	mysqlHolds = `SELECT CASE WHEN {powers} OR NOT EXISTS (SELECT 1 FROM {accounts} WHERE user = '{login}' AND host = '%' AND {open}) THEN 'closed'
@@ -29,19 +34,26 @@ GRANT {routines} TO '` + mysqlReader + `'@'localhost';
 	mysqlLibraries = ` /*!90200 OR EXISTS (SELECT 1 FROM information_schema.libraries WHERE library_schema = '{database}') */`
 )
 
-// dumpable also makes the account the dump reads with, whatever made this database.
-func (e mysqlEngine) dumpable(ctx context.Context, client databaseClient, database string) error {
+// tables also makes the account a dump reads with, whatever made this database.
+func (e mysqlEngine) tables(ctx context.Context, client databaseClient, database string) (uint32, error) {
 	pattern := strings.ReplaceAll(database, "_", `\_`)
-	output, code, err := client.run(ctx, []byte(e.fill(mysqlPresence+mysqlReads+mysqlDone, "{database}", database, "{pattern}", pattern,
+	output, code, err := client.run(ctx, []byte(e.fill(mysqlPresence+mysqlReads+mysqlTables+mysqlDone, "{database}", database, "{pattern}", pattern,
 		"{routines}", e.pick("SHOW_ROUTINE ON *.*", "SHOW CREATE ROUTINE ON `"+pattern+"`.*"))))
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if code != 0 || output != "present\ndone\n" {
-		return mysqlRefusal(output, code)
+	answer := mysqlTablesAnswer.FindStringSubmatch(output)
+	if code != 0 || answer == nil {
+		return 0, mysqlRefusal(output, code)
 	}
-	return nil
+	count, err := strconv.ParseUint(answer[1], 10, 32)
+	if err != nil {
+		return 0, fmt.Errorf("count the tables: %w", err)
+	}
+	return uint32(count), nil
 }
+
+var mysqlTablesAnswer = regexp.MustCompile(`^present\n([0-9]{1,10})\ndone\n$`)
 
 // dump is the engine's own tool, under an account that reads that database and writes nothing. A
 // snapshot of the InnoDB tables, with the triggers, the routines and the events. No comment: the

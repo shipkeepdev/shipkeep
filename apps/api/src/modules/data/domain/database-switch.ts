@@ -1,3 +1,8 @@
+import {
+  type LeftBehind,
+  onServerAway,
+  type RedeployRefusal,
+} from '../../deployments/domain/databases';
 import type { StepOutcome } from '../../deployments/domain/pipeline';
 
 import {
@@ -135,6 +140,61 @@ function neither(failure: string, back: string): SwitchDecision {
     kind: 'failed',
     failure: `${failure} The database as it was did not come back either: ${back}`,
     stays: false,
+  };
+}
+
+/** An application that uses the database, once the restored data serves. */
+export interface DatabaseFollower {
+  readonly id: string;
+  readonly name: string;
+  readonly reaches: boolean;
+  /** The server it runs on, when that one does not answer: nothing moves from there. */
+  readonly away: string | null;
+  /** A deployment of it is under way, or puts its previous release back. */
+  readonly deploying: boolean;
+  /** Its last deployment asked by a restore. */
+  readonly redeploy: { readonly startedAt: Date; readonly error: string | null } | null;
+}
+export type RedeployDecision =
+  | { readonly kind: 'wait' }
+  | { readonly kind: 'deploy'; readonly applications: readonly string[] }
+  /** Those left out of its reach: none when it is empty. */
+  | { readonly kind: 'settle'; readonly left: readonly LeftBehind[] };
+
+/**
+ * What the applications need once their database moved (ADR 0038, section 7): those that do not
+ * reach it any more are deployed again, once each, and placement puts them where it is. `refused`:
+ * why one cannot be deployed again now, by id.
+ */
+export function planRedeploy({
+  startedAt,
+  users,
+  refused,
+}: {
+  readonly startedAt: Date;
+  readonly users: readonly DatabaseFollower[];
+  readonly refused: ReadonlyMap<string, RedeployRefusal>;
+}): RedeployDecision {
+  const apart = users.filter(({ reaches }) => !reaches);
+  const asked = ({ redeploy }: DatabaseFollower) => redeploy && redeploy.startedAt >= startedAt;
+  const applications = apart
+    .filter((user) => !user.away && !user.deploying && !asked(user) && !refused.has(user.id))
+    .map(({ id }) => id);
+  if (applications.length) return { kind: 'deploy', applications };
+  // Also one that reaches it now: its new containers may have been placed before the switch.
+  if (users.some(({ away, deploying }) => deploying && !away)) return { kind: 'wait' };
+  return {
+    kind: 'settle',
+    left: apart.map(({ id, name, away, redeploy }) => ({
+      id,
+      name,
+      ...(away
+        ? onServerAway(away)
+        : (refused.get(id) ?? {
+            reason: 'deployment_failed',
+            message: redeploy?.error ?? 'Its deployment left it on another server.',
+          })),
+    })),
   };
 }
 

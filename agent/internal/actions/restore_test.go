@@ -192,15 +192,21 @@ func (l *fakeLibrary) Download(ctx context.Context, restore transfer.Restore, si
 type fakeArchive struct {
 	library *fakeLibrary
 	given   int
+	rest    []byte
 	failed  error
 	once    sync.Once
 	closed  chan struct{}
 }
 
 func (a *fakeArchive) Read(p []byte) (int, error) {
-	if a.given < len(a.library.pieces) {
+	if len(a.rest) == 0 && a.given < len(a.library.pieces) {
+		a.rest = a.library.pieces[a.given]
 		a.given++
-		return copy(p, a.library.pieces[a.given-1]), nil
+	}
+	if len(a.rest) > 0 {
+		n := copy(p, a.rest)
+		a.rest = a.rest[n:]
+		return n, nil
 	}
 	if a.library.waits {
 		<-a.closed
@@ -262,7 +268,7 @@ func TestRestoreDatabaseGivesPgRestoreTheBackup(t *testing.T) {
 		out := &recorder{}
 		d.Handle(context.Background(), restoreRequest("restore:1"), out.send)
 		result := out.last(t).GetResult().GetTransfer()
-		if !succeeded(out.last(t)) || result.GetSizeBytes() != 4242 || result.GetSha256() != strings.Repeat("ab", 32) || result.GetDuration().AsDuration() != 3*time.Second {
+		if !succeeded(out.last(t)) || result.GetSizeBytes() != 4242 || result.GetSha256() != strings.Repeat("ab", 32) || result.Tables == nil || result.GetTables() != 3 || result.GetDuration().AsDuration() != 3*time.Second {
 			t.Fatalf("update = %v", out.last(t))
 		}
 		for _, update := range out.updates {
@@ -280,7 +286,7 @@ func TestRestoreDatabaseGivesPgRestoreTheBackup(t *testing.T) {
 		"--dbname=host=/var/run/postgresql user=app dbname=app connect_timeout=5 application_name=shipkeep-restore-" + testID + " " +
 			"options='-c role=app_owner -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c idle_in_transaction_session_timeout=0'",
 	}
-	if len(engine.configs) != 2 || !slices.Equal(engine.configs[1].Argv, want) || engine.configs[1].User != "postgres" || engine.configs[1].TTY {
+	if len(engine.configs) != 3 || engine.inputs[1] != postgresTables("app") || !slices.Equal(engine.configs[1].Argv, want) || engine.configs[1].User != "postgres" || engine.configs[1].TTY {
 		t.Fatalf("the restore runs %+v", engine.configs)
 	}
 	if err := store.Close(); err != nil {

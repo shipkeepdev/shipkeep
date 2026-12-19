@@ -3,7 +3,7 @@ import { type Actor, createEvent, NotFoundError, SYSTEM_ACTOR } from '@shipkeep/
 import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
-import { DATABASE_STORE, type DatabaseStore, restoringInPlace } from '../../data/application/ports';
+import { beingReplaced, DATABASE_STORE, type DatabaseStore } from '../../data/application/ports';
 import { acceptsConnections, isUnderway } from '../../data/domain/database';
 import {
   resourceActor,
@@ -149,7 +149,7 @@ export class BackupSchedules {
       if (ranJustNow(schedule, now)) return 'done';
       const { state, name } = stored.database;
       const changing = isUnderway(state) && !acceptsConnections(state);
-      if ((changing || restoringInPlace(stored)) && waited < PATIENCE) return 'again';
+      if ((changing || beingReplaced(stored)) && waited < PATIENCE) return 'again';
       const { projectId, environmentId } = schedule;
       const path = { organizationId, projectId, environmentId, databaseId };
       try {

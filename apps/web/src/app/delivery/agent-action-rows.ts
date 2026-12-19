@@ -64,6 +64,13 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   archive_missing: 'archive not in the bucket',
   archive_replaced: 'not the archive of this backup',
   archive_damaged: 'archive cut short or changed',
+  volume_changed: 'volume changed during the backup',
+  volume_unsupported: 'volume holds a device',
+  volume_not_empty: 'volume not empty',
+  archive_unsafe: 'unsafe archive',
+  pause_failed: 'container not paused',
+  pause_too_long: 'pause too long',
+  scratch_refused: 'not a scratch volume',
   unknown: 'unknown error',
 };
 

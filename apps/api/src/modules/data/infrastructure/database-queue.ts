@@ -44,10 +44,7 @@ export class DatabaseQueue implements DatabaseWaker, OnModuleInit, OnModuleDestr
     this.unsubscribe = this.events.subscribe((event) => this.onEvent(event));
     // A server that was away may still run what a restore replaced meanwhile.
     this.hellos.register(({ organizationId, nodeId }) =>
-      this.database.runTenant(organizationId, async () => {
-        for (const databaseId of await this.places.leavingFrom(nodeId))
-          await this.wake(organizationId, databaseId);
-      }),
+      this.database.runTenant(organizationId, () => this.wakeLeaving(organizationId, nodeId)),
     );
   }
 
@@ -72,7 +69,15 @@ export class DatabaseQueue implements DatabaseWaker, OnModuleInit, OnModuleDestr
     else await this.jobs.upsert(DATABASE_QUEUE, job, options);
   }
 
+  /** The databases with a container to end on that server. */
+  private async wakeLeaving(organizationId: string, nodeId: string): Promise<void> {
+    for (const databaseId of await this.places.leavingFrom(nodeId))
+      await this.wake(organizationId, databaseId);
+  }
+
   private async onEvent(event: DomainEvent): Promise<void> {
+    if (event.type === 'fleet.node.removed' && event.organizationId)
+      await this.wakeLeaving(event.organizationId, event.target.id);
     if (!TERMINAL_ACTION.test(event.type) || !event.organizationId) return;
     const key = event.payload['idempotencyKey'];
     const databaseId = typeof key === 'string' ? DATABASE_KEY.exec(key)?.[1] : undefined;

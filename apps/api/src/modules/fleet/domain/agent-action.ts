@@ -150,6 +150,13 @@ export const ACTION_REASONS = [
   'archive_missing',
   'archive_replaced',
   'archive_damaged',
+  'volume_changed',
+  'volume_unsupported',
+  'volume_not_empty',
+  'archive_unsafe',
+  'pause_failed',
+  'pause_too_long',
+  'scratch_refused',
   'unknown',
 ] as const;
 export type ActionReason = (typeof ACTION_REASONS)[number];
@@ -211,6 +218,16 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   'the archive is not in the bucket': 'archive_missing',
   "the archive in the bucket is not this backup's": 'archive_replaced',
   'the archive is cut short, or was changed': 'archive_damaged',
+  // Why a BackupVolume or a RestoreVolume failed (ADR 0038, sections 6 and 7), beside the above.
+  'the volume changed while it was backed up': 'volume_changed',
+  'the volume holds something no backup keeps, such as a device': 'volume_unsupported',
+  'the volume already holds something': 'volume_not_empty',
+  'the backup holds something no volume may': 'archive_unsafe',
+  'the container could not be paused': 'pause_failed',
+  'the backup took longer than a container may stay paused': 'pause_too_long',
+  // Why a volume or the container of a restore test was refused (ADR 0038, section 7).
+  'a scratch volume is for restore tests alone, and no other goes without a confirmation':
+    'scratch_refused',
 };
 /** The causes of a failed step: the only reasons an undone (compensated) action is given. */
 const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
@@ -253,6 +270,13 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'archive_missing',
   'archive_replaced',
   'archive_damaged',
+  'volume_changed',
+  'volume_unsupported',
+  'volume_not_empty',
+  'archive_unsafe',
+  'pause_failed',
+  'pause_too_long',
+  'scratch_refused',
 ]);
 
 /**

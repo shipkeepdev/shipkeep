@@ -113,6 +113,7 @@ describe('the volumes of an organization over HTTP', () => {
       database: null,
       project: { id: fixture.projectId, name: expect.any(String) as string },
       environment: { id: fixture.environmentId, name: expect.any(String) as string },
+      restore: null,
     });
     expect(orphan).toMatchObject({
       application: null,

@@ -12,6 +12,8 @@ import {
   type BackupStore,
 } from '../../backups/application/ports';
 import { ConfirmationVerifier } from '../../confirmations/application/confirmation-verifier';
+import { DatabaseApplications } from '../../deployments/application/database-applications';
+import type { LeftBehind } from '../../deployments/domain/databases';
 import { dockerVolumeName } from '../../deployments/domain/volumes';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import {
@@ -68,6 +70,7 @@ export class DatabaseRestores {
     private readonly creation: DatabaseCreation,
     private readonly confirmations: ConfirmationVerifier,
     private readonly backups: BackupRestores,
+    private readonly applications: DatabaseApplications,
     @Inject(BACKUP_STORE) private readonly copies: Pick<BackupStore, 'underway'>,
     private readonly accounts: AccountMutationAuthority,
     private readonly access: TenantAccess,
@@ -120,13 +123,22 @@ export class DatabaseRestores {
    * section 7): beside it first, then instead of it. What it holds now is kept, on a volume of its
    * own. On the confirmation of its name, like a deletion, since its applications lose what was
    * written since the backup. Refused, with the confirmation unspent, when the server has no room
-   * for both.
+   * for both, and when applications could not follow the database there, until the person names
+   * them in `leavingBehind`.
    */
   inPlace(
     context: SecurityContext,
     { databaseId, ...target }: BackedUpDatabase,
     backupId: string,
-    { confirmation, serverId }: { readonly confirmation: Secret; readonly serverId?: string },
+    {
+      confirmation,
+      serverId,
+      leavingBehind = [],
+    }: {
+      readonly confirmation: Secret;
+      readonly serverId?: string;
+      readonly leavingBehind?: readonly string[];
+    },
     clock = () => new Date(),
   ): Promise<StoredDatabase> {
     const { organizationId } = target;
@@ -146,12 +158,6 @@ export class DatabaseRestores {
         const { server, give } = await this.creation
           .choose(database, wanted, now)
           .catch(withRoomForBoth);
-        const confirmationId = await this.confirmations.consume(
-          confirmation,
-          { organizationId, action: 'database.restore', target: databaseId },
-          context.userId,
-          now,
-        );
         const id = uuidv7();
         const name = id.slice(-12);
         const place = {
@@ -166,6 +172,15 @@ export class DatabaseRestores {
         };
         await this.places.beside(database, place, restoredVolume({ id, createdAt: now }), now);
         await give(place.allocationId);
+        // From the place as it is now recorded, which nothing has used yet.
+        const left = await this.applications.leftBehind(database, place, now);
+        assertTold(left, leavingBehind);
+        const confirmationId = await this.confirmations.consume(
+          confirmation,
+          { organizationId, action: 'database.restore', target: databaseId },
+          context.userId,
+          now,
+        );
         const { allocationId, volumeId } = place;
         const restore = await this.creation.restore(database, volumeId, backupId, now, {
           id,
@@ -177,6 +192,7 @@ export class DatabaseRestores {
             fromNodeId: current.nodeId,
             nodeId: server.id,
             confirmationId,
+            ...(left.length ? { leavingBehind: left.map(({ name }) => name).join(', ') } : {}),
           }),
         ]);
         await this.waker.wake(organizationId, databaseId);
@@ -234,6 +250,21 @@ function assertReplaceable(stored: StoredDatabase): void {
       'database_unrestored',
       'This database does not hold the backup it was created from yet: start it, which restores that one again.',
     );
+}
+
+/**
+ * The applications that would lose the database: the person has to name each of them, and no other,
+ * so that nobody learns it once it is done.
+ */
+function assertTold(left: readonly LeftBehind[], told: readonly string[]): void {
+  if (left.length === new Set(told).size && left.every(({ id }) => told.includes(id))) return;
+  throw new ConflictError(
+    'applications_left_behind',
+    left.length
+      ? `These applications cannot follow the database there, and would not reach it: ${left.map(({ name, message }) => `${name} (${message})`).join(', ')}`
+      : 'Every application can follow the database there: name none of them.',
+    { applications: left },
+  );
 }
 
 /** Why no server takes the restored data, said for someone who sees the database run there. */

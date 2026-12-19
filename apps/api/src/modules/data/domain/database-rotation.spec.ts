@@ -14,7 +14,7 @@ const user = (name: string, overrides: Partial<DatabaseUser> = {}): DatabaseUser
   name,
   replicasSince: at(-60),
   deploying: false,
-  rotation: null,
+  redeploy: null,
   ...overrides,
 });
 const context = (
@@ -61,7 +61,7 @@ describe('the rotation of a password (ADR 0038, section 4)', () => {
       user('fresh', { replicasSince: at(2) }),
       // A deployment is under way: its end says what its containers have.
       user('busy', { deploying: true }),
-      user('done', { replicasSince: at(3), rotation: { startedAt: at(2), error: null } }),
+      user('done', { replicasSince: at(3), redeploy: { startedAt: at(2), error: null } }),
       user('starting', { replicasSince: null, deploying: true }),
     ];
     expect(planRotation(context({ users }), at(4))).toEqual({
@@ -95,12 +95,12 @@ describe('the rotation of a password (ADR 0038, section 4)', () => {
 
   it('keeps the old one while an application could not be deployed again, and names it', () => {
     const users = [
-      user('web', { rotation: { startedAt: at(2), error: 'No node can run it.' } }),
+      user('web', { redeploy: { startedAt: at(2), error: 'No node can run it.' } }),
       user('api'),
       user('good', { replicasSince: at(3) }),
     ];
     // What was asked by an earlier rotation is asked again.
-    const before = [user('web', { rotation: { startedAt: at(-5), error: 'x' } })];
+    const before = [user('web', { redeploy: { startedAt: at(-5), error: 'x' } })];
     expect(planRotation(context({ users: before }), at(4))).toMatchObject({ kind: 'deploy' });
     const refused = new Map([
       ['id-api', { reason: 'maintenance', message: 'It is in maintenance.' } as const],
@@ -191,7 +191,7 @@ describe('the rotation of a password (ADR 0038, section 4)', () => {
     expect(planRotation(context({ cuts: true, logins: given, users }), at(2))).toMatchObject({
       kind: 'deploy',
     });
-    const stuck = [user('web', { rotation: { startedAt: at(2), error: 'It failed.' } })];
+    const stuck = [user('web', { redeploy: { startedAt: at(2), error: 'It failed.' } })];
     expect(planRotation(context({ cuts: true, logins: given, users: stuck }), at(4))).toEqual({
       kind: 'settle',
       problem: {
