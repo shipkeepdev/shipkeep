@@ -350,7 +350,9 @@ func TestCopiesOfMySQLEndWithTheirSessions(t *testing.T) {
 		} {
 			fake := newMysqlDump(engine, failing)
 			fake.ending = []psqlRun{answer}
-			if update := dump(t, fake, &fakeArchiver{}, dumpMysqlRequest(engine)); update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATING {
+			out := &recorder{}
+			dumpDispatcherWithin(20*time.Millisecond, open(t), fake, &fakeArchiver{}, &intentlock.Locks{}).Handle(context.Background(), dumpMysqlRequest(engine), out.send)
+			if update := out.last(t); update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATING {
 				t.Errorf("%s %s: %v", engine, name, update)
 			}
 		}
