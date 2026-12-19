@@ -158,7 +158,7 @@ export interface RestoredApplication {
               <select
                 id="volume-restore-server"
                 class="input"
-                (change)="go($any($event.target).value)"
+                (change)="serverId.set($any($event.target).value)"
               >
                 <option value="" [selected]="!serverId()" [disabled]="leaves()">
                   {{
@@ -269,8 +269,8 @@ export class VolumeRestore {
   /** The volumes a backup is under way of. */
   private readonly going = signal<ReadonlySet<string>>(new Set());
   protected readonly unread = signal(false);
-  /** Volume name → the backup that fills it; '' leaves it as it is. */
-  protected readonly chosen = signal<ReadonlyMap<string, string>>(new Map());
+  /** Volume name → the backup the person chose for it, or opened this from; '' is none. */
+  private readonly picked = signal<ReadonlyMap<string, string>>(new Map());
   protected readonly serverId = signal('');
   protected readonly typed = signal('');
   protected readonly refusal = signal<string | null>(null);
@@ -316,6 +316,20 @@ export class VolumeRestore {
         .map(option),
     }));
   });
+  /**
+   * Volume name → the backup that fills it; '' leaves it as it is. A move takes every volume, so the
+   * latest backup stands for those nobody chose one for, and leaves with the move: an application
+   * that stays gets back what was chosen, and nothing else.
+   */
+  protected readonly chosen = computed(
+    (): ReadonlyMap<string, string> =>
+      new Map(
+        (this.choices() ?? []).map(({ name, own }) => [
+          name,
+          this.picked().get(name) || (this.moves() ? (own.at(0)?.id ?? '') : ''),
+        ]),
+      ),
+  );
   private readonly wanted = computed(() =>
     restoreRequest(this.chosen(), this.moves() ? this.serverId() || 'none' : ''),
   );
@@ -425,26 +439,7 @@ export class VolumeRestore {
   }
 
   protected choose(name: string, backupId: string): void {
-    this.chosen.update((chosen) => new Map(chosen).set(name, backupId));
-  }
-
-  /** To another server, the latest backup of each volume that had none chosen. */
-  protected go(serverId: string): void {
-    this.serverId.set(serverId);
-    if (serverId) this.fill();
-  }
-
-  /** The latest backup of each volume that had none chosen. */
-  private fill(): void {
-    this.chosen.update(
-      (chosen) =>
-        new Map(
-          (this.choices() ?? []).map(({ name, own }) => [
-            name,
-            chosen.get(name) || (own.at(0)?.id ?? ''),
-          ]),
-        ),
-    );
+    this.picked.update((picked) => new Map(picked).set(name, backupId));
   }
 
   /** Makes the backups that a move lacks, each as its configuration says; they are then chosen. */
@@ -484,24 +479,10 @@ export class VolumeRestore {
       );
       this.left.set(left);
       this.backups.set(new Map(volumes.map(({ id }, index) => [id, usable[index]])));
-      if (again) {
-        if (this.serverId()) this.fill();
-        return;
-      }
+      if (again) return;
       const opened = this.backup();
-      this.chosen.set(
-        new Map(
-          volumes.map(({ id, name }, index) => [
-            name,
-            opened
-              ? opened.volumeId === id
-                ? opened.id
-                : ''
-              : // To move, the latest of each is what a person wants unless they say otherwise.
-                (usable[index].at(0)?.id ?? ''),
-          ]),
-        ),
-      );
+      const of = volumes.find(({ id }) => id === opened?.volumeId);
+      this.picked.set(new Map(opened && of ? [[of.name, opened.id]] : []));
     } catch {
       if (key === this.key()) this.unread.set(true);
     }

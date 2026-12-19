@@ -21,6 +21,7 @@ import {
   backupCell,
   type DeclaredVolume,
   failureOfRestore,
+  isNews,
   type LastRestore,
   lastRestore,
 } from './volume-backup-view';
@@ -234,10 +235,10 @@ export class ApplicationVolumes {
     const rows = this.rows().filter(({ volume }) => volume !== null);
     return rows.find(({ declared }) => declared.name === this.wanted()) ?? rows.at(0) ?? null;
   });
-  /** The last restore, while it goes on and when it changed nothing. */
+  /** The last restore, while it goes on and for a week when it changed nothing. */
   protected readonly restoring = computed(() => {
     const last = this.last();
-    return last && last.stage !== 'succeeded' ? last : null;
+    return last && isNews(last) ? last : null;
   });
   protected readonly goesOn = computed(() => {
     const stage = this.last()?.stage;
