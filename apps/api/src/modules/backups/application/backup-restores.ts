@@ -53,14 +53,18 @@ export class BackupRestores {
   ) {}
 
   /**
-   * A backup found there which can be restored now: neither it nor its target goes until the
-   * transaction ends, and then not before the restore it records has.
+   * A backup found there which can be restored now, of a database or of a volume: neither it nor its
+   * target goes until the transaction ends, and then not before the restore it records has.
    */
-  async restorable(from: BackupScope, id: string): Promise<Backup> {
+  async restorable<S extends Backup['subject']>(
+    from: BackupScope,
+    id: string,
+    subject: S,
+  ): Promise<Extract<Backup, { readonly subject: S }>> {
     await this.targets.lock(from.organizationId);
     const found = await this.backups.find(from, id);
     const backup = found && (await this.backups.lock(id));
-    if (!backup || backup.deletedAt) throw new NotFoundError('backup');
+    if (!backup || backup.deletedAt || !copied(backup, subject)) throw new NotFoundError('backup');
     assertRestorable(backup);
     await this.opened(backup);
     return backup;
@@ -123,4 +127,11 @@ export class BackupRestores {
     const credentials = location && (await this.targets.credentials(organizationId, targetId));
     return credentials && { location, credentials, key };
   }
+}
+
+function copied<S extends Backup['subject']>(
+  backup: Backup,
+  subject: S,
+): backup is Extract<Backup, { readonly subject: S }> {
+  return backup.subject === subject;
 }

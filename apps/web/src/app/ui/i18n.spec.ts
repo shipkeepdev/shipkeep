@@ -27,6 +27,36 @@ describe('I18n.count', () => {
   });
 });
 
+describe('I18n.size', () => {
+  it('writes an amount of bytes in the interface language, alone or in a text', () => {
+    const i18n = TestBed.inject(I18n);
+    const GIB = 2 ** 30;
+    const sizes = [0, 320 * 2 ** 20, GIB, 4.2 * GIB, 9.96 * GIB, 18.4 * GIB];
+    i18n.use('en');
+    expect(sizes.map((bytes) => i18n.size(bytes))).toEqual([
+      '0 MiB',
+      '320 MiB',
+      '1 GiB',
+      '4.2 GiB',
+      '10 GiB',
+      '18 GiB',
+    ]);
+    i18n.use('fr');
+    expect(sizes.map((bytes) => i18n.size(bytes))).toEqual([
+      '0 Mio',
+      '320 Mio',
+      '1 Gio',
+      '4,2 Gio',
+      '10 Gio',
+      '18 Gio',
+    ]);
+    const values = { used: { bytes: 4.2 * GIB }, size: { bytes: 10 * GIB } };
+    expect(i18n.t('{used} of {size}', values)).toBe('4,2 Gio sur 10 Gio');
+    // A name that reads like a size stays as typed, and an absent value shows its place.
+    expect(i18n.t('{name} · {other}', { name: '4.2 GiB' })).toBe('4.2 GiB · {other}');
+  });
+});
+
 describe('count pipe', () => {
   it('reads the language and keeps the other values', () => {
     const i18n = TestBed.inject(I18n);

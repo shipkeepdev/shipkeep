@@ -15,11 +15,13 @@ import {
   type BackupSchedule,
   BackupScheduleProtectedError,
   ranJustNow,
+  SCHEDULE_PATIENCE,
   skipReason,
 } from '../domain/backup-schedule';
 
 import { BackupAccess } from './backup-access';
 import { BackupRequests, backupTargetMissing } from './backup-requests';
+import { VolumeSchedules } from './volume-schedules';
 import {
   type BackedUpDatabase,
   BACKUP_SCHEDULE_STORE,
@@ -31,9 +33,6 @@ import {
   type BackupTargetStore,
   type BackupTransaction,
 } from './ports';
-
-/** How many minutes a run waits for an operation of its database to end: a restart, an update. */
-const PATIENCE = 30;
 
 /**
  * When a database is backed up (ADR 0038, section 6, M5.2e). Setting the first schedule follows the
@@ -49,6 +48,7 @@ export class BackupSchedules {
     @Inject(BACKUP_TARGET_STORE) private readonly targets: BackupTargetStore,
     @Inject(BACKUP_TRANSACTION) private readonly transaction: BackupTransaction,
     @Inject(DATABASE_STORE) private readonly databases: DatabaseStore,
+    private readonly volumes: VolumeSchedules,
     private readonly requests: BackupRequests,
     private readonly access: BackupAccess,
     private readonly events: DomainEventBus,
@@ -81,7 +81,7 @@ export class BackupSchedules {
       await this.targets.lock(organizationId);
       if (!(await this.targets.list(organizationId)).some(({ isDefault }) => isDefault))
         throw backupTargetMissing();
-      const current = await this.store.ofDatabase(databaseId);
+      const current = await this.store.of({ databaseId });
       const tested = current?.restoreTestsSince ?? null;
       const restoreTests = input.restoreTests ?? tested !== null;
       const sameTimes = current?.cron === cron && current.keep === keep;
@@ -98,6 +98,8 @@ export class BackupSchedules {
         projectId,
         environmentId,
         databaseId,
+        volumeId: null,
+        pause: false,
         cron,
         keep,
         restoreTestsSince: restoreTests ? (tested ?? now) : null,
@@ -128,7 +130,7 @@ export class BackupSchedules {
     return this.access.run(context, 'deploy.run', path, async () => {
       await this.databases.lock(path.databaseId);
       const stored = await this.databases.find(path, path.databaseId);
-      const schedule = stored && (await this.store.ofDatabase(path.databaseId));
+      const schedule = stored && (await this.store.of({ databaseId: path.databaseId }));
       if (!schedule) throw new NotFoundError('backup_schedule');
       await this.assertProtected(context, path);
       await this.store.remove(schedule.id);
@@ -159,7 +161,9 @@ export class BackupSchedules {
     return this.transaction.runTenant(organizationId, async () => {
       const found = await this.store.find(id);
       if (!found) return 'gone';
+      if (found.volumeId) return this.volumes.run(found, waited, now);
       const { databaseId } = found;
+      if (!databaseId) return 'gone';
       await this.databases.lock(databaseId);
       const schedule = await this.store.lock(id);
       const stored = await this.databases.byId(databaseId);
@@ -167,7 +171,7 @@ export class BackupSchedules {
       if (ranJustNow(schedule, now)) return 'done';
       const { state, name } = stored.database;
       const changing = isUnderway(state) && !acceptsConnections(state);
-      if ((changing || beingReplaced(stored)) && waited < PATIENCE) return 'again';
+      if ((changing || beingReplaced(stored)) && waited < SCHEDULE_PATIENCE) return 'again';
       const { projectId, environmentId } = schedule;
       const path = { organizationId, projectId, environmentId, databaseId };
       try {
@@ -192,7 +196,8 @@ export class BackupSchedules {
     now: Date,
     payload: Readonly<Record<string, unknown>>,
   ): Promise<void> {
-    const { id, organizationId, projectId, environmentId, databaseId } = schedule;
+    const { id, organizationId, projectId, environmentId } = schedule;
+    const databaseId = schedule.databaseId ?? id;
     return this.events.publish([
       createEvent({
         type: what === 'skipped' ? 'database.backup_skipped' : `database.backup_schedule_${what}`,

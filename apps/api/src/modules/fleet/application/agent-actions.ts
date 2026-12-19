@@ -87,6 +87,8 @@ const WITH_SECRETS: ReadonlySet<string> = new Set([
   'configureDatabase',
   'dumpDatabase',
   'restoreDatabase',
+  'backupVolume',
+  'restoreVolume',
 ]);
 
 /**
@@ -209,13 +211,31 @@ export class AgentActions {
     volume: string,
     now: Date,
   ): Promise<boolean> {
+    return (await this.copies(organizationId, nodeId, now)).some((copy) => copy.volume === volume);
+  }
+
+  /**
+   * Whether a backup that freezes what uses one of these volumes has not ended on the node: the
+   * server stops none of it meanwhile (ADR 0038, section 6). Runs inside the caller's `runTenant`.
+   */
+  async pausing(
+    organizationId: string,
+    nodeId: string,
+    volumes: readonly string[],
+    now: Date,
+  ): Promise<boolean> {
+    return (await this.copies(organizationId, nodeId, now)).some(
+      (copy) => 'pause' in copy && copy.pause && volumes.includes(copy.volume),
+    );
+  }
+
+  private async copies(organizationId: string, nodeId: string, now: Date) {
     const copies = await this.store.unfinished(organizationId, nodeId, COPIES, now);
-    return copies.some(({ payload }) => {
+    return copies.flatMap(({ payload }) => {
       const { action } = fromBinary(ActionRequestSchema, payload);
-      return (
-        (action.case === 'backupVolume' || action.case === 'restoreVolume') &&
-        action.value.volume === volume
-      );
+      return action.case === 'backupVolume' || action.case === 'restoreVolume'
+        ? [action.value]
+        : [];
     });
   }
 
@@ -401,29 +421,37 @@ export class AgentActions {
 
   /**
    * Takes the passwords out of a `ConfigureDatabase` that has ended, the administrator's password and
-   * the random bytes out of a `DumpDatabase`, and the target's key and both passwords out of a
-   * `RestoreDatabase` with them, in the transaction that ends it (ADR 0038, sections 4, 6 and 7): the
-   * queue keeps its history, encrypted, and no secret with it. An expired `ConfigureDatabase` or `RestoreDatabase` is not sent again, since it
-   * has nothing to undo (`deliverable`); an expired dump is, as it was.
+   * the random bytes out of a backup, and the target's key and both passwords out of a restore with
+   * them, in the transaction that ends it (ADR 0038, sections 4, 6 and 7): the queue keeps its history,
+   * encrypted, and no secret with it. An expired `ConfigureDatabase` or restore is not sent again, since
+   * it has nothing to undo (`deliverable`); an expired backup is, as it was.
    */
   private async forgetSecrets(record: AgentActionRecord): Promise<void> {
     if (!WITH_SECRETS.has(record.kind)) return;
     const request = fromBinary(ActionRequestSchema, record.payload);
     const { action } = request;
-    if (action.case === 'configureDatabase') {
-      for (const login of action.value.logins) login.password = '';
-      action.value.administratorPassword = '';
-    } else if (action.case === 'restoreDatabase') {
-      if (action.value.s3Target) {
-        action.value.s3Target.identity = '';
-        action.value.s3Target.firstLine = '';
-      }
-      if (action.value.login) action.value.login.password = '';
-      action.value.administratorPassword = '';
-    } else if (action.case === 'dumpDatabase' && record.state !== 'expired') {
-      if (action.value.s3Target) action.value.s3Target.firstLine = '';
-      action.value.administratorPassword = '';
-    } else return;
+    switch (action.case) {
+      case 'configureDatabase':
+        for (const login of action.value.logins) login.password = '';
+        action.value.administratorPassword = '';
+        break;
+      case 'restoreDatabase':
+        if (action.value.login) action.value.login.password = '';
+        action.value.administratorPassword = '';
+        if (action.value.s3Target) forgetArchive(action.value.s3Target);
+        break;
+      case 'restoreVolume':
+        if (action.value.s3Target) forgetArchive(action.value.s3Target);
+        break;
+      case 'dumpDatabase':
+      case 'backupVolume':
+        if (record.state === 'expired') return;
+        if (action.value.s3Target) action.value.s3Target.firstLine = '';
+        if (action.case === 'dumpDatabase') action.value.administratorPassword = '';
+        break;
+      default:
+        return;
+    }
     await this.store.replacePayload(
       record.organizationId,
       record.id,
@@ -445,4 +473,10 @@ export class AgentActions {
       payload: { nodeId: record.nodeId, kind: record.kind as ActionKind, ...payload },
     });
   }
+}
+
+/** What opens an archive, and what tells it from any other. */
+function forgetArchive(target: { identity: string; firstLine: string }): void {
+  target.identity = '';
+  target.firstLine = '';
 }

@@ -16,6 +16,7 @@ import type { DeploymentRecord, Release } from '../domain/release';
 import { dockerVolumeName, type StoredVolume } from '../domain/volumes';
 
 import { ApplicationVolumes } from './application-volumes';
+import { VolumeRestoring } from './volume-restoring';
 import { DeploymentPipeline } from './deployment-pipeline';
 import type { PrivateAddresses } from './private-addresses';
 import { WorkloadNetworks } from './workload-networks';
@@ -81,6 +82,8 @@ function world(
     environment?: ReadonlyMap<string, EnvironmentOnServer>;
     /** The application's volumes when the deployment starts (ADR 0038). */
     volumes?: StoredVolume[];
+    /** A backup keeps the application paused (ADR 0038). */
+    paused?: boolean;
     /** The databases its configuration refers to (ADR 0038). */
     databases?: ReferencedDatabase[];
     /** One of them deleted before a container gets its connection string. */
@@ -95,6 +98,7 @@ function world(
   const unused = () => Promise.reject(new Error('not used by the pipeline'));
   const volumeStore: VolumeStore = {
     ofApplication: () => Promise.resolve(volumes),
+    rename: () => Promise.reject(new Error('nothing is restored here')),
     ofOrganization: unused,
     create: (_application, created) => {
       volumes = [
@@ -399,6 +403,8 @@ function world(
               ),
             ),
     },
+    { pausing: () => Promise.resolve(options.paused ?? false) },
+    new VolumeRestoring(),
   );
 
   /** Agents finish every queued action successfully. */

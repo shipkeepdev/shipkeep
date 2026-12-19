@@ -392,7 +392,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M5.0b** `deploy.strategy: recreate`: the previous container stops before the new one starts, behind the maintenance page, and starts again on a failure.
   - [x] **M5.0c** `volumes` applied by the pipeline.
   - [x] **M5.0d** Volume sizes reported by the agent, reserved by placement, with warnings.
-  - [ ] **M5.0e** Detached volumes and their confirmed deletion (API, web, CLI). The API is done; the CLI and the dialogs are left.
+  - [x] **M5.0e** Detached volumes and their confirmed deletion (API, web, CLI).
   - Acceptance: an application's files survive a deployment, a rollback and a reboot without the control plane.
 - [ ] **M5.1 Managed databases** (C + A + W, #228). Depends: M5.0, M3.7; M4.2 only to reach a database from another server.
   - PostgreSQL, MySQL, MariaDB, MongoDB, Redis with versions, credentials as secrets, connection string injection.
@@ -402,7 +402,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M5.1d** Create, start, stop and restart a database; its name on the environment's network.
   - [x] **M5.1e** `databases` in `shipkeep.yml`: the connection string as a secret, placement beside the database.
   - [x] **M5.1f** Deletion, password rotation, minor updates.
-  - [ ] **M5.1g** The Databases pages and the CLI.
+  - [x] **M5.1g** The Databases pages and the CLI.
   - [ ] **M5.1h** MariaDB and MySQL, with their dumps and restores (**action**).
   - [ ] **M5.1i** Redis, the same (**action**).
   - [ ] **M5.1j** MongoDB, the same (**action**).
@@ -414,7 +414,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M5.2c** `DumpDatabase` for PostgreSQL (**action**).
   - [x] **M5.2d** "Back up now", retries, visible failures.
   - [x] **M5.2e** Schedules, missed runs, retention.
-  - [ ] **M5.2f** Backups in the web, the CLI and the Overview.
+  - [x] **M5.2f** Backups in the web, the CLI and the Overview.
   - Acceptance: backup and restore round trip for each engine and for a volume, checksum verified.
 - [ ] **M5.3 Restore anywhere** (C + A + W, #230). Depends: M5.2
   - Restore into another node, a new database or volume; scheduled restore tests.
@@ -422,7 +422,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M5.3a** `RestoreDatabase` for PostgreSQL (**action**).
   - [x] **M5.3b** Restore into a new database on any server, and in place.
   - [ ] **M5.3c** Restores in the web and the CLI.
-  - [ ] **M5.3d** `BackupVolume` and `RestoreVolume`, and moving an application with a volume (**action**).
+  - [x] **M5.3d** `BackupVolume` and `RestoreVolume`, and moving an application with a volume (**action**).
   - [x] **M5.3e** Weekly restore tests in scratch volumes (**action**).
   - [ ] **M5.3f** Guides, a restore by hand with the recovery key, acceptance on real servers. On AWS itself, check that S3 compares the `Content-MD5` of a part, which its signed address does not cover.
   - Acceptance: restore to a different node in E2E.

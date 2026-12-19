@@ -337,7 +337,7 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
               field('Previews per PR', config.previews?.enabled ? 'on' : 'off'),
               field('Lifetime', config.previews?.ttl),
               field('At most', config.previews?.max_active?.toString()),
-              field('Database', config.previews?.database),
+              field('Preview database', config.previews?.database),
             ],
           },
         ],
