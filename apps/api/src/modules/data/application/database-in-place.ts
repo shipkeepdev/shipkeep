@@ -17,6 +17,7 @@ import { type NodeStatus, observedStatus } from '../../fleet/domain/node';
 import { type Database, type DatabasePlace, operationKey, VOLUME_NAME } from '../domain/database';
 import { restoredVolume, setAside } from '../domain/database-restore';
 import { planBeside, planEviction, planRedeploy, planSwitch } from '../domain/database-switch';
+import { engineRuntime } from '../domain/engine-runtime';
 
 import { databaseAction, removeAction, restoreAction, stopAction } from './database-actions';
 import {
@@ -29,6 +30,7 @@ import {
   type DatabasePlaces,
   type DatabaseStore,
   type LeavingContainer,
+  loginInUse,
   type StoredDatabase,
 } from './ports';
 
@@ -79,7 +81,12 @@ export class DatabaseInPlace {
       await this.volumeMade(database, place, now);
     const node = (await this.nodes(organizationId)).get(place.nodeId);
     const decision = planBeside(
-      { startedAt: restore.createdAt, serverSeenAt: node?.lastHeartbeatAt ?? null, steps },
+      {
+        startedAt: restore.createdAt,
+        restoresWhole: engineRuntime(database.engine).restoresWhole,
+        serverSeenAt: node?.lastHeartbeatAt ?? null,
+        steps,
+      },
       now,
     );
     switch (decision.kind) {
@@ -108,7 +115,8 @@ export class DatabaseInPlace {
           const why = `The backup was not restored. ${archive.message}`;
           return this.notRestored(stored, restore, why, false, now);
         }
-        const action = restoreAction(place, archive);
+        const login = await loginInUse(this.logins, database);
+        const action = restoreAction(database, place, archive, login);
         const actionId = await this.ask(database, place, key, action, now, MAX_ACTION_LIFETIME_MS);
         await this.restores.change(restore.id, { actionId }, now);
         return 'wait';

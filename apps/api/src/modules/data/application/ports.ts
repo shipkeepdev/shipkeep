@@ -204,6 +204,16 @@ export interface DatabaseLoginStore {
   list(target: LoginTarget): Promise<DatabaseLogin[]>;
 }
 
+/** The login containers are given now: there is one for as long as the database exists. */
+export async function loginInUse(
+  logins: DatabaseLoginStore,
+  database: Pick<Database, 'id' | 'organizationId' | 'environmentId'>,
+): Promise<DatabaseLogin> {
+  const login = (await logins.list({ ...database, databaseId: database.id })).find(inUse);
+  if (!login) throw new Error('a database has no login in use');
+  return login;
+}
+
 export const DATABASE_WAKER = Symbol('DatabaseWaker');
 /** Runs a database's operation, with the transaction that asks for it. */
 export interface DatabaseWaker {

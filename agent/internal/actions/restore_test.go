@@ -58,7 +58,7 @@ type restoreRun struct {
 }
 
 func newRestoreEngine(run restoreRun) *restoreEngine {
-	return &restoreEngine{fakeDatabase: databaseEngine(ready), run: run, asked: psqlRun{stdout: "login app\n"}, ending: []psqlRun{ready}}
+	return &restoreEngine{fakeDatabase: fakeEngineOf(ready), run: run, asked: psqlRun{stdout: "login app\n"}, ending: []psqlRun{ready}}
 }
 
 func (e *restoreEngine) note(event string) {
@@ -75,7 +75,7 @@ func (e *restoreEngine) seen() []string {
 
 func (e *restoreEngine) CreateExec(ctx context.Context, ref string, config docker.ExecConfig) (docker.ExecInstance, error) {
 	instance, err := e.fakeDatabase.CreateExec(ctx, ref, config)
-	if config.Argv[0] == "pg_restore" {
+	if config.Argv[0] == "pg_restore" || slices.Contains(config.Argv, "--skip-reconnect") {
 		instance.ID = strings.Repeat("d", 64)
 	}
 	return instance, err
@@ -551,6 +551,8 @@ func TestRestoreDatabaseRefusesMaliciousInput(t *testing.T) {
 		"a look-alike":          func(a *action) { a.Database = "\u0430pp" },
 		"a megabyte":            func(a *action) { a.Database = strings.Repeat("a", 1<<20) },
 		"no name":               func(a *action) { a.Database = "" },
+		// PostgreSQL's restore finds its login itself, and has no use for a password.
+		"a login": func(a *action) { a.Login = logins("app", dbPassword1)[0] },
 	}
 	for name, mutate := range cases {
 		engine, library, req := newRestoreEngine(restoreRun{}), &fakeLibrary{}, restoreRequest("restore:bad")
@@ -564,7 +566,7 @@ func TestRestoreDatabaseRefusesMaliciousInput(t *testing.T) {
 	if update := restore(t, newRestoreEngine(restoreRun{}), &fakeLibrary{}, req); update.GetError() != errInvalid {
 		t.Errorf("an empty action: %v", update)
 	}
-	for _, engine := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MYSQL, agentv1.DatabaseEngine_DATABASE_ENGINE_MARIADB, agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, agentv1.DatabaseEngine_DATABASE_ENGINE_REDIS, 99} {
+	for _, engine := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, agentv1.DatabaseEngine_DATABASE_ENGINE_REDIS, 99} {
 		req := restoreRequest("restore:engine")
 		req.GetRestoreDatabase().Engine = engine
 		if update := restore(t, newRestoreEngine(restoreRun{}), &fakeLibrary{}, req); update.GetError() != errUnsupported {
