@@ -1110,10 +1110,12 @@ func (x *ContainerStatus) GetStopReason() string {
 	return ""
 }
 
+// A managed volume and what Docker measures of it (ADR 0038, section 9).
 type VolumeStatus struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	SizeBytes     uint64                 `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The sum of its files' sizes, a hard link once: a sparse file counts for its length.
+	SizeBytes     uint64 `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1164,8 +1166,9 @@ func (x *VolumeStatus) GetSizeBytes() uint64 {
 
 // Full snapshot of what the agent observes on its node.
 type StateReport struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Containers      []*ContainerStatus     `protobuf:"bytes,1,rep,name=containers,proto3" json:"containers,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Containers []*ContainerStatus     `protobuf:"bytes,1,rep,name=containers,proto3" json:"containers,omitempty"`
+	// The managed volumes measured, at most 256, the largest kept when there are more.
 	Volumes         []*VolumeStatus        `protobuf:"bytes,2,rep,name=volumes,proto3" json:"volumes,omitempty"`
 	RoutingVersion  uint64                 `protobuf:"varint,3,opt,name=routing_version,json=routingVersion,proto3" json:"routing_version,omitempty"`
 	PeerListVersion uint64                 `protobuf:"varint,4,opt,name=peer_list_version,json=peerListVersion,proto3" json:"peer_list_version,omitempty"`
@@ -1181,8 +1184,17 @@ type StateReport struct {
 	PrivateNetworkVersion uint64 `protobuf:"varint,9,opt,name=private_network_version,json=privateNetworkVersion,proto3" json:"private_network_version,omitempty"`
 	// Why the node cannot serve a routed network yet (ADR 0034), empty when it can, as in Hello.
 	PrivateNetworkUnready string `protobuf:"bytes,10,opt,name=private_network_unready,json=privateNetworkUnready,proto3" json:"private_network_unready,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// When the agent last measured what `volumes` holds, about every ten minutes (ADR 0038): each
+	// report repeats the last measurement. Unset before the first one, and from an agent that
+	// predates it: `volumes` then says nothing.
+	VolumesMeasuredAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=volumes_measured_at,json=volumesMeasuredAt,proto3" json:"volumes_measured_at,omitempty"`
+	// The file system that holds Docker's data, volumes included: its size and what is free for new
+	// files. Read right after the volumes, so that the two agree, and after a measurement that
+	// failed. Both 0 before the first.
+	DiskBytes     uint64 `protobuf:"varint,12,opt,name=disk_bytes,json=diskBytes,proto3" json:"disk_bytes,omitempty"`
+	DiskFreeBytes uint64 `protobuf:"varint,13,opt,name=disk_free_bytes,json=diskFreeBytes,proto3" json:"disk_free_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StateReport) Reset() {
@@ -1283,6 +1295,27 @@ func (x *StateReport) GetPrivateNetworkUnready() string {
 		return x.PrivateNetworkUnready
 	}
 	return ""
+}
+
+func (x *StateReport) GetVolumesMeasuredAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.VolumesMeasuredAt
+	}
+	return nil
+}
+
+func (x *StateReport) GetDiskBytes() uint64 {
+	if x != nil {
+		return x.DiskBytes
+	}
+	return 0
+}
+
+func (x *StateReport) GetDiskFreeBytes() uint64 {
+	if x != nil {
+		return x.DiskFreeBytes
+	}
+	return 0
 }
 
 // Where a node's WireGuard interface last heard one peer from (ADR 0033).
@@ -2738,7 +2771,7 @@ const file_shipkeep_agent_v1_gateway_proto_rawDesc = "" +
 	"\fVolumeStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x02 \x01(\x04R\tsizeBytes\"\xc8\x04\n" +
+	"size_bytes\x18\x02 \x01(\x04R\tsizeBytes\"\xdb\x05\n" +
 	"\vStateReport\x12B\n" +
 	"\n" +
 	"containers\x18\x01 \x03(\v2\".shipkeep.agent.v1.ContainerStatusR\n" +
@@ -2754,7 +2787,11 @@ const file_shipkeep_agent_v1_gateway_proto_rawDesc = "" +
 	"\x0fwireguard_peers\x18\b \x03(\v2$.shipkeep.agent.v1.WireGuardPeerSeenR\x0ewireguardPeers\x126\n" +
 	"\x17private_network_version\x18\t \x01(\x04R\x15privateNetworkVersion\x126\n" +
 	"\x17private_network_unready\x18\n" +
-	" \x01(\tR\x15privateNetworkUnready\"\x91\x01\n" +
+	" \x01(\tR\x15privateNetworkUnready\x12J\n" +
+	"\x13volumes_measured_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x11volumesMeasuredAt\x12\x1d\n" +
+	"\n" +
+	"disk_bytes\x18\f \x01(\x04R\tdiskBytes\x12&\n" +
+	"\x0fdisk_free_bytes\x18\r \x01(\x04R\rdiskFreeBytes\"\x91\x01\n" +
 	"\x11WireGuardPeerSeen\x12\x1d\n" +
 	"\n" +
 	"public_key\x18\x01 \x01(\tR\tpublicKey\x12\x1a\n" +
@@ -2989,60 +3026,61 @@ var file_shipkeep_agent_v1_gateway_proto_depIdxs = []int32{
 	29, // 25: shipkeep.agent.v1.StateReport.observed_at:type_name -> google.protobuf.Timestamp
 	15, // 26: shipkeep.agent.v1.StateReport.certificates:type_name -> shipkeep.agent.v1.CertificateStatus
 	14, // 27: shipkeep.agent.v1.StateReport.wireguard_peers:type_name -> shipkeep.agent.v1.WireGuardPeerSeen
-	29, // 28: shipkeep.agent.v1.WireGuardPeerSeen.last_handshake:type_name -> google.protobuf.Timestamp
-	29, // 29: shipkeep.agent.v1.CertificateStatus.not_after:type_name -> google.protobuf.Timestamp
-	29, // 30: shipkeep.agent.v1.MetricsReport.sampled_at:type_name -> google.protobuf.Timestamp
-	17, // 31: shipkeep.agent.v1.MetricsReport.node:type_name -> shipkeep.agent.v1.NodeMetrics
-	18, // 32: shipkeep.agent.v1.MetricsReport.containers:type_name -> shipkeep.agent.v1.ContainerMetrics
-	19, // 33: shipkeep.agent.v1.MetricsReport.hosts:type_name -> shipkeep.agent.v1.HostMetrics
-	29, // 34: shipkeep.agent.v1.Welcome.lease_expires_at:type_name -> google.protobuf.Timestamp
-	31, // 35: shipkeep.agent.v1.Welcome.heartbeat_interval:type_name -> google.protobuf.Duration
-	29, // 36: shipkeep.agent.v1.Welcome.server_time:type_name -> google.protobuf.Timestamp
-	32, // 37: shipkeep.agent.v1.ActionRequest.ensure_network:type_name -> shipkeep.agent.v1.EnsureNetwork
-	33, // 38: shipkeep.agent.v1.ActionRequest.pull_image:type_name -> shipkeep.agent.v1.PullImage
-	34, // 39: shipkeep.agent.v1.ActionRequest.build_image:type_name -> shipkeep.agent.v1.BuildImage
-	35, // 40: shipkeep.agent.v1.ActionRequest.create_container:type_name -> shipkeep.agent.v1.CreateContainer
-	36, // 41: shipkeep.agent.v1.ActionRequest.start_container:type_name -> shipkeep.agent.v1.StartContainer
-	37, // 42: shipkeep.agent.v1.ActionRequest.stop_container:type_name -> shipkeep.agent.v1.StopContainer
-	38, // 43: shipkeep.agent.v1.ActionRequest.remove_container:type_name -> shipkeep.agent.v1.RemoveContainer
-	39, // 44: shipkeep.agent.v1.ActionRequest.ensure_volume:type_name -> shipkeep.agent.v1.EnsureVolume
-	40, // 45: shipkeep.agent.v1.ActionRequest.remove_volume:type_name -> shipkeep.agent.v1.RemoveVolume
-	41, // 46: shipkeep.agent.v1.ActionRequest.health_check:type_name -> shipkeep.agent.v1.HealthCheck
-	42, // 47: shipkeep.agent.v1.ActionRequest.upsert_route:type_name -> shipkeep.agent.v1.UpsertRoute
-	43, // 48: shipkeep.agent.v1.ActionRequest.remove_route:type_name -> shipkeep.agent.v1.RemoveRoute
-	44, // 49: shipkeep.agent.v1.ActionRequest.run_release_task:type_name -> shipkeep.agent.v1.RunReleaseTask
-	45, // 50: shipkeep.agent.v1.ActionRequest.exec_session:type_name -> shipkeep.agent.v1.ExecSession
-	46, // 51: shipkeep.agent.v1.ActionRequest.backup_volume:type_name -> shipkeep.agent.v1.BackupVolume
-	47, // 52: shipkeep.agent.v1.ActionRequest.restore_volume:type_name -> shipkeep.agent.v1.RestoreVolume
-	48, // 53: shipkeep.agent.v1.ActionRequest.dump_database:type_name -> shipkeep.agent.v1.DumpDatabase
-	49, // 54: shipkeep.agent.v1.ActionRequest.restore_database:type_name -> shipkeep.agent.v1.RestoreDatabase
-	50, // 55: shipkeep.agent.v1.ActionRequest.configure_peers:type_name -> shipkeep.agent.v1.ConfigurePeers
-	51, // 56: shipkeep.agent.v1.ActionRequest.collect_facts:type_name -> shipkeep.agent.v1.CollectFacts
-	52, // 57: shipkeep.agent.v1.ActionRequest.upgrade_agent:type_name -> shipkeep.agent.v1.UpgradeAgent
-	53, // 58: shipkeep.agent.v1.ActionRequest.stop_stateful_workloads:type_name -> shipkeep.agent.v1.StopStatefulWorkloads
-	54, // 59: shipkeep.agent.v1.ActionRequest.upgrade_control_plane:type_name -> shipkeep.agent.v1.UpgradeControlPlane
-	55, // 60: shipkeep.agent.v1.ActionRequest.configure_private_network:type_name -> shipkeep.agent.v1.ConfigurePrivateNetwork
-	56, // 61: shipkeep.agent.v1.RoutingTable.routes:type_name -> shipkeep.agent.v1.Route
-	29, // 62: shipkeep.agent.v1.RoutingTable.generated_at:type_name -> google.protobuf.Timestamp
-	57, // 63: shipkeep.agent.v1.PeerList.peers:type_name -> shipkeep.agent.v1.WireGuardPeer
-	29, // 64: shipkeep.agent.v1.LeaseRenewal.expires_at:type_name -> google.protobuf.Timestamp
-	31, // 65: shipkeep.agent.v1.ConfigUpdate.heartbeat_interval:type_name -> google.protobuf.Duration
-	31, // 66: shipkeep.agent.v1.ConfigUpdate.reconcile_interval:type_name -> google.protobuf.Duration
-	2,  // 67: shipkeep.agent.v1.AgentGatewayService.Enroll:input_type -> shipkeep.agent.v1.EnrollRequest
-	4,  // 68: shipkeep.agent.v1.AgentGatewayService.RenewCertificate:input_type -> shipkeep.agent.v1.RenewCertificateRequest
-	6,  // 69: shipkeep.agent.v1.AgentGatewayService.Connect:input_type -> shipkeep.agent.v1.ConnectRequest
-	58, // 70: shipkeep.agent.v1.AgentGatewayService.ExecStream:input_type -> shipkeep.agent.v1.ExecStreamRequest
-	59, // 71: shipkeep.agent.v1.AgentGatewayService.ShipLogs:input_type -> shipkeep.agent.v1.ShipLogsRequest
-	3,  // 72: shipkeep.agent.v1.AgentGatewayService.Enroll:output_type -> shipkeep.agent.v1.EnrollResponse
-	5,  // 73: shipkeep.agent.v1.AgentGatewayService.RenewCertificate:output_type -> shipkeep.agent.v1.RenewCertificateResponse
-	7,  // 74: shipkeep.agent.v1.AgentGatewayService.Connect:output_type -> shipkeep.agent.v1.ConnectResponse
-	60, // 75: shipkeep.agent.v1.AgentGatewayService.ExecStream:output_type -> shipkeep.agent.v1.ExecStreamResponse
-	61, // 76: shipkeep.agent.v1.AgentGatewayService.ShipLogs:output_type -> shipkeep.agent.v1.ShipLogsResponse
-	72, // [72:77] is the sub-list for method output_type
-	67, // [67:72] is the sub-list for method input_type
-	67, // [67:67] is the sub-list for extension type_name
-	67, // [67:67] is the sub-list for extension extendee
-	0,  // [0:67] is the sub-list for field type_name
+	29, // 28: shipkeep.agent.v1.StateReport.volumes_measured_at:type_name -> google.protobuf.Timestamp
+	29, // 29: shipkeep.agent.v1.WireGuardPeerSeen.last_handshake:type_name -> google.protobuf.Timestamp
+	29, // 30: shipkeep.agent.v1.CertificateStatus.not_after:type_name -> google.protobuf.Timestamp
+	29, // 31: shipkeep.agent.v1.MetricsReport.sampled_at:type_name -> google.protobuf.Timestamp
+	17, // 32: shipkeep.agent.v1.MetricsReport.node:type_name -> shipkeep.agent.v1.NodeMetrics
+	18, // 33: shipkeep.agent.v1.MetricsReport.containers:type_name -> shipkeep.agent.v1.ContainerMetrics
+	19, // 34: shipkeep.agent.v1.MetricsReport.hosts:type_name -> shipkeep.agent.v1.HostMetrics
+	29, // 35: shipkeep.agent.v1.Welcome.lease_expires_at:type_name -> google.protobuf.Timestamp
+	31, // 36: shipkeep.agent.v1.Welcome.heartbeat_interval:type_name -> google.protobuf.Duration
+	29, // 37: shipkeep.agent.v1.Welcome.server_time:type_name -> google.protobuf.Timestamp
+	32, // 38: shipkeep.agent.v1.ActionRequest.ensure_network:type_name -> shipkeep.agent.v1.EnsureNetwork
+	33, // 39: shipkeep.agent.v1.ActionRequest.pull_image:type_name -> shipkeep.agent.v1.PullImage
+	34, // 40: shipkeep.agent.v1.ActionRequest.build_image:type_name -> shipkeep.agent.v1.BuildImage
+	35, // 41: shipkeep.agent.v1.ActionRequest.create_container:type_name -> shipkeep.agent.v1.CreateContainer
+	36, // 42: shipkeep.agent.v1.ActionRequest.start_container:type_name -> shipkeep.agent.v1.StartContainer
+	37, // 43: shipkeep.agent.v1.ActionRequest.stop_container:type_name -> shipkeep.agent.v1.StopContainer
+	38, // 44: shipkeep.agent.v1.ActionRequest.remove_container:type_name -> shipkeep.agent.v1.RemoveContainer
+	39, // 45: shipkeep.agent.v1.ActionRequest.ensure_volume:type_name -> shipkeep.agent.v1.EnsureVolume
+	40, // 46: shipkeep.agent.v1.ActionRequest.remove_volume:type_name -> shipkeep.agent.v1.RemoveVolume
+	41, // 47: shipkeep.agent.v1.ActionRequest.health_check:type_name -> shipkeep.agent.v1.HealthCheck
+	42, // 48: shipkeep.agent.v1.ActionRequest.upsert_route:type_name -> shipkeep.agent.v1.UpsertRoute
+	43, // 49: shipkeep.agent.v1.ActionRequest.remove_route:type_name -> shipkeep.agent.v1.RemoveRoute
+	44, // 50: shipkeep.agent.v1.ActionRequest.run_release_task:type_name -> shipkeep.agent.v1.RunReleaseTask
+	45, // 51: shipkeep.agent.v1.ActionRequest.exec_session:type_name -> shipkeep.agent.v1.ExecSession
+	46, // 52: shipkeep.agent.v1.ActionRequest.backup_volume:type_name -> shipkeep.agent.v1.BackupVolume
+	47, // 53: shipkeep.agent.v1.ActionRequest.restore_volume:type_name -> shipkeep.agent.v1.RestoreVolume
+	48, // 54: shipkeep.agent.v1.ActionRequest.dump_database:type_name -> shipkeep.agent.v1.DumpDatabase
+	49, // 55: shipkeep.agent.v1.ActionRequest.restore_database:type_name -> shipkeep.agent.v1.RestoreDatabase
+	50, // 56: shipkeep.agent.v1.ActionRequest.configure_peers:type_name -> shipkeep.agent.v1.ConfigurePeers
+	51, // 57: shipkeep.agent.v1.ActionRequest.collect_facts:type_name -> shipkeep.agent.v1.CollectFacts
+	52, // 58: shipkeep.agent.v1.ActionRequest.upgrade_agent:type_name -> shipkeep.agent.v1.UpgradeAgent
+	53, // 59: shipkeep.agent.v1.ActionRequest.stop_stateful_workloads:type_name -> shipkeep.agent.v1.StopStatefulWorkloads
+	54, // 60: shipkeep.agent.v1.ActionRequest.upgrade_control_plane:type_name -> shipkeep.agent.v1.UpgradeControlPlane
+	55, // 61: shipkeep.agent.v1.ActionRequest.configure_private_network:type_name -> shipkeep.agent.v1.ConfigurePrivateNetwork
+	56, // 62: shipkeep.agent.v1.RoutingTable.routes:type_name -> shipkeep.agent.v1.Route
+	29, // 63: shipkeep.agent.v1.RoutingTable.generated_at:type_name -> google.protobuf.Timestamp
+	57, // 64: shipkeep.agent.v1.PeerList.peers:type_name -> shipkeep.agent.v1.WireGuardPeer
+	29, // 65: shipkeep.agent.v1.LeaseRenewal.expires_at:type_name -> google.protobuf.Timestamp
+	31, // 66: shipkeep.agent.v1.ConfigUpdate.heartbeat_interval:type_name -> google.protobuf.Duration
+	31, // 67: shipkeep.agent.v1.ConfigUpdate.reconcile_interval:type_name -> google.protobuf.Duration
+	2,  // 68: shipkeep.agent.v1.AgentGatewayService.Enroll:input_type -> shipkeep.agent.v1.EnrollRequest
+	4,  // 69: shipkeep.agent.v1.AgentGatewayService.RenewCertificate:input_type -> shipkeep.agent.v1.RenewCertificateRequest
+	6,  // 70: shipkeep.agent.v1.AgentGatewayService.Connect:input_type -> shipkeep.agent.v1.ConnectRequest
+	58, // 71: shipkeep.agent.v1.AgentGatewayService.ExecStream:input_type -> shipkeep.agent.v1.ExecStreamRequest
+	59, // 72: shipkeep.agent.v1.AgentGatewayService.ShipLogs:input_type -> shipkeep.agent.v1.ShipLogsRequest
+	3,  // 73: shipkeep.agent.v1.AgentGatewayService.Enroll:output_type -> shipkeep.agent.v1.EnrollResponse
+	5,  // 74: shipkeep.agent.v1.AgentGatewayService.RenewCertificate:output_type -> shipkeep.agent.v1.RenewCertificateResponse
+	7,  // 75: shipkeep.agent.v1.AgentGatewayService.Connect:output_type -> shipkeep.agent.v1.ConnectResponse
+	60, // 76: shipkeep.agent.v1.AgentGatewayService.ExecStream:output_type -> shipkeep.agent.v1.ExecStreamResponse
+	61, // 77: shipkeep.agent.v1.AgentGatewayService.ShipLogs:output_type -> shipkeep.agent.v1.ShipLogsResponse
+	73, // [73:78] is the sub-list for method output_type
+	68, // [68:73] is the sub-list for method input_type
+	68, // [68:68] is the sub-list for extension type_name
+	68, // [68:68] is the sub-list for extension extendee
+	0,  // [0:68] is the sub-list for field type_name
 }
 
 func init() { file_shipkeep_agent_v1_gateway_proto_init() }

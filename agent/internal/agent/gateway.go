@@ -29,6 +29,7 @@ import (
 	"github.com/shipkeepdev/shipkeep/agent/internal/privnet"
 	"github.com/shipkeepdev/shipkeep/agent/internal/reporting"
 	"github.com/shipkeepdev/shipkeep/agent/internal/upgrade"
+	"github.com/shipkeepdev/shipkeep/agent/internal/volumesize"
 	"github.com/shipkeepdev/shipkeep/agent/internal/wireguard"
 	"github.com/shipkeepdev/shipkeep/lib/buildinfo"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
@@ -112,6 +113,21 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 		defer func() {
 			stopSecuring()
 			<-secured
+		}()
+	}
+	// What the volumes hold and what the disk has left, measured apart and reported with the state
+	// (ADR 0038). A machine without applications has no volume of the agent's to measure.
+	volumes := &volumesize.Watcher{Engine: engine, Logger: a.logger, Disk: volumesize.FileSystem}
+	if ownsCaddy(a.cfg.Node.Role) {
+		measureCtx, stopMeasuring := context.WithCancel(ctx)
+		measured := make(chan struct{})
+		go func() {
+			defer close(measured)
+			volumes.Run(measureCtx)
+		}()
+		defer func() {
+			stopMeasuring()
+			<-measured
 		}()
 	}
 	// Facts are read when the result is built, after the action's context ended.
@@ -205,8 +221,9 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 			if mesh != nil {
 				report.WireguardPeers = wireguard.SeenReport(mesh.Seen(ctx, time.Now()), gateway.MaxReportBytes-64-proto.Size(report))
 			}
-			// The containers first: the certificates take the room they leave in the report,
-			// with a margin for the epoch and the time added when it is sent.
+			// The containers first: the volumes, then the certificates, take the room they leave in
+			// the report, with a margin for the epoch and the time added when it is sent.
+			volumes.Report(report, gateway.MaxReportBytes-64-proto.Size(report))
 			report.Certificates = certwatch.Within(certificates.Snapshot(time.Now()), gateway.MaxReportBytes-64-proto.Size(report))
 			return report, nil
 		},
