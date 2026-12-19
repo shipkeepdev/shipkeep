@@ -164,13 +164,15 @@ export type BackupChange = Partial<
   >
 >;
 /**
- * Where backups are listed: a whole environment, one database or volume there, or (null) its deleted
- * databases, whose backups those of the others would otherwise push out of any list that stops
- * somewhere.
+ * Where backups are listed: one database or volume, or a whole environment, of one kind or of both.
+ * `deleted` keeps those that deleted databases or volumes left, which the others would otherwise push
+ * out of any list that stops somewhere.
  */
 export type BackupPlace = BackedUpEnvironment & {
-  readonly databaseId?: string | null;
+  readonly databaseId?: string;
   readonly volumeId?: string;
+  readonly subject?: Backup['subject'] | undefined;
+  readonly deleted?: boolean;
 };
 export const BACKUP_STORE = Symbol('BackupStore');
 /** Every method runs inside `runTenant` for the organization. */

@@ -122,8 +122,8 @@ export class BackupCommands {
   }
 
   /**
-   * The latest first, of a database or a volume, of a whole environment, or of its deleted databases
-   * alone (`databaseId: null`). `truncated` says that there are older ones.
+   * The latest first, of a database or a volume, or of a whole environment, where those of deleted
+   * ones are found (BackupPlace). `truncated` says that there are older ones.
    */
   list(
     context: SecurityContext,
@@ -132,7 +132,7 @@ export class BackupCommands {
     const { organizationId, projectId, environmentId, databaseId, volumeId } = path;
     const environment = { organizationId, projectId, environmentId };
     return this.access.run(context, 'environment.read', environment, async () => {
-      if (typeof databaseId === 'string' && !(await this.databases.find(environment, databaseId)))
+      if (databaseId !== undefined && !(await this.databases.find(environment, databaseId)))
         throw new NotFoundError('database');
       if (volumeId !== undefined) {
         // Read alone: a deployment that holds the volume does not hold its page back.

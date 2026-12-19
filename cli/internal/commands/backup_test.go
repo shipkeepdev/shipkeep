@@ -235,6 +235,7 @@ func TestABackupIsRemovedOnTheNameOfItsDatabase(t *testing.T) {
 			"POST /api/v1/organizations/" + org + "/confirmations": {map[string]any{"token": "tk"}},
 			"GET " + base + "/backups":                             {one.live},
 			"GET " + base + "/backups?deleted=true":                {one.left},
+			"GET " + base + "/backups?deleted=true&subject=volume": {listOf()},
 			"POST " + base + "/backups/" + backup1 + "/remove":     {nil},
 		})
 		if code := h.run(backupArgs("remove "+backup1, "--confirm", "orders-db")...); code != 0 {
@@ -255,9 +256,12 @@ func TestABackupOfAVolumeIsRemovedOnTheNameOfItsVolume(t *testing.T) {
 	removal := "POST " + base + "/volume-backups/" + backup1 + "/remove"
 	confirmations := "POST /api/v1/organizations/" + org + "/confirmations"
 	h := backupServer(t, nil, map[string][]any{
-		confirmations:              {map[string]any{"token": "tk"}},
-		"GET " + base + "/backups": {listOf(aBackup("succeeded", map[string]any{"id": db1}), aVolumeBackup("succeeded", nil))},
-		removal:                    {nil},
+		confirmations: {map[string]any{"token": "tk"}},
+		// Left by a deleted volume, behind the last 100 of the environment.
+		"GET " + base + "/backups":                             {listOf(aBackup("succeeded", map[string]any{"id": db1}))},
+		"GET " + base + "/backups?deleted=true":                {listOf()},
+		"GET " + base + "/backups?deleted=true&subject=volume": {listOf(aVolumeBackup("succeeded", nil))},
+		removal: {nil},
 	})
 	if code := h.run(backupArgs("remove "+backup1, "--confirm", "data")...); code != 0 {
 		t.Fatalf("exit %d: %s", code, h.err.String())

@@ -7243,8 +7243,10 @@ export interface operations {
     readonly listEnvironmentBackups: {
         readonly parameters: {
             readonly query?: {
-                /** @description Only those of deleted databases, which the backups of live ones would otherwise push out of the list. */
+                /** @description Only those that deleted databases left, or deleted volumes with subject=volume. Those of live ones would otherwise push them out of the list. */
                 readonly deleted?: "true";
+                /** @description Only those of this kind. Left out: both, or databases with deleted=true. */
+                readonly subject?: "database" | "volume";
             };
             readonly header?: never;
             readonly path: {

@@ -2992,11 +2992,24 @@
             "name": "deleted",
             "required": false,
             "in": "query",
-            "description": "Only those of deleted databases, which the backups of live ones would otherwise push out of the list.",
+            "description": "Only those that deleted databases left, or deleted volumes with subject=volume. Those of live ones would otherwise push them out of the list.",
             "schema": {
               "type": "string",
               "enum": [
                 "true"
+              ]
+            }
+          },
+          {
+            "name": "subject",
+            "required": false,
+            "in": "query",
+            "description": "Only those of this kind. Left out: both, or databases with deleted=true.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "database",
+                "volume"
               ]
             }
           }

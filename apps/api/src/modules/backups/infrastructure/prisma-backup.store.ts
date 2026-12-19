@@ -70,9 +70,14 @@ export class PrismaBackupStore implements BackupStore {
     return row ? shown(row) : undefined;
   }
 
-  async list(place: Parameters<BackupStore['list']>[0], limit: number): Promise<Backup[]> {
+  async list({ subject, deleted, ...scope }: BackupPlace, limit: number): Promise<Backup[]> {
     const rows = await this.database.client.backup.findMany({
-      where: within(place),
+      where: {
+        ...within(scope),
+        ...(subject === undefined ? {} : { subject }),
+        // A backup never had the id of the other kind.
+        ...(deleted ? { databaseId: null, volumeId: null } : {}),
+      },
       orderBy: { ordinal: 'desc' },
       take: limit,
       omit: OMIT,
@@ -170,11 +175,8 @@ function purpose(id: string): string {
   return `backup:${id}:secret`;
 }
 
-/**
- * The backups of an organization, an environment, a database or a volume, that nobody removed. A null
- * `databaseId` is for those of deleted databases: a backup of a volume never had one.
- */
-function within(scope: BackupScope | BackupPlace): Prisma.BackupWhereInput {
+/** The backups of an organization, an environment, a database or a volume, that nobody removed. */
+function within(scope: BackupScope): Prisma.BackupWhereInput {
   const { organizationId, projectId, environmentId, databaseId, volumeId } = scope;
   return {
     organizationId,
@@ -182,7 +184,6 @@ function within(scope: BackupScope | BackupPlace): Prisma.BackupWhereInput {
     ...(projectId === undefined ? {} : { projectId }),
     ...(environmentId === undefined ? {} : { environmentId }),
     ...(databaseId === undefined ? {} : { databaseId }),
-    ...(databaseId === null ? { subject: 'database' } : {}),
     ...(volumeId === undefined ? {} : { volumeId }),
   };
 }

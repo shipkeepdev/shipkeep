@@ -104,8 +104,9 @@ export class BackupController {
   }
 
   /**
-   * The latest backups of the environment, of databases and volumes, deleted or not; or those of
-   * deleted databases alone with `deleted=true`: the others do not count against them.
+   * The latest backups of the environment, of databases and volumes, deleted or not. `subject` keeps
+   * one kind. `deleted=true` keeps those that deleted ones left, which are of databases unless
+   * `subject` says otherwise: the others do not count against them.
    */
   @Get(ENVIRONMENT_BACKUPS)
   @RequireTenant('environment.read', 'environment')
@@ -114,13 +115,14 @@ export class BackupController {
   async listEnvironmentBackups(
     @Req() request: IdentityRequest,
     @Param() { organizationId, projectId, environmentId }: DatabaseEnvironmentPathDto,
-    @Query() { deleted }: EnvironmentBackupQueryDto,
+    @Query() { deleted, subject }: EnvironmentBackupQueryDto,
   ): Promise<BackupListDto> {
     const { items, truncated } = await this.backups.list(resourceContext(request), {
       organizationId,
       projectId,
       environmentId,
-      ...(deleted ? { databaseId: null } : {}),
+      subject: subject ?? (deleted ? 'database' : undefined),
+      deleted: deleted !== undefined,
     });
     return { items: items.map(backupDto), truncated };
   }

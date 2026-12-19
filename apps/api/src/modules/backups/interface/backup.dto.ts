@@ -20,6 +20,7 @@ import { BACKUP_RETENTIONS } from '../domain/backup-target';
 import { BACKUP_FAILURES, BACKUP_STATES, BACKUP_SUBJECTS, failureText } from '../domain/backup';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const given = (_object: unknown, value: unknown) => value !== undefined;
 const STATES = [...BACKUP_STATES.slice(0, 4), 'cancelling', ...BACKUP_STATES.slice(4)];
 
 export class BackupPathDto extends DatabasePathDto {
@@ -33,11 +34,18 @@ export class EnvironmentBackupQueryDto {
   @ApiPropertyOptional({
     enum: ['true'],
     description:
-      'Only those of deleted databases, which the backups of live ones would otherwise push out of the list.',
+      'Only those that deleted databases left, or deleted volumes with subject=volume. Those of live ones would otherwise push them out of the list.',
   })
-  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @ValidateIf(given)
   @IsIn(['true'])
   deleted?: 'true';
+  @ApiPropertyOptional({
+    enum: BACKUP_SUBJECTS,
+    description: 'Only those of this kind. Left out: both, or databases with deleted=true.',
+  })
+  @ValidateIf(given)
+  @IsIn(BACKUP_SUBJECTS)
+  subject?: (typeof BACKUP_SUBJECTS)[number];
 }
 export class RemoveBackupDto {
   @ApiProperty({

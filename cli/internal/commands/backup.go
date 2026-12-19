@@ -391,9 +391,9 @@ func (a *App) backupRemove(ctx context.Context, id string, args []string) error 
 	return nil
 }
 
-// findBackup reads a backup in the lists of its environment; nil when it is too old for either.
+// findBackup reads a backup in the lists of its environment; nil when it is too old for all of them.
 func findBackup(ctx context.Context, api *client.Client, path, id string) (*backup, error) {
-	for _, source := range []string{"/backups", "/backups?deleted=true"} {
+	for _, source := range []string{"/backups", "/backups?deleted=true", "/backups?deleted=true&subject=volume"} {
 		var backups backupList
 		if err := api.Do(ctx, "GET", path+source, nil, &backups); err != nil {
 			return nil, err
