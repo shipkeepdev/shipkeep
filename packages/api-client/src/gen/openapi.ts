@@ -616,6 +616,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/databases": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listOrganizationDatabases"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/delete": {
         readonly parameters: {
             readonly query?: never;
@@ -3460,6 +3476,53 @@ export type components = {
             /** @description Updated account profile; rotated credentials are set only in cookies. */
             readonly session: components["schemas"]["SessionDto"];
         };
+        readonly OrganizationDatabaseDto: {
+            /** @description Its name on the private network of its environment, for life. */
+            readonly address: string;
+            readonly backup: components["schemas"]["DatabaseBackupsDto"];
+            readonly container: components["schemas"]["DatabaseContainerDto"];
+            readonly cpuMillis: number;
+            /** Format: date-time */
+            readonly createdAt: string;
+            readonly diskBytes: number;
+            /** @enum {string} */
+            readonly engine: "postgresql";
+            readonly environment: components["schemas"]["NamedRefDto"];
+            /** @description Why the last operation failed, when the state is failed. */
+            readonly failure: string | null;
+            /** Format: uuid */
+            readonly id: string;
+            /** @description The official image it runs, by tag and digest. */
+            readonly image: string;
+            readonly major: string;
+            readonly memoryBytes: number;
+            readonly name: string;
+            readonly port: number;
+            readonly project: components["schemas"]["NamedRefDto"];
+            /** @description Why the last rotation of its password did not finish, with the applications concerned. */
+            readonly rotationFailure: string | null;
+            /** @description What `rotationFailure` says, as a code and a list. */
+            readonly rotationProblem: components["schemas"]["RotationProblemDto"] | null;
+            readonly server: components["schemas"]["DatabaseServerDto"];
+            /**
+             * @description creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again.
+             * @enum {string}
+             */
+            readonly state: "creating" | "starting" | "restarting" | "stopping" | "updating" | "rotating" | "deleting" | "running" | "stopped" | "failed";
+            /** @description The newer image of its version, to apply with update. Null when it runs it. */
+            readonly update: components["schemas"]["DatabaseUpdateDto"] | null;
+            /** Format: date-time */
+            readonly updatedAt: string;
+            /** @description Why the last update was undone: the database runs the image it had before. */
+            readonly updateFailure: string | null;
+            readonly volume: components["schemas"]["DatabaseVolumeDto"];
+        };
+        readonly OrganizationDatabaseListDto: {
+            /** @description Those this account may read, by name, at most 200. */
+            readonly items: readonly components["schemas"]["OrganizationDatabaseDto"][];
+            /** @description True when there are more than listed. */
+            readonly truncated: boolean;
+        };
         readonly OrganizationDeletionDto: {
             /**
              * Format: date-time
@@ -5214,6 +5277,27 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["ConfirmationIssuedDto"];
+                };
+            };
+        };
+    };
+    readonly listOrganizationDatabases: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["OrganizationDatabaseListDto"];
                 };
             };
         };

@@ -51,6 +51,8 @@ export interface DatabaseStore {
   find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined>;
   byId(id: string): Promise<StoredDatabase | undefined>;
   list(target: DatabaseTarget): Promise<StoredDatabase[]>;
+  /** Those of several environments, by name; at most `limit`. */
+  ofEnvironments(environmentIds: readonly string[], limit: number): Promise<StoredDatabase[]>;
   /** Keeps its state as it is read from now on, until the transaction ends. */
   lock(id: string): Promise<void>;
   /**
