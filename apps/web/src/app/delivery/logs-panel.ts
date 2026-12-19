@@ -137,7 +137,9 @@ const LIMIT = 200;
               }
               <span
                 [class]="
-                  'whitespace-pre-wrap break-all max-sm:col-span-full ' + (tone ?? 'text-fg2')
+                  'whitespace-pre-wrap max-sm:col-span-full ' +
+                  (read ? 'wrap-anywhere ' : 'break-all ') +
+                  (tone ?? 'text-fg2')
                 "
                 >{{ read ? read.text : l.line }}
                 @if (l.truncated) {
