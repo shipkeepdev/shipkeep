@@ -7186,6 +7186,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description backup_schedule_protected: changing or removing a schedule takes database.delete too, since it decides which backups are kept. */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     readonly removeBackupSchedule: {
@@ -7203,6 +7210,13 @@ export interface operations {
         readonly requestBody?: never;
         readonly responses: {
             readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description backup_schedule_protected: changing or removing a schedule takes database.delete too, since it decides which backups are kept. */
+            readonly 403: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

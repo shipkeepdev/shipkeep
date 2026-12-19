@@ -3,6 +3,7 @@ import {
   ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiTags,
@@ -33,6 +34,9 @@ const BACKUPS =
 const BACKUP = `${BACKUPS}/:backupId`;
 const ENVIRONMENT_BACKUPS = BACKUPS.replace('databases/:databaseId/', '');
 const SCHEDULE = BACKUPS.replace(/backups$/, 'backup-schedule');
+
+const PROTECTED =
+  'backup_schedule_protected: changing or removing a schedule takes database.delete too, since it decides which backups are kept.';
 
 /** Backups of a managed database (ADR 0038, section 6). No route returns an archive or a key. */
 @ApiTags('backups')
@@ -134,12 +138,16 @@ export class BackupController {
     );
   }
 
-  /** Sets when the database is backed up, or changes it. The database answers what it has. */
+  /**
+   * Sets when the database is backed up. Changing it takes `database.delete` as well: 403
+   * `backup_schedule_protected` otherwise. The same values again change nothing.
+   */
   @Post(SCHEDULE)
   @HttpCode(204)
   @RequireTenant('deploy.run', 'environment')
   @AllowApiToken('deploy.run')
   @ApiNoContentResponse()
+  @ApiForbiddenResponse({ description: PROTECTED })
   setBackupSchedule(
     @Req() request: IdentityRequest,
     @Param() path: DatabasePathDto,
@@ -148,12 +156,16 @@ export class BackupController {
     return this.schedules.set(resourceContext(request), database(path), body);
   }
 
-  /** Removes the schedule. The backups it made stay. */
+  /**
+   * Removes the schedule; the backups it made stay. It takes `database.delete` as well: 403
+   * `backup_schedule_protected` otherwise.
+   */
   @Post(`${SCHEDULE}/remove`)
   @HttpCode(204)
   @RequireTenant('deploy.run', 'environment')
   @AllowApiToken('deploy.run')
   @ApiNoContentResponse()
+  @ApiForbiddenResponse({ description: PROTECTED })
   removeBackupSchedule(
     @Req() request: IdentityRequest,
     @Param() path: DatabasePathDto,
