@@ -123,10 +123,13 @@ func TestADatabaseOfAnotherEngine(t *testing.T) {
 			t.Errorf("%v was sent", refused)
 		}
 	}
-	// Both are reached with the scheme their drivers read.
-	for engine, want := range map[string]string{"mysql": "mysql/app", "mariadb": "mysql/app", "postgresql": "postgresql/app", "redis": "redis/0"} {
+	// Each is reached with the scheme its drivers read, from the variable applications usually name.
+	for engine, want := range map[string]string{
+		"mysql": "mysql/app DATABASE_URL", "mariadb": "mysql/app DATABASE_URL",
+		"postgresql": "postgresql/app DATABASE_URL", "redis": "redis/0 REDIS_URL",
+	} {
 		one := &database{Engine: engine}
-		if got := one.scheme() + "/" + one.database(); got != want {
+		if got := one.scheme() + "/" + one.database() + " " + one.variable(); got != want {
 			t.Errorf("%s: %s", engine, got)
 		}
 	}

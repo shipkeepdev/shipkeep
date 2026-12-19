@@ -101,6 +101,8 @@ const ENGINES: ReadonlyMap<
     readonly keepsConnections?: true;
     /** A name someone could give one. */
     readonly example: string;
+    /** The variable applications usually read its address from, where it is not DATABASE_URL. */
+    readonly variable?: string;
   }
 > = new Map([
   [
@@ -144,6 +146,7 @@ const ENGINES: ReadonlyMap<
       database: '0',
       keepsConnections: true,
       example: 'redis-sessions',
+      variable: 'REDIS_URL',
     },
   ],
 ]);
@@ -182,8 +185,8 @@ export function connectionUrl({
 }
 
 /** What an application adds to its shipkeep.yml to receive the connection string. */
-export const configLines = ({ name }: Pick<Database, 'name'>): string =>
-  `databases:\n  - ref: ${name}\n    env: DATABASE_URL\n`;
+export const configLines = ({ engine, name }: Pick<Database, 'engine' | 'name'>): string =>
+  `databases:\n  - ref: ${name}\n    env: ${ENGINES.get(engine)?.variable ?? 'DATABASE_URL'}\n`;
 
 export interface LinkedApplication {
   readonly id: string;

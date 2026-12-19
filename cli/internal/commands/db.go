@@ -294,8 +294,8 @@ variable its shipkeep.yml names:
 
 databases:
   - ref: %s
-    env: DATABASE_URL
-`, name)
+    env: %s
+`, name, found.variable())
 	return nil
 }
 
@@ -493,6 +493,14 @@ func (d *database) database() string {
 		return "0"
 	}
 	return "app"
+}
+
+// variable is the one applications usually read that URL from: one often has a Redis beside its database.
+func (d *database) variable() string {
+	if d.Engine == "redis" {
+		return "REDIS_URL"
+	}
+	return "DATABASE_URL"
 }
 
 // memory says what the data may fill of it, where it stays there.

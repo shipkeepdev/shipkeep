@@ -79,6 +79,10 @@ describe('how applications reach a database', () => {
       'redis://app:•••@pg-factures.production.lumen.internal:6379/0',
     );
     expect(configLines(DATABASE)).toBe('databases:\n  - ref: pg-factures\n    env: DATABASE_URL\n');
+    // An application often has one beside its database: each gets its own variable.
+    expect(configLines({ engine: 'redis', name: 'sessions' })).toBe(
+      'databases:\n  - ref: sessions\n    env: REDIS_URL\n',
+    );
   });
 
   it('finds the applications whose configuration refers to it, with their variables', () => {
