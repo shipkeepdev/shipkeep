@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { USAGE_LEVELS, type UsageLevel, usageLevel } from '@shipkeep/domain';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -21,8 +22,11 @@ import {
   DATABASE_PORT,
   DATABASE_STATES,
   dataPath,
+  imageVersion,
+  newerImage,
   VOLUME_NAME,
 } from '../domain/database';
+import { ROTATION_PROBLEMS, ROTATION_REASONS } from '../domain/database-rotation';
 import { ENGINES } from '../domain/engine-catalogue';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -87,6 +91,34 @@ export class CreateDatabaseDto {
   serverId?: string;
 }
 
+export class RotatePasswordDto {
+  @ApiPropertyOptional({
+    description:
+      'After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after.',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  immediately?: boolean;
+}
+
+export class DeleteDatabaseDto {
+  @ApiProperty({
+    maxLength: 2048,
+    description: 'Confirmation token for `database.delete` on this database (SPEC 3.6).',
+  })
+  @IsString()
+  @Length(1, 2048)
+  confirmation!: string;
+}
+export class DatabaseDeletionDto {
+  @ApiProperty({
+    description:
+      'True: its server is asked to delete the data, and the database is `deleting` until it is gone. False: its server was removed from Shipkeep before, so only its records were deleted, and the data stays on that disk. Backups stay in both cases.',
+  })
+  deletesData!: boolean;
+}
+
 export class DatabaseServerDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
@@ -121,6 +153,30 @@ export class DatabaseVolumeDto {
   })
   usage!: UsageLevel | null;
 }
+export class DatabaseUpdateDto {
+  @ApiProperty({ description: 'The minor version it brings.' }) version!: string;
+  @ApiProperty({ description: 'The official image, by tag and digest.' }) image!: string;
+}
+export class RotationApplicationDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ enum: ROTATION_REASONS, description: 'Why it still has the old password.' })
+  reason!: string;
+}
+export class RotationProblemDto {
+  @ApiProperty({
+    enum: ROTATION_PROBLEMS,
+    description:
+      '`password_not_set`: the current password works. `password_unknown`: after a leak, its server did not say whether the new one was set. `applications_left`: the old one works, since these applications use it. `applications_cut`: it does not, and they still use it. `old_password_kept`: no application uses it, and it was not removed.',
+  })
+  code!: string;
+  @ApiProperty({ type: [RotationApplicationDto] }) applications!: RotationApplicationDto[];
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'What its server answered, in the words of `failure`.',
+  })
+  detail!: string | null;
+}
 export class DatabaseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
@@ -133,7 +189,7 @@ export class DatabaseDto {
   @ApiProperty({
     enum: DATABASE_STATES,
     description:
-      'creating, starting, restarting and stopping are under way. After failed, start tries again.',
+      'creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again.',
   })
   state!: string;
   @ApiProperty({
@@ -142,6 +198,31 @@ export class DatabaseDto {
     description: 'Why the last operation failed, when the state is failed.',
   })
   failure!: string | null;
+  @ApiProperty({
+    type: DatabaseUpdateDto,
+    nullable: true,
+    description: 'The newer image of its version, to apply with update. Null when it runs it.',
+  })
+  update!: DatabaseUpdateDto | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Why the last update was undone: the database runs the image it had before.',
+  })
+  updateFailure!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'Why the last rotation of its password did not finish, with the applications concerned.',
+  })
+  rotationFailure!: string | null;
+  @ApiProperty({
+    type: RotationProblemDto,
+    nullable: true,
+    description: 'What `rotationFailure` says, as a code and a list.',
+  })
+  rotationProblem!: RotationProblemDto | null;
   @ApiProperty({ description: 'Its name on the private network of its environment, for life.' })
   address!: string;
   @ApiProperty({ type: 'integer' }) port!: number;
@@ -157,6 +238,7 @@ export class DatabaseListDto {
 
 export function databaseDto(view: DatabaseView): DatabaseDto {
   const { database, place, observed, address, volume } = view;
+  const image = newerImage(database);
   return {
     id: database.id,
     name: database.name,
@@ -168,6 +250,13 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
     diskBytes: database.diskBytes,
     state: database.state,
     failure: database.failure,
+    update: image === null ? null : { version: imageVersion(image) ?? database.major, image },
+    updateFailure: database.updateFailure,
+    rotationFailure: database.rotationFailure,
+    rotationProblem: database.rotationProblem && {
+      ...database.rotationProblem,
+      applications: [...database.rotationProblem.applications],
+    },
     address,
     port: DATABASE_PORT,
     server: { id: place.nodeId, name: place.nodeName },

@@ -43,6 +43,7 @@ var failureTexts = map[string]string{
 	docker.CauseDiskFull:            "no space left on the server",
 	causeImageVolume:                "the image declares a volume the configuration does not mount",
 	causeContainerNameTaken:         "a container with this name already exists on the server",
+	causeVolumeInUse:                "a container on the server still uses the volume",
 	causeVolumeMissing:              "the volume is not on the server any more",
 	causeEgressUnguarded:            "the server's Docker does not go through its egress proxy",
 	causeUpgradeDevBuild:            "a development build of the agent is not upgraded",

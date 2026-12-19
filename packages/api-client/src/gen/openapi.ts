@@ -1576,6 +1576,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/delete": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["deleteDatabase"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/logs": {
         readonly parameters: {
             readonly query?: never;
@@ -1624,6 +1640,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/rotate-password": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["rotateDatabasePassword"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/start": {
         readonly parameters: {
             readonly query?: never;
@@ -1650,6 +1682,22 @@ export type paths = {
         readonly get?: never;
         readonly put?: never;
         readonly post: operations["stopDatabase"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/update": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["updateDatabase"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -1714,6 +1762,38 @@ export type paths = {
         readonly get?: never;
         readonly put?: never;
         readonly post: operations["updateEnvironment"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listEnvironmentVolumes"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes/{volumeId}/remove": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["removeVolume"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -1947,7 +2027,7 @@ export type components = {
              */
             readonly outcome: "in_progress" | "succeeded" | "refused" | "failed" | "expired" | "cancelled" | "compensated";
             /** @enum {string|null} */
-            readonly reason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "volume_missing" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "database_not_ready" | "database_missing" | "unknown" | null;
+            readonly reason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "volume_in_use" | "volume_missing" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "database_not_ready" | "database_missing" | "unknown" | null;
             readonly result: components["schemas"]["AgentActionResultDto"] | null;
             /** @enum {string} */
             readonly state: "queued" | "pending" | "running" | "succeeded" | "failed" | "cancelled" | "compensating" | "compensated" | "expired";
@@ -1999,7 +2079,7 @@ export type components = {
              * @description Why the agent refused or failed the upgrade, when `reason` is `action_failed`.
              * @enum {string|null}
              */
-            readonly actionReason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "volume_missing" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "database_not_ready" | "database_missing" | "unknown" | null;
+            readonly actionReason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "volume_in_use" | "volume_missing" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "database_not_ready" | "database_missing" | "unknown" | null;
             /**
              * Format: uuid
              * @description The server whose turn it was.
@@ -2376,6 +2456,10 @@ export type components = {
             readonly state: "created" | "running" | "paused" | "restarting" | "exited" | "dead" | "missing" | null;
             readonly stopReason: string | null;
         };
+        readonly DatabaseDeletionDto: {
+            /** @description True: its server is asked to delete the data, and the database is `deleting` until it is gone. False: its server was removed from Shipkeep before, so only its records were deleted, and the data stays on that disk. Backups stay in both cases. */
+            readonly deletesData: boolean;
+        };
         readonly DatabaseDto: {
             /** @description Its name on the private network of its environment, for life. */
             readonly address: string;
@@ -2396,14 +2480,22 @@ export type components = {
             readonly memoryBytes: number;
             readonly name: string;
             readonly port: number;
+            /** @description Why the last rotation of its password did not finish, with the applications concerned. */
+            readonly rotationFailure: string | null;
+            /** @description What `rotationFailure` says, as a code and a list. */
+            readonly rotationProblem: components["schemas"]["RotationProblemDto"] | null;
             readonly server: components["schemas"]["DatabaseServerDto"];
             /**
-             * @description creating, starting, restarting and stopping are under way. After failed, start tries again.
+             * @description creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again.
              * @enum {string}
              */
-            readonly state: "creating" | "starting" | "restarting" | "stopping" | "running" | "stopped" | "failed";
+            readonly state: "creating" | "starting" | "restarting" | "stopping" | "updating" | "rotating" | "deleting" | "running" | "stopped" | "failed";
+            /** @description The newer image of its version, to apply with update. Null when it runs it. */
+            readonly update: components["schemas"]["DatabaseUpdateDto"] | null;
             /** Format: date-time */
             readonly updatedAt: string;
+            /** @description Why the last update was undone: the database runs the image it had before. */
+            readonly updateFailure: string | null;
             readonly volume: components["schemas"]["DatabaseVolumeDto"];
         };
         readonly DatabaseListDto: {
@@ -2429,6 +2521,12 @@ export type components = {
             readonly id: string;
             readonly name: string;
         };
+        readonly DatabaseUpdateDto: {
+            /** @description The official image, by tag and digest. */
+            readonly image: string;
+            /** @description The minor version it brings. */
+            readonly version: string;
+        };
         readonly DatabaseVolumeDto: {
             /** Format: date-time */
             readonly measuredAt: string | null;
@@ -2445,6 +2543,10 @@ export type components = {
         };
         readonly DeleteApplicationDto: {
             /** @description Confirmation token for `application.delete` on this application (SPEC 3.6). */
+            readonly confirmation: string;
+        };
+        readonly DeleteDatabaseDto: {
+            /** @description Confirmation token for `database.delete` on this database (SPEC 3.6). */
             readonly confirmation: string;
         };
         readonly DeletionRequestDto: {
@@ -2489,7 +2591,7 @@ export type components = {
             /** @description True for a stop: nothing is started, and the routes and running replicas are removed. */
             readonly stop: boolean;
             /** @enum {string} */
-            readonly trigger: "manual" | "webhook" | "rollback";
+            readonly trigger: "manual" | "webhook" | "rollback" | "rotation";
         };
         readonly DeploymentListDto: {
             /** @description Most recent first, at most 50. */
@@ -3087,6 +3189,10 @@ export type components = {
             /** @description The server that stores it, and runs the application. */
             readonly nodeName: string;
             readonly project: components["schemas"]["NamedRefDto"];
+            /** @description The removal of its data, once asked; the volume goes when it succeeds. */
+            readonly removal: components["schemas"]["VolumeRemovalDto"] | null;
+            /** @description Its server was removed: the data stays on its disk, out of reach. Removing the volume then only forgets it. */
+            readonly serverRemoved: boolean;
             /** @description The size it is declared with, which its server keeps room for. Not a limit. */
             readonly sizeBytes: number;
             /**
@@ -3291,9 +3397,15 @@ export type components = {
         readonly RemoveNodeDto: {
             /** @description Confirmation token for `node.remove` on this node (SPEC 3.6). */
             readonly confirmation: string;
+            /** @description The ids of the volumes the server stores, all of them and no other: their data stays on its disk, out of reach. Left out, a server that stores one is not removed: 409 `node_holds_volumes` names them. */
+            readonly volumes?: readonly string[];
         };
         readonly RemoveUntrackedContainerDto: {
             /** @description A confirmation token for `node.container.remove` (SPEC 3.6). */
+            readonly confirmation: string;
+        };
+        readonly RemoveVolumeDto: {
+            /** @description Confirmation token for `volume.remove` on this volume (SPEC 3.6). */
             readonly confirmation: string;
         };
         readonly ReplicaDto: {
@@ -3379,7 +3491,7 @@ export type components = {
         };
         readonly RequestConfirmationDto: {
             /** @enum {string} */
-            readonly action: "node.remove" | "node.container.remove" | "application.delete" | "organization.delete";
+            readonly action: "node.remove" | "node.container.remove" | "application.delete" | "volume.remove" | "database.delete" | "organization.delete";
             /** @description The resource's exact current name, typed by the user. */
             readonly name: string;
             readonly target: string;
@@ -3388,6 +3500,31 @@ export type components = {
             /** Format: password */
             readonly password: string;
             readonly token: string;
+        };
+        readonly RotatePasswordDto: {
+            /**
+             * @description After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after.
+             * @default false
+             */
+            readonly immediately: boolean;
+        };
+        readonly RotationApplicationDto: {
+            readonly name: string;
+            /**
+             * @description Why it still has the old password.
+             * @enum {string}
+             */
+            readonly reason: "deployment_failed" | "maintenance" | "quota" | "other";
+        };
+        readonly RotationProblemDto: {
+            readonly applications: readonly components["schemas"]["RotationApplicationDto"][];
+            /**
+             * @description `password_not_set`: the current password works. `password_unknown`: after a leak, its server did not say whether the new one was set. `applications_left`: the old one works, since these applications use it. `applications_cut`: it does not, and they still use it. `old_password_kept`: no application uses it, and it was not removed.
+             * @enum {string}
+             */
+            readonly code: "password_not_set" | "password_unknown" | "applications_left" | "applications_cut" | "old_password_kept";
+            /** @description What its server answered, in the words of `failure`. */
+            readonly detail: string | null;
         };
         readonly SecretDto: {
             /** Format: date-time */
@@ -3521,6 +3658,10 @@ export type components = {
             readonly nodeId: string;
             /** @description The server that stores it, and runs the application. */
             readonly nodeName: string;
+            /** @description The removal of its data, once asked; the volume goes when it succeeds. */
+            readonly removal: components["schemas"]["VolumeRemovalDto"] | null;
+            /** @description Its server was removed: the data stays on its disk, out of reach. Removing the volume then only forgets it. */
+            readonly serverRemoved: boolean;
             /** @description The size it is declared with, which its server keeps room for. Not a limit. */
             readonly sizeBytes: number;
             /**
@@ -3534,6 +3675,27 @@ export type components = {
         readonly VolumeListDto: {
             /** @description By name, detached ones included. */
             readonly items: readonly components["schemas"]["VolumeDto"][];
+        };
+        readonly VolumeRemovalAskedDto: {
+            /**
+             * Format: uuid
+             * @description The agent action that removes the data; null when its server was removed: only the record is gone, and the data stays on its disk.
+             */
+            readonly actionId: string | null;
+        };
+        readonly VolumeRemovalDto: {
+            /** Format: date-time */
+            readonly askedAt: string;
+            /**
+             * @description Why it failed.
+             * @enum {string|null}
+             */
+            readonly reason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "volume_in_use" | "volume_missing" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "build_failed" | "build_timeout" | "builder_unavailable" | "database_not_ready" | "database_missing" | "unknown" | null;
+            /**
+             * @description `requested` until the server answers; `failed` can be asked again.
+             * @enum {string}
+             */
+            readonly state: "requested" | "failed";
         };
         readonly WrittenConfigChangeDto: {
             /** @description The pull request's branch, with via pull_request. */
@@ -6483,6 +6645,34 @@ export interface operations {
             };
         };
     };
+    readonly deleteDatabase: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["DeleteDatabaseDto"];
+            };
+        };
+        readonly responses: {
+            readonly 202: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DatabaseDeletionDto"];
+                };
+            };
+        };
+    };
     readonly databaseLogs: {
         readonly parameters: {
             readonly query?: {
@@ -6572,6 +6762,34 @@ export interface operations {
             };
         };
     };
+    readonly rotateDatabasePassword: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RotatePasswordDto"];
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DatabaseDto"];
+                };
+            };
+        };
+    };
     readonly startDatabase: {
         readonly parameters: {
             readonly query?: never;
@@ -6597,6 +6815,30 @@ export interface operations {
         };
     };
     readonly stopDatabase: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DatabaseDto"];
+                };
+            };
+        };
+    };
+    readonly updateDatabase: {
         readonly parameters: {
             readonly query?: never;
             readonly header?: never;
@@ -6747,6 +6989,57 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["EnvironmentDto"];
+                };
+            };
+        };
+    };
+    readonly listEnvironmentVolumes: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["OrganizationVolumeListDto"];
+                };
+            };
+        };
+    };
+    readonly removeVolume: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+                readonly volumeId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RemoveVolumeDto"];
+            };
+        };
+        readonly responses: {
+            readonly 202: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["VolumeRemovalAskedDto"];
                 };
             };
         };

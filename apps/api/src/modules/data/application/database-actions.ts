@@ -12,6 +12,7 @@ import {
   PortMapping_Protocol,
   PullImageSchema,
   RemoveContainerSchema,
+  RemoveVolumeSchema,
   RestartPolicy_Mode,
   StartContainerSchema,
   StopContainerSchema,
@@ -62,7 +63,6 @@ export function databaseAction(
   const network = routed
     ? routedEnvironmentNetwork(database.environmentId)
     : environmentNetwork(database.environmentId);
-  const stopTimeout = create(DurationSchema, { seconds: STOP_SECONDS });
   const labels = { 'shipkeep.database': database.id };
   switch (step) {
     case 'network':
@@ -75,18 +75,16 @@ export function databaseAction(
     case 'volume':
       return {
         case: 'ensureVolume',
-        value: create(EnsureVolumeSchema, { name: place.volume, labels }),
+        value: create(EnsureVolumeSchema, {
+          name: place.volume,
+          labels,
+          mustExist: place.volumeMade,
+        }),
       };
     case 'stop':
-      return {
-        case: 'stopContainer',
-        value: create(StopContainerSchema, { containerId: container, stopTimeout }),
-      };
+      return stopAction(place);
     case 'remove':
-      return {
-        case: 'removeContainer',
-        value: create(RemoveContainerSchema, { containerId: container }),
-      };
+      return removeAction(place);
     case 'create':
       return {
         case: 'createContainer',
@@ -125,7 +123,7 @@ export function databaseAction(
             // After a crash or a reboot it comes back without the control plane, unless it was
             // stopped: a stop outlives both.
             restartPolicy: { mode: RestartPolicy_Mode.ALWAYS },
-            stopTimeout,
+            stopTimeout: stopTimeout(),
           }),
         }),
       };
@@ -135,14 +133,57 @@ export function databaseAction(
         value: create(StartContainerSchema, { containerId: container }),
       };
     case 'configure':
-      return {
-        case: 'configureDatabase',
-        value: create(ConfigureDatabaseSchema, {
-          engine: DatabaseEngine.POSTGRESQL,
-          containerId: container,
-          database: ENGINE_DATABASE,
-          logins: logins.map(({ name, password }) => ({ name, password: password.expose() })),
-        }),
-      };
+      return configureAction(place, logins);
   }
+}
+
+function stopTimeout() {
+  return create(DurationSchema, { seconds: STOP_SECONDS });
+}
+
+/** Stops its container in its own time. */
+export function stopAction({
+  container,
+}: Pick<DatabasePlace, 'container'>): ActionRequest['action'] {
+  return {
+    case: 'stopContainer',
+    value: create(StopContainerSchema, { containerId: container, stopTimeout: stopTimeout() }),
+  };
+}
+
+/** Removes its container, never its volume. */
+export function removeAction({
+  container,
+}: Pick<DatabasePlace, 'container'>): ActionRequest['action'] {
+  return {
+    case: 'removeContainer',
+    value: create(RemoveContainerSchema, { containerId: container }),
+  };
+}
+
+/** Removes its volume with the data, on the confirmation signed for that volume. */
+export function eraseAction(
+  { volume }: Pick<DatabasePlace, 'volume'>,
+  confirmation: Secret,
+): ActionRequest['action'] {
+  return {
+    case: 'removeVolume',
+    value: create(RemoveVolumeSchema, { name: volume, confirmationToken: confirmation.expose() }),
+  };
+}
+
+/** Makes the logins of the engine exactly these. */
+export function configureAction(
+  { container }: Pick<DatabasePlace, 'container'>,
+  logins: readonly { readonly name: string; readonly password: Secret }[],
+): ActionRequest['action'] {
+  return {
+    case: 'configureDatabase',
+    value: create(ConfigureDatabaseSchema, {
+      engine: DatabaseEngine.POSTGRESQL,
+      containerId: container,
+      database: ENGINE_DATABASE,
+      logins: logins.map(({ name, password }) => ({ name, password: password.expose() })),
+    }),
+  };
 }

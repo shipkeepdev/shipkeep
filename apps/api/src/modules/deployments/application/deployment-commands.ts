@@ -721,12 +721,17 @@ export class DeploymentCommands {
     organizationId: string,
     filter: VolumeFilter,
   ): Promise<{ items: OwnedVolume[]; truncated: boolean }> {
-    return this.accounts.run(context, async () => {
-      await this.access.require(context.userId, 'node.manage', { organizationId });
-      return this.transaction.runTenant(organizationId, () =>
-        this.volumes.ofOrganization(organizationId, filter),
-      );
-    });
+    const target = { organizationId };
+    return this.accounts.run(
+      context,
+      async () => {
+        await this.access.require(context.userId, 'node.manage', target);
+        return this.transaction.runTenant(organizationId, () =>
+          this.volumes.ofOrganization(organizationId, filter),
+        );
+      },
+      { permission: 'node.manage', target },
+    );
   }
 
   /**
