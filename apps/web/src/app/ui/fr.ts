@@ -1060,7 +1060,6 @@ export const FR: Readonly<Record<string, string>> = {
     "Les volumes de cet environnement n'ont pas pu être lus.",
   'on {server} · unused since {since}': 'sur {server} · inutilisé depuis le {since}',
   'server removed': 'serveur retiré',
-  deleting: 'suppression en cours',
   'not deleted': 'pas supprimé',
   'Volume name': 'Nom du volume',
   'Delete the files': 'Supprimer les fichiers',
