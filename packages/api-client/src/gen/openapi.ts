@@ -2933,6 +2933,8 @@ export type components = {
             readonly restore: components["schemas"]["DatabaseRestoreDto"] | null;
             /** @description Why the last rotation of its password did not finish, with the applications concerned. */
             readonly rotationFailure: string | null;
+            /** @description The rotation under way, or the last one, was asked after a leak: it refuses the old password first. An ordinary one under way can still be replaced by such a one. */
+            readonly rotationImmediate: boolean;
             /** @description What `rotationFailure` says, as a code and a list. */
             readonly rotationProblem: components["schemas"]["RotationProblemDto"] | null;
             readonly server: components["schemas"]["DatabaseServerDto"];
@@ -3618,6 +3620,8 @@ export type components = {
             readonly restore: components["schemas"]["DatabaseRestoreDto"] | null;
             /** @description Why the last rotation of its password did not finish, with the applications concerned. */
             readonly rotationFailure: string | null;
+            /** @description The rotation under way, or the last one, was asked after a leak: it refuses the old password first. An ordinary one under way can still be replaced by such a one. */
+            readonly rotationImmediate: boolean;
             /** @description What `rotationFailure` says, as a code and a list. */
             readonly rotationProblem: components["schemas"]["RotationProblemDto"] | null;
             readonly server: components["schemas"]["DatabaseServerDto"];

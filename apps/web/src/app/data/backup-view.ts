@@ -42,6 +42,10 @@ export function lastBackup(
 /** Why a backup failed, by the API's code (SPEC 10). */
 export const FAILURES: ReadonlyMap<string, string> = new Map([
   ['dump_failed', 'The copy of the database failed. Its logs may say why.'],
+  [
+    'dump_view_broken',
+    "A view refers to something that no longer exists, so nothing was copied. In the database, SHOW TABLE STATUS WHERE Engine IS NULL AND Comment <> 'VIEW' names it: repair it or delete it, then back it up again.",
+  ],
   ['database_not_ready', 'The database did not accept connections.'],
   ['database_missing', 'The database does not exist in its container.'],
   ['database_stopped', 'The database no longer runs: start it, then back it up.'],

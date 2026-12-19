@@ -1,4 +1,4 @@
-import { type Backup, type Database } from './database-api';
+import { type Backup, type Database, type Engine } from './database-api';
 
 /** A running PostgreSQL that uses about half its disk, as the API answers it. */
 export const DATABASE: Database = {
@@ -14,6 +14,7 @@ export const DATABASE: Database = {
   failure: null,
   update: null,
   updateFailure: null,
+  rotationImmediate: false,
   rotationFailure: null,
   rotationProblem: null,
   address: 'pg-factures.production.lumen.internal',
@@ -38,6 +39,28 @@ export const DATABASE: Database = {
   createdAt: '2026-12-01T09:00:00.000Z',
   updatedAt: '2026-12-19T10:00:00.000Z',
 };
+
+const engine = (
+  id: Engine['id'],
+  name: string,
+  license: string,
+  port: number,
+  minMemoryBytes: number,
+  ...majors: string[]
+): Engine => ({
+  id,
+  name,
+  license,
+  port,
+  minMemoryBytes,
+  versions: majors.map((major) => ({ major, version: `${major}.1` })),
+});
+/** What the control plane offers, as the API answers it. */
+export const ENGINES: readonly Engine[] = [
+  engine('postgresql', 'PostgreSQL', 'PostgreSQL License', 5432, 2 ** 28, '18', '17', '16'),
+  engine('mysql', 'MySQL', 'GPL-2.0', 3306, 2 ** 29, '9.7', '8.4'),
+  engine('mariadb', 'MariaDB', 'GPL-2.0', 3306, 2 ** 28, '12.3', '11.8'),
+];
 
 /** A backup that succeeded last night, as the API answers it. */
 export const BACKUP: Backup = {

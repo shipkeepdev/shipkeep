@@ -360,6 +360,11 @@ export class DatabaseDto {
   })
   updateFailure!: string | null;
   @ApiProperty({
+    description:
+      'The rotation under way, or the last one, was asked after a leak: it refuses the old password first. An ordinary one under way can still be replaced by such a one.',
+  })
+  rotationImmediate!: boolean;
+  @ApiProperty({
     type: String,
     nullable: true,
     description:
@@ -426,6 +431,7 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
     failure: database.failure,
     update: image === null ? null : { version: imageVersion(image) ?? database.major, image },
     updateFailure: database.updateFailure,
+    rotationImmediate: database.rotationCuts,
     rotationFailure: database.rotationFailure,
     rotationProblem: database.rotationProblem && {
       ...database.rotationProblem,

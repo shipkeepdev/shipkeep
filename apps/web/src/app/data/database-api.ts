@@ -10,6 +10,8 @@ export type Database = Schema<'DatabaseDto'>;
 export type PlacedDatabase = Schema<'OrganizationDatabaseDto'>;
 export type DatabaseMetrics = Schema<'DatabaseMetricsDto'>;
 export type NewDatabase = Schema<'CreateDatabaseDto'>;
+/** An engine a database can be created with, as the control plane offers it. */
+export type Engine = Schema<'EngineDto'>;
 export type Backup = Schema<'BackupDto'>;
 export type DatabaseOperation = 'start' | 'stop' | 'restart' | 'update';
 /** What a person can ask of a database. */
@@ -50,6 +52,17 @@ export class DatabaseApi extends WorkspaceApi {
     return this.required(() =>
       this.client.GET(DATABASE, { params: { path: { ...environment, databaseId } } }),
     );
+  }
+  /** The engines offered there, each with its versions, newest first, and its least memory. */
+  async engines(environment: EnvironmentRef): Promise<readonly Engine[]> {
+    return (
+      await this.required(() =>
+        this.client.GET(
+          '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/database-engines',
+          { params: { path: environment } },
+        ),
+      )
+    ).items;
   }
   /** Records the database and chooses its server, which creates it after the answer. */
   create(environment: EnvironmentRef, body: NewDatabase): Promise<Database> {

@@ -24,19 +24,20 @@ import { MutationRunner } from '../identity/mutation-runner';
 import { I18n, T } from '../ui/i18n';
 import { recoverOnEdit } from '../workspace/form-recovery';
 
-import { type Backup, DatabaseApi } from './database-api';
+import { type Backup, DatabaseApi, type Engine } from './database-api';
 import { DatabaseFields } from './database-fields';
 import {
   type CreationRefusal,
   creationRefusal,
   databaseForm,
+  offer,
   type Place,
   requestOf,
   restoredName,
   sizesOf,
 } from './database-form';
 import { DatabaseRefusal } from './database-refusal';
-import { coresText, databaseLink, refusalOf, VERSIONS } from './database-view';
+import { coresText, databaseLink, earlierVersion, refusalOf } from './database-view';
 
 /**
  * Restores the backup chosen into a new database, as designed (ADR 0038, section 7): like the one
@@ -67,7 +68,13 @@ import { coresText, databaseLink, refusalOf, VERSIONS } from './database-view';
             }}
           </p>
           @if (editing()) {
-            <sk-database-fields [form]="form" [places]="places()" [versions]="versions()" />
+            <sk-database-fields
+              [form]="form"
+              [places]="places()"
+              [engine]="b.engine"
+              [versions]="versions()"
+              [minMemoryGib]="minMemoryGib()"
+            />
           } @else {
             <p class="text-[12px] leading-[1.55] text-mute2">
               @for (part of summary(); track $index) {
@@ -133,6 +140,14 @@ export class RestorePanel {
   protected readonly form = databaseForm();
   protected readonly editing = signal(false);
   protected readonly places = signal<readonly Place[] | null>(null);
+  /** The engine of the backup as it is offered now; without it, the backup's own version is. */
+  private readonly engines = signal<readonly Engine[]>([]);
+  private readonly engine = computed(() =>
+    this.engines().find(({ id }) => id === this.backup()?.engine),
+  );
+  protected readonly minMemoryGib = computed(
+    () => (this.engine()?.minMemoryBytes ?? 2 ** 28) / 2 ** 30,
+  );
   protected readonly refusal = signal<CreationRefusal | null>(null);
   private readonly value = toSignal(this.form.valueChanges, {
     initialValue: this.form.getRawValue(),
@@ -146,8 +161,11 @@ export class RestorePanel {
   protected readonly name = computed(() => this.value().name ?? '');
   /** Its own major, or a later one: an archive does not go back. */
   protected readonly versions = computed(() => {
-    const oldest = Number(this.backup()?.major);
-    return VERSIONS.filter((version) => Number(version) >= oldest);
+    const own = this.backup()?.major ?? '';
+    const later = this.engine()
+      ?.versions.map(({ major }) => major)
+      .filter((major) => !earlierVersion(major, own));
+    return later?.length ? later : [own];
   });
   /** Where it goes and with how much, until someone changes it. */
   protected readonly summary = computed(() => {
@@ -175,6 +193,16 @@ export class RestorePanel {
     effect(() => {
       const { organizationId } = this.environment();
       untracked(() => void this.read(organizationId));
+    });
+    effect(() => {
+      const engine = this.engine();
+      if (!engine) return;
+      untracked(() => {
+        // Not one of an engine that went back since: those the backup goes into.
+        const into = new Set(this.versions());
+        const versions = engine.versions.filter(({ major }) => into.has(major));
+        offer(this.form, { ...engine, versions });
+      });
     });
   }
 
@@ -231,7 +259,7 @@ export class RestorePanel {
     this.form.reset({
       place: `${projectId}/${environmentId}`,
       name: restoredName(backup.databaseName),
-      major: VERSIONS.find((version) => version === backup.major) ?? VERSIONS[0],
+      major: this.versions().includes(backup.major) ? backup.major : (this.versions()[0] ?? ''),
       serverId: '',
       ...sizesOf(backup),
     });
@@ -246,7 +274,12 @@ export class RestorePanel {
 
   private async read(organizationId: string): Promise<void> {
     // Without their names, the backup's own environment is still the one it goes to.
-    const places = await this.api.databasePlaces(organizationId).catch(() => null);
-    if (organizationId === this.environment().organizationId) this.places.set(places);
+    const [places, engines] = await Promise.all([
+      this.api.databasePlaces(organizationId).catch(() => null),
+      this.api.engines(this.environment()).catch(() => []),
+    ]);
+    if (organizationId !== this.environment().organizationId) return;
+    this.places.set(places);
+    this.engines.set(engines);
   }
 }

@@ -207,6 +207,11 @@ export class DatabasePage {
         }
       : { text: rotationFailure, detail: null, applications: [], next: 'retry' as const };
   });
+  /** An ordinary change of password is under way: after a leak, one that cuts takes its place. */
+  protected readonly canCut = computed(() => {
+    const database = this.database();
+    return database?.state === 'rotating' && !database.rotationImmediate;
+  });
   protected readonly newer = computed(() => {
     const database = this.database();
     return database && this.can('update') ? newerVersion(database) : null;

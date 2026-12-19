@@ -15344,6 +15344,10 @@
             ],
             "description": "Why the last update was undone: the database runs the image it had before."
           },
+          "rotationImmediate": {
+            "type": "boolean",
+            "description": "The rotation under way, or the last one, was asked after a leak: it refuses the old password first. An ordinary one under way can still be replaced by such a one."
+          },
           "rotationFailure": {
             "type": [
               "string",
@@ -15427,6 +15431,7 @@
           "failure",
           "update",
           "updateFailure",
+          "rotationImmediate",
           "rotationFailure",
           "rotationProblem",
           "address",
@@ -15540,6 +15545,10 @@
             ],
             "description": "Why the last update was undone: the database runs the image it had before."
           },
+          "rotationImmediate": {
+            "type": "boolean",
+            "description": "The rotation under way, or the last one, was asked after a leak: it refuses the old password first. An ordinary one under way can still be replaced by such a one."
+          },
           "rotationFailure": {
             "type": [
               "string",
@@ -15617,6 +15626,7 @@
           "failure",
           "update",
           "updateFailure",
+          "rotationImmediate",
           "rotationFailure",
           "rotationProblem",
           "address",
