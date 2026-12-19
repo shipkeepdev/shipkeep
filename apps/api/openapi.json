@@ -10278,6 +10278,12 @@
               "archive_missing",
               "archive_replaced",
               "archive_damaged",
+              "volume_changed",
+              "volume_unsupported",
+              "volume_not_empty",
+              "archive_unsafe",
+              "pause_failed",
+              "pause_too_long",
               "unknown",
               null
             ],
@@ -11769,6 +11775,12 @@
               "archive_missing",
               "archive_replaced",
               "archive_damaged",
+              "volume_changed",
+              "volume_unsupported",
+              "volume_not_empty",
+              "archive_unsafe",
+              "pause_failed",
+              "pause_too_long",
               "unknown",
               null
             ]
@@ -11917,6 +11929,12 @@
               "archive_missing",
               "archive_replaced",
               "archive_damaged",
+              "volume_changed",
+              "volume_unsupported",
+              "volume_not_empty",
+              "archive_unsafe",
+              "pause_failed",
+              "pause_too_long",
               "unknown",
               null
             ],

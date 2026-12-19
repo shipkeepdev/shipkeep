@@ -163,6 +163,12 @@ describe('agent action rows', () => {
       archive_missing: 'archive not in the bucket',
       archive_replaced: 'not the archive of this backup',
       archive_damaged: 'archive cut short or changed',
+      volume_changed: 'volume changed during the backup',
+      volume_unsupported: 'volume holds a device',
+      volume_not_empty: 'volume not empty',
+      archive_unsafe: 'unsafe archive',
+      pause_failed: 'container not paused',
+      pause_too_long: 'pause too long',
     } as const;
     for (const [reason, label] of Object.entries(labels)) {
       const row = agentActionRow({

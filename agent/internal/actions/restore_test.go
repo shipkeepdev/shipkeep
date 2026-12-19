@@ -172,15 +172,21 @@ func (l *fakeLibrary) Download(ctx context.Context, restore transfer.Restore, si
 type fakeArchive struct {
 	library *fakeLibrary
 	given   int
+	rest    []byte
 	failed  error
 	once    sync.Once
 	closed  chan struct{}
 }
 
 func (a *fakeArchive) Read(p []byte) (int, error) {
-	if a.given < len(a.library.pieces) {
+	if len(a.rest) == 0 && a.given < len(a.library.pieces) {
+		a.rest = a.library.pieces[a.given]
 		a.given++
-		return copy(p, a.library.pieces[a.given-1]), nil
+	}
+	if len(a.rest) > 0 {
+		n := copy(p, a.rest)
+		a.rest = a.rest[n:]
+		return n, nil
 	}
 	if a.library.waits {
 		<-a.closed
