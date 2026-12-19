@@ -29,6 +29,7 @@ function plan(changes: Changes, observed: Omit<BackupContext, 'backup'> = {}) {
   return planBackup(
     {
       backup: {
+        subject: 'database',
         state: 'starting',
         attempt: 1,
         cancelledAt: null,
@@ -37,7 +38,7 @@ function plan(changes: Changes, observed: Omit<BackupContext, 'backup'> = {}) {
         updatedAt: NOW,
         ...changes,
       },
-      database: RUNNING,
+      source: RUNNING,
       ...observed,
     },
     NOW,
@@ -60,9 +61,13 @@ describe('planBackup', () => {
     for (const state of ['queued', 'pending', 'running', 'compensating'] as const)
       expect(dump({ state })).toEqual({ kind: 'wait' });
     expect(plan({ state: 'copying' })).toEqual({ kind: 'wait' });
+    // With the tables it counted, when it could.
+    for (const tables of [0, 12])
+      expect(dump({ state: 'succeeded', transfer: ARCHIVE, tables })).toMatchObject({ tables });
     expect(dump({ state: 'succeeded', transfer: ARCHIVE })).toEqual({
       kind: 'complete',
       archive: ARCHIVE,
+      tables: null,
     });
     expect(plan({ state: 'completing' })).toEqual({ kind: 'operate' });
     expect(plan({ state: 'completing' }, { operation: ended({ completed: true }) })).toEqual({
@@ -184,7 +189,7 @@ describe('planBackup', () => {
     const away = (seenAt: Date | null, updatedAt = ago(10 * SERVER_PATIENCE_MS)) =>
       plan(
         { state: 'copying', updatedAt },
-        { dump: { state: 'running' }, database: { running: true, serverSeenAt: seenAt } },
+        { dump: { state: 'running' }, source: { running: true, serverSeenAt: seenAt } },
       );
     expect(away(NOW)).toEqual({ kind: 'wait' });
     expect(away(ago(SERVER_PATIENCE_MS - 1))).toEqual({ kind: 'wait' });
@@ -206,20 +211,59 @@ describe('planBackup', () => {
     expect(plan({ ...waiting, retryAt: later })).toEqual({ kind: 'wait', until: later });
     expect(plan({ ...waiting, retryAt: NOW })).toEqual({ kind: 'start' });
     const stopped = { running: false, serverSeenAt: NOW };
-    for (const database of [stopped, undefined]) {
-      expect(plan({ ...waiting, retryAt: NOW }, { database })).toEqual({
+    for (const source of [stopped, undefined]) {
+      expect(plan({ ...waiting, retryAt: NOW }, { source })).toEqual({
         kind: 'end',
         state: 'failed',
         failure: 'database_stopped',
         clean: false,
       });
-      expect(plan({}, { database, operation: ended({ uploadId: 'u1' }) })).toEqual({
+      expect(plan({}, { source, operation: ended({ uploadId: 'u1' }) })).toEqual({
         kind: 'end',
         state: 'failed',
         failure: 'database_stopped',
         clean: true,
       });
     }
+  });
+});
+
+describe('planBackup for a volume', () => {
+  const volume = (changes: Changes, observed: Omit<BackupContext, 'backup'> = {}) =>
+    plan({ subject: 'volume', ...changes }, observed);
+  const started = { operation: ended({ uploadId: 'u1' }) };
+
+  it('ends once its volume is gone', () => {
+    const gone = { kind: 'end', state: 'failed', failure: 'volume_removed' };
+    for (const source of [{ running: false, serverSeenAt: NOW }, undefined]) {
+      expect(volume({}, { source, ...started })).toMatchObject({ ...gone, clean: true });
+      expect(volume({ state: 'waiting', retryAt: NOW }, { source })).toMatchObject({
+        ...gone,
+        clean: false,
+      });
+    }
+  });
+
+  it('never freezes an application that a deployment replaces', () => {
+    const source = { ...RUNNING, deploying: true };
+    expect(volume({}, { source, ...started })).toMatchObject({
+      kind: 'retry',
+      failure: 'application_deploying',
+      clean: true,
+    });
+    // The next attempt is not spent on it either.
+    expect(volume({ state: 'waiting', retryAt: NOW }, { source })).toEqual({ kind: 'wait' });
+    expect(volume({ state: 'waiting', retryAt: NOW }, { source: RUNNING })).toEqual({
+      kind: 'start',
+    });
+  });
+
+  it('tries again when files went away, and not when the volume cannot be kept', () => {
+    const failed = (reason: StepOutcome['reason']) =>
+      volume({ state: 'copying' }, { dump: { state: 'compensated', reason } });
+    expect(failed('volume_changed')).toMatchObject({ kind: 'retry', failure: 'volume_changed' });
+    for (const reason of ['volume_missing', 'volume_unsupported', 'pause_too_long'] as const)
+      expect(failed(reason)).toMatchObject({ kind: 'end', failure: reason });
   });
 });
 

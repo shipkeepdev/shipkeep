@@ -5,6 +5,7 @@ import { JobsModule } from '../../platform/jobs/jobs.module';
 import { GUARDED_LIMITS, GuardedHttps } from '../../platform/net/guarded-https';
 import { addressPolicy } from '../../platform/net/private-networks';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
+import { AppsModule } from '../apps/apps.module';
 import { ConfirmationsModule } from '../confirmations/confirmations.module';
 import { ConnectionsModule } from '../data/connections.module';
 import { DeploymentsModule } from '../deployments/deployments.module';
@@ -23,9 +24,13 @@ import { BackupRestores } from './application/backup-restores';
 import { BackupRuns } from './application/backup-runs';
 import { BackupSchedules } from './application/backup-schedules';
 import { BackupSigner } from './application/backup-signer';
+import { BackupSources } from './application/backup-sources';
 import { BackupTargetCommands } from './application/backup-target-commands';
 import { BackupTargetConfirmation } from './application/backup-target-confirmation';
 import { BackupUploads } from './application/backup-uploads';
+import { RestoreTests } from './application/restore-tests';
+import { VolumeRestores } from './application/volume-restores';
+import { VolumeSchedules } from './application/volume-schedules';
 import {
   BACKUP_ACTIONS,
   BACKUP_KEY_GENERATOR,
@@ -38,6 +43,7 @@ import {
   BACKUP_TRANSACTION,
   BACKUP_WAKER,
   RESTORE_STORE,
+  RESTORE_TEST_STORE,
 } from './application/ports';
 import { generateBackupKeys } from './infrastructure/age-keys';
 import { BackupQueue } from './infrastructure/backup-queue';
@@ -48,10 +54,13 @@ import { PrismaBackupScheduleStore } from './infrastructure/prisma-backup-schedu
 import { PrismaBackupStore } from './infrastructure/prisma-backup.store';
 import { PrismaBackupTargetStore } from './infrastructure/prisma-backup-target.store';
 import { PrismaRestoreStore } from './infrastructure/prisma-restore.store';
+import { PrismaRestoreTestStore } from './infrastructure/prisma-restore-test.store';
 import { S3BackupStorage } from './infrastructure/s3-backup-storage';
 import { S3TargetTester } from './infrastructure/s3-target-tester';
 import { BackupController } from './interface/backup.controller';
 import { BackupTargetController } from './interface/backup-target.controller';
+import { VolumeBackupController } from './interface/volume-backup.controller';
+import { VolumeRestoreController } from './interface/volume-restore.controller';
 
 /** Connections to storages; the tests give one that trusts the storage under test. */
 export const BACKUP_HTTPS = Symbol('BackupHttps');
@@ -60,7 +69,7 @@ export type BackupHttps = (timeoutMs?: number) => GuardedHttps;
 const COMPLETION_MS = 5 * 60_000;
 
 /**
- * Backups of managed databases (ADR 0038, section 6): their targets, how each one is made, and how
+ * Backups of managed databases and of volumes (ADR 0038, section 6): their targets, how each one is made, and how
  * one is read back. What a restore does with it belongs to the module that owns the data.
  */
 @Module({
@@ -69,13 +78,20 @@ const COMPLETION_MS = 5 * 60_000;
     TenantAccessModule,
     ConfirmationsModule,
     OperationsModule,
-    // A backup copies a stored database.
+    // A backup copies a stored database, or a volume that a deployment made.
     ConnectionsModule,
     DeploymentsModule,
+    // A restore in place deploys the application again.
+    AppsModule,
     FleetModule,
     JobsModule,
   ],
-  controllers: [BackupTargetController, BackupController],
+  controllers: [
+    BackupTargetController,
+    BackupController,
+    VolumeBackupController,
+    VolumeRestoreController,
+  ],
   providers: [
     BackupTargetCommands,
     BackupTargetConfirmation,
@@ -103,7 +119,10 @@ const COMPLETION_MS = 5 * 60_000;
     BackupUploads,
     { provide: BACKUP_STORE, useClass: PrismaBackupStore },
     { provide: RESTORE_STORE, useClass: PrismaRestoreStore },
+    { provide: RESTORE_TEST_STORE, useClass: PrismaRestoreTestStore },
     BackupRestores,
+    RestoreTests,
+    VolumeRestores,
     { provide: BACKUP_ACTIONS, useExisting: AgentActions },
     BackupQueue,
     { provide: BACKUP_WAKER, useExisting: BackupQueue },
@@ -111,10 +130,12 @@ const COMPLETION_MS = 5 * 60_000;
     BackupScheduleQueue,
     { provide: BACKUP_SCHEDULER, useExisting: BackupScheduleQueue },
     BackupAccess,
+    BackupSources,
     BackupRequests,
     BackupRemovals,
     BackupConfirmation,
     BackupCommands,
+    VolumeSchedules,
     BackupSchedules,
     BackupScheduleWorker,
     BackupSigner,

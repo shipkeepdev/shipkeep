@@ -9,6 +9,7 @@ import {
   databaseRow,
   insertRow,
   restoreRow,
+  restoreTestRow,
 } from '../../testing/database-rows';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
@@ -169,6 +170,13 @@ describe('organization export against PostgreSQL', () => {
     const backup = backupRow(database, { scheduled: true, schedule_id: schedule.id });
     await insertRow(admin, 'backups', backup);
     await insertRow(admin, 'restores', restoreRow(backup, database));
+    const tested = {
+      state: 'failed',
+      reason: 'tables_differ',
+      found_tables: 11,
+      ended_at: new Date(),
+    };
+    await insertRow(admin, 'restore_tests', restoreTestRow(backup, nodeId, tested));
     // The DPA its owner accepted for it (#711).
     await admin.query(
       `INSERT INTO legal_acceptances (id, user_id, organization_id, document, version, accepted_at)
@@ -355,6 +363,7 @@ describe('organization export against PostgreSQL', () => {
         databaseId: byType('database')[0]?.['id'],
         cron: '0 3 * * *',
         keep: 14,
+        restoreTestsSince: null,
       }),
     ]);
     expect(byType('backup')).toEqual([
@@ -363,10 +372,16 @@ describe('organization export against PostgreSQL', () => {
         id: expect.any(String) as string,
         projectId: fixture.projectId,
         environmentId: fixture.environmentId,
+        subject: 'database',
         databaseId: byType('database')[0]?.['id'],
         databaseName: 'billing-db',
         engine: 'postgresql',
         major: '18',
+        applicationId: null,
+        applicationName: null,
+        volumeId: null,
+        volumeName: null,
+        pause: false,
         targetId: null,
         endpoint: 'https://s3.example.com',
         bucket: 'acme-backups',
@@ -389,6 +404,20 @@ describe('organization export against PostgreSQL', () => {
         state: 'restoring',
         failure: null,
       }),
+    ]);
+    expect(byType('restore_test')).toEqual([
+      {
+        type: 'restore_test',
+        id: byType('backup')[0]?.['id'],
+        databaseId: byType('database')[0]?.['id'],
+        nodeId: expect.any(String) as string,
+        state: 'failed',
+        reason: 'tables_differ',
+        expectedTables: 12,
+        foundTables: 11,
+        createdAt: expect.any(String) as string,
+        endedAt: expect.any(String) as string,
+      },
     ]);
     expect(byType('audit_event').map((event) => event['action'])).toEqual(
       expect.arrayContaining(['organization.created', 'secret.set', 'organization.exported']),

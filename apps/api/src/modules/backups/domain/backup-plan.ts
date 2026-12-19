@@ -14,15 +14,22 @@ export const SIGNED_FOR_MS = 15 * MINUTE;
 export interface BackupContext {
   readonly backup: Pick<
     Backup,
-    'state' | 'attempt' | 'cancelledAt' | 'retryAt' | 'partSizeBytes' | 'updatedAt'
+    'subject' | 'state' | 'attempt' | 'cancelledAt' | 'retryAt' | 'partSizeBytes' | 'updatedAt'
   >;
   /** The external operation of its step: what it answered once it ended, null when it never knew. */
   readonly operation?:
     { readonly ended: boolean; readonly attempts: number; readonly result: unknown } | undefined;
-  /** What its server answered to the dump. */
+  /** What its server answered to the copy. */
   readonly dump?: StepOutcome | undefined;
-  /** Its database, unless it was deleted. */
-  readonly database?: { readonly running: boolean; readonly serverSeenAt: Date | null } | undefined;
+  /** What it copies, unless that was deleted: whether it can be copied now. */
+  readonly source?:
+    | {
+        readonly running: boolean;
+        /** A deployment replaces what the backup would freeze: one waits for the other. */
+        readonly deploying?: boolean;
+        readonly serverSeenAt: Date | null;
+      }
+    | undefined;
 }
 
 /** Whether the attempt may have left something in the bucket, which then goes. */
@@ -35,7 +42,12 @@ export type BackupDecision =
   /** Its external operation has not ended: it is run, or left to the attempt that runs it. */
   | { readonly kind: 'operate' }
   | { readonly kind: 'dump'; readonly uploadId: string }
-  | { readonly kind: 'complete'; readonly archive: SentArchive }
+  | {
+      readonly kind: 'complete';
+      readonly archive: SentArchive;
+      /** What its server counted while it made it; null when it did not. */
+      readonly tables: number | null;
+    }
   /** Another attempt, from the beginning. */
   | { readonly kind: 'start' }
   | ({ readonly kind: 'retry'; readonly failure: BackupFailure; readonly at: Date } & Left)
@@ -50,9 +62,10 @@ export type BackupDecision =
  * a restart. Every attempt that does not succeed ends with what it left in the bucket removed.
  */
 export function planBackup(context: BackupContext, now: Date): BackupDecision {
-  const { backup, operation, dump, database } = context;
+  const { backup, operation, dump, source } = context;
   const { state, cancelledAt, retryAt } = backup;
   const fail = (failure: BackupFailure, clean = true) => failed(backup, failure, clean, now);
+  const gone = backup.subject === 'volume' ? 'volume_removed' : 'database_stopped';
   const end = (how: 'succeeded' | 'cancelled', clean: boolean): BackupDecision => ({
     kind: 'end',
     state: how,
@@ -71,7 +84,8 @@ export function planBackup(context: BackupContext, now: Date): BackupDecision {
         return cancelledAt ? end('cancelled', clean) : fail(started.failure, clean);
       }
       if (cancelledAt) return end('cancelled', true);
-      if (!database?.running) return fail('database_stopped');
+      if (!source?.running) return fail(gone);
+      if (source.deploying) return fail('application_deploying');
       return { kind: 'dump', uploadId: started.uploadId };
     }
     case 'copying': {
@@ -80,7 +94,7 @@ export function planBackup(context: BackupContext, now: Date): BackupDecision {
         if (cancelledAt) return end('cancelled', true);
         if (dump.state === 'succeeded')
           return dump.transfer
-            ? { kind: 'complete', archive: dump.transfer }
+            ? { kind: 'complete', archive: dump.transfer, tables: dump.tables ?? null }
             : fail('backup_failed');
         if (dump.state === 'expired') return fail('server_unreachable');
         return fail(dumpFailure(dump.reason ?? null));
@@ -88,7 +102,7 @@ export function planBackup(context: BackupContext, now: Date): BackupDecision {
       // A server that is away hears nothing of it, and cannot write once its addresses lapsed.
       if (cancelledAt && now.getTime() - cancelledAt.getTime() >= SIGNED_FOR_MS)
         return end('cancelled', true);
-      const seen = Math.max(database?.serverSeenAt?.getTime() ?? 0, backup.updatedAt.getTime());
+      const seen = Math.max(source?.serverSeenAt?.getTime() ?? 0, backup.updatedAt.getTime());
       if (now.getTime() - seen >= SERVER_PATIENCE_MS) return fail('server_unreachable');
       return { kind: 'wait' };
     }
@@ -101,7 +115,8 @@ export function planBackup(context: BackupContext, now: Date): BackupDecision {
     case 'waiting':
       if (cancelledAt) return end('cancelled', false);
       if (retryAt && now < retryAt) return { kind: 'wait', until: retryAt };
-      return database?.running ? { kind: 'start' } : fail('database_stopped', false);
+      if (!source?.running) return fail(gone, false);
+      return source.deploying ? { kind: 'wait' } : { kind: 'start' };
     default:
       return { kind: 'done' };
   }

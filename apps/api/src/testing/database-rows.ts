@@ -66,6 +66,7 @@ export function backupRow(
     organization_id: database.organization_id,
     project_id: database['project_id'],
     environment_id: database['environment_id'],
+    subject: 'database',
     database_id: database.id,
     database_name: database['name'],
     engine: 'postgresql',
@@ -89,6 +90,26 @@ export function backupRow(
     ended_at: now,
     ...overrides,
   };
+}
+
+/** A backup of a volume of that environment, deleted since with its application. */
+export function volumeBackupRow(
+  database: DatabaseRow,
+  overrides: Readonly<Record<string, unknown>> = {},
+): DatabaseRow {
+  return backupRow(database, {
+    subject: 'volume',
+    database_id: null,
+    database_name: null,
+    engine: null,
+    major: null,
+    cpu_millis: null,
+    memory_bytes: null,
+    application_name: 'files',
+    volume_name: 'data',
+    object_key: 'shipkeep/volumes/files-data/archive.tar.age',
+    ...overrides,
+  });
 }
 
 /** That database's schedule, every day at 03:00. */
@@ -155,5 +176,72 @@ export function restoreRow(
     created_at: now,
     updated_at: now,
     ...overrides,
+  };
+}
+
+/** A restore test of a backup that runs on that server. */
+export function restoreTestRow(
+  backup: DatabaseRow,
+  nodeId: string,
+  overrides: Readonly<Record<string, unknown>> = {},
+): Readonly<Record<string, unknown>> {
+  const now = new Date();
+  const name = `sk-test-${backup.id.slice(-12)}`;
+  return {
+    backup_id: backup.id,
+    organization_id: backup.organization_id,
+    database_id: backup['database_id'],
+    node_id: nodeId,
+    container: name,
+    volume: name,
+    cpu_millis: 1000,
+    memory_bytes: 2 ** 30,
+    disk_bytes: 2 ** 30,
+    state: 'running',
+    expected_tables: 12,
+    created_at: now,
+    updated_at: now,
+    ...overrides,
+  };
+}
+
+/** A detached volume on a server, as a deleted application leaves one. */
+export function volumeRow(
+  fixture: Pick<TenantHttpFixture, 'organizationId' | 'projectId' | 'environmentId'>,
+  nodeId: string,
+  overrides: Readonly<Record<string, unknown>> = {},
+): DatabaseRow {
+  const id = uuidv7();
+  const now = new Date();
+  return {
+    id,
+    organization_id: fixture.organizationId,
+    project_id: fixture.projectId,
+    environment_id: fixture.environmentId,
+    node_id: nodeId,
+    name: 'uploads',
+    docker_name: `sk-vol-${id.slice(-12)}-uploads`,
+    size_bytes: 2 ** 30,
+    detached_at: now,
+    made_at: now,
+    created_at: now,
+    updated_at: now,
+    ...overrides,
+  };
+}
+
+/** What a backup of that volume has in place of a database's columns. */
+export function volumeBackup(volume: DatabaseRow): Readonly<Record<string, unknown>> {
+  return {
+    subject: 'volume',
+    database_id: null,
+    database_name: null,
+    engine: null,
+    major: null,
+    cpu_millis: null,
+    memory_bytes: null,
+    volume_id: volume.id,
+    volume_name: volume['name'],
+    object_key: 'shipkeep/volumes/uploads/archive.tar.age',
   };
 }

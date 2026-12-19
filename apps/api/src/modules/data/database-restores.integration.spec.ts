@@ -11,7 +11,7 @@ import { MemoryBackupStorage } from '../../testing/memory-backup-storage';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import type { TenantActor } from '../../testing/tenant-personas';
 import { BACKUP_STORAGE, BACKUP_STORE, type BackupStore } from '../backups/application/ports';
-import type { Backup } from '../backups/domain/backup';
+import { type Backup, type DatabaseBackup, ofDatabase } from '../backups/domain/backup';
 import { AgentActions } from '../fleet/application/agent-actions';
 import { TransferSigning } from '../fleet/application/transfer-signing';
 import { ApiTokenCommands } from '../identity/application/api-token-commands';
@@ -144,20 +144,22 @@ describe('a backup restored into a new database', () => {
   const clock = () => new Date(now);
 
   /** A good backup of production's orders-db, which was larger than a database is by default. */
-  async function backedUp(changes: Partial<Backup> = {}): Promise<Backup> {
+  async function backedUp(changes: Partial<DatabaseBackup> = {}): Promise<Backup> {
     const at = new Date();
-    const backup: Backup = {
+    const backup: DatabaseBackup = {
       id: uuidv7(),
       organizationId: fixture.organizationId,
       projectId: fixture.projectId,
       environmentId: fixture.environmentId,
-      // It was deleted since.
-      databaseId: null,
-      databaseName: 'orders-db',
-      engine: 'postgresql',
-      major: '17',
-      cpuMillis: 2000,
-      memoryBytes: 2 * GiB,
+      ...ofDatabase({
+        // It was deleted since.
+        databaseId: null,
+        databaseName: 'orders-db',
+        engine: 'postgresql',
+        major: '17',
+        cpuMillis: 2000,
+        memoryBytes: 2 * GiB,
+      }),
       diskBytes: 20 * GiB,
       targetId,
       endpoint: 'https://s3.example.com',
@@ -175,6 +177,7 @@ describe('a backup restored into a new database', () => {
       sizeBytes: 33 * MiB,
       sha256: 'b'.repeat(64),
       parts: 3,
+      tables: 12,
       createdAt: at,
       updatedAt: at,
       endedAt: at,

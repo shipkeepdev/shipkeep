@@ -2,6 +2,7 @@ import { ConflictError, InvalidInputError } from '@shipkeep/domain';
 
 import {
   applicationConfig,
+  assertBackupTarget,
   assertConfigEditable,
   assertDomainsAvailable,
   assertSameName,
@@ -126,16 +127,6 @@ describe('applicationConfig', () => {
 
   it('refuses what the schema describes but no deployment applies yet, instead of ignoring it', () => {
     const refusals: [Record<string, unknown>, string][] = [
-      // A backup that never runs must not look like one.
-      [
-        {
-          volumes: [
-            { name: 'cache', path: '/var/cache/app' },
-            { name: 'data', path: '/var/lib/app', backup: { schedule: '0 3 * * *' } },
-          ],
-        },
-        '/volumes/1/backup',
-      ],
       [{ previews: { enabled: true } }, '/previews'],
       [{ previews: { ttl: '72h' } }, '/previews'],
       [{ deploy: { keep_images: 5 } }, '/deploy/keep_images'],
@@ -157,6 +148,31 @@ describe('applicationConfig', () => {
       { deploy: { strategy: 'recreate' } },
     ])
       expect(applicationConfig(image(fields)).name, JSON.stringify(fields)).toBe('billing-api');
+  });
+
+  it('refuses a backup of a volume that would never be made', () => {
+    const volumes = (schedule: string) => [
+      { name: 'cache', path: '/var/cache/app' },
+      { name: 'data', path: '/var/lib/app', backup: { schedule } },
+    ];
+    for (const schedule of ['*/5 * * * *', '0 0 31 2 *', '0 3 * * *,@daily']) {
+      const { code } = rejection(image({ volumes: volumes(schedule) }));
+      expect(['invalid_backup_schedule', 'invalid_application_config']).toContain(code);
+    }
+    expect(rejection(image({ volumes: volumes('* * * * *') })).details).toEqual({
+      field: '/volumes/1/backup/schedule',
+    });
+    const { config } = applicationConfig(image({ volumes: volumes('0 3 * * *') }));
+    expect(() => {
+      assertBackupTarget(config, true);
+    }).not.toThrow();
+    expect(() => {
+      assertBackupTarget(config, false);
+    }).toThrow(expect.objectContaining({ code: 'backup_target_missing' }));
+    // Without a backup, nobody asks for a target.
+    expect(() => {
+      assertBackupTarget(applicationConfig(image({})).config, false);
+    }).not.toThrow();
   });
 
   it('bounds the stored configuration size', () => {

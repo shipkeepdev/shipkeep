@@ -17,7 +17,9 @@ import {
   type BackupTargetStore,
   type BackupTransaction,
   RESTORE_STORE,
+  RESTORE_TEST_STORE,
   type RestoreStore,
+  type RestoreTestStore,
 } from './ports';
 
 /** What a server needs to read a backup back: fields of `RestoreDatabase` and `RestoreVolume`. */
@@ -44,20 +46,25 @@ export class BackupRestores {
   constructor(
     @Inject(BACKUP_STORE) private readonly backups: BackupStore,
     @Inject(RESTORE_STORE) private readonly restores: RestoreStore,
+    @Inject(RESTORE_TEST_STORE) private readonly tests: Pick<RestoreTestStore, 'byAction'>,
     @Inject(BACKUP_TARGET_STORE) private readonly targets: BackupTargetStore,
     @Inject(BACKUP_STORAGE) private readonly storage: BackupStorage,
     @Inject(BACKUP_TRANSACTION) private readonly transaction: BackupTransaction,
   ) {}
 
   /**
-   * A backup found there which can be restored now: neither it nor its target goes until the
-   * transaction ends, and then not before the restore it records has.
+   * A backup found there which can be restored now, of a database or of a volume: neither it nor its
+   * target goes until the transaction ends, and then not before the restore it records has.
    */
-  async restorable(from: BackupScope, id: string): Promise<Backup> {
+  async restorable<S extends Backup['subject']>(
+    from: BackupScope,
+    id: string,
+    subject: S,
+  ): Promise<Extract<Backup, { readonly subject: S }>> {
     await this.targets.lock(from.organizationId);
     const found = await this.backups.find(from, id);
     const backup = found && (await this.backups.lock(id));
-    if (!backup || backup.deletedAt) throw new NotFoundError('backup');
+    if (!backup || backup.deletedAt || !copied(backup, subject)) throw new NotFoundError('backup');
     assertRestorable(backup);
     await this.opened(backup);
     return backup;
@@ -88,11 +95,12 @@ export class BackupRestores {
     };
   }
 
-  /** The addresses that read these parts, for the action of a restore that has not ended. */
+  /** The addresses that read these parts, for the action of a restore or a test under way. */
   async sign(copy: CopyToSign): Promise<readonly SignedPart[] | null> {
     const { organizationId, actionId, firstPart, count, validForSeconds } = copy;
     const read = await this.transaction.runTenant(organizationId, async () => {
-      const restore = await this.restores.byAction(actionId);
+      const restore =
+        (await this.restores.byAction(actionId)) ?? (await this.tests.byAction(actionId));
       const backup = restore && (await this.backups.byId(restore.backupId));
       if (!backup?.targetId) return undefined;
       const ranges = archiveRanges(backup, firstPart, count);
@@ -119,4 +127,11 @@ export class BackupRestores {
     const credentials = location && (await this.targets.credentials(organizationId, targetId));
     return credentials && { location, credentials, key };
   }
+}
+
+function copied<S extends Backup['subject']>(
+  backup: Backup,
+  subject: S,
+): backup is Extract<Backup, { readonly subject: S }> {
+  return backup.subject === subject;
 }

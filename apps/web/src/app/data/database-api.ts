@@ -12,13 +12,25 @@ export type DatabaseMetrics = Schema<'DatabaseMetricsDto'>;
 export type NewDatabase = Schema<'CreateDatabaseDto'>;
 /** An engine a database can be created with, as the control plane offers it. */
 export type Engine = Schema<'EngineDto'>;
-export type Backup = Schema<'BackupDto'>;
+/** A backup of a database: one of a volume has no engine, nor a database's name. */
+export type Backup = Schema<'BackupDto'> & {
+  readonly databaseName: string;
+  readonly engine: string;
+  readonly major: string;
+  readonly cpuMillis: number;
+  readonly memoryBytes: number;
+  readonly diskBytes: number;
+};
 export type DatabaseOperation = 'start' | 'stop' | 'restart' | 'update';
 /** What a person can ask of a database. */
 export type DatabaseAction = DatabaseOperation | 'rotate' | 'delete' | 'backup';
 
 const DATABASE =
   '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}';
+
+function ofDatabase(backup: Schema<'BackupDto'>): backup is Backup {
+  return backup.databaseName !== null && backup.engine !== null && backup.major !== null;
+}
 
 /** Managed databases of an environment (ADR 0038). No route gives a password. */
 @Injectable({ providedIn: 'root' })
@@ -139,24 +151,27 @@ export class DatabaseApi extends WorkspaceApi {
           params: { path: { ...environment, databaseId } },
         }),
       )
-    ).items;
+    ).items.filter(ofDatabase);
   }
   /** Records a backup: its server makes it after the answer. */
-  backUp(environment: EnvironmentRef, databaseId: string): Promise<Backup> {
-    return this.required(() =>
+  async backUp(environment: EnvironmentRef, databaseId: string): Promise<void> {
+    await this.required(() =>
       this.client.POST(`${DATABASE}/backups`, {
         params: { path: { ...environment, databaseId } },
       }),
     );
   }
   /** Those of the environment's deleted databases, the last 100: the live ones do not count. */
-  orphanBackups(environment: EnvironmentRef): Promise<Schema<'BackupListDto'>> {
-    return this.required(() =>
+  async orphanBackups(
+    environment: EnvironmentRef,
+  ): Promise<{ readonly items: readonly Backup[]; readonly truncated: boolean }> {
+    const { items, truncated } = await this.required(() =>
       this.client.GET(
         '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/backups',
         { params: { path: environment, query: { deleted: 'true' } } },
       ),
     );
+    return { items: items.filter(ofDatabase), truncated };
   }
   /** Deletes a backup that has ended, once the control plane accepted its database's name. */
   async removeBackup(environment: EnvironmentRef, backupId: string, name: string): Promise<void> {
@@ -193,8 +208,12 @@ export class DatabaseApi extends WorkspaceApi {
       ),
     );
   }
-  cancelBackup(environment: EnvironmentRef, databaseId: string, backupId: string): Promise<Backup> {
-    return this.required(() =>
+  async cancelBackup(
+    environment: EnvironmentRef,
+    databaseId: string,
+    backupId: string,
+  ): Promise<void> {
+    await this.required(() =>
       this.client.POST(`${DATABASE}/backups/{backupId}/cancel`, {
         params: { path: { ...environment, databaseId, backupId } },
       }),

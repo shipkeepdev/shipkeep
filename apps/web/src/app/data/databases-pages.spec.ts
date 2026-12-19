@@ -466,7 +466,12 @@ describe('the Databases pages (ADR 0038)', () => {
       backups = [good];
       database = {
         ...DATABASE,
-        backup: { lastSucceededAt: hours(8), underway: false, level: 'current', schedule },
+        backup: {
+          ...DATABASE.backup,
+          lastSucceededAt: hours(8),
+          level: 'current',
+          schedule,
+        },
       };
       routes[`GET ${B}`] = () => json({ items: backups });
     });
@@ -723,7 +728,13 @@ describe('the Databases pages (ADR 0038)', () => {
       });
       routes[`GET ${E}/backups`] = () =>
         json({
-          items: [of('pg-ancienne-1', 'o1'), of('pg-ancienne-1', 'o2'), of('pg-ancienne-2', 'o3')],
+          items: [
+            of('pg-ancienne-1', 'o1'),
+            of('pg-ancienne-1', 'o2'),
+            of('pg-ancienne-2', 'o3'),
+            // One of a volume, which this page has no name for.
+            { ...of('files-data', 'o4'), subject: 'volume', databaseName: null, engine: null },
+          ],
           truncated: true,
         });
       await open(`/orgs/${ORG}/databases`);
@@ -783,8 +794,8 @@ describe('the Databases pages (ADR 0038)', () => {
       database = {
         ...database,
         backup: {
+          ...DATABASE.backup,
           lastSucceededAt: hours(80),
-          underway: false,
           level: 'late',
           schedule: {
             ...schedule,

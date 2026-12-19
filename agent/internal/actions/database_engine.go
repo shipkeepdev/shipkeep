@@ -25,8 +25,10 @@ type databaseEngine interface {
 	// configure makes the logins of database exactly a set. errDatabaseStarting asks to try again.
 	configure(ctx context.Context, client databaseClient, database string, logins []databaseLogin) error
 
-	// dumpable says whether database can be dumped now; errDatabaseStarting asks to try again.
-	dumpable(ctx context.Context, client databaseClient, database string) error
+	// tables counts what a dump holds and a restore brings back: the tables of database, and neither a
+	// view nor a temporary one. Asked before a dump, it also says whether one can be made now:
+	// errDatabaseStarting asks to try again.
+	tables(ctx context.Context, client databaseClient, database string) (uint32, error)
 	// dump is the tool that prints database, for the backup of action.
 	dump(database, action string) docker.ExecConfig
 	// dumpCause is the fixed cause for what dump's tool said when it failed.

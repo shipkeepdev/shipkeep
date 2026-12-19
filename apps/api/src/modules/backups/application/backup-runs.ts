@@ -1,12 +1,7 @@
-import { create } from '@bufbuild/protobuf';
 import { Inject, Injectable } from '@nestjs/common';
 import { SYSTEM_ACTOR } from '@shipkeep/domain';
-import { type ActionRequest, DumpDatabaseSchema } from '@shipkeep/proto-ts';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
-import { agentEngine } from '../../data/application/database-actions';
-import { DATABASE_STORE, type DatabaseStore } from '../../data/application/ports';
-import { acceptsConnections, ENGINE_DATABASE } from '../../data/domain/database';
 import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
 import { MAX_ACTION_LIFETIME_MS } from '../../fleet/domain/agent-action';
 import { ExternalOperations } from '../../operations/application/external-operations';
@@ -17,17 +12,20 @@ import { archiveKey, PART_SIZE } from '../domain/backup-upload';
 
 import { BackupRemovals } from './backup-removals';
 import { backupEvent } from './backup-requests';
+import { BackupSources } from './backup-sources';
 import {
   BACKUP_ACTIONS,
   BACKUP_STORAGE,
   BACKUP_STORE,
   BACKUP_TARGET_STORE,
   BACKUP_TRANSACTION,
+  BACKUP_WAKER,
   type BackupActions,
   type BackupStorage,
   type BackupStore,
   type BackupTargetStore,
   type BackupTransaction,
+  type BackupWaker,
 } from './ports';
 
 /** Steps taken in one run before yielding; each one moves the backup forward. */
@@ -55,8 +53,9 @@ export class BackupRuns {
     @Inject(BACKUP_STORAGE) private readonly storage: BackupStorage,
     @Inject(BACKUP_TRANSACTION) private readonly transaction: BackupTransaction,
     @Inject(BACKUP_ACTIONS) private readonly actions: BackupActions,
-    @Inject(DATABASE_STORE) private readonly databases: DatabaseStore,
     @Inject(PIPELINE_STORE) private readonly pipeline: PipelineStore,
+    @Inject(BACKUP_WAKER) private readonly waker: Pick<BackupWaker, 'wakeTest'>,
+    private readonly sources: BackupSources,
     private readonly removals: BackupRemovals,
     private readonly operations: ExternalOperations,
     private readonly events: DomainEventBus,
@@ -96,17 +95,17 @@ export class BackupRuns {
       return { next: 'done', ...(deletedAt && operationId ? { operation: operationId } : {}) };
     }
     // Its state does not change between here and the next attempt, which it must be running for.
-    if (backup.state === 'waiting' && backup.databaseId)
-      await this.databases.lock(backup.databaseId);
-    const stored = backup.databaseId ? await this.databases.byId(backup.databaseId) : undefined;
+    if (backup.state === 'waiting') await this.sources.lock(backup);
+    const source = await this.sources.of(backup, now);
     const decision = planBackup(
       {
         backup,
         operation: await this.operation(backup),
-        dump: stored && (await this.dump(backup, stored.place.nodeId, now)),
-        database: stored && {
-          running: acceptsConnections(stored.database.state) && !stored.place.nodeRemoved,
-          serverSeenAt: await this.seenAt(backup.organizationId, stored.place.nodeId),
+        dump: source && (await this.dump(backup, source.nodeId, now)),
+        source: source && {
+          running: source.running,
+          deploying: source.deploying,
+          serverSeenAt: await this.seenAt(backup.organizationId, source.nodeId),
         },
       },
       now,
@@ -126,13 +125,14 @@ export class BackupRuns {
         return this.copy(backup, decision.uploadId, now);
       case 'complete': {
         const { uploadId, partSizeBytes } = backup;
-        const { archive } = decision;
+        const { archive, tables } = decision;
         const operationId = await this.begin('backup_upload_completion', backup, now, {
           ...archive,
           uploadId,
           partSizeBytes,
         });
-        await this.store.change(backup.id, { state: 'completing', operationId, ...archive }, now);
+        const sent = { operationId, ...archive, tables };
+        await this.store.change(backup.id, { state: 'completing', ...sent }, now);
         return { next: 'continue', operation: operationId };
       }
       case 'start':
@@ -166,14 +166,15 @@ export class BackupRuns {
     return node?.lastHeartbeatAt ?? null;
   }
 
-  /** Asks the database's server for the copy, with what encrypts it and where it goes. */
+  /** Asks its server for the copy, with what encrypts it and where it goes. */
   private async copy(backup: Backup, uploadId: string, now: Date): Promise<Round> {
-    const { organizationId, databaseId, targetId, objectKey } = backup;
-    const stored = databaseId ? await this.databases.byId(databaseId) : undefined;
+    const { organizationId, targetId, objectKey } = backup;
+    const source = await this.sources.of(backup, now);
     const target = targetId ? await this.targets.find(organizationId, targetId) : undefined;
     const credentials = target && (await this.targets.credentials(organizationId, target.id));
-    if (!stored || !target || !credentials) {
-      const failure = stored ? 'target_removed' : 'database_stopped';
+    if (!source || !target || !credentials) {
+      const gone = backup.subject === 'volume' ? 'volume_removed' : 'database_stopped';
+      const failure = source ? 'target_removed' : gone;
       return this.settle(backup, { kind: 'end', state: 'failed', failure, clean: true }, now);
     }
     // The server connects to that host alone: the one every address signed for it will name.
@@ -183,25 +184,17 @@ export class BackupRuns {
       { first: 1, count: 1 },
       1,
     );
-    const action: ActionRequest['action'] = {
-      case: 'dumpDatabase',
-      value: create(DumpDatabaseSchema, {
-        engine: agentEngine(backup.engine),
-        containerId: stored.place.container,
-        database: ENGINE_DATABASE,
-        s3Target: {
-          endpointHost: new URL(part.url.expose()).host,
-          objectKey,
-          recipient: target.recipient,
-          firstLine: firstLine(backup, await this.store.secret(backup)).expose(),
-          partSizeBytes: BigInt(backup.partSizeBytes),
-        },
-      }),
-    };
+    const action = source.action({
+      endpointHost: new URL(part.url.expose()).host,
+      objectKey,
+      recipient: target.recipient,
+      firstLine: firstLine(backup, await this.store.secret(backup)).expose(),
+      partSizeBytes: BigInt(backup.partSizeBytes),
+    });
     const { id: actionId } = await this.actions.enqueue(
       {
         organizationId,
-        nodeId: stored.place.nodeId,
+        nodeId: source.nodeId,
         idempotencyKey: dumpKey(backup),
         action,
         deadline: new Date(now.getTime() + MAX_ACTION_LIFETIME_MS),
@@ -216,9 +209,9 @@ export class BackupRuns {
 
   /** Another attempt: another snapshot, under a key of its own. */
   private async start(backup: Backup, now: Date): Promise<Round> {
-    const { organizationId, databaseId, databaseName, targetId, createdAt } = backup;
+    const { organizationId, targetId, createdAt } = backup;
     const target = targetId ? await this.targets.find(organizationId, targetId) : undefined;
-    if (!target || !databaseId)
+    if (!target)
       return this.settle(
         backup,
         { kind: 'end', state: 'failed', failure: 'target_removed', clean: false },
@@ -227,8 +220,7 @@ export class BackupRuns {
     const attempt = backup.attempt + 1;
     const objectKey = archiveKey({
       prefix: target.prefix,
-      databaseId,
-      databaseName,
+      of: backup,
       backupId: backup.id,
       attempt,
       createdAt,
@@ -297,8 +289,12 @@ export class BackupRuns {
         ? { objectKey: backup.objectKey, sizeBytes: backup.sizeBytes, sha256: backup.sha256 }
         : {}),
     });
-    if (state === 'succeeded' && backup.scheduleId)
+    if (state === 'succeeded' && backup.scheduleId) {
       await this.removals.retain(backup.scheduleId, now);
+      // Whether it is due for one is decided there, in the order that placement takes its locks.
+      if (backup.subject === 'database')
+        await this.waker.wakeTest(backup.organizationId, backup.id);
+    }
     return { next: 'done', ...operation };
   }
 

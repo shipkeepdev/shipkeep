@@ -8,7 +8,7 @@ import {
   type BackupStore,
   type BackupTargetStore,
 } from '../modules/backups/application/ports';
-import type { Backup } from '../modules/backups/domain/backup';
+import type { DatabaseBackup } from '../modules/backups/domain/backup';
 
 import { databaseAllocationRow, databaseRow, insertRow } from './database-rows';
 import { enrollTestNode } from './enroll-test-node';
@@ -83,11 +83,17 @@ export async function storedTarget(
 export async function storedBackup(
   fixture: TenantHttpFixture,
   targetId: string,
-  changes: Partial<Backup> = {},
-): Promise<Backup> {
+  changes: Partial<DatabaseBackup> = {},
+): Promise<DatabaseBackup> {
   const at = new Date();
   const { organizationId, projectId, environmentId } = fixture;
-  const backup: Backup = {
+  const backup: DatabaseBackup = {
+    subject: 'database',
+    applicationId: null,
+    applicationName: null,
+    volumeId: null,
+    volumeName: null,
+    pause: false,
     id: uuidv7(),
     organizationId,
     projectId,
@@ -115,6 +121,7 @@ export async function storedBackup(
     sizeBytes: 33 * 2 ** 20,
     sha256: 'b'.repeat(64),
     parts: 3,
+    tables: 12,
     createdAt: at,
     updatedAt: at,
     endedAt: at,

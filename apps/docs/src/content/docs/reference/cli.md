@@ -14,7 +14,7 @@ tableOfContents:
 - Commands that reach an environment take `--org`, `--project` and `--env`, or `SHIPKEEP_ORG`, `SHIPKEEP_PROJECT` and `SHIPKEEP_ENV`. Each is an identifier: the environment's page in the web UI shows the three under **Use from the CLI**, with a line that exports them.
 - `deploy` sends the local `shipkeep.yml`, so it serves applications that run an image. An application created from a GitHub repository takes its configuration from the repository, and a push to its branch deploys it. In a protected environment, or while the application is in maintenance even in an unprotected one, the push is held: leaving maintenance serves the same release again, and the pushed commit waits for **Deploy** in the web UI. The CLI follows such an application with `status` and returns to an earlier release with `rollback --app`.
 - The `db` commands create and run an environment's managed databases. None shows a password: the API never gives one, and an application receives it in the variable its `shipkeep.yml` names.
-- The `backup` commands make, plan and remove the backups of those databases. Every time is in UTC. What they need is a backup storage, which an administrator connects on the Integrations page of the web UI.
+- The `backup` commands make and plan the backups of those databases. They also list and remove those of volumes, which the configuration of each application plans (`volumes[].backup`). Every time is in UTC. What they need is a backup storage, which an administrator connects on the Integrations page of the web UI.
 - A flag takes one or two dashes. A misplaced flag or an extra argument is refused, never ignored.
 - The exit status is 0 on success, 1 when the command failed, and 2 when it was not understood.
 
@@ -360,7 +360,7 @@ shipkeep db delete DATABASE [flags]
 
 ## `shipkeep backup list`
 
-Show the backups of an environment's databases, those of deleted ones included.
+Show the backups of an environment, of its databases and its volumes, deleted or not.
 
 ```text
 shipkeep backup list [flags]
@@ -419,13 +419,13 @@ shipkeep backup schedule DATABASE [flags]
 
 ## `shipkeep backup remove`
 
-Delete a backup, given the exact name of its database with --confirm.
+Delete a backup, given the exact name of its database or volume with --confirm.
 
 ```text
 shipkeep backup remove BACKUP_ID [flags]
 
   --confirm string
-      the exact name of its database; the backup cannot be brought back
+      the exact name of its database, or of its volume; the backup cannot be brought back
   --env string
       environment ID
   --org string

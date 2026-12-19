@@ -4,6 +4,7 @@ import { ConflictError, NotFoundError, type Secret } from '@shipkeep/domain';
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { ConfirmationVerifier } from '../../confirmations/application/confirmation-verifier';
 import { DATABASE_STORE, type DatabaseStore } from '../../data/application/ports';
+import { VOLUME_STORE, type VolumeStore } from '../../deployments/application/ports';
 import {
   resourceActor,
   type ResourceSecurityContext as SecurityContext,
@@ -11,34 +12,45 @@ import {
 import { assertCancellable, type Backup } from '../domain/backup';
 import type { BackupRetention } from '../domain/backup-target';
 import { backupRestoring } from '../domain/restore';
+import type { RestoreTest } from '../domain/restore-test';
 
 import { BackupAccess } from './backup-access';
+import { REMOVAL } from './backup-confirmation';
 import { BackupRemovals } from './backup-removals';
 import { backupEvent, BackupRequests } from './backup-requests';
 import {
   type BackedUpDatabase,
   type BackedUpEnvironment,
+  type BackedUpVolume,
+  BACKUP_SCHEDULE_STORE,
   BACKUP_STORE,
   BACKUP_TARGET_STORE,
   BACKUP_WAKER,
   type BackupPlace,
+  type BackupScheduleStore,
   type BackupStore,
   type BackupTargetStore,
   type BackupWaker,
   RESTORE_STORE,
+  RESTORE_TEST_STORE,
   type RestoreStore,
+  type RestoreTestStore,
 } from './ports';
 
 /** The backups one answer lists: the last ones. */
 const MAX_LISTED = 100;
 
-/** A backup as it is read, with who removes it: null once its target is gone. */
-export interface BackupView extends Backup {
+/**
+ * A backup as it is read, with who removes it: null once its target is gone. And its restore test,
+ * which no backup of a volume has.
+ */
+export type BackupView = Backup & {
   readonly retention: BackupRetention | null;
-}
+  readonly restoreTest: RestoreTest | null;
+};
 
 /**
- * Backups of a managed database asked by a person (ADR 0038, section 6). Asking for one and giving
+ * Backups of managed databases and of volumes asked by a person (ADR 0038, section 6). Asking for one and giving
  * one up follow the rule of a deployment (`deploy.run`: developers on unprotected environments
  * only, SPEC 7); reading needs `environment.read`. Nothing here returns a key, a credential or an
  * address of the storage that opens anything.
@@ -50,13 +62,33 @@ export class BackupCommands {
     @Inject(BACKUP_TARGET_STORE) private readonly targets: BackupTargetStore,
     @Inject(BACKUP_WAKER) private readonly waker: BackupWaker,
     @Inject(DATABASE_STORE) private readonly databases: DatabaseStore,
+    @Inject(VOLUME_STORE) private readonly volumes: Pick<VolumeStore, 'find'>,
+    @Inject(BACKUP_SCHEDULE_STORE) private readonly schedules: Pick<BackupScheduleStore, 'of'>,
     @Inject(RESTORE_STORE) private readonly restores: Pick<RestoreStore, 'reads'>,
+    @Inject(RESTORE_TEST_STORE) private readonly tests: Pick<RestoreTestStore, 'of'>,
     private readonly requests: BackupRequests,
     private readonly removals: BackupRemovals,
     private readonly confirmations: ConfirmationVerifier,
     private readonly access: BackupAccess,
     private readonly events: DomainEventBus,
   ) {}
+
+  /**
+   * Records a backup of a volume. `pause` freezes the application while the volume is read, as its
+   * schedule does unless told otherwise.
+   */
+  createOfVolume(
+    context: SecurityContext,
+    path: BackedUpVolume,
+    pause?: boolean,
+    now = new Date(),
+  ): Promise<BackupView> {
+    return this.access.run(context, 'deploy.run', path, async () => {
+      const scheduled = await this.schedules.of({ volumeId: path.volumeId });
+      const by = { actor: resourceActor(context), pause: pause ?? scheduled?.pause ?? false };
+      return this.view(await this.requests.recordVolume(path, by, now));
+    });
+  }
 
   /** Records a backup of a running database and answers at once: its server makes it afterwards. */
   create(context: SecurityContext, path: BackedUpDatabase, now = new Date()): Promise<BackupView> {
@@ -71,7 +103,7 @@ export class BackupCommands {
    */
   cancel(
     context: SecurityContext,
-    path: BackedUpDatabase,
+    path: BackedUpDatabase | BackedUpVolume,
     id: string,
     now = new Date(),
   ): Promise<BackupView> {
@@ -89,25 +121,35 @@ export class BackupCommands {
     });
   }
 
-  get(context: SecurityContext, path: BackedUpDatabase, id: string): Promise<BackupView> {
+  get(
+    context: SecurityContext,
+    path: BackedUpDatabase | BackedUpVolume,
+    id: string,
+  ): Promise<BackupView> {
     return this.access.run(context, 'environment.read', path, async () =>
       this.view(found(await this.store.find(path, id))),
     );
   }
 
   /**
-   * Those of a database, of a whole environment, or of its deleted databases alone (null), the
-   * latest first. `truncated` says that there are older ones.
+   * The latest first, of a database or a volume, or of a whole environment, where those of deleted
+   * ones are found (BackupPlace). `truncated` says that there are older ones.
    */
   list(
     context: SecurityContext,
     path: BackupPlace,
   ): Promise<{ items: BackupView[]; truncated: boolean }> {
-    const { organizationId, projectId, environmentId, databaseId } = path;
+    const { organizationId, projectId, environmentId, databaseId, volumeId } = path;
     const environment = { organizationId, projectId, environmentId };
     return this.access.run(context, 'environment.read', environment, async () => {
-      if (typeof databaseId === 'string' && !(await this.databases.find(environment, databaseId)))
+      if (databaseId !== undefined && !(await this.databases.find(environment, databaseId)))
         throw new NotFoundError('database');
+      if (volumeId !== undefined) {
+        // Read alone: a deployment that holds the volume does not hold its page back.
+        const volume = await this.volumes.find(organizationId, volumeId);
+        if (volume?.environment.id !== environmentId || volume.project.id !== projectId)
+          throw new NotFoundError('volume');
+      }
       const found = await this.store.list(path, MAX_LISTED + 1);
       return {
         items: await this.views(organizationId, found.slice(0, MAX_LISTED)),
@@ -117,20 +159,23 @@ export class BackupCommands {
   }
 
   /**
-   * Removes a backup that has ended, with the confirmation of its database's typed name: its
-   * archive can then be restored no more. Whoever may delete a database may delete its copies.
+   * Removes a backup that has ended, with the confirmation of the typed name of what it copied: its
+   * archive can then be restored no more. Whoever may delete a database, or a volume, may delete its
+   * copies.
    */
   remove(
     context: SecurityContext,
     path: BackedUpEnvironment,
+    subject: Backup['subject'],
     id: string,
     confirmation: Secret,
     now = new Date(),
   ): Promise<void> {
-    return this.access.run(context, 'database.delete', path, async () => {
+    return this.access.run(context, `${subject}.delete`, path, async () => {
       found(await this.store.find(path, id));
       const backup = found(await this.store.lock(id));
-      if (backup.deletedAt) throw new NotFoundError('backup');
+      // The other kind takes another permission.
+      if (backup.deletedAt || backup.subject !== subject) throw new NotFoundError('backup');
       if (!backup.endedAt)
         throw new ConflictError(
           'backup_running',
@@ -139,7 +184,7 @@ export class BackupCommands {
       if (await this.restores.reads(id)) throw backupRestoring();
       const confirmationId = await this.confirmations.consume(
         confirmation,
-        { organizationId: path.organizationId, action: 'backup.delete', target: id },
+        { organizationId: path.organizationId, action: REMOVAL[subject], target: id },
         context.userId,
         now,
       );
@@ -159,9 +204,11 @@ export class BackupCommands {
     const targets = new Map(
       (await this.targets.list(organizationId)).map(({ id, retention }) => [id, retention]),
     );
+    const tests = await this.tests.of(backups.map(({ id }) => id));
     return backups.map((backup) => ({
       ...backup,
       retention: targets.get(backup.targetId ?? '') ?? null,
+      restoreTest: tests.get(backup.id) ?? null,
     }));
   }
 }

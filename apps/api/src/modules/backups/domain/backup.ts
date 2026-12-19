@@ -25,7 +25,7 @@ const FAILURES = {
   database_not_ready: 'The database did not accept connections.',
   database_missing: 'The database does not exist in its container.',
   database_stopped: 'The database no longer runs: start it, then back it up.',
-  copy_running: 'Its server still runs another backup or a restore of this database.',
+  copy_running: 'Its server still runs another backup or a restore of it.',
   copy_interrupted: "The server's agent stopped during the backup.",
   storage_refused:
     'The storage refused the backup: check the credentials and the permissions of the backup target.',
@@ -41,7 +41,18 @@ const FAILURES = {
   target_removed: 'The backup target was removed.',
   server_unreachable: 'The server stopped answering.',
   agent_outdated:
-    "The server's agent is too old to back up a database. Upgrade it on the Servers page, then try again.",
+    "The server's agent is too old for this backup. Upgrade it on the Servers page, then try again.",
+  volume_missing:
+    'The server no longer has this volume: its disk was replaced, or the volume was removed there.',
+  volume_removed: 'The volume was deleted, or its server was removed.',
+  volume_changed:
+    'Files of the volume were removed or cut short while they were read. Set backup.pause in the configuration, or back it up when it is quieter.',
+  volume_unsupported:
+    'The volume holds something that no backup keeps, such as a device: remove it, then try again.',
+  pause_failed: 'The server could not pause the application.',
+  pause_too_long:
+    'The volume takes longer to read than the 15 minutes an application may stay paused: back it up without backup.pause.',
+  application_deploying: 'A deployment of the application was under way.',
   backup_failed: 'The backup failed on the server.',
 } as const;
 export type BackupFailure = keyof typeof FAILURES;
@@ -63,26 +74,97 @@ export function dumpFailure(reason: ActionReason | null): BackupFailure {
 export const PASSING: ReadonlySet<BackupFailure> = new Set<BackupFailure>([
   'copy_interrupted',
   'copy_running',
+  'volume_changed',
+  'application_deploying',
   'database_not_ready',
   'storage_unreachable',
   'transfer_unsigned',
   'archive_mismatch',
 ]);
 
-/** A backup of a managed database, as stored: everything but the random bytes it starts with. */
-export interface Backup {
-  readonly id: string;
-  readonly organizationId: string;
-  readonly projectId: string;
-  readonly environmentId: string;
-  /** Null once the database is deleted, as `targetId` once the target is: a backup outlives both. */
+/** What a backup copied, which it outlives: each identifier is null once its owner is deleted. */
+interface OfDatabase {
+  readonly subject: 'database';
   readonly databaseId: string | null;
   readonly databaseName: string;
   readonly engine: string;
   readonly major: string;
-  /** What the database had then: a new one it is restored into gets as much by default. */
+  /** What the database had, which a restore gives the new one unless told otherwise. */
   readonly cpuMillis: number;
   readonly memoryBytes: number;
+  readonly applicationId: null;
+  readonly applicationName: null;
+  readonly volumeId: null;
+  readonly volumeName: null;
+  readonly pause: false;
+}
+interface OfVolume {
+  readonly subject: 'volume';
+  readonly databaseId: null;
+  readonly databaseName: null;
+  readonly engine: null;
+  readonly major: null;
+  readonly cpuMillis: null;
+  readonly memoryBytes: null;
+  readonly applicationId: string | null;
+  /** Null for a volume that outlived its application already. */
+  readonly applicationName: string | null;
+  readonly volumeId: string | null;
+  readonly volumeName: string;
+  /** What uses the volume is frozen while it is read. */
+  readonly pause: boolean;
+}
+export type BackupSubject = OfDatabase | OfVolume;
+export const BACKUP_SUBJECTS = ['database', 'volume'] as const;
+
+/** The subject of a backup, with the columns that the other kind has empty. */
+export function ofDatabase(
+  database: Pick<
+    OfDatabase,
+    'databaseId' | 'databaseName' | 'engine' | 'major' | 'cpuMillis' | 'memoryBytes'
+  >,
+): OfDatabase {
+  return {
+    subject: 'database',
+    applicationId: null,
+    applicationName: null,
+    volumeId: null,
+    volumeName: null,
+    pause: false,
+    ...database,
+  };
+}
+export function ofVolume(
+  volume: Pick<OfVolume, 'applicationId' | 'applicationName' | 'volumeId' | 'volumeName' | 'pause'>,
+): OfVolume {
+  return {
+    subject: 'volume',
+    databaseId: null,
+    databaseName: null,
+    engine: null,
+    major: null,
+    cpuMillis: null,
+    memoryBytes: null,
+    ...volume,
+  };
+}
+
+/** What a person types to delete it: the name of the database, or that of the volume. */
+export function copiedName(backup: BackupSubject): string {
+  return backup.subject === 'database' ? backup.databaseName : backup.volumeName;
+}
+
+/** A backup as stored: everything but the random bytes it starts with. */
+export type Backup = BackupSubject & BackupRun;
+export type VolumeBackup = OfVolume & BackupRun;
+export type DatabaseBackup = OfDatabase & BackupRun;
+
+interface BackupRun {
+  readonly id: string;
+  readonly organizationId: string;
+  readonly projectId: string;
+  readonly environmentId: string;
+  /** What it was declared to hold at most. */
   readonly diskBytes: number;
   readonly targetId: string | null;
   readonly endpoint: string;
@@ -100,6 +182,8 @@ export interface Backup {
   readonly sizeBytes: number | null;
   readonly sha256: string | null;
   readonly parts: number | null;
+  /** The tables its server counted, which a restore brings back; null when it could not. */
+  readonly tables: number | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly endedAt: Date | null;
@@ -111,8 +195,8 @@ export interface Backup {
 }
 
 /**
- * The states in which the server may be at work on the database, so that nothing else may stop or
- * change it. Once its copy is sent, the rest is between the control plane and the storage.
+ * The states in which its server may be at work on it: nothing else then stops or changes a database.
+ * Once its copy is sent, the rest is between the control plane and the storage.
  */
 export const COPYING: readonly BackupState[] = ['starting', 'copying'];
 
@@ -126,11 +210,9 @@ export function dumpKey({ id, attempt }: Pick<Backup, 'id' | 'attempt'>): string
  * hexadecimal. Anyone with the public key can encrypt a file: only the server that made this
  * backup was given these, so a restore refuses another.
  */
-export function firstLine(
-  { id, engine, major }: Pick<Backup, 'id' | 'engine' | 'major'>,
-  secret: Secret,
-): Secret {
-  return new Secret(`shipkeep-backup 1 ${id} ${engine}-${major} ${secret.expose()}`);
+export function firstLine(backup: BackupSubject & Pick<Backup, 'id'>, secret: Secret): Secret {
+  const what = backup.subject === 'volume' ? 'volume' : `${backup.engine}-${backup.major}`;
+  return new Secret(`shipkeep-backup 1 ${backup.id} ${what} ${secret.expose()}`);
 }
 
 /** Refuses to give up a backup that has ended, or that is only being put together. */

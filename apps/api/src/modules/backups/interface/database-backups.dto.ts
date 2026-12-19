@@ -9,6 +9,10 @@ import {
   skipText,
 } from '../domain/backup-schedule';
 import { BACKUP_RETENTIONS } from '../domain/backup-target';
+import type { BackupStanding } from '../domain/backups-row';
+import { nextTestDue, RESTORE_TEST_LEVELS, restoreTestLevel } from '../domain/restore-test';
+
+import { RestoreTestDto, restoreTestDto } from './restore-test.dto';
 
 export class BackupSkippedDto {
   @ApiProperty({ format: 'date-time' }) at!: string;
@@ -41,7 +45,38 @@ export class BackupScheduleDto {
   })
   skipped!: BackupSkippedDto | null;
 }
-export class DatabaseBackupsDto {
+/** Once a week, a good backup of the schedule goes into a scratch database, which is thrown away. */
+export class RestoreTestsDto {
+  @ApiProperty({ description: 'Set with the schedule.' }) enabled!: boolean;
+  @ApiProperty({
+    enum: RESTORE_TEST_LEVELS,
+    description:
+      'off. pending: none has passed lately, and none is late. current: one passed. late: two were due since the last one that passed, or since they were enabled, so nothing is proved any more. failed: the last one that ran to its end failed. late and failed are for someone to look at.',
+  })
+  level!: string;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description: 'When the last one that passed ended, whatever came since.',
+  })
+  lastPassedAt!: string | null;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'When the backup that is tested next is due: the test starts once it has succeeded. Null while they are off.',
+  })
+  nextAt!: string | null;
+  @ApiProperty({
+    type: RestoreTestDto,
+    nullable: true,
+    description: 'The last one, whatever it came to. Null when none was ever due.',
+  })
+  last!: RestoreTestDto | null;
+}
+export class BackupStandingDto {
   @ApiProperty({
     type: String,
     format: 'date-time',
@@ -51,7 +86,8 @@ export class DatabaseBackupsDto {
   })
   lastSucceededAt!: string | null;
   @ApiProperty({
-    description: 'Its server may be copying it: it is then neither stopped nor changed.',
+    description:
+      'Its server may be copying it: a database is then neither stopped nor changed, and a volume is not deleted.',
   })
   underway!: boolean;
   @ApiProperty({
@@ -62,12 +98,15 @@ export class DatabaseBackupsDto {
   level!: string;
   @ApiProperty({ type: BackupScheduleDto, nullable: true }) schedule!: BackupScheduleDto | null;
 }
+export class DatabaseBackupsDto extends BackupStandingDto {
+  @ApiProperty({ type: RestoreTestsDto }) restoreTests!: RestoreTestsDto;
+}
 
-/** What a database shows of its backups (ADR 0038, section 6), its times worked out. */
-export function databaseBackupsDto(
-  { lastSucceededAt, underway, schedule }: DatabaseBackups,
+/** What a database or a volume shows of its backups (ADR 0038, section 6), its times worked out. */
+export function backupStandingDto(
+  { lastSucceededAt, underway, schedule }: BackupStanding,
   now = new Date(),
-): DatabaseBackupsDto {
+): BackupStandingDto {
   return {
     lastSucceededAt: lastSucceededAt?.toISOString() ?? null,
     underway,
@@ -87,4 +126,18 @@ export function databaseBackupsDto(
           : null,
     },
   };
+}
+
+/** The same of a database, with its restore tests: the files of a volume have none. */
+export function databaseBackupsDto(backups: DatabaseBackups, now = new Date()): DatabaseBackupsDto {
+  const { schedule, tests } = backups;
+  return Object.assign(backupStandingDto(backups, now), {
+    restoreTests: {
+      enabled: Boolean(schedule?.restoreTestsSince),
+      level: restoreTestLevel(schedule, tests, now),
+      lastPassedAt: tests.lastPassedAt?.toISOString() ?? null,
+      nextAt: (schedule && nextTestDue(schedule, tests.last, now)?.toISOString()) ?? null,
+      last: tests.last && restoreTestDto(tests.last),
+    },
+  });
 }
