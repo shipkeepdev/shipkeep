@@ -413,7 +413,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M5.2b** The agent's encrypted multipart transfer, with parts signed one batch at a time (**action**).
   - [x] **M5.2c** `DumpDatabase` for PostgreSQL (**action**).
   - [x] **M5.2d** "Back up now", retries, visible failures.
-  - [ ] **M5.2e** Schedules, missed runs, retention.
+  - [x] **M5.2e** Schedules, missed runs, retention.
   - [ ] **M5.2f** Backups in the web, the CLI and the Overview.
   - Acceptance: backup and restore round trip for each engine and for a volume, checksum verified.
 - [ ] **M5.3 Restore anywhere** (C + A + W, #230). Depends: M5.2

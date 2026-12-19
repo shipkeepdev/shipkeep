@@ -24,6 +24,7 @@ import { IssueJoinToken } from '../fleet/application/issue-join-token';
 import { AgentGateway } from '../fleet/interface/agent-gateway';
 import { ExternalOperationsWorker } from '../operations/infrastructure/operation-recovery';
 
+import { BackupSchedules } from './application/backup-schedules';
 import { BACKUP_HTTPS, type BackupHttps } from './backups.module';
 import { BackupWorker } from './infrastructure/backup-worker';
 
@@ -302,6 +303,17 @@ describe('a backup of a managed database on a real server', () => {
       const refused = await fixture.post(`${path}/${operation}`, 'owner', {}).expect(409);
       expect(refused.body).toMatchObject({ code: 'copy_running' });
     }
+    // A new password needs nobody to let go of the database: both go on.
+    await fixture.post(`${path}/rotate-password`, 'owner', {}).expect(200);
+    await until('the password is replaced', async () => {
+      const { state, rotationFailure } = (await fixture.get(path).expect(200)).body as {
+        state: string;
+        rotationFailure: string | null;
+      };
+      if (rotationFailure) throw new Error(`${rotationFailure}; the agent said:\n${server.log()}`);
+      return state === 'running';
+    });
+    expect(await read(backup)).toMatchObject({ state: 'copying', attempt: 1 });
     await server.restartAgent();
     first.drop();
     expect(await becomes(backup, 'waiting')).toMatchObject({
@@ -317,6 +329,53 @@ describe('a backup of a managed database on a real server', () => {
       uploads: 0,
     });
   }, 300_000);
+
+  it('keeps as many as its schedule says, and goes when someone deletes it', async () => {
+    const byHand = (await left()).archives;
+    await fixture
+      .post(`${path}/backup-schedule`, 'owner', { cron: '0 3 * * *', keep: 1 })
+      .expect(204);
+    /** What a due time does, without waiting for three in the morning. */
+    const due = async (hours: number): Promise<Shown> => {
+      const { organizationId } = fixture;
+      const at = new Date(Date.now() + hours * 3_600_000);
+      const { id } = await fixture.database.runTenant(organizationId, () =>
+        fixture.database.client.backupSchedule.findFirstOrThrow({ select: { id: true } }),
+      );
+      expect(await fixture.app.get(BackupSchedules).run(organizationId, id, 0, at)).toBe('done');
+      const { items } = (await fixture.get(`${path}/backups`).expect(200)).body as {
+        items: Shown[];
+      };
+      return becomes(items[0], 'succeeded');
+    };
+    const first = await due(0);
+    const second = await due(1);
+    await until('the first one is gone from the bucket', async () => {
+      const { archives } = await left();
+      return !archives.includes(first.destination.objectKey);
+    });
+    expect((await left()).archives).toEqual([...byHand, second.destination.objectKey].sort());
+    expect((await fixture.get(path).expect(200)).body).toMatchObject({
+      backup: { level: 'current', schedule: { keep: 1, retention: 'shipkeep', skipped: null } },
+    });
+
+    const confirmed = await fixture
+      .post(`${fixture.root}/confirmations`, 'owner', {
+        action: 'backup.delete',
+        target: second.id,
+        name: 'orders-db',
+      })
+      .expect(201);
+    const { token: confirmation } = confirmed.body as { token: string };
+    await fixture
+      .post(`${fixture.environment}/backups/${second.id}/remove`, 'owner', { confirmation })
+      .expect(204);
+    await until('it is gone from the bucket', async () => {
+      const { archives } = await left();
+      return !archives.includes(second.destination.objectKey);
+    });
+    expect(await left()).toEqual({ archives: byHand, uploads: 0 });
+  }, 240_000);
 
   it('leaves nothing once it is cancelled, and the database then stops', async () => {
     const before = await left();

@@ -100,6 +100,8 @@ export interface Backup {
   /** Asked for by a schedule; `scheduleId` is which one, until it is removed. */
   readonly scheduled: boolean;
   readonly scheduleId: string | null;
+  /** Since when retention or a person removed it: nothing shows or counts it any more. */
+  readonly deletedAt: Date | null;
 }
 
 /**

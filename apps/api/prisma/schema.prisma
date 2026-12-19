@@ -790,10 +790,15 @@ model Backup {
   /// Asked for by a schedule; which one, until it is removed.
   scheduled      Boolean      @default(false)
   scheduleId     String?      @map("schedule_id") @db.Uuid
+  /// Removed by retention or by a person: hidden since, its archive with it.
+  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  /// The order they were asked in, whatever the clock said. An identity column.
+  ordinal        BigInt       @default(autoincrement())
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   environment    Environment  @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: NoAction, onUpdate: Restrict, map: "backups_environment_fkey")
 
-  @@index([databaseId, createdAt(sort: Desc)])
+  @@index([databaseId, ordinal(sort: Desc)])
+  @@index([environmentId, ordinal(sort: Desc)])
   @@index([targetId])
   @@index([actionId])
   @@map("backups")

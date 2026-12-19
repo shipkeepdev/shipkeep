@@ -16,6 +16,8 @@ import { TenantAccessModule } from '../organizations/tenant-access.module';
 
 import { BackupAccess } from './application/backup-access';
 import { BackupCommands } from './application/backup-commands';
+import { BackupConfirmation } from './application/backup-confirmation';
+import { BackupRemovals } from './application/backup-removals';
 import { BackupRequests } from './application/backup-requests';
 import { BackupRuns } from './application/backup-runs';
 import { BackupSchedules } from './application/backup-schedules';
@@ -102,6 +104,8 @@ const COMPLETION_MS = 5 * 60_000;
     { provide: BACKUP_SCHEDULER, useExisting: BackupScheduleQueue },
     BackupAccess,
     BackupRequests,
+    BackupRemovals,
+    BackupConfirmation,
     BackupCommands,
     BackupSchedules,
     BackupScheduleWorker,
