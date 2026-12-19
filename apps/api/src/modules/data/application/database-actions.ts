@@ -14,10 +14,12 @@ import {
   RemoveContainerSchema,
   RemoveVolumeSchema,
   RestartPolicy_Mode,
+  RestoreDatabaseSchema,
   StartContainerSchema,
   StopContainerSchema,
 } from '@shipkeep/proto-ts';
 
+import type { RestoredArchive } from '../../backups/application/backup-restores';
 import {
   environmentNetwork,
   routedEnvironmentNetwork,
@@ -53,7 +55,7 @@ export interface PlacedDatabase {
  * travel in `ConfigureDatabase` alone.
  */
 export function databaseAction(
-  step: DatabaseStep,
+  step: Exclude<DatabaseStep, 'restore'>,
   { database, place, zone, routed }: PlacedDatabase,
   logins: readonly { readonly name: string; readonly password: Secret }[] = [],
 ): ActionRequest['action'] {
@@ -184,6 +186,22 @@ export function configureAction(
       containerId: container,
       database: ENGINE_DATABASE,
       logins: logins.map(({ name, password }) => ({ name, password: password.expose() })),
+    }),
+  };
+}
+
+/** Fills the database with the backup in that archive, under the application's login. */
+export function restoreAction(
+  { container }: Pick<DatabasePlace, 'container'>,
+  archive: RestoredArchive,
+): ActionRequest['action'] {
+  return {
+    case: 'restoreDatabase',
+    value: create(RestoreDatabaseSchema, {
+      engine: DatabaseEngine.POSTGRESQL,
+      containerId: container,
+      database: ENGINE_DATABASE,
+      ...archive,
     }),
   };
 }

@@ -6,11 +6,13 @@ import type { RotationProblem } from './database-rotation';
 import { ENGINES } from './engine-catalogue';
 
 /**
- * What a managed database does (ADR 0038, section 2). An operation is under way in the first seven:
+ * What a managed database does (ADR 0038, section 2). An operation is under way in the first eight:
  * it ends in `running`, `stopped`, or `failed` with its reason; a deletion ends with the database.
+ * One that is `restoring` is created from a backup, and serves nobody before it holds all of it.
  */
 export const DATABASE_STATES = [
   'creating',
+  'restoring',
   'starting',
   'restarting',
   'stopping',
@@ -24,10 +26,18 @@ export const DATABASE_STATES = [
 export type DatabaseState = (typeof DATABASE_STATES)[number];
 export type UnderwayState = Extract<
   DatabaseState,
-  'creating' | 'starting' | 'restarting' | 'stopping' | 'updating' | 'rotating' | 'deleting'
+  | 'creating'
+  | 'restoring'
+  | 'starting'
+  | 'restarting'
+  | 'stopping'
+  | 'updating'
+  | 'rotating'
+  | 'deleting'
 >;
 const UNDERWAY: ReadonlySet<DatabaseState> = new Set<UnderwayState>([
   'creating',
+  'restoring',
   'starting',
   'restarting',
   'stopping',
@@ -79,10 +89,16 @@ export interface DatabasePlace {
   readonly nodeName: string;
   readonly nodeRemoved: boolean;
   readonly container: string;
+  readonly volumeId: string;
   /** Its volume's name in Docker, on that server. */
   readonly volume: string;
   /** Its server answered once that it has the volume: without it, the data is gone. */
   readonly volumeMade: boolean;
+}
+
+/** The keys of an operation's actions start with this; the rest is the step. */
+export function operationKey(database: Pick<Database, 'id' | 'operation'>): string {
+  return `db:${database.id}:${String(database.operation)}:`;
 }
 
 export function isUnderway(state: DatabaseState): state is UnderwayState {
@@ -98,9 +114,14 @@ export type DatabaseOperation = 'start' | 'stop' | 'restart' | 'update' | 'rotat
 
 /**
  * The state an operation asked by a person puts the database in. A failed database starts or stops
- * again: whatever its last operation left, the next one puts its container right.
+ * again: whatever its last operation left, the next one puts its container right. `unrestored`: it
+ * was created from a backup, which it does not hold yet.
  */
-export function ask(state: DatabaseState, operation: DatabaseOperation): UnderwayState {
+export function ask(
+  state: DatabaseState,
+  operation: DatabaseOperation,
+  unrestored = false,
+): UnderwayState {
   if (isUnderway(state))
     throw new ConflictError(
       'database_busy',
@@ -112,7 +133,8 @@ export function ask(state: DatabaseState, operation: DatabaseOperation): Underwa
   const refused = (message: string) => new ConflictError(`database_${state}`, message, { state });
   if (operation === 'start') {
     if (state === 'running') throw refused('The database already runs.');
-    return 'starting';
+    // Started without its backup, it would serve applications an empty database.
+    return unrestored ? 'restoring' : 'starting';
   }
   if (state === 'stopped')
     throw refused(
@@ -296,7 +318,7 @@ export function newPassword(random: Uint8Array): Secret {
   return new Secret(text);
 }
 
-/** Its volume's name among its own: a restore adds others (ADR 0038, section 7). */
+/** Its volume's name among its own: those a restore set aside have others (ADR 0038, section 7). */
 export const VOLUME_NAME = 'data';
 
 /** Its container's name, which no replica's looks like. */

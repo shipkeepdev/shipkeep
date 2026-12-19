@@ -30,6 +30,8 @@ export class PrismaBackupStore implements BackupStore {
     await this.database.client.backup.createMany({
       data: {
         ...backup,
+        memoryBytes: BigInt(backup.memoryBytes),
+        diskBytes: BigInt(backup.diskBytes),
         sizeBytes: backup.sizeBytes === null ? null : BigInt(backup.sizeBytes),
         secretEnc: new Uint8Array(secretEnc),
       },
@@ -173,6 +175,8 @@ function shown({ sizeBytes, ordinal: _order, ...row }: Omit<Row, 'secretEnc'>): 
     // The column's CHECK holds the same list.
     state: BACKUP_STATES.find((state) => state === row.state) ?? 'failed',
     failure: row.failure === null ? null : backupFailure(row.failure),
+    memoryBytes: Number(row.memoryBytes),
+    diskBytes: Number(row.diskBytes),
     sizeBytes: sizeBytes === null ? null : Number(sizeBytes),
   };
 }
