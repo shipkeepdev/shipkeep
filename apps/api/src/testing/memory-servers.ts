@@ -5,8 +5,10 @@ import {
   type ActionRequest,
   type ActionResult,
   ActionUpdateSchema,
+  ActionResult_TransferResultSchema,
   HealthCheckResultSchema,
   OperationState,
+  RestartPolicy_Mode,
 } from '@shipkeep/proto-ts';
 
 import { AgentActions } from '../modules/fleet/application/agent-actions';
@@ -25,6 +27,8 @@ interface Container {
 const NOTHING = '';
 const EMPTY = 'an empty database';
 const PART = 'part of a backup';
+const NOT_SCRATCH =
+  'a scratch volume is for restore tests alone, and no other goes without a confirmation';
 
 /**
  * Servers in memory that do what a control plane asks of them about databases, as the agent does:
@@ -34,6 +38,10 @@ const PART = 'part of a backup';
 export class MemoryServers {
   readonly containers = new Map<string, Map<string, Container>>();
   readonly volumes = new Map<string, Map<string, string>>();
+  /** Those of restore tests, by server and name. */
+  private readonly scratch = new Set<string>();
+  /** The tables of what a restore brings, as its server counts them. */
+  tables: number | undefined = 12;
   /** Every action done or refused, in order. */
   readonly asked: { readonly nodeId: string; readonly key: string; readonly action: Action }[] = [];
   /** As the agent's journal: an action that is sent twice is done once, and answered the same. */
@@ -70,7 +78,7 @@ export class MemoryServers {
         create(ActionUpdateSchema, {
           actionId,
           state: error === undefined ? OperationState.SUCCEEDED : OperationState.COMPENSATED,
-          ...(error === undefined ? { result: { result: answer(action) } } : { error }),
+          ...(error === undefined ? { result: { result: this.answer(action) } } : { error }),
         }),
         this.clock(),
       );
@@ -103,10 +111,22 @@ export class MemoryServers {
     const volumes = this.held(nodeId);
     switch (action.case) {
       case 'ensureVolume': {
-        const { name, mustExist } = action.value;
-        if (volumes.has(name)) return undefined;
+        const { name, mustExist, scratch } = action.value;
+        const marked = this.scratch.has(`${nodeId} ${name}`);
+        if (volumes.has(name)) return marked === scratch ? undefined : NOT_SCRATCH;
         if (mustExist) return 'the volume is not on the server any more';
         volumes.set(name, NOTHING);
+        if (scratch) this.scratch.add(`${nodeId} ${name}`);
+        return undefined;
+      }
+      case 'removeVolume': {
+        const { name, confirmationToken } = action.value;
+        const marked = this.scratch.has(`${nodeId} ${name}`);
+        if (!confirmationToken && volumes.has(name) && !marked) return NOT_SCRATCH;
+        if ([...containers.values()].some(({ volume }) => volume === name))
+          return 'a container on the server still uses the volume';
+        volumes.delete(name);
+        this.scratch.delete(`${nodeId} ${name}`);
         return undefined;
       }
       case 'stopContainer': {
@@ -120,14 +140,19 @@ export class MemoryServers {
         containers.delete(named(containers, action.value.containerId));
         return undefined;
       case 'createContainer': {
-        const { name, mounts, networkAliases } = action.value.spec ?? {};
+        const { name, mounts, networkAliases, scratch, network, ports, restartPolicy } =
+          action.value.spec ?? {};
         if (!name) throw new Error('a container without a name');
+        const apart =
+          !network && !ports?.length && restartPolicy?.mode === RestartPolicy_Mode.NEVER;
+        if (scratch && !apart) return 'invalid action input';
         if (containers.has(name)) return 'a container with this name already exists on the server';
         const source = mounts?.[0]?.source;
         const volume = source?.case === 'volumeName' ? source.value : '';
         // An application's may have none.
         if (volume && !volumes.has(volume))
           throw new Error(`${name} mounts a volume that does not exist`);
+        if (volume && this.scratch.has(`${nodeId} ${volume}`) !== scratch) return NOT_SCRATCH;
         containers.set(name, { running: false, volume, names: networkAliases ?? [], logins: [] });
         return undefined;
       }
@@ -163,16 +188,25 @@ export class MemoryServers {
         return undefined;
     }
   }
+
+  /** What the agent answers beside its success, where a deployment or a restore test reads it. */
+  private answer({ case: kind, value }: Action): ActionResult['result'] {
+    if (kind === 'healthCheck')
+      return { case: 'healthCheck', value: create(HealthCheckResultSchema, { healthy: true }) };
+    if (kind === 'createContainer')
+      return { case: 'containerId', value: idOf(value.spec?.name ?? '') };
+    if (kind === 'restoreDatabase') {
+      const { tables } = this;
+      const value = create(
+        ActionResult_TransferResultSchema,
+        tables === undefined ? {} : { tables },
+      );
+      return { case: 'transfer', value };
+    }
+    return { case: undefined };
+  }
 }
 
-/** What the agent answers beside its success, where a deployment reads it. */
-function answer({ case: kind, value }: Action): ActionResult['result'] {
-  if (kind === 'healthCheck')
-    return { case: 'healthCheck', value: create(HealthCheckResultSchema, { healthy: true }) };
-  if (kind === 'createContainer')
-    return { case: 'containerId', value: idOf(value.spec?.name ?? '') };
-  return { case: undefined };
-}
 const idOf = (name: string) => createHash('sha256').update(name).digest('hex');
 /** The name of a container, which an action gives by its name or its id. */
 function named(containers: ReadonlyMap<string, unknown>, reference: string): string {

@@ -42,7 +42,12 @@ export type BackupDecision =
   /** Its external operation has not ended: it is run, or left to the attempt that runs it. */
   | { readonly kind: 'operate' }
   | { readonly kind: 'dump'; readonly uploadId: string }
-  | { readonly kind: 'complete'; readonly archive: SentArchive }
+  | {
+      readonly kind: 'complete';
+      readonly archive: SentArchive;
+      /** What its server counted while it made it; null when it did not. */
+      readonly tables: number | null;
+    }
   /** Another attempt, from the beginning. */
   | { readonly kind: 'start' }
   | ({ readonly kind: 'retry'; readonly failure: BackupFailure; readonly at: Date } & Left)
@@ -89,7 +94,7 @@ export function planBackup(context: BackupContext, now: Date): BackupDecision {
         if (cancelledAt) return end('cancelled', true);
         if (dump.state === 'succeeded')
           return dump.transfer
-            ? { kind: 'complete', archive: dump.transfer }
+            ? { kind: 'complete', archive: dump.transfer, tables: dump.tables ?? null }
             : fail('backup_failed');
         if (dump.state === 'expired') return fail('server_unreachable');
         return fail(dumpFailure(dump.reason ?? null));

@@ -59,6 +59,7 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   transfer_refused: 'backup no longer expected',
   archive_too_large: 'backup too large',
   restore_failed: 'restore failed',
+  out_of_memory: 'database out of memory',
   restore_denied: 'backup needs the administrator',
   database_not_empty: 'database not empty',
   archive_missing: 'archive not in the bucket',
@@ -70,6 +71,7 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   archive_unsafe: 'unsafe archive',
   pause_failed: 'container not paused',
   pause_too_long: 'pause too long',
+  scratch_refused: 'not a scratch volume',
   unknown: 'unknown error',
 };
 

@@ -176,6 +176,10 @@ message ContainerSpec {
   // records it as the label `sk.database`, and runs an engine's own client in no container without
   // it. PostgreSQL, MySQL and MariaDB for now; refused for a release task.
   DatabaseEngine database_engine = 24;
+  // A container for a restore test (ADR 0038, section 7). It has no network at all, so nothing but the
+  // agent reaches it, and Docker does not start it again. It mounts scratch volumes alone, and no other
+  // container mounts one: what a scratch volume holds never came from an application.
+  bool scratch = 25;
 }
 
 // Short-lived credentials for a registry pull or push.
@@ -383,11 +387,17 @@ message EnsureVolume {
   // The server already made this volume: when it is gone, create nothing and fail, since an empty
   // one would stand in for lost data (ADR 0038). An agent that does not know the field creates it.
   bool must_exist = 3;
+  // Make a scratch volume, for a restore test (ADR 0038, section 7). The agent marks it when it
+  // creates it, and nothing marks or unmarks one later: a volume that exists without the mark is
+  // refused here, and one with it is refused without this field. Not with must_exist.
+  bool scratch = 4;
 }
 
-// Remove a Shipkeep-managed named volume. Destructive: needs a confirmation token.
+// Remove a Shipkeep-managed named volume. Destructive: needs a confirmation token, but for a scratch
+// volume, which only ever held a copy of a backup (ADR 0038, section 7).
 message RemoveVolume {
   string name = 1;
+  // Empty for a scratch volume. Without it, any other volume is refused.
   string confirmation_token = 2 [debug_redact = true];
 }
 
@@ -701,5 +711,8 @@ message ActionResult {
     google.protobuf.Duration duration = 3;
     // Parts of the upload, for a backup.
     uint32 parts = 4;
+    // Tables of the database: what a dump holds, or what a restore made. Absent when they were not
+    // counted, as when some were created or dropped during a dump.
+    optional uint32 tables = 5;
   }
 }
