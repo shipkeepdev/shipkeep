@@ -10861,6 +10861,7 @@
               "queued",
               "building",
               "built",
+              "stopping",
               "releasing",
               "scheduling",
               "starting",
@@ -10896,6 +10897,10 @@
               null
             ],
             "description": "Set for a maintenance change (ADR 0025): `enter` puts the maintenance page on the routes, `leave` the replicas again. Nothing is started or stopped. Null otherwise."
+          },
+          "recreate": {
+            "type": "boolean",
+            "description": "True when the previous release stops before the new one starts (`deploy.strategy: recreate`, ADR 0038): the deployment then goes through `stopping`."
           },
           "trigger": {
             "type": "string",
@@ -10938,6 +10943,7 @@
           "release",
           "stop",
           "maintenance",
+          "recreate",
           "trigger",
           "actorId",
           "error",
@@ -10987,6 +10993,7 @@
               "queued",
               "building",
               "built",
+              "stopping",
               "releasing",
               "scheduling",
               "starting",
@@ -11006,6 +11013,7 @@
               "queued",
               "building",
               "built",
+              "stopping",
               "releasing",
               "scheduling",
               "starting",

@@ -744,6 +744,10 @@ model Deployment {
   planStop        Boolean     @default(false) @map("plan_stop")
   /// "enter" or "leave" for a maintenance change (ADR 0025), null otherwise.
   planMaintenance String?     @map("plan_maintenance") @db.VarChar(8)
+  /// The previous release stops before the new one starts (ADR 0038).
+  planRecreate    Boolean     @default(false) @map("plan_recreate")
+  /// Failed or cancelled, and still putting the previous release back (ADR 0038).
+  restoring       Boolean     @default(false)
   trigger         String      @db.VarChar(16)
   actorId         String?     @map("actor_id") @db.VarChar(128)
   error           String?     @db.VarChar(512)

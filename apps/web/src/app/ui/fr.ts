@@ -1852,6 +1852,7 @@ export const FR: Readonly<Record<string, string>> = {
   'stop requested': 'arrêt demandé',
   stopped: 'arrêtée',
   stopping: 'arrêt en cours',
+  'stopping the previous release': "arrêt de l'ancienne version",
   superseded: 'remplacé',
   switching: 'bascule',
   system: 'système',
@@ -1993,6 +1994,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Open deployment {release}': 'Ouvrir le déploiement {release}',
   Starting: 'Démarrage',
   Draining: 'Drainage',
+  'Previous release stopping': "Arrêt de l'ancienne version",
+  'Stop previous': 'Arrêt',
   'Server not found': 'Serveur introuvable',
   'This server does not exist in this organization, or you cannot see it.':
     "Ce serveur n'existe pas dans cette organisation, ou vous ne pouvez pas le voir.",
