@@ -246,6 +246,8 @@ describe('organization export against PostgreSQL', () => {
         name: 'uploads',
         dockerName: 'sk-web-uploads',
         sizeBytes: '5368709120',
+        usedBytes: null,
+        measuredAt: null,
         detachedAt: null,
       }),
       expect.objectContaining({

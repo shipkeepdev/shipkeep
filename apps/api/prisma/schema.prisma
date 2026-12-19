@@ -697,6 +697,9 @@ model Volume {
   dockerName     String      @map("docker_name") @db.VarChar(63)
   /// The size it is declared with, not the one measured.
   sizeBytes      BigInt      @map("size_bytes")
+  /// What it held at `measuredAt`, as its server measured it; both null before.
+  usedBytes      BigInt?     @map("used_bytes")
+  measuredAt     DateTime?   @map("measured_at") @db.Timestamptz(6)
   detachedAt     DateTime?   @map("detached_at") @db.Timestamptz(6)
   createdAt      DateTime    @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime    @map("updated_at") @db.Timestamptz(6)
