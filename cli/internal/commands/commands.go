@@ -51,6 +51,10 @@ var Commands = []Command{
 	{Name: "db update", Args: "DATABASE", Summary: "Update a database to the newer image of its version; it restarts"},
 	{Name: "db rotate-password", Args: "DATABASE", Summary: "Change a database's password and deploy the applications that use it again"},
 	{Name: "db delete", Args: "DATABASE", Summary: "Delete a database with its data, given its name again with --confirm"},
+	{Name: "backup list", Summary: "Show the backups of an environment's databases, those of deleted ones included"},
+	{Name: "backup create", Args: "DATABASE", Summary: "Back a database up now, and follow it to its end"},
+	{Name: "backup schedule", Args: "DATABASE", Summary: "Show when a database is backed up, set it with --cron, or --remove it"},
+	{Name: "backup remove", Args: "BACKUP_ID", Summary: "Delete a backup, given the exact name of its database with --confirm"},
 	{Name: "volume list", Summary: "Show the volumes of an environment, what uses them and their size"},
 	{Name: "volume remove", Args: "VOLUME_ID", Summary: "Delete a detached volume and its data, given its exact name with --confirm"},
 	{Name: "server remove", Args: "SERVER_ID", Summary: "Remove a server, given its exact name with --confirm"},
@@ -166,6 +170,8 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		return a.rollback(ctx, rest)
 	case "db":
 		return a.db(ctx, rest)
+	case "backup":
+		return a.backup(ctx, rest)
 	case "volume":
 		return a.volume(ctx, rest)
 	case "server":

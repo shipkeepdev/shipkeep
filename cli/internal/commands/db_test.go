@@ -22,6 +22,7 @@ func aDatabase(state string, failure *string) map[string]any {
 		"address": "orders-db.production.shop.internal", "port": 5432,
 		"server": map[string]any{"id": node1, "name": "edge-1"},
 		"volume": map[string]any{"usedBytes": 4 << 30},
+		"backup": map[string]any{"lastSucceededAt": "2026-12-19T02:01:00Z", "level": "unscheduled", "schedule": nil},
 	}
 }
 
@@ -66,7 +67,7 @@ func TestDatabasesAreListedAndShown(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, h.err.String())
 	}
 	lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")
-	if len(lines) != 2 || strings.Join(strings.Fields(lines[1]), " ") != "orders-db postgresql 18 running 4Gi of 10Gi edge-1" {
+	if len(lines) != 2 || strings.Join(strings.Fields(lines[1]), " ") != "orders-db postgresql 18 running 4Gi of 10Gi edge-1 2026-12-19 02:01 UTC" {
 		t.Fatalf("list = %q", h.out.String())
 	}
 
@@ -76,7 +77,7 @@ func TestDatabasesAreListedAndShown(t *testing.T) {
 	}
 	shown := h.out.String()
 	for _, want := range []string{
-		"postgresql 18", "running", "edge-1", "1500m", "1Gi", "4Gi of 10Gi",
+		"postgresql 18", "running", "edge-1", "1500m", "1Gi", "4Gi of 10Gi", "2026-12-19 02:01 UTC", "none",
 		"postgresql://app:***@orders-db.production.shop.internal:5432/app",
 		"databases:\n  - ref: orders-db\n    env: DATABASE_URL",
 	} {
