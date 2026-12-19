@@ -37,7 +37,7 @@ export interface NodeLoad {
    * when there are some; they count again on a node with a control plane reservation (ADR 0021).
    */
   readonly replaced?: Resources;
-  /** Its volumes, whoever they belong to, detached ones included (ADR 0038, section 9). */
+  /** Its volumes, an application's or a database's (ADR 0038, section 9). */
   readonly volumes?: VolumeLoad;
 }
 
@@ -45,7 +45,7 @@ export interface NodeLoad {
 export interface VolumeLoad {
   /** What they have not used yet of their declared sizes, which the node keeps for them. */
   readonly unusedBytes: number;
-  /** One of them holds more than its declared size. */
+  /** One that is mounted holds more than its declared size. */
   readonly overSize: boolean;
 }
 
@@ -188,11 +188,16 @@ export interface PlacedVolume {
   readonly sizeBytes: number;
   /** Null before its server measured it: all of its size is then kept. */
   readonly usedBytes: number | null;
+  /** Null for a database's, and once the application is deleted: then it is detached. */
+  readonly applicationId: string | null;
+  readonly detachedAt: Date | null;
 }
 
 /**
- * Adds the volumes of each node to its load. Every volume counts, a database's like an
- * application's, and a detached one: its size stays promised while it can be attached again.
+ * Adds the volumes of each node to its load, a database's like an application's. A detached one
+ * keeps its room while its application exists, so that a rollback which brings its entry back
+ * always finds it; nothing writes again to one without an owner. Nor does a detached one past its
+ * size close the node: it does not grow, and no configuration names it to raise that size.
  */
 export function withVolumes(
   loads: ReadonlyMap<string, NodeLoad>,
@@ -200,6 +205,8 @@ export function withVolumes(
 ): Map<string, NodeLoad> {
   const all = new Map(loads);
   for (const { nodeId, ...volume } of volumes) {
+    const attached = volume.detachedAt === null;
+    const promised = attached || volume.applicationId !== null;
     const load = all.get(nodeId) ?? { cpuMillis: 0, memoryBytes: 0, applications: [] };
     const { unusedBytes: before, overSize } = load.volumes ?? { unusedBytes: 0, overSize: false };
     all.set(nodeId, {
@@ -208,9 +215,10 @@ export function withVolumes(
         // Past what a number counts exactly, the scheduler would refuse the node's load itself.
         unusedBytes: Math.min(
           Number.MAX_SAFE_INTEGER,
-          before + unusedBytes(volume, volume.sizeBytes),
+          before + (promised ? unusedBytes(volume, volume.sizeBytes) : 0),
         ),
-        overSize: overSize || usageLevel(volume.usedBytes, volume.sizeBytes) === 'over',
+        overSize:
+          overSize || (attached && usageLevel(volume.usedBytes, volume.sizeBytes) === 'over'),
       },
     });
   }
