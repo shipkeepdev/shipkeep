@@ -127,6 +127,12 @@ export interface NodeStore {
   /** Run under `runTenant(organizationId)`: replaces the facts of a node that is not removed. */
   updateFacts(organizationId: string, id: string, facts: NodeFacts): Promise<void>;
   /**
+   * Run under `runTenant(organizationId)`: writes these facts, and leaves the others as they are
+   * at that moment, whoever wrote them since they were read. False when the node has them already,
+   * is removed or is not there.
+   */
+  mergeFacts(organizationId: string, id: string, facts: NodeFacts): Promise<boolean>;
+  /**
    * Run under `runTenant(organizationId)`: compare-and-swap of the declared public addresses of a
    * node that is not removed. Returns the updated node, or undefined when the node is gone or its
    * addresses are no longer `expected`, so concurrent edits never audit a stale previous list.
@@ -263,6 +269,16 @@ export interface AgentActionStore {
   replacePayload(organizationId: string, id: string, payload: Uint8Array): Promise<void>;
   /** Non-terminal actions whose deadline is still ahead, oldest first, at most 100. */
   deliverable(organizationId: string, nodeId: string, now: Date): Promise<AgentActionRecord[]>;
+  /**
+   * The kind of the node's action `id` while it is unfinished and its deadline is ahead; undefined
+   * for any other one, another node's included.
+   */
+  unfinishedKind(
+    organizationId: string,
+    nodeId: string,
+    id: string,
+    now: Date,
+  ): Promise<string | undefined>;
   /** Whether the node has an unfinished action, other than `exceptId`, whose deadline is ahead. */
   hasUnfinished(
     organizationId: string,

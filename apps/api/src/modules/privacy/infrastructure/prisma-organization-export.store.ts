@@ -214,6 +214,34 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
         take: limit,
       })
     ).map((row) => ({ ...row, createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt) })),
+  // Where its backups go: never the credentials nor a key, the public one included (ADR 0038).
+  backup_target: async (client, organizationId, after, limit) =>
+    (
+      await client.backupTarget.findMany({
+        where: { organizationId, ...after },
+        select: {
+          id: true,
+          name: true,
+          endpoint: true,
+          region: true,
+          bucket: true,
+          prefix: true,
+          pathStyle: true,
+          retention: true,
+          isDefault: true,
+          testedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map((row) => ({
+      ...row,
+      testedAt: iso(row.testedAt),
+      createdAt: iso(row.createdAt),
+      updatedAt: iso(row.updatedAt),
+    })),
   // Its identity on GitHub, never its private key, webhook secret or client secret (ADR 0031).
   github_app: async (client, organizationId, after) =>
     after.id
@@ -325,6 +353,7 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
           usedBytes: true,
           measuredAt: true,
           detachedAt: true,
+          madeAt: true,
           createdAt: true,
           updatedAt: true,
         },

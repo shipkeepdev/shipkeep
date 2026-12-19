@@ -77,6 +77,8 @@ describe('registered tenant routes for every role', () => {
       .replace(':deploymentId', route.method === 'POST' ? 'invalid' : deploymentId)
       // Removing registry credentials accepts no body either: an invalid id stops it at validation.
       .replace(':registryId', 'invalid')
+      // Nor does making a backup target the default.
+      .replace(':targetId', 'invalid')
       .replace(':name', 'INVALID-NAME')
       .replace(':id', tokenId);
     expect(path, route.path).not.toContain(':');

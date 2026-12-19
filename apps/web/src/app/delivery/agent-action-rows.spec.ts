@@ -145,6 +145,45 @@ describe('agent action rows', () => {
     }
   });
 
+  it('says why a backup failed, in French too (ADR 0038)', () => {
+    const labels = {
+      dump_failed: 'dump failed',
+      copy_interrupted: 'interrupted by a stop of the agent',
+      storage_refused: 'storage refused the backup',
+      storage_full: 'no space in the bucket',
+      storage_unreachable: 'storage not answering',
+      storage_untrusted: 'storage certificate not trusted',
+      storage_address_refused: 'storage address not allowed',
+      transfer_unsigned: 'control plane out of reach',
+      transfer_refused: 'backup no longer expected',
+      archive_too_large: 'backup too large',
+    } as const;
+    for (const [reason, label] of Object.entries(labels)) {
+      const row = agentActionRow({
+        ...base,
+        kind: 'dumpDatabase',
+        state: 'compensated',
+        outcome: 'compensated',
+        reason: reason as keyof typeof labels,
+      });
+      expect(row.action).toBe('DumpDatabase');
+      expect(row.reason).toBe(label);
+      expect(FR[label], label).toBeTruthy();
+    }
+  });
+
+  it('says that a backup or a restore held a stop back, in French too (ADR 0038)', () => {
+    const { reason } = agentActionRow({
+      ...base,
+      kind: 'stopContainer',
+      state: 'compensated',
+      outcome: 'compensated',
+      reason: 'copy_running',
+    });
+    expect(reason).toBe('backup or restore running');
+    expect(FR[reason ?? '']).toBeTruthy();
+  });
+
   it('says why a pull was undone, in French too, and why a deployment failed', () => {
     const undone = (reason: AgentAction['reason']) =>
       agentActionRow({
@@ -197,6 +236,23 @@ describe('agent action rows', () => {
         'The server did not create the container: another container already has its name. After a restore from an older backup, it is likely the container of a deployment that the backup does not know, and each such deployment makes one more attempt fail: deploy again until one succeeds. That container then shows as untracked on the page of its server, where it can be removed once you have checked that it is no longer needed.'
       ],
     ).toMatch(/^Le serveur n'a pas créé le conteneur : /);
+  });
+
+  it('says in French too that a volume and its data are gone', () => {
+    const row = agentActionRow({
+      ...base,
+      kind: 'ensureVolume',
+      state: 'compensated',
+      outcome: 'compensated',
+      reason: 'volume_missing',
+    });
+    expect(row.reason).toBe('volume no longer on the server');
+    expect(FR['volume no longer on the server']).toBeTruthy();
+    expect(
+      FR[
+        'The server no longer has a volume of this application that it made before: its disk was replaced, or the volume was removed there. Nothing was stopped and nothing was started, since the application would start without its data. Restore the disk of that server, or give the volume another name in the configuration to start with it empty.'
+      ],
+    ).toMatch(/^Le serveur n'a plus un volume de cette application/);
   });
 
   it('reports a probe or a release task that ran but did not pass', () => {

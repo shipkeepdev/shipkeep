@@ -52,6 +52,14 @@ const FRENCH: readonly (readonly [RegExp, (match: RegExpExecArray) => string | n
       'doit être 1 avec des volumes : deux conteneurs qui écrivent dans les mêmes fichiers les corrompraient',
   ],
   [/^is already declared in (env|secrets|databases)$/, (m) => `est déjà une variable de ${m[1]}`],
+  [
+    /^must be at most the interval, (\w+) by default$/,
+    (m) => `doit être au plus l'intervalle, ${m[1]} par défaut`,
+  ],
+  [
+    /^must be at least the timeout, (\w+) by default$/,
+    (m) => `doit être au moins le délai d'attente, ${m[1]} par défaut`,
+  ],
   [/^is too long to be counted$/, () => 'est trop long pour être compté'],
   [/^document exceeds (\d+) bytes$/, (m) => `le document dépasse ${m[1]} octets`],
   [/^invalid YAML$/, () => 'YAML invalide'],

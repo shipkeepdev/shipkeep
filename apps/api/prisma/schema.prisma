@@ -72,6 +72,7 @@ model Organization {
   confirmations        ConfirmationToken[]
   registries           RegistryCredential[]
   registryGrants       RegistryGrant[]
+  backupTargets        BackupTarget[]
   agentUpgrades        AgentUpgrade[]
   externalOperations   ExternalOperation[]
   githubApp            GithubApp?
@@ -704,6 +705,8 @@ model Volume {
   usedBytes      BigInt?     @map("used_bytes")
   measuredAt     DateTime?   @map("measured_at") @db.Timestamptz(6)
   detachedAt     DateTime?   @map("detached_at") @db.Timestamptz(6)
+  /// Since when its server is known to have it: missing there later, it took its data with it.
+  madeAt         DateTime?   @map("made_at") @db.Timestamptz(6)
   createdAt      DateTime    @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime    @map("updated_at") @db.Timestamptz(6)
   environment    Environment @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: Restrict, onUpdate: Restrict, map: "volumes_environment_fkey")
@@ -714,6 +717,35 @@ model Volume {
   @@unique([nodeId, dockerName])
   @@index([organizationId, environmentId])
   @@map("volumes")
+}
+
+/// An S3-compatible bucket an organization's backups go to, with its age key pair (ADR 0038). Row
+/// security. One default per organization: a partial unique index, in the migration only.
+model BackupTarget {
+  id             String       @id @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(64)
+  endpoint       String       @db.VarChar(512)
+  region         String       @db.VarChar(32)
+  bucket         String       @db.VarChar(63)
+  prefix         String       @db.VarChar(255)
+  pathStyle      Boolean      @map("path_style")
+  /// `shipkeep` or `bucket`: who removes old backups.
+  retention      String       @db.VarChar(16)
+  isDefault      Boolean      @map("is_default")
+  accessKeyHint  String       @map("access_key_hint") @db.VarChar(4)
+  credentialsEnc Bytes        @map("credentials_enc")
+  version        Int
+  /// The age public key, hybrid post-quantum (`age1pq1…`); its identity is the secret half.
+  recipient      String       @db.VarChar(1959)
+  identityEnc    Bytes        @map("identity_enc")
+  testedAt       DateTime     @map("tested_at") @db.Timestamptz(6)
+  createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @map("updated_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([organizationId, name])
+  @@map("backup_targets")
 }
 
 /// A managed database of an environment (ADR 0038): one container, one volume, on one server. Row
