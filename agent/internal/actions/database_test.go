@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -47,6 +48,8 @@ type fakeDatabase struct {
 	mu         sync.Mutex
 	containers map[string]docker.Container
 	runs       []psqlRun
+	// tables are the answers to how many there are, the last one again and again.
+	tables     []int
 	configs    []docker.ExecConfig
 	inputs     []string
 	current    psqlRun
@@ -62,7 +65,7 @@ func databaseEngine(runs ...psqlRun) *fakeDatabase {
 	container.ID, container.Name = dbID, "/"+dbContainer
 	container.Config.Labels = map[string]string{docker.ManagedLabel: "true", DatabaseLabel: "postgresql"}
 	container.State.Running, container.State.Status = true, "running"
-	return &fakeDatabase{containers: map[string]docker.Container{dbContainer: container}, runs: runs}
+	return &fakeDatabase{containers: map[string]docker.Container{dbContainer: container}, runs: runs, tables: []int{3}}
 }
 
 func (f *fakeDatabase) Container(_ context.Context, ref string) (docker.Container, error) {
@@ -130,6 +133,11 @@ func (p *fakePsql) CloseStdin() error {
 	p.engine.mu.Lock()
 	defer p.engine.mu.Unlock()
 	p.engine.inputs = append(p.engine.inputs, p.input.String())
+	// A database that is ready says so with the number of its tables, when that is what is asked.
+	if strings.Contains(p.input.String(), " AS tables ") && p.run.code == 0 && (p.run == ready || strings.HasPrefix(p.run.stdout, "login ")) {
+		p.run = psqlRun{stdout: fmt.Sprintf("tables %d\n", p.engine.tables[0])}
+		p.engine.tables = p.engine.tables[min(1, len(p.engine.tables)-1):]
+	}
 	return nil
 }
 

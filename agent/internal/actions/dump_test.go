@@ -237,7 +237,7 @@ func TestDumpDatabaseSendsWhatPgDumpPrints(t *testing.T) {
 		out := &recorder{}
 		d.Handle(context.Background(), dumpRequest("dump:1"), out.send)
 		result := out.last(t).GetResult().GetTransfer()
-		if !succeeded(out.last(t)) || result.GetSizeBytes() != uint64(archiver.archive.Len()) || result.GetSha256() != strings.Repeat("ab", 32) || result.GetParts() != 2 || result.GetDuration().AsDuration() != 3*time.Second { //nolint:gosec // a length
+		if !succeeded(out.last(t)) || result.GetSizeBytes() != uint64(archiver.archive.Len()) || result.GetSha256() != strings.Repeat("ab", 32) || result.GetParts() != 2 || result.Tables == nil || result.GetTables() != 3 || result.GetDuration().AsDuration() != 3*time.Second { //nolint:gosec // a length
 			t.Fatalf("update = %v", out.last(t))
 		}
 		for _, update := range out.updates {
@@ -247,8 +247,8 @@ func TestDumpDatabaseSendsWhatPgDumpPrints(t *testing.T) {
 	if !bytes.Equal(archiver.archive.Bytes(), slices.Concat(dumped.chunks...)) || archiver.completed != 1 || locks.Copying(dbContainer) {
 		t.Fatalf("%d bytes archived %d times, still marked: %v", archiver.archive.Len(), archiver.completed, locks.Copying(dbContainer))
 	}
-	// Asked first whether the database answers, then dumped once.
-	if len(engine.configs) != 2 || engine.configs[0].Argv[0] != "psql" {
+	// Asked first whether the database answers, then dumped once, then counted again.
+	if len(engine.configs) != 3 || engine.configs[0].Argv[0] != "psql" || engine.inputs[0] != postgresTables("app") || engine.inputs[1] != engine.inputs[0] {
 		t.Fatalf("execs = %+v", engine.configs)
 	}
 	want := []string{
@@ -329,6 +329,34 @@ func TestDumpDatabaseNeverEndsAnIncompleteArchive(t *testing.T) {
 	run.stderr = strings.Repeat("pg_dump: warning: x\n", 100_000)
 	if update := dump(t, newDumpEngine(run), &fakeArchiver{}, dumpRequest("dump:loud")); !succeeded(update) {
 		t.Fatalf("a dump with many warnings: %v", update)
+	}
+}
+
+// What a dump holds is known only when no table came or went while it was taken. Not knowing it takes
+// nothing from a backup that went well.
+func TestDumpDatabaseCountsItsTables(t *testing.T) {
+	engine := newDumpEngine(dumped)
+	engine.tables = []int{3, 4}
+	if update := dump(t, engine, &fakeArchiver{}, dumpRequest("dump:ddl")); !succeeded(update) || update.GetResult().GetTransfer().Tables != nil {
+		t.Fatalf("a table was created meanwhile: %v", update)
+	}
+	engine = newDumpEngine(dumped)
+	engine.ending = []psqlRun{{code: 2}}
+	if update := dump(t, engine, &fakeArchiver{}, dumpRequest("dump:gone")); !succeeded(update) || update.GetResult().GetTransfer().Tables != nil {
+		t.Fatalf("the database stopped once it was dumped: %v", update)
+	}
+	for answer, want := range map[string]uint32{"tables 0\n": 0, "tables 4294967295\n": 1<<32 - 1} {
+		if count, err := postgresTablesAnswer(answer, 0); err != nil || count != want {
+			t.Errorf("%q: %d, %v", answer, count, err)
+		}
+	}
+	for _, answer := range []string{"", "done\n", "tables \n", "tables -1\n", "tables 4294967296\n", "tables 3\nmore\n", "tables 3 \n", "x tables 3\n"} {
+		if count, err := postgresTablesAnswer(answer, 0); err == nil {
+			t.Errorf("%q is %d tables", answer, count)
+		}
+	}
+	if _, err := postgresTablesAnswer("tables 3\n", 3); err == nil {
+		t.Error("a script that failed counted something")
 	}
 }
 

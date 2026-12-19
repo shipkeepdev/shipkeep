@@ -1822,6 +1822,7 @@ export const FR: Readonly<Record<string, string>> = {
   linked: 'liée',
   'linked · pg-factures': 'lié · pg-factures',
   live: 'en ligne',
+  'not a scratch volume': "pas un volume d'essai",
   'not running': 'ne tourne pas',
   'lookup failed': 'résolution impossible',
   'malformed request': 'requête mal formée',

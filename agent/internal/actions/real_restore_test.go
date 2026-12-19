@@ -385,9 +385,14 @@ func TestRealPostgreSQLHoldingNothing(t *testing.T) {
 			if said := ask(); said != "holding" {
 				t.Errorf("a large object: %q", said)
 			}
-			// What a session keeps for itself alone is nothing.
+			// What a session keeps for itself alone is nothing: it goes a moment after its client has left.
 			agent.insideDatabase(t.Context(), id, "-U", "app", "-d", "app", "-c", "SELECT lo_unlink(7)", "-c", "CREATE TEMPORARY TABLE x(a int)")
-			if said := ask(); said != "login app" {
+			said := ask()
+			for try := 0; said == "holding" && try < 20; try++ {
+				time.Sleep(250 * time.Millisecond)
+				said = ask()
+			}
+			if said != "login app" {
 				t.Errorf("after a temporary table: %q", said)
 			}
 		})
