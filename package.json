@@ -9,6 +9,7 @@
     "gen": "pnpm gen:proto && pnpm gen:config && pnpm gen:cli-reference && pnpm gen:prisma && pnpm gen:openapi && pnpm gen:api-client",
     "dev": "pnpm dev:infra && pnpm dev:kek && pnpm prisma migrate deploy && pnpm dev:database-role && nx run-many -t serve dev-mail -p api web --parallel=3",
     "test:integration": "nx run-many -t test:integration",
+    "test:server": "nx run api:test:server --output-style=stream",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "lefthook install && pnpm gen:prisma",

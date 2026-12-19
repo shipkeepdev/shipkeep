@@ -63,6 +63,11 @@ build:
   # the builds' own filesystem (/var/lib/shipkeep-build.img): the agent empties it, never makes it.
   work_dir: /var/lib/shipkeep-build/exports
 
+# Optional (ADR 0038): the private networks this server may send its backups to, beside every public
+# address, as narrow as you can. The control plane needs the same in SHIPKEEP_BACKUP_PRIVATE_NETWORKS.
+# backup:
+#   private_networks: [10.0.0.5/32]
+
 log:
   level: info # debug | info | warn | error
   format: json # json | text
