@@ -1,5 +1,5 @@
 import type { ActionRequest } from '@shipkeep/proto-ts';
-import { advance, Secret } from '@shipkeep/domain';
+import { advance, Secret, stop } from '@shipkeep/domain';
 
 import { containerName } from '../domain/container-plan';
 import {
@@ -14,9 +14,12 @@ import { agentAction } from './agent-steps';
 
 /**
  * Every action a full pipeline run sends, for the agent compatibility test. Test-only fixture:
- * fixed identifiers, a fixture secret, and fake outcomes for each step.
+ * fixed identifiers, a fixture secret, and fake outcomes for each step. With `recreate`, the
+ * previous release stops first, then starts again because the new one is not healthy (ADR 0038).
  */
-export function plannedActions(options: { routed?: boolean } = {}): ActionRequest['action'][] {
+export function plannedActions(
+  options: { routed?: boolean; recreate?: boolean } = {},
+): ActionRequest['action'][] {
   // On a routed network (ADR 0034): the environment's zone, and the replica's address in its /27.
   const application = {
     id: '0190f5a8-7b1c-7e2d-8f3a-0123456789ab',
@@ -31,7 +34,7 @@ export function plannedActions(options: { routed?: boolean } = {}): ActionReques
     applicationId: application.id,
     releaseId: '0190f5a8-7b1c-7e2d-8f3a-00000000000f',
     state: 'queued',
-    plan: { build: false, release: true },
+    plan: { build: false, release: true, ...(options.recreate ? { recreate: true } : {}) },
     trigger: 'manual',
     actorId: null,
     startedAt: new Date(0),
@@ -85,10 +88,16 @@ export function plannedActions(options: { routed?: boolean } = {}): ActionReques
       allocations,
       previous,
       previousHosts: ['api.acme.example.com'],
+      serving: previous,
       steps,
     };
     const decision = plan(context);
-    if (decision.kind === 'done') break;
+    if (decision.kind === 'done' || decision.kind === 'restored') break;
+    if (decision.kind === 'fail')
+      deployment = {
+        ...deployment,
+        ...stop(deployment, 'failed', decision.reason, new Date(0)).deployment,
+      };
     if (decision.kind === 'advance')
       deployment = { ...deployment, ...advance(deployment, new Date(0)) };
     if (decision.kind === 'run')
@@ -97,7 +106,7 @@ export function plannedActions(options: { routed?: boolean } = {}): ActionReques
         steps.set(step.key, {
           state: 'succeeded',
           ...(step.kind === 'create_container' ? { containerId: 'f'.repeat(64) } : {}),
-          ...(step.kind === 'health_check' ? { healthy: true } : {}),
+          ...(step.kind === 'health_check' ? { healthy: !options.recreate } : {}),
           ...(step.kind === 'run_release_task' ? { exitCode: 0 } : {}),
         });
       }
@@ -166,6 +175,7 @@ export function maintenanceActions(): ActionRequest['action'][] {
         allocations: [],
         previous: serving,
         previousHosts: ['api.acme.example.com'],
+        serving,
         steps,
       });
       if (decision.kind === 'done') break;

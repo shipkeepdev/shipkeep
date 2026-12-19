@@ -17,10 +17,12 @@ import {
 
 const FINISHED: DeploymentState[] = ['succeeded', 'failed', 'cancelled', 'rolled_back'];
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+/** What ends the key of a step a restoration asks for again (ADR 0038). */
+const ASKED_AGAIN = '(:r[0-9]{1,4})?';
 /** Keys of a deployment's (`d:`) or a deletion's (`c:`) removal of a container, by its name. */
-const KEY_BY_NAME = `^[dc]:${UUID}:remove:[a-z0-9-]{1,63}$`;
+const KEY_BY_NAME = `^[dc]:${UUID}:remove:[a-z0-9-]{1,63}${ASKED_AGAIN}$`;
 /** Keys of a deployment's creation or cleanup of a replica, by its number. */
-const KEY_BY_REPLICA = `^d:${UUID}:(create|cleanup):[0-9]{1,4}$`;
+const KEY_BY_REPLICA = `^d:${UUID}:(create|cleanup):[0-9]{1,4}${ASKED_AGAIN}$`;
 const MAX_LISTED = 50;
 
 @Injectable()
@@ -29,7 +31,7 @@ export class PrismaDeploymentStore implements DeploymentStore {
 
   async active(applicationId: string): Promise<DeploymentRecord | undefined> {
     const row = await this.database.client.deployment.findFirst({
-      where: { applicationId, state: { notIn: FINISHED } },
+      where: { applicationId, OR: [{ state: { notIn: FINISHED } }, { restoring: true }] },
     });
     return row ? deployment(row) : undefined;
   }
@@ -230,6 +232,7 @@ export class PrismaDeploymentStore implements DeploymentStore {
         planRelease: record.plan.release,
         planStop: record.plan.stop === true,
         planMaintenance: record.plan.maintenance ?? null,
+        planRecreate: record.plan.recreate === true,
         trigger,
         actorId,
         startedAt: now,
@@ -311,8 +314,17 @@ export class PrismaDeploymentStore implements DeploymentStore {
         state: record.state,
         error: record.error,
         finishedAt: record.finishedAt,
+        restoring: record.restoring === true,
         updatedAt: now,
       },
+    });
+    return updated.count === 1;
+  }
+
+  async restored(record: DeploymentRecord, now: Date): Promise<boolean> {
+    const updated = await this.database.client.deployment.updateMany({
+      where: { id: record.id, organizationId: record.organizationId, restoring: true },
+      data: { restoring: false, error: record.error, updatedAt: now },
     });
     return updated.count === 1;
   }
@@ -357,6 +369,8 @@ function deployment(row: {
   planRelease: boolean;
   planStop: boolean;
   planMaintenance: string | null;
+  planRecreate: boolean;
+  restoring: boolean;
   trigger: string;
   actorId: string | null;
   error: string | null;
@@ -380,11 +394,13 @@ function deployment(row: {
       release: row.planRelease,
       ...(row.planStop ? { stop: true } : {}),
       ...(maintenance ? { maintenance } : {}),
+      ...(row.planRecreate ? { recreate: true } : {}),
     },
     trigger,
     actorId: row.actorId,
     error: row.error,
     startedAt: row.startedAt,
     finishedAt: row.finishedAt,
+    ...(row.restoring ? { restoring: true } : {}),
   };
 }

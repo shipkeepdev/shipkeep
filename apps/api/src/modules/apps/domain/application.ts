@@ -64,8 +64,7 @@ export interface ApplicationConfig {
  * What the schema describes but no deployment applies yet (SPEC 2.2). Each is refused rather than
  * ignored, so that a configuration never says something Shipkeep does not do: a volume that is not
  * mounted loses what the application writes there at its next deployment. Leaving a field out, or
- * saying what is already done (an empty list, `previews.enabled: false`, `strategy: rolling`), is
- * accepted.
+ * saying what is already done (an empty list, `previews.enabled: false`), is accepted.
  */
 const UNAPPLIED: readonly {
   readonly field: string;
@@ -90,12 +89,6 @@ const UNAPPLIED: readonly {
     what: 'previews',
     why: 'preview environments are planned. Leave previews out, or set enabled: false.',
     present: (config) => config.previews !== undefined && config.previews.enabled !== false,
-  },
-  {
-    field: '/deploy/strategy',
-    what: 'deploy.strategy: recreate',
-    why: 'every deployment starts the new replicas before it stops the previous ones (rolling).',
-    present: (config) => config.deploy?.strategy === 'recreate',
   },
   {
     field: '/deploy/keep_images',
