@@ -499,7 +499,8 @@ describe('a managed database on a real server', () => {
         JSON.stringify((await fixture.get(`${application}${path}`, 'owner').expect(200)).body);
       let output = '';
       await until('its output is in the control plane', async () => {
-        output = await read('/logs');
+        // By its text: the writes refused while the database was stopped fill the newest lines.
+        output = await read(`/logs?text=${encodeURIComponent('connects to')}`);
         return output.includes('connects to');
       });
       const admin = new Client({ connectionString: fixture.databaseUrl });
