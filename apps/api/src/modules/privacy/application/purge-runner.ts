@@ -4,6 +4,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { ExternalOperations } from '../../operations/application/external-operations';
 
+import { OrganizationDeletion } from './organization-deletion';
 import { PURGE_STEPS } from './organization-purge-steps';
 import { PURGE_STORE, type PurgeStore } from './ports';
 
@@ -23,7 +24,8 @@ export interface PurgeRun {
  * one call of the purge function, which checks for itself that it is due.
  *
  * Organizations go first, so that an account that alone owned one being deleted follows in the
- * same run. An organization's steps outside PostgreSQL run first, each a durable operation of this
+ * same run. Each is claimed first, so that nobody cancels it any more. Its steps outside PostgreSQL run
+ * next, each a durable operation of this
  * deletion (ADR 0036): one that cannot complete yet, or that another attempt holds, leaves the
  * organization for a later run, and its recovery job takes the step up meanwhile.
  */
@@ -33,6 +35,7 @@ export class PurgeRunner {
 
   constructor(
     @Inject(PURGE_STORE) private readonly store: PurgeStore,
+    private readonly deletions: OrganizationDeletion,
     private readonly operations: ExternalOperations,
   ) {}
 
@@ -68,6 +71,8 @@ export class PurgeRunner {
     let failed = 0;
     for (const { id, deletionRequestedAt } of await this.store.dueOrganizations(clock(), BATCH)) {
       try {
+        // Cancelled since this run listed it: nothing of it is touched (#864).
+        if (!(await this.deletions.startPurge(id, deletionRequestedAt, clock))) continue;
         if (!(await this.steps(id, deletionRequestedAt, clock))) {
           waiting++;
           continue;

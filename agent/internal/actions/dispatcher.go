@@ -37,7 +37,7 @@ const (
 // What a failed step tells the control plane about its cause. The journal keeps a cause code;
 // only the codes listed here become a text, each text is fixed, and anything else is errFailed.
 // The control plane knows the same texts (SPEC 3.4).
-var failureTexts = withTransferTexts(map[string]string{
+var failureTexts = withControlPlaneTexts(withTransferTexts(map[string]string{
 	docker.CauseRegistryDenied:      "registry refused the pull",
 	docker.CauseImageNotFound:       "image not found in the registry",
 	docker.CauseRegistryUnreachable: "registry unreachable from the server",
@@ -78,7 +78,7 @@ var failureTexts = withTransferTexts(map[string]string{
 	causePauseFailed:                "the container could not be paused",
 	causePauseTooLong:               "the backup took longer than a container may stay paused",
 	causeScratch:                    "a scratch volume is for restore tests alone, and no other goes without a confirmation",
-})
+}))
 
 // withTransferTexts adds why a backup could not be sent (agent/internal/transfer).
 func withTransferTexts(texts map[string]string) map[string]string {
