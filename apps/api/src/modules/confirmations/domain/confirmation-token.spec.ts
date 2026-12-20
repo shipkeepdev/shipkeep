@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import {
   claimsMatch,
   compactToken,
+  CONFIRMABLE_ACTIONS,
   confirmationClaims,
   confirmationNameMatches,
   isConfirmableAction,
@@ -82,6 +86,13 @@ describe('confirmation tokens', () => {
       [request, user, new Date(now.getTime() - 61_000)],
     ] as const)
       expect(claimsMatch(claims, changed, requester, at)).toBe(false);
+  });
+
+  it('describes every action of the catalogue in SPEC 3.6, and no other', () => {
+    const spec = readFileSync(resolve(__dirname, '../../../../../../docs/SPEC.md'), 'utf8');
+    const section = /^- Actions come from a closed catalog.*\n((?: {2}.*\n)+)/m.exec(spec)?.[1];
+    const listed = [...(section ?? '').matchAll(/^ {2}- `([a-z_.]+)`/gm)].map((match) => match[1]);
+    expect(listed.sort()).toEqual(Object.keys(CONFIRMABLE_ACTIONS).sort());
   });
 
   it('requires the exact resource name and a catalogued action', () => {

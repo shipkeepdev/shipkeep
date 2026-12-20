@@ -475,6 +475,7 @@ The agent only adopts or changes resources that carry its `sk.managed=true` labe
 - Actions come from a closed catalog (`modules/confirmations/domain/confirmation-token.ts`), each with the permission its requester needs and the level it is checked on:
   - `node.remove`: `node.manage` on the organization, target = node id.
   - `node.container.remove`: `node.manage` on the organization, target = `<node id>/<container name>`, name = the container name. Only an untracked container (#501) resolves. The control plane checks it alone: the removal it asks for keeps the container's volumes, which needs no token on the agent.
+  - `control_plane.upgrade` (ADR 0028, section 3): `control_plane.upgrade` on the organization (owners only), target = the node the control plane runs on, name = the node's. Any other node of the organization resolves no target (404). The control plane checks it alone: the agent of that node checks the release's signature.
   - `volume.remove`: `volume.delete` on the environment the volume lives in, target = volume id, name = the volume's. Once it is spent, and in the same transaction, the control plane signs another for the agent alone (`AgentConfirmations`): the same action, target = the volume's name in Docker, which is what the server knows. That one is in the action's encrypted payload and in no answer.
   - `database.delete`: `database.delete` on the environment the database lives in, target = database id, name = the database's. Once it is spent, and in the same transaction, the control plane signs `volume.remove` for the agent, for the one volume the database runs on.
   - `application.delete`: `environment.update` on the environment the application lives in, target = application id. The control plane reads the application first to learn where it lives; an unknown application and one the requester may not administer both answer 404.
@@ -727,6 +728,25 @@ Agent upgrades roll out to one server at a time (ADR 0028, section 2). Both rout
   - **Wake-ups.** A finished action, a reported version or a server coming back wakes the rollout at once; otherwise it looks again every 15 seconds. A run that fails is queued again after 60 seconds rather than left to the queue's retries, and the overview queues a running rollout again, so a running rollout never stays without a run.
   - **Audit.** The rollout records `fleet.agent_upgrade.started` (with the actor), `fleet.agent_upgrade.node_upgraded` or `node_skipped` per server, then `fleet.agent_upgrade.succeeded` or `failed` (with the server, the reason and the action's reason). The actions themselves are audited as `fleet.action.*`.
 - Rollouts are kept as their history: the runtime role cannot delete them.
+
+The control plane's own upgrade (ADR 0028, section 3) belongs to the organization that has its machine among its servers: the node, not removed, whose agent reports the role `control-plane` or `control-plane-only` (the one enrolled last when several do).
+
+- `GET /organizations/{organizationId}/control-plane` (200, `node.manage`, session only) gives `version`, what runs (`dev` on a development build), and `machine`, null for an organization that does not have it, which learns nothing more. Otherwise `machine` holds:
+  - `nodeId` and `name`, the server;
+  - `release`, the newest release it can go to, with `notesUrl`, built from the version; null when there is none. `releasesRead` is false when GitHub could not be read;
+  - `obstacle`, why the machine cannot take an upgrade now: `agent_outdated` (its agent is of `0.1.0-beta.3` or earlier) or `not_connected`;
+  - `upgrade`, the one asked last; null when there was none, or when a later version runs since.
+- **Releases** are read from `https://api.github.com/repos/shipkeepdev/shipkeep/releases`, the newest 30, when such a page asks: over HTTPS, no redirect, at most 4 MiB in 20 seconds. The answer stays in memory for an hour, a failure for 5 minutes, and a page waits 3 seconds at most. A release counts when it is no draft and holds both `shipkeep-control-plane_<version>.tar.gz` and its `.sigstore.json`. The newest by version is offered, a prerelease (by its version, or marked so on GitHub) only when the running version is one. A development build asks nothing and is offered nothing.
+- `POST /organizations/{organizationId}/control-plane/upgrades` (202, `control_plane.upgrade`: owners only, session only) takes `{version, confirmation}`: the version the person saw, and a token of `control_plane.upgrade` for that server (section 3.6).
+  - It answers 404 to an organization without the machine, and 409 for:
+    - a development build (`control_plane_upgrade_unavailable`);
+    - an upgrade already under way (`control_plane_upgrade_running`);
+    - an agent too old (`control_plane_agent_outdated`) or not connected (`control_plane_not_connected`);
+    - no newer release (`control_plane_upgrade_not_needed`), or another one offered by now (`control_plane_upgrade_version_changed`);
+    - a release list or a signature that cannot be read (`control_plane_release_unavailable`).
+  - The signature is read outside any transaction, as an agent's. Then, with the node's row locked, everything is checked again, the token is spent, `UpgradeControlPlane` is queued with the key `cp:<version>:<uuid>` and a deadline of 4 hours and 30 minutes, and `fleet.control_plane_upgrade.requested` is audited (versions, confirmation, action). Other unfinished actions of the server do not refuse it, nor wait for it: the agent runs it in a lane of its own, and keeps the results it could not report while the control plane was closed.
+- **Its state** is read from the node's newest `UpgradeControlPlane`, and from the version that runs, which wins: `succeeded` when that is the version asked for, whatever the action says. Otherwise `running`, `refused` (nothing was changed), `rolled_back`, `failed` (going back did not finish) or `unanswered` (no answer within the deadline, or an unknown one), with the action's `reason`. After an upgrade that went back, the action is unfinished again, since the database is the copy of before: it ends when the agent says its result again.
+- **The page** asks every 5 seconds while an upgrade runs. Once the interface stops answering, it asks `/health`, which answers on hold too, then the route above, which does not. It loads itself again when that one answers and the machine has said how the upgrade ended, or after 30 seconds of answers.
 
 Audit events are under forced row security too. In a tenant transaction the runtime role reads only that organization's events. Outside one it reads no system event, and of the account events (`organization_id` null) only, in an account's own scope (`app.user_id`), those that account caused or that are about it, for its export (section 8). Appends stay allowed from every command transaction, but a tenant context can only append events of its own organization or of none. Audit inserts do not read the row back. No route reads system events: the operator reads the events of no organization on the host with `node main.js audit system` (section 8.1, ADR 0037), in the operator's scope below.
 
@@ -1079,6 +1099,7 @@ Org roles: `owner`, `admin`, `member`. Project or environment roles for members:
 | Billing, DPA, delete org.     | yes                | no                 | no                 | no               | no     |
 | Connect a Git provider        | yes                | no                 | no                 | no               | no     |
 | Add or remove nodes           | yes                | yes                | no                 | no               | no     |
+| Upgrade the control plane     | yes (confirmation) | no                 | no                 | no               | no     |
 | Manage members and roles      | yes                | yes                | project only       | no               | no     |
 | Create or delete projects     | yes                | yes                | no                 | no               | no     |
 | Create or delete environments | yes                | yes                | yes                | no               | no     |

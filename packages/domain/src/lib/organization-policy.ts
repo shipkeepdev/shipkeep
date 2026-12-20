@@ -41,11 +41,13 @@ export function allowsTenantAction(
   )
     return false;
   if (membership.role === 'owner') return true;
-  // Owners only: billing, deletion, and the Git provider integration that can write to repositories.
+  // Owners only: billing, deletion, the Git provider integration that can write to repositories, and
+  // the upgrade of the control plane itself.
   if (
     permission === 'billing.manage' ||
     permission === 'organization.delete' ||
-    permission === 'integration.manage'
+    permission === 'integration.manage' ||
+    permission === 'control_plane.upgrade'
   )
     return false;
   if (membership.role === 'admin') return true;
@@ -133,6 +135,7 @@ function validPermissionScope(permission: string, target: TenantResource): boole
     case 'billing.manage':
     case 'integration.manage':
     case 'node.manage':
+    case 'control_plane.upgrade':
     case 'project.create':
       return target.projectId === undefined;
     case 'project.read':

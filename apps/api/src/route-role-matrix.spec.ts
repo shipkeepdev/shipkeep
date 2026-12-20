@@ -37,6 +37,8 @@ const SPEC_7: Readonly<Partial<Record<string, readonly TenantActor[]>>> = {
   'project.create@organization': ['owner', 'admin'],
   'member.manage@organization': ['owner', 'admin'],
   'node.manage@organization': ['owner', 'admin'],
+  // Upgrading the control plane itself (ADR 0028, section 3): owners only.
+  'control_plane.upgrade@organization': ['owner'],
   'audit.read@organization': ['owner', 'admin'],
   // Fixture environments are protected: developers may not write their secrets (SPEC 7).
   'secret.write@environment': ['owner', 'admin', 'projectAdmin', 'environmentAdmin'],

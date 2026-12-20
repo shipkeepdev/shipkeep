@@ -41,6 +41,7 @@ import {
   AGENT_RELEASES,
   AGENT_UPGRADE_STORE,
   CONTAINER_POOL,
+  CONTROL_PLANE_RELEASES,
   JOIN_TOKEN_STORE,
   NODE_IMAGE_STORE,
   NODE_STORE,
@@ -77,7 +78,9 @@ import {
 import type { ParsedConfig } from '../../platform/config/config.schema';
 import { AgentUpgradeQueue } from './infrastructure/agent-upgrade-queue';
 import { AgentUpgradeWorker } from './infrastructure/agent-upgrade-worker';
+import { ControlPlaneUpgrades } from './application/control-plane-upgrades';
 import { GithubAgentReleases } from './infrastructure/github-agent-releases';
+import { GithubControlPlaneReleases } from './infrastructure/github-control-plane-releases';
 import { PrismaAgentActionStore } from './infrastructure/prisma-agent-action.store';
 import { PrismaNodeImageStore } from './infrastructure/prisma-node-image.store';
 import { PrismaAgentUpgradeStore } from './infrastructure/prisma-agent-upgrade.store';
@@ -195,6 +198,8 @@ import { LegalModule } from '../legal/legal.module';
     { provide: AGENT_UPGRADE_WAKER, useExisting: AgentUpgradeQueue },
     AgentUpgrades,
     AgentUpgradeWorker,
+    { provide: CONTROL_PLANE_RELEASES, useFactory: () => new GithubControlPlaneReleases() },
+    ControlPlaneUpgrades,
     NodeLiveness,
     StateReports,
     MetricsReports,

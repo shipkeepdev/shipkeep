@@ -117,6 +117,12 @@ The copy, a database set aside and the files of before are removed after 7 days.
 
 **Triggered by an owner.** The UI offers it to an organization owner, with a typed confirmation (rule 7). Agents are upgraded afterwards, as in section 2.
 
+- **Who sees it.** The organization that has the control plane's machine among its servers, and no other: several may share one control plane. The role is the agent's own word. A server that claims it without being that machine can only be asked to upgrade a control plane it does not have.
+- **Which release.** The newest one of GitHub's list that holds the bundle and its signature, read when a page asks and kept for an hour. A prerelease is offered only to who runs one. Nothing of that list is trusted: the agent checks the signature for the version itself.
+- **Where its state is.** In the action, and nowhere else. Going back puts the database of before in place, where the action is unfinished: the agent, which keeps the result, says it again. An upgrade that worked while the agent was away may end as expired: the version that runs then says that it succeeded.
+- **Its deadline** is 4 hours and 30 minutes: 10 minutes for the agent's download, the 4 hours the machine's service may take, a backup it waits for included, and 20 minutes for an agent that restarts meanwhile. A shorter one would end the action while the service still works, and lose why it went back.
+- **After a return that somebody asked for on the machine,** the version that runs is older than the one the action says it reached. The page then says nothing of that upgrade, and offers the release again.
+
 ### 4. Delivery order
 
 1. Release signing of each agent archive, and `UpgradeAgent` with its upgrade guard and installer changes. Tests:
