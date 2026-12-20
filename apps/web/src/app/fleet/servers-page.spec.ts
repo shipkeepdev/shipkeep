@@ -339,6 +339,19 @@ describe('servers page', () => {
     expect(config).not.toContain(TOKEN);
   });
 
+  it('offers no removal of the server that runs the control plane, whose agent upgrades it', async () => {
+    nodes = [{ ...node, facts: { ...node.facts, role: 'control-plane-only' } }, other];
+    // Read again: another organization's page, then this one's.
+    await harness.navigateByUrl('/orgs/0190f5a8-7b1c-7e2d-8f3a-0000000000dd/servers');
+    await settle();
+    await harness.navigateByUrl(`/orgs/${ORG}/servers`);
+    await settle();
+    const table = element().querySelector('[role="region"][aria-label="Servers"]');
+    expect(table?.textContent).toContain('Runs the control plane, no application');
+    expect(table?.querySelector('button[aria-label="Remove edge-1"]')).toBeNull();
+    expect(table?.querySelector('button[aria-label="Remove edge-2"]')).not.toBeNull();
+  });
+
   it('removes a server only after its exact name is typed, with a confirmation token', async () => {
     element().querySelector<HTMLButtonElement>('button[aria-label="Remove edge-1"]')?.click();
     await settle();

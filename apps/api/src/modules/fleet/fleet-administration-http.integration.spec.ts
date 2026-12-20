@@ -143,7 +143,7 @@ describe('fleet administration over HTTP', () => {
   });
 
   it('removes a node only with a confirmation for that node, revoking its certificates', async () => {
-    const enroll = async (hostname: string) => {
+    const enroll = async (hostname: string, role?: string) => {
       await resetLimits();
       const issued = await fixture
         .post(`${fixture.root}/join-tokens`, 'owner', { password: fixture.password.expose() })
@@ -151,7 +151,7 @@ describe('fleet administration over HTTP', () => {
       return fixture.app.get(EnrollNode).execute({
         joinToken: new Secret((issued.body as { token: string }).token),
         csrPem: await agentCsr(),
-        facts: { hostname },
+        facts: { hostname, ...(role ? { role } : {}) },
         agentVersion: '0.1.0',
       });
     };
@@ -183,6 +183,15 @@ describe('fleet administration over HTTP', () => {
     await remove(target.nodeId, { confirmation: token }, 'member').expect(404);
     await remove(target.nodeId, { confirmation: token }).expect(204);
     await remove(target.nodeId, { confirmation: token }).expect(404);
+    // The machine of the control plane stays: its agent upgrades it, and nothing else would.
+    for (const role of ['control-plane-only', 'control-plane']) {
+      const panel = await enroll(`panel-${role}.example.com`, role);
+      await remove(panel.nodeId, { confirmation: await confirm(panel.nodeId, `panel-${role}`) })
+        .expect(409)
+        .expect((response) => {
+          expect(response.body).toMatchObject({ code: 'node_runs_control_plane' });
+        });
+    }
 
     const admin = new Client({ connectionString: fixture.databaseUrl });
     await admin.connect();

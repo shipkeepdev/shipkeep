@@ -11,6 +11,7 @@ import {
   type ResourceSecurityContext as SecurityContext,
 } from '../../identity/application/resource-security-context';
 import { TenantAccess } from '../../organizations/application/tenant-access';
+import { runsControlPlane } from '../domain/control-plane-upgrade';
 import { nodePublicAddressesChanged, nodeRemoved } from '../domain/events';
 import type { NodeRecord } from '../domain/node';
 import { nodePublicAddresses, samePublicAddresses } from '../domain/node-address';
@@ -62,6 +63,13 @@ export class FleetAdministration {
         await this.transaction.runTenant(organizationId, async () => {
           const node = await this.nodes.findById(organizationId, nodeId);
           if (!node || node.status === 'removed') throw new NotFoundError('resource');
+          // Its agent upgrades the control plane, and on a single machine runs its applications too:
+          // without it, the control plane would never be upgraded from here again.
+          if (runsControlPlane(node.facts))
+            throw new ConflictError(
+              'node_runs_control_plane',
+              `${node.name} runs the control plane, and stays among the servers: its agent upgrades it. To move the control plane, restore a backup on another machine.`,
+            );
           const held = await this.nodes.volumes(organizationId, nodeId);
           if (!namesEveryVolume(held, volumes)) throw nodeHoldsVolumes(node.name, held);
           const confirmationId = await this.confirmations.consume(

@@ -20,7 +20,13 @@ import { recoverOnEdit } from '../workspace/form-recovery';
 import { required } from '../workspace/validators';
 
 import { AgentUpgrades } from './agent-upgrades';
-import { FleetApi, type FleetNode, type JoinToken, runsApplications } from './fleet-api';
+import {
+  FleetApi,
+  type FleetNode,
+  type JoinToken,
+  runsApplications,
+  runsControlPlane,
+} from './fleet-api';
 import { InstallCommand } from './install-command';
 import { NodeMetricsPanel } from './node-metrics';
 import { NodeReadoptions } from './node-readoptions';
@@ -200,15 +206,20 @@ const COLUMNS =
                   <span class="text-[12px] text-fg3">{{
                     'epoch {n}' | t: { n: n.node.leaseEpoch }
                   }}</span>
-                  <button
-                    type="button"
-                    class="btn btn-sm justify-self-end px-3 py-1.5"
-                    [disabled]="busy()"
-                    [attr.aria-label]="'Remove {name}' | t: { name: n.node.name }"
-                    (click)="startRemoval(n.node)"
-                  >
-                    {{ 'Remove' | t }}
-                  </button>
+                  @if (n.controlPlane) {
+                    <!-- Its agent upgrades the control plane: it is not removed from here. -->
+                    <span></span>
+                  } @else {
+                    <button
+                      type="button"
+                      class="btn btn-sm justify-self-end px-3 py-1.5"
+                      [disabled]="busy()"
+                      [attr.aria-label]="'Remove {name}' | t: { name: n.node.name }"
+                      (click)="startRemoval(n.node)"
+                    >
+                      {{ 'Remove' | t }}
+                    </button>
+                  }
                 </div>
               } @empty {
                 <p class="px-5 py-6 text-[13px] text-mute2">
@@ -449,6 +460,7 @@ export class ServersPage {
         node,
         status: nodeStatus(node.status),
         panel: !runsApplications(node),
+        controlPlane: runsControlPlane(node),
         beat: ageSeconds(node.lastHeartbeatAt, this.now()),
         agent: [text('agent_version') && `agent ${text('agent_version')}`, text('hostname')]
           .filter(Boolean)
