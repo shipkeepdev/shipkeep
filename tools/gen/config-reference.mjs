@@ -35,6 +35,9 @@ const NOTES = {
     "Passed to the build. Railpack reads them as build secrets; Nixpacks also sets them in the image's environment, where the running container sees them. Names starting with `BUILDKIT_` are refused: they are BuildKit's own settings.",
   'run.healthcheck':
     'Each replica is probed on `run.port` until it is healthy. A replica that is not healthy before the deadline (the start period plus 2 minutes, at most 30 minutes) fails the deployment, and the previous release keeps serving.',
+  'run.healthcheck.interval': 'Between `1s` and `1m`, and at least the timeout.',
+  'run.healthcheck.timeout': 'Between `100ms` and `1m`, and at most the interval.',
+  'run.healthcheck.start_period': 'At most `10m`.',
   'run.healthcheck.unhealthy_threshold': 'Accepted, not applied yet.',
   release:
     'Runs once per release, on the server of the first replica, before that replica starts. A non-zero exit fails the deployment. A rollback does not run it again.',

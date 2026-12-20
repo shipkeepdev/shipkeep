@@ -123,8 +123,8 @@ export class DatabaseApplications {
 
   /**
    * Those that would not follow the database to that place, where it is recorded but does not serve
-   * yet: their volumes are elsewhere, or the server has no room left for them. Told before anything
-   * starts, from the servers as they are now.
+   * yet: their volumes are elsewhere, the server has no room left for them, or the organization no
+   * deployment. Told before anything starts, from the servers and the quota as they are now.
    */
   async leftBehind(
     database: DatabaseName,
@@ -148,8 +148,10 @@ export class DatabaseApplications {
       },
       routed,
     };
-    // What those before it in this list take there.
+    // What those before it in this list take: a deployment each, room, and private addresses.
+    let following = 0;
     const followed: { readonly nodeId: string; readonly resources: Resources }[] = [];
+    const addresses = new Map<string, number>();
     for (const { id, name, away } of apart) {
       if (away !== null) {
         left.push({ id, name, ...onServerAway(away) });
@@ -161,6 +163,11 @@ export class DatabaseApplications {
       if (!release) continue;
       if (inMaintenance(serving)) {
         left.push({ id, name, reason: 'maintenance', message: applicationInMaintenance().message });
+        continue;
+      }
+      const refusal = await this.quotas.deploymentRefusal(organizationId, following, now);
+      if (refusal) {
+        left.push({ id, name, reason: 'quota', message: refusal.message });
         continue;
       }
       const { config } = release;
@@ -186,15 +193,19 @@ export class DatabaseApplications {
         config,
         config.scale?.replicas ?? 1,
         { nodes, load, now },
-        moved,
+        { ...moved, addresses },
       );
       if ('failure' in placed) {
         const why = placed.rejections[place.nodeName] as PlacementRejection | undefined;
         left.push({ id, name, reason: leftReason(why), message: placed.failure });
         continue;
       }
-      for (const node of placed.nodes)
-        followed.push({ nodeId: node.id, resources: placed.resources });
+      following++;
+      for (const { id: nodeId } of placed.nodes) {
+        followed.push({ nodeId, resources: placed.resources });
+        if (placed.networks.get(nodeId)?.kind === 'routed')
+          addresses.set(nodeId, (addresses.get(nodeId) ?? 0) + 1);
+      }
     }
     return left;
   }

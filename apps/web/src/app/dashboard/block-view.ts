@@ -1,16 +1,17 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 
 import { Icon } from '../shell/icon';
 import { Brand } from '../ui/brand';
-import { T } from '../ui/i18n';
+import { I18n, T } from '../ui/i18n';
+import { ScrollRegion } from '../ui/scroll-region';
 import { type Block, type Cell, type CellInput } from './screen-model';
 
 const cell = (input: CellInput): Cell => (typeof input === 'string' ? { t: input } : input);
 /** One block of a section: fields, a table or a note. */
 @Component({
   selector: 'sk-block',
-  imports: [Icon, Brand, NgTemplateOutlet, T],
+  imports: [Icon, Brand, NgTemplateOutlet, ScrollRegion, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-2.5' },
   template: `
@@ -47,7 +48,7 @@ const cell = (input: CellInput): Cell => (typeof input === 'string' ? { t: input
         </div>
       }
       @case ('table') {
-        <div class="card overflow-x-auto">
+        <div class="card overflow-x-auto" [skScrollRegion]="name()">
           <div class="min-w-[560px]">
             <div class="grid-table th px-[18px] py-[11px]" [style.grid-template-columns]="b.cols">
               @for (h of b.heads; track $index) {
@@ -113,4 +114,11 @@ const cell = (input: CellInput): Cell => (typeof input === 'string' ? { t: input
 export class BlockView {
   readonly block = input.required<Block>();
   protected readonly asCell = cell;
+  private readonly i18n = inject(I18n);
+  /** What a screen reader calls a table that scrolls: its title, or else its columns. */
+  protected readonly name = computed(() => {
+    const b = this.block();
+    const texts = b.title ? [b.title] : b.type === 'table' ? b.heads.filter(Boolean) : ['Text'];
+    return texts.map((text) => this.i18n.t(text)).join(', ');
+  });
 }
