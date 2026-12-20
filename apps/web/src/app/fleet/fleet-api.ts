@@ -16,6 +16,14 @@ export type UntrackedContainer = Schema<'UntrackedContainerDto'>;
 export type NodeReadoption = Schema<'NodeReadoptionDto'>;
 
 /**
+ * Whether applications and databases can be placed on it. The machine of a control plane installed on
+ * its own runs an agent too, and none of them (ADR 0028).
+ */
+export function runsApplications({ facts }: Pick<FleetNode, 'facts'>): boolean {
+  return facts['role'] !== 'control-plane-only';
+}
+
+/**
  * Servers of an organization: listing, enrollment tokens, declared public addresses and confirmed
  * removal (SPEC 3.2, 3.6).
  */

@@ -39,7 +39,12 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
         provideRouter([]),
         {
           provide: ShellContext,
-          useValue: { nodes: signal([{ id: 's1', name: 'srv-par-1', status: 'ready' }]) },
+          useValue: {
+            nodes: signal([
+              { id: 's1', name: 'srv-par-1', status: 'ready', facts: {} },
+              { id: 's0', name: 'panel', status: 'ready', facts: { role: 'control-plane-only' } },
+            ]),
+          },
         },
         {
           provide: DatabaseApi,
