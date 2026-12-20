@@ -56,7 +56,8 @@ const HOST =
 const PATH = /^(?:\/[A-Za-z0-9._~-]+)*$/;
 const REGION = /^[a-z0-9-]{1,32}$/;
 const BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
-const PREFIX = /^(?:[A-Za-z0-9._-]+\/)*$/;
+/** No folder starts with a dot: a server refuses an archive's name that has one. */
+const PREFIX = /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*$/;
 const MAX_ENDPOINT = 512;
 const MAX_PREFIX = 255;
 const MAX_NAME = 64;
@@ -85,14 +86,10 @@ export function backupLocation(input: BackupLocationInput): BackupLocation {
     );
   const prefix =
     input.prefix === '' || input.prefix.endsWith('/') ? input.prefix : `${input.prefix}/`;
-  if (
-    prefix.length > MAX_PREFIX ||
-    !PREFIX.test(prefix) ||
-    prefix.split('/').some((part) => part === '.' || part === '..')
-  )
+  if (prefix.length > MAX_PREFIX || !PREFIX.test(prefix))
     throw new InvalidInputError(
       'invalid_backup_prefix',
-      'The folder is empty or a path such as shipkeep/, of letters, digits, dots, dashes and underscores.',
+      'The folder is empty or a path such as shipkeep/, of letters, digits, dots, dashes and underscores. No part of it starts with a dot.',
     );
   return {
     endpoint,
@@ -165,6 +162,10 @@ const TEST_FAILURES = {
     'The storage does not accept uploads in several parts, which every backup needs.',
   write_refused:
     'This access key may not write in this folder of the bucket: allow it s3:PutObject there.',
+  list_refused:
+    'This access key may not list the uploads it started in this folder of the bucket: allow it s3:ListMultipartUploadParts there, and s3:ListBucketMultipartUploads on the bucket.',
+  abort_refused:
+    'This access key may not give up an upload it started in this folder of the bucket: allow it s3:AbortMultipartUpload there.',
   read_refused:
     'This access key may not read what it wrote in this folder of the bucket: allow it s3:GetObject there.',
   delete_refused:
