@@ -55,6 +55,7 @@ describe('summarizeAction', () => {
       'no space left on the server': 'disk_full',
       "the server's Docker does not go through its egress proxy": 'egress_unguarded',
       'a container with this name already exists on the server': 'container_name_taken',
+      'a container on the server still uses the volume': 'volume_in_use',
       'the volume is not on the server any more': 'volume_missing',
       // UpgradeAgent (ADR 0028)
       'a development build of the agent is not upgraded': 'upgrade_dev_build',
@@ -71,6 +72,19 @@ describe('summarizeAction', () => {
       // ConfigureDatabase (ADR 0038)
       'the database does not accept connections': 'database_not_ready',
       'the database does not exist in its container': 'database_missing',
+      // StopContainer, RemoveContainer and RemoveVolume during a copy (ADR 0038)
+      'a backup or a restore of it is running': 'copy_running',
+      // DumpDatabase (ADR 0038)
+      "the database's dump failed": 'dump_failed',
+      'the agent stopped during the backup or the restore': 'copy_interrupted',
+      'the storage refused the backup': 'storage_refused',
+      'no space in the bucket': 'storage_full',
+      'the storage does not answer': 'storage_unreachable',
+      "the storage's certificate is not trusted by the server": 'storage_untrusted',
+      'the storage is not at an address this server may reach': 'storage_address_refused',
+      "the control plane gave no address for the backup's parts": 'transfer_unsigned',
+      "the control plane refused the backup's parts, or signed other ones": 'transfer_refused',
+      'the backup does not fit in the parts of one upload': 'archive_too_large',
     } as const;
     for (const [error, reason] of Object.entries(causes)) {
       // A failed step is usually undone, so its action ends compensated.

@@ -6,6 +6,7 @@ import { IdentityModule } from '../identity/identity.module';
 import { LegalModule } from '../legal/legal.module';
 import { TenantAccessModule } from '../organizations/tenant-access.module';
 
+import { AgentConfirmations } from './application/agent-confirmations';
 import { ConfirmationCommands } from './application/confirmation-commands';
 import { ConfirmationTargets } from './application/confirmation-targets';
 import { ConfirmationVerifier } from './application/confirmation-verifier';
@@ -19,12 +20,13 @@ import { ConfirmationController } from './interface/confirmation.controller';
   imports: [IdentityModule, TenantAccessModule, InstallationKeysModule, LegalModule],
   controllers: [ConfirmationController, AccountConfirmationController],
   providers: [
+    AgentConfirmations,
     ConfirmationCommands,
     ConfirmationTargets,
     ConfirmationVerifier,
     { provide: CONFIRMATION_STORE, useClass: PrismaConfirmationStore },
     { provide: CONFIRMATION_TRANSACTION, useExisting: PrismaUnitOfWork },
   ],
-  exports: [ConfirmationCommands, ConfirmationTargets, ConfirmationVerifier],
+  exports: [AgentConfirmations, ConfirmationCommands, ConfirmationTargets, ConfirmationVerifier],
 })
 export class ConfirmationsModule {}

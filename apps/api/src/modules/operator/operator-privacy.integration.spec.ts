@@ -398,7 +398,7 @@ describe('the operator exports, deletes and limits, against PostgreSQL', () => {
       {
         actor_kind: 'operator',
         target_id: nodeId,
-        metadata: { name: 'edge-1', confirmationId: null },
+        metadata: { name: 'edge-1', confirmationId: null, volumes: [] },
       },
     ]);
     const [requested] = await audited(organizationId, 'organization.deletion_requested');

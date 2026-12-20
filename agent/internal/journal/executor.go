@@ -22,10 +22,13 @@ const (
 // Step declares recovery policy before execution. Compensate must be idempotent even when Apply
 // never ran or only partially completed. RetrySafe permits repeating Apply after an uncertain crash.
 type Step struct {
-	Name       string
-	RetrySafe  bool
-	Apply      func(context.Context) (Outcome, error)
-	Compensate func(context.Context) error
+	Name      string
+	RetrySafe bool
+	// Interrupted, for a step that is not retry-safe, is the cause kept when the process stopped
+	// during it, and it is undone.
+	Interrupted string
+	Apply       func(context.Context) (Outcome, error)
+	Compensate  func(context.Context) error
 }
 
 // Plan is versioned code, never supplied by the network. Changing semantics requires a new Version.
@@ -46,6 +49,9 @@ const (
 	// BuildLane holds builds, which use BuildKit and the registry only: a long build leaves the
 	// server's other actions free to run.
 	BuildLane
+	// CopyLane holds backups and restores (ADR 0038): reads of one database or volume that can last
+	// hours. Each marks what it copies (intentlock.Locks.Copy), so no other lane stops or removes it.
+	CopyLane
 	laneCount
 )
 
@@ -72,7 +78,7 @@ func (s *Store) execute(ctx context.Context, request Request, plan Plan, notify 
 	}
 	names := map[string]bool{}
 	for _, step := range plan.Steps {
-		if !stepName.MatchString(step.Name) || names[step.Name] || step.Apply == nil || step.Compensate == nil {
+		if !stepName.MatchString(step.Name) || names[step.Name] || step.Apply == nil || step.Compensate == nil || step.Interrupted != "" && (step.RetrySafe || !validCause(step.Interrupted)) {
 			return Operation{}, errors.New("invalid operation step")
 		}
 		names[step.Name] = true
@@ -162,6 +168,7 @@ func (s *Store) execute(ctx context.Context, request Request, plan Plan, notify 
 		next.State = Running
 	case op.State == Running && op.Step != "" && !plan.Steps[op.Completed].RetrySafe:
 		next.State = Compensating
+		next.Cause = plan.Steps[op.Completed].Interrupted
 		next.Completed++ // Include the uncertain in-progress side effect.
 	}
 	if err := checkpoint(next); err != nil {

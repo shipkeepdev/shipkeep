@@ -15,6 +15,7 @@ import { ConfirmByName } from './confirm-by-name';
         busyLabel="Deleting…"
         [resourceName]="name()"
         [busy]="busy()"
+        [revision]="revision()"
         (confirmed)="confirmed.push($event)"
         (cancelled)="open.set(false)"
       >
@@ -27,6 +28,7 @@ class Host {
   readonly open = signal(false);
   readonly name = signal('production');
   readonly busy = signal(false);
+  readonly revision = signal(0);
   readonly confirmed: string[] = [];
 }
 
@@ -117,5 +119,17 @@ describe('confirm by name', () => {
     expect(field()?.value).toBe('');
     expect(action()?.disabled).toBe(true);
     expect(element().textContent).toContain('staging');
+  });
+
+  it('asks for the name again, in the field, when what it would do has changed', async () => {
+    type('production');
+    element().querySelector<HTMLButtonElement>('#opener')?.focus();
+    host.revision.set(1);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(field()?.value).toBe('');
+    expect(action()?.disabled).toBe(true);
+    expect(document.activeElement).toBe(field());
   });
 });

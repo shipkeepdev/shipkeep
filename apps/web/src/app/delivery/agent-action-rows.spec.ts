@@ -145,6 +145,45 @@ describe('agent action rows', () => {
     }
   });
 
+  it('says why a backup failed, in French too (ADR 0038)', () => {
+    const labels = {
+      dump_failed: 'dump failed',
+      copy_interrupted: 'interrupted by a stop of the agent',
+      storage_refused: 'storage refused the backup',
+      storage_full: 'no space in the bucket',
+      storage_unreachable: 'storage not answering',
+      storage_untrusted: 'storage certificate not trusted',
+      storage_address_refused: 'storage address not allowed',
+      transfer_unsigned: 'control plane out of reach',
+      transfer_refused: 'backup no longer expected',
+      archive_too_large: 'backup too large',
+    } as const;
+    for (const [reason, label] of Object.entries(labels)) {
+      const row = agentActionRow({
+        ...base,
+        kind: 'dumpDatabase',
+        state: 'compensated',
+        outcome: 'compensated',
+        reason: reason as keyof typeof labels,
+      });
+      expect(row.action).toBe('DumpDatabase');
+      expect(row.reason).toBe(label);
+      expect(FR[label], label).toBeTruthy();
+    }
+  });
+
+  it('says that a backup or a restore held a stop back, in French too (ADR 0038)', () => {
+    const { reason } = agentActionRow({
+      ...base,
+      kind: 'stopContainer',
+      state: 'compensated',
+      outcome: 'compensated',
+      reason: 'copy_running',
+    });
+    expect(reason).toBe('backup or restore running');
+    expect(FR[reason ?? '']).toBeTruthy();
+  });
+
   it('says why a pull was undone, in French too, and why a deployment failed', () => {
     const undone = (reason: AgentAction['reason']) =>
       agentActionRow({
