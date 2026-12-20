@@ -15,6 +15,7 @@ import { SecretsModule } from '../secrets/secrets.module';
 
 import { AllocationObservations } from './application/allocation-observations';
 import { ApplicationVolumes } from './application/application-volumes';
+import { VOLUME_USAGE_STORE, VolumeUsage } from './application/volume-usage';
 import { DeploymentCommands } from './application/deployment-commands';
 import { PushDeployments } from './application/push-deployments';
 import { SuspendedDeployments } from './application/suspended-deployments';
@@ -45,6 +46,7 @@ import { PushWorker } from './infrastructure/push-worker';
 import { PrismaDeploymentStore } from './infrastructure/prisma-deployment.store';
 import { PrismaDeploymentSteps } from './infrastructure/prisma-deployment-steps.store';
 import { PrismaObservationStore } from './infrastructure/prisma-observation.store';
+import { PrismaVolumeUsageStore } from './infrastructure/prisma-volume-usage.store';
 import { PrismaPipelineStore } from './infrastructure/prisma-pipeline.store';
 import { PrismaPrivateAddressStore } from './infrastructure/prisma-private-address.store';
 import { PrivateAddresses } from './application/private-addresses';
@@ -107,6 +109,8 @@ import { LegalModule } from '../legal/legal.module';
     SuspendedDeployments,
     { provide: OBSERVATION_STORE, useClass: PrismaObservationStore },
     AllocationObservations,
+    { provide: VOLUME_USAGE_STORE, useClass: PrismaVolumeUsageStore },
+    VolumeUsage,
     DeploymentWorker,
     PushDeployments,
     PushWorker,
