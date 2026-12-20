@@ -110,6 +110,7 @@ function world(
       );
     },
     writeMode: () => Promise.resolve('pull_request' as const),
+    hasBackupTarget: () => Promise.resolve(true),
   } as unknown as ApplicationStore;
   const repositories = {
     readForChange: () => {
