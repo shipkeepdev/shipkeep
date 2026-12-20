@@ -7,8 +7,10 @@ import { RequireTenant } from '../../identity/interface/route-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { OrganizationPathDto } from '../../organizations/interface/resource.dto';
 import { DeploymentCommands } from '../application/deployment-commands';
+import { OrganizationVolumes } from '../application/organization-volumes';
 
 import {
+  ApplicationVolumeListDto,
   organizationVolumeDto,
   OrganizationVolumeListDto,
   OrganizationVolumeQueryDto,
@@ -22,7 +24,10 @@ import {
 @ApiCookieAuth('session')
 @Controller('organizations')
 export class OrganizationVolumesController {
-  constructor(private readonly deployments: DeploymentCommands) {}
+  constructor(
+    private readonly deployments: DeploymentCommands,
+    private readonly volumes: OrganizationVolumes,
+  ) {}
 
   @Get(':organizationId/volumes')
   @RequireTenant('node.manage', 'organization')
@@ -41,5 +46,24 @@ export class OrganizationVolumesController {
       { nodeId: query.nodeId, usage: query.usage },
     );
     return { items: items.map((volume) => organizationVolumeDto(volume)), truncated };
+  }
+
+  /**
+   * Those that applications mount, in every environment this account may read, for how their backups
+   * stand. For a session alone: a token is for fewer.
+   */
+  @Get(':organizationId/application-volumes')
+  @RequireTenant('organization.read', 'organization')
+  @IdentityAttemptLimit('api')
+  @ApiOkResponse({ type: ApplicationVolumeListDto })
+  async listApplicationVolumes(
+    @Req() request: IdentityRequest,
+    @Param() path: OrganizationPathDto,
+  ): Promise<ApplicationVolumeListDto> {
+    const { items, truncated } = await this.volumes.mounted(
+      resourceContext(request),
+      path.organizationId,
+    );
+    return { items: items.map(organizationVolumeDto), truncated };
   }
 }

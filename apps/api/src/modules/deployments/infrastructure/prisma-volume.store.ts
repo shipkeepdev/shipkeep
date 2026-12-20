@@ -6,7 +6,13 @@ import { COPYING } from '../../backups/domain/backup';
 import { type BackupStanding, type BackupsRow, backupsOf } from '../../backups/domain/backups-row';
 import type { AgentActionState } from '../../fleet/domain/agent-action';
 import type { NodeStatus } from '../../fleet/domain/node';
-import type { NewVolume, RemovableVolume, VolumeFilter, VolumeStore } from '../application/ports';
+import type {
+  NewVolume,
+  RemovableVolume,
+  VolumeBackups,
+  VolumeFilter,
+  VolumeStore,
+} from '../application/ports';
 import {
   fullest,
   type OwnedVolume,
@@ -57,8 +63,23 @@ export class PrismaVolumeStore implements VolumeStore {
     );
   }
 
-  /** These volumes, in this order, with whose they are. */
-  private async owned(ids: readonly string[]): Promise<OwnedVolume[]> {
+  async backupsIn(environmentIds: readonly string[]): Promise<VolumeBackups[]> {
+    const volumes = await this.database.client.volume.findMany({
+      where: {
+        environmentId: { in: [...environmentIds] },
+        applicationId: { not: null },
+        detachedAt: null,
+      },
+      select: { id: true, name: true },
+    });
+    const backups = await this.backups(volumes.map(({ id }) => id));
+    return volumes.flatMap((volume) => {
+      const backup = backups.get(volume.id);
+      return backup ? [{ ...volume, backup }] : [];
+    });
+  }
+
+  async owned(ids: readonly string[]): Promise<OwnedVolume[]> {
     const { client } = this.database;
     const rows = await client.volume.findMany({
       where: { id: { in: [...ids] } },
