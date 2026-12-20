@@ -388,6 +388,7 @@ describe('organization deletion against PostgreSQL', () => {
       name: 'app',
       password_enc: Buffer.from('fake ciphertext'),
       created_at: new Date(),
+      given_from: new Date(),
     });
     await admin.query(
       `INSERT INTO volumes (id, organization_id, project_id, environment_id, database_id, node_id,

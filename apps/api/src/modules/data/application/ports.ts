@@ -50,6 +50,8 @@ export interface DatabaseStore {
       readonly image?: string;
       readonly previousImage?: string | null;
       readonly updateFailure?: string | null;
+      readonly rotationCuts?: boolean;
+      readonly rotationFailure?: string | null;
     },
     now: Date,
   ): Promise<boolean>;
@@ -66,12 +68,29 @@ export interface LoginTarget {
 export interface DatabaseLogin {
   readonly name: string;
   readonly password: Secret;
+  /** Since when containers are given it; null while the engine may not know it yet. */
+  readonly givenFrom: Date | null;
   /** Since when a rotation replaced it; null for the one in use. */
   readonly retiredAt: Date | null;
 }
+/** The login containers are given now. */
+export function inUse({ givenFrom, retiredAt }: DatabaseLogin): boolean {
+  return givenFrom !== null && retiredAt === null;
+}
 export const DATABASE_LOGINS = Symbol('DatabaseLogins');
 export interface DatabaseLoginStore {
-  add(target: LoginTarget, name: string, password: Secret, now?: Date): Promise<void>;
+  /** `pending`: kept until `give`, once the engine accepts it. */
+  add(
+    target: LoginTarget,
+    name: string,
+    password: Secret,
+    now?: Date,
+    pending?: boolean,
+  ): Promise<void>;
+  /** Containers get the pending login from now on; the one they got is retired. */
+  give(target: LoginTarget, now: Date): Promise<void>;
+  /** Deletes the login that was never given, or those the engine no longer accepts. */
+  forget(target: LoginTarget, which: 'pending' | 'retired'): Promise<void>;
   /** Every login the engine accepts, newest first. */
   list(target: LoginTarget): Promise<DatabaseLogin[]>;
 }

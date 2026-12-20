@@ -1,13 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { createEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
+import type { ActionRequest } from '@shipkeep/proto-ts';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
+import { DatabaseApplications } from '../../deployments/application/database-applications';
 import { WorkloadNetworks } from '../../deployments/application/workload-networks';
+import type { StepOutcome } from '../../deployments/domain/pipeline';
 import { type Database, isUnderway, outcomeOf, VOLUME_NAME } from '../domain/database';
 import { planDatabase } from '../domain/database-plan';
+import { planRotation } from '../domain/database-rotation';
 
-import { databaseAction } from './database-actions';
+import { configureAction, databaseAction } from './database-actions';
 import {
   DATABASE_ACTIONS,
   DATABASE_LOGINS,
@@ -17,6 +21,7 @@ import {
   type DatabaseLoginStore,
   type DatabaseStore,
   type DatabaseTransaction,
+  inUse,
   type StoredDatabase,
 } from './ports';
 
@@ -48,6 +53,7 @@ export class DatabaseRuns {
     @Inject(PIPELINE_STORE) private readonly pipeline: PipelineStore,
     private readonly networks: WorkloadNetworks,
     private readonly events: DomainEventBus,
+    private readonly applications: DatabaseApplications,
   ) {}
 
   /** `wait` while its server works for it; `done` when no operation is under way. */
@@ -82,6 +88,7 @@ export class DatabaseRuns {
     // Before any container writes to it: from here on, one that is missing took the data with it.
     if (answered.get('volume')?.state === 'succeeded' && !place.volumeMade)
       await this.volumeMade(stored, now);
+    if (database.state === 'rotating') return this.rotate(stored, answered, now);
     const decision = planDatabase(
       { state: database.state, startedAt: database.operationAt, routed, steps: answered },
       now,
@@ -101,19 +108,86 @@ export class DatabaseRuns {
             : [];
         const image = (decision.previous && database.previousImage) || database.image;
         const placed = { database: { ...database, image }, place, zone, routed };
-        await this.actions.enqueue(
-          {
-            organizationId: database.organizationId,
-            nodeId: place.nodeId,
-            idempotencyKey: `${prefix}${decision.key}`,
-            action: databaseAction(decision.step, placed, logins),
-            deadline: new Date(now.getTime() + ACTION_LIFETIME_MS),
-            actor: SYSTEM_ACTOR,
-            underway: true,
-          },
-          now,
-        );
+        await this.ask(stored, decision.key, databaseAction(decision.step, placed, logins), now);
         return 'wait';
+      }
+    }
+  }
+
+  private async ask(
+    { database, place }: StoredDatabase,
+    key: string,
+    action: ActionRequest['action'],
+    now: Date,
+  ): Promise<void> {
+    await this.actions.enqueue(
+      {
+        organizationId: database.organizationId,
+        nodeId: place.nodeId,
+        idempotencyKey: `${operationKey(database)}${key}`,
+        action,
+        deadline: new Date(now.getTime() + ACTION_LIFETIME_MS),
+        actor: SYSTEM_ACTOR,
+        underway: true,
+      },
+      now,
+    );
+  }
+
+  /** One round of a rotation (`planRotation`), which leaves the database running all along. */
+  private async rotate(
+    stored: StoredDatabase,
+    steps: ReadonlyMap<string, StepOutcome>,
+    now: Date,
+  ): Promise<'continue' | 'wait' | 'done'> {
+    const { database } = stored;
+    const target = { ...database, databaseId: database.id };
+    const logins = await this.logins.list(target);
+    const context = {
+      startedAt: database.operationAt,
+      cuts: database.rotationCuts,
+      logins: {
+        pending: logins.some(({ givenFrom }) => givenFrom === null),
+        givenFrom: logins.find(inUse)?.givenFrom ?? now,
+        old: logins.some(({ retiredAt }) => retiredAt !== null),
+      },
+      steps,
+    };
+    const refused = new Map<string, string>();
+    for (;;) {
+      const users = await this.applications.using(database);
+      const decision = planRotation({ ...context, users, refused }, now);
+      switch (decision.kind) {
+        case 'wait':
+          return 'wait';
+        case 'deploy':
+          // One refused now is not asked again in this round: it is in the next, if others end.
+          for (const id of decision.applications) {
+            const why = await this.applications.deployAgain(database, id, now);
+            if (why !== undefined) refused.set(id, why);
+          }
+          continue;
+        case 'ask': {
+          const set = {
+            all: logins,
+            newest: logins.slice(0, 1),
+            current: logins.filter(inUse),
+          }[decision.logins];
+          await this.ask(stored, decision.key, configureAction(stored.place, set), now);
+          return 'wait';
+        }
+        case 'give':
+          await this.logins.give(target, now);
+          // Nothing else was in the set: the engine refuses the old one already.
+          if (database.rotationCuts) await this.logins.forget(target, 'retired');
+          return 'continue';
+        case 'retired':
+          await this.logins.forget(target, 'retired');
+          return 'continue';
+        case 'settle':
+          // One the engine did not take was never given to anyone.
+          await this.logins.forget(target, 'pending');
+          return this.settle(database, null, now, decision.failure ?? undefined);
       }
     }
   }
@@ -157,7 +231,14 @@ export class DatabaseRuns {
       const updateFailure = undone?.slice(0, MAX_FAILURE) ?? null;
       update = { image, previousImage: null, updateFailure };
     }
-    const to = { state, failure: failure?.slice(0, MAX_FAILURE) ?? null, ...update };
+    const rotating = database.state === 'rotating' && failure === null;
+    if (rotating) what = undone === undefined ? 'rotated' : 'rotation_incomplete';
+    const to = {
+      state,
+      failure: failure?.slice(0, MAX_FAILURE) ?? null,
+      ...update,
+      ...(rotating ? { rotationFailure: undone?.slice(0, MAX_FAILURE) ?? null } : {}),
+    };
     // Moved meanwhile: the next round reads it again.
     if (!(await this.store.move(database, to, now))) return 'continue';
     await this.events.publish([

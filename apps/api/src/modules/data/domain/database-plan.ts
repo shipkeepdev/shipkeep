@@ -100,15 +100,15 @@ export function planDatabase(context: DatabaseContext, now: Date): DatabaseDecis
       };
 }
 
-type Walked =
+export type Walked =
   | { readonly kind: 'wait' }
   | { readonly kind: 'ask'; readonly step: DatabaseStep; readonly key: string }
   /** Every step succeeded, or this one failed. */
   | { readonly kind: 'ended'; readonly step: DatabaseStep | null; readonly failure: string | null };
 
 /** Goes through the steps in order, each under `prefix`, up to the first that is not done. */
-function walk(
-  { routed, steps, startedAt }: DatabaseContext,
+export function walk(
+  { routed, steps, startedAt }: Pick<DatabaseContext, 'routed' | 'steps' | 'startedAt'>,
   order: readonly DatabaseStep[],
   prefix: string,
   now: Date,
