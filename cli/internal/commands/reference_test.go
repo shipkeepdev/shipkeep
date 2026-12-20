@@ -19,6 +19,7 @@ var referencePage = filepath.Join("..", "..", "..", "apps", "docs", "src", "cont
 var referenceArgs = map[string]string{
 	"NAME":      "NAME",
 	"SERVER_ID": "0190f5a8-7b1c-7e2d-8f3a-0123456789ab",
+	"VOLUME_ID": "0190f5a8-7b1c-7e2d-8f3a-0123456789ab",
 }
 
 const referenceIntro = `---
