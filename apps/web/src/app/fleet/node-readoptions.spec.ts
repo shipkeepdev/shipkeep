@@ -232,8 +232,9 @@ describe('servers to re-adopt on the Servers page', () => {
       `Check first that edge-a holds this certificate: on that server, this command prints serial=${waiting.certificateSerial}.`,
     );
     const command = (page.fixture.nativeElement as HTMLElement).querySelector('pre.code-box');
+    // OpenSSL leaves out a serial's leading zero bytes, which the list shows on 32 digits.
     const expected =
-      'sudo python3 -c \'import json; print(json.load(open("/var/lib/shipkeep/credentials.json"))["certificate"])\' | openssl x509 -noout -serial | tr A-F a-f';
+      'sudo python3 -c \'import json; print(json.load(open("/var/lib/shipkeep/credentials.json"))["certificate"])\' | openssl x509 -noout -serial | python3 -c \'import sys; print("serial=" + sys.stdin.read().strip().split("=")[1].lower().zfill(32))\'';
     expect(command?.textContent).toBe(expected);
     page.button('Copy the command')?.click();
     await page.settle();
