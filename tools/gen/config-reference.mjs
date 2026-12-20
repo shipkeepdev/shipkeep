@@ -35,6 +35,9 @@ const NOTES = {
     "Passed to the build. Railpack reads them as build secrets; Nixpacks also sets them in the image's environment, where the running container sees them. Names starting with `BUILDKIT_` are refused: they are BuildKit's own settings.",
   'run.healthcheck':
     'Each replica is probed on `run.port` until it is healthy. A replica that is not healthy before the deadline (the start period plus 2 minutes, at most 30 minutes) fails the deployment, and the previous release keeps serving.',
+  'run.healthcheck.interval': 'Between `1s` and `1m`, and at least the timeout.',
+  'run.healthcheck.timeout': 'Between `100ms` and `1m`, and at most the interval.',
+  'run.healthcheck.start_period': 'At most `10m`.',
   'run.healthcheck.unhealthy_threshold': 'Accepted, not applied yet.',
   release:
     'Runs once per release, on the server of the first replica, before that replica starts. A non-zero exit fails the deployment. A rollback does not run it again.',
@@ -54,7 +57,13 @@ const NOTES = {
   'volumes[].size':
     'What the volume is expected to hold, between `64Mi` and `16Ti`. The server keeps that room for it: a deployment is refused where it is not free. Nothing stops a volume from growing past its size, so Shipkeep measures it about every ten minutes and warns from 80 %. Past its size, the application keeps running, and its server takes no new application until you raise the size, with a deployment, or remove files.',
   'volumes[].backup':
-    'Refused for now: there is nowhere to send a backup yet. Copy what matters elsewhere yourself.',
+    'Backs the volume up on a schedule, encrypted, to the S3 storage of the organization. Refused while the organization has none: a backup that never runs must not look like one. Who may deploy never has a good backup removed this way: with a lower `keep` or another `schedule`, the backups made before stay until someone deletes them.',
+  'volumes[].backup.schedule':
+    'In UTC, such as `0 3 * * *` for every day at 03:00. At most every 15 minutes.',
+  'volumes[].backup.keep':
+    'How many backups of this schedule stay. The last good one is never removed.',
+  'volumes[].backup.pause':
+    'Freezes the application while its files are read, 15 minutes at most, so that they agree with each other. Set it for an SQLite database, for example. Without it, the files are read one by one while the application writes them.',
   databases:
     'Each entry gives the application the connection string of a managed database of its environment. The database must exist and run when you deploy. Unless the servers are joined by the private network, the application runs on the server of its databases.',
   'databases[].env':
@@ -80,6 +89,8 @@ const DEFAULTS = {
   'resources.memory': '`512Mi`',
   'resources.disk': '`1Gi`',
   'volumes[].size': '`5Gi`',
+  'volumes[].backup.keep': '`14`',
+  'volumes[].backup.pause': '`false`',
   'deploy.strategy': '`rolling`, or `recreate` with `volumes`',
   'scale.replicas': '`1`',
   'scale.placement.spread': '`node`',

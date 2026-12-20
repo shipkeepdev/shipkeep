@@ -9,7 +9,7 @@ import {
   untracked,
 } from '@angular/core';
 
-import { BLUE, RED } from '../dashboard/format';
+import { BLUE, RED, shortDate } from '../dashboard/format';
 import { MutationRunner } from '../identity/mutation-runner';
 import { Icon } from '../shell/icon';
 import { I18n, LocalDate, T } from '../ui/i18n';
@@ -20,17 +20,29 @@ import { DeliveryApi, type EnvironmentRef, type EnvironmentVolume } from './deli
 import { type Text } from './deployment-view';
 import { volumeTitle, volumeUse } from './volume-view';
 
-/** How often the list is read again while a server deletes files. */
+/** How often the list is read again while a server deletes files, or a restore writes some. */
 const DELETING_MS = 4000;
 
 /** What a refusal means; each leaves the volume as it is and spends no confirmation. */
 export const REFUSED: Readonly<Record<string, string>> = {
   volume_attached: 'This volume is used again, so its files were not deleted.',
   volume_being_copied: 'A copy of this volume is under way. Delete it once the copy has ended.',
+  volume_restoring: 'A restore uses this volume. Delete it once the restore has ended.',
   volume_removal_requested: 'This volume is already being deleted.',
   server_not_connected:
     'Its server is not connected, and only it can delete these files. Try again once it is back.',
 };
+
+/** What a restore has to do with a volume that nothing mounts, by the API's code. */
+const RESTORES: ReadonlyMap<string, string> = new Map([
+  ['fills', 'A restore writes to it now, since {at}.'],
+  ['failed', 'Left by a restore that failed on {at}.'],
+  ['replaced', 'What its database held before it was restored on {at}.'],
+]);
+export function restoreText({ restore }: Pick<EnvironmentVolume, 'restore'>): Text | null {
+  const t = RESTORES.get(restore?.what ?? '');
+  return restore && t ? { t, values: { at: shortDate(restore.at) } } : null;
+}
 
 /**
  * The volumes of an environment that nothing uses any more (ADR 0038, section 8): their files stay
@@ -49,7 +61,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
           <h2 id="detached-title" class="sec-title">{{ 'Volumes nothing uses' | t }}</h2>
           <p class="sec-desc text-pretty">
             {{
-              'Files left by an application that was deleted, or that no longer names the volume in its shipkeep.yml. They stay on their server until you delete them.'
+              'Files left by an application that was deleted, or that no longer names the volume in its shipkeep.yml, and by a database that was restored in place. They stay on their server until you delete them.'
                 | t
             }}
           </p>
@@ -88,6 +100,11 @@ export const REFUSED: Readonly<Record<string, string>> = {
                       · {{ 'server removed' | t }}
                     }
                   </div>
+                  @if (r.restore; as why) {
+                    <div class="mt-0.5 text-[11.5px] text-pretty text-fg3">
+                      {{ why.t | t: why.values }}
+                    </div>
+                  }
                 </div>
                 <div class="flex flex-wrap items-center gap-4">
                   @if (r.state; as s) {
@@ -96,7 +113,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
                       >{{ s.text }}</span
                     >
                   }
-                  @if (!r.deleting) {
+                  @if (!r.deleting && !r.filling) {
                     <button
                       type="button"
                       class="btn btn-sm"
@@ -153,6 +170,14 @@ export const REFUSED: Readonly<Record<string, string>> = {
                 | t: { server: v.nodeName }
             }}
           </p>
+          @if (v.restore?.what === 'replaced') {
+            <p class="my-2 text-amber">
+              {{
+                'It holds what its database had before it was restored: what was written after that backup is nowhere else.'
+                  | t
+              }}
+            </p>
+          }
           @if (v.application; as application) {
             <p class="my-2">
               {{
@@ -190,6 +215,8 @@ export class DetachedVolumes {
         title: volumeTitle(volume),
         use: volumeUse(volume),
         deleting,
+        filling: volume.restore?.what === 'fills',
+        restore: restoreText(volume),
         state: deleting
           ? { text: this.i18n.t('deleting'), color: BLUE }
           : volume.removal
@@ -198,7 +225,9 @@ export class DetachedVolumes {
       };
     }),
   );
-  private readonly following = computed(() => this.rows().some((row) => row.deleting));
+  private readonly following = computed(() =>
+    this.rows().some((row) => row.deleting || row.filling),
+  );
   #loads = 0;
 
   constructor() {

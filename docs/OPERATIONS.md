@@ -16,7 +16,7 @@ They live in `.env`, in the installation directory, which is readable by root on
 
 ## The external monitor
 
-Pick a monitoring service that runs away from the control plane's host and its provider, and that can check an HTTP address with a header, a TLS certificate's expiry, and heartbeats that must keep coming. It alerts the maintainer by email and by a push to the phone.
+Pick a monitoring service that runs away from the control plane's host and its provider, and that can check an HTTP address with a header, a TLS certificate's expiry, and heartbeats that must keep coming. It alerts the operator by email and by a push to the phone.
 
 **Every minute, from outside:**
 
@@ -93,7 +93,7 @@ Fed by the monitor, on a host other than the control plane's and at another prov
 
 The nightly backup and its bucket are in [Back up and restore](INSTALL.md#back-up-and-restore). For a public control plane:
 
-- **The bucket** is at another provider than the host, in an EU region for Shipkeep Cloud. Both providers are sub-processors, named in the privacy policy and the DPA.
+- **The bucket** is at another provider than the host, in a region that the privacy policy allows. Both providers are sub-processors, named in the privacy policy and the DPA.
 - **Its lifecycle** keeps no archive more than 30 days after it was made, copies kept by versioning included: deleted data must leave the archives within 30 days (ADR 0037, section 3).
 - **Its access key** reaches the prefix only. A second key, which can only list and read, serves the drill.
 - **The identity** is kept in two offline copies, away from the host and from each other. Losing both loses every backup.
@@ -139,7 +139,7 @@ Check a message from sign-up in a mailbox at two large providers before the open
 
 ## Settings of a shared control plane
 
-What Shipkeep Cloud sets in `.env`, beyond the settings above. A self-hosted installation needs none of them. Each is described where it is defined.
+What a public service sets in `.env`, beyond the settings above. A self-hosted installation needs none of them. Each is described where it is defined.
 
 | Setting                                                                                              | Shipkeep Cloud                                                                                                                            | Defined in                                                               |
 | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |

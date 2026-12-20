@@ -38,6 +38,9 @@ func backupArgs(command string, extra ...string) []string {
 	return append(append(args, targetArgs()...), extra...)
 }
 
+// refusal is an answer of 409.
+type refusal map[string]any
+
 // backupServer has one database, whose own answer carries `standing`, and answers the rest from
 // `routes`: a list of answers, the last one again and again.
 func backupServer(t *testing.T, standing map[string]any, routes map[string][]any) *harness {
@@ -50,6 +53,10 @@ func backupServer(t *testing.T, standing map[string]any, routes map[string][]any
 		if answers, ok := routes[call]; ok {
 			given := answers[min(asked[call], len(answers)-1)]
 			asked[call]++
+			if problem, ok := given.(refusal); ok {
+				answer(w, http.StatusConflict, problem)
+				return
+			}
 			if given == nil {
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -85,9 +92,11 @@ func TestBackupsAreListedWithWhatHappened(t *testing.T) {
 	long := listOf(waiting, good, aVolumeBackup("copying", nil), orphan)
 	long["truncated"] = true
 	h := backupServer(t, nil, map[string][]any{
-		"GET " + base + "/backups":              {long},
-		"GET " + base + "/backups?deleted=true": {listOf(aBackup("succeeded", map[string]any{"databaseName": "old-db"}))},
-		"GET " + dbPath + "/backups":            {listOf(good)},
+		"GET " + base + "/backups":                             {long},
+		"GET " + base + "/volumes/" + volume1 + "/backups":     {listOf(aVolumeBackup("succeeded", nil))},
+		"GET " + base + "/backups?deleted=true&subject=volume": {listOf(aVolumeBackup("succeeded", nil))},
+		"GET " + base + "/backups?deleted=true":                {listOf(aBackup("succeeded", map[string]any{"databaseName": "old-db"}))},
+		"GET " + dbPath + "/backups":                           {listOf(good)},
 	})
 	for _, one := range []struct {
 		args  []string
@@ -99,6 +108,8 @@ func TestBackupsAreListedWithWhatHappened(t *testing.T) {
 			"volume data files 2026-12-19 02:00 UTC schedule - " + backup1 + " copying",
 			"volume old[2Jfiles - 2026-12-19 02:00 UTC schedule - " + backup1 + " succeeded",
 		}},
+		{[]string{"--volume", volume1}, []string{"volume data files 2026-12-19 02:00 UTC schedule - " + backup1 + " succeeded"}},
+		{[]string{"--deleted", "--kind", "volume"}, []string{"volume data files 2026-12-19 02:00 UTC schedule - " + backup1 + " succeeded"}},
 		{[]string{"--deleted"}, []string{"database old-db - 2026-12-19 02:00 UTC schedule - " + backup1 + " succeeded"}},
 		{[]string{"--database", "orders-db"}, []string{"database orders-db - 2026-12-19 02:00 UTC schedule 3Gi " + backup1 + " succeeded"}},
 	} {
@@ -189,6 +200,8 @@ func TestAScheduleIsShownSetAndRemoved(t *testing.T) {
 		// What is left out stays as it is, instead of going back to a default.
 		{[]string{"--cron", "30 4 * * 1"}, `{"cron":"30 4 * * 1","keep":30}`},
 		{[]string{"--keep", "7"}, `{"cron":"0 2 * * *","keep":7}`},
+		{[]string{"--restore-tests"}, `{"cron":"0 2 * * *","keep":30,"restoreTests":true}`},
+		{[]string{"--restore-tests=false"}, `{"cron":"0 2 * * *","keep":30,"restoreTests":false}`},
 	} {
 		if code := h.run(backupArgs("schedule orders-db", one.args...)...); code != 0 {
 			t.Fatalf("%v: exit %d: %s", one.args, code, h.err.String())
@@ -283,9 +296,13 @@ func TestBackupCommandsRefuseBadInputBeforeAnyRequest(t *testing.T) {
 		"path in the name":    backupArgs("create ../applications"),
 		"path in the ID":      backupArgs("remove ../../nodes", "--confirm", "orders-db"),
 		"no confirmation":     backupArgs("remove " + backup1),
+		"a kind that is not":  backupArgs("list", "--kind", "nodes"),
+		"a volume as a path":  backupArgs("list", "--volume", "../nodes"),
+		"two owners":          backupArgs("list", "--volume", volume1, "--database", "orders-db"),
 		"two kinds of lists":  backupArgs("list", "--database", "orders-db", "--deleted"),
 		"name with a query":   backupArgs("list", "--database", "orders-db?x=1"),
 		"removed and changed": backupArgs("schedule orders-db", "--remove", "--keep", "3"),
+		"removed and tested":  backupArgs("schedule orders-db", "--remove", "--restore-tests"),
 		"nothing kept":        backupArgs("schedule orders-db", "--keep", "0"),
 		"too many kept":       backupArgs("schedule orders-db", "--keep", "366"),
 		"empty schedule":      backupArgs("schedule orders-db", "--cron", ""),
@@ -301,6 +318,63 @@ func TestBackupCommandsRefuseBadInputBeforeAnyRequest(t *testing.T) {
 		h := newHarness(t, func(http.ResponseWriter, *http.Request) {})
 		if code := h.run(args...); code != 2 || len(h.requests) != 0 {
 			t.Errorf("%s: exit %d, sent %v", name, code, h.requests)
+		}
+	}
+}
+
+func TestRestoreTestsSayHowTheyStandAndWhatTheyProve(t *testing.T) {
+	t.Parallel()
+	message := "The archive is not in the bucket any more."
+	noRoom := "The server had no disk space left for the restored data beside what it holds."
+	ended := "2026-12-16T02:05:00Z"
+	for _, one := range []struct {
+		want  string
+		tests map[string]any
+	}{
+		{"off", map[string]any{"enabled": false, "level": "off"}},
+		{"every week, the next test comes with the backup of 2026-12-20 02:00 UTC", map[string]any{
+			"enabled": true, "level": "pending", "nextAt": "2026-12-20T02:00:00Z",
+		}},
+		{"every week, the last test passed 2026-12-16 02:05 UTC", map[string]any{
+			"enabled": true, "level": "current", "lastPassedAt": ended, "last": map[string]any{"state": "passed"},
+		}},
+		// The last test did not run, so the one that passed is not called the last test.
+		{"every week, the last one that passed ended 2026-12-16 02:05 UTC. The last test was not run: " + noRoom, map[string]any{
+			"enabled": true, "level": "current", "lastPassedAt": ended,
+			"last": map[string]any{"state": "skipped", "message": noRoom},
+		}},
+		{"every week, but no test has passed lately", map[string]any{"enabled": true, "level": "late"}},
+		{"every week, and the last backup tested would not come back: " + message, map[string]any{
+			"enabled": true, "level": "failed", "last": map[string]any{"state": "failed", "message": message},
+		}},
+		// An earlier one failed, and the server had no room for the next: each keeps its own reason.
+		{"every week, and the last backup tested would not come back. The last test was not run: " + noRoom, map[string]any{
+			"enabled": true, "level": "failed", "last": map[string]any{"state": "skipped", "message": noRoom},
+		}},
+	} {
+		standing := map[string]any{"lastSucceededAt": nil, "level": "never", "schedule": nil, "restoreTests": one.tests}
+		h := backupServer(t, standing, nil)
+		if code := h.run(backupArgs("schedule orders-db")...); code != 0 || !strings.Contains(h.out.String(), "Restore tests: "+one.want+"\n") {
+			t.Fatalf("exit %d: %q, want %q", code, h.out.String(), one.want)
+		}
+	}
+	tested := func(state string, why any) map[string]any {
+		return aBackup("succeeded", map[string]any{"restoreTest": map[string]any{"state": state, "message": why, "expectedTables": 12}})
+	}
+	uncounted := aBackup("succeeded", map[string]any{"restoreTest": map[string]any{"state": "passed", "message": nil, "expectedTables": nil}})
+	h := backupServer(t, nil, map[string][]any{"GET " + base + "/backups": {listOf(
+		tested("passed", nil), tested("failed", message), tested("skipped", noRoom), tested("running", nil), aBackup("succeeded", nil), uncounted,
+	)}})
+	if code := h.run(backupArgs("list")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")[1:]
+	for index, want := range []string{
+		"succeeded, and a test restored it", "succeeded, but it would not come back: " + message, "succeeded", "succeeded, being tested", "succeeded",
+		"succeeded, and a test restored it; its tables were not compared, as the backup did not record how many it has",
+	} {
+		if !strings.HasSuffix(lines[index], " "+want) {
+			t.Fatalf("line %d = %q, want %q", index, lines[index], want)
 		}
 	}
 }

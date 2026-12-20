@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -31,24 +32,32 @@ type harness struct {
 	requests []string
 	bodies   map[string]string
 	auth     []string
+	// handler answers; a test can put another one around it. It answers one request at a time: after a
+	// connection that it dropped, the next request comes on another one, whose goroutine nothing else
+	// puts after the first.
+	handler http.HandlerFunc
+	turn    sync.Mutex
 }
 
 func newHarness(t *testing.T, handler http.HandlerFunc) *harness {
 	t.Helper()
 	h := &harness{
-		out:    &bytes.Buffer{},
-		err:    &bytes.Buffer{},
-		file:   filepath.Join(t.TempDir(), "shipkeep", "credentials.json"),
-		vars:   map[string]string{},
-		bodies: map[string]string{},
+		out:     &bytes.Buffer{},
+		err:     &bytes.Buffer{},
+		file:    filepath.Join(t.TempDir(), "shipkeep", "credentials.json"),
+		vars:    map[string]string{},
+		bodies:  map[string]string{},
+		handler: handler,
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.turn.Lock()
+		defer h.turn.Unlock()
 		key := r.Method + " " + r.URL.EscapedPath()
 		h.requests = append(h.requests, key)
 		h.auth = append(h.auth, r.Header.Get("Authorization"))
 		body, _ := io.ReadAll(r.Body)
 		h.bodies[key] = string(body)
-		handler(w, r)
+		h.handler(w, r)
 	}))
 	t.Cleanup(server.Close)
 	h.vars["SHIPKEEP_URL"] = server.URL

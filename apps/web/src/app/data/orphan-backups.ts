@@ -12,37 +12,51 @@ import {
 import { AccessApi } from '../access/access-api';
 import { type EnvironmentRef } from '../delivery/delivery-api';
 import { Icon } from '../shell/icon';
-import { T } from '../ui/i18n';
+import { I18n, T } from '../ui/i18n';
 
 import { BackupHistory } from './backup-history';
 import { ago } from './backup-view';
-import { type Backup, DatabaseApi } from './database-api';
+import { type AnyBackup, DatabaseApi } from './database-api';
 import { engineOf } from './database-view';
+import { RestorePanel } from './restore-panel';
+import { VolumeApi } from './volume-api';
 
-/** The backups one deleted database left. */
+/** The backups one deleted database, or one deleted volume, left. */
 interface Left {
   readonly key: string;
   readonly name: string;
   readonly place: string;
   readonly environment: EnvironmentRef;
-  readonly backups: readonly Backup[];
+  readonly backups: readonly AnyBackup[];
   readonly administers: boolean;
 }
 
+/** A database's name, or a volume's with that of its application. */
+const nameOf = ({ databaseName, applicationName, volumeName }: AnyBackup): string =>
+  databaseName ?? [applicationName, volumeName].filter(Boolean).join(' · ');
+
 /**
- * Backups outlive their database (ADR 0038, section 8): those of deleted ones stay listed here until
- * someone deletes them. Nothing shows while there is none.
+ * Backups outlive what they copied (ADR 0038, section 8): those of deleted databases, and of deleted
+ * volumes of applications, stay listed here until someone deletes them. Nothing shows while there is
+ * none.
  */
 @Component({
   selector: 'sk-orphan-backups',
-  imports: [BackupHistory, Icon, T],
+  imports: [BackupHistory, Icon, RestorePanel, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col gap-3 empty:hidden' },
   template: `
     @if (rows().length || unread()) {
       <section class="mt-2 flex flex-col gap-3" aria-labelledby="orphans-title">
         <div>
-          <h2 id="orphans-title" class="sec-title">{{ 'Backups of deleted databases' | t }}</h2>
+          <h2 id="orphans-title" class="sec-title">
+            {{
+              (volumes()
+                ? 'Backups of deleted databases and volumes'
+                : 'Backups of deleted databases'
+              ) | t
+            }}
+          </h2>
           <p class="sec-desc text-pretty">
             {{ 'They stay in your bucket until you delete them, each on its own.' | t }}
           </p>
@@ -78,12 +92,29 @@ interface Left {
                   </button>
                 </div>
                 @if (open() === r.key) {
+                  @if (r.volume) {
+                    <p class="text-[12.5px] text-pretty text-mute2">
+                      {{
+                        'An app of this environment with a volume of this name can take one of them back: its storage section offers them when it restores.'
+                          | t
+                      }}
+                    </p>
+                  }
                   <sk-backup-history
                     [backups]="r.backups"
+                    [restores]="!r.volume"
                     [chart]="false"
+                    [restorePanel]="restore"
                     [removableIn]="r.administers ? r.environment : null"
                     (removed)="load()"
                   />
+                  <ng-template #restore let-backup let-close="close">
+                    <sk-restore-panel
+                      [environment]="r.environment"
+                      [backup]="backup"
+                      (closed)="close()"
+                    />
+                  </ng-template>
                 }
               </li>
             }
@@ -104,7 +135,9 @@ interface Left {
 })
 export class OrphanBackups {
   private readonly api = inject(DatabaseApi);
+  private readonly volumeApi = inject(VolumeApi);
   private readonly access = inject(AccessApi);
+  private readonly i18n = inject(I18n);
   readonly organizationId = input.required<string>();
   private readonly left = signal<readonly Left[]>([]);
   protected readonly unread = signal(false);
@@ -117,7 +150,11 @@ export class OrphanBackups {
       const [latest] = left.backups;
       return {
         ...left,
-        engine: engineOf(latest).title,
+        volume: latest.subject === 'volume',
+        engine:
+          latest.engine !== null && latest.major !== null
+            ? engineOf({ engine: latest.engine, major: latest.major }).title
+            : this.i18n.t('Volume'),
         count: {
           t: good.length === 1 ? '{n} good backup' : '{n} good backups',
           values: { n: good.length },
@@ -126,6 +163,7 @@ export class OrphanBackups {
       };
     }),
   );
+  protected readonly volumes = computed(() => this.rows().some(({ volume }) => volume));
   #loads = 0;
 
   constructor() {
@@ -154,19 +192,24 @@ export class OrphanBackups {
       const left = await Promise.all(
         places.map(async ({ project, environment }): Promise<readonly Left[]> => {
           const ref = { organizationId, projectId: project.id, environmentId: environment.id };
-          const { items: orphans, truncated } = await this.api.orphanBackups(ref);
-          if (truncated) cut.push(`${project.name} · ${environment.name}`);
+          const [databases, volumes] = await Promise.all([
+            this.api.orphanBackups(ref),
+            this.volumeApi.leftByDeleted(ref),
+          ]);
+          if (databases.truncated || volumes.truncated)
+            cut.push(`${project.name} · ${environment.name}`);
+          const orphans: readonly AnyBackup[] = [...databases.items, ...volumes.items];
           if (!orphans.length) return [];
           const administers = await this.access.administers(ref);
           // Two deleted databases may have had one name: each has its own folder in the bucket.
-          const byDatabase = new Map<string, Backup[]>();
+          const byDatabase = new Map<string, AnyBackup[]>();
           for (const backup of orphans) {
             const folder = backup.destination.objectKey.split('/').at(-2) ?? '';
             byDatabase.set(folder, [...(byDatabase.get(folder) ?? []), backup]);
           }
           return [...byDatabase].map(([key, backups]) => ({
             key: `${environment.id}/${key}`,
-            name: backups[0].databaseName,
+            name: nameOf(backups[0]),
             place: `${project.name} · ${environment.name}`,
             environment: ref,
             backups,

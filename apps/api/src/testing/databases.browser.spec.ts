@@ -19,6 +19,7 @@ import {
   submit,
 } from './browser-identity';
 import { enrollTestNode } from './enroll-test-node';
+import { keepConnected } from './keep-connected';
 import { MemoryBackupStorage } from './memory-backup-storage';
 
 // Browser-only globals, inside callbacks serialized into Chromium.
@@ -31,11 +32,13 @@ const GIB = 2 ** 30;
 describe('managed databases in Chromium', () => {
   let fixture: Awaited<ReturnType<typeof browserApp>>;
   let close: (() => Promise<void>) | undefined;
+  const disconnects: (() => void)[] = [];
   beforeAll(async () => {
     fixture = await browserApp([{ token: BACKUP_STORAGE, value: new MemoryBackupStorage() }]);
     close = fixture.close;
   });
   afterAll(async () => {
+    for (const disconnect of disconnects) disconnect();
     await close?.();
   });
 
@@ -62,6 +65,7 @@ describe('managed databases in Chromium', () => {
         },
       },
     );
+    disconnects.push(keepConnected(fixture.app, organizationId, [nodeId]));
     const scope = { organizationId, projectId: uuidv7(), environmentId: uuidv7() };
     await database().runTenant(organizationId, async () => {
       const { client } = database();
@@ -135,6 +139,72 @@ describe('managed databases in Chromium', () => {
     });
     return id;
   }
+  /** The storage its backups go to, as an administrator connects it. Returns its id. */
+  const addStorage = (organizationId: string): Promise<string> =>
+    database().runTenant(organizationId, async () => {
+      const store = fixture.app.get<BackupTargetStore>(BACKUP_TARGET_STORE);
+      const target = await store.insert(
+        organizationId,
+        {
+          name: 'backups-par',
+          endpoint: 'https://s3.example.com',
+          region: 'fr-par',
+          bucket: 'atelier-nord-backups',
+          prefix: 'shipkeep/',
+          pathStyle: true,
+          retention: 'shipkeep',
+          isDefault: true,
+        },
+        {
+          credentials: {
+            accessKeyId: 'FAKEKEY',
+            secretAccessKey: new Secret('sk_test_fake_backup_secret'),
+          },
+          keys: {
+            recipient: `age1pq1${'q'.repeat(1952)}`,
+            identity: new Secret('AGE-SECRET-KEY-PQ-1FAKE'),
+          },
+        },
+        new Date(),
+      );
+      return target.id;
+    });
+  /** A backup that succeeded. A null `databaseId` is that of a database deleted since. */
+  const addBackup = (
+    { nodeId: _, ...scope }: Awaited<ReturnType<typeof organization>>,
+    of: { databaseId: string | null; databaseName: string; targetId?: string },
+  ) => {
+    const now = new Date();
+    return database().runTenant(scope.organizationId, () =>
+      database().client.backup.create({
+        data: {
+          id: uuidv7(),
+          ...scope,
+          ...of,
+          subject: 'database',
+          engine: 'postgresql',
+          major: '18',
+          cpuMillis: 1000,
+          memoryBytes: BigInt(GIB),
+          diskBytes: BigInt(10 * GIB),
+          endpoint: 'https://s3.example.com',
+          bucket: 'atelier-nord-backups',
+          objectKey: `databases/${of.databaseName}-1/x.dump.age`,
+          state: 'succeeded',
+          attempt: 1,
+          uploadId: 'upload-fixture',
+          secretEnc: Buffer.from('fake'),
+          partSizeBytes: 16 * 2 ** 20,
+          sizeBytes: BigInt(2 * GIB),
+          sha256: 'a'.repeat(64),
+          parts: 128,
+          createdAt: now,
+          updatedAt: now,
+          endedAt: now,
+        },
+      }),
+    );
+  };
   const settle = (organizationId: string, id: string, state: string, failure: string | null) =>
     database().runTenant(organizationId, () =>
       database().client.database.update({
@@ -237,9 +307,16 @@ describe('managed databases in Chromium', () => {
       await change({ state: 'running', previousImage: null });
       await page.getByRole('button', { name: 'Change the password', exact: true }).waitFor();
       await enter('Change the password');
-      await page.getByRole('radio', { name: 'It leaked' }).check();
+      await readable(page);
+      await page.locator('#password-title + fieldset ~ div button[type=submit]').focus();
+      await page.keyboard.press('Enter');
+      await state('changing its password');
+      // It turns out that it leaked: this one is cut short.
+      await enter('It leaked: change the password at once');
+      await page.getByRole('heading', { name: 'The password leaked' }).waitFor();
       await readable(page);
       await enter('Change the password');
+      await page.getByRole('heading', { name: 'The password leaked' }).waitFor({ state: 'hidden' });
       await state('changing its password');
       await change({
         state: 'running',
@@ -296,32 +373,7 @@ describe('managed databases in Chromium', () => {
       await enter('Back up');
       const alert = page.getByRole('alert').filter({ hasText: 'no backup storage yet' });
       await alert.getByRole('link', { name: 'Integrations', exact: true }).waitFor();
-      await database().runTenant(organizationId, () =>
-        fixture.app.get<BackupTargetStore>(BACKUP_TARGET_STORE).insert(
-          organizationId,
-          {
-            name: 'backups-par',
-            endpoint: 'https://s3.example.com',
-            region: 'fr-par',
-            bucket: 'atelier-nord-backups',
-            prefix: 'shipkeep/',
-            pathStyle: true,
-            retention: 'shipkeep',
-            isDefault: true,
-          },
-          {
-            credentials: {
-              accessKeyId: 'FAKEKEY',
-              secretAccessKey: new Secret('sk_test_fake_backup_secret'),
-            },
-            keys: {
-              recipient: `age1pq1${'q'.repeat(1952)}`,
-              identity: new Secret('AGE-SECRET-KEY-PQ-1FAKE'),
-            },
-          },
-          new Date(),
-        ),
-      );
+      await addStorage(organizationId);
       await enter('Back up');
       await page.getByRole('heading', { name: 'Backups', level: 2 }).waitFor();
       const history = page.getByRole('list', { name: 'Backups', exact: true });
@@ -333,10 +385,68 @@ describe('managed databases in Chromium', () => {
       await page.getByLabel('How often', { exact: true }).selectOption({ label: 'Every week' });
       await page.getByLabel('Day', { exact: true }).selectOption({ label: 'Monday' });
       await page.getByLabel('Time (UTC)', { exact: true }).fill('03:30');
+      const tests = page.getByRole('checkbox', { name: /^Restore one into a scratch database/ });
+      expect(await tests.isChecked()).toBe(false);
+      await tests.focus();
+      await page.keyboard.press('Space');
       await page.getByLabel('Backups kept', { exact: true }).fill('8');
       await readable(page);
       await page.keyboard.press('Enter');
       await page.getByText('every Monday at 03:30 UTC', { exact: true }).waitFor();
+      await page.getByText('every week, the next test comes with', { exact: false }).waitFor();
+      const [backup] = await database().runTenant(organizationId, () =>
+        database().client.backup.findMany({ where: { databaseId: id } }),
+      );
+      // Its server made the backup, then could not read it back, then could.
+      const tested = (state: string, reason: string | null) =>
+        database().runTenant(organizationId, async () => {
+          const { client } = database();
+          const now = new Date();
+          await client.backup.update({
+            where: { id: backup.id },
+            data: {
+              state: 'succeeded',
+              uploadId: 'upload-fixture',
+              sizeBytes: BigInt(GIB),
+              sha256: 'a'.repeat(64),
+              parts: 64,
+              endedAt: now,
+            },
+          });
+          const result = { state, reason, expectedTables: 12n, endedAt: now, clearedAt: now };
+          const name = `sk-test-${backup.id.slice(-12)}`;
+          await client.restoreTest.upsert({
+            where: { backupId: backup.id },
+            update: result,
+            create: {
+              ...result,
+              backupId: backup.id,
+              organizationId,
+              databaseId: id,
+              nodeId: place.nodeId,
+              container: name,
+              volume: name,
+              cpuMillis: 1000,
+              memoryBytes: BigInt(GIB),
+              diskBytes: BigInt(GIB),
+              createdAt: now,
+              updatedAt: now,
+            },
+          });
+        });
+      await tested('failed', 'archive_missing');
+      await page.reload();
+      await page
+        .getByRole('alert')
+        .getByText('The archive is not in the bucket any more.', { exact: false })
+        .waitFor();
+      await history.getByText('would not come back', { exact: true }).waitFor();
+      await readable(page);
+      await tested('passed', null);
+      await page.reload();
+      await history.getByText('encrypted, verified', { exact: true }).waitFor();
+      await page.getByText('every week, the last test passed just now', { exact: true }).waitFor();
+      await readable(page);
       await page.getByText('the 8 latest automatic ones', { exact: false }).waitFor();
       // This account owns the organization, so it may also take the schedule away.
       await enter('Remove the schedule');
@@ -365,39 +475,8 @@ describe('managed databases in Chromium', () => {
       const place = await organization(page, 'atelier-deletes');
       const { nodeId: _, ...scope } = place;
       const id = await add(place, 'pg-factures');
-      const now = new Date();
-      await database().runTenant(scope.organizationId, () =>
-        database().client.backup.createMany({
-          data: [
-            { databaseId: id, databaseName: 'pg-factures' },
-            { databaseId: null, databaseName: 'pg-ancienne' },
-          ].map((of) => ({
-            id: uuidv7(),
-            ...scope,
-            ...of,
-            subject: 'database',
-            engine: 'postgresql',
-            major: '18',
-            cpuMillis: 1000,
-            memoryBytes: BigInt(GIB),
-            diskBytes: BigInt(10 * GIB),
-            endpoint: 'https://s3.example.com',
-            bucket: 'atelier-nord-backups',
-            objectKey: `databases/${of.databaseName}-1/x.dump.age`,
-            state: 'succeeded',
-            attempt: 1,
-            uploadId: 'upload-fixture',
-            secretEnc: Buffer.from('fake'),
-            partSizeBytes: 16 * 2 ** 20,
-            sizeBytes: BigInt(2 * GIB),
-            sha256: 'a'.repeat(64),
-            parts: 128,
-            createdAt: now,
-            updatedAt: now,
-            endedAt: now,
-          })),
-        }),
-      );
+      await addBackup(place, { databaseId: id, databaseName: 'pg-factures' });
+      await addBackup(place, { databaseId: null, databaseName: 'pg-ancienne' });
       const erase = async (name: string) => {
         const opener = page.getByRole('button', { name: /^Delete the backup of / }).first();
         const dialog = page.getByRole('alertdialog');
@@ -415,6 +494,7 @@ describe('managed databases in Chromium', () => {
         await dialog.getByText('its archive stays in the bucket atelier-nord-backups').waitFor();
         await readable(page);
         await dialog.getByRole('textbox', { name: 'Database name' }).fill(name);
+        await dialog.locator('button[type=submit]:enabled').waitFor();
         await page.keyboard.press('Enter');
         await dialog.waitFor({ state: 'detached' });
       };
@@ -431,6 +511,135 @@ describe('managed databases in Chromium', () => {
       await readable(page);
       await erase('pg-ancienne');
       await orphans.waitFor({ state: 'detached' });
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('restores a backup into a new database, from the list and for a deleted one', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'restores-databases@example.com');
+      const place = await organization(page, 'atelier-restores');
+      const { organizationId } = place;
+      const databaseId = await add(place, 'pg-factures');
+      const targetId = await addStorage(organizationId);
+      await addBackup(place, { databaseId, databaseName: 'pg-factures', targetId });
+      await addBackup(place, { databaseId: null, databaseName: 'pg-ancienne', targetId });
+      const enter = async (within: Page | ReturnType<Page['getByRole']>, name: string | RegExp) => {
+        await within.getByRole('button', { name, exact: true }).focus();
+        await page.keyboard.press('Enter');
+      };
+      const status = page.getByRole('status');
+
+      await page.goto(`/orgs/${organizationId}/databases`);
+      const panel = page.getByRole('region', { name: 'Restoring', exact: true });
+      await panel.getByText('Choose a backup.', { exact: false }).waitFor();
+      await enter(page, /^Restore the backup of /);
+      // The keyboard goes on in the panel, and comes back when it is given up.
+      await expect
+        .poll(() => page.evaluate<string>('document.activeElement.id'))
+        .toBe('restore-title');
+      for (const next of ['To a new database', 'In place', 'Change its name, place or size']) {
+        await page.keyboard.press('Tab');
+        expect(await page.evaluate<string>('document.activeElement.textContent.trim()')).toBe(next);
+      }
+      await readable(page);
+      await page.keyboard.press('Enter');
+      await panel.getByLabel('Name', { exact: true }).waitFor();
+      await readable(page);
+      await enter(panel, 'Cancel');
+      expect(
+        await page.evaluate<string>("document.activeElement.getAttribute('aria-label')"),
+      ).toMatch(/^Restore the backup of /);
+      await page.keyboard.press('Enter');
+      await enter(panel, 'Create pg-factures-restore');
+      await page.getByRole('heading', { name: 'pg-factures-restore', level: 1 }).waitFor();
+      await status.getByText('being restored', { exact: true }).waitFor();
+      await status.getByText('It is being filled with its backup', { exact: false }).waitFor();
+      await readable(page);
+
+      await page.goto(`/orgs/${organizationId}/databases`);
+      const orphans = page.getByRole('region', { name: 'Backups of deleted databases' });
+      await enter(orphans, 'Backups of pg-ancienne');
+      await enter(orphans, /^Restore the backup of /);
+      const form = orphans.getByRole('region', { name: 'Restoring', exact: true });
+      await enter(form, 'Change its name, place or size');
+      // The name is the one of the first restore: refused, then changed right there.
+      const name = form.getByLabel('Name', { exact: true });
+      await name.fill('pg-factures-restore');
+      await enter(form, 'Create pg-factures-restore');
+      await form.getByText('already has this name').waitFor();
+      await readable(page);
+      await name.fill('pg-ancienne');
+      await form.locator('button[type=submit]:enabled').waitFor();
+      await page.keyboard.press('Enter');
+      await page.getByRole('heading', { name: 'pg-ancienne', level: 1 }).waitFor();
+      await status.getByText('being restored', { exact: true }).waitFor();
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('restores a backup in place of a database on its name, from the keyboard', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'restores-in-place@example.com');
+      const place = await organization(page, 'atelier-in-place');
+      const { organizationId, projectId, environmentId } = place;
+      const databaseId = await add(place, 'pg-factures');
+      const targetId = await addStorage(organizationId);
+      await addBackup(place, { databaseId, databaseName: 'pg-factures', targetId });
+      await page.goto(
+        `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}/databases/${databaseId}?section=backups`,
+      );
+      const enter = async (name: string | RegExp) => {
+        await page.getByRole('button', { name, exact: true }).focus();
+        await page.keyboard.press('Enter');
+      };
+      await enter(/^Restore the backup of /);
+      await enter('In place');
+      const panel = page.getByRole('region', { name: 'Restoring', exact: true });
+      await panel.getByText('edge-1 needs room for both', { exact: false }).waitFor();
+      await readable(page);
+      const name = panel.getByRole('textbox', { name: /^Type this name to confirm/ });
+      await name.fill('pg-facture');
+      await page.keyboard.press('Enter');
+      expect(await panel.getByRole('button', { name: 'Restore in place' }).isDisabled()).toBe(true);
+      await name.fill('pg-factures');
+      await readable(page);
+      await page.keyboard.press('Enter');
+      const status = page.getByRole('status');
+      await status.getByText('A backup is being restored beside it', { exact: false }).waitFor();
+      await status.getByText('live', { exact: true }).waitFor();
+      expect(await page.getByRole('button', { name: 'Restart', exact: true }).count()).toBe(0);
+      await readable(page);
+
+      // Its server answers: it did not hold, then it did and one application stayed behind.
+      const ends = (data: Record<string, unknown>) =>
+        database().runTenant(organizationId, () =>
+          database().client.restore.updateMany({
+            where: { databaseId },
+            data: { endedAt: new Date(), ...data },
+          }),
+        );
+      await ends({
+        state: 'failed',
+        failure: 'The backup was not restored: the archive is not in the bucket.',
+      });
+      await page.reload();
+      await status
+        .getByText('did not hold: this database has the data it had.', { exact: false })
+        .waitFor();
+      await page.getByRole('button', { name: 'Restart', exact: true }).waitFor();
+      await readable(page);
+      const left = { id: uuidv7(), name: 'worker-mails', reason: 'volumes', message: 'unused' };
+      await ends({ state: 'incomplete', failure: 'unused', applications: [left] });
+      await page.reload();
+      await status.getByText('its volumes are on another server', { exact: true }).waitFor();
+      await readable(page);
     } finally {
       await context.close();
     }
@@ -467,6 +676,19 @@ describe('managed databases in Chromium', () => {
       await page.getByLabel('Name', { exact: true }).fill('pg-factures');
       await create.click();
       await alert.getByText('already has this name').waitFor();
+
+      // Another engine, chosen with the arrows: its versions and its least memory come with it.
+      await page.getByRole('radio', { name: 'PostgreSQL' }).focus();
+      await page.keyboard.press('ArrowDown');
+      expect(await page.getByRole('radio', { name: 'MySQL' }).isChecked()).toBe(true);
+      await page.getByLabel('Version', { exact: true }).selectOption('8.4');
+      await page.getByText('From 0.5 to 1024').waitFor();
+      await readable(page);
+      await page.getByLabel('Name', { exact: true }).fill('mysql-boutique');
+      await create.focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('heading', { name: 'mysql-boutique', level: 1 }).waitFor();
+      await page.getByText('MySQL 8.4 ·').waitFor();
     } finally {
       await context.close();
     }
