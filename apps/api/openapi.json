@@ -7756,6 +7756,82 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/delete": {
+      "post": {
+        "operationId": "deleteDatabase",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteDatabaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDeletionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/metrics": {
       "get": {
         "operationId": "applicationMetrics",
@@ -10565,6 +10641,7 @@
               "node.container.remove",
               "application.delete",
               "volume.remove",
+              "database.delete",
               "backup_target.delete",
               "organization.delete"
             ]
@@ -14148,6 +14225,62 @@
           "image"
         ]
       },
+      "RotationApplicationDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "deployment_failed",
+              "maintenance",
+              "quota",
+              "other"
+            ],
+            "description": "Why it still has the old password."
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ]
+      },
+      "RotationProblemDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "password_not_set",
+              "password_unknown",
+              "applications_left",
+              "applications_cut",
+              "old_password_kept"
+            ],
+            "description": "`password_not_set`: the current password works. `password_unknown`: after a leak, its server did not say whether the new one was set. `applications_left`: the old one works, since these applications use it. `applications_cut`: it does not, and they still use it. `old_password_kept`: no application uses it, and it was not removed."
+          },
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RotationApplicationDto"
+            }
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What its server answered, in the words of `failure`."
+          }
+        },
+        "required": [
+          "code",
+          "applications",
+          "detail"
+        ]
+      },
       "DatabaseServerDto": {
         "type": "object",
         "properties": {
@@ -14316,11 +14449,12 @@
               "stopping",
               "updating",
               "rotating",
+              "deleting",
               "running",
               "stopped",
               "failed"
             ],
-            "description": "creating, starting, restarting, stopping, updating and rotating are under way; the database keeps running while it rotates. After failed, start tries again."
+            "description": "creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again."
           },
           "failure": {
             "type": [
@@ -14353,6 +14487,17 @@
               "null"
             ],
             "description": "Why the last rotation of its password did not finish, with the applications concerned."
+          },
+          "rotationProblem": {
+            "description": "What `rotationFailure` says, as a code and a list.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RotationProblemDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "address": {
             "type": "string",
@@ -14396,6 +14541,7 @@
           "update",
           "updateFailure",
           "rotationFailure",
+          "rotationProblem",
           "address",
           "port",
           "server",
@@ -14482,6 +14628,31 @@
             "default": false
           }
         }
+      },
+      "DeleteDatabaseDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Confirmation token for `database.delete` on this database (SPEC 3.6)."
+          }
+        },
+        "required": [
+          "confirmation"
+        ]
+      },
+      "DatabaseDeletionDto": {
+        "type": "object",
+        "properties": {
+          "deletesData": {
+            "type": "boolean",
+            "description": "True: its server is asked to delete the data, and the database is `deleting` until it is gone. False: its server was removed from Shipkeep before, so only its records were deleted, and the data stays on that disk. Backups stay in both cases."
+          }
+        },
+        "required": [
+          "deletesData"
+        ]
       },
       "MetricPointDto": {
         "type": "object",

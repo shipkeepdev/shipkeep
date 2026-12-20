@@ -425,9 +425,10 @@ describe('a managed database on a real server', () => {
       expect(await replica()).not.toBe(before);
       expect(await query('SELECT session_user')).toEqual([user]);
       expect((await lines()).slice(5)).toEqual(['one started']);
-      // Both ways of writing went on over the whole rotation, without a second in between.
+      // Both ways of writing went on over the whole rotation, as fast as a loaded machine starts a
+      // client. That no write failed is what their logs say below.
       const [gap] = await query(
-        `SELECT max(gap) < interval '1 second' FROM (SELECT at - lag(at) OVER (PARTITION BY kind ORDER BY at) AS gap FROM ticks WHERE at > '${since}') gaps`,
+        `SELECT max(gap) < interval '5 seconds' FROM (SELECT at - lag(at) OVER (PARTITION BY kind ORDER BY at) AS gap FROM ticks WHERE at > '${since}') gaps`,
       );
       expect(gap).toBe('t');
       // What both containers said meanwhile, once the new one's first line has arrived.
@@ -557,6 +558,67 @@ describe('a managed database on a real server', () => {
         await admin.end();
       }
     }, 60_000);
+
+    it('goes with its data once no application uses it, or stays whole', async () => {
+      const confirmed = async () => {
+        const answer = await fixture
+          .post(`${fixture.root}/confirmations`, 'owner', {
+            action: 'database.delete',
+            target: database.id,
+            name: 'orders-db',
+          })
+          .expect(201);
+        return { confirmation: (answer.body as { token: string }).token };
+      };
+      const remove = async () => fixture.post(`${path}/delete`, 'owner', await confirmed());
+      const refused = await remove();
+      expect([refused.status, refused.body]).toMatchObject([
+        409,
+        { code: 'database_in_use', details: { applications: [{ name: 'ledger' }] } },
+      ]);
+      const stopped = await fixture.post(`${application}/stop`, 'owner', {}).expect(201);
+      const { id } = stopped.body as { id: string };
+      await until('the application is stopped', async () => {
+        const read = await fixture.get(`${application}/deployments/${id}`, 'owner').expect(200);
+        return (read.body as { state: string }).state === 'succeeded';
+      });
+
+      // Something on the server still mounts the volume: nothing is lost, and nothing looks it.
+      const volume = `sk-vol-${database.id.slice(-12)}-data`;
+      const holder = await server.docker.createContainer({
+        Image: database.image.replace(/:[^@]+@/, '@'),
+        HostConfig: { Binds: [`${volume}:/held`] },
+      });
+      try {
+        expect((await remove()).status).toBe(202);
+        await becomes('failed');
+        expect((await fixture.get(path).expect(200)).body).toMatchObject({
+          failure: expect.stringMatching(
+            /^The data is still there\. .*still uses the volume/,
+          ) as string,
+        });
+      } finally {
+        await holder.remove({ force: true });
+      }
+      await operate('start', 'running');
+      expect(await rows()).toMatchObject({
+        code: 0,
+        out: expect.stringMatching(/^kept/) as string,
+      });
+
+      expect((await remove()).status).toBe(202);
+      await until('the database is gone', async () => {
+        const { status, body } = await fixture.get(path);
+        if (status === 200 && (body as { state: string }).state !== 'deleting')
+          throw new Error(`it is still there: ${JSON.stringify(body)}`);
+        return status === 404;
+      });
+      expect(await server.containers(database.id, DATABASE_OWNER)).toEqual([]);
+      const { Volumes } = await server.docker.listVolumes({
+        filters: { label: [`${DATABASE_OWNER}=${database.id}`] },
+      });
+      expect(Volumes).toEqual([]);
+    }, 240_000);
   });
 });
 

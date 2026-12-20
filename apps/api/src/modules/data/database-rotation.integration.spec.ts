@@ -199,6 +199,11 @@ describe('the rotation of a database password with PostgreSQL', () => {
       failure: null,
       rotationFailure:
         'The previous password still works, since these applications use it: web (It is not healthy.). Deploy them, then rotate again to remove it.',
+      rotationProblem: {
+        code: 'applications_left',
+        applications: [{ name: 'web', reason: 'deployment_failed' }],
+        detail: null,
+      },
     });
     const before = await logins();
     expect(before.map(({ name }) => name)).toEqual(['app_2', 'app']);
@@ -210,7 +215,35 @@ describe('the rotation of a database password with PostgreSQL', () => {
     await ends(again.application_id, again.id, again.release_id);
     expect(await agent()).toEqual({ outcome: 'done', sets: [['app_2']] });
     expect((await logins())[0].password.expose()).toBe(before[0].password.expose());
-    expect(await read()).toMatchObject({ rotationFailure: null });
+    expect(await read()).toMatchObject({ rotationFailure: null, rotationProblem: null });
+  });
+
+  it('says why an application in maintenance keeps the old password', async () => {
+    const maintenance = (change: string | null) =>
+      admin.query(
+        `UPDATE deployments SET plan_maintenance = $1 WHERE id = (
+           SELECT d.id FROM deployments d JOIN applications a ON a.id = d.application_id
+           WHERE a.name = 'web' AND d.state = 'succeeded' ORDER BY d.finished_at DESC LIMIT 1)`,
+        [change],
+      );
+    await maintenance('enter');
+    await rotate().expect(200);
+    expect((await agent()).outcome).toBe('done');
+    expect(await read()).toMatchObject({
+      rotationFailure: expect.stringMatching(/: web \(The application is in maintenance/) as string,
+      rotationProblem: {
+        code: 'applications_left',
+        applications: [{ name: 'web', reason: 'maintenance' }],
+      },
+    });
+    expect(await asked()).toEqual([]);
+    await maintenance(null);
+    await rotate().expect(200);
+    await agent();
+    const [deployment] = await asked();
+    await ends(deployment.application_id, deployment.id, deployment.release_id);
+    expect((await agent()).outcome).toBe('done');
+    expect(await logins()).toHaveLength(1);
   });
 
   it('gives nobody a password the engine refused', async () => {
@@ -226,9 +259,11 @@ describe('the rotation of a database password with PostgreSQL', () => {
 
   it('after a leak, has the engine refuse the old password before any deployment', async () => {
     await rotate({ immediately: 'yes' }).expect(400);
+    const [{ name: leaked }] = await logins();
+    const next = leaked === 'app' ? 'app_2' : 'app';
     await rotate({ immediately: true }).expect(200);
-    expect(await agent()).toEqual({ outcome: 'wait', sets: [['app']] });
-    expect(await logins()).toMatchObject([{ name: 'app', retiredAt: null }]);
+    expect(await agent()).toEqual({ outcome: 'wait', sets: [[next]] });
+    expect(await logins()).toMatchObject([{ name: next, retiredAt: null }]);
     const [deployment] = await asked();
     await ends(deployment.application_id, deployment.id, deployment.release_id);
     expect(await agent()).toEqual({ outcome: 'done', sets: [] });
@@ -242,6 +277,8 @@ describe('the rotation of a database password with PostgreSQL', () => {
     expect(events.map(({ action }) => action)).toEqual(
       [
         'rotated',
+        'rotated',
+        'rotation_incomplete',
         'rotated',
         'rotation_incomplete',
         'rotated',

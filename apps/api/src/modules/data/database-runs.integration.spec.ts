@@ -79,6 +79,7 @@ describe('the runs of a database with PostgreSQL', () => {
       updateFailure: null,
       rotationCuts: false,
       rotationFailure: null,
+      rotationProblem: null,
       createdAt: now,
       updatedAt: now,
     };

@@ -169,17 +169,32 @@ describe('database tables against PostgreSQL', () => {
     ).rejects.toMatchObject({ constraint: 'database_logins_database_fkey' });
   });
 
-  it('lets the runtime role delete no database, nor change a password in place', async () => {
+  it('never changes a password in place', async () => {
     const own = await database();
     await mine(() => insertRow(runtime, 'database_logins', login(own.id)));
-    for (const statement of [
-      'DELETE FROM databases',
-      "UPDATE database_logins SET password_enc = ''",
-    ])
-      await expect(mine(() => runtime.query(statement))).rejects.toMatchObject({
-        code: '42501',
-        message: expect.stringMatching(/^permission denied/) as string,
-      });
+    await expect(
+      mine(() => runtime.query("UPDATE database_logins SET password_enc = ''")),
+    ).rejects.toMatchObject({
+      code: '42501',
+      message: expect.stringMatching(/^permission denied/) as string,
+    });
+  });
+
+  it('lets a database go only once its deletion was confirmed, with its logins', async () => {
+    const own = await database();
+    await mine(() => insertRow(runtime, 'database_logins', login(own.id)));
+    const remove = async () => {
+      await mine(() => runtime.query('DELETE FROM databases WHERE id = $1', [own.id]));
+      const left = async (table: string, column: string) =>
+        (await admin.query(`SELECT 1 FROM ${table} WHERE ${column} = $1`, [own.id])).rowCount;
+      return [await left('databases', 'id'), await left('database_logins', 'database_id')];
+    };
+    for (const state of ['running', 'stopped']) {
+      await admin.query('UPDATE databases SET state = $2 WHERE id = $1', [own.id, state]);
+      expect(await remove(), state).toEqual([1, 1]);
+    }
+    await admin.query("UPDATE databases SET state = 'deleting' WHERE id = $1", [own.id]);
+    expect(await remove()).toEqual([0, 0]);
   });
 
   it.each([
