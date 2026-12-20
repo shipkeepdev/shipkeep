@@ -77,6 +77,6 @@ RUN mkdir -p /var/lib/shipkeep /var/lib/shipkeep-registry \
   && chmod 700 /var/lib/shipkeep && chmod 755 /var/lib/shipkeep-registry
 USER node
 EXPOSE 3000 7443
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --start-interval=2s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.API_PORT || 3000) + '/api/v1/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 CMD ["node", "main.js"]

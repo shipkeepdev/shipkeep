@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-23
+- Amended: 2026-12-20, the control plane's own machine runs its upgrade, which starts the new release on hold (#240)
 
 ## Context
 
@@ -84,30 +85,29 @@ Two choices shape this record:
 - The agent needs what every server needs, Ubuntu 24.04 with systemd and Docker API 1.47, while the control plane alone runs on any Linux with Docker. Elsewhere, the installer installs the control plane without an agent and says so; that control plane is upgraded by hand (SPEC, "Open questions").
 - An agent accepts `UpgradeControlPlane` only with that role, which is set in its local configuration by the installer, not by the control plane.
 
-**The agent drives Docker Compose with fixed arguments.** It runs `docker compose` with an argv the agent builds, never a shell (CLAUDE.md rule 1).
+**Amended on 2026-12-20: the agent verifies, and the machine's own service upgrades.** This section first had the agent run `docker compose` itself. Two things spoke against it. The agent would have needed to write in `/opt/shipkeep` and to read the passwords in `.env`. And nobody could have asked it to finish an upgrade that was cut short, since the control plane that sends the actions is stopped by then. So:
 
-- The binary path is fixed.
-- The project directory is the fixed `/opt/shipkeep`.
-- The files are the ones Docker Compose recorded on the running containers, as `backup.sh` does.
-- The subcommands are a closed list: `pull`, `up -d --wait`, `stop`, `run --rm backup …`, `exec -T postgres pg_dump …`.
+- **The agent** downloads the bundle of the version, checks its signature (section 1), and leaves it with a request in `/var/lib/shipkeep/control-plane`, a folder of its own. It executes nothing on the host (CLAUDE.md rule 3), and its unit does not change.
+- **`shipkeep-upgrade.service`**, root's, runs `upgrade.sh --requested` when a request appears, and a minute after each boot. It copies the request before reading it, follows no link there, checks the digest of the bundle again, and writes its answer where the agent reads it, `/var/lib/shipkeep-upgrade`.
+- **By hand**, the same script of an unpacked bundle does the same upgrade, with the same way back. A machine without an agent has it too.
 
-Its unit gets `/opt/shipkeep` in `ReadWritePaths`, on that machine only. `.env` becomes readable by the `shipkeep` group. The agent is root-equivalent through Docker already (THREAT_MODEL), so this gives it no new power.
+A request gives an agent nothing it did not have: it is root-equivalent through Docker already (THREAT_MODEL).
 
-**The image is a file the agent writes.** `SHIPKEEP_IMAGE` moves from `.env` to `image.env`, which the agent writes and Compose reads with a second `--env-file`. The passwords stay in `.env`, which the agent only reads.
+**A bundle names its image in its own `compose.yml`.** `.env` named it before, so that replacing the files without changing that line, or the reverse, ran one release's image with another's files. Now the files are the release, and `.env`, with the passwords, is never written.
 
-**The procedure follows ARCHITECTURE section 5:**
+**The new release starts on hold first.** With `SHIPKEEP_HOLD=upgrade`, the control plane runs its migrations, opens its database, its keys and its agent gateway, and then serves nobody: it answers `503` to every request but its health, refuses agents, and runs no job. Nothing is written but by the migrations, and nothing is sent to any server. Going back to the copy of the database therefore loses nothing, whatever was under way, so an upgrade does not wait for deployments to end: the agents keep the results they could not report.
 
-1. **Verify.** Download the control plane bundle of the version (`shipkeep-control-plane_<version>.tar.gz`) and its Sigstore bundle, with the rules of section 1. Check the image reference it names, which is pinned by digest, against the reference in the action. Check that the disk has room for a second copy of the database.
-2. **Snapshot, with nothing writing.**
-   - Close the public entry: on a single machine, the agent serves the maintenance page (ADR 0025) on the control plane's own route, which it keeps; on a separate machine, it stops the Compose Caddy. Then stop the control plane, and end any session still open on its database, as the restore of ADR 0026 does. Nothing writes to the database from then on, and PostgreSQL can copy it.
-   - Only then, with no request able to start one, check in the database that no deployment is active. If one is, start the control plane again, reopen the entry and refuse: the upgrade is asked again once the deployment ended.
-   - Copy the database inside PostgreSQL, as `shipkeep_before_upgrade_<time>` (`CREATE DATABASE … TEMPLATE shipkeep`). The copy never leaves the database server, is never a file in clear, and needs no key to come back. Keep the key-encryption key as `kek.before-upgrade-<time>`, and the current `compose.yml`, `image.env` and `Caddyfile`, under `/var/lib/shipkeep/upgrades/<time>/`.
-   - When a backup key is on the server (ADR 0026), also take an instance backup there, for the operator: it is not what the rollback uses, since its identity is kept off the server.
-3. **Upgrade.** Write the bundle's files and the new `image.env`, then run `pull` and `up -d --wait` for every service but the public entry. Migrations run in the `migrate` step, as on every start.
-4. **Check, still closed to users.** `/api/v1/health`, reached by the agent on the machine, must answer 200 with the new version within 5 minutes, and the agent gateway must accept agents again. Only then does the agent open the public entry again (the route back to the control plane, or the Compose Caddy started). Until then, no user request writes anything. Agents may still write during the check: heartbeats and facts, which a rollback undoes and the next heartbeats rebuild. No agent action runs in that window. The upgrade starts only while no deployment is active, and none can start before the checks pass, since every way to start one, the UI, the API and webhooks, goes through the closed public entry. So a rollback never removes an action that an agent ran.
-5. **Roll back on failure.** Stop the control plane, put the previous files and key back, and rename the copy over the migrated database in one transaction, as the restore of ADR 0026 does. Then start the previous image. Once an upgrade succeeds, the copy is dropped after a delay that the operator sets, by default 7 days.
+**The procedure:**
 
-The action is journaled step by step, so an agent restarted in the middle resumes it or rolls it back. During the upgrade the control plane is down: agents keep their workloads and routes (CLAUDE.md rule 10) and reconnect.
+1. **Check, while everything runs.** The bundle holds every file, and its `compose.yml` the image its `image` file names. The control plane answers. Another major version of PostgreSQL is refused, as is a release that does not know the database's newest migration, which is older. The disk has room for a second copy of the database. The images are pulled. A file changed by hand since the installation stops a request, which says so; by hand, the script says it and goes on. Nothing has changed until here.
+2. **Copy, with nothing writing.** Stop the control plane and end the sessions it left, then copy the database inside PostgreSQL, as `shipkeep_before_upgrade_<time>` (`CREATE DATABASE … TEMPLATE shipkeep`). The copy never leaves the database server, is never a file in clear, and needs no key to come back. Keep the files of before under `/opt/shipkeep/upgrades/<time>`. The key-encryption key is not copied: an upgrade never writes it.
+3. **Start the new release on hold** with its own files: its migrations run, within 30 minutes, then it must answer within 10.
+4. **Open it.** The same containers without the hold. Caddy and the registry are created again when their file changed.
+5. **Go back on any failure.** Stop the control plane, put the files back, give the copy its name back in one transaction, and start the previous release.
+
+**A run that is cut short is finished by the next one.** Each step is written to disk before it begins. The next run, a minute after the boot, opens a release that was checked, and takes back any other.
+
+The copy and the files of before are removed after 7 days. During the upgrade the control plane is closed: agents keep their workloads and routes (CLAUDE.md rule 10) and reconnect.
 
 **Triggered by an owner.** The UI offers it to an organization owner, with a typed confirmation (rule 7). Agents are upgraded afterwards, as in section 2.
 
@@ -117,14 +117,14 @@ The action is journaled step by step, so an agent restarted in the middle resume
    - malicious inputs: version, URL, redirect, archive entries, sizes, a bundle of another workflow, tag or digest, a downgrade;
    - a real swap and rollback in a container with systemd: a new binary that exits, and one that hangs.
 2. The agent on separate control plane machines: installer, role, not schedulable.
-3. `UpgradeControlPlane`, with its snapshot and rollback, tested by forcing a failed migration, by requesting a deployment during the checks, which must be refused, and by starting one just before the entry closes, which must make the upgrade refuse.
+3. `UpgradeControlPlane`, with its copy and its way back, tested on the real image by a migration that fails, a release that never answers, an older one, and a run killed on hold; and with Docker replaced, by a cut before and after each command.
 4. The VM acceptance of #240, which also needs #200.
 
 ## Consequences
 
 - An upgrade depends on GitHub's release downloads being reachable from the server, and from the control plane machine.
 - The trust in a release is the trust in Shipkeep's `release.yml` and in Sigstore's public infrastructure, checked offline. A stolen GitHub account that can push a tag can still publish a release. Protecting tags and the release workflow (branch and tag rules, required reviews) carries that risk.
-- The agent on the control plane machine gains the power to replace the control plane. It was root-equivalent there through Docker already.
+- The agent on the control plane machine can ask for an upgrade of the control plane, to a release whose signature it checked. It was root-equivalent there through Docker already.
 - `sigstore-go` and its dependencies enter the agent, and are checked by the license job (Apache-2.0).
 - Installations made before this change need the installer's new agent unit, with its guard. The agent refuses `UpgradeAgent` while its unit has no `upgrade-guard` step, and says to run the server installer with `--migrate yes`. An agent of 0.1.0-alpha.3 or earlier does not know `UpgradeAgent` at all, and is migrated the same way (#490).
   - **What is migrated.** Only a server the installer set up for applications, with the agent and Caddy units an installer wrote, unchanged, for the control plane whose command is run. Anything else is refused before any change.
