@@ -503,7 +503,7 @@ describe('managed databases in Chromium', () => {
       await form.getByText('already has this name').waitFor();
       await readable(page);
       await name.fill('pg-ancienne');
-      await page.locator('form', { has: name }).locator('button[type=submit]:enabled').waitFor();
+      await form.locator('button[type=submit]:enabled').waitFor();
       await page.keyboard.press('Enter');
       await page.getByRole('heading', { name: 'pg-ancienne', level: 1 }).waitFor();
       await status.getByText('being restored', { exact: true }).waitFor();
