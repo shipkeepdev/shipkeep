@@ -3180,8 +3180,8 @@ export const FR: Readonly<Record<string, string>> = {
   'every environment': 'tous les environnements',
   'no environment': 'aucun environnement',
   'tested {date}': 'testé le {date}',
-  'A backup is written there, or restored from there. Deleting the storage waits until it ends.':
-    "Une sauvegarde y est écrite, ou restaurée depuis ce stockage. La suppression attend qu'elle se termine.",
+  'A backup is written there, or restored from there. Delete the storage again once that has ended.':
+    "Une sauvegarde y est écrite, ou restaurée depuis ce stockage. Supprimez-le de nouveau une fois que c'est terminé.",
   'Databases are backed up there on a schedule. Remove their schedules, or add another storage and make it the default, first.':
     "Des bases y sont sauvegardées régulièrement. Retirez leurs planifications, ou ajoutez d'abord un autre stockage et faites-en celui par défaut.",
   'Manage {name}': 'Gérer {name}',

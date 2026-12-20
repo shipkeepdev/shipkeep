@@ -539,7 +539,7 @@ describe('managed databases in Chromium', () => {
       // The keyboard goes on in the panel, and comes back when it is given up.
       await expect
         .poll(() => page.evaluate<string>('document.activeElement.id'))
-        .toBe('restore-title');
+        .toMatch(/^restore-title-/);
       for (const next of ['To a new database', 'In place', 'Change its name, place or size']) {
         await page.keyboard.press('Tab');
         expect(await page.evaluate<string>('document.activeElement.textContent.trim()')).toBe(next);
