@@ -9,6 +9,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { BACKUP_TARGET_STORE, type BackupTargetStore } from '../modules/backups/application/ports';
 
 import { auditLog } from './audit-log';
+import { databaseRow, insertRow, volumeBackupRow } from './database-rows';
 import { enrollTestNode } from './enroll-test-node';
 import { buildCli, type CliResult, runCli } from './go-cli';
 import { tenantHttpFixture } from './tenant-http';
@@ -348,9 +349,22 @@ describe('the shipkeep CLI against the API', () => {
     );
     const { rows } = await admin.query<{ id: string }>('SELECT id FROM backups');
     const id = rows[0].id;
-    expect(expectOk(await cli(['backup', 'list', ...target])).stdout).toMatch(
-      new RegExp(`orders-db +20[0-9: -]+UTC +hand +3Gi +${id} +succeeded`),
+    // One of a volume, by the names it keeps once both are deleted.
+    const ofVolume = volumeBackupRow(databaseRow(fixture), { application_id: null });
+    await insertRow(admin, 'backups', ofVolume);
+    const listed = expectOk(await cli(['backup', 'list', ...target])).stdout;
+    expect(listed).toMatch(
+      new RegExp(`database +orders-db +- +20[0-9: -]+UTC +hand +3Gi +${id} +succeeded`),
     );
+    expect(listed).toMatch(new RegExp(`volume +data +files +20[0-9: -]+UTC .*${ofVolume.id}`));
+    expect(
+      expectOk(await cli(['backup', 'list', '--deleted', ...target]))
+        .stdout.trim()
+        .split('\n'),
+    ).toHaveLength(1);
+    expect(
+      expectOk(await cli(['backup', 'remove', ofVolume.id, '--confirm', 'data', ...target])).stdout,
+    ).toBe('Backup of data removed. Its archive stays in the bucket acme-backups.\n');
     expect(expectOk(await cli(['db', 'list', ...target])).stdout).toMatch(
       /orders-db .* 20[0-9-]+ [0-9:]+ UTC/,
     );
