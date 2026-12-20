@@ -12,6 +12,7 @@ import {
   backupKeyFor,
   createArchive,
   drain,
+  isOutdated,
   migrations,
   newIdentity,
   openArchive,
@@ -100,6 +101,10 @@ export interface BackupIo {
 /** Where the image keeps its migrations; a test points elsewhere. */
 const MIGRATIONS = 'prisma/migrations';
 
+/** Said at every backup to an X25519 key, which still works (#749). */
+const OUTDATED_KEY =
+  'The backup key of this server is of an older kind, which a future quantum computer could open. Replace it with ./backup.sh keygen NEW_FILE, then keep the earlier identity for as long as you keep the archives made until now: they open with it only.\n';
+
 export async function runBackup(command: BackupCommand, io: BackupIo): Promise<void> {
   switch (command.action) {
     case 'backup-keygen': {
@@ -114,7 +119,7 @@ export async function runBackup(command: BackupCommand, io: BackupIo): Promise<v
       await writeBackupKey(backupKeyFile(io), await backupKeyFor(identity));
       await write(
         io.stderr,
-        `Backups of this server are now encrypted to ${recipient}. Whoever holds the identity can read every backup and every secret in it: keep it off this server.\n`,
+        'Backups of this server are now encrypted to the public key written in that file. Whoever holds the identity can read every backup and every secret in it: keep it off this server.\n',
       );
       return;
     }
@@ -129,8 +134,10 @@ export async function runBackup(command: BackupCommand, io: BackupIo): Promise<v
         throw new BackupRefusal(
           'The migration the database is at was not given: back up with ./backup.sh create, once the control plane has started.',
         );
+      const key = await readBackupKey(backupKeyFile(io));
+      if (isOutdated(key)) await write(io.stderr, OUTDATED_KEY);
       const archive = await createArchive({
-        key: await readBackupKey(backupKeyFile(io)),
+        key,
         kek: await readKek(kekFile(io)),
         migration,
         now: io.now,
