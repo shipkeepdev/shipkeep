@@ -27,6 +27,10 @@ const (
 	mongoWriter = "shipkeep_restore"
 	// mongoKey is the key of the set, which MongoDB wants before it starts.
 	mongoKey = "/data/db/shipkeep.key"
+	// mongoSettings is the shell's configuration for everybody in the container, a person's terminal
+	// included. It tells MongoDB who runs it, and writes each command in a log, unless told not to.
+	mongoSettings = "/etc/mongosh.conf"
+	mongoQuiet    = "mongosh:\n  enableTelemetry: false\n  disableLogging: true\n"
 	// mongoLent is where a copy's tool reads its password: in the container's memory.
 	mongoLent = "/dev/shm/shipkeep.yaml"
 	// mongoAccount is the number of the image's own account, its user and its group.
@@ -64,13 +68,17 @@ func (mongoEngine) client() docker.ExecConfig {
 	return mongoTool("mongosh", "--quiet", "--norc", "--nodb", "--file", "/dev/stdin")
 }
 
-// seed is the key of the set. Each volume has its own, which leaves it for nobody.
-func (mongoEngine) seed() (seedFile, error) {
+// seed is the key of the set, which each volume has of its own and which leaves it for nobody, and the
+// settings of the shell.
+func (mongoEngine) seed() ([]seedFile, error) {
 	key := make([]byte, 756)
 	if _, err := rand.Read(key); err != nil {
-		return seedFile{}, fmt.Errorf("draw the key of the set: %w", err)
+		return nil, fmt.Errorf("draw the key of the set: %w", err)
 	}
-	return seedFile{path: mongoKey, mode: 0o400, owner: mongoAccount, data: []byte(base64.StdEncoding.EncodeToString(key))}, nil
+	return []seedFile{
+		{path: mongoKey, mode: 0o400, owner: mongoAccount, data: []byte(base64.StdEncoding.EncodeToString(key))},
+		{path: mongoSettings, mode: 0o644, data: []byte(mongoQuiet)},
+	}, nil
 }
 
 // The scripts. {database} and {login} are names of databaseName's grammar, passwords have letters,

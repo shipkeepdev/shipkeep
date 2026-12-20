@@ -100,9 +100,8 @@ func createContainer(engine Engine, spec *agentv1.ContainerSpec, workloads Workl
 	}}}, nil
 }
 
-// seedDatabase writes what an engine wants on its volume before it starts, in a container that never
-// ran, and only when the volume does not have it: a key that changed would keep the engine out of its
-// own data.
+// seedDatabase writes the files an engine wants before it starts, in a container that never ran, and
+// only those it does not find: a key that changed would keep the engine out of its own data.
 func seedDatabase(ctx context.Context, host DatabaseHost, id string, kind agentv1.DatabaseEngine) error {
 	seeded, wants := databaseEngines[kind].(seededEngine)
 	switch {
@@ -111,33 +110,39 @@ func seedDatabase(ctx context.Context, host DatabaseHost, id string, kind agentv
 	case host == nil:
 		return errEngine
 	}
-	file, err := seeded.seed()
+	files, err := seeded.seed()
 	if err != nil {
 		return err
 	}
+	for _, file := range files {
+		if err := seedOne(ctx, host, id, file); err != nil {
+			return fmt.Errorf("write the engine's %s: %w", path.Base(file.path), err)
+		}
+	}
+	return nil
+}
+
+func seedOne(ctx context.Context, host DatabaseHost, id string, file seedFile) error {
 	there, err := host.ReadArchive(ctx, id, file.path)
 	if err == nil {
 		return there.Close() //nolint:wrapcheck // it is there, which is all that was asked
 	}
 	if !errors.Is(err, docker.ErrNotFound) {
-		return fmt.Errorf("look for the engine's file: %w", err)
+		return fmt.Errorf("look for it: %w", err)
 	}
 	var archive bytes.Buffer
-	files := tar.NewWriter(&archive)
+	written := tar.NewWriter(&archive)
 	header := &tar.Header{Typeflag: tar.TypeReg, Name: path.Base(file.path), Mode: int64(file.mode), Uid: file.owner, Gid: file.owner, Size: int64(len(file.data))}
-	if err := files.WriteHeader(header); err != nil {
-		return fmt.Errorf("write the engine's file: %w", err)
+	if err := written.WriteHeader(header); err != nil {
+		return fmt.Errorf("archive it: %w", err)
 	}
-	if _, err := files.Write(file.data); err != nil {
-		return fmt.Errorf("write the engine's file: %w", err)
+	if _, err := written.Write(file.data); err != nil {
+		return fmt.Errorf("archive it: %w", err)
 	}
-	if err := files.Close(); err != nil {
-		return fmt.Errorf("write the engine's file: %w", err)
+	if err := written.Close(); err != nil {
+		return fmt.Errorf("archive it: %w", err)
 	}
-	if err := host.WriteArchive(ctx, id, path.Dir(file.path), &archive); err != nil {
-		return fmt.Errorf("write the engine's file: %w", err)
-	}
-	return nil
+	return host.WriteArchive(ctx, id, path.Dir(file.path), &archive)
 }
 
 func reuse(existing docker.Container, fingerprint string) (journal.Outcome, error) {
