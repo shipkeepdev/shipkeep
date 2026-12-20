@@ -124,3 +124,20 @@ export function leftBehind(value: unknown): readonly LeftBehind[] | null {
       : [];
   });
 }
+
+/** A restore as its table stores it: its state and the applications left behind, as written. */
+export type StoredRestore = Omit<Restore, 'state' | 'applications'> & {
+  readonly state: string;
+  readonly applications: unknown;
+  readonly ordinal?: unknown;
+};
+
+/** A stored restore. A state the schema would refuse reads as failed, never as under way. */
+export function storedRestore({ ordinal: _order, ...row }: StoredRestore): Restore {
+  return {
+    ...row,
+    applications: leftBehind(row.applications),
+    // The column's CHECK holds the same list.
+    state: RESTORE_STATES.find((state) => state === row.state) ?? 'failed',
+  };
+}
