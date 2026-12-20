@@ -27,6 +27,7 @@
     "vitest.config.mts",
     "vitest.integration.config.mts",
     "src/test-setup.ts",
+    "src/test-temp.ts",
     "src/testing/**/*.ts",
     "src/test-setup.integration.ts"
   ],

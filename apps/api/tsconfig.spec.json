@@ -16,6 +16,7 @@
     "src/**/*.spec.ts",
     "src/**/*.d.ts",
     "src/test-setup.ts",
+    "src/test-temp.ts",
     "src/testing/**/*.ts",
     "src/test-setup.integration.ts"
   ],
