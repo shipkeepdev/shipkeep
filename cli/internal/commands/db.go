@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"math"
+	"net/http"
 	"regexp"
 	"strconv"
 	"text/tabwriter"
@@ -26,9 +27,16 @@ type database struct {
 	DiskBytes   int64   `json:"diskBytes"`
 	State       string  `json:"state"`
 	Failure     *string `json:"failure"`
-	Address     string  `json:"address"`
-	Port        int     `json:"port"`
-	Server      struct {
+	// Update is the newer image of its version, when there is one.
+	Update *struct {
+		Version string `json:"version"`
+	} `json:"update"`
+	// What did not hold while the database went on running.
+	UpdateFailure   *string `json:"updateFailure"`
+	RotationFailure *string `json:"rotationFailure"`
+	Address         string  `json:"address"`
+	Port            int     `json:"port"`
+	Server          struct {
 		Name string `json:"name"`
 	} `json:"server"`
 	Volume struct {
@@ -53,7 +61,7 @@ func (a *App) db(ctx context.Context, args []string) error {
 	switch command {
 	case "list":
 		return a.dbList(ctx, rest)
-	case "create", "show", "start", "stop", "restart":
+	case "create", "show", "start", "stop", "restart", "update", "rotate-password", "delete":
 		if len(rest) == 0 {
 			_, _ = fmt.Fprintf(a.Err, "shipkeep db %s needs a DATABASE, its name\n", command)
 			return errUsage
@@ -67,6 +75,8 @@ func (a *App) db(ctx context.Context, args []string) error {
 			return a.dbCreate(ctx, name, rest[1:])
 		case "show":
 			return a.dbShow(ctx, name, rest[1:])
+		case "delete":
+			return a.dbDelete(ctx, name, rest[1:])
 		default:
 			return a.dbOperate(ctx, command, name, rest[1:])
 		}
@@ -151,7 +161,8 @@ func (a *App) dbCreate(ctx context.Context, name string, args []string) error {
 	if err := api.Do(ctx, "POST", path+"/databases", body, &created); err != nil {
 		return err
 	}
-	return a.followDatabase(ctx, api, path, created, *noWait, *timeout)
+	_, err = a.followDatabase(ctx, api, path, created, *noWait, *timeout)
+	return err
 }
 
 func (a *App) dbShow(ctx context.Context, name string, args []string) error {
@@ -173,6 +184,15 @@ func (a *App) dbShow(ctx context.Context, name string, args []string) error {
 		found.engine(), client.Clean(found.Image), client.Clean(found.State))
 	if found.Failure != nil {
 		_, _ = fmt.Fprintf(table, "Failure\t%s\n", client.Clean(*found.Failure))
+	}
+	if found.Update != nil {
+		_, _ = fmt.Fprintf(table, "Update\t%s, with shipkeep db update %s\n", client.Clean(found.Update.Version), name)
+	}
+	if found.UpdateFailure != nil {
+		_, _ = fmt.Fprintf(table, "Last update\tundone: %s\n", client.Clean(*found.UpdateFailure))
+	}
+	if found.RotationFailure != nil {
+		_, _ = fmt.Fprintf(table, "Last password change\t%s\n", client.Clean(*found.RotationFailure))
 	}
 	address := client.Clean(found.Address)
 	_, _ = fmt.Fprintf(table, "Server\t%s\nCPU\t%dm\nMemory\t%s\nDisk\t%s\nAddress\t%s\nURL\t%s\n",
@@ -197,6 +217,10 @@ func (a *App) dbOperate(ctx context.Context, operation, name string, args []stri
 	set := a.flags("db " + operation)
 	where := a.targetFlags(set)
 	noWait, timeout := a.dbWaitFlags(set)
+	var immediately *bool
+	if operation == "rotate-password" {
+		immediately = set.Bool("immediately", false, "after a leak: refuse the old password first; applications lose the database until they are deployed again")
+	}
 	if err := parse(set, args); err != nil {
 		return err
 	}
@@ -208,15 +232,81 @@ func (a *App) dbOperate(ctx context.Context, operation, name string, args []stri
 	if err != nil {
 		return err
 	}
+	var body any
+	if immediately != nil {
+		body = map[string]bool{"immediately": *immediately}
+	}
 	var asked database
-	if err := api.Do(ctx, "POST", path+"/databases/"+found.ID+"/"+operation, nil, &asked); err != nil {
+	if err := api.Do(ctx, "POST", path+"/databases/"+found.ID+"/"+operation, body, &asked); err != nil {
 		return err
 	}
-	return a.followDatabase(ctx, api, path, asked, *noWait, *timeout)
+	ended, err := a.followDatabase(ctx, api, path, asked, *noWait, *timeout)
+	if err != nil || *noWait {
+		return err
+	}
+	// The database runs either way: only the operation that was asked for can have failed.
+	switch {
+	case operation == "update" && ended.UpdateFailure != nil:
+		return fmt.Errorf("the update was undone, and the database runs its previous image: %s", client.Clean(*ended.UpdateFailure))
+	case operation == "rotate-password" && ended.RotationFailure != nil:
+		return errors.New(client.Clean(*ended.RotationFailure))
+	}
+	return nil
 }
 
-// followDatabase reports state changes until the operation ends, and fails when it failed. A state
-// this version does not know is one more step: only the known ends stop it, or the timeout.
+// dbDelete deletes a database with its data. Its name is given twice: the second time, the control
+// plane checks it too, and answers a confirmation for this database alone.
+func (a *App) dbDelete(ctx context.Context, name string, args []string) error {
+	set := a.flags("db delete")
+	where := a.targetFlags(set)
+	confirm := set.String("confirm", "", "the database's exact name; its data cannot be recovered")
+	noWait, timeout := a.dbWaitFlags(set)
+	if err := parse(set, args); err != nil {
+		return err
+	}
+	if *confirm != name {
+		return fmt.Errorf("this deletes the database with all its data: give its name again, with --confirm %s", name)
+	}
+	api, path, err := a.reach(where)
+	if err != nil {
+		return err
+	}
+	found, err := findDatabase(ctx, api, path, name)
+	if err != nil {
+		return err
+	}
+	var issued struct {
+		Token string `json:"token"`
+	}
+	request := map[string]string{"action": "database.delete", "target": found.ID, "name": *confirm}
+	if err := api.Do(ctx, "POST", "/api/v1/organizations/"+*where.organization+"/confirmations", request, &issued); err != nil {
+		return err
+	}
+	var accepted struct {
+		DeletesData bool `json:"deletesData"`
+	}
+	removal := map[string]string{"confirmation": issued.Token}
+	if err := api.Do(ctx, "POST", path+"/databases/"+found.ID+"/delete", removal, &accepted); err != nil {
+		return err
+	}
+	if !accepted.DeletesData {
+		_, _ = fmt.Fprintf(a.Out, "Database %s: deleted; its data stays on the disk of %s, which was removed from Shipkeep\n",
+			name, client.Clean(found.Server.Name))
+		return nil
+	}
+	found.State = "deleting"
+	_, err = a.followDatabase(ctx, api, path, *found, *noWait, *timeout)
+	var problem *client.ProblemError
+	if errors.As(err, &problem) && problem.Status == http.StatusNotFound {
+		_, _ = fmt.Fprintf(a.Out, "Database %s: deleted, with its data\n", name)
+		return nil
+	}
+	return err
+}
+
+// followDatabase reports state changes until the operation ends, and fails when it failed. It
+// returns the database as last read. A state this version does not know is one more step: only the
+// known ends stop it, or the timeout.
 func (a *App) followDatabase(
 	ctx context.Context,
 	api *client.Client,
@@ -224,14 +314,14 @@ func (a *App) followDatabase(
 	asked database,
 	noWait bool,
 	timeout time.Duration,
-) error {
+) (database, error) {
 	if !resourceID.MatchString(asked.ID) {
-		return errors.New("the control plane sent an invalid database ID")
+		return asked, errors.New("the control plane sent an invalid database ID")
 	}
 	name := client.Clean(asked.Name)
 	_, _ = fmt.Fprintf(a.Out, "Database %s: %s\n", name, client.Clean(asked.State))
 	if noWait {
-		return nil
+		return asked, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -244,16 +334,16 @@ func (a *App) followDatabase(
 	for last := asked; ; {
 		switch last.State {
 		case "running", "stopped":
-			return nil
+			return last, nil
 		case "failed":
 			if last.Failure != nil {
-				return fmt.Errorf("the operation failed: %s", client.Clean(*last.Failure))
+				return last, fmt.Errorf("the operation failed: %s", client.Clean(*last.Failure))
 			}
-			return errors.New("the operation failed")
+			return last, errors.New("the operation failed")
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("stopped following database %s while %s: its server goes on", name, client.Clean(last.State))
+			return last, fmt.Errorf("stopped following database %s while %s: its server goes on", name, client.Clean(last.State))
 		case <-ticker.C:
 		}
 		var next database
@@ -261,7 +351,7 @@ func (a *App) followDatabase(
 			if ctx.Err() != nil {
 				continue // The loop reports why following stopped.
 			}
-			return err
+			return last, err
 		}
 		if next.State != last.State {
 			_, _ = fmt.Fprintf(a.Out, "Database %s: %s\n", name, client.Clean(next.State))

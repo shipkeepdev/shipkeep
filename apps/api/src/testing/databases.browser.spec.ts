@@ -1,6 +1,7 @@
 import type { Page } from 'playwright';
 import { v7 as uuidv7 } from 'uuid';
 
+import { DATABASE_STORE, type DatabaseStore } from '../modules/data/application/ports';
 import { PrismaUnitOfWork } from '../platform/prisma/prisma-unit-of-work';
 
 import { browserApp } from './browser-app';
@@ -188,6 +189,83 @@ describe('managed databases in Chromium', () => {
       await page.getByRole('button', { name: 'Start', exact: true }).focus();
       await page.keyboard.press('Enter');
       await page.getByRole('status').getByText('starting', { exact: true }).waitFor();
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('updates one, changes its password and deletes it with its data, from the keyboard', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    const enter = async (name: string) => {
+      await page.getByRole('button', { name, exact: true }).focus();
+      await page.keyboard.press('Enter');
+    };
+    const state = (name: string) =>
+      page.getByRole('status').getByText(name, { exact: true }).waitFor();
+    try {
+      await createAccount(page, fixture.messages, 'operates-databases@example.com');
+      const place = await organization(page, 'atelier-operates');
+      const { organizationId, nodeId } = place;
+      const id = await add(place, 'pg-factures');
+      const change = (data: object) =>
+        database().runTenant(organizationId, () =>
+          database().client.database.update({ where: { id }, data }),
+        );
+      const { image } = await database().runTenant(organizationId, () =>
+        database().client.database.findUniqueOrThrow({ where: { id } }),
+      );
+      await change({ image: image.replace('18.7', '18.1') });
+      await page.goto(
+        `/orgs/${organizationId}/projects/${place.projectId}/environments/${place.environmentId}/databases/${id}`,
+      );
+      await page.getByText('is available, and this database runs 18.1').waitFor();
+      await enter('Update');
+      await page.getByText('Linked apps lose their connection while it restarts').waitFor();
+      await readable(page);
+      await enter('Update now');
+      await state('updating');
+
+      // Its server does each thing next, which no agent does here.
+      await change({ state: 'running', previousImage: null });
+      await page.getByRole('button', { name: 'Change the password', exact: true }).waitFor();
+      await enter('Change the password');
+      await page.getByRole('radio', { name: 'It leaked' }).check();
+      await readable(page);
+      await enter('Change the password');
+      await state('changing its password');
+      await change({
+        state: 'running',
+        rotationFailure: 'The previous password no longer works.',
+        rotationProblem: {
+          code: 'applications_cut',
+          applications: [{ name: 'web', reason: 'deployment_failed' }],
+          detail: null,
+        },
+      });
+      await page.getByText('its deployment failed').waitFor();
+      await readable(page);
+
+      await page.getByRole('link', { name: 'Danger zone', exact: true }).click();
+      await enter('Delete');
+      await page.getByRole('textbox', { name: 'Database name' }).fill('pg-facture');
+      const confirm = page.getByRole('button', { name: 'Delete the database', exact: true });
+      expect(await confirm.isDisabled()).toBe(true);
+      await page.getByRole('textbox', { name: 'Database name' }).fill('pg-factures');
+      await readable(page);
+      await database().runTenant(organizationId, () =>
+        database().client.node.update({
+          where: { id: nodeId },
+          data: { lastHeartbeatAt: new Date() },
+        }),
+      );
+      await page.keyboard.press('Enter');
+      await state('deleting');
+      await database().runTenant(organizationId, () =>
+        fixture.app.get<DatabaseStore>(DATABASE_STORE).delete(id, new Date()),
+      );
+      await page.getByRole('heading', { name: 'Databases', level: 1 }).waitFor();
+      await page.getByText('No database yet.').waitFor();
     } finally {
       await context.close();
     }

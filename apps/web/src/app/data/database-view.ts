@@ -36,9 +36,10 @@ const STATES: ReadonlyMap<string, DatabaseStateView> = new Map([
   ['stopping', underway('stopping')],
   ['updating', underway('updating')],
   ['rotating', underway('changing its password')],
-  ['running', settled('live', GREEN, 'restart', 'stop')],
-  ['stopped', settled('stopped', GREY, 'start')],
-  ['failed', settled('failed', RED, 'start', 'stop')],
+  ['deleting', underway('deleting')],
+  ['running', settled('live', GREEN, 'restart', 'stop', 'update', 'rotate', 'delete')],
+  ['stopped', settled('stopped', GREY, 'start', 'delete')],
+  ['failed', settled('failed', RED, 'start', 'stop', 'delete')],
 ]);
 
 /** A state this version does not know shows its name, and nothing to press. */
@@ -127,6 +128,10 @@ const STEPS = [
   'The container was not created',
   'The container was not started',
   "The database's login was not set",
+  // What its deletion asks.
+  'Its container was not stopped',
+  'Its container was not removed',
+  'Its volume was not deleted',
 ];
 const WHOLE =
   'The container was not created: another container already has its name on the server.';
@@ -138,6 +143,158 @@ export function failureParts(failure: string): readonly string[] {
   if (step === undefined || !rest?.endsWith('.')) return [failure];
   if (rest === '.') return [step];
   return rest.startsWith(': ') ? [step, rest.slice(2, -1)] : [failure];
+}
+
+const NO_RETURN = 'The previous version did not come back either';
+/** A failed deletion: what is left, the step with its reason, and what to do. */
+const DELETION =
+  /^(The data (?:is still|may still be) there)\. (Its (?:container|volume) was not .+\.) (Delete the database again, or start it)\.$/;
+/** After these, nobody can say that the data is kept as it was. */
+const DATA_AT_STAKE = [
+  'The data ',
+  'The server did not say in time whether the data is gone.',
+  'The server no longer has the volume of this database:',
+];
+
+/** A failure sentence by sentence, each in the parts `failureParts` gives. */
+export function failureSentences(failure: string): {
+  readonly sentences: readonly (readonly string[])[];
+  /** Nothing was lost or undone: the next start goes on from there. */
+  readonly kept: boolean;
+} {
+  const kept = !DATA_AT_STAKE.some((start) => failure.startsWith(start));
+  const at = failure.indexOf(` ${NO_RETURN}: `);
+  if (at > 0) {
+    const back = failure.slice(at + NO_RETURN.length + 3);
+    return {
+      sentences: [failureParts(failure.slice(0, at)), [NO_RETURN, ...failureParts(back)]],
+      kept,
+    };
+  }
+  const deletion = DELETION.exec(failure);
+  return {
+    sentences: deletion
+      ? [[deletion[1]], failureParts(deletion[2]), [deletion[3]]]
+      : [failureParts(failure)],
+    kept,
+  };
+}
+
+/** Why an operation was refused, in words, by problem code (SPEC 5.4). */
+const REFUSED: ReadonlyMap<string, string> = new Map([
+  [
+    'database_busy',
+    'Another operation of this database is under way. Try again once it has ended.',
+  ],
+  ['database_running', 'This database already runs.'],
+  ['database_stopped', 'This database is stopped.'],
+  ['database_failed', 'The last operation of this database failed: start it.'],
+  ['database_up_to_date', 'This database already runs the newest version offered.'],
+  [
+    'database_server_removed',
+    'The server that holds the data of this database was removed, so it cannot run.',
+  ],
+  [
+    'agent_upgrade_required',
+    'The agent of its server is too old to run databases. Upgrade it on the Servers page, then try again.',
+  ],
+  ['copy_running', 'A copy of this database is under way. Try again once it has ended.'],
+  [
+    'server_not_connected',
+    'Its server is not connected, and only it can delete this data. Try again once it is back.',
+  ],
+]);
+export const refusalOf = (code: string | null): string | null => REFUSED.get(code ?? '') ?? null;
+
+/** The minor version an image holds, as its tag says it. */
+const versionOf = (image: string): string | null =>
+  /:(\d+(?:\.\d+)*)/.exec(image.replace(/@.*$/, ''))?.[1] ?? null;
+
+/** What the control plane proposes instead of the image a database runs, null when nothing. */
+export function newerVersion({
+  engine,
+  image,
+  update,
+}: Pick<Database, 'engine' | 'image' | 'update'>): Text | null {
+  if (!update) return null;
+  const version = `${ENGINES.get(engine)?.name ?? engine} ${update.version}`;
+  const current = versionOf(image);
+  return current !== null && current !== update.version
+    ? {
+        t: '{version} is available, and this database runs {current}.',
+        values: { version, current },
+      }
+    : {
+        t: '{version} was built again, with the fixes of the system under it.',
+        values: { version },
+      };
+}
+
+/** What is left of a change of password, by code. `finish` goes on from there, `retry` chooses. */
+const LEFT: ReadonlyMap<
+  string,
+  { readonly text: string; readonly next: 'finish' | 'retry' | null }
+> = new Map([
+  [
+    'applications_left',
+    {
+      text: 'The old password still works, because these apps still use it. Deploy them, then finish the change.',
+      next: 'finish',
+    },
+  ],
+  [
+    'applications_cut',
+    {
+      text: 'The old password no longer works, and these apps still use it: they are without this database until you deploy them.',
+      next: null,
+    },
+  ],
+  [
+    'password_not_set',
+    { text: 'The password was not changed, and the current one still works.', next: 'retry' },
+  ],
+  [
+    'password_unknown',
+    {
+      text: 'Its server did not say whether the password was changed. Change it again.',
+      next: 'retry',
+    },
+  ],
+  [
+    'old_password_kept',
+    {
+      text: 'The password was changed, but the old one was not removed and still works.',
+      next: 'finish',
+    },
+  ],
+]);
+const STILL: ReadonlyMap<string, string> = new Map([
+  ['deployment_failed', 'its deployment failed'],
+  ['maintenance', 'it is in maintenance'],
+  ['quota', 'a quota refused its deployment'],
+]);
+export interface RotationView {
+  readonly text: string;
+  readonly next: 'finish' | 'retry' | null;
+  readonly applications: readonly { readonly name: string; readonly why: string }[];
+  readonly detail: string | null;
+}
+export function rotationView(problem: {
+  readonly code: string;
+  readonly applications: readonly { readonly name: string; readonly reason: string }[];
+  readonly detail: string | null;
+}): RotationView | null {
+  const left = LEFT.get(problem.code);
+  return left
+    ? {
+        ...left,
+        applications: problem.applications.map(({ name, reason }) => ({
+          name,
+          why: STILL.get(reason) ?? 'it could not be deployed again',
+        })),
+        detail: problem.detail,
+      }
+    : null;
 }
 
 /** Why a server cannot run a new database, after its name. */
