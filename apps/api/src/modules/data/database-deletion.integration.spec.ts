@@ -4,12 +4,11 @@ import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
 import { auditLog } from '../../testing/audit-log';
-import { insertRow } from '../../testing/database-rows';
+import { backupRow, databaseRow, insertRow } from '../../testing/database-rows';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import type { TenantActor } from '../../testing/tenant-personas';
 import { parseConfirmationToken } from '../confirmations/domain/confirmation-token';
-import { VOLUME_COPIES, type VolumeCopies } from '../deployments/application/ports';
 import { AgentActions } from '../fleet/application/agent-actions';
 
 import { DatabaseRuns } from './application/database-runs';
@@ -351,10 +350,15 @@ describe('the deletion of a database with PostgreSQL', () => {
     await inUse();
     await admin.query("UPDATE allocations SET state = 'stopped' WHERE id = $1", [replica]);
 
-    const copies = fixture.app.get<VolumeCopies>(VOLUME_COPIES);
-    const copying = vi.spyOn(copies, 'copying').mockResolvedValueOnce(true);
+    // From the moment it is asked for, before its server copies anything.
+    const backup = backupRow(databaseRow(fixture, { id }), {
+      state: 'starting',
+      upload_id: null,
+      ended_at: null,
+    });
+    await insertRow(admin, 'backups', backup);
     expect((await remove(id, token).expect(409)).body).toMatchObject({ code: 'copy_running' });
-    copying.mockRestore();
+    await admin.query("UPDATE backups SET state = 'cancelled', ended_at = now()");
     await connected("now() - interval '1 hour'");
     expect((await remove(id, token).expect(409)).body).toMatchObject({
       code: 'server_not_connected',

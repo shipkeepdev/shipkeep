@@ -7,6 +7,7 @@ import {
   type TransferSigner,
 } from '../../fleet/application/transfer-signing';
 
+import { BackupRestores } from './backup-restores';
 import {
   BACKUP_STORAGE,
   BACKUP_STORE,
@@ -18,10 +19,13 @@ import {
   type BackupTransaction,
 } from './ports';
 
+/** The actions that read an archive back. */
+const RESTORES: ReadonlySet<string> = new Set(['restoreDatabase', 'restoreVolume']);
+
 /**
- * Signs where the server of a backup writes its next parts (ADR 0038, section 6), with the
- * credentials the target has now. Only for the attempt under way, and no more once it was given
- * up: the server then stops. Signing asks the storage nothing.
+ * Signs where the server of a backup writes its next parts (ADR 0038, section 6), or where that of a
+ * restore reads them, with the credentials the target has now. Only for the attempt under way, and
+ * no more once it was given up: the server then stops. Signing asks the storage nothing.
  */
 @Injectable()
 export class BackupSigner implements TransferSigner, OnModuleInit {
@@ -31,6 +35,7 @@ export class BackupSigner implements TransferSigner, OnModuleInit {
     @Inject(BACKUP_STORAGE) private readonly storage: BackupStorage,
     @Inject(BACKUP_TRANSACTION) private readonly transaction: BackupTransaction,
     private readonly signing: TransferSigning,
+    private readonly restores: BackupRestores,
   ) {}
 
   onModuleInit(): void {
@@ -38,6 +43,7 @@ export class BackupSigner implements TransferSigner, OnModuleInit {
   }
 
   async sign(copy: CopyToSign): Promise<readonly SignedPart[] | null> {
+    if (RESTORES.has(copy.kind)) return this.restores.sign(copy);
     const { organizationId, actionId, firstPart: first, count, validForSeconds } = copy;
     const upload = await this.transaction.runTenant(organizationId, async () => {
       const backup = await this.store.byAction(actionId);

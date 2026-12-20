@@ -11,6 +11,7 @@ import type {
   BackupTarget,
 } from '../domain/backup-target';
 import type { StorageFailure, StoredPart } from '../domain/backup-upload';
+import type { ArchiveRange, Restore } from '../domain/restore';
 
 export const BACKUP_TARGET_STORE = Symbol('BackupTargetStore');
 /** Every method runs inside `runTenant` for the organization. The store encrypts and decrypts. */
@@ -115,6 +116,12 @@ export interface BackupStorage {
     parts: { readonly first: number; readonly count: number },
     validForSeconds: number,
   ): Promise<{ readonly number: number; readonly url: Secret }[]>;
+  /** The addresses that read these ranges of the archive, and nothing else of it. */
+  signRanges(
+    place: ArchivePlace,
+    ranges: readonly ArchiveRange[],
+    validForSeconds: number,
+  ): Promise<{ readonly number: number; readonly url: Secret }[]>;
 }
 
 export interface BackedUpEnvironment {
@@ -126,6 +133,8 @@ export interface BackedUpEnvironment {
 export interface BackedUpDatabase extends BackedUpEnvironment {
   readonly databaseId: string;
 }
+/** An organization, one of its environments, or one database there. */
+export type BackupScope = Pick<BackedUpDatabase, 'organizationId'> & Partial<BackedUpDatabase>;
 /** What a step of a backup writes; what it leaves out stays as it was. */
 export type BackupChange = Partial<
   Pick<
@@ -158,11 +167,11 @@ export interface BackupStore {
   /** The backup, which nobody else changes until the transaction ends. */
   lock(id: string): Promise<Backup | undefined>;
   byId(id: string): Promise<Backup | undefined>;
-  /** One of the environment, or of one of its databases. A removed one is not found. */
-  find(
-    place: BackedUpEnvironment & Partial<BackedUpDatabase>,
-    id: string,
-  ): Promise<Backup | undefined>;
+  /**
+   * One of the organization, of that environment or of that database of its own. A removed one is
+   * not found.
+   */
+  find(place: BackupScope, id: string): Promise<Backup | undefined>;
   /**
    * The latest backups, the last one first, of a database or of the whole environment. A null
    * `databaseId` keeps those of deleted databases, which those of live ones would otherwise push
@@ -171,7 +180,7 @@ export interface BackupStore {
   list(place: BackupPlace, limit: number): Promise<Backup[]>;
   /** Whether a backup of the database has not ended. */
   underway(databaseId: string): Promise<boolean>;
-  /** Whether a backup to the target has not ended. */
+  /** Whether a backup to the target, or a restore from it, has not ended. */
   usesTarget(targetId: string): Promise<boolean>;
   /**
    * The good backups of a schedule beyond the `keep` latest ones, whose archives Shipkeep removes:
@@ -185,6 +194,20 @@ export interface BackupStore {
   change(id: string, change: BackupChange, now: Date): Promise<void>;
   /** The random bytes, decrypted, in hexadecimal. */
   secret(backup: Pick<Backup, 'id' | 'organizationId'>): Promise<Secret>;
+}
+
+export type RestoreChange = Partial<
+  Pick<Restore, 'state' | 'failure' | 'soiled' | 'actionId' | 'endedAt'>
+>;
+export const RESTORE_STORE = Symbol('RestoreStore');
+/** The restores of backups. Every method runs inside `runTenant` for the organization. */
+export interface RestoreStore {
+  insert(restore: Restore): Promise<void>;
+  /** The restore whose data that very action brings, while it does. */
+  byAction(actionId: string): Promise<Restore | undefined>;
+  /** Whether a restore of the backup has not ended: nothing removes it meanwhile. */
+  reads(backupId: string): Promise<boolean>;
+  change(id: string, change: RestoreChange, now: Date): Promise<void>;
 }
 
 export const BACKUP_SCHEDULE_STORE = Symbol('BackupScheduleStore');
