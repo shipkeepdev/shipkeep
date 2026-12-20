@@ -22,6 +22,7 @@ import { AgentUpgradeQueue } from './modules/fleet/infrastructure/agent-upgrade-
 import { GithubPushQueue } from './modules/git/infrastructure/github-push-queue';
 import { ExecSessionChecks } from './modules/fleet/infrastructure/exec-session-checks';
 import { MeshPeersQueue } from './modules/fleet/infrastructure/mesh-peers-queue';
+import { CommitStatusQueue } from './modules/deployments/infrastructure/commit-status-queue';
 import { PrivateNetworkSetsQueue } from './modules/deployments/infrastructure/private-network-sets-queue';
 import { RegistryUsageQueue } from './modules/quotas/infrastructure/registry-usage-queue';
 import { OPERATION_RECOVERY } from './modules/operations/application/ports';
@@ -69,6 +70,8 @@ describe('HTTP pipeline', () => {
       .overrideProvider(ExecSessionChecks)
       .useValue({ schedule: () => Promise.resolve() })
       .overrideProvider(MeshPeersQueue)
+      .useValue({ start: () => Promise.resolve() })
+      .overrideProvider(CommitStatusQueue)
       .useValue({ start: () => Promise.resolve() })
       .overrideProvider(PrivateNetworkSetsQueue)
       .useValue({ start: () => Promise.resolve() })

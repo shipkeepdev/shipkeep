@@ -1058,6 +1058,8 @@ model Deployment {
   trigger         String      @db.VarChar(16)
   actorId         String?     @map("actor_id") @db.VarChar(128)
   error           String?     @db.VarChar(512)
+  /// The name its state goes by on its commit, on GitHub (#845); null when it shows none.
+  statusContext   String?     @map("status_context") @db.VarChar(160)
   startedAt       DateTime    @map("started_at") @db.Timestamptz(6)
   finishedAt      DateTime?   @map("finished_at") @db.Timestamptz(6)
   updatedAt       DateTime    @map("updated_at") @db.Timestamptz(6)
