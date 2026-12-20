@@ -249,6 +249,8 @@ export interface VolumeFilter {
 export interface RemovableVolume {
   readonly volume: OwnedVolume;
   readonly server: Pick<NodeRecord, 'status' | 'lastHeartbeatAt'>;
+  /** A restore that has not ended fills it, or may go back to it. */
+  readonly restoring: boolean;
 }
 
 export const VOLUME_COPIES = Symbol('VolumeCopies');

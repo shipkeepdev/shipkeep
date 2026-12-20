@@ -1,10 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { ConflictError, NotFoundError, type Secret } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { backupEvent } from '../../backups/application/backup-requests';
 import { BackupRestores } from '../../backups/application/backup-restores';
-import type { BackedUpEnvironment } from '../../backups/application/ports';
+import {
+  type BackedUpDatabase,
+  type BackedUpEnvironment,
+  BACKUP_STORE,
+  type BackupStore,
+} from '../../backups/application/ports';
+import { ConfirmationVerifier } from '../../confirmations/application/confirmation-verifier';
 import { dockerVolumeName } from '../../deployments/domain/volumes';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import {
@@ -12,16 +19,30 @@ import {
   type ResourceSecurityContext as SecurityContext,
 } from '../../identity/application/resource-security-context';
 import { TenantAccess } from '../../organizations/application/tenant-access';
-import { type DatabaseRequest, type DatabaseTarget, VOLUME_NAME } from '../domain/database';
-import { databaseToRestore, setAside } from '../domain/database-restore';
+import {
+  copyRunning,
+  databaseBusy,
+  databaseContainer,
+  type DatabaseRequest,
+  type DatabaseTarget,
+  isUnderway,
+  VOLUME_NAME,
+} from '../domain/database';
+import { databaseToRestore, restoredVolume, setAside } from '../domain/database-restore';
 
 import { DatabaseCreation } from './database-creation';
 import {
+  DATABASE_PLACES,
   DATABASE_STORE,
   DATABASE_TRANSACTION,
+  DATABASE_WAKER,
+  type DatabasePlaces,
   type DatabaseStore,
   type DatabaseTransaction,
+  type DatabaseWaker,
+  restoringInPlace,
   type StoredDatabase,
+  unrestored,
 } from './ports';
 
 /** Where a person restores a backup, and as what. What is left out is as the backed up one was. */
@@ -32,7 +53,7 @@ export type RestoreRequest = Omit<DatabaseRequest, 'engine'> & {
 };
 
 /**
- * Restores of backups into new databases (ADR 0038, section 7). Nothing is replaced, so nothing is
+ * Restores of backups (ADR 0038, section 7). Into a new database, nothing is replaced, so nothing is
  * confirmed. It needs `deploy.run` where the database is created, and in the environment the backup
  * comes from: with a right to read there alone, a developer could otherwise read the data of
  * production in a database of their own.
@@ -42,8 +63,12 @@ export class DatabaseRestores {
   constructor(
     @Inject(DATABASE_STORE) private readonly store: DatabaseStore,
     @Inject(DATABASE_TRANSACTION) private readonly transaction: DatabaseTransaction,
+    @Inject(DATABASE_PLACES) private readonly places: DatabasePlaces,
+    @Inject(DATABASE_WAKER) private readonly waker: DatabaseWaker,
     private readonly creation: DatabaseCreation,
+    private readonly confirmations: ConfirmationVerifier,
     private readonly backups: BackupRestores,
+    @Inject(BACKUP_STORE) private readonly copies: Pick<BackupStore, 'underway'>,
     private readonly accounts: AccountMutationAuthority,
     private readonly access: TenantAccess,
     private readonly events: DomainEventBus,
@@ -63,8 +88,8 @@ export class DatabaseRestores {
       projectId: projectId ?? from.projectId,
       environmentId: environmentId ?? from.environmentId,
     };
-    return this.allowed(context, from, () =>
-      this.allowed(context, into, () =>
+    return this.allowed(context, 'deploy.run', from, () =>
+      this.allowed(context, 'deploy.run', into, () =>
         this.transaction.runTenant(organizationId, async () => {
           await this.creation.lock(organizationId);
           const backup = await this.backups.restorable(from, backupId);
@@ -87,6 +112,76 @@ export class DatabaseRestores {
           return created;
         }),
       ),
+    );
+  }
+
+  /**
+   * Restores one of its own backups in place of a database, on its server or on another (ADR 0038,
+   * section 7): beside it first, then instead of it. What it holds now is kept, on a volume of its
+   * own. On the confirmation of its name, like a deletion, since its applications lose what was
+   * written since the backup. Refused, with the confirmation unspent, when the server has no room
+   * for both.
+   */
+  inPlace(
+    context: SecurityContext,
+    { databaseId, ...target }: BackedUpDatabase,
+    backupId: string,
+    { confirmation, serverId }: { readonly confirmation: Secret; readonly serverId?: string },
+    clock = () => new Date(),
+  ): Promise<StoredDatabase> {
+    const { organizationId } = target;
+    return this.allowed(context, 'database.delete', target, () =>
+      this.transaction.runTenant(organizationId, async () => {
+        await this.creation.lock(organizationId);
+        await this.store.lock(databaseId);
+        const stored = await this.store.find(target, databaseId);
+        if (!stored) throw new NotFoundError('database');
+        const { database, place: current } = stored;
+        assertReplaceable(stored);
+        // One that waits to try again would meet the switch.
+        if (await this.copies.underway(databaseId)) throw copyRunning();
+        const backup = await this.backups.restorable({ ...target, databaseId }, backupId);
+        const now = clock();
+        const wanted = serverId ?? (current.nodeRemoved ? undefined : current.nodeId);
+        const { server, give } = await this.creation
+          .choose(database, wanted, now)
+          .catch(withRoomForBoth);
+        const confirmationId = await this.confirmations.consume(
+          confirmation,
+          { organizationId, action: 'database.restore', target: databaseId },
+          context.userId,
+          now,
+        );
+        const id = uuidv7();
+        const name = id.slice(-12);
+        const place = {
+          allocationId: uuidv7(),
+          nodeId: server.id,
+          nodeName: server.name,
+          nodeRemoved: false,
+          container: databaseContainer(database, name),
+          volumeId: uuidv7(),
+          volume: dockerVolumeName(databaseId, `r${name}`),
+          volumeMade: false,
+        };
+        await this.places.beside(database, place, restoredVolume({ id, createdAt: now }), now);
+        await give(place.allocationId);
+        const { allocationId, volumeId } = place;
+        const restore = await this.creation.restore(database, volumeId, backupId, now, {
+          id,
+          allocationId,
+        });
+        await this.events.publish([
+          backupEvent('restore_requested', backup, resourceActor(context), now, {
+            inPlace: true,
+            fromNodeId: current.nodeId,
+            nodeId: server.id,
+            confirmationId,
+          }),
+        ]);
+        await this.waker.wake(organizationId, databaseId);
+        return { ...stored, restore };
+      }),
     );
   }
 
@@ -115,10 +210,10 @@ export class DatabaseRestores {
 
   private allowed<T>(
     context: SecurityContext,
+    permission: 'deploy.run' | 'database.delete',
     target: DatabaseTarget,
     work: () => Promise<T>,
   ): Promise<T> {
-    const permission = 'deploy.run';
     return this.accounts.run(
       context,
       async () => {
@@ -128,6 +223,27 @@ export class DatabaseRestores {
       { permission, target },
     );
   }
+}
+
+/** Nothing else changes it, and it holds its own data: one whose first restore failed is started. */
+function assertReplaceable(stored: StoredDatabase): void {
+  const { state } = stored.database;
+  if (isUnderway(state) || restoringInPlace(stored)) throw databaseBusy(state);
+  if (unrestored(stored))
+    throw new ConflictError(
+      'database_unrestored',
+      'This database does not hold the backup it was created from yet: start it, which restores that one again.',
+    );
+}
+
+/** Why no server takes the restored data, said for someone who sees the database run there. */
+function withRoomForBoth(error: unknown): never {
+  if (error instanceof ConflictError && error.code === 'database_not_placed')
+    throw new ConflictError(
+      error.code,
+      `The data there is now stays until the restored one serves, so both need their room. ${error.message}`,
+    );
+  throw error;
 }
 
 export interface RestoreAgain {

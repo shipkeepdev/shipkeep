@@ -195,4 +195,50 @@ describe('the allocation of a database with PostgreSQL', () => {
       { nodeId, index: 0, host: 2, name: 'billing-db', placed: true, serving: true },
     ]);
   });
+
+  it('takes room and an address for the container a restore runs beside it, without its name', async () => {
+    const beside = databaseAllocationRow(database, nodeId, {
+      container: `${allocation.container}-beside`,
+      state: 'beside',
+    });
+    await insertRow(admin, 'allocations', beside);
+    await insertRow(admin, 'container_addresses', {
+      organization_id: fixture.organizationId,
+      node_id: nodeId,
+      subnet_index: 0,
+      host: 3,
+      allocation_id: beside.id,
+    });
+    await fixture.app.get(AllocationObservations).record(
+      { organizationId: fixture.organizationId, nodeId, serial: '' },
+      create(StateReportSchema, {
+        containers: [allocation.container, beside.container].map((name, index) => ({
+          containerId: String(index).repeat(64),
+          name,
+          state: ContainerStatus_State.RUNNING,
+        })),
+      }),
+    );
+    // Known, whether it fills its volume or waits to go: nobody is told of an untracked container.
+    expect((await admin.query('SELECT 1 FROM unmatched_containers')).rowCount).toBe(0);
+    const store = fixture.app.get<PrivateNetworkStore>(PRIVATE_NETWORK_STORE);
+    const held = async () =>
+      (await run(() => store.addresses(fixture.organizationId)))
+        .sort((a, b) => a.host - b.host)
+        .map(({ placed, serving }) => ({ placed, serving }));
+    expect(await held()).toEqual([
+      { placed: true, serving: true },
+      { placed: true, serving: false },
+    ]);
+    const load = async () =>
+      (
+        await run(() => fixture.app.get<PipelineStore>(PIPELINE_STORE).load(fixture.organizationId))
+      ).get(nodeId);
+    expect(await load()).toMatchObject({ cpuMillis: 2000, memoryBytes: 2 * 2 ** 30 });
+    await admin.query("UPDATE allocations SET state = 'leaving' WHERE id = $1", [beside.id]);
+    expect(await load()).toMatchObject({ cpuMillis: 2000 });
+    await admin.query("UPDATE allocations SET state = 'stopped' WHERE id = $1", [beside.id]);
+    expect(await load()).toMatchObject({ cpuMillis: 1000 });
+    expect((await held())[1]).toEqual({ placed: false, serving: false });
+  });
 });

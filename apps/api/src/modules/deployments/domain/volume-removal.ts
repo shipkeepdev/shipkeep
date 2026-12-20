@@ -44,7 +44,11 @@ export function volumeRemoval(asked: RemovalAsked | null, now: Date): VolumeRemo
  */
 export function refuseRemoval(
   volume: OwnedVolume,
-  server: { readonly ready: boolean; readonly copying: boolean },
+  server: {
+    readonly ready: boolean;
+    readonly copying: boolean;
+    readonly restoring: boolean;
+  },
   now: Date,
 ): void {
   if (volume.detachedAt === null)
@@ -53,6 +57,12 @@ export function refuseRemoval(
       volume.database
         ? `The database ${volume.database.name} uses this volume: its data goes with the database.`
         : `The application ${volume.application?.name ?? ''} uses this volume. Remove it from its configuration and deploy, or delete the application, before deleting its data.`,
+    );
+  // Its data comes from a backup now, or serves again when the restored one does not run.
+  if (server.restoring)
+    throw new ConflictError(
+      'volume_restoring',
+      'A restore uses this volume. Delete its data once the restore has ended.',
     );
   if (volume.serverRemoved) return;
   if (volumeRemoval(volume.removal, now)?.state === 'requested')

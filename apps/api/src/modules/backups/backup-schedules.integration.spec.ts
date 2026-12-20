@@ -5,6 +5,7 @@ import { Client } from 'pg';
 import { JobQueue } from '../../platform/jobs/job-queue';
 import { auditLog } from '../../testing/audit-log';
 import { runningDatabase, storedTarget } from '../../testing/backed-up-database';
+import { backupRow, databaseRow, insertRow, restoreRow } from '../../testing/database-rows';
 import { MemoryBackupStorage } from '../../testing/memory-backup-storage';
 import { type TenantActor, tenantHttpFixture } from '../../testing/tenant-http';
 import { ApiTokenCommands } from '../identity/application/api-token-commands';
@@ -32,6 +33,7 @@ interface Shown {
 describe('the schedules of backups with PostgreSQL', () => {
   let fixture: Awaited<ReturnType<typeof tenantHttpFixture>>;
   let admin: Client;
+  let databaseId: string;
   let database: string;
 
   beforeAll(async () => {
@@ -40,7 +42,7 @@ describe('the schedules of backups with PostgreSQL', () => {
     ]);
     admin = new Client({ connectionString: fixture.databaseUrl });
     await admin.connect();
-    const databaseId = await runningDatabase(fixture, admin);
+    databaseId = await runningDatabase(fixture, admin);
     database = `${fixture.environment}/databases/${databaseId}`;
   });
   afterAll(async () => {
@@ -296,6 +298,18 @@ describe('the schedules of backups with PostgreSQL', () => {
       expect((await shown()).schedule?.skipped).toMatchObject({ reason });
     }
     expect(await backups()).toEqual([]);
+    // A restore in place stops the database at its end: it is waited for too.
+    await admin.query("UPDATE nodes SET status = 'ready'");
+    await admin.query("UPDATE databases SET state = 'running'");
+    const row = databaseRow(fixture, { id: databaseId });
+    const good = backupRow(row);
+    await insertRow(admin, 'backups', good);
+    await insertRow(admin, 'restores', restoreRow(good, row, { in_place: true }));
+    expect(await run(new Date(start + 4 * HOUR))).toBe('again');
+    expect(await run(new Date(start + 4 * HOUR + 30 * MINUTE), 30)).toBe('done');
+    expect((await shown()).schedule?.skipped).toMatchObject({ reason: 'database_restoring' });
+    await admin.query('DELETE FROM restores');
+    await admin.query('DELETE FROM backups');
     // A rotation stops nothing.
     await admin.query("UPDATE nodes SET status = 'ready'");
     await admin.query("UPDATE databases SET state = 'rotating'");

@@ -145,8 +145,15 @@ export class PrismaVolumeStore implements VolumeStore {
       where: { id: nodeId },
       select: { status: true, lastHeartbeatAt: true },
     });
+    const restores = await client.restore.count({
+      where: { endedAt: null, OR: [{ volumeId: id }, { previousVolumeId: id }] },
+    });
     return volume && node
-      ? { volume, server: { ...node, status: node.status as NodeStatus } }
+      ? {
+          volume,
+          server: { ...node, status: node.status as NodeStatus },
+          restoring: restores > 0,
+        }
       : undefined;
   }
 

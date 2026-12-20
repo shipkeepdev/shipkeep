@@ -233,6 +233,25 @@ export class PrismaDatabaseStore implements DatabaseStore {
     });
   }
 
+  /** Where what a restore replaced may still run: any other container on its way out serves nobody. */
+  private async formerServers(
+    ids: readonly string[],
+  ): Promise<Map<string, StoredDatabase['formerServers'][number][]>> {
+    const rows = await this.unitOfWork.client.$queryRaw<
+      { databaseId: string; id: string; name: string }[]
+    >`
+      SELECT a.database_id AS "databaseId", n.id, n.name FROM allocations a
+        JOIN nodes n ON n.id = a.node_id
+      WHERE a.database_id = ANY(${[...ids]}::uuid[]) AND a.state = 'leaving'
+        AND EXISTS (SELECT 1 FROM restores r
+          WHERE r.previous_allocation_id = a.id AND NOT r.previous_stopped)
+      ORDER BY a.created_at`;
+    const servers = new Map<string, { id: string; name: string }[]>();
+    for (const { databaseId, ...server } of rows)
+      servers.set(databaseId, [...(servers.get(databaseId) ?? []), server]);
+    return servers;
+  }
+
   /** The last restore of each of these databases. */
   private async restores(ids: readonly string[]): Promise<Map<string, Restore>> {
     const { client } = this.unitOfWork;
@@ -266,8 +285,13 @@ export class PrismaDatabaseStore implements DatabaseStore {
       },
     });
     const attached = new Map(volumes.map((volume) => [volume.databaseId, volume]));
-    const restores = await this.restores(rows.map((row) => row.id));
-    return rows.flatMap((row) => stored(row, attached.get(row.id), restores.get(row.id) ?? null));
+    const ids = rows.map((row) => row.id);
+    const restores = await this.restores(ids);
+    const former = await this.formerServers(ids);
+    return rows.flatMap((row) => {
+      const formerServers = former.get(row.id) ?? [];
+      return stored(row, attached.get(row.id), restores.get(row.id) ?? null, formerServers);
+    });
   }
 }
 
@@ -305,6 +329,7 @@ function stored(
   row: Row,
   volume: (AttachedVolume & Pick<Volume, 'id'>) | undefined,
   restore: Restore | null,
+  formerServers: StoredDatabase['formerServers'],
 ): StoredDatabase[] {
   const { allocations, memoryBytes, diskBytes, removalConfirmationEnc: _, ...columns } = row;
   const [allocation] = allocations as (Row['allocations'][number] | undefined)[];
@@ -341,6 +366,7 @@ function stored(
           }
         : null,
       restore,
+      formerServers,
     },
   ];
 }
