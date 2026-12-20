@@ -51,6 +51,8 @@ GRANT UPDATE (given_from, retired_at) ON database_logins TO shipkeep_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON node_readoptions TO shipkeep_runtime;
 -- A node's unmatched containers are replaced as its reports change (#501), and go with the node.
 GRANT SELECT,INSERT,UPDATE,DELETE ON unmatched_containers TO shipkeep_runtime;
+-- The images a node was asked to pull (#217): one goes once the node removed it, or with the node.
+GRANT SELECT,INSERT,UPDATE,DELETE ON node_images TO shipkeep_runtime;
 -- Certificate readings are replaced in place and go with their domain or node by cascade.
 GRANT SELECT,INSERT,UPDATE ON domain_certificates TO shipkeep_runtime;
 GRANT SELECT,INSERT,UPDATE ON wireguard_meshes TO shipkeep_runtime;

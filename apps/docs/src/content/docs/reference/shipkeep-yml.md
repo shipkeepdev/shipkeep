@@ -363,9 +363,11 @@ Go-style duration, for example 30s, 10m, 72h or 1m30s.
 
 ### `deploy.keep_images`
 
-**Type:** integer, from 1 to 50.
+**Type:** integer, from 1 to 50. **Default:** `5`.
 
-> Refused for now: servers do not remove old images yet.
+How many images of the application each server keeps, the one that runs included.
+
+> After a successful deployment, each server removes the older images of the application that nothing uses. The image that runs and the one a rollback takes always stay, so `1` is the same as `2`. A rollback to an older release pulls its image again, if the registry still has it: Shipkeep keeps the images it built for the six releases last deployed with success.
 
 ## `compose`
 

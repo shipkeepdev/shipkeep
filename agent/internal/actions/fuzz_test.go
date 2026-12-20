@@ -1,8 +1,8 @@
 package actions
 
 // Fuzz targets for the agent action validators the threat model lists (THREAT_MODEL, security
-// engineering requirements; #244): routes, health checks and container specs. Each states what an
-// accepted input must satisfy, so a validator that lets something through fails, not only one that
+// engineering requirements; #244): routes, health checks, container specs and image removals. Each
+// states what an accepted input must satisfy, so a validator that lets something through fails, not only one that
 // panics. The nightly workflow runs every target for five minutes.
 
 import (
@@ -169,6 +169,31 @@ func FuzzContainerSpec(f *testing.F) {
 			if key, _, ok := strings.Cut(entry, "="); !ok || key == "" || strings.ContainsAny(key, "\x00") {
 				t.Fatalf("accepted environment entry %q", entry)
 			}
+		}
+	})
+}
+
+// Whatever is asked, only one whole reference by digest ever reaches Docker, as it was given.
+func FuzzImageRemoval(f *testing.F) {
+	f.Add("registry.internal:5000/acme/api@" + digest)
+	f.Add("nginx:latest")
+	f.Add("sha256:" + strings.Repeat("a", 64))
+	f.Add("*@" + digest)
+	f.Add("acme/api@" + digest + "?force=true")
+	f.Fuzz(func(t *testing.T, ref string) {
+		engine := newFakeEngine()
+		engine.images[ref] = docker.Image{ID: "img", RepoDigests: []string{ref}}
+		plan, err := removeImage(engine, nil, testID, &agentv1.RemoveImage{ImageRef: ref})
+		if err != nil {
+			return
+		}
+		if _, err := plan.Steps[0].Apply(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		repository, pinned, ok := strings.Cut(ref, "@")
+		if !slices.Equal(engine.removedImages, []string{ref}) || !ok || repository == "" || len(ref) > maxImageRef ||
+			len(pinned) != len(digest) || !strings.HasPrefix(pinned, "sha256:") || strings.ContainsAny(repository, " *?#%&=\\\n\x00") || strings.Contains(repository, "..") {
+			t.Fatalf("accepted %q, removed %q", ref, engine.removedImages)
 		}
 	})
 }

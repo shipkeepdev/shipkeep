@@ -43,6 +43,24 @@ export function nodeEnrolled(input: {
   });
 }
 
+/** A node removed an old image that nothing needed any more (ADR 0030, #217). */
+export function nodeImageRemoved(input: {
+  organizationId: string;
+  nodeId: string;
+  image: string;
+  actionId: string;
+  at: Date;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.image_removed',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.nodeId },
+    target: { type: 'node', id: input.nodeId },
+    payload: { image: input.image, actionId: input.actionId },
+    occurredAt: input.at,
+  });
+}
+
 /** An organization's /24 of the installation's WireGuard pool, given with its first node (ADR 0033). */
 export function wireguardRangeAssigned(input: {
   organizationId: string;
