@@ -14,7 +14,7 @@ const config = (...databases: { ref: string; env: string }[]): ShipkeepConfig =>
 });
 const stored = (name: string) =>
   ({
-    database: { ...environment, id: `id-${name}`, name, state: 'running' },
+    database: { ...environment, id: `id-${name}`, name, engine: 'postgresql', state: 'running' },
     place: { allocationId: `a-${name}`, nodeId: 'n1', nodeName: 'edge-1', nodeRemoved: false },
     observed: null,
   }) as unknown as StoredDatabase;

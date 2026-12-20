@@ -9,6 +9,7 @@ import { compareVersions, parseReleaseVersion } from '../../fleet/domain/agent-u
 
 import type { RotationProblem } from './database-rotation';
 import { ENGINES } from './engine-catalogue';
+import { engineRuntime } from './engine-runtime';
 
 /**
  * What a managed database does (ADR 0038, section 2). An operation is under way in the first nine:
@@ -216,7 +217,7 @@ export interface DatabaseRequest {
 
 const MiB = 2 ** 20;
 const GiB = 2 ** 30;
-/** The agent takes at most 256 CPUs and 1 TiB; PostgreSQL's own defaults need 256 MiB. */
+/** The agent takes at most 256 CPUs and 1 TiB. Each engine has its own least memory (the catalogue). */
 export const DATABASE_LIMITS = {
   cpuMillis: { min: 100, max: 256_000, default: 1000 },
   memoryBytes: { min: 256 * MiB, max: 1024 * GiB, default: GiB },
@@ -257,12 +258,13 @@ export function newDatabase(request: DatabaseRequest): NewDatabase {
       `${engine.name} is offered in versions ${engine.versions.map(({ major }) => major).join(', ')}.`,
     );
   const amount = (name: keyof typeof DATABASE_LIMITS) => {
-    const limit = DATABASE_LIMITS[name];
+    const limit = { ...DATABASE_LIMITS[name] };
+    if (name === 'memoryBytes') limit.min = Math.max(limit.min, engine.minMemoryBytes);
     const value = request[name] ?? limit.default;
     if (!Number.isSafeInteger(value) || value < limit.min || value > limit.max)
       throw invalid(
         'invalid_database_size',
-        `${name} is a whole number from ${String(limit.min)} to ${String(limit.max)}.`,
+        `${name} is a whole number from ${String(limit.min)} to ${String(limit.max)} for ${engine.name}.`,
       );
     return value;
   };
@@ -281,8 +283,13 @@ export function newDatabase(request: DatabaseRequest): NewDatabase {
 export const ENGINE_DATABASE = 'app';
 export const ENGINE_LOGIN = 'app';
 
-/** The name of the login that replaces these: never one of them, whose sessions would go on. */
-export function nextLogin(used: readonly string[]): string {
+/**
+ * The name of the login that replaces these. Where a rotation adds a login, never one of them, whose
+ * sessions would go on. Where it adds a password, the same: what an application made there belongs to
+ * the name.
+ */
+export function nextLogin(engine: string, used: readonly string[]): string {
+  if (engineRuntime(engine).rotates === 'password') return ENGINE_LOGIN;
   let name = ENGINE_LOGIN;
   for (let next = 2; used.includes(name); next++) name = `${ENGINE_LOGIN}_${String(next)}`;
   return name;
@@ -292,33 +299,16 @@ export function nextLogin(used: readonly string[]): string {
  * keeps its data and its temporary files on the volume.
  */
 export const LAYER_BYTES = GiB;
-/** The engine's usual port. */
-export const DATABASE_PORT = 5432;
-
-/**
- * Where the official image keeps its data, which its volume is mounted at: PostgreSQL 18 moved it.
- * Anywhere else, the data would be in an anonymous volume and go with the container.
- */
-export function dataPath(major: string): string {
-  return Number(major) >= 18 ? '/var/lib/postgresql' : '/var/lib/postgresql/data';
-}
-
-/**
- * What parallel queries share memory through, where Docker gives 64 MiB: a quarter of the memory,
- * which it counts in, up to 1 GiB.
- */
-export function sharedMemoryBytes(memoryBytes: number): number {
-  return Math.min(Math.max(Math.floor(memoryBytes / 4), 64 * MiB), GiB);
-}
 
 /** What an application connects with: never shown, logged or stored, only injected. */
 export function connectionString(
-  database: Pick<Database, 'name'>,
+  database: Pick<Database, 'name' | 'engine'>,
   zone: string,
   login: { readonly name: string; readonly password: Secret },
 ): Secret {
+  const { scheme, port } = engineRuntime(database.engine);
   return new Secret(
-    `postgresql://${login.name}:${login.password.expose()}@${database.name}.${zone}:${String(DATABASE_PORT)}/${ENGINE_DATABASE}`,
+    `${scheme}://${login.name}:${login.password.expose()}@${database.name}.${zone}:${String(port)}/${ENGINE_DATABASE}`,
   );
 }
 

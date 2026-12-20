@@ -58,7 +58,7 @@ type restoreRun struct {
 }
 
 func newRestoreEngine(run restoreRun) *restoreEngine {
-	return &restoreEngine{fakeDatabase: databaseEngine(ready), run: run, asked: psqlRun{stdout: "login app\n"}, ending: []psqlRun{ready}}
+	return &restoreEngine{fakeDatabase: fakeEngineOf(ready), run: run, asked: psqlRun{stdout: "login app\n"}, ending: []psqlRun{ready}}
 }
 
 func (e *restoreEngine) note(event string) {
@@ -75,7 +75,7 @@ func (e *restoreEngine) seen() []string {
 
 func (e *restoreEngine) CreateExec(ctx context.Context, ref string, config docker.ExecConfig) (docker.ExecInstance, error) {
 	instance, err := e.fakeDatabase.CreateExec(ctx, ref, config)
-	if config.Argv[0] == "pg_restore" {
+	if config.Argv[0] == "pg_restore" || slices.Contains(config.Argv, "--skip-reconnect") {
 		instance.ID = strings.Repeat("d", 64)
 	}
 	return instance, err
@@ -273,7 +273,7 @@ func TestRestoreDatabaseGivesPgRestoreTheBackup(t *testing.T) {
 		out := &recorder{}
 		d.Handle(context.Background(), restoreRequest("restore:1"), out.send)
 		result := out.last(t).GetResult().GetTransfer()
-		if !succeeded(out.last(t)) || result.GetSizeBytes() != 4242 || result.GetSha256() != strings.Repeat("ab", 32) || result.GetDuration().AsDuration() != 3*time.Second {
+		if !succeeded(out.last(t)) || result.GetSizeBytes() != 4242 || result.GetSha256() != strings.Repeat("ab", 32) || result.Tables == nil || result.GetTables() != 3 || result.GetDuration().AsDuration() != 3*time.Second {
 			t.Fatalf("update = %v", out.last(t))
 		}
 		for _, update := range out.updates {
@@ -291,7 +291,7 @@ func TestRestoreDatabaseGivesPgRestoreTheBackup(t *testing.T) {
 		"--dbname=host=/var/run/postgresql user=app dbname=app connect_timeout=5 application_name=shipkeep-restore-" + testID + " " +
 			"options='-c role=app_owner -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c idle_in_transaction_session_timeout=0'",
 	}
-	if len(engine.configs) != 2 || !slices.Equal(engine.configs[1].Argv, want) || engine.configs[1].User != "postgres" || engine.configs[1].TTY {
+	if len(engine.configs) != 3 || engine.inputs[1] != postgresTables("app") || !slices.Equal(engine.configs[1].Argv, want) || engine.configs[1].User != "postgres" || engine.configs[1].TTY {
 		t.Fatalf("the restore runs %+v", engine.configs)
 	}
 	if err := store.Close(); err != nil {
@@ -361,6 +361,57 @@ func TestRestoreDatabaseSaysWhyItFailed(t *testing.T) {
 	if update := restore(t, engine, &fakeLibrary{pieces: backup, waits: true}, restoreRequest("restore:wait")); update.GetError() != failed {
 		t.Fatalf("update = %v", update)
 	}
+}
+
+// An engine killed at the memory limit of its container says nothing of the backup: only a kill that
+// came during the restore, and that Docker may tell late, is one.
+func TestRestoreDatabaseSaysWhenMemoryRanOut(t *testing.T) {
+	const ran, failed = "the database ran out of memory", "the database's restore failed"
+	for name, test := range map[string]struct {
+		before bool
+		// after says how many looks come before Docker knows.
+		after     int
+		restarted bool
+		run       restoreRun
+		want      string
+	}{
+		"killed":                {run: restoreRun{code: 1, after: 5}, want: ran},
+		"known a moment later":  {run: restoreRun{code: 1, after: 5}, after: 2, want: ran},
+		"never known":           {run: restoreRun{code: 1, after: 5}, after: 9, want: failed},
+		"killed before":         {run: restoreRun{code: 1, after: 5}, before: true, want: failed},
+		"started again since":   {run: restoreRun{code: 1, after: 5}, restarted: true, want: failed},
+		"refused, and killed":   {run: restoreRun{code: 1, stderr: "pg_restore: error: ERROR:  permission denied\n"}, want: "the backup holds what only the engine's administrator may create"},
+		"restored all the same": {run: restoreRun{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			engine := &hungryEngine{restoreEngine: newRestoreEngine(test.run), after: test.after, restarted: test.restarted}
+			container := engine.containers[dbContainer]
+			container.State.OOMKilled = test.before
+			engine.containers[dbContainer] = container
+			if update := restore(t, engine, &fakeLibrary{pieces: backup}, restoreRequest("restore:memory")); update.GetError() != test.want {
+				t.Fatalf("update = %v", update)
+			}
+		})
+	}
+}
+
+// hungryEngine is killed for memory once its restore began.
+type hungryEngine struct {
+	*restoreEngine
+	after     int
+	restarted bool
+}
+
+func (e *hungryEngine) Container(ctx context.Context, ref string) (docker.Container, error) {
+	container, err := e.restoreEngine.Container(ctx, ref)
+	if slices.Contains(e.seen(), "pg_restore") {
+		e.after--
+		container.State.OOMKilled = container.State.OOMKilled || e.after < 0
+		if e.restarted {
+			container.State.StartedAt = "2026-12-19T21:00:00Z"
+		}
+	}
+	return container, err
 }
 
 // A restore that failed has not ended while PostgreSQL may still hold its session, as a dump's.
@@ -500,6 +551,8 @@ func TestRestoreDatabaseRefusesMaliciousInput(t *testing.T) {
 		"a look-alike":          func(a *action) { a.Database = "\u0430pp" },
 		"a megabyte":            func(a *action) { a.Database = strings.Repeat("a", 1<<20) },
 		"no name":               func(a *action) { a.Database = "" },
+		// PostgreSQL's restore finds its login itself, and has no use for a password.
+		"a login": func(a *action) { a.Login = logins("app", dbPassword1)[0] },
 	}
 	for name, mutate := range cases {
 		engine, library, req := newRestoreEngine(restoreRun{}), &fakeLibrary{}, restoreRequest("restore:bad")
@@ -513,7 +566,7 @@ func TestRestoreDatabaseRefusesMaliciousInput(t *testing.T) {
 	if update := restore(t, newRestoreEngine(restoreRun{}), &fakeLibrary{}, req); update.GetError() != errInvalid {
 		t.Errorf("an empty action: %v", update)
 	}
-	for _, engine := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MYSQL, agentv1.DatabaseEngine_DATABASE_ENGINE_MARIADB, agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, agentv1.DatabaseEngine_DATABASE_ENGINE_REDIS, 99} {
+	for _, engine := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, agentv1.DatabaseEngine_DATABASE_ENGINE_REDIS, 99} {
 		req := restoreRequest("restore:engine")
 		req.GetRestoreDatabase().Engine = engine
 		if update := restore(t, newRestoreEngine(restoreRun{}), &fakeLibrary{}, req); update.GetError() != errUnsupported {

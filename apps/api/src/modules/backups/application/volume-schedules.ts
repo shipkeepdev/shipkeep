@@ -123,6 +123,7 @@ export class VolumeSchedules implements OnModuleInit {
       environmentId: volume.environment.id,
       databaseId: null,
       volumeId,
+      restoreTestsSince: null,
       lastRunAt: null,
       skippedAt: null,
       skipReason: null,

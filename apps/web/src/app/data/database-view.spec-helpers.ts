@@ -32,7 +32,13 @@ export const DATABASE: Database = {
     measuredAt: '2026-12-19T10:00:00.000Z',
     usage: 'ok',
   },
-  backup: { lastSucceededAt: null, underway: false, level: 'never', schedule: null },
+  backup: {
+    lastSucceededAt: null,
+    underway: false,
+    level: 'never',
+    schedule: null,
+    restoreTests: { enabled: false, level: 'off', lastPassedAt: null, nextAt: null, last: null },
+  },
   restore: null,
   formerServers: [],
   createdAt: '2026-12-01T09:00:00.000Z',
@@ -69,6 +75,7 @@ export const BACKUP: Backup = {
   },
   sizeBytes: 2.1 * 2 ** 30,
   sha256: 'a'.repeat(64),
+  restoreTest: null,
   createdAt: '2026-12-19T02:00:00.000Z',
   endedAt: '2026-12-19T02:01:48.000Z',
 };
