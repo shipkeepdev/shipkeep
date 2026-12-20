@@ -353,6 +353,11 @@ func TestRealDockerRunsEveryContainerAction(t *testing.T) {
 	if intents, err := agent.store.Intents(ctx); err != nil || intents[name] {
 		t.Fatalf("a stopped container is still meant to run: %v %v", intents, err)
 	}
+	// Stopped or not, a container that mounts the volume keeps it: Docker refuses, and it says so.
+	removal := &agentv1.ActionRequest{Action: &agentv1.ActionRequest_RemoveVolume{RemoveVolume: &agentv1.RemoveVolume{Name: volume, ConfirmationToken: wellformed}}}
+	if update := agent.send(removal, time.Minute); succeeded(update) || update.GetError() != "a container on the server still uses the volume" {
+		t.Fatalf("removed a volume in use: %v", update)
+	}
 	agent.must("remove", itRemove(id), time.Minute)
 	if _, err := agent.engine.Container(ctx, id); !errors.Is(err, docker.ErrNotFound) {
 		t.Fatalf("container still in Docker after remove: %v", err)

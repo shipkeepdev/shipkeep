@@ -1187,6 +1187,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Remove role of {email}': 'Retirer le rôle de {email}',
   'Remove server': 'Retirer le serveur',
   'Remove servers': 'Retirer des serveurs',
+  'Delete volumes and their data': 'Supprimer des volumes et leurs données',
   'Remove the server': 'Retirer le serveur',
   'Remove {email}': 'Retirer {email}',
   'Remove {name}': 'Retirer {name}',
@@ -1430,6 +1431,8 @@ export const FR: Readonly<Record<string, string>> = {
     "Le serveur n'a pas pu récupérer l'image : il ne reconnaît pas le certificat du registre.",
   'The server did not create the container: the image declares a volume that the configuration does not mount, and with run.read_only_root Docker would give it an unbounded anonymous volume. Declare that path under volumes, or turn off run.read_only_root.':
     "Le serveur n'a pas créé le conteneur : l'image déclare un volume que la configuration ne monte pas, et avec run.read_only_root Docker lui donnerait un volume anonyme sans limite. Déclarez ce chemin sous volumes, ou désactivez run.read_only_root.",
+  'A volume of this application is being deleted, as it was asked. Nothing was started. Deploy again once it is gone, to start with a new one.':
+    "Un volume de cette application est en cours de suppression, comme demandé. Rien n'a été démarré. Déployez à nouveau une fois qu'il a disparu, pour démarrer avec un nouveau volume.",
   'The server no longer has a volume of this application that it made before: its disk was replaced, or the volume was removed there. Nothing was stopped and nothing was started, since the application would start without its data. Restore the disk of that server, or give the volume another name in the configuration to start with it empty.':
     "Le serveur n'a plus un volume de cette application, qu'il avait pourtant créé : son disque a été remplacé, ou le volume y a été supprimé. Rien n'a été arrêté et rien n'a été démarré, car l'application démarrerait sans ses données. Restaurez le disque de ce serveur, ou donnez un autre nom au volume dans la configuration pour démarrer avec un volume vide.",
   'The server did not create the container: another container already has its name. After a restore from an older backup, it is likely the container of a deployment that the backup does not know, and each such deployment makes one more attempt fail: deploy again until one succeeds. That container then shows as untracked on the page of its server, where it can be removed once you have checked that it is no longer needed.':
@@ -1718,6 +1721,7 @@ export const FR: Readonly<Record<string, string>> = {
   'disk full': 'disque plein',
   'image volume not declared': "volume d'image non déclaré",
   'egress proxy missing': 'proxy de sortie absent',
+  'volume used by a container': 'volume utilisé par un conteneur',
   'volume no longer on the server': 'volume absent du serveur',
   'container name already in use': 'nom de conteneur déjà utilisé',
   'development build, not upgraded': 'build de développement, non mis à jour',
