@@ -9,6 +9,7 @@ import {
 import type { ActionRequest } from '@shipkeep/proto-ts';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { BackupCancellations } from '../../backups/application/backup-cancellations';
 import { BackupRestores } from '../../backups/application/backup-restores';
 import { RESTORE_STORE, type RestoreStore } from '../../backups/application/ports';
 import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
@@ -106,6 +107,7 @@ export class DatabaseRuns {
     private readonly events: DomainEventBus,
     private readonly applications: DatabaseApplications,
     private readonly backups: BackupRestores,
+    private readonly copies: BackupCancellations,
     private readonly inPlace: DatabaseInPlace,
     @Inject(RESTORE_STORE) private readonly restores: RestoreStore,
   ) {}
@@ -324,6 +326,9 @@ export class DatabaseRuns {
         old: logins.some(({ retiredAt }) => retiredAt !== null),
       },
       steps,
+      copy: engineRuntime(database.engine).configuresAlone
+        ? await this.store.lastCopy(database.id)
+        : undefined,
     };
     const refused = new Map<string, RedeployRefusal>();
     for (;;) {
@@ -331,6 +336,9 @@ export class DatabaseRuns {
       const decision = planRotation({ ...context, users, refused }, now);
       switch (decision.kind) {
         case 'wait':
+          return 'wait';
+        case 'give_up_copy':
+          await this.copies.giveUpOf(target, SYSTEM_ACTOR, now);
           return 'wait';
         case 'deploy':
           // One refused now is not asked again in this round: it is in the next, if others end.

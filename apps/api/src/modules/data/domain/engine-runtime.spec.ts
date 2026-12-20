@@ -5,6 +5,7 @@ import {
   engineId,
   engineRuntime,
   leastDiskPercent,
+  oplogMegabytes,
 } from './engine-runtime';
 
 const MiB = 2 ** 20;
@@ -22,6 +23,7 @@ describe('how each engine runs (ADR 0038)', () => {
     for (const engine of ['mysql', 'mariadb'])
       expect(engineRuntime(engine).dataPath('11.8')).toBe('/var/lib/mysql');
     expect(engineRuntime('redis').dataPath('8.2')).toBe('/data');
+    expect(engineRuntime('mongodb').dataPath('9.0')).toBe('/data/db');
   });
 
   it('names no password to its image, and no administrator that answers from outside', () => {
@@ -42,6 +44,7 @@ describe('how each engine runs (ADR 0038)', () => {
           { name: 'MARIADB_DATABASE', value: 'app' },
         ],
         redis: [],
+        mongodb: [],
       },
     );
   });
@@ -73,16 +76,16 @@ describe('how each engine runs (ADR 0038)', () => {
       '--skip-name-resolve',
       '--max-allowed-packet=1G',
     ];
-    expect(engineRuntime('postgresql').command(GiB)).toEqual([]);
-    expect(engineRuntime('mysql').command(GiB)).toEqual([
+    expect(engineRuntime('postgresql').command(GiB, GiB)).toEqual([]);
+    expect(engineRuntime('mysql').command(GiB, GiB)).toEqual([
       'mysqld',
       ...common,
       `--innodb-buffer-pool-size=${String(384 * MiB)}`,
       '--mysqlx=OFF',
       '--performance-schema=OFF',
     ]);
-    expect(engineRuntime('mysql').command(2 * GiB)).not.toContain('--performance-schema=OFF');
-    expect(engineRuntime('mariadb').command(GiB)).toEqual([
+    expect(engineRuntime('mysql').command(2 * GiB, GiB)).not.toContain('--performance-schema=OFF');
+    expect(engineRuntime('mariadb').command(GiB, GiB)).toEqual([
       'mariadbd',
       ...common,
       `--innodb-buffer-pool-size=${String(384 * MiB)}`,
@@ -91,7 +94,7 @@ describe('how each engine runs (ADR 0038)', () => {
   });
 
   it('starts Redis closed to the network, with a third of its memory for data that it never drops', () => {
-    expect(engineRuntime('redis').command(GiB)).toEqual([
+    expect(engineRuntime('redis').command(GiB, GiB)).toEqual([
       'redis-server',
       ...['--include', '/data/shipkeep.con[f]'],
       ...['--protected-mode', 'yes'],
@@ -106,7 +109,7 @@ describe('how each engine runs (ADR 0038)', () => {
     expect(dataMemoryBytes('redis', 512 * MiB)).toBe(177_167_400);
     // It writes its data down again beside what it has, and what comes in meanwhile.
     expect(leastDiskPercent('redis')).toBe(132);
-    for (const engine of ['postgresql', 'mysql', 'mariadb'])
+    for (const engine of ['postgresql', 'mysql', 'mariadb', 'mongodb'])
       expect([dataMemoryBytes(engine, GiB), leastDiskPercent(engine)], engine).toEqual([
         undefined,
         undefined,
@@ -117,13 +120,31 @@ describe('how each engine runs (ADR 0038)', () => {
     ]);
   });
 
+  it('starts MongoDB as a set of one member, with a tenth of its disk for its latest changes', () => {
+    expect(engineRuntime('mongodb').command(GiB, 100 * GiB)).toEqual([
+      'mongod',
+      ...['--replSet', 'shipkeep'],
+      ...['--keyFile', '/data/db/shipkeep.key'],
+      '--bind_ip_all',
+      ...['--oplogSize', '10240'],
+      '--quiet',
+    ]);
+    // No less than MongoDB takes, no more than it gives itself.
+    expect([5 * GiB, 10 * GiB, 1024 * GiB].map(oplogMegabytes)).toEqual([990, 1024, 50_000]);
+    // Its logins stay as they are while a backup reads it, which no other engine asks.
+    expect(
+      ENGINES.filter(({ id }) => engineRuntime(id).configuresAlone).map(({ id }) => id),
+    ).toEqual(['mongodb']);
+  });
+
   it('knows the engines of the catalogue and no other', () => {
     expect(ENGINES.map(({ id }) => engineId(id))).toEqual([
       'postgresql',
       'mysql',
       'mariadb',
       'redis',
+      'mongodb',
     ]);
-    expect(() => engineRuntime('mongodb')).toThrow();
+    expect(() => engineRuntime('mongo')).toThrow();
   });
 });

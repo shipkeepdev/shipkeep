@@ -133,6 +133,16 @@ export class PrismaDatabaseStore implements DatabaseStore {
     return (await this.backups([id])).get(id)?.underway === true;
   }
 
+  async lastCopy(id: string): Promise<{ underway: boolean; endedAt: Date | null }> {
+    const { backup } = this.unitOfWork.client;
+    const of = { databaseId: id };
+    const underway = await backup.count({
+      where: { ...of, endedAt: null, state: { in: [...COPYING] } },
+    });
+    const last = await backup.aggregate({ where: of, _max: { endedAt: true } });
+    return { underway: underway > 0, endedAt: last._max.endedAt };
+  }
+
   async backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>> {
     // One look in a partial index for each, however many backups succeeded or failed.
     const rows = await this.unitOfWork.client.$queryRaw<TestedRow[]>`

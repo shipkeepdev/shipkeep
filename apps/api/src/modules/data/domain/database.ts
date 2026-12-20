@@ -219,7 +219,7 @@ export interface DatabaseRequest {
 
 const MiB = 2 ** 20;
 const GiB = 2 ** 30;
-/** The agent takes at most 256 CPUs and 1 TiB. Each engine has its own least memory (the catalogue). */
+/** The agent takes at most 256 CPUs and 1 TiB. An engine may need more than the least (the catalogue). */
 export const DATABASE_LIMITS = {
   cpuMillis: { min: 100, max: 256_000, default: 1000 },
   memoryBytes: { min: 256 * MiB, max: 1024 * GiB, default: GiB },
@@ -262,6 +262,7 @@ export function newDatabase(request: DatabaseRequest): NewDatabase {
   const amount = (name: keyof typeof DATABASE_LIMITS) => {
     const limit = { ...DATABASE_LIMITS[name] };
     if (name === 'memoryBytes') limit.min = Math.max(limit.min, engine.minMemoryBytes);
+    if (name === 'diskBytes') limit.min = Math.max(limit.min, engine.minDiskBytes ?? 0);
     const value = request[name] ?? limit.default;
     if (!Number.isSafeInteger(value) || value < limit.min || value > limit.max)
       throw invalid(
@@ -319,7 +320,7 @@ export function connectionString(
 ): Secret {
   const runtime = engineRuntime(database.engine);
   return new Secret(
-    `${runtime.scheme}://${login.name}:${login.password.expose()}@${database.name}.${zone}:${String(runtime.port)}/${runtime.database}`,
+    `${runtime.scheme}://${login.name}:${login.password.expose()}@${database.name}.${zone}:${String(runtime.port)}/${runtime.database}${runtime.options ?? ''}`,
   );
 }
 

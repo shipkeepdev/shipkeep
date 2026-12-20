@@ -14,6 +14,8 @@ const FEATURE_NAMES: Readonly<Record<CpuFeature, string>> = {
  * with the image's digest: the next image may need something else.
  */
 export interface ImageRequirements {
+  /** The digest of the image that these were read in: a test fails when the image moves without them. */
+  readonly readIn: string;
   /** By architecture, what it was built for: without it, the engine dies as it starts. */
   readonly processor?: Readonly<Record<'amd64' | 'arm64', CpuFeature>>;
   /**

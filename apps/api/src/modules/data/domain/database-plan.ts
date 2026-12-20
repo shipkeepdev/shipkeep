@@ -198,13 +198,18 @@ export function walk(
     }
     if (underway(outcome)) return { kind: 'wait' };
     if (outcome.state === 'succeeded') continue;
-    if (outcome.reason === 'database_not_ready') {
+    const copied = step === 'configure' && outcome.reason === 'copy_running';
+    if (outcome.reason === 'database_not_ready' || copied) {
       const since = (from: Date) => now.getTime() - from.getTime();
       if (since(steps.get(`${prefix}start`)?.endedAt ?? startedAt) >= READY_MS)
         return {
           kind: 'ended',
           step,
-          failure: unfit ? `${DID_NOT_ANSWER} ${unfit.why}` : NOT_READY,
+          failure: copied
+            ? failureOf(step, outcome)
+            : unfit
+              ? `${DID_NOT_ANSWER} ${unfit.why}`
+              : NOT_READY,
         };
       if (outcome.endedAt && since(outcome.endedAt) < AGAIN_MS) return { kind: 'wait' };
       return { kind: 'ask', step, key: `${prefix}${step}:r${String(round(key) + 1)}` };

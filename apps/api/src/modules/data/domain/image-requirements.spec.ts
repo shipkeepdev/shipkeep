@@ -2,6 +2,7 @@ import type { DatabaseEngine } from './engine-catalogue';
 import { unfit, unfitFor } from './image-requirements';
 
 const requires = {
+  readIn: `sha256:${'a'.repeat(64)}`,
   processor: { amd64: 'avx', arm64: 'armv8.2-a' },
   refusedKernels: { first: '6.19.0', last: '7.0.13' },
 } as const;

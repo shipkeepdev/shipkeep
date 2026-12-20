@@ -2665,7 +2665,7 @@ export type components = {
             /** Format: date-time */
             readonly endedAt: string | null;
             /** @enum {string|null} */
-            readonly engine: "postgresql" | "mysql" | "mariadb" | "redis" | null;
+            readonly engine: "postgresql" | "mysql" | "mariadb" | "redis" | "mongodb" | null;
             /** @description Why the last attempt that failed did. Null when none failed, and once the backup succeeded; a cancelled one keeps it. */
             readonly failure: components["schemas"]["BackupFailureDto"] | null;
             /** Format: uuid */
@@ -2986,12 +2986,12 @@ export type components = {
              */
             readonly diskBytes: number;
             /** @enum {string} */
-            readonly engine: "postgresql" | "mysql" | "mariadb" | "redis";
+            readonly engine: "postgresql" | "mysql" | "mariadb" | "redis" | "mongodb";
             /**
              * @description The major version, the newest one by default. It never changes.
              * @enum {string}
              */
-            readonly major?: "18" | "17" | "16" | "9.7" | "8.4" | "12.3" | "11.8" | "8.2";
+            readonly major?: "18" | "17" | "16" | "9.7" | "8.4" | "12.3" | "11.8" | "8.2" | "9.0" | "8.0";
             /**
              * @description Each engine has its own least memory: `minMemoryBytes` of the engines offered.
              * @default 1073741824
@@ -3088,7 +3088,7 @@ export type components = {
             readonly dataMemoryBytes: number | null;
             readonly diskBytes: number;
             /** @enum {string} */
-            readonly engine: "postgresql" | "mysql" | "mariadb" | "redis";
+            readonly engine: "postgresql" | "mysql" | "mariadb" | "redis" | "mongodb";
             /** @description Why the last operation failed, when the state is failed. */
             readonly failure: string | null;
             /** @description Servers that may still run this database as it was before a restore in place, since they do not answer: applications there may still write to it. Its container is stopped there as soon as they are back. */
@@ -3109,6 +3109,8 @@ export type components = {
             readonly rotationImmediate: boolean;
             /** @description What `rotationFailure` says, as a code and a list. */
             readonly rotationProblem: components["schemas"]["RotationProblemDto"] | null;
+            /** @description True while a rotation of its password waits for the end of a backup, since its engine (MongoDB) changes no login meanwhile. With `immediately`, the backup is cancelled instead. */
+            readonly rotationWaits: boolean;
             readonly server: components["schemas"]["DatabaseServerDto"];
             /**
              * @description creating, restoring, starting, restarting, stopping, updating, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again.
@@ -3324,11 +3326,13 @@ export type components = {
             /** @description The part of its memory that its data may fill, in percent, for an engine that keeps all of it there: once it is full, writes are refused. Null for one whose disk is the limit. */
             readonly dataMemoryPercent: number | null;
             /** @enum {string} */
-            readonly id: "postgresql" | "mysql" | "mariadb" | "redis";
+            readonly id: "postgresql" | "mysql" | "mariadb" | "redis" | "mongodb";
             /** @description The least disk such an engine takes, in percent of its memory. Null for the others. */
             readonly leastDiskPercent: number | null;
             /** @description The license its users accept: Shipkeep redistributes no engine. */
             readonly license: string;
+            /** @description The least disk a database of it takes. */
+            readonly minDiskBytes: number;
             /** @description The least memory a database of it takes. */
             readonly minMemoryBytes: number;
             readonly name: string;
@@ -3779,7 +3783,7 @@ export type components = {
             readonly dataMemoryBytes: number | null;
             readonly diskBytes: number;
             /** @enum {string} */
-            readonly engine: "postgresql" | "mysql" | "mariadb" | "redis";
+            readonly engine: "postgresql" | "mysql" | "mariadb" | "redis" | "mongodb";
             readonly environment: components["schemas"]["NamedRefDto"];
             /** @description Why the last operation failed, when the state is failed. */
             readonly failure: string | null;
@@ -3802,6 +3806,8 @@ export type components = {
             readonly rotationImmediate: boolean;
             /** @description What `rotationFailure` says, as a code and a list. */
             readonly rotationProblem: components["schemas"]["RotationProblemDto"] | null;
+            /** @description True while a rotation of its password waits for the end of a backup, since its engine (MongoDB) changes no login meanwhile. With `immediately`, the backup is cancelled instead. */
+            readonly rotationWaits: boolean;
             readonly server: components["schemas"]["DatabaseServerDto"];
             /**
              * @description creating, restoring, starting, restarting, stopping, updating, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again.
@@ -4261,7 +4267,7 @@ export type components = {
              * @description The backup's major version when left out, or a later one. It never changes.
              * @enum {string}
              */
-            readonly major?: "18" | "17" | "16" | "9.7" | "8.4" | "12.3" | "11.8" | "8.2";
+            readonly major?: "18" | "17" | "16" | "9.7" | "8.4" | "12.3" | "11.8" | "8.2" | "9.0" | "8.0";
             /**
              * @description What the backed up database had, when left out.
              * @default 1073741824
@@ -4357,7 +4363,7 @@ export type components = {
         };
         readonly RotatePasswordDto: {
             /**
-             * @description After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after.
+             * @description After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after. In MongoDB, a backup under way is cancelled first, and the old password works until its server has stopped it.
              * @default false
              */
             readonly immediately: boolean;

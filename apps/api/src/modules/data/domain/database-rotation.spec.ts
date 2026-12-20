@@ -120,6 +120,47 @@ describe('the rotation of a password (ADR 0038, section 4)', () => {
     });
   });
 
+  it('waits for the end of a backup where both exclude each other, and gives it up after a leak', () => {
+    const logins = { pending: true, givenFrom: at(-600), old: false };
+    const during = { underway: true, endedAt: at(-60) };
+    const over = { underway: false, endedAt: at(300) };
+    const steps = {};
+    // Five hours of it are no reason to fail.
+    expect(planRotation(context({ steps, logins, copy: during }), at(299))).toEqual({
+      kind: 'wait',
+    });
+    expect(planRotation(context({ steps, logins, copy: during, cuts: true }), at(0))).toEqual({
+      kind: 'give_up_copy',
+    });
+    expect(planRotation(context({ steps, logins, copy: over }), at(300))).toMatchObject({
+      key: 'configure',
+    });
+    // One that began just before: its server says so, and is asked again after it.
+    const refused = {
+      configure: { state: 'failed', reason: 'copy_running', endedAt: at(1) },
+    } as const;
+    const asked = { steps: refused, logins };
+    expect(planRotation(context({ ...asked, copy: during }), at(60))).toEqual({ kind: 'wait' });
+    expect(
+      planRotation(context({ ...asked, copy: { underway: false, endedAt: at(60) } }), at(61)),
+    ).toEqual({
+      kind: 'ask',
+      key: 'configure:r2',
+      logins: 'all',
+    });
+    // Ten minutes after the end of the last one, it is the server that is wrong.
+    expect(
+      planRotation(context({ ...asked, copy: { underway: false, endedAt: at(60) } }), at(71)),
+    ).toMatchObject({ kind: 'settle', problem: { code: 'password_not_set' } });
+    // The old password goes after a backup too, and what was done stays done meanwhile.
+    expect(planRotation(context({ copy: during }), at(4))).toEqual({ kind: 'wait' });
+    expect(planRotation(context({ copy: over }), at(301))).toMatchObject({
+      key: 'retire:configure',
+    });
+    const users = [user('web')];
+    expect(planRotation(context({ copy: during, users }), at(4))).toMatchObject({ kind: 'deploy' });
+  });
+
   it('changes nothing when the engine does not take the new one', () => {
     const logins = { pending: true, givenFrom: at(-600), old: false };
     expect(planRotation(context({ logins, steps: { configure: failed } }), at(1))).toEqual({
