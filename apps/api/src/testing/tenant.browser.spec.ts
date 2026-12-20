@@ -1,4 +1,5 @@
 import type { Download, Page } from 'playwright';
+import { v7 as uuidv7 } from 'uuid';
 
 import { browserApp } from './browser-app';
 import {
@@ -15,6 +16,7 @@ import { CONTROL_PLANE_VERSION } from '../modules/fleet/application/agent-upgrad
 import { AGENT_RELEASES, type AgentReleases } from '../modules/fleet/application/ports';
 import { NodeReadoptions } from '../modules/fleet/application/readopt-node';
 import { X509CertificateAuthority } from '../modules/fleet/infrastructure/ca/x509-certificate-authority';
+import { PrismaUnitOfWork } from '../platform/prisma/prisma-unit-of-work';
 import { agentCsr, enrollTestNode } from './enroll-test-node';
 
 const API = '/api/v1/organizations';
@@ -655,6 +657,65 @@ describe('organizations and roles in Chromium', () => {
     await card.getByText(`certificate ${replacing.serial}`).waitFor();
     expect(await card.locator('#readopt-password').count()).toBe(0);
     await accessible(outsider);
+    expect(problems).toEqual([]);
+  });
+
+  // ADR 0038, section 8: what stays on the disk of a server is read before it is removed, and a
+  // volume made since is shown before the name is asked for again.
+  it('removes a server that stores volumes, once each of them was shown', async () => {
+    const session = (await (await owner.context().request.get('/api/v1/auth/session')).json()) as {
+      userId: string;
+    };
+    const stored = await enrollTestNode(
+      { app: fixture.app, organizationId, actors: { owner: { id: session.userId } } },
+      { name: 'edge-stored', facts: { hostname: 'edge-stored.example.com' }, ready: false },
+    );
+    const database = fixture.app.get(PrismaUnitOfWork);
+    const volume = (name: string) =>
+      database.runTenant(organizationId, () =>
+        database.client.volume.create({
+          data: {
+            id: uuidv7(),
+            ...{ organizationId, projectId, environmentId, applicationId, nodeId: stored, name },
+            dockerName: `sk-vol-browser-${name}`,
+            sizeBytes: 5n * 2n ** 30n,
+            usedBytes: 3n * 2n ** 30n,
+            measuredAt: new Date(),
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        }),
+      );
+    await volume('uploads');
+    await owner.goto(`/orgs/${organizationId}/servers`);
+    await owner.getByRole('button', { name: 'Remove edge-stored', exact: true }).focus();
+    await owner.keyboard.press('Enter');
+    const dialog = owner.getByRole('alertdialog');
+    await dialog.getByText('storefront · uploads').waitFor();
+    for (const width of [1280, 390]) {
+      await owner.setViewportSize({ width, height: 900 });
+      await accessible(owner);
+    }
+    await owner.setViewportSize({ width: 1280, height: 900 });
+    await volume('invoices');
+    const remove = async () => {
+      await dialog.locator('#confirm-name').fill('edge-stored');
+      const [answer] = await Promise.all([
+        owner.waitForResponse(
+          (candidate) =>
+            new URL(candidate.url()).pathname === `${API}/${organizationId}/nodes/${stored}/remove`,
+        ),
+        owner.keyboard.press('Enter'),
+      ]);
+      return answer.status();
+    };
+    expect(await remove()).toBe(409);
+    await dialog.getByRole('alert').getByText('The volumes it stores have changed').waitFor();
+    await dialog.getByText('storefront · invoices').waitFor();
+    expect(await dialog.locator('#confirm-name').inputValue()).toBe('');
+    await accessible(owner);
+    expect(await remove()).toBe(204);
+    await dialog.waitFor({ state: 'detached' });
     expect(problems).toEqual([]);
   });
 });
