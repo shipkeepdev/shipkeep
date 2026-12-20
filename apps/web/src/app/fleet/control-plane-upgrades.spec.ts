@@ -146,7 +146,7 @@ describe('the upgrade of the control plane on its server page', () => {
     const said = dialog?.textContent.replace(/\s+/g, ' ') ?? '';
     expect(said).toContain('The interface closes for a minute or two.');
     expect(said).toContain('Applications keep running');
-    expect(said).toContain('Shipkeep goes back to 0.1.0 by itself');
+    expect(said).toContain('If it does not work, 0.1.0 comes back by itself');
     t.type('pane');
     expect(t.button('Upgrade')?.disabled).toBe(true);
     expect(t.api.confirmControlPlaneUpgrade).not.toHaveBeenCalled();
