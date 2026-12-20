@@ -2,8 +2,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { Secret } from '@shipkeep/domain';
 import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
+
+import { BACKUP_TARGET_STORE, type BackupTargetStore } from '../modules/backups/application/ports';
 
 import { auditLog } from './audit-log';
 import { enrollTestNode } from './enroll-test-node';
@@ -81,14 +84,18 @@ describe('the shipkeep CLI against the API', () => {
         expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         // Each permission at the one level the policy accepts it.
         scopes: [
-          ...['environment.read', 'deploy.run', 'secret.write', 'volume.delete'].map(
-            (permission) => ({
-              permission,
-              organizationId,
-              projectId: fixture.projectId,
-              environmentId: fixture.environmentId,
-            }),
-          ),
+          ...[
+            'environment.read',
+            'deploy.run',
+            'secret.write',
+            'volume.delete',
+            'database.delete',
+          ].map((permission) => ({
+            permission,
+            organizationId,
+            projectId: fixture.projectId,
+            environmentId: fixture.environmentId,
+          })),
           ...['organization.read', 'node.manage'].map((permission) => ({
             permission,
             organizationId,
@@ -273,6 +280,87 @@ describe('the shipkeep CLI against the API', () => {
     const shown = expectOk(await cli(['db', 'show', 'orders-db', ...target])).stdout;
     expect(shown).toContain('postgresql://app:***@orders-db.production.project.internal:5432/app');
     expect(shown).toContain('- ref: orders-db');
+  }, 30_000);
+
+  it('backs a database up, plans it, and removes a backup on the name of its database', async () => {
+    const none = await cli(['backup', 'create', 'orders-db', ...target]);
+    expect(none).toMatchObject({ code: 1 });
+    expect(none.stderr).toContain('(database_not_running)');
+    await admin.query("UPDATE databases SET state = 'running', updated_at = now()");
+    await admin.query(
+      `UPDATE nodes SET last_heartbeat_at = now() + interval '1 hour',
+         facts = facts || '{"agent_version":"0.1.0"}'`,
+    );
+    for (const args of [
+      ['create', 'orders-db'],
+      ['schedule', 'orders-db', '--cron', '0 3 * * *'],
+    ])
+      expect((await cli(['backup', ...args, ...target])).stderr).toContain(
+        '(backup_target_missing)',
+      );
+    await fixture.database.runTenant(fixture.organizationId, () =>
+      fixture.app.get<BackupTargetStore>(BACKUP_TARGET_STORE).insert(
+        fixture.organizationId,
+        {
+          name: 'backups-par',
+          endpoint: 'https://s3.example.com',
+          region: 'fr-par',
+          bucket: 'acme-backups',
+          prefix: '',
+          pathStyle: true,
+          retention: 'shipkeep',
+          isDefault: true,
+        },
+        {
+          credentials: {
+            accessKeyId: 'FAKEKEY',
+            secretAccessKey: new Secret('sk_test_fake_backup_secret'),
+          },
+          keys: {
+            recipient: `age1pq1${'q'.repeat(1952)}`,
+            identity: new Secret('AGE-SECRET-KEY-PQ-1FAKE'),
+          },
+        },
+        new Date(),
+      ),
+    );
+    const planned = expectOk(
+      await cli(['backup', 'schedule', 'orders-db', '--cron', '30 4 * * 1', ...target]),
+    ).stdout;
+    expect(planned).toMatch(/^Schedule: 30 4 \* \* 1 \(UTC\), the 14 latest kept, next one 20/);
+    expect(planned).toContain('Last good backup: never');
+    const tooOften = await cli([
+      'backup',
+      'schedule',
+      'orders-db',
+      '--cron',
+      '* * * * *',
+      ...target,
+    ]);
+    expect(tooOften.stderr).toContain('at most every 15 minutes');
+    expect(
+      expectOk(await cli(['backup', 'create', 'orders-db', '--no-wait', ...target])).stdout,
+    ).toBe('Backup of orders-db: starting\n');
+    // No worker runs here: what its server and the storage do is written.
+    await admin.query(
+      `UPDATE backups SET state = 'succeeded', upload_id = 'u', size_bytes = 3221225472, parts = 1,
+         sha256 = repeat('a', 64), ended_at = now()`,
+    );
+    const { rows } = await admin.query<{ id: string }>('SELECT id FROM backups');
+    const id = rows[0].id;
+    expect(expectOk(await cli(['backup', 'list', ...target])).stdout).toMatch(
+      new RegExp(`orders-db +20[0-9: -]+UTC +hand +3Gi +${id} +succeeded`),
+    );
+    expect(expectOk(await cli(['db', 'list', ...target])).stdout).toMatch(
+      /orders-db .* 20[0-9-]+ [0-9:]+ UTC/,
+    );
+    const misnamed = await cli(['backup', 'remove', id, '--confirm', 'orders', ...target]);
+    expect(misnamed.stderr).toContain('(confirmation_name_mismatch)');
+    expect(
+      expectOk(await cli(['backup', 'remove', id, '--confirm', 'orders-db', ...target])).stdout,
+    ).toBe('Backup of orders-db removed. Its archive is deleted from the bucket acme-backups.\n');
+    expect(expectOk(await cli(['backup', 'list', ...target])).stdout).not.toContain(id);
+    expectOk(await cli(['backup', 'schedule', 'orders-db', '--remove', ...target]));
   }, 30_000);
 
   it('forgets the login', async () => {
