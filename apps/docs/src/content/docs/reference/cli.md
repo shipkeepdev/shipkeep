@@ -179,9 +179,24 @@ shipkeep db list [flags]
       project ID
 ```
 
+## `shipkeep db engines`
+
+Show the engines a database can be created with, their versions and their least memory.
+
+```text
+shipkeep db engines [flags]
+
+  --env string
+      environment ID
+  --org string
+      organization ID
+  --project string
+      project ID
+```
+
 ## `shipkeep db create`
 
-Create a PostgreSQL database.
+Create a database: PostgreSQL, or another engine with --engine.
 
 ```text
 shipkeep db create DATABASE [flags]
@@ -190,6 +205,8 @@ shipkeep db create DATABASE [flags]
       CPU limit, such as 500m or 2; by default 1
   --disk string
       what its server keeps for its data, such as 20Gi; by default 10Gi
+  --engine string
+      postgresql, mysql or mariadb: shipkeep db engines shows what is offered (default "postgresql")
   --env string
       environment ID
   --memory string
@@ -205,7 +222,7 @@ shipkeep db create DATABASE [flags]
   --timeout duration
       how long to follow the operation (default 15m0s)
   --version string
-      PostgreSQL major version; by default the newest one offered
+      version of the engine, such as 18 or 8.4; by default the newest one offered
 ```
 
 ## `shipkeep db show`
@@ -444,7 +461,7 @@ shipkeep backup restore BACKUP_ID [flags]
   --timeout duration
       how long to follow the restore (default 24h0m0s)
   --version string
-      PostgreSQL major version; by default that of the backup
+      version of the engine, such as 18 or 8.4; by default that of the backup
 ```
 
 ## `shipkeep backup remove`

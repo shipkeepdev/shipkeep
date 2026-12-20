@@ -2,8 +2,8 @@ import { type AbstractControl, FormControl, FormGroup, Validators } from '@angul
 
 import { IdentityRequestError, type ServerRefusal } from '../identity/identity-api';
 
-import { type NewDatabase } from './database-api';
-import { SIZES, VERSIONS } from './database-view';
+import { type Engine, type NewDatabase } from './database-api';
+import { SIZES } from './database-view';
 
 /** As the control plane accepts it: both applications and databases are names on one network. */
 const NAME = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
@@ -24,7 +24,8 @@ const size = ({ min, max, value }: { min: number; max: number; value: number }) 
 export type DatabaseForm = FormGroup<{
   place: FormControl<string>;
   name: FormControl<string>;
-  major: FormControl<(typeof VERSIONS)[number]>;
+  /** One its engine is offered in. */
+  major: FormControl<string>;
   serverId: FormControl<string>;
   cores: FormControl<number | null>;
   memoryGib: FormControl<number | null>;
@@ -38,12 +39,28 @@ export const databaseForm = (): DatabaseForm =>
       nonNullable: true,
       validators: [required, Validators.pattern(NAME)],
     }),
-    major: new FormControl<(typeof VERSIONS)[number]>(VERSIONS[0], { nonNullable: true }),
+    major: new FormControl('', { nonNullable: true, validators: [required] }),
     serverId: new FormControl('', { nonNullable: true }),
     cores: size(SIZES.cores),
     memoryGib: size(SIZES.memoryGib),
     diskGib: size(SIZES.diskGib),
   });
+
+/**
+ * Takes what the engine allows: its versions, the newest when the one chosen is not among them, and
+ * its least memory.
+ */
+export function offer(form: DatabaseForm, { versions, minMemoryBytes }: Engine): void {
+  const { major, memoryGib } = form.controls;
+  if (!versions.some((version) => version.major === major.value))
+    major.setValue(versions[0]?.major ?? '');
+  memoryGib.setValidators([
+    required,
+    Validators.min(minMemoryBytes / GIB),
+    Validators.max(SIZES.memoryGib.max),
+  ]);
+  memoryGib.updateValueAndValidity();
+}
 
 /** What a restored database is called until someone says otherwise: as long as a name may be. */
 export function restoredName(name: string): string {
@@ -71,7 +88,8 @@ export function requestOf(form: DatabaseForm): {
     place: { projectId, environmentId },
     body: {
       name: value.name,
-      major: value.major,
+      // The control plane offered it.
+      major: value.major as NonNullable<NewDatabase['major']>,
       cpuMillis: Math.round((value.cores ?? 0) * 1000),
       memoryBytes: Math.round((value.memoryGib ?? 0) * GIB),
       diskBytes: Math.round((value.diskGib ?? 0) * GIB),
