@@ -159,6 +159,10 @@ describe('the runs of a backup with PostgreSQL', () => {
       failure: null,
       operation: 1,
       operationAt: at,
+      previousImage: null,
+      updateFailure: null,
+      rotationCuts: false,
+      rotationFailure: null,
       createdAt: at,
       updatedAt: at,
     };
@@ -170,6 +174,7 @@ describe('the runs of a backup with PostgreSQL', () => {
         nodeRemoved: false,
         container: databaseContainer(database),
         volume: `sk-vol-${database.id.slice(-12)}-data`,
+        volumeMade: false,
       }),
     );
     return database.id;

@@ -6,7 +6,7 @@ import { GUARDED_LIMITS, GuardedHttps } from '../../platform/net/guarded-https';
 import { addressPolicy } from '../../platform/net/private-networks';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { ConfirmationsModule } from '../confirmations/confirmations.module';
-import { DataModule } from '../data/data.module';
+import { ConnectionsModule } from '../data/connections.module';
 import { DeploymentsModule } from '../deployments/deployments.module';
 import { AgentActions } from '../fleet/application/agent-actions';
 import { FleetModule } from '../fleet/fleet.module';
@@ -53,7 +53,7 @@ const COMPLETION_MS = 5 * 60_000;
     TenantAccessModule,
     ConfirmationsModule,
     OperationsModule,
-    DataModule,
+    ConnectionsModule,
     DeploymentsModule,
     FleetModule,
     JobsModule,

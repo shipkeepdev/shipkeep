@@ -121,7 +121,7 @@ describe('a backup of a managed database on a real server', () => {
       })
       .expect(201);
     database = created.body as typeof database;
-    server.adopt(database.id);
+    server.adopt(database.id, DATABASE_OWNER);
     path = `${fixture.environment}/databases/${database.id}`;
     await until('the database runs', async () => {
       const { state, failure } = (await fixture.get(path).expect(200)).body as {
