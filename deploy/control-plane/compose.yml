@@ -96,9 +96,11 @@ services:
   # cutting the other off. (A container that joins another one's namespace loses it when that
   # one restarts.) It runs Kubernetes' pause container, which a release of Shipkeep does not
   # change: `up -d` with a new SHIPKEEP_IMAGE leaves it in place, and the old control plane closes
-  # its PostgreSQL connections while its network still exists (#623).
+  # its PostgreSQL connections while its network still exists (#623). It comes from its copy on Docker
+  # Hub, the same digest: Kubernetes' registry is at Google, which refuses the IPv6 addresses of some
+  # hosting providers (403), and nothing could be installed there.
   net:
-    image: registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
+    image: rancher/mirrored-pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
     healthcheck:
       disable: true
     ports:

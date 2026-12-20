@@ -781,6 +781,11 @@ grep -q 'Starting over' "$work/resume-output" || die 'the foreign installation w
 ! grep -qx server "$state/install-state" || die 'a foreign installation was recorded'
 # A failed step is not recorded, and the message gives the exact command, quoted for the shell.
 grep -q -- "sudo bash $work/Release\\\\ Files/install.sh --dir $state --resume yes" "$work/resume-output" || die "the failure did not say how to finish: $(<"$work/resume-output")"
+# It is said from a trap, which also runs once `set -e` has ended main: what main keeps to itself is
+# gone then, and reading it would replace the message by an error.
+for name in $(declare -f unfinished | grep -oE '\$\{?[a-z_]+' | tr -d '${' | sort -u); do
+  ! declare -f main | grep -E '^ *local ' | grep -qw -- "$name" || die "the message of an interrupted run reads $name, which is local to main"
+done
 resume_with "${single_state}account\n" 0 1 1 >"$work/resume-output" 2>&1 && die 'a failed organization was reported as done'
 ! grep -qx organization_created "$state/install-state" || die 'a failed organization was recorded'
 # A separate machine that runs an agent (ADR 0028): the organization and the agent, no slice.
@@ -1021,6 +1026,10 @@ grep -q '"SHIPKEEP_MONITOR_TOKEN": ""' "$work/no-email/config.json" || die 'the 
 # two extension fields that give it to them.
 services=$(docker compose --project-directory "$work/no-email" config --services | grep -c '')
 [[ $(grep -c '"driver": "local"' "$work/no-email/config.json") == $((services - 1 + 2)) ]] || die "the containers' logs are not all rotated"
+# Every image comes from Docker Hub or GitHub. Google's registries refuse the IPv6 addresses of some
+# hosting providers, where one image there stopped the whole installation.
+docker compose --project-directory "$work/no-email" config --images | sort -u >"$work/images"
+! grep -vE '^(ghcr\.io/)?([a-z0-9-]+/)?[a-z0-9-]+(:|@)' "$work/images" || die 'an image comes from another registry than Docker Hub and GitHub'
 for name in SHIPKEEP_MONITOR_TOKEN SHIPKEEP_HEARTBEAT_BACKUP_URL SHIPKEEP_HEARTBEAT_WATCH_URL SHIPKEEP_LOG_DRIVER; do
   grep -q "^$name=" deploy/control-plane/.env.example || die "the example settings do not show $name"
 done
