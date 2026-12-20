@@ -513,6 +513,9 @@ export const shipkeepSchema = {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 365
+              },
+              "pause": {
+                "type": "boolean"
               }
             }
           }

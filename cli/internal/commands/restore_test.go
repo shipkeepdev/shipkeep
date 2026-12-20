@@ -85,6 +85,7 @@ func TestAnOldBackupNeedsANameForItsDatabase(t *testing.T) {
 	t.Parallel()
 	h := backupServer(t, nil, map[string][]any{
 		"GET " + base + "/backups": {listOf()}, "GET " + base + "/backups?deleted=true": {listOf()},
+		"GET " + base + "/backups?deleted=true&subject=volume": {listOf()},
 	})
 	if code := h.run(backupArgs("restore " + backup1)...); code != 1 || !strings.Contains(h.err.String(), "--as") {
 		t.Fatalf("exit %d: %s", code, h.err.String())
