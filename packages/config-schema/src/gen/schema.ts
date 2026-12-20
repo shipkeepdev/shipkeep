@@ -584,6 +584,7 @@ export const shipkeepSchema = {
           "$ref": "#/$defs/duration"
         },
         "keep_images": {
+          "description": "How many images of the application each server keeps, the one that runs included.",
           "type": "integer",
           "minimum": 1,
           "maximum": 50

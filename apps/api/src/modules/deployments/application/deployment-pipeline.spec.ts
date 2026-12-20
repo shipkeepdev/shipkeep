@@ -88,6 +88,8 @@ function world(
     databases?: ReferencedDatabase[];
     /** One of them deleted before a container gets its connection string. */
     gone?: string;
+    /** Answers the request to look for images nothing needs (#217). */
+    cleaning?: () => Promise<void>;
   } = {},
 ) {
   let volumes: StoredVolume[] = [...(options.volumes ?? [])];
@@ -366,6 +368,8 @@ function world(
       return Promise.resolve([...(options.freed ?? [])]);
     },
   } as unknown as ApplicationStore;
+  /** When the images nothing needs were asked to go (#217), and the deployment's state by then. */
+  const cleanings: { organizationId: string; state: string }[] = [];
   const subject = new DeploymentPipeline(
     deployments,
     pipeline,
@@ -407,6 +411,12 @@ function world(
     },
     { pausing: () => Promise.resolve(options.paused ?? false) },
     new VolumeRestoring(),
+    {
+      ask: (organizationId) => {
+        cleanings.push({ organizationId, state: deployment.state });
+        return options.cleaning?.() ?? Promise.resolve();
+      },
+    },
   );
 
   /** Agents finish every queued action successfully. */
@@ -423,6 +433,7 @@ function world(
     subject,
     calls,
     released,
+    cleanings,
     pipelineStore: pipeline,
     events,
     superseded,
@@ -469,6 +480,49 @@ function world(
 }
 
 describe('DeploymentPipeline', () => {
+  describe('the images nothing needs any more (#217)', () => {
+    const finish = async (w: ReturnType<typeof world>) => {
+      for (
+        let round = 0;
+        round < 20 && (await w.subject.run(ORG, w.deployment.id, () => NOW)) === 'wait';
+        round++
+      )
+        w.agentsFinish();
+    };
+
+    it('are looked for once the deployment has succeeded, and not before', async () => {
+      const w = world({});
+      await finish(w);
+      expect(w.deployment.state).toBe('succeeded');
+      expect(w.cleanings).toEqual([{ organizationId: ORG, state: 'succeeded' }]);
+    });
+
+    it('never undo a success: a queue that fails is asked again by the next run', async () => {
+      let fails = 1;
+      const w = world({
+        cleaning: () => (fails-- > 0 ? Promise.reject(new Error('queue down')) : Promise.resolve()),
+      });
+      await expect(finish(w)).rejects.toThrow('queue down');
+      expect(w.deployment.state).toBe('succeeded');
+      const advanced = w.events.length;
+      // The worker wakes a run that failed: it finds the deployment finished, and asks again.
+      expect(await w.subject.run(ORG, w.deployment.id, () => NOW)).toBe('done');
+      expect(w.cleanings).toHaveLength(2);
+      expect(w.events).toHaveLength(advanced);
+    });
+
+    it('are not looked for after a deployment that failed or was cancelled', async () => {
+      const failed = world({ resolve: () => Promise.reject(new Error('registry down')) });
+      await finish(failed);
+      expect(failed.deployment.state).toBe('failed');
+      const cancelled = world({});
+      await cancelled.subject.run(ORG, cancelled.deployment.id, () => NOW);
+      cancelled.cancel();
+      await finish(cancelled);
+      expect([...failed.cleanings, ...cancelled.cleanings]).toEqual([]);
+    });
+  });
+
   describe('on a server that serves routed networks (ADR 0034)', () => {
     const POOL = '10.216.0.0/13';
     const routedNode = (unready: string | null): NodeView => ({

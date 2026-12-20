@@ -349,7 +349,12 @@
       "properties": {
         "strategy": { "enum": ["rolling", "recreate"] },
         "drain_timeout": { "$ref": "#/$defs/duration" },
-        "keep_images": { "type": "integer", "minimum": 1, "maximum": 50 }
+        "keep_images": {
+          "description": "How many images of the application each server keeps, the one that runs included.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
       }
     },
     "compose": {

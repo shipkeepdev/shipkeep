@@ -2369,7 +2369,7 @@ export type components = {
              * @description The typed action (SPEC 3.3).
              * @enum {string}
              */
-            readonly kind: "ensureNetwork" | "pullImage" | "buildImage" | "createContainer" | "startContainer" | "stopContainer" | "removeContainer" | "ensureVolume" | "removeVolume" | "healthCheck" | "upsertRoute" | "removeRoute" | "runReleaseTask" | "execSession" | "backupVolume" | "restoreVolume" | "dumpDatabase" | "restoreDatabase" | "configurePeers" | "collectFacts" | "upgradeAgent" | "stopStatefulWorkloads" | "upgradeControlPlane" | "configurePrivateNetwork" | "configureDatabase";
+            readonly kind: "ensureNetwork" | "pullImage" | "buildImage" | "createContainer" | "startContainer" | "stopContainer" | "removeContainer" | "ensureVolume" | "removeVolume" | "healthCheck" | "upsertRoute" | "removeRoute" | "runReleaseTask" | "execSession" | "backupVolume" | "restoreVolume" | "dumpDatabase" | "restoreDatabase" | "configurePeers" | "collectFacts" | "upgradeAgent" | "stopStatefulWorkloads" | "upgradeControlPlane" | "configurePrivateNetwork" | "configureDatabase" | "removeImage";
             /** Format: uuid */
             readonly nodeId: string;
             readonly nodeName: string;
