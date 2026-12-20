@@ -460,7 +460,8 @@ export class ServersPage {
         node,
         status: nodeStatus(node.status),
         panel: !runsApplications(node),
-        controlPlane: runsControlPlane(node),
+        // Kept while its agent answers: it upgrades the control plane.
+        controlPlane: runsControlPlane(node) && node.status !== 'down',
         beat: ageSeconds(node.lastHeartbeatAt, this.now()),
         agent: [text('agent_version') && `agent ${text('agent_version')}`, text('hostname')]
           .filter(Boolean)

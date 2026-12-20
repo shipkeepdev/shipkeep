@@ -13,7 +13,7 @@ import {
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import { runsControlPlane } from '../domain/control-plane-upgrade';
 import { nodePublicAddressesChanged, nodeRemoved } from '../domain/events';
-import type { NodeRecord } from '../domain/node';
+import { type NodeRecord, observedStatus } from '../domain/node';
 import { nodePublicAddresses, samePublicAddresses } from '../domain/node-address';
 import type { ReadoptionRequest } from '../domain/node-readoption';
 import { namesEveryVolume, type NodeVolume, nodeHoldsVolumes } from '../domain/node-volumes';
@@ -64,11 +64,12 @@ export class FleetAdministration {
           const node = await this.nodes.findById(organizationId, nodeId);
           if (!node || node.status === 'removed') throw new NotFoundError('resource');
           // Its agent upgrades the control plane, and on a single machine runs its applications too:
-          // without it, the control plane would never be upgraded from here again.
-          if (runsControlPlane(node.facts))
+          // without it, the control plane would never be upgraded from here again. One that has been
+          // silent past its lease is let go: after a restore on another machine, it is the lost one.
+          if (runsControlPlane(node.facts) && observedStatus(node, now) !== 'down')
             throw new ConflictError(
               'node_runs_control_plane',
-              `${node.name} runs the control plane, and stays among the servers: its agent upgrades it. To move the control plane, restore a backup on another machine.`,
+              `${node.name} runs the control plane, and its agent is connected: it upgrades the control plane. A machine that no longer runs it can be removed once its agent has been silent for a minute.`,
             );
           const held = await this.nodes.volumes(organizationId, nodeId);
           if (!namesEveryVolume(held, volumes)) throw nodeHoldsVolumes(node.name, held);

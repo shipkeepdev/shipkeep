@@ -350,6 +350,13 @@ describe('servers page', () => {
     expect(table?.textContent).toContain('Runs the control plane, no application');
     expect(table?.querySelector('button[aria-label="Remove edge-1"]')).toBeNull();
     expect(table?.querySelector('button[aria-label="Remove edge-2"]')).not.toBeNull();
+    // Silent past its lease, as a machine lost and restored elsewhere: it can go.
+    nodes = [{ ...node, status: 'down', facts: { ...node.facts, role: 'control-plane-only' } }];
+    await harness.navigateByUrl('/orgs/0190f5a8-7b1c-7e2d-8f3a-0000000000dd/servers');
+    await settle();
+    await harness.navigateByUrl(`/orgs/${ORG}/servers`);
+    await settle();
+    expect(element().querySelector('button[aria-label="Remove edge-1"]')).not.toBeNull();
   });
 
   it('removes a server only after its exact name is typed, with a confirmation token', async () => {

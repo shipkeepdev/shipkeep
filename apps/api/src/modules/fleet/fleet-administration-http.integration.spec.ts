@@ -183,14 +183,33 @@ describe('fleet administration over HTTP', () => {
     await remove(target.nodeId, { confirmation: token }, 'member').expect(404);
     await remove(target.nodeId, { confirmation: token }).expect(204);
     await remove(target.nodeId, { confirmation: token }).expect(404);
-    // The machine of the control plane stays: its agent upgrades it, and nothing else would.
-    for (const role of ['control-plane-only', 'control-plane']) {
-      const panel = await enroll(`panel-${role}.example.com`, role);
-      await remove(panel.nodeId, { confirmation: await confirm(panel.nodeId, `panel-${role}`) })
-        .expect(409)
-        .expect((response) => {
-          expect(response.body).toMatchObject({ code: 'node_runs_control_plane' });
-        });
+    // The machine of the control plane stays while its agent is connected: it upgrades the control
+    // plane, and nothing else would. Silent past its lease, as a machine lost and restored elsewhere,
+    // it goes.
+    const heard = new Client({ connectionString: fixture.databaseUrl });
+    await heard.connect();
+    try {
+      for (const role of ['control-plane-only', 'control-plane']) {
+        const panel = await enroll(`panel-${role}.example.com`, role);
+        await heard.query(
+          "UPDATE nodes SET status = 'ready', last_heartbeat_at = now() WHERE id = $1",
+          [panel.nodeId],
+        );
+        await remove(panel.nodeId, { confirmation: await confirm(panel.nodeId, `panel-${role}`) })
+          .expect(409)
+          .expect((response) => {
+            expect(response.body).toMatchObject({ code: 'node_runs_control_plane' });
+          });
+        await heard.query(
+          "UPDATE nodes SET last_heartbeat_at = now() - interval '2 minutes' WHERE id = $1",
+          [panel.nodeId],
+        );
+        await remove(panel.nodeId, {
+          confirmation: await confirm(panel.nodeId, `panel-${role}`),
+        }).expect(204);
+      }
+    } finally {
+      await heard.end();
     }
 
     const admin = new Client({ connectionString: fixture.databaseUrl });
