@@ -92,6 +92,8 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
     ['database.backup_schedule_set'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backup-schedule/remove':
     ['database.backup_schedule_removed'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/backups/:backupId/remove':
+    ['database.backup_deleted'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/update':
     ['database.update_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/rotate-password':

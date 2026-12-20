@@ -209,29 +209,26 @@ describe('the schedules of backups with PostgreSQL', () => {
   });
 
   it('is not changed by a token that may only deploy, whoever it belongs to', async () => {
-    const { token } = await fixture.app.get(ApiTokenCommands).create(
-      fixture.owner,
-      {
-        name: 'Deploys only',
-        expiresAt: new Date(Date.now() + HOUR),
-        scopes: [
-          {
-            permission: 'deploy.run',
-            organizationId: fixture.organizationId,
-            projectId: fixture.projectId,
-            environmentId: fixture.environmentId,
-          },
-        ],
-      },
-      fixture.password,
-      {},
-    );
-    const ask = (path: string, body: object) =>
-      fixture
-        .http()
-        .post(`${database}/backup-schedule${path}`)
-        .set('Authorization', `Bearer ${token.expose()}`)
-        .send(body);
+    const credential = async (...permissions: ('deploy.run' | 'database.delete')[]) => {
+      const { organizationId, projectId, environmentId } = fixture;
+      const scopes = permissions.map((permission) => ({
+        permission,
+        organizationId,
+        projectId,
+        environmentId,
+      }));
+      const expiresAt = new Date(Date.now() + HOUR);
+      const { token } = await fixture.app
+        .get(ApiTokenCommands)
+        .create(fixture.owner, { name: 'Deploys', expiresAt, scopes }, fixture.password, {});
+      return (path: string, body: object) =>
+        fixture
+          .http()
+          .post(`${database}/backup-schedule${path}`)
+          .set('Authorization', `Bearer ${token.expose()}`)
+          .send(body);
+    };
+    const ask = await credential('deploy.run');
     await ask('', { cron: '0 3 * * *' }).expect(204);
     for (const [path, body] of [
       ['', { cron: '0 3 * * *', keep: 1 }],
@@ -245,6 +242,9 @@ describe('the schedules of backups with PostgreSQL', () => {
     await post('/remove').expect(204);
     await ask('', { cron: '0 3 * * *', keep: 7 }).expect(204);
     expect(await shown()).toMatchObject({ schedule: { keep: 7 } });
+    const both = await credential('deploy.run', 'database.delete');
+    await both('', { cron: '0 3 * * *', keep: 14 }).expect(204);
+    expect(await shown()).toMatchObject({ schedule: { keep: 14 } });
   });
 
   it('makes one backup for each due time, by the system', async () => {

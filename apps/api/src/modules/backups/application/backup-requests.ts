@@ -138,6 +138,7 @@ export class BackupRequests {
       endedAt: null,
       scheduled: scheduleId !== undefined,
       scheduleId: scheduleId ?? null,
+      deletedAt: null,
     };
     await this.store.insert(backup, new Secret(randomBytes(32).toString('hex')));
     await this.events.publish([

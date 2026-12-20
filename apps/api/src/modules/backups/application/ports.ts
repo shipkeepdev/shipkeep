@@ -117,11 +117,13 @@ export interface BackupStorage {
   ): Promise<{ readonly number: number; readonly url: Secret }[]>;
 }
 
-/** The path of a database, as the API names it. */
-export interface BackedUpDatabase {
+export interface BackedUpEnvironment {
   readonly organizationId: string;
   readonly projectId: string;
   readonly environmentId: string;
+}
+/** The path of a database, as the API names it. */
+export interface BackedUpDatabase extends BackedUpEnvironment {
   readonly databaseId: string;
 }
 /** What a step of a backup writes; what it leaves out stays as it was. */
@@ -142,6 +144,7 @@ export type BackupChange = Partial<
     | 'sha256'
     | 'parts'
     | 'endedAt'
+    | 'deletedAt'
   >
 >;
 export const BACKUP_STORE = Symbol('BackupStore');
@@ -151,13 +154,26 @@ export interface BackupStore {
   insert(backup: Backup, secret: Secret): Promise<void>;
   /** The backup, which nobody else changes until the transaction ends. */
   lock(id: string): Promise<Backup | undefined>;
-  find(database: BackedUpDatabase, id: string): Promise<Backup | undefined>;
-  /** The database's latest backups, the last one first. */
-  list(database: BackedUpDatabase, limit: number): Promise<Backup[]>;
+  byId(id: string): Promise<Backup | undefined>;
+  /** One of the environment, or of one of its databases. A removed one is not found. */
+  find(
+    place: BackedUpEnvironment & Partial<BackedUpDatabase>,
+    id: string,
+  ): Promise<Backup | undefined>;
+  /**
+   * The latest backups, the last one first, of a database or of the whole environment, where those
+   * of deleted databases are found.
+   */
+  list(place: BackedUpEnvironment & Partial<BackedUpDatabase>, limit: number): Promise<Backup[]>;
   /** Whether a backup of the database has not ended. */
   underway(databaseId: string): Promise<boolean>;
   /** Whether a backup to the target has not ended. */
   usesTarget(targetId: string): Promise<boolean>;
+  /**
+   * The good backups of a schedule beyond the `keep` latest ones, whose archives Shipkeep removes:
+   * none of a target whose bucket does, nor of one that is gone.
+   */
+  beyond(scheduleId: string, keep: number, limit: number): Promise<Backup[]>;
   /** The size of the last archive made of the database. */
   lastSize(databaseId: string): Promise<number | undefined>;
   /** The backup whose copy is that very action, and who runs it. */
