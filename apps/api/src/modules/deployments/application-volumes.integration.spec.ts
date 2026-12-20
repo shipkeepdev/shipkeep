@@ -76,14 +76,14 @@ describe('volumes of an application with PostgreSQL', () => {
     }
     const queued = await fixture.post(`${path}/deployments`, 'owner', {}).expect(201);
     const deploymentId = (queued.body as { deployment: { id: string } }).deployment.id;
-    return follow(id, deploymentId, gone, answered);
+    return follow(id, deploymentId, answered, gone);
   }
   /** Runs a deployment, whose server does what it is asked, or does not answer yet. */
   async function follow(
     id: string,
     deploymentId: string,
-    gone = false,
     answered = true,
+    gone = false,
   ): Promise<{ id: string; state: string; error: string | null }> {
     const path = `${fixture.environment}/applications/${id}`;
     const pipeline = fixture.app.get(DeploymentPipeline);

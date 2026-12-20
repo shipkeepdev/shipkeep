@@ -110,6 +110,11 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	if err != nil {
 		return err
 	}
+	// What a copy of a volume left, when the agent was stopped in the middle of one (ADR 0038). What it
+	// paused runs again with the reconciler's first pass.
+	if err := actions.RemoveVolumeHelper(ctx, engine); err != nil {
+		a.logger.Warn("the container of an interrupted backup or restore was not removed", "error", err)
+	}
 	// One Caddy client for the whole agent: its lock orders every read-then-write on routes, so the
 	// control plane's route keeper, the reconciler and the route actions must share it.
 	router, err := caddy.New(a.cfg.Caddy.AdminSocket)

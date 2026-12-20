@@ -169,7 +169,7 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 	if err != nil {
 		return fmt.Errorf("backup networks: %w", err) // Validate refused them before
 	}
-	options = append(options, actions.WithBackups(transfer.New(streams, a.logger, networks...)))
+	options = append(options, actions.WithBackups(transfer.New(streams, a.logger, networks...)), actions.WithVolumes(engine))
 	// Builds with the server's rootless BuildKit (ADR 0030), in their own lane (ADR 0032). Their
 	// output goes on the log stream, never to the agent's own log, and so does release tasks'.
 	buildOutput := logship.NewBuildOutput()
