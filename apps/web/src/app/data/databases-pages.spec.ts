@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter, withComponentInputBinding, withRouterConfig } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
@@ -9,6 +10,7 @@ import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
 import { I18n } from '../ui/i18n';
 
 import { type Database } from './database-api';
+import { DatabasesPage } from './databases-page';
 import { BACKUP, DATABASE, ENGINES, RESTORE, RESTORE_TEST } from './database-view.spec-helpers';
 import { VOLUME_BACKUP } from './volume-backup-view.spec-helpers';
 
@@ -41,6 +43,8 @@ describe('the Databases pages (ADR 0038)', () => {
   let database: Database;
   /** What a POST that has no route of its own gets. */
   let answer: ((request: Request) => Promise<Response>) | undefined;
+  /** Answers the list of databases in the order the test chooses. */
+  let slow: (() => Promise<Response>) | null;
 
   beforeEach(async () => {
     sent = [];
@@ -48,6 +52,7 @@ describe('the Databases pages (ADR 0038)', () => {
     copied = [];
     database = DATABASE;
     answer = undefined;
+    slow = null;
     routes = {
       [`GET ${O}`]: () => json({ id: ORG, name: 'Atelier Nord', slug: 'atelier-nord', ...stamp }),
       [`GET ${O}/projects`]: () =>
@@ -93,6 +98,7 @@ describe('the Databases pages (ADR 0038)', () => {
             asked.push(`${pathname}${search}`);
             if (request.method === 'POST') sent.push(call);
             if (request.method === 'POST' && answer) return answer(request);
+            if (slow && call === `GET ${O}/databases`) return slow();
             return Promise.resolve(routes[call]?.() ?? json({}, 404));
           },
         },
@@ -146,6 +152,30 @@ describe('the Databases pages (ADR 0038)', () => {
       expect(shown).toContain(part);
     expect(card?.querySelector('a')?.getAttribute('href')).toBe(detail);
     expect(text()).not.toContain('sample data');
+  });
+
+  it('says that more exist by the answer it shows, never by an older one that came late', async () => {
+    const more = 'Only the first 200 databases are listed, by name.';
+    await open(`/orgs/${ORG}/databases`);
+    expect(text()).not.toContain(more);
+    const waiting: ((answer: Response) => void)[] = [];
+    slow = () => new Promise((resolve) => waiting.push(resolve));
+    const page = harness.fixture.debugElement.query(By.directive(DatabasesPage))
+      .componentInstance as { list: { refresh(): Promise<boolean> } };
+    const [older, newer] = [page.list.refresh(), page.list.refresh()];
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(waiting).toHaveLength(2);
+    waiting[1](json({ items: [placed(database)], truncated: false }));
+    expect(await newer).toBe(true);
+    waiting[0](json({ items: [placed(database)], truncated: true }));
+    expect(await older).toBe(false);
+    await settle();
+    expect(text()).not.toContain(more);
+    slow = null;
+    routes[`GET ${O}/databases`] = () => json({ items: [placed(database)], truncated: true });
+    await page.list.refresh();
+    await settle();
+    expect(text()).toContain(more);
   });
 
   it('says that there is none, or that the list could not be read', async () => {

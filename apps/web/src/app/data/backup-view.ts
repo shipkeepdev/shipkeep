@@ -264,6 +264,8 @@ export function backupSummary(databases: readonly Pick<Database, 'backup'>[]): {
   readonly late: number;
   /** Nothing will back these up. */
   readonly unplanned: number;
+  /** Their first backup is planned and has not come yet. */
+  readonly awaited: number;
   readonly latest: string | null;
 } {
   const of = (level: string) => databases.filter(({ backup }) => backup.level === level).length;
@@ -276,6 +278,8 @@ export function backupSummary(databases: readonly Pick<Database, 'backup'>[]): {
     good: of('current'),
     late: of('late'),
     unplanned: databases.filter(({ backup }) => backup.schedule === null).length,
+    awaited: databases.filter(({ backup }) => backup.level === 'never' && backup.schedule !== null)
+      .length,
     latest,
   };
 }
