@@ -124,6 +124,17 @@ export function ask(state: DatabaseState, operation: DatabaseOperation): Underwa
   return ({ update: 'updating', rotate: 'rotating', restart: 'restarting' } as const)[operation];
 }
 
+/**
+ * What its server would answer (`copy_running`), said before anything is asked of it: a copy that
+ * loses its database fails, and the stop would wait for as long as the copy lasts.
+ */
+export function copyRunning(): ConflictError {
+  return new ConflictError(
+    'copy_running',
+    'A backup or a restore of this database is running. Wait until it ends, or cancel it, then try again.',
+  );
+}
+
 /** Where an operation that went well leaves the database. */
 export function outcomeOf(state: UnderwayState): 'running' | 'stopped' {
   return state === 'stopping' ? 'stopped' : 'running';

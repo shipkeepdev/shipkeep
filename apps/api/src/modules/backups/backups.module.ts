@@ -15,11 +15,13 @@ import { BackupUploads } from './application/backup-uploads';
 import {
   BACKUP_KEY_GENERATOR,
   BACKUP_STORAGE,
+  BACKUP_STORE,
   BACKUP_TARGET_STORE,
   BACKUP_TARGET_TESTER,
   BACKUP_TRANSACTION,
 } from './application/ports';
 import { generateBackupKeys } from './infrastructure/age-keys';
+import { PrismaBackupStore } from './infrastructure/prisma-backup.store';
 import { PrismaBackupTargetStore } from './infrastructure/prisma-backup-target.store';
 import { S3BackupStorage } from './infrastructure/s3-backup-storage';
 import { S3TargetTester } from './infrastructure/s3-target-tester';
@@ -60,6 +62,7 @@ const COMPLETION_MS = 5 * 60_000;
       inject: [BACKUP_HTTPS],
     },
     BackupUploads,
+    { provide: BACKUP_STORE, useClass: PrismaBackupStore },
     { provide: BACKUP_KEY_GENERATOR, useValue: generateBackupKeys },
     { provide: BACKUP_TRANSACTION, useExisting: PrismaUnitOfWork },
   ],

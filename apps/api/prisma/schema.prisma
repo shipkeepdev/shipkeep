@@ -73,6 +73,7 @@ model Organization {
   registries           RegistryCredential[]
   registryGrants       RegistryGrant[]
   backupTargets        BackupTarget[]
+  backups              Backup[]
   agentUpgrades        AgentUpgrade[]
   externalOperations   ExternalOperation[]
   githubApp            GithubApp?
@@ -142,6 +143,7 @@ model Environment {
   applications Application[]
   volumes      Volume[]
   databases    Database[]
+  backups      Backup[]
 
   @@unique([projectId, name])
   @@unique([organizationId, projectId, id])
@@ -749,7 +751,52 @@ model BackupTarget {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([organizationId, name])
+  @@unique([organizationId, id])
   @@map("backup_targets")
+}
+
+/// A backup of a managed database (ADR 0038, section 6): where its archive is and how it went. Row
+/// security. It outlives its database and its target, so both may be null. One is under way per
+/// database: partial unique index backups_database_underway_key. Its last good one has a partial
+/// index too, backups_database_succeeded_idx.
+model Backup {
+  id             String       @id @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  projectId      String       @map("project_id") @db.Uuid
+  environmentId  String       @map("environment_id") @db.Uuid
+  databaseId     String?      @map("database_id") @db.Uuid
+  databaseName   String       @map("database_name") @db.VarChar(40)
+  engine         String       @db.VarChar(16)
+  major          String       @db.VarChar(8)
+  targetId       String?      @map("target_id") @db.Uuid
+  endpoint       String       @db.VarChar(512)
+  bucket         String       @db.VarChar(63)
+  objectKey      String       @map("object_key") @db.VarChar(1024)
+  state          String       @db.VarChar(16)
+  /// Why the last attempt failed, as a code.
+  failure        String?      @db.VarChar(32)
+  attempt        Int
+  cancelledAt    DateTime?    @map("cancelled_at") @db.Timestamptz(6)
+  retryAt        DateTime?    @map("retry_at") @db.Timestamptz(6)
+  operationId    String?      @map("operation_id") @db.Uuid
+  actionId       String?      @map("action_id") @db.Uuid
+  uploadId       String?      @map("upload_id") @db.VarChar(1024)
+  /// The 32 random bytes of the archive's first line, encrypted.
+  secretEnc      Bytes        @map("secret_enc")
+  partSizeBytes  Int          @map("part_size_bytes")
+  sizeBytes      BigInt?      @map("size_bytes")
+  sha256         String?      @db.VarChar(64)
+  parts          Int?
+  createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @map("updated_at") @db.Timestamptz(6)
+  endedAt        DateTime?    @map("ended_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  environment    Environment  @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: NoAction, onUpdate: Restrict, map: "backups_environment_fkey")
+
+  @@index([databaseId, createdAt(sort: Desc)])
+  @@index([targetId])
+  @@index([actionId])
+  @@map("backups")
 }
 
 /// A managed database of an environment (ADR 0038): one container, one volume, on one server. Row
