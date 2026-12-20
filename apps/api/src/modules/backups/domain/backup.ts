@@ -78,6 +78,10 @@ export interface Backup {
   readonly databaseName: string;
   readonly engine: string;
   readonly major: string;
+  /** What the database had then: a new one it is restored into gets as much by default. */
+  readonly cpuMillis: number;
+  readonly memoryBytes: number;
+  readonly diskBytes: number;
   readonly targetId: string | null;
   readonly endpoint: string;
   readonly bucket: string;

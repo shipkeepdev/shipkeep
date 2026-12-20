@@ -78,8 +78,10 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases': [
     'database.created',
   ],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/backups/:backupId/restore':
+    ['database.created', 'database.backup_restore_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/start':
-    ['database.start_requested'],
+    ['database.start_requested', 'database.restore_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/stop':
     ['database.stop_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/restart':

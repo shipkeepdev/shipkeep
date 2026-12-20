@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { USAGE_LEVELS, type UsageLevel, usageLevel } from '@shipkeep/domain';
 import {
   IsBoolean,
@@ -19,6 +19,7 @@ import {
   DatabaseBackupsDto,
   databaseBackupsDto,
 } from '../../backups/interface/database-backups.dto';
+import { RESTORE_STATES } from '../../backups/domain/restore';
 import { OBSERVED_STATES } from '../../deployments/domain/observations';
 import type { DatabaseView } from '../application/database-commands';
 import type { PlacedDatabase } from '../application/organization-databases';
@@ -97,6 +98,42 @@ export class CreateDatabaseDto {
   serverId?: string;
 }
 
+const asBackedUp = ({ min, max }: { min: number; max: number }) => ({
+  type: 'integer' as const,
+  minimum: min,
+  maximum: max,
+  description: 'What the backed up database had, when left out.',
+});
+/** Where a backup is restored, and as what. Its engine is the backup's. */
+export class RestoreBackupDto extends OmitType(CreateDatabaseDto, ['engine'] as const) {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: "The project of the new database: the backup's when left out.",
+  })
+  @IsOptional()
+  @Matches(UUID)
+  projectId?: string;
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      "The environment of the new database, in that project: the backup's when left out. Deploying there is needed, and in the backup's own environment.",
+  })
+  @IsOptional()
+  @Matches(UUID)
+  environmentId?: string;
+  @ApiPropertyOptional({
+    description: "The backup's major version when left out, or a later one. It never changes.",
+    enum: ENGINES.flatMap(({ versions }) => versions.map(({ major }) => major)),
+  })
+  override major?: string;
+  @ApiPropertyOptional(asBackedUp(cpuMillis))
+  override cpuMillis?: number;
+  @ApiPropertyOptional(asBackedUp(memoryBytes))
+  override memoryBytes?: number;
+  @ApiPropertyOptional(asBackedUp(diskBytes))
+  override diskBytes?: number;
+}
+
 export class RotatePasswordDto {
   @ApiPropertyOptional({
     description:
@@ -165,6 +202,21 @@ export class RotationProblemDto {
   })
   detail!: string | null;
 }
+export class DatabaseRestoreDto {
+  @ApiProperty({ format: 'uuid' }) backupId!: string;
+  @ApiProperty({ description: 'It takes the place of the data the database has.' })
+  inPlace!: boolean;
+  @ApiProperty({
+    enum: RESTORE_STATES,
+    description:
+      'restoring: the data goes into a volume of its own, and nothing else changed. switching, in place only: that volume takes over.',
+  })
+  state!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'Why it failed, in words.' })
+  failure!: string | null;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) endedAt!: string | null;
+}
 export class DatabaseVolumeDto {
   @ApiProperty() name!: string;
   @ApiProperty({ description: 'Where the engine keeps its data in the container.' }) path!: string;
@@ -195,7 +247,7 @@ export class DatabaseDto {
   @ApiProperty({
     enum: DATABASE_STATES,
     description:
-      'creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again.',
+      'creating, restoring, starting, restarting, stopping, updating, rotating and deleting are under way; a new database is restoring until it holds all of its backup; the database keeps running while it rotates. After failed, start tries again.',
   })
   state!: string;
   @ApiProperty({
@@ -236,6 +288,12 @@ export class DatabaseDto {
   @ApiProperty({ type: DatabaseContainerDto }) container!: DatabaseContainerDto;
   @ApiProperty({ type: DatabaseVolumeDto }) volume!: DatabaseVolumeDto;
   @ApiProperty({ type: DatabaseBackupsDto }) backup!: DatabaseBackupsDto;
+  @ApiProperty({
+    type: DatabaseRestoreDto,
+    nullable: true,
+    description: 'The last restore of the database, null when none was ever asked.',
+  })
+  restore!: DatabaseRestoreDto | null;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
@@ -256,7 +314,7 @@ export class DatabaseListDto {
 }
 
 export function databaseDto(view: DatabaseView): DatabaseDto {
-  const { database, place, observed, address, volume, backup } = view;
+  const { database, place, observed, address, volume, backup, restore } = view;
   const image = newerImage(database);
   return {
     id: database.id,
@@ -293,6 +351,14 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
       usage: volume.usedBytes === null ? null : usageLevel(volume.usedBytes, database.diskBytes),
     },
     backup: databaseBackupsDto(backup),
+    restore: restore && {
+      backupId: restore.backupId,
+      inPlace: restore.inPlace,
+      state: restore.state,
+      failure: restore.failure,
+      createdAt: restore.createdAt.toISOString(),
+      endedAt: restore.endedAt?.toISOString() ?? null,
+    },
     createdAt: database.createdAt.toISOString(),
     updatedAt: database.updatedAt.toISOString(),
   };

@@ -6,7 +6,7 @@ import type { ResourceSecurityContext as SecurityContext } from '../../identity/
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import type { PlacedEnvironment } from '../../organizations/application/tenant-access-store';
 
-import { type DatabaseView, view } from './database-commands';
+import { type DatabaseView, databaseView } from './database-commands';
 import {
   DATABASE_STORE,
   DATABASE_TRANSACTION,
@@ -55,7 +55,7 @@ export class OrganizationDatabases {
           const environment = environments.get(stored.database.environmentId);
           if (!environment) return [];
           const zone = zoneOf(environment.name, environment.project.slug);
-          return [{ ...view(stored, zone, backups.get(stored.database.id)), environment }];
+          return [{ ...databaseView(stored, zone, backups.get(stored.database.id)), environment }];
         });
         return { items, truncated: found.length > LISTED };
       });
