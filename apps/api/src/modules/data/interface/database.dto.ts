@@ -134,6 +134,24 @@ export class RestoreBackupDto extends OmitType(CreateDatabaseDto, ['engine'] as 
   override diskBytes?: number;
 }
 
+export class RestoreInPlaceDto {
+  @ApiProperty({
+    maxLength: 2048,
+    description: 'Confirmation token for `database.restore` on this database (SPEC 3.6).',
+  })
+  @IsString()
+  @Length(1, 2048)
+  confirmation!: string;
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'The server that will hold the restored data: its own when left out, or the one placement chooses once its own was removed.',
+  })
+  @IsOptional()
+  @Matches(UUID)
+  serverId?: string;
+}
+
 export class RotatePasswordDto {
   @ApiPropertyOptional({
     description:
@@ -247,7 +265,7 @@ export class DatabaseDto {
   @ApiProperty({
     enum: DATABASE_STATES,
     description:
-      'creating, restoring, starting, restarting, stopping, updating, rotating and deleting are under way; a new database is restoring until it holds all of its backup; the database keeps running while it rotates. After failed, start tries again.',
+      'creating, restoring, starting, restarting, stopping, updating, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again.',
   })
   state!: string;
   @ApiProperty({
@@ -294,6 +312,12 @@ export class DatabaseDto {
     description: 'The last restore of the database, null when none was ever asked.',
   })
   restore!: DatabaseRestoreDto | null;
+  @ApiProperty({
+    type: [DatabaseServerDto],
+    description:
+      'Servers that may still run this database as it was before a restore in place, since they do not answer: applications there may still write to it. Its container is stopped there as soon as they are back.',
+  })
+  formerServers!: DatabaseServerDto[];
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
@@ -314,7 +338,7 @@ export class DatabaseListDto {
 }
 
 export function databaseDto(view: DatabaseView): DatabaseDto {
-  const { database, place, observed, address, volume, backup, restore } = view;
+  const { database, place, observed, address, volume, backup, restore, formerServers } = view;
   const image = newerImage(database);
   return {
     id: database.id,
@@ -359,6 +383,7 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
       createdAt: restore.createdAt.toISOString(),
       endedAt: restore.endedAt?.toISOString() ?? null,
     },
+    formerServers: formerServers.map(({ id, name }) => ({ id, name })),
     createdAt: database.createdAt.toISOString(),
     updatedAt: database.updatedAt.toISOString(),
   };

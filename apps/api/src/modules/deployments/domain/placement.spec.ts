@@ -189,11 +189,14 @@ describe('withVolumes (ADR 0038, section 9)', () => {
       volume('id-edge-2', 5 * GiB, 2 * GiB, { detachedAt, applicationId: null }),
       // A database's, attached: no application, and its room is kept.
       volume('id-edge-3', 5 * GiB, 2 * GiB, { applicationId: null }),
+      // One that a restore fills beside its database: it will take all of its room.
+      volume('id-edge-4', 5 * GiB, 2 * GiB, { detachedAt, applicationId: null, filling: true }),
     ]);
     const unused = (node: string) => loads.get(node)?.volumes?.unusedBytes;
-    expect([unused('id-edge-1'), unused('id-edge-2'), unused('id-edge-3')]).toEqual([
+    expect(['id-edge-1', 'id-edge-2', 'id-edge-3', 'id-edge-4'].map(unused)).toEqual([
       3 * GiB,
       0,
+      3 * GiB,
       3 * GiB,
     ]);
   });

@@ -123,12 +123,13 @@ export class VolumeCommands implements ConfirmationTargetResolver, OnModuleInit 
         return this.transaction.runTenant(target.organizationId, async () => {
           const found = await this.store.lock(target, volumeId);
           if (!found) throw new NotFoundError('resource');
-          const { volume, server } = found;
+          const { volume, server, restoring } = found;
           const { organizationId } = target;
           refuseRemoval(
             volume,
             {
               ready: observedStatus(server, now) === 'ready',
+              restoring,
               copying: await this.copies.copying(
                 organizationId,
                 volume.nodeId,

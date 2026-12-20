@@ -1,11 +1,12 @@
-import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { type DomainEvent, isTenantId } from '@shipkeep/domain';
 import { fromPrisma } from 'pg-boss';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { JobQueue } from '../../../platform/jobs/job-queue';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { DatabaseWaker } from '../application/ports';
+import { NodeHellos } from '../../fleet/application/node-hellos';
+import { DATABASE_PLACES, type DatabasePlaces, type DatabaseWaker } from '../application/ports';
 
 export const DATABASE_QUEUE = 'database-run';
 const TERMINAL_ACTION = /^fleet\.action\.(succeeded|failed|cancelled|compensated|expired)$/;
@@ -25,6 +26,8 @@ export class DatabaseQueue implements DatabaseWaker, OnModuleInit, OnModuleDestr
     private readonly jobs: JobQueue,
     private readonly database: PrismaUnitOfWork,
     private readonly events: DomainEventBus,
+    private readonly hellos: NodeHellos,
+    @Inject(DATABASE_PLACES) private readonly places: DatabasePlaces,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -39,6 +42,13 @@ export class DatabaseQueue implements DatabaseWaker, OnModuleInit, OnModuleDestr
       deleteAfterSeconds: 86400,
     });
     this.unsubscribe = this.events.subscribe((event) => this.onEvent(event));
+    // A server that was away may still run what a restore replaced meanwhile.
+    this.hellos.register(({ organizationId, nodeId }) =>
+      this.database.runTenant(organizationId, async () => {
+        for (const databaseId of await this.places.leavingFrom(nodeId))
+          await this.wake(organizationId, databaseId);
+      }),
+    );
   }
 
   onModuleDestroy(): void {

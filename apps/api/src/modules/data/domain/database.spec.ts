@@ -46,6 +46,7 @@ describe('the operations of a database (ADR 0038)', () => {
       stopping: busy,
       updating: busy,
       rotating: busy,
+      switching: busy,
       deleting: busy,
       running: ['database_running', 'stopping', 'restarting', 'updating', 'rotating', 'deleting'],
       // Its update would start it: that is asked first.
@@ -64,7 +65,10 @@ describe('the operations of a database (ADR 0038)', () => {
       DATABASE_STATES.filter(isUnderway)
         .filter((state) => state !== 'deleting')
         .map(outcomeOf),
-    ).toEqual(['running', 'running', 'running', 'running', 'stopped', 'running', 'running']);
+    ).toEqual([
+      ...['running', 'running', 'running', 'running', 'stopped'],
+      ...['running', 'running', 'running'],
+    ]);
   });
 
   it('never starts one that waits for its backup without it', () => {
