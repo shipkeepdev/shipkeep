@@ -1,5 +1,6 @@
 import type { Secret } from '@shipkeep/domain';
 
+import type { ShownStatus } from '../../apps/application/ports';
 import type {
   GithubRepository,
   ListedCommit,
@@ -198,6 +199,12 @@ export interface GithubApi {
     branch: string,
     commit: string,
   ): Promise<boolean>;
+  /**
+   * Shows a status on its commit (#845). `refused` when GitHub does not take it: the App may not
+   * write statuses there, or the repository does not have the commit. Being asked to slow down is
+   * GitHub unavailable.
+   */
+  createStatus(token: Secret, fullName: string, status: ShownStatus): Promise<'shown' | 'refused'>;
   /** Opens a pull request of `head` into `base`; `refused` when GitHub does not take it. */
   openPullRequest(
     token: Secret,

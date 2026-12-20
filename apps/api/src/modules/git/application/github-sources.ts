@@ -7,6 +7,7 @@ import type {
   RepositoryConfigFile,
   RepositoryLocation,
   RepositorySource,
+  ShownStatus,
   WriteFence,
   WrittenConfigChange,
 } from '../../apps/application/ports';
@@ -392,6 +393,25 @@ export class GithubSources implements RepositorySource {
     return this.github.revoke(token);
   }
 
+  async showStatus(
+    organizationId: string,
+    location: { installationId: number; repositoryId: number },
+    status: ShownStatus,
+  ): Promise<boolean> {
+    const { token } = await this.mint(organizationId, location, SHOW);
+    try {
+      const repository = await this.github.repository(
+        token,
+        location.installationId,
+        location.repositoryId,
+      );
+      if (!repository) return false;
+      return (await this.github.createStatus(token, repository.fullName, status)) === 'shown';
+    } finally {
+      await this.github.revoke(token);
+    }
+  }
+
   installations(organizationId: string): Promise<number[]> {
     return this.transaction.runTenant(organizationId, () =>
       this.store.activeInstallations(organizationId),
@@ -486,6 +506,9 @@ const WRITE: TokenScope['permissions'] = {
   pull_requests: 'write',
   metadata: 'read',
 };
+
+/** What showing a deployment on its commit needs (#845). */
+const SHOW: TokenScope['permissions'] = { statuses: 'write', metadata: 'read' };
 
 /** GitHub took the branch but not the change: a rule of the repository refuses it. */
 function refusedChange(left?: { branch: string; branchHead: string }): ConflictError {

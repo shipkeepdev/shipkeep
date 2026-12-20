@@ -24,6 +24,7 @@ import { DatabaseApplications } from './application/database-applications';
 import { DeploymentCommands } from './application/deployment-commands';
 import { PushDeployments } from './application/push-deployments';
 import { SuspendedDeployments } from './application/suspended-deployments';
+import { CommitStatuses } from './application/commit-statuses';
 import { DeploymentPipeline } from './application/deployment-pipeline';
 import { ExecSessions } from './application/exec-sessions';
 import {
@@ -33,6 +34,7 @@ import {
   RETENTION_STORE,
   SERVER_IMAGE_CLEANING,
   ACTION_QUEUE,
+  COMMIT_STATUS_STORE,
   DEPLOYMENT_STEPS,
   DEPLOYMENT_STORE,
   DEPLOYMENT_TRANSACTION,
@@ -45,6 +47,8 @@ import {
   VOLUME_COPIES,
   VOLUME_STORE,
 } from './application/ports';
+import { CommitStatusQueue } from './infrastructure/commit-status-queue';
+import { PrismaCommitStatusStore } from './infrastructure/prisma-commit-status.store';
 import { DeploymentQueue } from './infrastructure/deployment-queue';
 import { DeploymentWorker } from './infrastructure/deployment-worker';
 import { ImageRetention } from './application/image-retention';
@@ -143,6 +147,9 @@ import { LegalModule } from '../legal/legal.module';
     ImageRetention,
     ImageRetentionWorker,
     { provide: RETENTION_STORE, useClass: PrismaRetentionStore },
+    CommitStatuses,
+    CommitStatusQueue,
+    { provide: COMMIT_STATUS_STORE, useClass: PrismaCommitStatusStore },
     { provide: IMAGE_NEEDS_STORE, useClass: PrismaImageNeedsStore },
     ServerImages,
     ServerImagesQueue,
@@ -169,6 +176,7 @@ import { LegalModule } from '../legal/legal.module';
     ImageRetentionWorker,
     ServerImagesQueue,
     PrivateNetworkSetsQueue,
+    CommitStatusQueue,
   ],
 })
 export class DeploymentsModule {}

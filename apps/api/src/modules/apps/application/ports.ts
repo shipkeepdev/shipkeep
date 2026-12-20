@@ -69,6 +69,16 @@ export interface WriteFence {
 /** Where a Git application's configuration is read, without its name, which GitHub gives. */
 export type RepositoryLocation = Omit<ApplicationRepository, 'fullName' | 'commitSha'>;
 
+/** The state of a deployment, as GitHub shows it on its commit (#845). */
+export interface ShownStatus {
+  readonly commitSha: string;
+  readonly state: 'pending' | 'success' | 'failure' | 'error';
+  /** GitHub shows the last status it received for each of these names. */
+  readonly context: string;
+  readonly description: string;
+  readonly url: string;
+}
+
 export const REPOSITORY_SOURCE = Symbol('RepositorySource');
 /**
  * Reads a Git application's configuration from its repository, through the organization's
@@ -135,6 +145,17 @@ export interface RepositorySource {
    * could not be asked. A token not revoked still expires within the hour.
    */
   revoke(token: Secret): Promise<boolean>;
+  /**
+   * Shows a status on a commit, with a token that writes that repository's statuses and nothing
+   * else, revoked once used (#845). False when GitHub does not take it, whatever is sent: the App
+   * may not write statuses there, or GitHub does not have the commit. Refused when the installation
+   * is gone; throws when GitHub cannot be reached.
+   */
+  showStatus(
+    organizationId: string,
+    location: Pick<RepositoryLocation, 'installationId' | 'repositoryId'>,
+    status: ShownStatus,
+  ): Promise<boolean>;
   /**
    * The installations of the organization's App in place now, not suspended, oldest first: an
    * application reached through another one is not connected any more (#844).
