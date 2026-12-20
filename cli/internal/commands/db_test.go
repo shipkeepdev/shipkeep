@@ -49,6 +49,7 @@ func dbServer(t *testing.T, states []map[string]any) *harness {
 			answer(w, status, aDatabase(map[string]string{
 				base + "/databases": "creating", dbPath + "/start": "starting",
 				dbPath + "/stop": "stopping", dbPath + "/restart": "restarting",
+				dbPath + "/update": "updating", dbPath + "/rotate-password": "rotating",
 			}[r.URL.Path], nil))
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
@@ -202,5 +203,163 @@ func TestAnUnknownDatabaseAndARefusalAreErrors(t *testing.T) {
 	})
 	if code := refusing.run(dbArgs("create orders-db")...); code != 1 || !strings.Contains(refusing.err.String(), "edge-1 does not have enough free memory") {
 		t.Fatalf("exit %d: %s", code, refusing.err.String())
+	}
+}
+
+func TestAnUpdateSaysWhichVersionAndWhenItWasUndone(t *testing.T) {
+	t.Parallel()
+	with := func(state string, fields map[string]any) map[string]any {
+		answered := aDatabase(state, nil)
+		for key, value := range fields {
+			answered[key] = value
+		}
+		return answered
+	}
+	h := dbServer(t, []map[string]any{aDatabase("updating", nil), aDatabase("running", nil)})
+	if code := h.run(dbArgs("update orders-db")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	if want := "Database orders-db: updating\nDatabase orders-db: running\n"; h.out.String() != want {
+		t.Fatalf("printed %q", h.out.String())
+	}
+
+	undone := dbServer(t, []map[string]any{
+		with("running", map[string]any{"updateFailure": "The container was not started.\x1b[2J"}),
+	})
+	if code := undone.run(dbArgs("update orders-db")...); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	if text := undone.err.String(); !strings.Contains(text, "the update was undone, and the database runs its previous image: The container was not started.") ||
+		strings.ContainsRune(text, 0x1b) {
+		t.Fatalf("stderr = %q", text)
+	}
+	// What the last update left is no failure of another operation.
+	restarted := dbServer(t, []map[string]any{
+		with("running", map[string]any{"updateFailure": "The container was not started."}),
+	})
+	if code := restarted.run(dbArgs("restart orders-db")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, restarted.err.String())
+	}
+}
+
+func TestAPasswordIsChangedAndNeverShown(t *testing.T) {
+	t.Parallel()
+	for flag, body := range map[string]string{"": `{"immediately":false}`, "--immediately": `{"immediately":true}`} {
+		h := dbServer(t, []map[string]any{aDatabase("rotating", nil), aDatabase("running", nil)})
+		args := dbArgs("rotate-password orders-db")
+		if flag != "" {
+			args = append(args, flag)
+		}
+		if code := h.run(args...); code != 0 {
+			t.Fatalf("exit %d: %s", code, h.err.String())
+		}
+		if sent := h.bodies["POST "+dbPath+"/rotate-password"]; sent != body {
+			t.Fatalf("%q sent %s", flag, sent)
+		}
+	}
+	left := aDatabase("running", nil)
+	left["rotationFailure"] = "The previous password still works, since these applications use it: web."
+	h := dbServer(t, []map[string]any{left})
+	if code := h.run(dbArgs("rotate-password orders-db")...); code != 1 || !strings.Contains(h.err.String(), "these applications use it: web") {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+}
+
+// deletingServer confirms, accepts the deletion, then answers each read in turn; after the last one
+// the database is not found.
+func deletingServer(t *testing.T, deletesData bool, reads ...map[string]any) *harness {
+	t.Helper()
+	read := 0
+	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET " + base + "/databases":
+			answer(w, http.StatusOK, map[string]any{"items": []any{aDatabase("running", nil)}})
+		case "POST /api/v1/organizations/" + org + "/confirmations":
+			answer(w, http.StatusCreated, map[string]any{"token": "signed-for-orders-db"})
+		case "POST " + dbPath + "/delete":
+			answer(w, http.StatusAccepted, map[string]any{"deletesData": deletesData})
+		case "GET " + dbPath:
+			if read >= len(reads) {
+				answer(w, http.StatusNotFound, map[string]any{"code": "database_not_found"})
+				return
+			}
+			answer(w, http.StatusOK, reads[read])
+			read++
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+	h.app.PollEvery = time.Millisecond
+	return h
+}
+
+func TestADatabaseIsDeletedOnceItsNameIsTypedTwice(t *testing.T) {
+	t.Parallel()
+	for name, extra := range map[string][]string{
+		"no confirmation": nil,
+		"another name":    {"--confirm", "orders"},
+		"another case":    {"--confirm", "Orders-db"},
+	} {
+		h := deletingServer(t, true)
+		if code := h.run(append(dbArgs("delete orders-db"), extra...)...); code != 1 || len(h.requests) != 0 {
+			t.Errorf("%s: exit %d, sent %v", name, code, h.requests)
+		}
+		if text := h.err.String(); !strings.Contains(text, "--confirm orders-db") || !strings.Contains(text, "data") {
+			t.Errorf("%s: stderr = %q", name, text)
+		}
+	}
+
+	h := deletingServer(t, true, aDatabase("deleting", nil))
+	if code := h.run(dbArgs("delete orders-db", "--confirm", "orders-db")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	confirmed := h.bodies["POST /api/v1/organizations/"+org+"/confirmations"]
+	if confirmed != `{"action":"database.delete","name":"orders-db","target":"`+db1+`"}` {
+		t.Fatalf("confirmed %s", confirmed)
+	}
+	if sent := h.bodies["POST "+dbPath+"/delete"]; sent != `{"confirmation":"signed-for-orders-db"}` {
+		t.Fatalf("sent %s", sent)
+	}
+	if want := "Database orders-db: deleting\nDatabase orders-db: deleted, with its data\n"; h.out.String() != want {
+		t.Fatalf("printed %q", h.out.String())
+	}
+	// The confirmation is a secret while it lasts.
+	if strings.Contains(h.out.String()+h.err.String(), "signed-for") {
+		t.Fatal("the confirmation was printed")
+	}
+}
+
+func TestADeletionThatFailedOrThatLeftTheDataSaysSo(t *testing.T) {
+	t.Parallel()
+	failure := "The data is still there. Its volume was not deleted. Delete the database again, or start it."
+	h := deletingServer(t, true, aDatabase("deleting", nil), aDatabase("failed", &failure))
+	if code := h.run(dbArgs("delete orders-db", "--confirm", "orders-db")...); code != 1 || !strings.Contains(h.err.String(), "The data is still there") {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	gone := deletingServer(t, false)
+	if code := gone.run(dbArgs("delete orders-db", "--confirm", "orders-db")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, gone.err.String())
+	}
+	if !strings.Contains(gone.out.String(), "its data stays on the disk of edge-1, which was removed from Shipkeep") {
+		t.Fatalf("printed %q", gone.out.String())
+	}
+}
+
+func TestShowingADatabaseNamesItsUpdateAndWhatDidNotHold(t *testing.T) {
+	t.Parallel()
+	shown := aDatabase("running", nil)
+	shown["update"] = map[string]any{"version": "18.8", "image": "postgres:18.8-trixie@sha256:def"}
+	shown["updateFailure"] = "The container was not started."
+	shown["rotationFailure"] = "The previous password still works, since these applications use it: web."
+	h := newHarness(t, func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusOK, map[string]any{"items": []any{shown}})
+	})
+	if code := h.run(dbArgs("show orders-db")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	for _, want := range []string{"18.8, with shipkeep db update orders-db", "Last update", "Last password change", "use it: web"} {
+		if !strings.Contains(h.out.String(), want) {
+			t.Fatalf("%q is missing from %q", want, h.out.String())
+		}
 	}
 }

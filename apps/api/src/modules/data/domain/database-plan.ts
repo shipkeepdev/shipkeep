@@ -93,7 +93,11 @@ export function planDatabase(context: DatabaseContext, now: Date): DatabaseDecis
   if (back.kind === 'ask') return { ...back, previous: true };
   if (back.kind === 'wait') return back;
   return back.failure === null
-    ? { kind: 'settle', failure: null, undone: failure }
+    ? {
+        kind: 'settle',
+        failure: null,
+        undone: failure === NOT_READY ? NEWER_NOT_READY : failure,
+      }
     : {
         kind: 'settle',
         failure: `${failure} The previous version did not come back either: ${back.failure}`,
@@ -146,6 +150,8 @@ function latest(steps: DatabaseContext['steps'], step: string) {
 }
 const round = (key: string): number => Number(/:r([0-9]+)$/.exec(key)?.[1] ?? 1);
 
+/** Of an update undone: the database runs again, and there is nothing to start. */
+const NEWER_NOT_READY = 'The newer version did not accept connections within 10 minutes.';
 const NOT_READY =
   'The database did not accept connections within 10 minutes. It may still be recovering from a crash, or its data directory may be damaged: check its logs, then start it again.';
 
