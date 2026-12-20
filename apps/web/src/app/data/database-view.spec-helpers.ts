@@ -34,6 +34,7 @@ export const DATABASE: Database = {
   },
   backup: { lastSucceededAt: null, underway: false, level: 'never', schedule: null },
   restore: null,
+  formerServers: [],
   createdAt: '2026-12-01T09:00:00.000Z',
   updatedAt: '2026-12-19T10:00:00.000Z',
 };
