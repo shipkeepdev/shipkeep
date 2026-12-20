@@ -172,12 +172,16 @@ export class ApplicationVolumes {
     now: Date,
   ): Promise<Map<string, string>> {
     const stored = await this.store.ofApplication(application.id);
+    const taken = new Set(stored.map((volume) => volume.name));
     const replaced = new Map<string, string>();
     for (const { restoreId, name, volumeId } of restoring) {
       const previous = stored.find((volume) => volume.name === name);
       const next = stored.find((volume) => volume.id === volumeId);
       if (!next) throw new Error('a restored volume is gone');
-      const aside = `${name}-${set}`;
+      // A volume the file names, or one detached, may already be called so.
+      let aside = `${name}-${set}`;
+      for (let again = 2; taken.has(aside); again++) aside = `${name}-${set}-${String(again)}`;
+      taken.add(aside);
       if (previous) {
         await this.store.rename(previous.id, aside, now);
         replaced.set(restoreId, previous.id);
