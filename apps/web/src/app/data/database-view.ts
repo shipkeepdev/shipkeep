@@ -37,7 +37,7 @@ const STATES: ReadonlyMap<string, DatabaseStateView> = new Map([
   ['updating', underway('updating')],
   ['rotating', underway('changing its password')],
   ['deleting', underway('deleting')],
-  ['running', settled('live', GREEN, 'restart', 'stop', 'update', 'rotate', 'delete')],
+  ['running', settled('live', GREEN, 'restart', 'stop', 'update', 'rotate', 'delete', 'backup')],
   ['stopped', settled('stopped', GREY, 'start', 'delete')],
   ['failed', settled('failed', RED, 'start', 'stop', 'delete')],
 ]);
@@ -180,7 +180,11 @@ export function failureSentences(failure: string): {
   };
 }
 
-/** Why an operation was refused, in words, by problem code (SPEC 5.4). */
+/** The one refusal that is settled on the Integrations page. */
+export const NO_STORAGE =
+  'This organization has no backup storage yet. An administrator connects one on the Integrations page.';
+
+/** Why an operation was refused, in words, by problem code (SPEC 5.4 and 10). */
 const REFUSED: ReadonlyMap<string, string> = new Map([
   [
     'database_busy',
@@ -199,6 +203,18 @@ const REFUSED: ReadonlyMap<string, string> = new Map([
     'The agent of its server is too old to run databases. Upgrade it on the Servers page, then try again.',
   ],
   ['copy_running', 'A copy of this database is under way. Try again once it has ended.'],
+  ['database_not_running', 'This database does not run: start it, then back it up.'],
+  ['backup_target_missing', NO_STORAGE],
+  ['backup_completing', 'This backup is almost done: it ends in a moment.'],
+  ['backup_ended', 'This backup has already ended.'],
+  [
+    'backup_schedule_protected',
+    'Only an administrator of this environment can change or remove the schedule: it decides which backups are kept.',
+  ],
+  [
+    'invalid_backup_schedule',
+    'Give five fields in UTC, at most every 15 minutes and due within a year: 0 3 * * * is every day at 03:00.',
+  ],
   [
     'server_not_connected',
     'Its server is not connected, and only it can delete this data. Try again once it is back.',
