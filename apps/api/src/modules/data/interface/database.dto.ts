@@ -1,7 +1,6 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { USAGE_LEVELS, type UsageLevel, usageLevel } from '@shipkeep/domain';
 import {
-  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -29,15 +28,14 @@ import type { PlacedDatabase } from '../application/organization-databases';
 import {
   DATABASE_LIMITS,
   DATABASE_NAME,
-  DATABASE_PORT,
   DATABASE_STATES,
-  dataPath,
   imageVersion,
   newerImage,
   VOLUME_NAME,
 } from '../domain/database';
 import { ROTATION_PROBLEMS, ROTATION_REASONS } from '../domain/database-rotation';
 import { ENGINES } from '../domain/engine-catalogue';
+import { engineRuntime } from '../domain/engine-runtime';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const { cpuMillis, memoryBytes, diskBytes } = DATABASE_LIMITS;
@@ -47,6 +45,42 @@ const amount = (limit: { min: number; max: number; default: number }) => ({
   maximum: limit.max,
   default: limit.default,
 });
+
+export class EngineVersionDto {
+  @ApiProperty({ description: 'What a new database asks for. It never changes.' }) major!: string;
+  @ApiProperty({ description: 'The version of its official image.' }) version!: string;
+}
+export class EngineDto {
+  @ApiProperty({ enum: ENGINES.map(({ id }) => id) }) id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'The license its users accept: Shipkeep redistributes no engine.' })
+  license!: string;
+  @ApiProperty({ type: 'integer' }) port!: number;
+  @ApiProperty({ type: 'integer', description: 'The least memory a database of it takes.' })
+  minMemoryBytes!: number;
+  @ApiProperty({ type: [EngineVersionDto], description: 'Newest first: the first is the default.' })
+  versions!: EngineVersionDto[];
+}
+export class EngineListDto {
+  @ApiProperty({ type: [EngineDto] }) items!: EngineDto[];
+}
+
+/** The catalogue, for whoever creates a database. */
+export function engineListDto(): EngineListDto {
+  return {
+    items: ENGINES.map(({ id, name, license, minMemoryBytes, versions }) => ({
+      id,
+      name,
+      license,
+      port: engineRuntime(id).port,
+      minMemoryBytes,
+      versions: versions.map(({ major, image }) => ({
+        major,
+        version: imageVersion(image) ?? major,
+      })),
+    })),
+  };
+}
 
 export class DatabaseEnvironmentPathDto extends ApplicationEnvironmentPathDto {}
 export class DatabasePathDto extends DatabaseEnvironmentPathDto {
@@ -77,7 +111,10 @@ export class CreateDatabaseDto {
   @Min(cpuMillis.min)
   @Max(cpuMillis.max)
   cpuMillis?: number;
-  @ApiPropertyOptional(amount(memoryBytes))
+  @ApiPropertyOptional({
+    ...amount(memoryBytes),
+    description: 'Each engine has its own least memory: `minMemoryBytes` of the engines offered.',
+  })
   @IsOptional()
   @IsInt()
   @Min(memoryBytes.min)
@@ -156,13 +193,11 @@ export class RestoreInPlaceDto {
   @ApiPropertyOptional({
     type: [String],
     format: 'uuid',
-    maxItems: 200,
     description:
       'The applications that cannot follow the database to that server, all of those that 409 `applications_left_behind` names and no other. They do not reach it once it is restored.',
   })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(200)
   @Matches(UUID, { each: true })
   leavingBehind?: string[];
 }
@@ -210,24 +245,6 @@ export class DatabaseContainerDto {
   state!: string | null;
   @ApiProperty({ type: String, nullable: true }) stopReason!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) observedAt!: string | null;
-}
-export class DatabaseVolumeDto {
-  @ApiProperty() name!: string;
-  @ApiProperty({ description: 'Where the engine keeps its data in the container.' }) path!: string;
-  @ApiProperty({
-    type: 'integer',
-    nullable: true,
-    description: 'What it held at `measuredAt`; null before its server measured it.',
-  })
-  usedBytes!: number | null;
-  @ApiProperty({ type: String, format: 'date-time', nullable: true }) measuredAt!: string | null;
-  @ApiProperty({
-    type: String,
-    enum: USAGE_LEVELS,
-    nullable: true,
-    description: '`high` from 80 % of `diskBytes`, `over` past it.',
-  })
-  usage!: UsageLevel | null;
 }
 export class DatabaseUpdateDto {
   @ApiProperty({ description: 'The minor version it brings.' }) version!: string;
@@ -287,6 +304,24 @@ export class DatabaseRestoreDto {
   applications!: ApartApplicationDto[];
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) endedAt!: string | null;
+}
+export class DatabaseVolumeDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'Where the engine keeps its data in the container.' }) path!: string;
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description: 'What it held at `measuredAt`; null before its server measured it.',
+  })
+  usedBytes!: number | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) measuredAt!: string | null;
+  @ApiProperty({
+    type: String,
+    enum: USAGE_LEVELS,
+    nullable: true,
+    description: '`high` from 80 % of `diskBytes`, `over` past it.',
+  })
+  usage!: UsageLevel | null;
 }
 export class DatabaseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
@@ -394,7 +429,7 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
       applications: [...database.rotationProblem.applications],
     },
     address,
-    port: DATABASE_PORT,
+    port: engineRuntime(database.engine).port,
     server: { id: place.nodeId, name: place.nodeName },
     container: {
       name: place.container,
@@ -404,7 +439,7 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
     },
     volume: {
       name: VOLUME_NAME,
-      path: dataPath(database.major),
+      path: engineRuntime(database.engine).dataPath(database.major),
       usedBytes: volume.usedBytes,
       measuredAt: volume.measuredAt?.toISOString() ?? null,
       usage: volume.usedBytes === null ? null : usageLevel(volume.usedBytes, database.diskBytes),
