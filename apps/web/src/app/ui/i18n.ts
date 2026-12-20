@@ -7,6 +7,18 @@ export type Language = 'en' | 'fr';
 export const LANGUAGES: readonly Language[] = ['en', 'fr'];
 const KEY = 'shipkeep-lang';
 
+/**
+ * The French texts, with the no-break space the language puts before ":", ";", "?", "!", "%" and "»"
+ * and after "«": with an ordinary one, a line could start with the sign. `fr.ts` is written with
+ * ordinary spaces, which an editor shows.
+ */
+const FRENCH: ReadonlyMap<string, string> = new Map(
+  Object.entries(FR).map(([text, french]) => [
+    text,
+    french.replace(/ (?=[:;?!%»])|(?<=«) /g, '\u00a0'),
+  ]),
+);
+
 /** A value in a text. An amount of bytes is written as a size, in the interface language. */
 export type TextValue = string | number | { readonly bytes: number };
 export type TextValues = Readonly<Record<string, TextValue>>;
@@ -47,7 +59,7 @@ export class I18n {
   }
 
   t(text: string, values?: TextValues): string {
-    const template = this.language() === 'fr' ? (FR[text] ?? text) : text;
+    const template = this.language() === 'fr' ? (FRENCH.get(text) ?? text) : text;
     if (!values) return template;
     return template.replace(/\{(\w+)\}/g, (match, name: string) => {
       if (!(name in values)) return match;

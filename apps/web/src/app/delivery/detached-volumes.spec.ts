@@ -202,7 +202,8 @@ describe('the volumes nothing uses (ADR 0038, section 8)', () => {
       await page.press('Supprimer');
       await page.confirm('Supprimer les fichiers');
       expect(FR[text], code).toBeTruthy();
-      expect(page.root.querySelector('[role=alert]')?.textContent).toContain(FR[text]);
+      const said = page.root.querySelector('[role=alert]')?.textContent;
+      expect(said).toContain(TestBed.inject(I18n).t(text));
       expect(page.root.querySelector('[role=alertdialog]')).toBeNull();
       expect(page.reads.mock.calls.length).toBeGreaterThan(reads);
     }
