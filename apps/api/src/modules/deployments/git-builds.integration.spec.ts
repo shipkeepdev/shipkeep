@@ -16,6 +16,8 @@ import {
   type GithubManifests,
 } from '../git/application/ports';
 
+import { RegistryGrants } from '../registries/application/registry-grants';
+
 import { DeploymentPipeline } from './application/deployment-pipeline';
 import { noGithubWrites } from '../../testing/github-writes';
 
@@ -494,5 +496,33 @@ describe('deployments built from a repository', () => {
     const queuedBuild = await build(deploymentId);
     if (queuedBuild?.case !== 'buildImage') throw new Error('no build was queued');
     expect(queuedBuild.value.gitToken).toBe(TOKEN);
+  });
+
+  it('revokes at once a token whose build could not be recorded, and builds on the next run', async () => {
+    const pipeline = fixture.app.get(DeploymentPipeline);
+    const { deploymentId } = await deployedApplication('broken-api', 783, 'builder-6.example.com');
+    const unused = 'ghs_fake_token_of_a_failed_transaction';
+    nextToken = () => unused;
+    const before = revoked.length;
+    // The push grant, in the transaction that records the build: it all goes back.
+    const broken = vi
+      .spyOn(fixture.app.get(RegistryGrants), 'issue')
+      .mockRejectedValueOnce(new Error('the database went away'));
+    try {
+      await expect(pipeline.run(fixture.organizationId, deploymentId)).rejects.toThrow(
+        'Tenant storage temporarily unavailable',
+      );
+      expect(broken).toHaveBeenCalledTimes(1);
+    } finally {
+      broken.mockRestore();
+      nextToken = () => TOKEN;
+    }
+    expect(revoked.slice(before)).toEqual([unused]);
+    expect(await build(deploymentId)).toBeUndefined();
+    expect(await pipeline.run(fixture.organizationId, deploymentId)).toBe('wait');
+    const queuedBuild = await build(deploymentId);
+    if (queuedBuild?.case !== 'buildImage') throw new Error('no build was queued');
+    expect(queuedBuild.value.gitToken).toBe(TOKEN);
+    expect(revoked.slice(before)).toEqual([unused]);
   });
 });
