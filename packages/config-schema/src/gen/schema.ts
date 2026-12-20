@@ -496,6 +496,9 @@ export const shipkeepSchema = {
           "path": {
             "$ref": "#/$defs/containerPath"
           },
+          "size": {
+            "$ref": "#/$defs/size"
+          },
           "backup": {
             "type": "object",
             "additionalProperties": false,
