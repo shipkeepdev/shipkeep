@@ -57,6 +57,12 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   transfer_unsigned: 'control plane out of reach',
   transfer_refused: 'backup no longer expected',
   archive_too_large: 'backup too large',
+  restore_failed: 'restore failed',
+  restore_denied: 'backup needs the administrator',
+  database_not_empty: 'database not empty',
+  archive_missing: 'archive not in the bucket',
+  archive_replaced: 'not the archive of this backup',
+  archive_damaged: 'archive cut short or changed',
   unknown: 'unknown error',
 };
 
