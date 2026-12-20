@@ -40,6 +40,11 @@ type dumpEngine struct {
 	events []string
 	dump   dumpRun
 	asked  psqlRun
+	// ending are the answers to the script that ends a dump's sessions, the last one again and again;
+	// asked when there are none.
+	ending []psqlRun
+	// code is how the last psql ended.
+	code int
 }
 
 // dumpRun is what one pg_dump does.
@@ -80,7 +85,14 @@ func (e *dumpEngine) CreateExec(ctx context.Context, ref string, config docker.E
 func (e *dumpEngine) StartExec(ctx context.Context, instance docker.ExecInstance) (AttachedExec, error) {
 	if instance.ID != strings.Repeat("d", 64) {
 		e.note("psql")
-		return &fakePsql{ctx: ctx, engine: e.fakeDatabase, run: e.asked}, nil
+		run := e.asked
+		if len(e.ending) > 0 && slices.Contains(e.seen(), "pg_dump") {
+			if run = e.ending[0]; len(e.ending) > 1 {
+				e.ending = e.ending[1:]
+			}
+		}
+		e.code = run.code
+		return &fakePsql{ctx: ctx, engine: e.fakeDatabase, run: run}, nil
 	}
 	e.note("pg_dump")
 	if e.startErr != nil {
@@ -91,7 +103,7 @@ func (e *dumpEngine) StartExec(ctx context.Context, instance docker.ExecInstance
 
 func (e *dumpEngine) InspectExec(_ context.Context, id string) (docker.ExecState, error) {
 	if id != strings.Repeat("d", 64) {
-		return docker.ExecState{Exited: true, ExitCode: e.asked.code}, nil
+		return docker.ExecState{Exited: true, ExitCode: e.code}, nil
 	}
 	switch {
 	case e.inspectErr != nil:
@@ -171,6 +183,11 @@ func (a *fakeArchiver) Upload(ctx context.Context, job transfer.Job, source tran
 	return transfer.Result{Size: int64(a.archive.Len()), SHA256: strings.Repeat("ab", 32), Parts: 2, Duration: 3 * time.Second}, nil
 }
 
+// Download is not this file's: restore_test.go has an archiver that gives one back.
+func (a *fakeArchiver) Download(context.Context, transfer.Restore, transfer.Sink) (transfer.Result, error) {
+	return transfer.Result{}, errors.New("a dump reads nothing back")
+}
+
 func dumpRequest(key string) *agentv1.ActionRequest {
 	return &agentv1.ActionRequest{
 		ActionId: testID, IdempotencyKey: key, LeaseEpoch: 3, DeadlineUnixMs: time.Now().Add(time.Minute).UnixMilli(),
@@ -185,7 +202,12 @@ func dumpRequest(key string) *agentv1.ActionRequest {
 }
 
 func dumpDispatcher(store Executor, engine ExecEngine, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
-	settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 20 * time.Millisecond, poll: time.Millisecond, ending: 20 * time.Millisecond, archiver: archiver, locks: locks}
+	return dumpDispatcherWithin(30*time.Second, store, engine, archiver, locks)
+}
+
+// dumpDispatcherWithin gives the end of a dump's sessions only that long.
+func dumpDispatcherWithin(closing time.Duration, store Executor, engine ExecEngine, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
+	settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 20 * time.Millisecond, poll: time.Millisecond, ending: 20 * time.Millisecond, closing: closing, archiver: archiver, locks: locks}
 	return &Dispatcher{Journal: store, Epoch: func() uint64 { return 3 }, Handlers: map[string]Handler{"dump_database": settings.dumpHandler()}}
 }
 
@@ -315,6 +337,90 @@ func TestDumpDatabaseNeverEndsAnIncompleteArchive(t *testing.T) {
 	}
 }
 
+// A dump that failed is over once its sessions are: one that PostgreSQL did not end in time, or a client
+// that had no connection, is asked again, and the action has not ended while nobody knows.
+func TestDumpDatabaseWaitsForTheEndOfItsSessions(t *testing.T) {
+	refused, still := psqlRun{code: 2, stderr: "FATAL: sorry, too many clients already"}, psqlRun{stdout: "waiting\n"}
+	run := dumped
+	run.code = 1
+	engine := newDumpEngine(run)
+	engine.ending = []psqlRun{refused, still, ready}
+	if update := dump(t, engine, &fakeArchiver{}, dumpRequest("dump:stays")); update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED || update.GetError() != "the database's dump failed" {
+		t.Fatalf("update = %v", update)
+	}
+	if events := engine.seen(); !slices.Equal(events, []string{"psql", "pg_dump", "closed", "psql", "psql", "psql"}) {
+		t.Fatalf("events = %v", events)
+	}
+	ending := func(answer psqlRun) *dumpEngine {
+		engine := newDumpEngine(run)
+		engine.ending = []psqlRun{answer}
+		return engine
+	}
+	for name, engine := range map[string]ExecEngine{
+		"no connection":         ending(refused),
+		"a session that stays":  ending(still),
+		"a script that was cut": ending(psqlRun{}),
+		"a failed statement":    ending(psqlRun{code: 3, stdout: "done\n"}),
+		// Its processes are still there, sessions included.
+		"a paused container": &changingEngine{dumpEngine: ending(ready), after: 3, status: "paused", running: true},
+		// Docker takes the connection, and says nothing more.
+		"a call without an answer": &silentEngine{dumpEngine: ending(ready)},
+	} {
+		out, asked := &recorder{}, time.Now()
+		dumpDispatcherWithin(20*time.Millisecond, open(t), engine, &fakeArchiver{}, &intentlock.Locks{}).Handle(context.Background(), dumpRequest("dump:never"), out.send)
+		// The action's own deadline is a minute away.
+		if update := out.last(t); update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATING || time.Since(asked) > 30*time.Second {
+			t.Errorf("%s, after %v: %v", name, time.Since(asked), update)
+		}
+	}
+	// One that stops meanwhile has no session left.
+	stopping := &changingEngine{dumpEngine: ending(still), after: 5, status: "exited"}
+	if update := dump(t, stopping, &fakeArchiver{}, dumpRequest("dump:stopping")); update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED {
+		t.Errorf("the container stops: %v", update)
+	}
+	// One that goes on after a pause is asked then.
+	engine = ending(ready)
+	resumed := &changingEngine{dumpEngine: engine, after: 3, status: "paused", running: true, looks: 5}
+	if update := dump(t, resumed, &fakeArchiver{}, dumpRequest("dump:resumed")); update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED {
+		t.Errorf("the container goes on: %v", update)
+	}
+	if events := engine.seen(); !slices.Equal(events, []string{"psql", "pg_dump", "closed", "psql"}) {
+		t.Errorf("after a pause: %v", events)
+	}
+}
+
+// changingEngine is a database whose container has another state after that many events: for good, or
+// until it was looked at that many times.
+type changingEngine struct {
+	*dumpEngine
+	after   int
+	status  string
+	running bool
+	looks   int
+	looked  int
+}
+
+func (e *changingEngine) Container(ctx context.Context, ref string) (docker.Container, error) {
+	container, err := e.dumpEngine.Container(ctx, ref)
+	if len(e.seen()) >= e.after {
+		if e.looked++; e.looks == 0 || e.looked <= e.looks {
+			container.State.Running, container.State.Status = e.running, e.status
+		}
+	}
+	return container, err
+}
+
+// silentEngine never answers the start of a client once the dump is over.
+type silentEngine struct{ *dumpEngine }
+
+func (e *silentEngine) StartExec(ctx context.Context, instance docker.ExecInstance) (AttachedExec, error) {
+	if len(e.seen()) < 3 {
+		return e.dumpEngine.StartExec(ctx, instance)
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
 // A storage that fails says so itself, and the dump it leaves behind is ended.
 func TestDumpDatabaseSaysWhatTheStorageSaid(t *testing.T) {
 	engine, archiver := newDumpEngine(dumped), &fakeArchiver{failAfter: 10, failure: transfer.ErrStorageFull}
@@ -348,7 +454,8 @@ func TestDumpDatabaseNeedsARunningDatabaseOfItsEngine(t *testing.T) {
 				test.change(&container)
 				engine.containers[dbContainer] = container
 			}
-			if update := dump(t, engine, archiver, dumpRequest("dump:state")); update.GetError() != test.want || len(archiver.jobs) != 0 || slices.Contains(engine.seen(), "pg_dump") {
+			// Nothing of a dump that never began is looked for, in an engine that may answer nobody.
+			if update := dump(t, engine, archiver, dumpRequest("dump:state")); update.GetError() != test.want || len(archiver.jobs) != 0 || slices.Contains(engine.seen(), "pg_dump") || strings.Contains(strings.Join(engine.inputs, ""), "pg_terminate_backend") {
 				t.Fatalf("%v, %v", update, engine.seen())
 			}
 		})

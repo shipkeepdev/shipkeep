@@ -157,7 +157,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Delete the database again, or start it': 'Supprimez la base à nouveau, ou démarrez-la',
   'Deletes its container and its volume, with all its data.':
     'Supprime son conteneur et son volume, avec toutes ses données.',
-  deleting: 'suppression',
   'Deployments in the last hour': 'Déploiements de la dernière heure',
   'Deployments of this organization pull private images with the credentials stored for the registry of the image. A password is encrypted and never shown again: it can only be replaced.':
     "Les déploiements de cette organisation récupèrent les images privées avec les identifiants enregistrés pour le registre de l'image. Un mot de passe est chiffré et n'est plus jamais affiché : il peut seulement être remplacé.",
@@ -397,6 +396,7 @@ export const FR: Readonly<Record<string, string>> = {
   'See the volumes': 'Voir les volumes',
   'Servers enrolled in this organization. A removed server no longer counts.':
     'Serveurs enrôlés dans cette organisation. Un serveur retiré ne compte plus.',
+  Text: 'Texte',
   'The agent of its server is too old to run databases. Upgrade it on the Servers page, then try again.':
     "L'agent de son serveur est trop ancien pour faire tourner des bases. Mettez-le à jour sur la page Serveurs, puis réessayez.",
   'The command checks the installer and agent checksums. The agent checks the fingerprint, enrolls, then deletes the token.':
@@ -1053,6 +1053,34 @@ export const FR: Readonly<Record<string, string>> = {
   TiB: 'Tio',
   'Too many organizations were created from your network today. Try again later.':
     "Trop d'organisations ont été créées depuis votre réseau aujourd'hui. Réessayez plus tard.",
+  'Volumes nothing uses': "Volumes que plus rien n'utilise",
+  'Files left by an application that was deleted, or that no longer names the volume in its shipkeep.yml. They stay on their server until you delete them.':
+    "Des fichiers laissés par une application supprimée, ou qui ne nomme plus le volume dans son shipkeep.yml. Ils restent sur leur serveur jusqu'à ce que vous les supprimiez.",
+  'The volumes of this environment could not be read.':
+    "Les volumes de cet environnement n'ont pas pu être lus.",
+  'on {server} · unused since {since}': 'sur {server} · inutilisé depuis le {since}',
+  'server removed': 'serveur retiré',
+  deleting: 'suppression en cours',
+  'not deleted': 'pas supprimé',
+  'Volume name': 'Nom du volume',
+  'Delete the files': 'Supprimer les fichiers',
+  'Remove the entry': "Retirer l'entrée",
+  'Its files are deleted from {server}, and nothing can bring them back.':
+    'Ses fichiers sont supprimés de {server}, et rien ne peut les ramener.',
+  'Its server was removed from Shipkeep, so only this entry goes: the files stay on the disk of {server}.':
+    'Son serveur a été retiré de Shipkeep : seule cette entrée disparaît, et les fichiers restent sur le disque de {server}.',
+  'If {application} names this volume again in its shipkeep.yml, it finds these files as they are: keep them if that may happen.':
+    'Si {application} nomme à nouveau ce volume dans son shipkeep.yml, elle retrouve ces fichiers tels quels : gardez-les si cela peut arriver.',
+  'The files of {name} are deleted.': 'Les fichiers de {name} sont supprimés.',
+  'The entry of {name} is removed. Its files stay on the disk of {server}.':
+    "L'entrée de {name} est retirée. Ses fichiers restent sur le disque de {server}.",
+  'This volume is used again, so its files were not deleted.':
+    "Ce volume est de nouveau utilisé : ses fichiers n'ont pas été supprimés.",
+  'A copy of this volume is under way. Delete it once the copy has ended.':
+    'Une copie de ce volume est en cours. Supprimez-le une fois la copie terminée.',
+  'This volume is already being deleted.': 'Ce volume est déjà en cours de suppression.',
+  'Its server is not connected, and only it can delete these files. Try again once it is back.':
+    "Son serveur n'est pas connecté, et lui seul peut supprimer ces fichiers. Réessayez une fois qu'il est revenu.",
   'Untracked containers': 'Conteneurs non suivis',
   'The untracked containers could not be read.': 'Les conteneurs non suivis n’ont pas pu être lus.',
   'Try again': 'Réessayer',
@@ -1139,6 +1167,15 @@ export const FR: Readonly<Record<string, string>> = {
     'son agent est trop ancien pour faire tourner des bases : mettez-le à jour',
   'Its certificates are revoked and its agent is disconnected.':
     'Ses certificats sont révoqués et son agent est déconnecté.',
+  'The volumes it stores have changed since you opened this. Read the list again, then type its name.':
+    "Les volumes qu'il stocke ont changé depuis que vous avez ouvert cette confirmation. Relisez la liste, puis tapez son nom.",
+  'The volumes it stores could not be read, so it is not removed yet.':
+    "Les volumes qu'il stocke n'ont pas pu être lus : il n'est donc pas encore retiré.",
+  'It stores more volumes than can be listed here. Delete those that nothing uses any more, then remove it.':
+    "Il stocke plus de volumes qu'il n'est possible d'en lister ici. Supprimez ceux que plus rien n'utilise, puis retirez-le.",
+  'These volumes stay on its disk, out of reach of Shipkeep. Copy what you need before you remove it:':
+    'Ces volumes restent sur son disque, hors de portée de Shipkeep. Copiez ce dont vous avez besoin avant de le retirer :',
+  'Reading the volumes it stores…': "Lecture des volumes qu'il stocke…",
   'Its certificates are revoked and its agent is disconnected. Its stateless instances are rescheduled elsewhere. Irreversible action: type':
     'Ses certificats sont révoqués et son agent est déconnecté. Ses instances sans état sont replacées ailleurs. Action irréversible : tapez',
   'Its container was not removed': "Son conteneur n'a pas été supprimé",
@@ -1914,8 +1951,8 @@ export const FR: Readonly<Record<string, string>> = {
     "Aucun volume : ce qu'un conteneur écrit est perdu quand il est remplacé, au déploiement suivant. Déclarez volumes: dans shipkeep.yml pour garder des fichiers.",
   'This application keeps files in a volume, so each deployment stops it for a moment: visitors see a maintenance page until the new release is healthy. It then always runs on the same server.':
     "Cette application garde des fichiers dans un volume : chaque déploiement l'arrête donc un moment, et les visiteurs voient une page de maintenance jusqu'à ce que la nouvelle version réponde. Elle tourne ensuite toujours sur le même serveur.",
-  'Its files are kept: these volumes stay on their servers, and nothing uses them any more.':
-    'Ses fichiers sont conservés : ces volumes restent sur leurs serveurs, et plus rien ne les utilise.',
+  "Its files are kept: these volumes stay on their servers, and nothing uses them any more. Delete them from the environment's page once you no longer need them.":
+    "Ses fichiers sont conservés : ces volumes restent sur leurs serveurs, et plus rien ne les utilise. Supprimez-les depuis la page de l'environnement quand vous n'en avez plus besoin.",
   'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: it is not ready.':
     "Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : il n'est pas prêt.",
   'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: not enough free CPU.':
@@ -2059,6 +2096,12 @@ export const FR: Readonly<Record<string, string>> = {
   'control plane out of reach': 'plan de contrôle injoignable',
   'backup no longer expected': 'sauvegarde plus attendue',
   'backup too large': 'sauvegarde trop volumineuse',
+  'restore failed': 'échec de la restauration',
+  'backup needs the administrator': "sauvegarde réservée à l'administrateur",
+  'database not empty': 'base de données non vide',
+  'archive not in the bucket': 'archive absente du bucket',
+  'not the archive of this backup': "pas l'archive de cette sauvegarde",
+  'archive cut short or changed': 'archive tronquée ou modifiée',
   'stopped: disk limit': 'arrêté : limite disque',
   'docker cleanup · 4.2 GiB freed': 'docker cleanup · 4,2 Gio libérés',
   down: 'hors service',
@@ -2740,8 +2783,8 @@ export const FR: Readonly<Record<string, string>> = {
   'The provider wants the bucket in the host name (virtual-hosted style)':
     'Le fournisseur veut le bucket dans le nom d’hôte (style « virtual-hosted »)',
   'Test and save': 'Tester et enregistrer',
-  'The test writes a small object in the folder, reads it back and deletes it.':
-    'Le test écrit un petit objet dans le dossier, le relit et le supprime.',
+  'The test writes a small object in the folder, reads it back and deletes it. With a bucket that removes old backups itself, a key that may not delete leaves it there.':
+    'Le test écrit un petit objet dans le dossier, le relit et le supprime. Si le bucket supprime lui-même les anciennes sauvegardes, une clé sans droit de suppression l’y laisse.',
   'Access key ID': 'Identifiant de la clé d’accès',
   'Secret key': 'Clé secrète',
   'Leave both empty to keep the key stored. A new one is tested first.':

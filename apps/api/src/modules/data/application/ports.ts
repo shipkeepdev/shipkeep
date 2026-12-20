@@ -51,6 +51,8 @@ export interface DatabaseStore {
   find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined>;
   byId(id: string): Promise<StoredDatabase | undefined>;
   list(target: DatabaseTarget): Promise<StoredDatabase[]>;
+  /** Those of the environment with these names, however many it has. */
+  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]>;
   /** Keeps its state as it is read from now on, until the transaction ends. */
   lock(id: string): Promise<void>;
   /**
@@ -60,8 +62,6 @@ export interface DatabaseStore {
   copying(id: string): Promise<boolean>;
   /** Those of each of these databases. */
   backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>>;
-  /** Those of the environment with these names, however many it has. */
-  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]>;
   /**
    * Moves the database from the state and operation it was read in; false when another change came
    * first. A new operation has its own number and time.
