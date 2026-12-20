@@ -217,6 +217,17 @@ func TestAFailedOperationSaysWhy(t *testing.T) {
 	}
 }
 
+// Somebody else stopped it after the start failed, before the next look: the failure went with that.
+func TestAnOperationThatAnotherOneReplacedIsNoSuccess(t *testing.T) {
+	t.Parallel()
+	for operation, states := range map[string][2]string{"start": {"starting", "stopped"}, "restart": {"restarting", "stopped"}, "stop": {"stopping", "running"}} {
+		h := dbServer(t, []map[string]any{aDatabase(states[0], nil), aDatabase(states[1], nil)})
+		if code := h.run(dbArgs(operation + " orders-db")...); code != 1 || !strings.Contains(h.err.String(), "database orders-db is "+states[1]+": another operation came after this one") {
+			t.Errorf("%s: exit %d, %q", operation, code, h.err.String())
+		}
+	}
+}
+
 func TestDatabaseCommandsRefuseBadInputBeforeAnyRequest(t *testing.T) {
 	t.Parallel()
 	for name, args := range map[string][]string{
