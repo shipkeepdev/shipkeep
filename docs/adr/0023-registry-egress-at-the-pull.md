@@ -24,7 +24,7 @@ The lab then tried an nftables rule that rejects new connections from the daemon
 
 ## Decision
 
-The maintainer chose an egress proxy on each node, with a firewall rule for loopback.
+Each node gets an egress proxy, with a firewall rule for loopback.
 
 - **An egress proxy for the Docker daemon.** A new mode of the agent binary, `shipkeep-agent egress`, runs as its own systemd service, `shipkeep-egress`, under its own user, from a root-owned copy of the binary (`/usr/local/libexec/shipkeep-egress`): the agent's own directory is private to the agent's account, which must not be able to replace what the proxy runs. The installer waits until the proxy listens, since the daemon reports its proxy settings whether or not anything listens there. It listens on `127.0.0.1:7480` only. The installer points the daemon at it with a drop-in, `/etc/systemd/system/docker.service.d/shipkeep-egress.conf`, which sets `HTTP_PROXY`, `HTTPS_PROXY` and an empty `NO_PROXY`.
   - Docker applies the proxy settings of `daemon.json` before those of its environment. The installer does not edit `daemon.json`: it refuses to continue when that file sets any proxy field, and says which one to remove. After it restarts the daemon, it reads the settings the daemon reports (`docker info`) and refuses to finish unless they are exactly the proxy's address and an empty `NO_PROXY`.

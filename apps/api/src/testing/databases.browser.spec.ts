@@ -307,9 +307,16 @@ describe('managed databases in Chromium', () => {
       await change({ state: 'running', previousImage: null });
       await page.getByRole('button', { name: 'Change the password', exact: true }).waitFor();
       await enter('Change the password');
-      await page.getByRole('radio', { name: 'It leaked' }).check();
+      await readable(page);
+      await page.locator('#password-title + fieldset ~ div button[type=submit]').focus();
+      await page.keyboard.press('Enter');
+      await state('changing its password');
+      // It turns out that it leaked: this one is cut short.
+      await enter('It leaked: change the password at once');
+      await page.getByRole('heading', { name: 'The password leaked' }).waitFor();
       await readable(page);
       await enter('Change the password');
+      await page.getByRole('heading', { name: 'The password leaked' }).waitFor({ state: 'hidden' });
       await state('changing its password');
       await change({
         state: 'running',
@@ -487,6 +494,7 @@ describe('managed databases in Chromium', () => {
         await dialog.getByText('its archive stays in the bucket atelier-nord-backups').waitFor();
         await readable(page);
         await dialog.getByRole('textbox', { name: 'Database name' }).fill(name);
+        await dialog.locator('button[type=submit]:enabled').waitFor();
         await page.keyboard.press('Enter');
         await dialog.waitFor({ state: 'detached' });
       };
@@ -565,6 +573,7 @@ describe('managed databases in Chromium', () => {
       await form.getByText('already has this name').waitFor();
       await readable(page);
       await name.fill('pg-ancienne');
+      await form.locator('button[type=submit]:enabled').waitFor();
       await page.keyboard.press('Enter');
       await page.getByRole('heading', { name: 'pg-ancienne', level: 1 }).waitFor();
       await status.getByText('being restored', { exact: true }).waitFor();
@@ -667,6 +676,19 @@ describe('managed databases in Chromium', () => {
       await page.getByLabel('Name', { exact: true }).fill('pg-factures');
       await create.click();
       await alert.getByText('already has this name').waitFor();
+
+      // Another engine, chosen with the arrows: its versions and its least memory come with it.
+      await page.getByRole('radio', { name: 'PostgreSQL' }).focus();
+      await page.keyboard.press('ArrowDown');
+      expect(await page.getByRole('radio', { name: 'MySQL' }).isChecked()).toBe(true);
+      await page.getByLabel('Version', { exact: true }).selectOption('8.4');
+      await page.getByText('From 0.5 to 1024').waitFor();
+      await readable(page);
+      await page.getByLabel('Name', { exact: true }).fill('mysql-boutique');
+      await create.focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('heading', { name: 'mysql-boutique', level: 1 }).waitFor();
+      await page.getByText('MySQL 8.4 ·').waitFor();
     } finally {
       await context.close();
     }

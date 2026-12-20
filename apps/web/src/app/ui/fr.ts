@@ -112,6 +112,8 @@ export const FR: Readonly<Record<string, string>> = {
     'De 3 à 40 minuscules, chiffres et tirets, en commençant par une lettre. Il fait partie de son adresse, pour toujours.',
   '3. Start shipkeep-agent. It checks the fingerprint, enrolls, then deletes the token.':
     "3. Démarrez shipkeep-agent. Il vérifie l'empreinte, s'inscrit, puis supprime le jeton.",
+  'A change is under way, and the old password still works. Every password there is gets refused at once, and another one is made. Linked apps are without the database until they have been deployed again, which starts right after.':
+    "Un changement est en cours, et l'ancien mot de passe fonctionne encore. Tous les mots de passe existants sont refusés tout de suite, et un autre est créé. Les apps liées n'ont plus accès à la base tant qu'elles n'ont pas été redéployées, ce qui commence aussitôt.",
   'a container on the server still uses the volume':
     'un conteneur du serveur utilise encore le volume',
   'A copy of this database is under way. Try again once it has ended.':
@@ -119,6 +121,8 @@ export const FR: Readonly<Record<string, string>> = {
   'A database lives in an environment: create a project and an environment first.':
     "Une base vit dans un environnement : créez d'abord un projet et un environnement.",
   'a quota refused its deployment': 'un quota a refusé son déploiement',
+  "A view refers to something that no longer exists, so nothing was copied. In the database, SHOW TABLE STATUS WHERE Engine IS NULL AND Comment <> 'VIEW' names it: repair it or delete it, then back it up again.":
+    "Une vue fait référence à quelque chose qui n'existe plus, donc rien n'a été copié. Dans la base, SHOW TABLE STATUS WHERE Engine IS NULL AND Comment <> 'VIEW' donne son nom : réparez-la ou supprimez-la, puis relancez la sauvegarde.",
   'action deadline exceeded': "l'action n'a pas fini à temps",
   'action failed': "l'action a échoué",
   'action not supported by this agent': 'son agent ne connaît pas cette action',
@@ -185,6 +189,7 @@ export const FR: Readonly<Record<string, string>> = {
   'It keeps the data, and the database stays on it.':
     'Il garde les données, et la base reste dessus.',
   'It leaked': 'Il a fuité',
+  'It leaked: change the password at once': 'Il a fuité : changer le mot de passe tout de suite',
   'It runs on one of your servers, and only its environment reaches it.':
     'Elle tourne sur un de vos serveurs, et seul son environnement la joint.',
   'Its administrator creates accounts and resets passwords, on the server that runs Shipkeep.':
@@ -195,6 +200,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Keep them': 'Les garder',
   KiB: 'Kio',
   Later: 'Plus tard',
+  'Let the change go on': 'Laisser le changement se poursuivre',
   'Linked apps lose their connection while it restarts. If the new version does not run, the one it has comes back.':
     "Les apps liées perdent leur connexion pendant qu'elle redémarre. Si la nouvelle version ne tourne pas, l'actuelle revient.",
   'Linked apps lose their connection. Its data, its address and its place on the server are kept.':
@@ -232,9 +238,13 @@ export const FR: Readonly<Record<string, string>> = {
   automatic: 'automatique',
   'made by hand': 'faite à la main',
   'Cancel the backup of {at}': 'Annuler la sauvegarde du {at}',
+  'The engines could not be read.': "Les moteurs n'ont pas pu être lus.",
   'The next try starts at {at}.': 'Le prochain essai commence le {at}.',
   copying: 'copie en cours',
   finishing: 'finalisation',
+  'The old password works until each of them has been deployed again with the new one. Connections already open with it stay open: after a leak, choose the other way.':
+    "L'ancien mot de passe fonctionne jusqu'à ce que chacune ait été redéployée avec le nouveau. Les connexions déjà ouvertes avec lui restent ouvertes : après une fuite, choisissez l'autre façon.",
+  'The password leaked': 'Le mot de passe a fuité',
   'tries again': 'nouvel essai prévu',
   'being cancelled': 'annulation en cours',
   'stored, encrypted': 'stockée, chiffrée',
@@ -571,6 +581,7 @@ export const FR: Readonly<Record<string, string>> = {
   'See the volumes': 'Voir les volumes',
   'Servers enrolled in this organization. A removed server no longer counts.':
     'Serveurs enrôlés dans cette organisation. Un serveur retiré ne compte plus.',
+  Text: 'Texte',
   'The agent of its server is too old to run databases. Upgrade it on the Servers page, then try again.':
     "L'agent de son serveur est trop ancien pour faire tourner des bases. Mettez-le à jour sur la page Serveurs, puis réessayez.",
   'The command checks the installer and agent checksums. The agent checks the fingerprint, enrolls, then deletes the token.':
@@ -3151,8 +3162,8 @@ export const FR: Readonly<Record<string, string>> = {
   'The provider wants the bucket in the host name (virtual-hosted style)':
     'Le fournisseur veut le bucket dans le nom d’hôte (style « virtual-hosted »)',
   'Test and save': 'Tester et enregistrer',
-  'The test writes a small object in the folder, reads it back and deletes it.':
-    'Le test écrit un petit objet dans le dossier, le relit et le supprime.',
+  'The test writes a small object in the folder, reads it back and deletes it. With a bucket that removes old backups itself, a key that may not delete leaves it there.':
+    'Le test écrit un petit objet dans le dossier, le relit et le supprime. Si le bucket supprime lui-même les anciennes sauvegardes, une clé sans droit de suppression l’y laisse.',
   'Access key ID': 'Identifiant de la clé d’accès',
   'Secret key': 'Clé secrète',
   'Leave both empty to keep the key stored. A new one is tested first.':

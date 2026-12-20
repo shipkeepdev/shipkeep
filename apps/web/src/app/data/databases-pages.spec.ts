@@ -9,7 +9,7 @@ import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
 import { I18n } from '../ui/i18n';
 
 import { type Database } from './database-api';
-import { BACKUP, DATABASE, RESTORE, RESTORE_TEST } from './database-view.spec-helpers';
+import { BACKUP, DATABASE, ENGINES, RESTORE, RESTORE_TEST } from './database-view.spec-helpers';
 import { VOLUME_BACKUP } from './volume-backup-view.spec-helpers';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
@@ -59,6 +59,7 @@ describe('the Databases pages (ADR 0038)', () => {
       [`GET ${O}/databases`]: () => json({ items: [placed(database)], truncated: false }),
       [`GET ${E}/databases/${DATABASE.id}`]: () => json(database),
       [`GET ${E}/databases/${DATABASE.id}/logs`]: () => json({ kept: true, lines: [] }),
+      [`GET ${E}/database-engines`]: () => json({ items: ENGINES }),
       [`GET ${E}/applications`]: () =>
         page([
           {
@@ -277,7 +278,8 @@ describe('the Databases pages (ADR 0038)', () => {
       answer = (request) =>
         request.json().then((value: unknown) => {
           body = value;
-          database = { ...DATABASE, state: 'rotating' };
+          const { immediately } = value as { immediately: boolean };
+          database = { ...DATABASE, state: 'rotating', rotationImmediate: immediately };
           return json(database);
         });
     });
@@ -301,8 +303,42 @@ describe('the Databases pages (ADR 0038)', () => {
         expect(body).toEqual({ immediately });
         expect(element().querySelector('.pill')?.textContent).toContain('changing its password');
         expect(button('Change')).toBeUndefined();
+        // Only a change that leaves the old password for a while can still be cut short.
+        expect(button('It leaked') === undefined).toBe(immediately);
       }
       expect(sent.every((call) => call.endsWith('/rotate-password'))).toBe(true);
+    });
+
+    it('can still be cut short while it changes without cutting', async () => {
+      database = { ...DATABASE, state: 'rotating' };
+      await open(detail);
+      await press('It leaked');
+      expect(text()).toContain('A change is under way, and the old password still works.');
+      expect(element().querySelector('#password-keep')).toBeNull();
+      // Nothing to choose: one way is left.
+      expect(element().querySelector('#password-leak')).toBeNull();
+      expect(document.activeElement?.textContent).toContain('The password leaked');
+      await press('Let the change go on');
+      expect(text()).not.toContain('The password leaked');
+      await press('It leaked');
+      await press('Change the password');
+      expect(body).toEqual({ immediately: true });
+      expect(button('It leaked')).toBeUndefined();
+    });
+
+    it('says that MySQL and MariaDB keep the connections that are open', async () => {
+      const open_ = 'Connections already open with it stay open';
+      await open(detail);
+      await press('Change');
+      expect(text()).not.toContain(open_);
+      database = { ...DATABASE, engine: 'mariadb', major: '11.8', port: 3306 };
+      await open(`/orgs/${ORG}/databases`);
+      await open(detail);
+      expect(text()).toContain('MariaDB 11.8 · Client Lumen · production');
+      await press('Change');
+      expect(text()).toContain(open_);
+      await open(`${detail}?section=connection`);
+      expect(text()).toContain('mysql://app:•••@pg-factures.production.lumen.internal:3306/app');
     });
 
     it('names the apps that still have the old one, with a way to finish', async () => {
@@ -980,6 +1016,82 @@ describe('the Databases pages (ADR 0038)', () => {
         diskBytes: 10 * 2 ** 30,
       });
       expect(element().querySelector('h1')?.textContent).toBe('pg-factures');
+    });
+
+    it('offers each engine with its own versions and least memory, the one asked for chosen', async () => {
+      let body: unknown;
+      answer = (request) =>
+        request.json().then((value: unknown) => {
+          body = value;
+          return json({ ...DATABASE, engine: 'mariadb', state: 'creating' }, 201);
+        });
+      const chosen = () =>
+        element().querySelector<HTMLInputElement>('input[name=database-engine]:checked')?.id;
+      const versions = () =>
+        [...element().querySelectorAll('#database-version option')].map((one) => one.textContent);
+      await open(`/orgs/${ORG}/databases/new?engine=mysql`);
+      expect(chosen()).toBe('database-engine-mysql');
+      expect(versions()).toEqual(['9.7', '8.4']);
+      expect(element().querySelector<HTMLInputElement>('#database-name')?.placeholder).toBe(
+        'mysql-boutique',
+      );
+      expect(text()).toContain('From 0.5 to 1024');
+      type('name', 'ma-base');
+      type('memoryGib', '0.25');
+      await press('Create the database');
+      expect(sent).toEqual([]);
+      expect(element().querySelector('#database-memoryGib')?.getAttribute('aria-invalid')).toBe(
+        'true',
+      );
+      // MariaDB runs with that much, and its versions replace MySQL's.
+      element().querySelector<HTMLInputElement>('#database-engine-mariadb')?.click();
+      await settle();
+      expect(versions()).toEqual(['12.3', '11.8']);
+      expect(element().querySelector<HTMLInputElement>('#database-version')?.value).toBe('12.3');
+      await press('Create the database');
+      expect(body).toMatchObject({
+        name: 'ma-base',
+        engine: 'mariadb',
+        major: '12.3',
+        memoryBytes: 2 ** 28,
+      });
+    });
+
+    it('creates nothing while the engines are not read, and reads them again when asked', async () => {
+      const engines = routes[`GET ${E}/database-engines`];
+      routes[`GET ${E}/database-engines`] = () => json({}, 503);
+      await open(`/orgs/${ORG}/databases/new?engine=unheard-of`);
+      expect(alert()).toContain('The engines could not be read.');
+      expect(button('Create the database')?.disabled).toBe(true);
+      if (engines) routes[`GET ${E}/database-engines`] = engines;
+      await press('Try again');
+      expect(alert()).toBe('');
+      expect(element().querySelectorAll('input[name=database-engine]')).toHaveLength(3);
+      // One that is not offered is not chosen.
+      expect(
+        element().querySelector<HTMLInputElement>('#database-engine-postgresql')?.checked,
+      ).toBe(true);
+      expect(button('Create the database')?.disabled).toBe(false);
+    });
+
+    it('is where the cards of a new resource lead, each with its engine', async () => {
+      await open(`/orgs/${ORG}/new`);
+      for (const [name, engine] of [
+        ['MySQL', 'mysql'],
+        ['MariaDB', 'mariadb'],
+        ['PostgreSQL', 'postgresql'],
+      ]) {
+        await open(`/orgs/${ORG}/new`);
+        const card = [...element().querySelectorAll('sk-brand')]
+          .map((logo) => logo.closest('.rounded-2xl'))
+          .find((one) => one?.querySelector('.font-medium')?.textContent.trim().startsWith(name));
+        expect(card?.textContent).toContain('available');
+        card?.querySelector('button')?.click();
+        await settle();
+        expect(
+          element().querySelector<HTMLInputElement>(`#database-engine-${engine}`)?.checked,
+        ).toBe(true);
+      }
     });
 
     it('sends nothing the control plane would refuse, and says what it accepts', async () => {
