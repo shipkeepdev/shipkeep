@@ -31,6 +31,7 @@ export const TENANT_TABLES = [
   'domains',
   'domain_certificates',
   'unmatched_containers',
+  'node_images',
   'registry_credentials',
   'registry_grants',
   'backup_targets',
