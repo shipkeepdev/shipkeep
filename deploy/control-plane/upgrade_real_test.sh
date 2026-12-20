@@ -77,7 +77,7 @@ runs() {
 }
 holds() { psql --command="SELECT (SELECT count(*) FROM users) || ' ' || (SELECT md5(string_agg(id::text, ',' ORDER BY id)) FROM audit_events) || ' ' || (SELECT count(*) FROM _prisma_migrations)"; }
 # shellcheck disable=SC2024 # the output belongs to the test
-upgrade() { sudo SHIPKEEP_UPGRADE_HEALTHY_SECONDS="${seconds:-300}" bash "$work/$1/upgrade.sh" --dir "$opt" >"$work/output" 2>&1; }
+upgrade() { sudo env SHIPKEEP_UPGRADE_HEALTHY_SECONDS="${seconds:-300}" bash "$work/$1/upgrade.sh" --dir "$opt" >"$work/output" 2>&1; }
 copies() { psql --command="SELECT count(*) FROM pg_database WHERE datname LIKE 'shipkeep_%'"; }
 gateway() { openssl s_client -connect 127.0.0.1:7443 </dev/null 2>/dev/null | openssl x509 -noout -issuer; }
 runs 0.0.1 'before'
@@ -106,7 +106,7 @@ runs 0.0.2 'after an older release'
 
 # The script killed while the new release is on hold, as by a power cut: the timer's run ends it.
 # shellcheck disable=SC2024 # the output belongs to the test
-sudo SHIPKEEP_UPGRADE_HEALTHY_SECONDS=600 bash "$work/0.0.4/upgrade.sh" --dir "$opt" >"$work/output" 2>&1 &
+sudo env SHIPKEEP_UPGRADE_HEALTHY_SECONDS=600 bash "$work/0.0.4/upgrade.sh" --dir "$opt" >"$work/output" 2>&1 &
 until [[ $(running 2>/dev/null) == "$(<"$work/0.0.4.reference")" ]]; do sleep 1; done
 sudo pkill --signal KILL --full "^bash $work/0.0.4/upgrade.sh" || die 'the upgrade was not found'
 wait || true

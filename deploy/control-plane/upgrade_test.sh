@@ -7,10 +7,14 @@ cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 # The script refuses to run as anyone but root: sudo in CI, a user namespace elsewhere.
 as_root() {
+  local name
+  local -a settings=()
   if ((EUID == 0)); then
     "$@"
   elif sudo -n true 2>/dev/null; then
-    sudo -n --preserve-env "PATH=$PATH" "$@"
+    # sudo keeps none of them, and some versions cannot be asked to.
+    for name in PATH "${!FAKE@}" "${!SHIPKEEP_UPGRADE_@}"; do settings+=("$name=${!name}"); done
+    sudo -n env "${settings[@]}" "$@"
   else
     unshare --map-root-user "$@"
   fi
