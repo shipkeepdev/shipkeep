@@ -21,6 +21,7 @@ import { OBSERVABILITY_ERASER, type ObservabilityEraser } from '../observability
 import { REGISTRY_STORAGE, type RegistryStorage } from '../registries/application/ports';
 
 import { AccountDeletion } from './application/account-deletion';
+import { OrganizationDeletion } from './application/organization-deletion';
 import { PurgeRunner } from './application/purge-runner';
 import { PurgeWorker } from './infrastructure/purge-worker';
 
@@ -316,6 +317,77 @@ describe('organization deletion against PostgreSQL', () => {
     await admin.query('DELETE FROM identity_throttles');
     const late = await cancel().expect(409);
     expect(late.body).toMatchObject({ code: 'organization_purge_started' });
+  });
+
+  // #864: the purge's run listed the organization, and its owner cancels meanwhile.
+  it('is purged or kept, never both, whichever of the purge and the cancellation comes first', async () => {
+    const id = fixture.organizationId;
+    const deletion = fixture.app.get(OrganizationDeletion);
+    registry.repositoriesHeld.set(`${id}/kept`, new Set(['1']));
+    const listed = (await state()).deletion_requested_at;
+    if (!listed) throw new Error('the organization is not being deleted');
+    const { rows: purgeTimes } = await admin.query<{ purge_at: string }>(
+      'SELECT purge_at::text FROM organizations WHERE id = $1',
+      [id],
+    );
+    const cancelling = new Client({ connectionString: fixture.databaseUrl });
+    await cancelling.connect();
+    try {
+      // The cancellation holds the lock first: the purge waits for it, then touches nothing.
+      await cancelling.query('BEGIN');
+      await cancelling.query('SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE', [id]);
+      let claimed: boolean | undefined;
+      const purge = deletion.startPurge(id, listed).then((answer) => (claimed = answer));
+      await expect
+        .poll(
+          async () =>
+            (
+              await admin.query(
+                "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%purge_started_at%'",
+              )
+            ).rowCount,
+        )
+        .toBe(1);
+      expect(claimed).toBeUndefined();
+      await cancelling.query(
+        'UPDATE organizations SET deletion_requested_at = NULL, purge_at = NULL WHERE id = $1',
+        [id],
+      );
+      await cancelling.query('COMMIT');
+      await purge;
+      expect(claimed).toBe(false);
+    } finally {
+      await cancelling.end();
+    }
+    await fixture.app.get(PurgeRunner).run();
+    expect(registry.repositoriesHeld.get(`${id}/kept`)).toEqual(new Set(['1']));
+    expect(eraser.calls).toEqual([]);
+
+    // The purge claims it first: no cancellation succeeds, even before the hour it was due.
+    await admin.query(
+      'UPDATE organizations SET deletion_requested_at = $2, purge_at = $3::timestamptz WHERE id = $1',
+      [id, listed, purgeTimes[0]?.purge_at],
+    );
+    expect(await deletion.startPurge(id, listed)).toBe(true);
+    expect(await deletion.startPurge(id, listed)).toBe(true);
+    await admin.query(
+      "UPDATE organizations SET purge_at = now() + interval '1 hour' WHERE id = $1",
+      [id],
+    );
+    await admin.query('DELETE FROM identity_throttles');
+    const late = await fixture
+      .post(`${fixture.root}/deletion/cancel`, 'owner', { password: fixture.password.expose() })
+      .expect(409);
+    expect(late.body).toMatchObject({ code: 'organization_purge_started' });
+    const begun = await auditLog().findMany({
+      where: { organizationId: id, action: 'organization.purge_started' },
+    });
+    expect(begun).toHaveLength(1);
+    await admin.query('UPDATE organizations SET purge_at = $2::timestamptz WHERE id = $1', [
+      id,
+      purgeTimes[0]?.purge_at,
+    ]);
+    registry.repositoriesHeld.delete(`${id}/kept`);
   });
 
   it('lets the runtime role purge only an organization that is due', async () => {

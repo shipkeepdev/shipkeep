@@ -257,7 +257,7 @@ This is what GDPR asks for: an account and an organization can be exported and d
   - queued deployments are cancelled;
   - its API tokens and webhooks are refused;
   - its members lose access, except the owners: they see the date of the purge and can cancel it, with the same re-authentication (`organization.deletion_cancelled`).
-- **After 7 days, the purge.** It runs as durable external operations (ADR 0036), so a failure resumes instead of leaving half a deletion:
+- **After 7 days, the purge.** It claims the organization first, under the lock a cancellation takes too, so that a deletion is either cancelled whole or carried out (#864). It runs as durable external operations (ADR 0036), so a failure resumes instead of leaving half a deletion:
   1. **The registry:** every tag of `<organization id>/…` is deleted, and the nightly collection frees the layers (ADR 0030).
   2. **VictoriaMetrics:** its series are deleted by their organization label (`delete_series`).
   3. **VictoriaLogs:** its lines are deleted by their organization label. The pinned v1.56.0 has a delete API behind `-delete.enable`, which runs as an asynchronous task. An accepted task is not completion: the step is done only when the task reports success, polled until then, and a failed task is started again.
