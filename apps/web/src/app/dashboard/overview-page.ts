@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject } from '@a
 import { RouterLink } from '@angular/router';
 
 import { type AuditEvent } from '../audit/audit-api';
+import { ago, backupSummary } from '../data/backup-view';
 import { size, volumeTitle, WARN_PERCENT } from '../delivery/volume-view';
 import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
@@ -48,6 +49,8 @@ interface Alert {
 
 /** Volumes named one by one; the others are counted. */
 const NAMED_VOLUMES = 5;
+/** The same for databases whose backup is late. */
+const NAMED_DATABASES = 5;
 const DAY = 24 * 60 * 60 * 1000;
 
 /** 01 Overview: what runs, what is wrong and what happened, for the whole organization. */
@@ -138,17 +141,37 @@ export class OverviewPage {
           cancelled: count('cancelled'),
         },
       },
-      {
-        icon: 'database',
-        label: 'Backups',
-        value: '—',
-        unit: '',
-        delta: '',
-        deltaColor: GREEN,
-        sub: 'Database backups are not built yet',
-      },
+      this.backups(),
     ];
   });
+
+  /** "4 / 4 · on time · the last one 8 h ago", from the level the control plane gives each. */
+  private backups(): Kpi {
+    const tile = { icon: 'database', label: 'Backups' } as const;
+    const none = { ...tile, value: '—', unit: '', delta: '', deltaColor: GREEN };
+    const databases = this.store.databases();
+    if (!databases)
+      return { ...none, sub: this.store.loading() ? '' : 'The databases could not be read' };
+    const { items, truncated } = databases;
+    if (!items.length) return { ...none, sub: 'No database yet' };
+    const { good, late, unplanned, latest } = backupSummary(items);
+    const age = latest === null ? null : ago(latest);
+    const [delta, n, deltaColor] = late
+      ? (['{n} late', late, RED] as const)
+      : unplanned
+        ? (['{n} to schedule', unplanned, AMBER] as const)
+        : (['on time', 0, GREEN] as const);
+    return {
+      ...tile,
+      value: String(good),
+      unit: `/ ${String(items.length)}${truncated ? '+' : ''}`,
+      delta,
+      deltaValues: { n },
+      deltaColor,
+      sub: age ? 'the last one {age}' : 'No backup yet.',
+      subValues: { age: age ? this.i18n.t(age.t, age.values) : '' },
+    };
+  }
 
   protected readonly tiles = computed(() =>
     (this.store.nodes() ?? []).slice(0, 6).map((node) => {
@@ -232,7 +255,33 @@ export class OverviewPage {
         color: AMBER,
         at: '',
       });
-    return [...failed, ...nodes, ...volumes, ...disks];
+    const late = (this.store.databases()?.items ?? []).filter(
+      ({ backup }) => backup.level === 'late',
+    );
+    const unprotected = late.slice(0, NAMED_DATABASES).map((database): Alert => {
+      const at = database.backup.lastSucceededAt;
+      const age = at === null ? null : ago(at);
+      return {
+        title: '{name}: backup late',
+        titleValues: { name: database.name },
+        sub: age ? '{place} · the last one {age}' : '{place} · not backed up',
+        subValues: {
+          place: `${database.project.name} · ${database.environment.name}`,
+          age: age ? this.i18n.t(age.t, age.values) : '',
+        },
+        color: RED,
+        at: '',
+      };
+    });
+    if (late.length > NAMED_DATABASES)
+      unprotected.push({
+        title: 'Other databases with a late backup: {n}',
+        titleValues: { n: late.length - NAMED_DATABASES },
+        sub: 'The Databases page shows the age of each',
+        color: RED,
+        at: '',
+      });
+    return [...failed, ...nodes, ...unprotected, ...volumes, ...disks];
   });
 
   /** "1 project · 2 environments · 0 servers", each count with the form its language gives it. */

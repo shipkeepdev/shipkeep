@@ -121,6 +121,12 @@ const UNDERWAY_MS = 3_000;
             </li>
           }
         </ul>
+        @if (truncated()) {
+          <div class="note">
+            <sk-icon name="info-circle" class="text-mute" />
+            <span>{{ 'Only the first 200 databases are listed, by name.' | t }}</span>
+          </div>
+        }
         @if (chosen(); as c) {
           <sk-backup-panel [environment]="c.environment" [database]="c.database" [link]="c.link" />
         }
@@ -164,6 +170,7 @@ export class DatabasesPage {
       };
     }),
   );
+  protected readonly truncated = signal(false);
   private readonly wanted = signal<string | null>(null);
   /** The database whose backups show below: the one chosen, or the first. */
   protected readonly chosen = computed(() => {
@@ -194,27 +201,25 @@ export class DatabasesPage {
 
   private async read(): Promise<readonly Row[]> {
     const organizationId = this.organizationId();
-    const places = await this.api.places(organizationId);
-    const rows = await Promise.all(
-      places.map(async ({ project, environment }) => {
-        const ref = { organizationId, projectId: project.id, environmentId: environment.id };
-        return (await this.api.databases(ref)).map((database) => ({
-          database,
-          environment: ref,
-          place: `${project.name} · ${environment.name}`,
-          link: [
-            '/orgs',
-            organizationId,
-            'projects',
-            project.id,
-            'environments',
-            environment.id,
-            'databases',
-            database.id,
-          ],
-        }));
-      }),
-    );
-    return rows.flat().sort((a, b) => a.database.name.localeCompare(b.database.name));
+    const { items, truncated } = await this.api.everyDatabase(organizationId);
+    this.truncated.set(truncated);
+    return items.map((database) => {
+      const { project, environment } = database;
+      return {
+        database,
+        environment: { organizationId, projectId: project.id, environmentId: environment.id },
+        place: `${project.name} · ${environment.name}`,
+        link: [
+          '/orgs',
+          organizationId,
+          'projects',
+          project.id,
+          'environments',
+          environment.id,
+          'databases',
+          database.id,
+        ],
+      };
+    });
   }
 }

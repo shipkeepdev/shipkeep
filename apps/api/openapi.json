@@ -7500,6 +7500,45 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/databases": {
+      "get": {
+        "operationId": "listOrganizationDatabases",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationDatabaseListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases": {
       "get": {
         "operationId": "listDatabases",
@@ -14850,6 +14889,178 @@
           "underway",
           "level",
           "schedule"
+        ]
+      },
+      "OrganizationDatabaseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "postgresql"
+            ]
+          },
+          "major": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string",
+            "description": "The official image it runs, by tag and digest."
+          },
+          "cpuMillis": {
+            "type": "integer"
+          },
+          "memoryBytes": {
+            "type": "integer"
+          },
+          "diskBytes": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "creating",
+              "starting",
+              "restarting",
+              "stopping",
+              "updating",
+              "rotating",
+              "deleting",
+              "running",
+              "stopped",
+              "failed"
+            ],
+            "description": "creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again."
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last operation failed, when the state is failed."
+          },
+          "update": {
+            "description": "The newer image of its version, to apply with update. Null when it runs it.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseUpdateDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updateFailure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last update was undone: the database runs the image it had before."
+          },
+          "rotationFailure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last rotation of its password did not finish, with the applications concerned."
+          },
+          "rotationProblem": {
+            "description": "What `rotationFailure` says, as a code and a list.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RotationProblemDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "type": "string",
+            "description": "Its name on the private network of its environment, for life."
+          },
+          "port": {
+            "type": "integer"
+          },
+          "server": {
+            "$ref": "#/components/schemas/DatabaseServerDto"
+          },
+          "container": {
+            "$ref": "#/components/schemas/DatabaseContainerDto"
+          },
+          "volume": {
+            "$ref": "#/components/schemas/DatabaseVolumeDto"
+          },
+          "backup": {
+            "$ref": "#/components/schemas/DatabaseBackupsDto"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "project": {
+            "$ref": "#/components/schemas/NamedRefDto"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/NamedRefDto"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "engine",
+          "major",
+          "image",
+          "cpuMillis",
+          "memoryBytes",
+          "diskBytes",
+          "state",
+          "failure",
+          "update",
+          "updateFailure",
+          "rotationFailure",
+          "rotationProblem",
+          "address",
+          "port",
+          "server",
+          "container",
+          "volume",
+          "backup",
+          "createdAt",
+          "updatedAt",
+          "project",
+          "environment"
+        ]
+      },
+      "OrganizationDatabaseListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Those this account may read, by name, at most 200.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationDatabaseDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when there are more than listed."
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
         ]
       },
       "DatabaseDto": {

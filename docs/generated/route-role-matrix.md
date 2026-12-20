@@ -50,6 +50,7 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | POST | `/organizations/:organizationId/backup-targets/:targetId/remove` | organization.update @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/backup-targets/:targetId/settings` | organization.update @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/confirmations` | organization.read @ organization | organization.read | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
+| GET | `/organizations/:organizationId/databases` | organization.read @ organization | - | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/delete` | organization.delete @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
 | GET | `/organizations/:organizationId/deletion` | organization.read @ organization | - | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/deletion/cancel` | organization.delete @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
