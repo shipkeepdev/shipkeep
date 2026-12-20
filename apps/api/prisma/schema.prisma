@@ -773,6 +773,10 @@ model Database {
   /// Counts its operations: the actions of each one have keys of their own.
   operation      Int
   operationAt    DateTime        @map("operation_at") @db.Timestamptz(6)
+  /// Set while an update is under way: the image it goes back to when the newer one does not run.
+  previousImage  String?         @map("previous_image") @db.VarChar(512)
+  /// Why the last update was undone, until the next one.
+  updateFailure  String?         @map("update_failure") @db.VarChar(512)
   createdAt      DateTime        @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime        @map("updated_at") @db.Timestamptz(6)
   environment    Environment     @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: Restrict, onUpdate: Restrict, map: "databases_environment_fkey")

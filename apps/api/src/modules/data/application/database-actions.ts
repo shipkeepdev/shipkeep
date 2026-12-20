@@ -75,7 +75,11 @@ export function databaseAction(
     case 'volume':
       return {
         case: 'ensureVolume',
-        value: create(EnsureVolumeSchema, { name: place.volume, labels }),
+        value: create(EnsureVolumeSchema, {
+          name: place.volume,
+          labels,
+          mustExist: place.volumeMade,
+        }),
       };
     case 'stop':
       return {
