@@ -41,6 +41,7 @@ const ENGINES: Readonly<Record<EngineId, DatabaseEngine>> = {
   postgresql: DatabaseEngine.POSTGRESQL,
   mysql: DatabaseEngine.MYSQL,
   mariadb: DatabaseEngine.MARIADB,
+  redis: DatabaseEngine.REDIS,
 };
 export function agentEngine(engine: string): DatabaseEngine {
   return ENGINES[engineId(engine)];
@@ -70,13 +71,15 @@ export interface PlacedDatabase {
 
 /**
  * A step as the agent action it stands for (SPEC 3.3). No password is in a container's
- * specification: the engine's administrator has none that anyone knows, and the logins travel in
- * `ConfigureDatabase` and, where the engine asks for one, `RestoreDatabase` alone.
+ * specification: the logins travel in `ConfigureDatabase` and, where the engine asks for one,
+ * `RestoreDatabase` alone. The engine's administrator has none that anyone knows, or one that travels
+ * in the actions on the database alone.
  */
 export function databaseAction(
   step: Exclude<DatabaseStep, 'restore'>,
   { database, place, zone, routed, beside, scratch = false }: PlacedDatabase,
   logins: readonly { readonly name: string; readonly password: Secret }[] = [],
+  administrator?: Secret,
 ): ActionRequest['action'] {
   const { container } = place;
   const runtime = engineRuntime(database.engine);
@@ -160,7 +163,7 @@ export function databaseAction(
         value: create(StartContainerSchema, { containerId: container }),
       };
     case 'configure':
-      return configureAction(database, place, logins);
+      return configureAction(database, place, logins, administrator);
   }
 }
 
@@ -204,6 +207,7 @@ export function configureAction(
   { engine }: Pick<Database, 'engine'>,
   { container }: Pick<DatabasePlace, 'container'>,
   logins: readonly { readonly name: string; readonly password: Secret }[],
+  administrator?: Secret,
 ): ActionRequest['action'] {
   return {
     case: 'configureDatabase',
@@ -212,6 +216,7 @@ export function configureAction(
       containerId: container,
       database: ENGINE_DATABASE,
       logins: logins.map(({ name, password }) => ({ name, password: password.expose() })),
+      administratorPassword: administrator?.expose() ?? '',
     }),
   };
 }
@@ -228,13 +233,15 @@ export function eraseScratchAction({
 
 /**
  * Fills the database with the backup in that archive, under the application's login: the agent finds it
- * by itself where the engine lets it in without a password, and is given it elsewhere.
+ * by itself where the engine lets it in without a password, and is given it elsewhere. Where only the
+ * engine's administrator can, under that one.
  */
 export function restoreAction(
   { engine }: Pick<Database, 'engine'>,
   { container }: Pick<DatabasePlace, 'container'>,
   archive: RestoredArchive,
   login: { readonly name: string; readonly password: Secret },
+  administrator?: Secret,
 ): ActionRequest['action'] {
   return {
     case: 'restoreDatabase',
@@ -246,6 +253,7 @@ export function restoreAction(
       ...(engineRuntime(engine).restoresWithLogin
         ? { login: { name: login.name, password: login.password.expose() } }
         : {}),
+      administratorPassword: administrator?.expose() ?? '',
     }),
   };
 }

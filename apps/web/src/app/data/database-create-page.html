@@ -28,141 +28,84 @@
       class="card flex max-w-[640px] flex-col gap-3.5 p-5"
       aria-labelledby="database-engine"
     >
-      <div class="flex items-center gap-3">
-        <span class="grid size-[38px] shrink-0 place-items-center rounded-[10px] border border-line"
-          ><sk-brand name="postgresql" class="size-5 text-fg2"
-        /></span>
-        <div>
-          <h2 id="database-engine" class="text-[15px] font-medium">PostgreSQL</h2>
-          <div class="mt-0.5 text-[11.5px] text-dim">
-            {{ 'Managed database · official image' | t }} · PostgreSQL License
-          </div>
+      <div>
+        <h2 id="database-engine" class="text-[15px] font-medium">{{ 'Engine' | t }}</h2>
+        <p class="mt-0.5 text-[11.5px] text-dim">
+          {{ 'Managed database · official image' | t }}
+        </p>
+      </div>
+      @if (unread()) {
+        <div class="alert flex-wrap items-center" role="alert">
+          <span class="min-w-[200px] flex-1">{{ 'The engines could not be read.' | t }}</span>
+          <button type="button" class="btn btn-xs" (click)="readEngines()">
+            {{ 'Try again' | t }}
+          </button>
         </div>
-      </div>
-
-      <div class="flex flex-col gap-1.5">
-        <label for="database-name" class="text-[12px] text-fg3">{{ 'Name' | t }}</label>
-        <input
-          id="database-name"
-          class="input font-mono"
-          formControlName="name"
-          placeholder="pg-factures"
-          maxlength="40"
-          autocomplete="off"
-          autocapitalize="none"
-          spellcheck="false"
-          [attr.aria-invalid]="invalid('name')"
-          aria-describedby="database-name-hint"
-        />
-        <span id="database-name-hint" class="field-hint mt-0" [class.text-rose]="invalid('name')">{{
-          '3 to 40 lowercase letters, digits and hyphens, starting with a letter. It is part of its address, for life.'
-            | t
-        }}</span>
-      </div>
-
-      <div class="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2.5">
-        <div class="flex flex-col gap-1.5">
-          <label for="database-place" class="text-[12px] text-fg3">{{ 'Environment' | t }}</label>
-          <select id="database-place" class="input" formControlName="place">
-            @for (place of places(); track place.key) {
-              <option [value]="place.key">{{ place.label }}</option>
-            }
-          </select>
-        </div>
-        <div class="flex flex-col gap-1.5">
-          <label for="database-version" class="text-[12px] text-fg3">{{ 'Version' | t }}</label>
-          <select id="database-version" class="input" formControlName="major">
-            @for (version of versions; track version) {
-              <option [value]="version">{{ version }}</option>
-            }
-          </select>
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-1.5">
-        <label for="database-server" class="text-[12px] text-fg3">{{ 'Server' | t }}</label>
-        <select
-          id="database-server"
-          class="input"
-          formControlName="serverId"
-          aria-describedby="database-server-hint"
-        >
-          <option value="">{{ 'Chosen automatically' | t }}</option>
-          @for (server of servers(); track server.id) {
-            <option [value]="server.id">{{ server.name }}</option>
-          }
-        </select>
-        <span id="database-server-hint" class="field-hint mt-0">{{
-          'It keeps the data, and the database stays on it.' | t
-        }}</span>
-      </div>
-
-      <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5">
-        @for (
-          f of [
-            { name: 'cores', label: 'CPU (cores)', limits: sizes.cores },
-            { name: 'memoryGib', label: 'Memory (GiB)', limits: sizes.memoryGib },
-            { name: 'diskGib', label: 'Disk (GiB)', limits: sizes.diskGib },
-          ];
-          track f.name
-        ) {
-          <div class="flex flex-col gap-1.5">
-            <label [for]="'database-' + f.name" class="text-[12px] text-fg3">{{
-              f.label | t
-            }}</label>
-            <input
-              [id]="'database-' + f.name"
-              class="input font-mono"
-              type="number"
-              inputmode="decimal"
-              [formControlName]="f.name"
-              [min]="f.limits.min"
-              [max]="f.limits.max"
-              [step]="f.limits.step"
-              [attr.aria-invalid]="invalid($any(f.name))"
-              [attr.aria-describedby]="'database-' + f.name + '-hint'"
-            />
-            <span
-              [id]="'database-' + f.name + '-hint'"
-              class="field-hint mt-0"
-              [class.text-rose]="invalid($any(f.name))"
-              >{{
-                'From {min} to {max}' | t: { min: number(f.limits.min), max: number(f.limits.max) }
-              }}</span
+      }
+      <fieldset class="m-0 min-w-0 border-0 p-0" aria-labelledby="database-engine">
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,170px),1fr))] gap-2.5">
+          @for (one of engines(); track one.id) {
+            <label
+              class="relative flex min-w-0 cursor-pointer items-center gap-3 rounded-[14px] border p-3 transition-[border-color] duration-200 hover:border-[#3A3A40] sm:flex-col sm:items-start sm:p-3.5"
+              [class.border-line]="engine()?.id !== one.id"
+              [class.border-[#3A3A42]]="engine()?.id === one.id"
+              [class.bg-sel]="engine()?.id === one.id"
+              [attr.for]="'database-engine-' + one.id"
             >
-          </div>
-        }
-      </div>
-
-      @if (refusal() ?? runner.problem(); as problem) {
-        <div class="alert" role="alert">
-          <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-            <span>{{ problem | t }}</span>
-            @if (refusals().length) {
-              <ul class="m-0 flex list-none flex-col gap-1 p-0">
-                @for (r of refusals(); track r.name) {
-                  <li>
-                    <span class="font-mono text-[12px] text-fg">{{ r.name }}</span>
-                    <span class="ml-1.5">{{ why(r.reason) | t }}</span>
-                  </li>
-                }
-              </ul>
-            }
-            @if (aboutServers()) {
-              <a
-                class="btn btn-xs mt-1 self-start"
-                [routerLink]="['/orgs', organizationId(), 'servers']"
-                >{{ 'See the servers' | t }}</a
+              <span
+                class="grid size-[38px] shrink-0 place-items-center rounded-[10px] border border-line"
               >
+                @if (logo(one.id); as name) {
+                  <sk-brand [name]="name" class="size-5 text-fg2" />
+                } @else {
+                  <sk-icon name="database" class="text-[19px] text-fg2" />
+                }
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-[13.5px] font-medium">{{ one.name }}</span>
+                <span class="mt-0.5 block text-[11.5px] text-dim">{{ one.license }}</span>
+              </span>
+              <input
+                type="radio"
+                name="database-engine"
+                class="shrink-0 sm:absolute sm:top-3.5 sm:right-3.5"
+                [id]="'database-engine-' + one.id"
+                [checked]="engine()?.id === one.id"
+                (change)="chosen.set(one.id)"
+              />
+            </label>
+          } @empty {
+            @if (!unread()) {
+              @for (place of [1, 2, 3]; track place) {
+                <div
+                  class="h-[64px] rounded-[14px] border border-line sm:h-[118px]"
+                  aria-hidden="true"
+                ></div>
+              }
             }
-          </div>
+          }
         </div>
+      </fieldset>
+
+      <sk-database-fields
+        [form]="form"
+        [places]="places()"
+        [engine]="engine()?.id ?? ''"
+        [kind]="engine()"
+        [versions]="versions()"
+        [minMemoryGib]="minMemoryGib()"
+      />
+
+      @if (refusal(); as r) {
+        <sk-database-refusal [refusal]="r" [organizationId]="organizationId()" />
+      } @else if (runner.problem(); as problem) {
+        <div class="alert" role="alert">{{ problem | t }}</div>
       }
       <div class="flex flex-wrap items-center gap-2.5">
         <button
           class="btn btn-primary"
           type="submit"
-          [disabled]="runner.busy() || !!runner.cooldown() || !places()"
+          [disabled]="runner.busy() || !!runner.cooldown() || !places() || !engine()"
         >
           {{ (runner.busy() ? 'Creating…' : 'Create the database') | t
           }}<sk-icon name="arrow-right" />

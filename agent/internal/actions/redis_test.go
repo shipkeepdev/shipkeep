@@ -294,7 +294,10 @@ func (p *fakeProgram) Next(int) (int, []byte, error) {
 	select {
 	case <-p.done:
 	case <-p.ctx.Done():
-		return 0, nil, p.ctx.Err()
+	}
+	// An agent that stops reads nothing more, even of a program that has ended.
+	if err := p.ctx.Err(); err != nil {
+		return 0, nil, err
 	}
 	if p.run.hang {
 		<-p.ctx.Done()

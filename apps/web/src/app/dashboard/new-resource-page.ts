@@ -31,8 +31,9 @@ interface Item {
   readonly ready?: boolean;
   /** The form it opens on the environment's Resources tab, by its title's id. */
   readonly form?: string;
-  /** Or the page that creates it, under the organization's. */
+  /** Or the page that creates it, under the organization's, with the engine chosen. */
   readonly page?: 'databases';
+  readonly engine?: string;
 }
 
 const APPS: readonly Item[] = [
@@ -104,10 +105,32 @@ const DATABASES: readonly Item[] = (
       desc: 'Relational, SQL standard and extensible.',
       ready: true,
       page: 'databases',
+      engine: 'postgresql',
     },
-    { logo: 'mysql', name: 'MySQL', desc: 'Relational database for the web and everyday use.' },
-    { logo: 'mariadb', name: 'MariaDB', desc: 'Drop-in MySQL replacement.' },
-    { logo: 'redis', name: 'Redis', desc: 'In-memory key-value store: cache, queue, sessions.' },
+    {
+      logo: 'mysql',
+      name: 'MySQL',
+      desc: 'Relational database for the web and everyday use.',
+      ready: true,
+      page: 'databases',
+      engine: 'mysql',
+    },
+    {
+      logo: 'mariadb',
+      name: 'MariaDB',
+      desc: 'Drop-in MySQL replacement.',
+      ready: true,
+      page: 'databases',
+      engine: 'mariadb',
+    },
+    {
+      logo: 'redis',
+      name: 'Redis',
+      desc: 'In-memory key-value store: cache, queue, sessions.',
+      ready: true,
+      page: 'databases',
+      engine: 'redis',
+    },
     { icon: 'database', name: 'Valkey', desc: 'Open source fork of Redis, BSD licensed.' },
     { logo: 'mongodb', name: 'MongoDB', desc: 'JSON documents, flexible schema.' },
     { logo: 'clickhouse', name: 'ClickHouse', desc: 'Columnar, real-time analytics.' },
@@ -115,8 +138,7 @@ const DATABASES: readonly Item[] = (
   ] satisfies Omit<Item, 'sub' | 'cta'>[]
 ).map((item) => ({
   ...item,
-  // What a database that can be created has today; backups come with M5.2.
-  sub: 'ready' in item ? 'Managed database' : 'Managed database · encrypted backups',
+  sub: 'Managed database · encrypted backups',
   cta: 'Create',
 }));
 const SERVICES: readonly Item[] = (
@@ -298,7 +320,11 @@ const SERVICES: readonly Item[] = (
                     type="button"
                     class="btn btn-sm btn-primary"
                     (click)="
-                      r.page ? openPage(r.page) : r.ready ? openForm(r.form) : notice.notYet(r.name)
+                      r.page
+                        ? openPage(r.page, r.engine)
+                        : r.ready
+                          ? openForm(r.form)
+                          : notice.notYet(r.name)
                     "
                   >
                     {{ r.cta | t }}<sk-icon name="arrow-right" />
@@ -434,10 +460,10 @@ export class NewResourcePage {
   }
 
   /** A database has a page of its own, for the environment chosen here. */
-  protected openPage(page: 'databases'): void {
+  protected openPage(page: 'databases', engine?: string): void {
     const [project, environment] = this.targetKey().split('/');
     void this.router.navigate(['/orgs', this.organizationId(), page, 'new'], {
-      queryParams: project && environment ? { project, environment } : {},
+      queryParams: { ...(project && environment ? { project, environment } : {}), engine },
     });
   }
 

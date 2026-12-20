@@ -104,6 +104,25 @@ const FIRST = '0 2 * * *';
           }}</span>
         </div>
       </div>
+      <div class="flex items-start gap-2.5">
+        <input
+          id="schedule-tests"
+          type="checkbox"
+          class="check"
+          [checked]="tests()"
+          aria-describedby="schedule-tests-cost"
+          (change)="tests.set($any($event.target).checked)"
+        />
+        <div>
+          <label for="schedule-tests" class="check-label">{{
+            'Restore one into a scratch database every week, to check that it comes back' | t
+          }}</label>
+          <span id="schedule-tests-cost" class="field-hint">{{
+            'Its whole archive is read from the bucket each time: some storages charge for that. The scratch database is thrown away.'
+              | t
+          }}</span>
+        </div>
+      </div>
       <div class="flex flex-wrap gap-2.5">
         <button type="submit" class="btn btn-primary" [disabled]="busy() || !valid()">
           {{ 'Save the schedule' | t }}
@@ -120,8 +139,10 @@ export class BackupScheduleForm {
   /** The schedule to change, null for a first one. */
   readonly current = input<{ readonly cron: string; readonly keep: number } | null>(null);
   readonly bucket = input(false);
+  /** Whether one of its backups is restored every week already. */
+  readonly tested = input(false);
   readonly busy = input(false);
-  readonly saved = output<{ cron: string; keep: number }>();
+  readonly saved = output<{ cron: string; keep: number; restoreTests: boolean }>();
   readonly closed = output();
 
   protected readonly limits = KEEP;
@@ -137,6 +158,7 @@ export class BackupScheduleForm {
   private readonly kept = computed(() => this.current()?.keep ?? KEEP.value);
   protected readonly plan = linkedSignal<Plan>(() => planOf(this.cron()));
   protected readonly keep = linkedSignal(() => this.kept());
+  protected readonly tests = linkedSignal(() => this.tested());
   protected readonly week = computed(() => {
     const plan = this.plan();
     return plan.every === 'week' ? plan : null;
@@ -182,6 +204,10 @@ export class BackupScheduleForm {
 
   protected save(): void {
     if (this.valid() && !this.busy())
-      this.saved.emit({ cron: cronOf(this.plan()), keep: this.keep() });
+      this.saved.emit({
+        cron: cronOf(this.plan()),
+        keep: this.keep(),
+        restoreTests: this.tests(),
+      });
   }
 }

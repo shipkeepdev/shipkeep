@@ -9,7 +9,9 @@ import { compareVersions, parseReleaseVersion } from '../../fleet/domain/agent-u
 
 import type { RotationProblem } from './database-rotation';
 import { ENGINES } from './engine-catalogue';
-import { engineRuntime } from './engine-runtime';
+import { ENGINE_DATABASE, engineRuntime, leastDiskPercent } from './engine-runtime';
+
+export { ENGINE_DATABASE };
 
 /**
  * What a managed database does (ADR 0038, section 2). An operation is under way in the first nine:
@@ -268,19 +270,28 @@ export function newDatabase(request: DatabaseRequest): NewDatabase {
       );
     return value;
   };
+  const memoryBytes = amount('memoryBytes');
+  // One that keeps its data in memory writes it down more than once: what nobody chose follows.
+  const least = Math.ceil((memoryBytes * (leastDiskPercent(engine.id) ?? 0)) / 100);
+  const diskBytes =
+    request.diskBytes === undefined ? Math.max(amount('diskBytes'), least) : amount('diskBytes');
+  if (diskBytes < least)
+    throw invalid(
+      'invalid_database_size',
+      `${engine.name} writes its data more than once: with this memory, diskBytes is at least ${String(least)}.`,
+    );
   return {
     name: request.name,
     engine: engine.id,
     major: version.major,
     image: version.image,
     cpuMillis: amount('cpuMillis'),
-    memoryBytes: amount('memoryBytes'),
-    diskBytes: amount('diskBytes'),
+    memoryBytes,
+    diskBytes,
   };
 }
 
-/** The database and the login the engine holds for applications (ADR 0038, section 4). */
-export const ENGINE_DATABASE = 'app';
+/** The login the engine holds for applications (ADR 0038, section 4). */
 export const ENGINE_LOGIN = 'app';
 
 /**
@@ -306,9 +317,9 @@ export function connectionString(
   zone: string,
   login: { readonly name: string; readonly password: Secret },
 ): Secret {
-  const { scheme, port } = engineRuntime(database.engine);
+  const runtime = engineRuntime(database.engine);
   return new Secret(
-    `${scheme}://${login.name}:${login.password.expose()}@${database.name}.${zone}:${String(port)}/${ENGINE_DATABASE}`,
+    `${runtime.scheme}://${login.name}:${login.password.expose()}@${database.name}.${zone}:${String(runtime.port)}/${runtime.database}`,
   );
 }
 

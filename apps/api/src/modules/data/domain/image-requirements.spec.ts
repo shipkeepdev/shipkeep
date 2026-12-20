@@ -61,6 +61,7 @@ describe('what an image needs of its server (ADR 0038)', () => {
           name: 'Engine',
           license: 'MIT',
           minMemoryBytes: 1,
+          dataMemoryPercent: null,
           versions: [{ major: '9.0', image, ...version }],
         },
       ] as const satisfies readonly DatabaseEngine[];
