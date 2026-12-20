@@ -61,12 +61,25 @@ export class OrganizationQuotas {
     }
     if (limits.deployments === null) return;
     await this.store.lock(organizationId, 'deployments');
-    const used = await this.store.deploymentsSince(
-      organizationId,
-      new Date(now.getTime() - HOUR_MS),
-    );
-    if (reached(used, limits.deployments))
-      throw new QuotaExceededError('deployments', limits.deployments, used, { organizationId });
+    const refusal = await this.deploymentRefusal(organizationId, 0, now);
+    if (refusal) throw refusal;
+  }
+
+  /**
+   * Why a deployment that builds nothing would be refused now, once `others` more were admitted;
+   * undefined when it would not. It admits nothing, so it passes beside those that are admitted.
+   */
+  async deploymentRefusal(
+    organizationId: string,
+    others: number,
+    now: Date,
+  ): Promise<QuotaExceededError | undefined> {
+    const limit = (await this.limits.current(organizationId)).deployments;
+    if (limit === null) return undefined;
+    const since = new Date(now.getTime() - HOUR_MS);
+    const used = (await this.store.deploymentsSince(organizationId, since)) + others;
+    if (!reached(used, limit)) return undefined;
+    return new QuotaExceededError('deployments', limit, used, { organizationId });
   }
 
   /**
