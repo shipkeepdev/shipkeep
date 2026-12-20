@@ -1,6 +1,8 @@
 // French texts of the interface, keyed by the English source text. English is the source language
 // (CLAUDE.md); the French copy comes from the design. A text without an entry shows in English.
 export const FR: Readonly<Record<string, string>> = {
+  '{engine} keeps its data in memory: {size} of this is for it. Once that is full, it refuses writes and still reads.':
+    '{engine} garde ses données en mémoire : {size} de celle-ci leur sont réservés. Une fois cette part pleine, les écritures sont refusées et les lectures continuent.',
   '{free} left of {total}': '{free} libres sur {total}',
   '{n} more volumes from 80 % of their size': '{n} autres volumes à partir de 80 % de leur taille',
   '{name}: disk {percent} % full': '{name} : disque plein à {percent} %',
@@ -112,6 +114,8 @@ export const FR: Readonly<Record<string, string>> = {
     'De 3 à 40 minuscules, chiffres et tirets, en commençant par une lettre. Il fait partie de son adresse, pour toujours.',
   '3. Start shipkeep-agent. It checks the fingerprint, enrolls, then deletes the token.':
     "3. Démarrez shipkeep-agent. Il vérifie l'empreinte, s'inscrit, puis supprime le jeton.",
+  'A change is under way, and the old password still works. Every password there is gets refused at once, and another one is made. Linked apps are without the database until they have been deployed again, which starts right after.':
+    "Un changement est en cours, et l'ancien mot de passe fonctionne encore. Tous les mots de passe existants sont refusés tout de suite, et un autre est créé. Les apps liées n'ont plus accès à la base tant qu'elles n'ont pas été redéployées, ce qui commence aussitôt.",
   'a container on the server still uses the volume':
     'un conteneur du serveur utilise encore le volume',
   'A copy of this database is under way. Try again once it has ended.':
@@ -119,6 +123,8 @@ export const FR: Readonly<Record<string, string>> = {
   'A database lives in an environment: create a project and an environment first.':
     "Une base vit dans un environnement : créez d'abord un projet et un environnement.",
   'a quota refused its deployment': 'un quota a refusé son déploiement',
+  "A view refers to something that no longer exists, so nothing was copied. In the database, SHOW TABLE STATUS WHERE Engine IS NULL AND Comment <> 'VIEW' names it: repair it or delete it, then back it up again.":
+    "Une vue fait référence à quelque chose qui n'existe plus, donc rien n'a été copié. Dans la base, SHOW TABLE STATUS WHERE Engine IS NULL AND Comment <> 'VIEW' donne son nom : réparez-la ou supprimez-la, puis relancez la sauvegarde.",
   'action deadline exceeded': "l'action n'a pas fini à temps",
   'action failed': "l'action a échoué",
   'action not supported by this agent': 'son agent ne connaît pas cette action',
@@ -185,16 +191,20 @@ export const FR: Readonly<Record<string, string>> = {
   'It keeps the data, and the database stays on it.':
     'Il garde les données, et la base reste dessus.',
   'It leaked': 'Il a fuité',
+  'It leaked: change the password at once': 'Il a fuité : changer le mot de passe tout de suite',
   'It runs on one of your servers, and only its environment reaches it.':
     'Elle tourne sur un de vos serveurs, et seul son environnement la joint.',
   'Its administrator creates accounts and resets passwords, on the server that runs Shipkeep.':
     'Son administrateur crée les comptes et réinitialise les mots de passe, sur le serveur qui exécute Shipkeep.',
+  'Its data stays in memory. Once this is full, it refuses writes and still reads.':
+    'Ses données restent en mémoire. Une fois cette place pleine, les écritures sont refusées et les lectures continuent.',
   'Its volume was not deleted': "Son volume n'a pas été supprimé",
   'Keep the current one': "Garder l'actuel",
   'Keep the database': 'Garder la base',
   'Keep them': 'Les garder',
   KiB: 'Kio',
   Later: 'Plus tard',
+  'Let the change go on': 'Laisser le changement se poursuivre',
   'Linked apps lose their connection while it restarts. If the new version does not run, the one it has comes back.':
     "Les apps liées perdent leur connexion pendant qu'elle redémarre. Si la nouvelle version ne tourne pas, l'actuelle revient.",
   'Linked apps lose their connection. Its data, its address and its place on the server are kept.':
@@ -232,9 +242,13 @@ export const FR: Readonly<Record<string, string>> = {
   automatic: 'automatique',
   'made by hand': 'faite à la main',
   'Cancel the backup of {at}': 'Annuler la sauvegarde du {at}',
+  'The engines could not be read.': "Les moteurs n'ont pas pu être lus.",
   'The next try starts at {at}.': 'Le prochain essai commence le {at}.',
   copying: 'copie en cours',
   finishing: 'finalisation',
+  'The old password works until each of them has been deployed again with the new one. Connections already open with it stay open: after a leak, choose the other way.':
+    "L'ancien mot de passe fonctionne jusqu'à ce que chacune ait été redéployée avec le nouveau. Les connexions déjà ouvertes avec lui restent ouvertes : après une fuite, choisissez l'autre façon.",
+  'The password leaked': 'Le mot de passe a fuité',
   'tries again': 'nouvel essai prévu',
   'being cancelled': 'annulation en cours',
   'stored, encrypted': 'stockée, chiffrée',
@@ -314,8 +328,8 @@ export const FR: Readonly<Record<string, string>> = {
   'The database does not exist in its container.': "La base n'existe pas dans son conteneur.",
   'The database no longer runs: start it, then back it up.':
     'La base ne tourne plus : démarrez-la, puis sauvegardez-la.',
-  'Its server still runs another backup or a restore of this database.':
-    'Son serveur fait encore une autre sauvegarde ou une restauration de cette base.',
+  'Its server still runs another backup or a restore of it.':
+    'Son serveur en fait encore une autre sauvegarde ou une restauration.',
   'The agent of its server stopped during the backup.':
     "L'agent de son serveur s'est arrêté pendant la sauvegarde.",
   'The storage refused the backup: check the credentials and the permissions of the backup storage.':
@@ -335,8 +349,8 @@ export const FR: Readonly<Record<string, string>> = {
     'Le bucket ne contient pas ce que le serveur a envoyé.',
   'The backup storage was removed.': 'Le stockage de sauvegarde a été retiré.',
   'The server stopped answering.': 'Le serveur ne répond plus.',
-  'The agent of its server is too old to back up a database. Upgrade it on the Servers page, then try again.':
-    "L'agent de son serveur est trop ancien pour sauvegarder une base. Mettez-le à jour depuis la page Serveurs, puis réessayez.",
+  'The agent of its server is too old for this backup. Upgrade it on the Servers page, then try again.':
+    "L'agent de son serveur est trop ancien pour cette sauvegarde. Mettez-le à jour depuis la page Serveurs, puis réessayez.",
   'The backup failed.': 'La sauvegarde a échoué.',
   'The previous backup was still under way.': 'La sauvegarde précédente était encore en cours.',
   'The database was not running.': 'La base ne tournait pas.',
@@ -458,6 +472,11 @@ export const FR: Readonly<Record<string, string>> = {
   "the backup holds what only the engine's administrator may create":
     "la sauvegarde contient ce que seul l'administrateur du moteur peut créer",
   'the database already holds something': 'la base contient déjà quelque chose',
+  'the database ran out of memory': 'la base a manqué de mémoire',
+  "the database refuses its administrator's password":
+    'la base refuse le mot de passe de son administrateur',
+  'the server has no room to restore the backup':
+    "le serveur n'a pas la place de restaurer la sauvegarde",
   'the archive is not in the bucket': "l'archive n'est pas dans le bucket",
   "the archive in the bucket is not this backup's":
     "l'archive du bucket n'est pas celle de cette sauvegarde",
@@ -1256,6 +1275,188 @@ export const FR: Readonly<Record<string, string>> = {
     "Ce que sa base contenait avant d'être restaurée le {at}.",
   'It holds what its database had before it was restored: what was written after that backup is nowhere else.':
     "Il contient ce que sa base avait avant d'être restaurée : ce qui a été écrit après cette sauvegarde n'est nulle part ailleurs.",
+  'Move to another server': 'Déplacer vers un autre serveur',
+  '{server} does not answer, and still holds this app: a restore would wait for it. Bring it back, or remove it on the Servers page, then restore on another server.':
+    "{server} ne répond pas et garde encore cette application : une restauration l'attendrait. Faites-le revenir, ou retirez-le sur la page Serveurs, puis restaurez sur un autre serveur.",
+  'Restoring replaces the data of this app. An administrator of this environment can do it.':
+    'Restaurer remplace les données de cette application. Un administrateur de cet environnement peut le faire.',
+  'Each backup takes the place of what its volume holds now. What the app wrote since is no longer used: it is kept on a detached volume, named with the date, until someone deletes it.':
+    "Chaque sauvegarde prend la place de ce que son volume contient. Ce que l'application a écrit depuis n'est plus utilisé : c'est gardé sur un volume détaché, nommé avec la date, jusqu'à ce que quelqu'un le supprime.",
+  '{server} was removed from Shipkeep: the app comes back on another server, from a backup of each volume.':
+    "{server} a été retiré de Shipkeep : l'application revient sur un autre serveur, à partir d'une sauvegarde de chaque volume.",
+  'No backup yet': 'Pas encore de sauvegarde',
+  'Choose a backup': 'Choisir une sauvegarde',
+  'Left as it is: no backup yet': 'Laissé comme il est : pas encore de sauvegarde',
+  'On another server, the app takes a backup of every volume, and there is none yet of: {volumes}. Back up first.':
+    "Sur un autre serveur, l'application emporte une sauvegarde de chaque volume, et il n'y en a pas encore de : {volumes}. Sauvegardez d'abord.",
+  'A backup of {volumes} is under way. The app can move once it has ended.':
+    "Une sauvegarde de {volumes} est en cours. L'application peut partir une fois qu'elle est terminée.",
+  'Leave it as it is': 'Le laisser comme il est',
+  'From deleted volumes': 'De volumes supprimés',
+  'On another server, the app takes a backup of every volume. Choose one for: {volumes}.':
+    "Sur un autre serveur, l'application emporte une sauvegarde de chaque volume. Choisissez-en une pour : {volumes}.",
+  'Afterwards, point these domains at the new server: {domains}. Until then, nobody reaches the app. Shipkeep changes no DNS record.':
+    "Ensuite, faites pointer ces domaines vers le nouveau serveur : {domains}. D'ici là, personne ne joint l'application. Shipkeep ne change aucun enregistrement DNS.",
+  'Move the app': "Déplacer l'application",
+  'The app goes on while the backups are brought back into new volumes. It is then deployed on them, and visitors see its maintenance page meanwhile.':
+    "L'application continue pendant que les sauvegardes reviennent dans de nouveaux volumes. Elle est ensuite déployée dessus, et les visiteurs voient sa page de maintenance pendant ce temps.",
+  'The backups are brought back into new volumes, then the app starts on them.':
+    "Les sauvegardes reviennent dans de nouveaux volumes, puis l'application démarre dessus.",
+  'No other deployment of this app runs until then. Cancelling that one gives the restore up, and changes nothing.':
+    "Aucun autre déploiement de cette application ne tourne d'ici là. Annuler celui-là abandonne la restauration, et ne change rien.",
+  '{server} needs room for the app and for its volumes.':
+    "{server} doit avoir de la place pour l'application et pour ses volumes.",
+  'To lose nothing of what it writes: stop the app, back its volumes up, then move it.':
+    "Pour ne rien perdre de ce qu'elle écrit : arrêtez l'application, sauvegardez ses volumes, puis déplacez-la.",
+  'The server no longer has this volume: its disk was replaced, or the volume was removed there.':
+    "Le serveur n'a plus ce volume : son disque a été remplacé, ou le volume y a été supprimé.",
+  'The volume was deleted, or its server was removed.':
+    'Le volume a été supprimé, ou son serveur a été retiré.',
+  'Files were removed or cut short while they were read. Pause the app during the backup, or back it up when it is quieter.':
+    "Des fichiers ont été supprimés ou raccourcis pendant leur lecture. Mettez l'application en pause pendant la sauvegarde, ou sauvegardez quand elle est plus calme.",
+  'The volume holds something that no backup keeps, such as a device: remove it, then try again.':
+    "Le volume contient quelque chose qu'aucune sauvegarde ne garde, comme un périphérique : retirez-le, puis réessayez.",
+  'The server could not pause the app.': "Le serveur n'a pas pu mettre l'application en pause.",
+  'The volume takes longer to read than the 15 minutes an app may stay paused: back it up without the pause.':
+    'Le volume demande plus que les 15 minutes pendant lesquelles une application peut rester en pause : sauvegardez-le sans la pause.',
+  'A deployment of the app was under way.': "Un déploiement de l'application était en cours.",
+  'The volume was not on its server yet, or was being deleted.':
+    "Le volume n'était pas encore sur son serveur, ou était en cours de suppression.",
+  'The server that holds this volume was removed.':
+    'Le serveur qui contient ce volume a été retiré.',
+  'This cannot be undone. Type the name of its volume to confirm:':
+    'Action irréversible. Tapez le nom de son volume pour confirmer :',
+  'It is the last good backup of this volume: nothing else could bring its files back.':
+    "C'est la dernière sauvegarde réussie de ce volume : rien d'autre ne pourrait ramener ses fichiers.",
+  'The restore of {volumes} asked on {at} changed nothing.':
+    "La restauration de {volumes} demandée le {at} n'a rien changé.",
+  'The backups of {volumes} are being brought back into new volumes since {at}. The app goes on until then.':
+    "Les sauvegardes de {volumes} reviennent dans de nouveaux volumes depuis le {at}. L'application continue d'ici là.",
+  'The data of {volumes} is back. The app is being deployed on it.':
+    "Les données de {volumes} sont revenues. L'application est en cours de déploiement dessus.",
+  'See the deployment': 'Voir le déploiement',
+  'The volumes of this app could not be read.':
+    "Les volumes de cette application n'ont pas pu être lus.",
+  '{volumes} is a local volume: the replicas of this app stay on {server}.':
+    '{volumes} est un volume local : les répliques de cette application restent sur {server}.',
+  '{volumes} are local volumes: the replicas of this app stay on {server}.':
+    '{volumes} sont des volumes locaux : les répliques de cette application restent sur {server}.',
+  'This volume is not backed up yet, although two due times of its schedule have passed. The lines below say why.':
+    "Ce volume n'est pas encore sauvegardé, alors que deux échéances de sa planification sont passées. Les lignes plus bas disent pourquoi.",
+  'Nothing backs this volume up regularly: its last backup only gets older.':
+    'Rien ne sauvegarde ce volume régulièrement : sa dernière sauvegarde ne fait que vieillir.',
+  'This volume is not backed up: give it a backup: in shipkeep.yml, or losing its server loses its files.':
+    "Ce volume n'est pas sauvegardé : donnez-lui un backup: dans shipkeep.yml, sinon perdre son serveur perd ses fichiers.",
+  'next one {at}, your time': 'la prochaine le {at}, à votre heure',
+  'Set in shipkeep.yml, under backup: of this volume.':
+    'Se définit dans shipkeep.yml, sous backup: de ce volume.',
+  'Back up now': 'Sauvegarder maintenant',
+  'Pause the app while its files are read, 15 minutes at most':
+    "Mettre l'application en pause pendant la lecture de ses fichiers, 15 minutes au plus",
+  'Backups of deleted databases and volumes': 'Sauvegardes de bases et de volumes supprimés',
+  'An app of this environment with a volume of this name can take one of them back: its storage section offers them when it restores.':
+    'Une application de cet environnement qui a un volume de ce nom peut en reprendre une : sa section stockage les propose quand elle restaure.',
+  'The restored data does not have as many keys as the backup recorded.':
+    "Les données restaurées n'ont pas autant de clés que la sauvegarde en avait noté.",
+  'The restored data does not have as many tables as the backup recorded.':
+    "Les données restaurées n'ont pas autant de tables que la sauvegarde en avait noté.",
+  'The restored database did not answer when its keys were counted.':
+    "La base restaurée n'a pas répondu quand ses clés ont été comptées.",
+  'The restored database did not answer when its tables were counted.':
+    "La base restaurée n'a pas répondu quand ses tables ont été comptées.",
+  'The engine refused what the backup holds.': 'Le moteur a refusé ce que la sauvegarde contient.',
+  "The backup holds what only the engine's administrator may create.":
+    "La sauvegarde contient ce que seul l'administrateur du moteur peut créer.",
+  'The archive is not in the bucket any more.': "L'archive n'est plus dans le bucket.",
+  "The archive in the bucket is not this backup's.":
+    "L'archive du bucket n'est pas celle de cette sauvegarde.",
+  'The archive is cut short, or was changed.': "L'archive est incomplète, ou a été modifiée.",
+  'The storage refused to give the backup back: check the credentials and the permissions of the backup storage.':
+    'Le stockage a refusé de rendre la sauvegarde : vérifiez les identifiants et les droits du stockage de sauvegarde.',
+  'The server had no processor left for a second database beside what it runs.':
+    "Le serveur n'avait plus de processeur pour une deuxième base à côté de ce qu'il fait tourner.",
+  'The server had no memory left for a second database beside what it runs.':
+    "Le serveur n'avait plus de mémoire pour une deuxième base à côté de ce qu'il fait tourner.",
+  'The server had no disk space left for the restored data beside what it holds.':
+    "Le serveur n'avait plus de place sur le disque pour les données restaurées à côté de ce qu'il garde.",
+  'The server took nothing new when the test was due.':
+    'Le serveur ne prenait rien de nouveau au moment du test.',
+  'The server stopped answering during the test.':
+    'Le serveur a cessé de répondre pendant le test.',
+  'The server was removed during the test.': 'Le serveur a été retiré pendant le test.',
+  'The agent of its server is too old for restore tests. Upgrade it on the Servers page.':
+    "L'agent de son serveur est trop ancien pour les tests de restauration. Mettez-le à jour sur la page Serveurs.",
+  "The server did not pull the engine's image.": "Le serveur n'a pas téléchargé l'image du moteur.",
+  'The scratch database did not accept connections.':
+    "La base d'essai n'a pas accepté de connexions.",
+  'The agent of its server stopped during the test.':
+    "L'agent de son serveur s'est arrêté pendant le test.",
+  'The scratch database ran out of memory, with as much as the database had. The backup may well come back into one with more.':
+    "La base d'essai a manqué de mémoire, avec autant que la base d'origine. La sauvegarde peut très bien revenir dans une base qui en a plus.",
+  'The scratch database ran out of memory: a test gives it 1 GiB at most. The backup may well come back into a database with more.':
+    "La base d'essai a manqué de mémoire : un test lui donne 1 Gio au plus. La sauvegarde peut très bien revenir dans une base qui en a davantage.",
+  'The test could not be run on the server.': "Le test n'a pas pu se faire sur le serveur.",
+  'The test of this backup failed.': 'Le test de cette sauvegarde a échoué.',
+  'encrypted, verified': 'chiffrée, vérifiée',
+  'encrypted, being tested': 'chiffrée, test en cours',
+  'would not come back': 'ne reviendrait pas',
+  'It came back. How many keys it should have was not recorded, so nothing was compared.':
+    "Elle est revenue. Le nombre de clés attendu n'avait pas été noté : rien n'a été comparé.",
+  'It came back. How many tables it should have was not recorded, so nothing was compared.':
+    "Elle est revenue. Le nombre de tables attendu n'avait pas été noté : rien n'a été comparé.",
+  'every week': 'chaque semaine',
+  'every week, no test has ended yet': "chaque semaine, aucun test n'est encore terminé",
+  'every week, the next test comes with the backup of {at}':
+    'chaque semaine, le prochain test vient avec la sauvegarde du {at}',
+  'every week, the last test passed {age}': 'chaque semaine, le dernier test a réussi {age}',
+  'every week, the last one that passed is {n} d old':
+    'chaque semaine, le dernier réussi date de {n} j',
+  'every week, but no test has passed lately':
+    "chaque semaine, mais aucun test n'a réussi dernièrement",
+  'every week, and the last backup tested would not come back':
+    'chaque semaine, et la dernière sauvegarde testée ne reviendrait pas',
+  'Verify by restoring': 'Vérifier en restaurant',
+  'Restore one into a scratch database every week, to check that it comes back':
+    "En restaurer une dans une base d'essai chaque semaine, pour vérifier qu'elle revient",
+  'Its whole archive is read from the bucket each time: some storages charge for that. The scratch database is thrown away.':
+    "Son archive entière est lue depuis le bucket à chaque fois, ce que certains stockages font payer. La base d'essai est jetée.",
+  'The last backup tested would not come back: do not count on it.':
+    'La dernière sauvegarde testée ne reviendrait pas : ne comptez pas sur elle.',
+  'Two restore tests were due and none passed, so nothing proves that these backups come back.':
+    "Deux tests de restauration étaient prévus et aucun n'a réussi : rien ne prouve que ces sauvegardes reviennent.",
+  'The last test was not run.': "Le dernier test n'a pas eu lieu.",
+  'Its server still holds what the last test made. It goes by itself.':
+    'Son serveur garde encore ce que le dernier test a créé. Cela part tout seul.',
+  'from the next deployment on': 'à partir du prochain déploiement',
+  'The deployment that brought the data back was cancelled. The app runs on the data it had.':
+    "Le déploiement qui ramenait les données a été annulé. L'application tourne sur les données qu'elle avait.",
+  'The deployment that brought the data back failed, and says why. The app runs on the data it had.':
+    "Le déploiement qui ramenait les données a échoué, et dit pourquoi. L'application tourne sur les données qu'elle avait.",
+  'A deployment of this app is under way, and this backup would pause it. Try again once it has ended, or without the pause.':
+    "Un déploiement de cette application est en cours, et cette sauvegarde la mettrait en pause. Réessayez une fois qu'il est terminé, ou sans la pause.",
+  'A deployment of this app is under way. Try again once it has ended.':
+    "Un déploiement de cette application est en cours. Réessayez une fois qu'il est terminé.",
+  'This app is in maintenance. End it, then restore.':
+    'Cette application est en maintenance. Terminez-la, puis restaurez.',
+  'This app was never deployed: deploy it once, then restore its data.':
+    "Cette application n'a jamais été déployée : déployez-la une fois, puis restaurez ses données.",
+  'A backup of this volume is already under way.': 'Une sauvegarde de ce volume est déjà en cours.',
+  'Restoring deploys this app again, and you may not deploy it. Ask an administrator of this environment.':
+    'Restaurer déploie cette application de nouveau, et vous ne pouvez pas la déployer. Demandez à un administrateur de cet environnement.',
+  'The server of its data was removed: choose the one to restore on.':
+    'Le serveur de ses données a été retiré : choisissez celui où restaurer.',
+  'That server does not answer. Try again once it is connected.':
+    "Ce serveur ne répond pas. Réessayez une fois qu'il est connecté.",
+  'The release that serves has no volume of that name: deploy the configuration that names it first.':
+    "La release en service n'a pas de volume de ce nom : déployez d'abord la configuration qui le nomme.",
+  'This volume is not on its server yet, or is being deleted: there is nothing to back up.':
+    "Ce volume n'est pas encore sur son serveur, ou est en cours de suppression : il n'y a rien à sauvegarder.",
+  'The server that holds this volume was removed from Shipkeep.':
+    'Le serveur qui contient ce volume a été retiré de Shipkeep.',
+  'On another server, this app would start without some of its volumes: give a backup of each.':
+    'Sur un autre serveur, cette application démarrerait sans certains de ses volumes : donnez une sauvegarde de chacun.',
+  'The agent of that server is too old for this. Upgrade it on the Servers page, then try again.':
+    "L'agent de ce serveur est trop ancien pour cela. Mettez-le à jour sur la page Serveurs, puis réessayez.",
   'This volume is used again, so its files were not deleted.':
     "Ce volume est de nouveau utilisé : ses fichiers n'ont pas été supprimés.",
   'A copy of this volume is under way. Delete it once the copy has ended.':
@@ -1772,6 +1973,7 @@ export const FR: Readonly<Record<string, string>> = {
   Rollback: 'Retour arrière',
   "Rolling back deploys that version's image and configuration again, without its release command. Database migrations are not undone.":
     'Revenir à une version redéploie son image et sa configuration, sans sa commande de release. Les migrations de base de données ne sont pas annulées.',
+  'Room for data': 'Place pour les données',
   'Rootless BuildKit': 'BuildKit rootless',
   'Rootless BuildKit · cache 82%': 'BuildKit rootless · cache 82 %',
   'Routes and replicas removed': 'Routes et répliques retirées',
@@ -2268,6 +2470,7 @@ export const FR: Readonly<Record<string, string>> = {
   'builder not answering': 'le builder ne répond pas',
   'database not answering': 'la base de données ne répond pas',
   'database not found in its container': 'base de données absente de son conteneur',
+  "administrator's password refused": "mot de passe de l'administrateur refusé",
   'backup or restore running': 'sauvegarde ou restauration en cours',
   'dump failed': 'échec de la copie de la base',
   'a view of the database is broken': 'une vue de la base est cassée',
@@ -2282,6 +2485,7 @@ export const FR: Readonly<Record<string, string>> = {
   'backup too large': 'sauvegarde trop volumineuse',
   'restore failed': 'échec de la restauration',
   'backup needs the administrator': "sauvegarde réservée à l'administrateur",
+  'no room to restore the backup': 'pas de place pour restaurer la sauvegarde',
   'database out of memory': 'base à court de mémoire',
   'database not empty': 'base de données non vide',
   'archive not in the bucket': 'archive absente du bucket',
@@ -2937,8 +3141,6 @@ export const FR: Readonly<Record<string, string>> = {
     'Sources Git et stockage S3 partagés par l’organisation.',
   'Buckets of your own, where the backups of databases and volumes go. Each one is tested when you save it, and its backups are encrypted before they leave your servers.':
     'Vos propres buckets, où vont les sauvegardes des bases de données et des volumes. Chacun est testé quand vous l’enregistrez, et ses sauvegardes sont chiffrées avant de quitter vos serveurs.',
-  'No backup is made yet: databases and volumes will use these storages in a coming version.':
-    'Aucune sauvegarde n’est encore faite : les bases de données et les volumes utiliseront ces stockages dans une prochaine version.',
   'Only owners and administrators of the organization manage its storages.':
     'Seuls les propriétaires et les administrateurs de l’organisation gèrent ses stockages.',
   'The storages could not be read.': 'Les stockages n’ont pas pu être lus.',

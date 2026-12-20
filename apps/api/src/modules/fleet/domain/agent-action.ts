@@ -132,6 +132,7 @@ export const ACTION_REASONS = [
   'builder_unavailable',
   'database_not_ready',
   'database_missing',
+  'database_denied',
   'copy_running',
   'dump_failed',
   'dump_view_broken',
@@ -147,6 +148,7 @@ export const ACTION_REASONS = [
   'restore_failed',
   'out_of_memory',
   'restore_denied',
+  'restore_no_room',
   'database_not_empty',
   'archive_missing',
   'archive_replaced',
@@ -198,6 +200,7 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   // Why a ConfigureDatabase failed (ADR 0038).
   'the database does not accept connections': 'database_not_ready',
   'the database does not exist in its container': 'database_missing',
+  "the database refuses its administrator's password": 'database_denied',
   // Why a stop or a removal was refused (ADR 0038).
   'a backup or a restore of it is running': 'copy_running',
   // Why a backup failed (ADR 0038, agent/internal/transfer).
@@ -216,6 +219,7 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   "the database's restore failed": 'restore_failed',
   'the database ran out of memory': 'out_of_memory',
   "the backup holds what only the engine's administrator may create": 'restore_denied',
+  'the server has no room to restore the backup': 'restore_no_room',
   'the database already holds something': 'database_not_empty',
   'the archive is not in the bucket': 'archive_missing',
   "the archive in the bucket is not this backup's": 'archive_replaced',
@@ -254,6 +258,7 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'builder_unavailable',
   'database_not_ready',
   'database_missing',
+  'database_denied',
   'copy_running',
   'dump_failed',
   'dump_view_broken',
@@ -269,6 +274,7 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'restore_failed',
   'out_of_memory',
   'restore_denied',
+  'restore_no_room',
   'database_not_empty',
   'archive_missing',
   'archive_replaced',

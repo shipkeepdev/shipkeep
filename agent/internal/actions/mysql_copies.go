@@ -95,7 +95,8 @@ func (mysqlEngine) restoresUnder(login *databaseLogin) bool { return login != ni
 // what the backup holds can do no more than the application could. `--binary-mode` turns off every
 // command of the client itself, so a backup runs no program in the container and reads no file of
 // it. A session that was ended does not come back, and goes on with nothing.
-func (e mysqlEngine) restore(ctx context.Context, client databaseClient, database string, login *databaseLogin, _ string) (docker.ExecConfig, error) {
+func (e mysqlEngine) restore(ctx context.Context, client databaseClient, backup databaseRestore) (docker.ExecConfig, error) {
+	database, login := backup.database, backup.login
 	script := strings.ReplaceAll(mysqlPresence+mysqlHolds+mysqlDone, "{libraries}", e.pick(mysqlLibraries, ""))
 	output, code, err := client.run(ctx, []byte(e.fill(script, "{database}", database, "{login}", login.name)))
 	switch {
@@ -144,6 +145,9 @@ func (mysqlEngine) restoreCause(said string) string {
 
 // endRestore ends the sessions of the application's login from inside the container, which is where a
 // restore runs and no application does. A backup cannot hide its session from that.
-func (e mysqlEngine) endRestore(ctx context.Context, client databaseClient, _ string, login *databaseLogin, _ string) error {
-	return mysqlEnd(ctx, client, func(session mysqlSessionOf) bool { return session.user == login.name && session.inside() }, false, true)
+func (e mysqlEngine) endRestore(ctx context.Context, client databaseClient, backup databaseRestore) error {
+	return mysqlEnd(ctx, client, func(session mysqlSessionOf) bool { return session.user == backup.login.name && session.inside() }, false, true)
 }
+
+func (mysqlEngine) load(context.Context, databaseClient, databaseRestore) error { return nil }
+func (mysqlEngine) leaves() string                                              { return "" }
