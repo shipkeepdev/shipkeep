@@ -769,6 +769,34 @@ export const FR: Readonly<Record<string, string>> = {
   TiB: 'Tio',
   'Too many organizations were created from your network today. Try again later.':
     "Trop d'organisations ont été créées depuis votre réseau aujourd'hui. Réessayez plus tard.",
+  'Volumes nothing uses': "Volumes que plus rien n'utilise",
+  'Files left by an application that was deleted, or that no longer names the volume in its shipkeep.yml. They stay on their server until you delete them.':
+    "Des fichiers laissés par une application supprimée, ou qui ne nomme plus le volume dans son shipkeep.yml. Ils restent sur leur serveur jusqu'à ce que vous les supprimiez.",
+  'The volumes of this environment could not be read.':
+    "Les volumes de cet environnement n'ont pas pu être lus.",
+  'on {server} · unused since {since}': 'sur {server} · inutilisé depuis le {since}',
+  'server removed': 'serveur retiré',
+  deleting: 'suppression en cours',
+  'not deleted': 'pas supprimé',
+  'Volume name': 'Nom du volume',
+  'Delete the files': 'Supprimer les fichiers',
+  'Remove the entry': "Retirer l'entrée",
+  'Its files are deleted from {server}, and nothing can bring them back.':
+    'Ses fichiers sont supprimés de {server}, et rien ne peut les ramener.',
+  'Its server was removed from Shipkeep, so only this entry goes: the files stay on the disk of {server}.':
+    'Son serveur a été retiré de Shipkeep : seule cette entrée disparaît, et les fichiers restent sur le disque de {server}.',
+  'If {application} names this volume again in its shipkeep.yml, it finds these files as they are: keep them if that may happen.':
+    'Si {application} nomme à nouveau ce volume dans son shipkeep.yml, elle retrouve ces fichiers tels quels : gardez-les si cela peut arriver.',
+  'The files of {name} are deleted.': 'Les fichiers de {name} sont supprimés.',
+  'The entry of {name} is removed. Its files stay on the disk of {server}.':
+    "L'entrée de {name} est retirée. Ses fichiers restent sur le disque de {server}.",
+  'This volume is used again, so its files were not deleted.':
+    "Ce volume est de nouveau utilisé : ses fichiers n'ont pas été supprimés.",
+  'A copy of this volume is under way. Delete it once the copy has ended.':
+    'Une copie de ce volume est en cours. Supprimez-le une fois la copie terminée.',
+  'This volume is already being deleted.': 'Ce volume est déjà en cours de suppression.',
+  'Its server is not connected, and only it can delete these files. Try again once it is back.':
+    "Son serveur n'est pas connecté, et lui seul peut supprimer ces fichiers. Réessayez une fois qu'il est revenu.",
   'Untracked containers': 'Conteneurs non suivis',
   'The untracked containers could not be read.': 'Les conteneurs non suivis n’ont pas pu être lus.',
   'Try again': 'Réessayer',
@@ -1610,8 +1638,8 @@ export const FR: Readonly<Record<string, string>> = {
     "Aucun volume : ce qu'un conteneur écrit est perdu quand il est remplacé, au déploiement suivant. Déclarez volumes: dans shipkeep.yml pour garder des fichiers.",
   'This application keeps files in a volume, so each deployment stops it for a moment: visitors see a maintenance page until the new release is healthy. It then always runs on the same server.':
     "Cette application garde des fichiers dans un volume : chaque déploiement l'arrête donc un moment, et les visiteurs voient une page de maintenance jusqu'à ce que la nouvelle version réponde. Elle tourne ensuite toujours sur le même serveur.",
-  'Its files are kept: these volumes stay on their servers, and nothing uses them any more.':
-    'Ses fichiers sont conservés : ces volumes restent sur leurs serveurs, et plus rien ne les utilise.',
+  "Its files are kept: these volumes stay on their servers, and nothing uses them any more. Delete them from the environment's page once you no longer need them.":
+    "Ses fichiers sont conservés : ces volumes restent sur leurs serveurs, et plus rien ne les utilise. Supprimez-les depuis la page de l'environnement quand vous n'en avez plus besoin.",
   'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: it is not ready.':
     "Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : il n'est pas prêt.",
   'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: not enough free CPU.':
