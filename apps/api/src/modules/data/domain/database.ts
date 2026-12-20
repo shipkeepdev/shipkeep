@@ -373,7 +373,7 @@ export function runsDatabases(agentVersion: unknown): boolean {
 /** Why one server cannot run a database. */
 export interface ServerRefusal {
   readonly name: string;
-  readonly reason: PlacementRejection | 'agent_too_old';
+  readonly reason: PlacementRejection | 'processor' | 'kernel' | 'agent_too_old';
 }
 export function outdatedAgents(servers: readonly string[]): ServerRefusal[] {
   return servers.map((name) => ({ name, reason: 'agent_too_old' }));

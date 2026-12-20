@@ -1546,6 +1546,10 @@ export const FR: Readonly<Record<string, string>> = {
   'It is stopped. Starting it deploys again the version it ran before the stop.':
     "Elle est arrêtée. La démarrer redéploie la version qu'elle exécutait avant l'arrêt.",
   'It has no running replica.': "Elle n'a aucune réplique en marche.",
+  'its processor lacks AVX, or ARMv8.2-A, which this engine needs':
+    "son processeur n'a pas AVX, ou ARMv8.2-A, dont ce moteur a besoin",
+  'this engine does not start on its kernel: start the server on another one':
+    'ce moteur ne démarre pas sur son noyau : démarrez le serveur sur un autre',
   'its agent is too old to run databases':
     'son agent est trop ancien pour faire tourner des bases : mettez-le à jour',
   'Its certificates are revoked and its agent is disconnected.':

@@ -1179,11 +1179,15 @@ describe('the Databases pages (ADR 0038)', () => {
       refuse('database_not_placed', [
         { name: 'srv-par-1', reason: 'memory' },
         { name: 'srv-fra-1', reason: 'agent_too_old' },
+        { name: 'srv-fra-2', reason: 'processor' },
+        { name: 'srv-fra-3', reason: 'kernel' },
       ]);
       await press('Créer la base');
       expect(alert()).toContain('Aucun serveur ne peut faire tourner cette base :');
       expect(alert()).toMatch(/srv-par-1\s*pas assez de mémoire libre/);
       expect(alert()).toMatch(/srv-fra-1\s*son agent est trop ancien/);
+      expect(alert()).toMatch(/srv-fra-2\s*son processeur n'a pas AVX/);
+      expect(alert()).toMatch(/srv-fra-3\s*ce moteur ne démarre pas sur son noyau/);
       expect(element().querySelector('form [role=alert] a')?.getAttribute('href')).toBe(
         `/orgs/${ORG}/servers`,
       );

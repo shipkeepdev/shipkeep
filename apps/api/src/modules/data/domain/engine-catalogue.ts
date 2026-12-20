@@ -1,3 +1,5 @@
+import type { ImageRequirements } from './image-requirements';
+
 /**
  * The database engines this release of the control plane runs (ADR 0038, section 2), each major as
  * one Docker official image, pinned by tag and digest. A server pulls it from Docker Hub, unmodified:
@@ -30,6 +32,8 @@ export interface DatabaseEngine {
      * then be wrong.
      */
     readonly image: string;
+    /** What that very image needs of its server, beside room: read again with each new digest. */
+    readonly requires?: ImageRequirements;
   }[];
 }
 

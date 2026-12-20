@@ -449,6 +449,8 @@ const REASONS: Readonly<Record<RefusalReason, string>> = {
   volume_over_size: 'one of its volumes has grown past its size: it takes nothing new',
   addresses: 'it has no private address left for this environment',
   private_network: "it cannot serve this environment's private network now",
+  processor: 'its processor lacks AVX, or ARMv8.2-A, which this engine needs',
+  kernel: 'this engine does not start on its kernel: start the server on another one',
   agent_too_old: 'its agent is too old to run databases',
   // Nothing a database asks for.
   labels: CANNOT,

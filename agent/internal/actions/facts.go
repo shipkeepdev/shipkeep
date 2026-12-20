@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"context"
 	"os"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"golang.org/x/sys/cpu"
 	"golang.org/x/sys/unix"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
@@ -72,7 +74,12 @@ func Facts(ctx context.Context, stateDir string, versions Versions, reservation 
 	var name unix.Utsname
 	if unix.Uname(&name) == nil {
 		facts.KernelVersion = truncate(unix.ByteSliceToString(name.Release[:]), 128)
+		if strings.Contains(unix.ByteSliceToString(name.Version[:]), "Ubuntu") {
+			signature, _ := os.ReadFile("/proc/version_signature") // without it, nothing is known
+			facts.KernelUpstreamVersion = upstreamVersion(string(signature))
+		}
 	}
+	facts.CpuFeatures = cpuFeatures()
 	var disk unix.Statfs_t
 	if unix.Statfs(stateDir, &disk) == nil {
 		facts.DiskBytes = disk.Blocks * uint64(disk.Bsize)     //nolint:gosec // block size is positive
@@ -87,6 +94,32 @@ func Facts(ctx context.Context, stateDir string, versions Versions, reservation 
 	}
 	facts.PrivatePrefixes = privatePrefixes(ctx)
 	return facts
+}
+
+// ubuntuSignature is how Ubuntu signs its kernels: its name, its own version, then kernel.org's.
+var ubuntuSignature = regexp.MustCompile(`^Ubuntu \S+ ([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})(?:[^0-9.]\S*)?\s*$`)
+
+// upstreamVersion is the kernel.org version in what Ubuntu signed; empty for anything else.
+func upstreamVersion(text string) string {
+	if found := ubuntuSignature.FindStringSubmatch(text); found != nil {
+		return found[1]
+	}
+	return ""
+}
+
+// cpuFeatures is what this processor has of what a database engine can need: the official images are
+// built for it, and die at the first instruction it lacks.
+func cpuFeatures() []string {
+	switch {
+	case cpu.X86.HasAVX:
+		return []string{"avx"}
+	// The kernel names no version of the architecture: each of these came with ARMv8.2-A, or later.
+	case cpu.ARM64.HasFPHP, cpu.ARM64.HasDCPOP, cpu.ARM64.HasSHA3, cpu.ARM64.HasSM3, cpu.ARM64.HasSM4,
+		cpu.ARM64.HasASIMDDP, cpu.ARM64.HasSHA512, cpu.ARM64.HasSVE:
+		return []string{"armv8.2-a"}
+	default:
+		return nil
+	}
 }
 
 // privatePrefixes are the server's networks in private space, for the control plane to choose its

@@ -29,7 +29,7 @@ An application on Shipkeep cannot keep data: what it writes is lost at its next 
 - Docker reads and writes a volume through a container that is never started, made from an empty image built on the spot: owners, modes and hard links are kept, with no program run and no image pulled. Written at the volume's path, an archive with a relative link that leaves the volume is refused; written at `/`, it is kept, and a hostile archive stays inside that container.
 - Docker answers a name with dots, given as a network alias, on an ordinary bridge network, and reports the size of each volume.
 
-MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start with the same lab.
+MySQL, MongoDB and a real S3 storage were not tried then. Their pull requests started with the same lab.
 
 **MySQL and MariaDB (2026-12-19),** on MySQL 8.4.13 and 9.7.4 and MariaDB 11.8.10 and 12.3.4:
 
@@ -38,6 +38,17 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 - **There is no transaction around a restore.** One that fails leaves what it had written: the next one goes into a new volume, which section 7 does anyway.
 - **One broken view stops the whole dump,** with exit code 2. It has its own reason, so that the page can say what to repair.
 - MySQL at rest takes 444 MiB with its performance schema and 209 MiB without; MariaDB takes 100 MiB.
+
+**MongoDB (2026-12-19),** on MongoDB 8.0.40 and 9.0.9, in a virtual machine with Linux 6.12:
+
+- **Both images refuse some kernels.** They exit as they start on Linux 6.19.0 to 7.0.13, which broke the memory allocator that MongoDB carries: earlier images crashed there after a minute. Ubuntu keeps `7.0.0` as the version of its kernel, so the images read the one it was built from in `/proc/version_signature`. Without AVX they die at their first instruction. AVX2 is not needed to start.
+- **A dump alone is not consistent.** While transactions moved money between two collections, a total of 20,000,000 came back as 20,000,020 on 8.0 and 20,000,058 on 9.0, without an error. With the oplog, which only a replica set has, it came back exact on both. A set of one member is enough.
+- An administrator can be kept to the inside of the container (`authenticationRestrictions`), in two steps: MongoDB lets the first user be made, and not restricted in the same command. Stopped after each step, the next run finished it.
+- A login that is dropped is cut at its next command, while a new password on the same login cuts nobody.
+- The login of a restore that may only write in the application's database can replay the oplog. The engine refuses an operation on any other database, an account included.
+- A collection that is renamed during a dump makes it fail, and an aggregation that ends with `$out` renames one. A dump that outlives the oplog fails too, at its end.
+- Each script costs 165 MiB, since `mongosh` runs in the container. At 512 MiB, one of them had a full MongoDB killed. From 768 MiB, 9.0 held under load with a dump and a script beside it.
+- The Python and Node.js drivers look for the members of a set by the names it gives. They connect when the address says `directConnection=true`.
 
 ## Decision
 
@@ -82,6 +93,7 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 **Versions.**
 
 - A release of the control plane carries a catalogue: for each engine and major, one image by digest, for amd64 and arm64. Renovate updates it, and a test checks that each digest exists for both.
+- **What an image needs of its server** is kept with its digest, since the next one may need something else. MongoDB needs a processor with AVX (ARMv8.2-A on arm64), and a kernel that it does not refuse. Placement refuses the other servers and says why. A database whose server has moved to such a kernel says it at its next start.
 - **Minor update.** A newer digest shows as an update on the database's page. Applying it is the user's action: the container is replaced on the same volume, with the connections cut meanwhile. If the new one does not become ready, the previous image comes back where the engine supports it.
 - **Major version.** Never in place: the data directory's format changes. The user creates a database of the new major, restores the latest backup into it (section 7) and changes the reference.
 
@@ -100,7 +112,7 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 - **The application's login** has a password of 32 random bytes, made by the control plane, kept through `EnvelopeService` and written with letters and digits that need no escaping.
 - It owns its database and nothing else: it is not the engine's administrator. A stolen connection string cannot run programs in the container or read another database.
 - **The administrator** has no password to leak where the engine allows it. Only a process inside the container reaches it.
-  - **Redis and MongoDB do not allow it.** Neither can keep a login to the inside of its container, so theirs has a generated password. It is kept as the application's and travels in the three database actions alone (`administrator_password`). No application gets it, and rotating the application's password does not change it.
+  - **Redis does not allow it.** It cannot keep a login to the inside of its container, so its administrator has a generated password. It is kept as the application's and travels in the three database actions alone (`administrator_password`). No application gets it, and rotating the application's password does not change it.
   - The environment's network would accept it. Nothing there knows it, and it would open no more than what the administrator can do: read, change or stop that one database, and run no program.
 - The password reaches the engine over an exec's standard input, or as a hash. It is never in an argument, an environment variable or `docker inspect` of the database.
 
@@ -109,9 +121,11 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 | PostgreSQL     | Local socket; its password is random and unknown  | SQL on `psql`'s standard input, as a SCRAM verifier the agent computes |
 | MySQL, MariaDB | `root` at `localhost` only, without a password    | SQL on the client's standard input                                     |
 | Redis          | A generated password, kept like the application's | Its SHA-256 in a file on the volume that Redis includes                |
-| MongoDB        | A generated password, kept like the application's | A script on `mongosh`'s standard input                                 |
+| MongoDB        | Accepted from `127.0.0.1` and `::1` only          | A script on `mongosh`'s standard input                                 |
 
-- MongoDB has no local administrator without a password. Its tools get it on standard input, or from a file on the container's tmpfs that the agent removes after use.
+- **MongoDB's administrator** is MySQL's `root` again, with a password that only the volume holds. The first script draws it in the container and writes it to a file that the engine's account alone reads (mode 0600), then makes the administrator and restricts it. The scripts read it from there: it is in no argument, no environment, no answer, and the control plane never knows it. MongoDB's own internal user could do the same with the key of the set, and is not used: its documentation keeps it for itself.
+- **The key of the set** is a file too (mode 0400), which MongoDB wants before it starts. The agent draws it when it makes the container, writes it on the volume, and never replaces it.
+- **MongoDB's dumps and restores** each have a login of their own, made for one copy and dropped after it, accepted from the inside alone. A dump's reads the application's database and the oplog; a restore's writes in the application's database. `mongodump` reads the password on its standard input. `mongorestore`, whose standard input is the archive, reads it from a file in the container's memory that the agent removes.
 - **Redis's first start** has no login yet. It refuses the network by itself (`protected-mode`), and the first `ConfigureDatabase` comes from inside, as MySQL's `root` does.
 - `redis-cli` gets it from the environment of its own exec, which the container's configuration does not keep and `ps` does not show.
 - One new action, `ConfigureDatabase`, does this: it makes a database's logins exactly a given set, and nothing else.
@@ -143,11 +157,12 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 | -------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | PostgreSQL     | `pg_dump --format=custom --no-owner --no-privileges`                                                                   |
 | MySQL, MariaDB | `mysqldump` or `mariadb-dump` `--single-transaction --quick --routines --triggers --events` (InnoDB tables consistent) |
-| MongoDB        | `mongodump --archive`                                                                                                  |
+| MongoDB        | `mongodump --archive --oplog`, from a replica set of one member                                                        |
 | Redis          | `redis-cli --rdb -`                                                                                                    |
 | A volume       | Docker's archive of it, through a container that is never started                                                      |
 
 - The agent runs the tool as an exec in the database's own container, with arguments from a fixed template of the agent: no shell, no program on the host, no user text but a validated database name. The tool's version is then the engine's.
+- **MongoDB runs as a replica set of one member.** Only that has an oplog, and only the oplog makes a dump of one instant. Applications get its transactions and change streams with it. It costs about 45 MiB of memory and a tenth of the disk, 990 MB at least. A login made while a dump runs would make it impossible to restore, so a rotation waits for the end of a backup. One asked "at once", after a leak, cancels the backup and goes first.
 - **A volume in use is copied file by file, not at one instant.** SQLite files can come out broken. `volumes[].backup.pause: true` freezes the container during the copy, which is then what a crash would have left. An agent that stopped meanwhile unfreezes it when it starts. The documentation says to use it for SQLite.
 
 **The path of the data.** The tool's output goes through age, then to the bucket in parts. Nothing is written in clear, or at all, to the server's disk, but for a restore of Redis, which only loads a file: that one is on the database's own volume, where the same data is in clear anyway, until it is loaded.
@@ -244,7 +259,8 @@ Each pull request marked "action" below carries the `security-review` label and 
 - `EnsureVolume.must_exist`: the server made the volume before, so an agent that does not find it creates nothing and fails with `volume_missing`. `EnsureVolume.scratch`, `BackupVolume.pause`.
 - `S3Target`: the public key, the identity (redacted), the first line of the archive (redacted), the part size. `presigned_url` and `encryption_key_ref` are deprecated and stay unset.
 - `RestoreDatabase`: the archive's size, beside its SHA-256: a restore asks for ranges, and knows an object of another size before it reads it. Its `confirmation_token` is read by nothing. For MySQL and MariaDB, and for them alone, `login` is the application's login (redacted): a restore runs under it, and these engines let only their administrator in without a password. `RestoreVolume` has the same size, and no login.
-- `ConfigureDatabase`, `DumpDatabase` and `RestoreDatabase`: `administrator_password` (redacted), for Redis and MongoDB, and refused for the others.
+- `ConfigureDatabase`, `DumpDatabase` and `RestoreDatabase`: `administrator_password` (redacted), for Redis, and refused for the others.
+- `NodeFacts`: `kernel_upstream_version` and `cpu_features`, for what an image needs of its server.
 - `TransferResult`: the number of parts and the counts for restore tests.
 - `gateway.proto`: `SignTransfer`, and the volumes' sizes in state reports.
 - The agent gains `filippo.io/age` (BSD-3-Clause) and, for S3, plain HTTPS to signed URLs, without an SDK. The API gains `@aws-sdk/s3-request-presigner` (Apache-2.0).
