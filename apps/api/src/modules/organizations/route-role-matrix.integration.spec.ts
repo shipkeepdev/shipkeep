@@ -1,8 +1,16 @@
 import { ModulesContainer, Reflector } from '@nestjs/core';
 import { allowsTenantAction } from '@shipkeep/domain';
+import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
 import { auditLog } from '../../testing/audit-log';
+import {
+  backupRow,
+  databaseRow,
+  insertRow,
+  volumeBackup,
+  volumeRow,
+} from '../../testing/database-rows';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { routeInventory, type RouteRow } from '../../testing/route-inventory';
 import { tenantHttpFixture } from '../../testing/tenant-http';
@@ -22,6 +30,9 @@ describe('registered tenant routes for every role', () => {
   let applicationId: string;
   let deploymentId: string;
   let databaseId: string;
+  let backupId: string;
+  let volumeId: string;
+  let volumeBackupId: string;
   // A real server: its GET routes (metrics) answer 200 only for a server of the organization.
   let nodeId: string;
   const tokenId = uuidv7();
@@ -43,6 +54,22 @@ describe('registered tenant routes for every role', () => {
       })
       .expect(201);
     databaseId = (database.body as { id: string }).id;
+    const admin = new Client({ connectionString: fixture.databaseUrl });
+    await admin.connect();
+    try {
+      const backup = backupRow(databaseRow(fixture, { id: databaseId, name: 'matrix-db' }));
+      await insertRow(admin, 'backups', backup);
+      backupId = backup.id;
+      // A volume that outlived its application, and a backup of it.
+      const volume = volumeRow(fixture, nodeId);
+      await insertRow(admin, 'volumes', volume);
+      volumeId = volume.id;
+      const copy = backupRow(volume, volumeBackup(volume));
+      await insertRow(admin, 'backups', copy);
+      volumeBackupId = copy.id;
+    } finally {
+      await admin.end();
+    }
     const application = await fixture
       .post(`${fixture.environment}/applications`, 'owner', {
         config: {
@@ -72,9 +99,10 @@ describe('registered tenant routes for every role', () => {
       .replace(':environmentId', fixture.environmentId)
       .replace(':membershipId', fixture.actors.member.membershipId)
       .replace(':nodeId', nodeId)
-      .replace(':volumeId', nodeId)
+      .replace(':volumeId', route.method === 'POST' ? 'invalid' : volumeId)
       .replace(':applicationId', route.method === 'POST' ? 'invalid' : applicationId)
       .replace(':databaseId', route.method === 'POST' ? 'invalid' : databaseId)
+      .replace(':backupId', route.path.includes('/volume') ? volumeBackupId : backupId)
       .replace(':deploymentId', route.method === 'POST' ? 'invalid' : deploymentId)
       // Removing registry credentials accepts no body either: an invalid id stops it at validation.
       .replace(':registryId', 'invalid')

@@ -10,12 +10,22 @@ import {
   untracked,
 } from '@angular/core';
 
+import { ago, keptText } from '../data/backup-view';
+import { DatabaseApi } from '../data/database-api';
+import { type Text } from '../delivery/deployment-view';
 import { volumeTitle, volumeUse } from '../delivery/volume-view';
 import { MutationRunner } from '../identity/mutation-runner';
 import { I18n, T } from '../ui/i18n';
 import { ConfirmByName } from '../workspace/confirm-by-name';
 
-import { FleetApi, type FleetNode, type ServerVolumeList } from './fleet-api';
+import { FleetApi, type FleetNode, type ServerVolume, type ServerVolumeList } from './fleet-api';
+
+/** What a database leaves in the bucket when its server goes. */
+interface Left {
+  readonly texts: readonly Text[];
+  /** Nothing is, or nobody knows. */
+  readonly missing: boolean;
+}
 
 /**
  * Asks for a server's name before it is removed, with the volumes it stores: their data stays on
@@ -85,6 +95,16 @@ import { FleetApi, type FleetNode, type ServerVolumeList } from './fleet-api';
                   <span class="inline-block">{{ row.use.t | t: row.use.values }}</span></span
                 >
                 <span class="block text-mute2">{{ row.place }}</span>
+                @if (row.backup; as b) {
+                  @for (text of b.texts; track text.t) {
+                    <span
+                      class="block"
+                      [class.text-amber]="b.missing"
+                      [class.text-fg3]="!b.missing"
+                      >{{ text.t | t: text.values }}</span
+                    >
+                  }
+                }
               </li>
             }
           </ul>
@@ -97,6 +117,7 @@ import { FleetApi, type FleetNode, type ServerVolumeList } from './fleet-api';
 })
 export class ServerRemoval {
   private readonly api = inject(FleetApi);
+  private readonly databases = inject(DatabaseApi);
   protected readonly i18n = inject(I18n);
   /** The page's own: its other actions wait for a removal, and it shows what went wrong. */
   protected readonly runner = inject(MutationRunner);
@@ -117,8 +138,11 @@ export class ServerRemoval {
       title: volumeTitle(volume),
       use: volumeUse(volume),
       place: `${volume.project.name} · ${volume.environment.name}`,
+      backup: this.backups().get(volume.id) ?? null,
     })),
   );
+  /** What is left of each database's data elsewhere, by volume, once it is read. */
+  private readonly backups = signal<ReadonlyMap<string, Left>>(new Map());
   #loads = 0;
 
   constructor() {
@@ -142,6 +166,46 @@ export class ServerRemoval {
     if (load !== this.#loads) return;
     this.stored.set(list);
     this.failed.set(!list);
+    this.backups.set(new Map());
+    for (const volume of list?.items ?? []) void this.readBackups(volume, load);
+  }
+
+  /** The age of the last good backup of a database, and how many stay (ADR 0038, section 8). */
+  private async readBackups(volume: ServerVolume, load: number): Promise<void> {
+    if (!volume.database) return;
+    const { id } = volume.database;
+    const environment = {
+      organizationId: this.organizationId(),
+      projectId: volume.project.id,
+      environmentId: volume.environment.id,
+    };
+    const left = await Promise.all([
+      this.databases.database(environment, id),
+      this.databases.backups(environment, id),
+    ]).then(
+      ([database, backups]): Left => {
+        const at = database.backup.lastSucceededAt;
+        if (at === null)
+          return {
+            texts: [{ t: 'It is not backed up: its data is lost with the server.' }],
+            missing: true,
+          };
+        const [age, kept] = [ago(at), keptText(backups)];
+        return {
+          texts: [
+            {
+              t: 'Last good backup: {age}.',
+              values: { age: this.i18n.t(age.t, age.values) },
+            },
+            ...(kept ? [kept] : []),
+          ],
+          missing: false,
+        };
+      },
+      (): Left => ({ texts: [{ t: 'Its backups could not be read.' }], missing: true }),
+    );
+    if (load === this.#loads)
+      this.backups.update((known) => new Map([...known, [volume.id, left]]));
   }
 
   protected async remove(name: string): Promise<void> {

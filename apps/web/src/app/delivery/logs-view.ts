@@ -34,6 +34,72 @@ export function clock(time: string): string {
   });
 }
 
+/** A line of a database: the level its engine gave it, and what it says. */
+export interface LeveledLine {
+  /** Null on a line without one, which stays whole. */
+  readonly level: string | null;
+  readonly tone: 'plain' | 'warn' | 'bad';
+  readonly text: string;
+}
+/**
+ * What an engine writes before a message: its own time and process, then the level or the part of a
+ * message. PostgreSQL's, then MySQL's and MariaDB's, whose images write alike, then Redis's, which is
+ * one character.
+ */
+const LEVELS = [
+  /^(?:\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d{1,6})? \S{1,10} \[\d{1,10}\] )?(DEBUG[1-5]?|INFO|NOTICE|LOG|WARNING|ERROR|FATAL|PANIC|DETAIL|HINT|QUERY|CONTEXT|LOCATION|STATEMENT): +/,
+  /^\d{4}-\d\d-\d\d[T ] ?\d{1,2}:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)? (?:\d{1,20} )?\[(System|Note|Warning|Error)\] +/i,
+  /^\d{1,10}:[A-Z] \d{1,2} [A-Z][a-z]{2} \d{4} \d\d:\d\d:\d\d\.\d{3} ([.*#-]) +/,
+] as const;
+const REDIS_LEVELS: Readonly<Record<string, string>> = {
+  '.': 'DEBUG',
+  '-': 'VERBOSE',
+  '*': 'NOTICE',
+  '#': 'WARNING',
+};
+/** MongoDB's, whose lines are JSON: `D` has a number after it. */
+const MONGODB_LEVELS: Readonly<Record<string, string>> = {
+  D: 'DEBUG',
+  I: 'INFO',
+  W: 'WARNING',
+  E: 'ERROR',
+  F: 'FATAL',
+};
+const TONES: Readonly<Record<string, LeveledLine['tone']>> = {
+  WARNING: 'warn',
+  ERROR: 'bad',
+  FATAL: 'bad',
+  PANIC: 'bad',
+};
+
+/** A line of MongoDB: the part of it that speaks, what it says, and its details as they are written. */
+function ofMongodb(line: string): LeveledLine | null {
+  if (!line.startsWith('{"t":{"$date":')) return null;
+  let said: unknown;
+  try {
+    said = JSON.parse(line);
+  } catch {
+    // Cut short, for example.
+    return null;
+  }
+  const { s, c, msg, attr } = said as Readonly<Record<string, unknown>>;
+  const level = typeof s === 'string' ? MONGODB_LEVELS[s.slice(0, 1)] : undefined;
+  if (!level || typeof c !== 'string' || typeof msg !== 'string') return null;
+  const details = attr === undefined ? '' : ` ${JSON.stringify(attr)}`;
+  return { level, tone: TONES[level] ?? 'plain', text: `${c}: ${msg}${details}` };
+}
+
+/** Reads the level of a line. Engines write every level to stderr, which says nothing. */
+export function leveled(line: string): LeveledLine {
+  const mongodb = ofMongodb(line);
+  if (mongodb) return mongodb;
+  const found = LEVELS.map((pattern) => pattern.exec(line)).find((match) => match !== null);
+  const said = found?.[1] ?? '';
+  const level = REDIS_LEVELS[said] ?? said.toUpperCase();
+  if (!found || !level) return { level: null, tone: 'plain', text: line };
+  return { level, tone: TONES[level] ?? 'plain', text: line.slice(found[0].length) };
+}
+
 /**
  * How far before its newest line a live view reads again: lines from several servers reach the
  * store in batches, so one stamped a little earlier may arrive after a later one.

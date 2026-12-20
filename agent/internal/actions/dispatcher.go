@@ -59,9 +59,25 @@ var failureTexts = withTransferTexts(map[string]string{
 	causeBuilderUnavailable:         "the server's builder does not answer",
 	causeDatabaseNotReady:           "the database does not accept connections",
 	causeDatabaseMissing:            "the database does not exist in its container",
+	causeDatabaseDenied:             "the database refuses its administrator's password",
 	causeCopyRunning:                intentlock.ErrCopying.Error(),
 	causeDumpFailed:                 "the database's dump failed",
+	causeDumpViewBroken:             "a view of the database refers to something that no longer exists",
+	causeDumpRenamed:                "a collection of the database was renamed during the backup",
+	causeDumpTooLong:                "the backup lasted longer than the database keeps its changes",
+	causeRestoreFailed:              "the database's restore failed",
+	causeOutOfMemory:                "the database ran out of memory",
+	causeRestoreDenied:              "the backup holds what only the engine's administrator may create",
+	causeRestoreNoRoom:              "the server has no room to restore the backup",
+	causeDatabaseNotEmpty:           "the database already holds something",
 	causeCopyInterrupted:            "the agent stopped during the backup or the restore",
+	causeVolumeChanged:              "the volume changed while it was backed up",
+	causeVolumeUnsupported:          "the volume holds something no backup keeps, such as a device",
+	causeVolumeNotEmpty:             "the volume already holds something",
+	causeArchiveUnsafe:              "the backup holds something no volume may",
+	causePauseFailed:                "the container could not be paused",
+	causePauseTooLong:               "the backup took longer than a container may stay paused",
+	causeScratch:                    "a scratch volume is for restore tests alone, and no other goes without a confirmation",
 })
 
 // withTransferTexts adds why a backup could not be sent (agent/internal/transfer).
@@ -122,7 +138,8 @@ type Dispatcher struct {
 
 // inflight is a running action: how to cancel it, where its updates go, and the last one sent.
 type inflight struct {
-	cancel context.CancelFunc
+	// giveUp says that nobody wants the action any more. It may be called more than once.
+	giveUp func()
 
 	mu   sync.Mutex
 	send func(*agentv1.ActionUpdate)
@@ -197,7 +214,9 @@ func (d *Dispatcher) Handle(ctx context.Context, req *agentv1.ActionRequest, sen
 	}
 	actionCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	action, fresh := d.track(id, cancel, send)
+	givenUp := make(chan struct{})
+	plan.GivenUp = givenUp
+	action, fresh := d.track(id, sync.OnceFunc(func() { close(givenUp) }), send)
 	if !fresh {
 		// The same action is already executing, for an earlier delivery: its updates and its
 		// outcome now go to this one.
@@ -251,7 +270,8 @@ func (d *Dispatcher) recover(ctx context.Context, req *agentv1.ActionRequest, ki
 	}
 	recoveryCtx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
-	action, fresh := d.track(id, cancel, send)
+	// It is being undone already: giving it up changes nothing.
+	action, fresh := d.track(id, func() {}, send)
 	if !fresh {
 		action.attach(send)
 		return
@@ -301,19 +321,21 @@ func (d *Dispatcher) recover(ctx context.Context, req *agentv1.ActionRequest, ki
 	}
 }
 
-// Cancel requests cancellation of a running action; the journal compensates per its plan.
+// Cancel gives up an action that runs here, or waits for its turn: the journal undoes what it did, per
+// its plan, and the action then says how it ended. False when there is none. The control plane says it
+// again until then, since an action that has not come yet is not known here.
 func (d *Dispatcher) Cancel(id string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	action, ok := d.running[id]
 	if ok {
-		action.cancel()
+		action.giveUp()
 	}
 	return ok
 }
 
 // track registers a new running action, or returns the one already running under this id.
-func (d *Dispatcher) track(id string, cancel context.CancelFunc, send func(*agentv1.ActionUpdate)) (*inflight, bool) {
+func (d *Dispatcher) track(id string, giveUp func(), send func(*agentv1.ActionUpdate)) (*inflight, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.running == nil {
@@ -322,7 +344,7 @@ func (d *Dispatcher) track(id string, cancel context.CancelFunc, send func(*agen
 	if action, busy := d.running[id]; busy {
 		return action, false
 	}
-	action := &inflight{cancel: cancel, send: send}
+	action := &inflight{giveUp: giveUp, send: send}
 	d.running[id] = action
 	return action, true
 }

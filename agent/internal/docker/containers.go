@@ -27,6 +27,9 @@ type Container struct {
 		Running  bool   `json:"Running"`
 		Status   string `json:"Status"`
 		ExitCode int    `json:"ExitCode"`
+		// OOMKilled: the kernel killed a process of the container for memory since it started. The
+		// container may still run.
+		OOMKilled bool `json:"OOMKilled"`
 		// StartedAt is when the container last started: it names a run of the container, whose
 		// ID stays the same when it starts again.
 		StartedAt string `json:"StartedAt"`

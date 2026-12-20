@@ -174,8 +174,13 @@ message ContainerSpec {
   uint64 shm_bytes = 23;
   // The engine of a managed database (ADR 0038), unspecified for any other container. The agent
   // records it as the label `sk.database`, and runs an engine's own client in no container without
-  // it. PostgreSQL only for now; refused for a release task.
+  // it. PostgreSQL, MySQL and MariaDB for now; refused for a release task.
   DatabaseEngine database_engine = 24;
+  // A container for a restore test (ADR 0038, section 7). It has no network at all, so nothing but the
+  // agent reaches it, and Docker does not start it again. It mounts scratch volumes alone, and no other
+  // container mounts one: what a scratch volume holds never came from an application. Beside them it may
+  // mount a tmpfs.
+  bool scratch = 25;
 }
 
 // Short-lived credentials for a registry pull or push.
@@ -216,7 +221,8 @@ message S3Target {
   // `volume` or an engine and its major such as `postgresql-18`, and the digits are the 32 random
   // bytes drawn for this backup. A restore refuses an archive that starts otherwise.
   string first_line = 8 [debug_redact = true];
-  // Size of every part but the last, for a backup: 16 to 64 whole MiB.
+  // Size of every part but the last: 16 to 64 whole MiB. A backup sends its archive in them, and a
+  // restore reads it back in ranges of that size, which need not be those it was sent in.
   uint64 part_size_bytes = 9;
 }
 
@@ -382,11 +388,17 @@ message EnsureVolume {
   // The server already made this volume: when it is gone, create nothing and fail, since an empty
   // one would stand in for lost data (ADR 0038). An agent that does not know the field creates it.
   bool must_exist = 3;
+  // Make a scratch volume, for a restore test (ADR 0038, section 7). The agent marks it when it
+  // creates it, and nothing marks or unmarks one later: a volume that exists without the mark is
+  // refused here, and one with it is refused without this field. Not with must_exist.
+  bool scratch = 4;
 }
 
-// Remove a Shipkeep-managed named volume. Destructive: needs a confirmation token.
+// Remove a Shipkeep-managed named volume. Destructive: needs a confirmation token, but for a scratch
+// volume, which only ever held a copy of a backup (ADR 0038, section 7).
 message RemoveVolume {
   string name = 1;
+  // Empty for a scratch volume. Without it, any other volume is refused.
   string confirmation_token = 2 [debug_redact = true];
 }
 
@@ -429,21 +441,30 @@ message ExecSession {
   string user = 6;
 }
 
-// Stream a volume to S3 as an encrypted tar.
+// Back a volume up to S3 (ADR 0038, section 6): Docker's own archive of it, read through a container
+// made from an empty image and never started. A volume in use is copied file by file, not at one
+// instant, unless `pause` says otherwise.
 message BackupVolume {
   string volume = 1;
   S3Target s3_target = 2;
+  // Freeze the containers that use the volume while it is read, 15 minutes at most. They run again
+  // whatever happens to the copy, and an agent that stopped meanwhile unfreezes them when it starts.
+  bool pause = 3;
 }
 
-// Restore a volume from S3. Overwriting an existing volume is destructive: the agent then requires a
-// confirmation token whose action is `restore_volume` and whose target is the volume name (ADR 0013).
-// Restoring into a volume that does not exist yet needs no token.
+// Restore a backup into a volume that exists, holds nothing and is used by no container (ADR 0038,
+// section 7). A volume that holds anything is refused, whatever token comes with it: a restore in
+// place goes into a new volume beside the old one. An entry that would leave the volume is refused.
 message RestoreVolume {
   string volume = 1;
+  // With the target's identity, and the first line of the backup to restore.
   S3Target s3_target = 2;
-  // Expected SHA-256 of the encrypted archive, verified before extraction.
+  // SHA-256 of the archive as it was sent, encrypted: 64 hexadecimal digits.
   string expected_sha256 = 3;
+  // Read by nothing: the agent never overwrites (ADR 0038 replaces this part of ADR 0013).
   string confirmation_token = 4 [debug_redact = true];
+  // Size of the archive as it was sent, encrypted.
+  uint64 expected_size_bytes = 5;
 }
 
 // Engine-native logical dump of a managed database to S3.
@@ -453,25 +474,43 @@ message DumpDatabase {
   S3Target s3_target = 3;
   // Database name inside the engine. Validated per engine.
   string database = 4;
+  // As in ConfigureDatabase, which gave it to the engine.
+  string administrator_password = 5 [debug_redact = true];
 }
 
-// Engine-native restore of a managed database from S3. Overwriting an existing database is
-// destructive: the agent then requires a confirmation token whose action is `restore_database` and
-// whose target is `<container_id>/<database>` (ADR 0013). A database that does not exist yet needs
-// no token.
+// Engine-native restore of a backup into a managed database that exists and holds nothing (ADR 0038,
+// section 7). A database that holds anything is refused, whatever token comes with it: a restore in
+// place goes into a new volume beside the old one. The engine's own tool runs under the login of the
+// application, which then owns what comes back.
 message RestoreDatabase {
   DatabaseEngine engine = 1;
   string container_id = 2;
+  // With the target's identity, and the first line of the backup to restore.
   S3Target s3_target = 3;
+  // Same grammar as in ConfigureDatabase, which made its logins before.
   string database = 4;
+  // SHA-256 of the archive as it was sent, encrypted: 64 hexadecimal digits.
   string expected_sha256 = 5;
+  // Read by nothing: the agent never overwrites (ADR 0038 replaces this part of ADR 0013).
   string confirmation_token = 6 [debug_redact = true];
+  // Size of the archive as it was sent, encrypted.
+  uint64 expected_size_bytes = 7;
+  // MySQL and MariaDB only, and required there: the login of the application, as ConfigureDatabase
+  // made it. The restore runs under it, and these engines let no one else in without its password.
+  // Refused for PostgreSQL, whose agent finds a login that needs none inside the container, for Redis,
+  // where only the administrator loads a backup, and for MongoDB, whose agent makes a login for it.
+  DatabaseLogin login = 8;
+  // As in ConfigureDatabase, which gave it to the engine.
+  string administrator_password = 9 [debug_redact = true];
 }
 
 // One login of a managed database (ADR 0038).
 message DatabaseLogin {
   // `^[a-z][a-z0-9_]{0,30}$`, and no name the engine or the agent keeps: for PostgreSQL, `postgres`,
-  // `public`, `none`, `pg_...` and `<database>_owner`.
+  // `public`, `none`, `pg_...` and `<database>_owner`; for MySQL and MariaDB, `root`, `mysql`,
+  // `mariadb`, `healthcheck`, `event_scheduler`, `public`, `none`, `current_...` and `shipkeep_...`;
+  // for Redis, `default`, `shipkeep` and `shipkeep_...`; for MongoDB, `admin`, `config`, `local`,
+  // `test` and `shipkeep...`.
   string name = 1;
   // 43 ASCII letters and digits: 32 random bytes in base 62. Nothing in it needs escaping.
   string password = 2 [debug_redact = true];
@@ -481,16 +520,29 @@ message DatabaseLogin {
 // own client does it as an exec in the database's container, with fixed arguments. Any other login
 // of the engine but its administrator is closed, and its sessions end. Repeating it changes nothing.
 message ConfigureDatabase {
-  // The engine the container was created with (`ContainerSpec.database_engine`). PostgreSQL only
-  // for now.
+  // The engine the container was created with (`ContainerSpec.database_engine`).
   DatabaseEngine engine = 1;
   string container_id = 2;
   // The database the logins own, which exists already: `^[a-z][a-z0-9_]{0,30}$`, and not one of the
-  // engine's own.
+  // engine's own. Redis numbers its databases, and its login has them all: the name only has to match.
+  // MongoDB makes a database when something is first written there.
   string database = 3;
-  // The whole set, never a difference: 1 login, or 2 while a password is rotated, with distinct
-  // names.
+  // The whole set, never a difference: 1 login, or 2 while a password is rotated.
+  //
+  // PostgreSQL and MongoDB: two logins have distinct names. MySQL, MariaDB and Redis: they have one
+  // name and two passwords, and are then one login that accepts both, the first being its new one. The
+  // other form is refused for each engine.
+  //
+  // None of these three says which password opened a session. The open sessions of a login whose
+  // password changes stay when one of its passwords was accepted before, and end when none was: a
+  // leaked password is replaced by a single new one.
   repeated DatabaseLogin logins = 4;
+  // Redis only, and required there: the password of the engine's administrator, `shipkeep`, with the
+  // grammar of a login's. Redis cannot keep a login to the inside of its container, so this one has a
+  // password, which no application gets. The first ConfigureDatabase of a new database sets it. Refused
+  // for the others, whose administrator is let in from inside alone. MongoDB's has a password too, which
+  // is drawn in the container and kept on the volume: nobody gives it one.
+  string administrator_password = 5 [debug_redact = true];
 }
 
 // Replace the WireGuard peer set of the node.
@@ -618,6 +670,13 @@ message NodeFacts {
   // CIDR with its host part at zero, none inside another, in address order; at most 64, the lowest
   // kept. Empty from an agent that predates them.
   repeated string private_prefixes = 17;
+  // The kernel.org version that Ubuntu built its kernel from, such as `7.0.14` for
+  // `7.0.0-38-generic`: kernel_version keeps the first number of a series for as long as it lasts.
+  // Empty on any other system, and from an agent that predates it.
+  string kernel_upstream_version = 18;
+  // What the processor has, among what a database engine can need (ADR 0038): `avx` on amd64,
+  // `armv8.2-a` on arm64. Empty without it, and from an agent that predates it.
+  repeated string cpu_features = 19;
 }
 
 // What a machine is for (ADR 0028). The installer sets it in the agent's local configuration;
@@ -673,5 +732,8 @@ message ActionResult {
     google.protobuf.Duration duration = 3;
     // Parts of the upload, for a backup.
     uint32 parts = 4;
+    // Tables of the database: what a dump holds, or what a restore made. Absent when they were not
+    // counted, as when some were created or dropped during a dump.
+    optional uint32 tables = 5;
   }
 }

@@ -12,6 +12,7 @@ export default defineConfig(() => ({
     globals: true,
     environment: 'node',
     include: ['src/**/*.browser.spec.ts'],
+    globalSetup: ['src/test-temp.ts'],
     setupFiles: ['src/test-setup.integration.ts'],
     reporters: ['default'],
     testTimeout: 120_000,

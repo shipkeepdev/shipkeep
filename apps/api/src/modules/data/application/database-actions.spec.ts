@@ -1,14 +1,24 @@
 import { create, toBinary, toJsonString } from '@bufbuild/protobuf';
 import { Secret } from '@shipkeep/domain';
-import { type ActionRequest, ActionRequestSchema } from '@shipkeep/proto-ts';
+import {
+  type ActionRequest,
+  ActionRequestSchema,
+  DatabaseEngine,
+  RestartPolicy_Mode,
+} from '@shipkeep/proto-ts';
 
 import type { DatabaseStep } from '../domain/database-plan';
 
-import { databaseAction, type PlacedDatabase } from './database-actions';
+import {
+  databaseAction,
+  eraseScratchAction,
+  type PlacedDatabase,
+  restoreAction,
+} from './database-actions';
 
 const ID = '0190f5a8-7b1c-7e2d-8f3a-0123456789ab';
 const PASSWORD = 'fakePasswordOfLettersAndDigits0123456789abc';
-const STEPS: readonly DatabaseStep[] = [
+const STEPS: readonly Exclude<DatabaseStep, 'restore'>[] = [
   'network',
   'pull',
   'volume',
@@ -21,8 +31,6 @@ const STEPS: readonly DatabaseStep[] = [
 const placed: PlacedDatabase = {
   database: {
     id: ID,
-    organizationId: ID,
-    projectId: ID,
     environmentId: ID,
     name: 'billing-db',
     engine: 'postgresql',
@@ -31,31 +39,73 @@ const placed: PlacedDatabase = {
     cpuMillis: 1000,
     memoryBytes: 2 ** 30,
     diskBytes: 10 * 2 ** 30,
-    state: 'creating',
-    failure: null,
-    operation: 1,
-    operationAt: new Date(0),
-    createdAt: new Date(0),
-    updatedAt: new Date(0),
   },
   place: {
-    allocationId: ID,
-    nodeId: ID,
-    nodeName: 'edge-1',
-    nodeRemoved: false,
     container: 'sk-billing-db-0123456789ab-db',
     volume: 'sk-vol-0123456789ab-data',
+    volumeMade: false,
   },
   zone: 'production.shop.internal',
 };
+const mysql: PlacedDatabase = {
+  ...placed,
+  database: {
+    ...placed.database,
+    engine: 'mysql',
+    major: '8.4',
+    image: `mysql:8.4.13-oraclelinux9@sha256:${'d'.repeat(64)}`,
+  },
+};
+const mariadb: PlacedDatabase = {
+  ...placed,
+  database: {
+    ...placed.database,
+    engine: 'mariadb',
+    major: '11.8',
+    image: `mariadb:11.8.10-noble@sha256:${'e'.repeat(64)}`,
+  },
+};
+const redis: PlacedDatabase = {
+  ...placed,
+  database: {
+    ...placed.database,
+    engine: 'redis',
+    major: '8.2',
+    image: `redis:8.2.13-bookworm@sha256:${'f'.repeat(64)}`,
+  },
+};
+const mongodb: PlacedDatabase = {
+  ...placed,
+  database: {
+    ...placed.database,
+    engine: 'mongodb',
+    major: '9.0',
+    image: `mongo:9.0.9-resolute@sha256:${'9'.repeat(64)}`,
+  },
+};
+const ADMINISTRATOR = 'fakePasswordOfTheAdministrator0123456789abc';
 const routed = { subnet: '10.216.8.0/27', address: '10.216.8.2', named: true };
-const logins = [{ name: 'app', password: new Secret(PASSWORD) }];
+const logins = [{ name: 'app', password: new Secret(PASSWORD) }] as const;
 const all = (database: PlacedDatabase) =>
-  STEPS.map((step) => databaseAction(step, database, logins));
+  STEPS.map((step) =>
+    databaseAction(
+      step,
+      database,
+      logins,
+      database === redis ? new Secret(ADMINISTRATOR) : undefined,
+    ),
+  );
 const spec = (action: ActionRequest['action']) =>
   action.case === 'createContainer' ? action.value.spec : undefined;
 
 describe('the agent actions of a database (ADR 0038)', () => {
+  it('makes its volume once: later, one that is gone is never replaced by an empty one', () => {
+    const volume = (volumeMade: boolean) =>
+      databaseAction('volume', { ...placed, place: { ...placed.place, volumeMade } });
+    expect(volume(false)).toMatchObject({ case: 'ensureVolume', value: { mustExist: false } });
+    expect(volume(true)).toMatchObject({ case: 'ensureVolume', value: { mustExist: true } });
+  });
+
   it('runs one container on its volume, named on the ordinary network', () => {
     const container = spec(databaseAction('create', placed));
     expect(container).toMatchObject({
@@ -80,6 +130,98 @@ describe('the agent actions of a database (ADR 0038)', () => {
     );
   });
 
+  it('runs MySQL and MariaDB with their own command, port and volume', () => {
+    expect(spec(databaseAction('create', mysql))).toMatchObject({
+      imageRef: `mysql@sha256:${'d'.repeat(64)}`,
+      databaseEngine: DatabaseEngine.MYSQL,
+      command: expect.arrayContaining(['mysqld', '--skip-log-bin']) as string[],
+      ports: [{ containerPort: 3306, hostPort: 0 }],
+      mounts: [{ containerPath: '/var/lib/mysql' }],
+      shmBytes: 0n,
+    });
+    expect(spec(databaseAction('create', mariadb))).toMatchObject({
+      databaseEngine: DatabaseEngine.MARIADB,
+      command: expect.arrayContaining(['mariadbd', '--skip-log-bin']) as string[],
+    });
+    expect(spec(databaseAction('create', placed))?.command).toEqual([]);
+    // The newest first: the one these engines make the login's own.
+    const two = [
+      { name: 'app', password: new Secret(`${PASSWORD.slice(1)}2`) },
+      { name: 'app', password: new Secret(PASSWORD) },
+    ];
+    expect(databaseAction('configure', mysql, two).value).toMatchObject({
+      engine: DatabaseEngine.MYSQL,
+      logins: [{ name: 'app', password: `${PASSWORD.slice(1)}2` }, { password: PASSWORD }],
+    });
+  });
+
+  it('fills a database with what the archive must be, as its administrator in Redis alone', () => {
+    const s3Target = {
+      endpointHost: 's3.example.com',
+      objectKey: 'shipkeep/archive.dump.age',
+      identity: 'AGE-SECRET-KEY-PQ-1FAKE',
+      firstLine: 'shipkeep-backup 1',
+      partSizeBytes: 2n ** 24n,
+    };
+    const expected = { expectedSizeBytes: 5n, expectedSha256: 'b'.repeat(64) };
+    const restore = ({ database, place }: PlacedDatabase) =>
+      restoreAction(database, place, { s3Target, ...expected }, logins[0]);
+    expect(restore(placed)).toMatchObject({
+      case: 'restoreDatabase',
+      value: {
+        containerId: 'sk-billing-db-0123456789ab-db',
+        database: 'app',
+        ...expected,
+        s3Target: { ...s3Target, recipient: '', presignedUrl: '' },
+        // Nothing that would let the agent overwrite: it never does.
+        confirmationToken: '',
+      },
+    });
+    // The agent finds PostgreSQL's login by itself, and refuses one; the others ask for a password.
+    expect(restore(placed).value).not.toHaveProperty('login');
+    for (const database of [mysql, mariadb])
+      expect(restore(database).value).toMatchObject({
+        login: { name: 'app', password: PASSWORD },
+        administratorPassword: '',
+      });
+    const filled = restoreAction(
+      redis.database,
+      redis.place,
+      { s3Target, ...expected },
+      logins[0],
+      new Secret(ADMINISTRATOR),
+    );
+    expect(filled.value).toMatchObject({ administratorPassword: ADMINISTRATOR });
+    expect(filled.value).not.toHaveProperty('login');
+  });
+
+  it('runs Redis with its data on the volume, and its logins beside them', () => {
+    expect(spec(databaseAction('create', redis))).toMatchObject({
+      imageRef: `redis@sha256:${'f'.repeat(64)}`,
+      databaseEngine: DatabaseEngine.REDIS,
+      env: [],
+      command: expect.arrayContaining(['--include', '/data/shipkeep.con[f]']) as string[],
+      ports: [{ containerPort: 6379, hostPort: 0 }],
+      mounts: [{ containerPath: '/data' }],
+    });
+  });
+
+  it('runs MongoDB with its data on the volume, and nothing in the other one its image declares', () => {
+    for (const database of [mongodb, { ...mongodb, zone: '', scratch: true }])
+      expect(spec(databaseAction('create', database))).toMatchObject({
+        imageRef: `mongo@sha256:${'9'.repeat(64)}`,
+        databaseEngine: DatabaseEngine.MONGODB,
+        env: [],
+        command: expect.arrayContaining(['--oplogSize', '1024']) as string[],
+        mounts: [
+          { containerPath: '/data/db', source: { case: 'volumeName' } },
+          { containerPath: '/data/configdb', source: { case: 'tmpfs', value: { mode: 0o700 } } },
+        ],
+      });
+    for (const database of [placed, mysql, redis])
+      expect(spec(databaseAction('create', database))?.mounts).toHaveLength(1);
+  });
+
   it('leaves its names to the private network set on a routed network', () => {
     const on = { ...placed, routed };
     expect(databaseAction('network', on).value).toMatchObject({ subnet: routed.subnet });
@@ -92,16 +234,50 @@ describe('the agent actions of a database (ADR 0038)', () => {
     expect(container?.network).not.toBe(spec(databaseAction('create', placed))?.network);
   });
 
+  it('gives a restore test a container that nothing reaches, on a volume to throw away', () => {
+    const scratch = { ...placed, scratch: true, zone: '' };
+    expect(databaseAction('volume', scratch)).toMatchObject({
+      value: { scratch: true, mustExist: false, labels: {} },
+    });
+    expect(databaseAction('volume', placed)).toMatchObject({ value: { scratch: false } });
+    const container = spec(databaseAction('create', scratch));
+    expect(container).toMatchObject({
+      scratch: true,
+      network: '',
+      networkAliases: [],
+      ipv4Address: '',
+      dnsSearch: '',
+      ports: [],
+      labels: {},
+      restartPolicy: { mode: RestartPolicy_Mode.NEVER },
+    });
+    expect(spec(databaseAction('create', placed))).toMatchObject({
+      scratch: false,
+      restartPolicy: { mode: RestartPolicy_Mode.ALWAYS },
+    });
+    expect(eraseScratchAction(placed.place)).toMatchObject({
+      case: 'removeVolume',
+      value: { name: placed.place.volume, confirmationToken: '' },
+    });
+  });
+
   it('carries the password in ConfigureDatabase alone', () => {
-    for (const action of all(placed)) {
+    for (const action of [placed, mysql, mariadb, redis, mongodb].flatMap(all)) {
       const text = toJsonString(ActionRequestSchema, create(ActionRequestSchema, { action }));
-      expect(text.includes(PASSWORD), action.case).toBe(action.case === 'configureDatabase');
+      const configures = action.case === 'configureDatabase';
+      expect(text.includes(PASSWORD), action.case).toBe(configures);
+      const administered = configures && action.value.engine === DatabaseEngine.REDIS;
+      expect(text.includes(ADMINISTRATOR), action.case).toBe(administered);
     }
   });
 
   it('is what the agent accepts: the vectors its Go tests plan', async () => {
-    const lines = [placed, { ...placed, routed }]
+    const scratch = { ...placed, zone: '', scratch: true };
+    const test = (['volume', 'create'] as const).map((step) => databaseAction(step, scratch));
+    const mongoTest = databaseAction('create', { ...mongodb, zone: '', scratch: true });
+    const lines = [placed, { ...placed, routed }, mysql, mariadb, redis, mongodb]
       .flatMap(all)
+      .concat(eraseScratchAction(placed.place), test, mongoTest)
       .map((action) => {
         const bytes = toBinary(ActionRequestSchema, create(ActionRequestSchema, { action }));
         return `${String(action.case)} ${Buffer.from(bytes).toString('base64')}\n`;

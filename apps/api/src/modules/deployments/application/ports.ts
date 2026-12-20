@@ -43,6 +43,19 @@ export interface Leftovers {
   readonly routes: readonly { readonly nodeId: string; readonly deploymentId: string }[];
 }
 
+/** An application with containers that use a managed database, or that are about to (ADR 0038). */
+export interface ApplicationOfDatabase {
+  readonly id: string;
+  readonly name: string;
+  /** When the oldest of its placed replicas that refer to the database was placed. */
+  readonly replicasSince: Date | null;
+  /** Those replicas, and where each one is. */
+  readonly replicas: readonly { readonly allocationId: string; readonly nodeId: string }[];
+  readonly deploying: boolean;
+  /** Its last deployment with the trigger asked about, and why it did not succeed. */
+  readonly redeploy: { readonly startedAt: Date; readonly error: string | null } | null;
+}
+
 export const DEPLOYMENT_STORE = Symbol('DeploymentStore');
 /** Every method runs inside `runTenant` for the application's organization. */
 export interface DeploymentStore {
@@ -66,8 +79,11 @@ export interface DeploymentStore {
     now: Date,
     commitSha?: string | null,
   ): Promise<Release | undefined>;
-  /** Copies an earlier release as the next number (rollback); undefined on a concurrent insert. */
-  copyRelease(source: Release, actorId: string, now: Date): Promise<Release | undefined>;
+  /**
+   * Copies an earlier release as the next number; undefined on a concurrent insert. `actorId` is
+   * null for the system.
+   */
+  copyRelease(source: Release, actorId: string | null, now: Date): Promise<Release | undefined>;
   release(applicationId: string, releaseId: string): Promise<Release | undefined>;
   /** The application's newest release, undefined before its first. */
   latestRelease(applicationId: string): Promise<Release | undefined>;
@@ -76,6 +92,12 @@ export interface DeploymentStore {
    * that deployment was a stop, since nothing serves after it.
    */
   serving(applicationId: string): Promise<DeploymentRecord | undefined>;
+  /** Those of the environment that use this database, by name. */
+  usingDatabase(
+    environmentId: string,
+    database: string,
+    trigger: DeploymentTrigger,
+  ): Promise<ApplicationOfDatabase[]>;
   /** Succeeded deployments of these releases, which a successful rollback supersedes. */
   succeededOf(applicationId: string, releaseIds: readonly string[]): Promise<DeploymentRecord[]>;
   /** Inserts a queued deployment; undefined when another one is active (SPEC 4 invariant). */
@@ -233,12 +255,21 @@ export interface VolumeFilter {
 export interface RemovableVolume {
   readonly volume: OwnedVolume;
   readonly server: Pick<NodeRecord, 'status' | 'lastHeartbeatAt'>;
+  /** A restore that has not ended fills it, or may go back to it. */
+  readonly restoring: boolean;
 }
 
 export const VOLUME_COPIES = Symbol('VolumeCopies');
 /** The copies of volumes under way on servers (AgentActions); runs inside `runTenant`. */
 export interface VolumeCopies {
   copying(organizationId: string, nodeId: string, dockerName: string, now: Date): Promise<boolean>;
+  /** Whether a backup keeps what uses one of these volumes paused. */
+  pausing(
+    organizationId: string,
+    nodeId: string,
+    dockerNames: readonly string[],
+    now: Date,
+  ): Promise<boolean>;
 }
 
 export const VOLUME_STORE = Symbol('VolumeStore');
@@ -266,6 +297,7 @@ export interface VolumeStore {
   /** Forgets a removal that failed: the volume is used again. */
   attach(ids: readonly string[], now: Date): Promise<void>;
   resize(id: string, sizeBytes: number, now: Date): Promise<void>;
+  rename(id: string, name: string, now: Date): Promise<void>;
   detach(ids: readonly string[], now: Date): Promise<void>;
   /** Run under `runTenant(organizationId)`: a volume, whatever uses it. */
   find(organizationId: string, id: string): Promise<OwnedVolume | undefined>;

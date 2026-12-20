@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { OutputLine, LogLine } from './delivery-api';
 import {
+  leveled,
   lineKey,
   MAX_OUTPUT_LINES,
   MAX_LINES,
@@ -164,5 +165,116 @@ describe("a build's output (ADR 0032)", () => {
     expect(merged.lines).toHaveLength(MAX_OUTPUT_LINES);
     expect(merged.lines[0]).toEqual(built(2, 'x'));
     expect(merged.lines.at(-1)).toEqual(built(MAX_OUTPUT_LINES + 1, 'z'));
+  });
+});
+
+describe('the level of a line of a database (ADR 0038)', () => {
+  const at = '2026-12-19 14:03:21.123 UTC [27] ';
+
+  it('is read from the line, whose time is already shown, and says how it looks', () => {
+    for (const [line, level, tone] of [
+      ['LOG:  checkpoint starting: time', 'LOG', 'plain'],
+      ['NOTICE:  table "x" does not exist, skipping', 'NOTICE', 'plain'],
+      ['STATEMENT:  SELECT 1/0', 'STATEMENT', 'plain'],
+      ['WARNING:  there is already a transaction in progress', 'WARNING', 'warn'],
+      ['ERROR:  division by zero', 'ERROR', 'bad'],
+      ['FATAL:  password authentication failed for user "app"', 'FATAL', 'bad'],
+      ['PANIC:  could not write to file: No space left on device', 'PANIC', 'bad'],
+    ] as const) {
+      const text = line.slice(line.indexOf(':') + 1).trim();
+      expect(leveled(at + line)).toEqual({ level, tone, text });
+      expect(leveled(line)).toEqual({ level, tone, text });
+    }
+  });
+
+  it('is read from the lines of MySQL and MariaDB too, and of their images', () => {
+    for (const [line, level, tone, text] of [
+      [
+        '2026-12-19T16:05:23.283247Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.',
+        'WARNING',
+        'warn',
+        '[MY-010068] [Server] CA certificate ca.pem is self signed.',
+      ],
+      [
+        "2026-12-19T16:05:23.324551Z 0 [System] [MY-010931] [Server] /usr/sbin/mysqld: ready for connections. Version: '8.4.13'",
+        'SYSTEM',
+        'plain',
+        "[MY-010931] [Server] /usr/sbin/mysqld: ready for connections. Version: '8.4.13'",
+      ],
+      [
+        '2026-12-19T16:05:23.283247Z 12 [ERROR] [MY-012639] [InnoDB] Write to file ./app/t.ibd failed',
+        'ERROR',
+        'bad',
+        '[MY-012639] [InnoDB] Write to file ./app/t.ibd failed',
+      ],
+      [
+        "2026-12-19 16:06:37 7 [Warning] Access denied for user 'app'@'192.168.64.5' (using password: YES)",
+        'WARNING',
+        'warn',
+        "Access denied for user 'app'@'192.168.64.5' (using password: YES)",
+      ],
+      [
+        '2026-12-19  8:06:11 0 [Note] mariadbd: ready for connections.',
+        'NOTE',
+        'plain',
+        'mariadbd: ready for connections.',
+      ],
+      [
+        '2026-12-19 16:05:59+00:00 [Note] [Entrypoint]: Initializing database files',
+        'NOTE',
+        'plain',
+        '[Entrypoint]: Initializing database files',
+      ],
+      [
+        '7:M 19 Dec 2026 19:59:29.249 * Ready to accept connections tcp',
+        'NOTICE',
+        'plain',
+        'Ready to accept connections tcp',
+      ],
+      [
+        '7:C 19 Dec 2026 19:59:29.163 # WARNING Memory overcommit must be enabled!',
+        'WARNING',
+        'warn',
+        'WARNING Memory overcommit must be enabled!',
+      ],
+      ['184:C 9 Dec 2026 09:09:29.163 . a detail', 'DEBUG', 'plain', 'a detail'],
+    ] as const)
+      expect(leveled(line)).toEqual({ level, tone, text });
+  });
+
+  it('is nothing on a line without one, which stays whole', () => {
+    for (const line of [
+      '',
+      'PostgreSQL Database directory appears to contain a database; Skipping initialization',
+      "\tFROM orders WHERE note = 'ERROR:  not one'",
+      'an application wrote FATAL: here',
+      'ERRORS: 3',
+      '[ERROR] an application wrote this',
+      '2026-12-19 16:06:11 0 [Debug] mariadbd: not a level',
+      '7:M 19 Dec 2026 19:59:29.249 ! not one of Redis',
+      '# a title an application wrote',
+      '{"level":"info","msg":"an application wrote this"}',
+      '{"t":{"$date":"2026-12-20T00:10:11.123+00:00"},"s":"I",  "c":"NETWORK",  "id":22943,"ctx":"lis',
+      '{"t":{"$date":"2026-12-20T00:10:11.123+00:00"},"s":"X","c":"NETWORK","msg":"no level of it"}',
+      `${at}nothing known: 3`,
+      `${'2026-'.repeat(4000)}LOG: x`,
+    ])
+      expect(leveled(line)).toEqual({ level: null, tone: 'plain', text: line });
+  });
+
+  it('reads what MongoDB writes as JSON', () => {
+    const line = (rest: string) => `{"t":{"$date":"2026-12-20T00:10:11.123+00:00"},${rest}}`;
+    expect(
+      leveled(
+        line(
+          '"s":"W",  "c":"CONTROL",  "id":22120,   "ctx":"initandlisten","msg":"Access control is off","attr":{"n":1},"tags":["startupWarnings"]',
+        ),
+      ),
+    ).toEqual({ level: 'WARNING', tone: 'warn', text: 'CONTROL: Access control is off {"n":1}' });
+    expect(
+      ['I', 'E', 'F', 'D2'].map(
+        (s) => leveled(line(`"s":"${s}","c":"REPL","id":1,"ctx":"x","msg":"said"`)).level,
+      ),
+    ).toEqual(['INFO', 'ERROR', 'FATAL', 'DEBUG']);
   });
 });

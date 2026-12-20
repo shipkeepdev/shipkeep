@@ -56,6 +56,7 @@ Node.js 22 (`.nvmrc`), pnpm 11, Nx, Go 1.26.12+ (three modules in one workspace,
 | Go tests              | `go test ./agent/... ./cli/... ./lib/...`                             |
 | Go lint               | `golangci-lint run ./agent/... ./cli/... ./lib/...`                   |
 | Integration tests     | `pnpm test:integration` (real PostgreSQL through Testcontainers)      |
+| Real server tests     | `pnpm test:server` (the Go agent, this machine's Docker and Caddy)    |
 | Browser tests         | `pnpm test:browser` (Chromium against the production build)           |
 | Prisma CLI            | `pnpm prisma <command>`                                               |
 | Run the control plane | `pnpm dev` (API, web and PostgreSQL)                                  |

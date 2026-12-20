@@ -15,6 +15,8 @@ description: Organizations, projects, environments, servers, applications, relea
 
   Compose applications are planned.
 
+- **Database**: a PostgreSQL, MySQL, MariaDB, Redis or MongoDB server inside an environment, which Shipkeep creates, backs up and restores. It runs on one server, with its data in a volume. Applications name it under `databases` in their `shipkeep.yml`, and receive its connection string. See [Databases](/guides/databases/).
+
 ## From a configuration to running containers
 
 - **Release**: an immutable pair of an image digest and the configuration resolved for it, with the commit it was read at for an application from GitHub. Every deployment of a new configuration or a new image makes a release, which you can return to later.
@@ -31,7 +33,7 @@ description: Organizations, projects, environments, servers, applications, relea
   - Each deployment stops the previous release before it starts the new one, so that two never write the same files. Visitors see a maintenance page meanwhile. If the new release fails, the previous one starts again, with the files as they are: a deployment never takes data back.
   - Removing the entry, or deleting the application, deletes no file: the volume stays on its server.
   - `shipkeep volume list` shows what stayed, with its size, and `shipkeep volume remove` deletes one with its files, once nothing uses it and its exact name is given. Nothing brings them back.
-  - Volumes are not backed up yet, and moving one to another server is planned.
+  - `backup`, beside its name, copies it to an S3 storage of yours on a schedule. A backup can be restored in place or on another server, which is how such an application moves. See [Keep files](/guides/application-volumes/).
 - **Rollback**: deploys an earlier release that succeeded, the same way, with its image and its configuration. It builds nothing and does not run the release command again.
   - For an application from GitHub, the installation's registry keeps the images of the six releases most recently deployed with success, and of any release a deployment still runs. A daily job removes the others.
   - A rollback to a release whose image was removed is not refused up front: it fails when a server has to pull the image and does not hold it already, and the release that serves keeps serving.

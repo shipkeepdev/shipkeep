@@ -74,6 +74,37 @@ export class PrismaAgentActionStore implements AgentActionStore {
     });
   }
 
+  async requestCancel(
+    organizationId: string,
+    id: string,
+    kinds: readonly ActionKind[],
+    now: Date,
+  ): Promise<void> {
+    await this.database.client.agentAction.updateMany({
+      where: {
+        id,
+        organizationId,
+        kind: { in: [...kinds] },
+        state: { in: UNFINISHED },
+        cancelRequestedAt: null,
+      },
+      data: { cancelRequestedAt: now },
+    });
+  }
+
+  async givenUp(organizationId: string, nodeId: string): Promise<string[]> {
+    const rows = await this.database.client.agentAction.findMany({
+      where: {
+        organizationId,
+        nodeId,
+        state: { in: UNFINISHED },
+        cancelRequestedAt: { not: null },
+      },
+      select: { id: true },
+    });
+    return rows.map(({ id }) => id);
+  }
+
   async findByKey(
     organizationId: string,
     nodeId: string,
@@ -162,11 +193,12 @@ export class PrismaAgentActionStore implements AgentActionStore {
         OR: [
           { state: { in: UNFINISHED }, deadline: { gt: now } },
           // Expired, and the agent has not said how it ended: delivered for recovery only. Setting
-          // a database's logins has nothing to undo, and its passwords are gone by then.
+          // a database's logins has nothing to undo, nor has a restore, and their secrets are gone
+          // by then.
           {
             state: 'expired',
             error: null,
-            kind: { not: 'configureDatabase' },
+            kind: { notIn: ['configureDatabase', 'restoreDatabase', 'restoreVolume'] },
             deadline: { gt: new Date(now.getTime() - RECOVERY_WINDOW_MS) },
           },
         ],
@@ -300,7 +332,7 @@ export class PrismaAgentActionStore implements AgentActionStore {
       purpose(row.id),
       Buffer.from(row.payloadEnc),
     );
-    const { payloadEnc: _encrypted, ...columns } = row;
+    const { payloadEnc: _encrypted, cancelRequestedAt: _givenUp, ...columns } = row;
     return {
       ...columns,
       payload: new Uint8Array(payload),

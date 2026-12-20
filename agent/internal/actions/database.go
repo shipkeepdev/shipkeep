@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -21,26 +20,8 @@ import (
 // it, from ContainerSpec.database_engine, and it runs an engine's client in no container without it.
 const DatabaseLabel = "sk.database"
 
-// databaseEngines are the engines this agent knows, by the name their containers are marked with.
-var databaseEngines = map[agentv1.DatabaseEngine]string{agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL: "postgresql"}
-
-// errEngine: an engine of the contract, or of a later one, that this agent cannot handle yet.
-var errEngine = errors.New("database engine not supported by this agent")
-
-// engineName is the name of an engine this agent handles.
-func engineName(engine agentv1.DatabaseEngine) (string, error) {
-	if engine == agentv1.DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED {
-		return "", errInput
-	}
-	name, known := databaseEngines[engine]
-	if !known {
-		return "", errEngine
-	}
-	return name, nil
-}
-
 const (
-	// maxDatabaseLogins: one, and a second while a password is rotated.
+	// maxDatabaseLogins: one, and a second, or a second password of it, while one is rotated.
 	maxDatabaseLogins = 2
 	// maxDatabaseOutput is what a client may print: its script ends with one word.
 	maxDatabaseOutput = 4 << 10
@@ -48,6 +29,8 @@ const (
 	causeDatabaseNotReady = "database_not_ready"
 	// causeDatabaseMissing: the engine answers, and has no database of that name.
 	causeDatabaseMissing = "database_missing"
+	// causeDatabaseDenied: the engine answers, and takes another password of its administrator.
+	causeDatabaseDenied = "database_denied"
 )
 
 var (
@@ -67,14 +50,22 @@ type databaseLogin struct {
 
 // WithDatabases handles the actions on managed databases (ADR 0038): the engine's own client, run
 // through engine inside the database's container.
-func WithDatabases(engine ExecEngine) Option {
+func WithDatabases(engine DatabaseHost) Option {
 	return func(o *handlerOptions) {
 		o.databases = &databaseSettings{engine: engine, timeout: 2 * time.Minute, readiness: time.Minute, poll: time.Second, ending: 10 * time.Second, closing: 10 * time.Minute}
 	}
 }
 
+// DatabaseHost is the Docker a database runs in.
+type DatabaseHost interface {
+	ExecEngine
+	// ReadArchive and WriteArchive read and unpack files of a container, which may be stopped.
+	ReadArchive(ctx context.Context, id, path string) (io.ReadCloser, error)
+	WriteArchive(ctx context.Context, id, path string, archive io.Reader) error
+}
+
 type databaseSettings struct {
-	engine ExecEngine
+	engine DatabaseHost
 	// timeout bounds an action on a database, which holds up the server's other actions; readiness
 	// is how long it waits for a database that starts, trying every poll.
 	timeout, readiness, poll time.Duration
@@ -98,49 +89,70 @@ func (s *databaseSettings) handler() Handler {
 // alone: 32 random bytes in each password make it useless for guessing one.
 func configureDatabase(settings *databaseSettings, action *agentv1.ConfigureDatabase) (journal.Plan, error) {
 	ref, database := action.GetContainerId(), action.GetDatabase()
-	engine, err := engineName(action.GetEngine())
+	engine, err := knownEngine(action.GetEngine(), action.GetAdministratorPassword())
 	if err != nil {
 		return journal.Plan{}, err
 	}
-	logins, err := databaseLogins(action)
+	logins, err := databaseLogins(engine, database, action.GetLogins())
 	if err != nil || !containerRef.MatchString(ref) {
 		return journal.Plan{}, errInput
 	}
 	return journal.Plan{Version: "configure-database-v1", Steps: []journal.Step{{
 		Name: "configure",
-		// The script sets a state, whatever it finds: an agent that stopped in the middle repeats it.
+		// It sets a state, whatever it finds: an agent that stopped in the middle repeats it.
 		RetrySafe: true,
 		Apply: func(ctx context.Context) (journal.Outcome, error) {
-			return settings.configure(ctx, ref, engine, func() ([]byte, error) { return postgresScript(database, logins) })
+			if lending, lends := engine.(lendingEngine); lends && lending.configuresAlone() {
+				// No copy starts meanwhile either.
+				_, done, err := settings.copied(ctx, ref, engine)
+				if err != nil {
+					return journal.Outcome{}, err
+				}
+				defer done()
+			}
+			return settings.ask(ctx, ref, engine, func(ctx context.Context, client databaseClient) error {
+				return engine.configure(ctx, client, database, logins)
+			})
 		},
-		// The logins change in one transaction. What follows it only removes what it closed, and
-		// the next run does it again: there is nothing to undo.
+		// The new set is in force as a whole or not at all, or the login is closed until the next
+		// run: there is nothing to undo.
 		Compensate: func(context.Context) error { return nil },
 	}}}, nil
 }
 
-// databaseLogins validates the database's name and its logins, against the names PostgreSQL keeps.
-func databaseLogins(action *agentv1.ConfigureDatabase) ([]databaseLogin, error) {
-	database, input := action.GetDatabase(), action.GetLogins()
-	if !databaseName.MatchString(database) || postgresKeeps(database) || len(input) == 0 || len(input) > maxDatabaseLogins {
+// databaseLogins validates a whole set of logins of database.
+func databaseLogins(engine databaseEngine, database string, input []*agentv1.DatabaseLogin) ([]databaseLogin, error) {
+	if !validDatabase(engine, database) || len(input) == 0 || len(input) > maxDatabaseLogins {
 		return nil, errInput
 	}
 	logins := make([]databaseLogin, 0, len(input))
-	for _, login := range input {
-		name := login.GetName()
-		if !databaseName.MatchString(name) || postgresKeeps(name) || name == postgresOwner(database) ||
-			slices.ContainsFunc(logins, func(other databaseLogin) bool { return other.name == name }) ||
-			!databasePassword.MatchString(login.GetPassword()) {
-			return nil, errInput
+	for _, one := range input {
+		login, err := validLogin(engine, one)
+		if err != nil {
+			return nil, err
 		}
-		logins = append(logins, databaseLogin{name: name, password: secret.NewString(login.GetPassword())})
+		logins = append(logins, login)
+	}
+	if !engine.accepts(database, logins) {
+		return nil, errInput
 	}
 	return logins, nil
 }
 
-// configure runs the engine's client with the script in the database's container, and waits for a
-// database that starts.
-func (s *databaseSettings) configure(ctx context.Context, ref, engine string, script func() ([]byte, error)) (journal.Outcome, error) {
+func validDatabase(engine databaseEngine, name string) bool {
+	return databaseName.MatchString(name) && !engine.keeps(name)
+}
+
+func validLogin(engine databaseEngine, login *agentv1.DatabaseLogin) (databaseLogin, error) {
+	if !databaseName.MatchString(login.GetName()) || engine.keeps(login.GetName()) || !databasePassword.MatchString(login.GetPassword()) {
+		return databaseLogin{}, errInput
+	}
+	return databaseLogin{name: login.GetName(), password: secret.NewString(login.GetPassword())}, nil
+}
+
+// ask puts a question to the engine of the database ref names, through its own client, and puts it
+// again while the database starts.
+func (s *databaseSettings) ask(ctx context.Context, ref string, engine databaseEngine, question func(context.Context, databaseClient) error) (journal.Outcome, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	patience := time.Now().Add(s.readiness)
@@ -149,15 +161,8 @@ func (s *databaseSettings) configure(ctx context.Context, ref, engine string, sc
 		if err != nil {
 			return journal.Outcome{}, err
 		}
-		input, err := script()
-		if err != nil {
-			return journal.Outcome{}, err
-		}
-		output, code, err := s.run(ctx, container.ID, postgresClient(), input)
-		if err != nil {
-			return journal.Outcome{}, err
-		}
-		if err = postgresAnswer(output, code); err == nil {
+		client := databaseClient{settings: s, container: container.ID, config: engine.client()}
+		if err = question(ctx, client); err == nil {
 			return journal.Outcome{ResourceID: container.ID}, nil
 		}
 		if !errors.Is(err, errDatabaseStarting) {
@@ -166,22 +171,20 @@ func (s *databaseSettings) configure(ctx context.Context, ref, engine string, sc
 		if time.Now().After(patience) {
 			return journal.Outcome{}, causeError{cause: causeDatabaseNotReady}
 		}
-		select {
-		case <-time.After(s.poll):
-		case <-ctx.Done():
-			return journal.Outcome{}, fmt.Errorf("wait for the database: %w", ctx.Err())
+		if err := client.pause(ctx); err != nil {
+			return journal.Outcome{}, fmt.Errorf("wait for the database: %w", err)
 		}
 	}
 }
 
 // database is the running container ref names, when Shipkeep created it as a database of engine. One that
 // does not run comes with the error, for its state.
-func (s *databaseSettings) database(ctx context.Context, ref, engine string) (docker.Container, error) {
+func (s *databaseSettings) database(ctx context.Context, ref string, engine databaseEngine) (docker.Container, error) {
 	container, err := managedExecTarget(ctx, s.engine, ref)
 	switch {
 	case err != nil:
 		return docker.Container{}, err
-	case container.Config.Labels[DatabaseLabel] != engine:
+	case container.Config.Labels[DatabaseLabel] != engine.name():
 		return docker.Container{}, errNotDatabase
 	case !container.State.Running || container.State.Status != "running":
 		return container, causeError{cause: causeDatabaseNotReady}
@@ -190,9 +193,9 @@ func (s *databaseSettings) database(ctx context.Context, ref, engine string) (do
 }
 
 // run runs a client in the container with input on its standard input, and returns what it printed
-// on its standard output and its exit code. What it printed as errors is counted and dropped: no
+// on its standard output, at most limit, and its exit code. What it printed as errors is counted and dropped: no
 // error of the agent repeats a client's words.
-func (s *databaseSettings) run(ctx context.Context, container string, client docker.ExecConfig, input []byte) (string, int, error) {
+func (s *databaseSettings) run(ctx context.Context, container string, client docker.ExecConfig, input []byte, limit int) (string, int, error) {
 	instance, err := s.engine.CreateExec(ctx, container, client)
 	if err != nil {
 		return "", 0, fmt.Errorf("create the database client: %w", err)
@@ -207,14 +210,14 @@ func (s *databaseSettings) run(ctx context.Context, container string, client doc
 	_ = attached.CloseStdin()
 	var output strings.Builder
 	for read := 0; ; {
-		kind, data, err := attached.Next(maxDatabaseOutput)
+		kind, data, err := attached.Next(min(limit, dumpChunk))
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
 			return "", 0, fmt.Errorf("read the database client: %w", errors.Join(err, ctx.Err()))
 		}
-		if read += len(data); read > maxDatabaseOutput {
+		if read += len(data); read > limit {
 			return "", 0, errors.New("the database client printed too much")
 		}
 		if kind == docker.Stdout {

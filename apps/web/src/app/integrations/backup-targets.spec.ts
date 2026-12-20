@@ -109,6 +109,7 @@ describe('S3 storages of an organization', () => {
     harness = await RouterTestingHarness.create();
   });
   afterEach(() => {
+    localStorage.removeItem('shipkeep-lang');
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -172,7 +173,7 @@ describe('S3 storages of an organization', () => {
   }
   const added = { ...paris, id: 'new', name: 'backups-new', bucket: 'acme-new' };
 
-  it('lists each storage as the mockup does, and says that no backup is made yet', async () => {
+  it('lists each storage as the mockup does, and no longer says that no backup is made', async () => {
     await open();
     expect(element().querySelector('.sidenav-item[aria-current="page"]')?.textContent).toContain(
       'S3 storage',
@@ -185,7 +186,7 @@ describe('S3 storages of an organization', () => {
     expect(rows[0]).toContain('no environment');
     for (const part of ['backups-par', 'default', 'every environment', 'tested'])
       expect(rows[1]).toContain(part);
-    expect(text()).toContain('No backup is made yet');
+    expect(text()).not.toContain('No backup is made yet');
     expect(element().querySelector('input[type="password"]')).toBeNull();
   });
 
@@ -266,6 +267,19 @@ describe('S3 storages of an organization', () => {
     expect(text()).toContain('Save the recovery key of backups-new');
   });
 
+  it('names the actions that uploads in several parts need', async () => {
+    await open();
+    await fillNew();
+    for (const [code, action] of [
+      ['backup_target_list_refused', 's3:ListBucketMultipartUploads'],
+      ['backup_target_abort_refused', 's3:AbortMultipartUpload'],
+    ]) {
+      answers = [problem(400, code)];
+      await submit();
+      expect(alert(), code).toContain(action);
+    }
+  });
+
   it('tells what to do when the answer with the recovery key was lost', async () => {
     await open();
     await fillNew();
@@ -333,6 +347,21 @@ describe('S3 storages of an organization', () => {
       { path: `${TARGETS}/${COLD}/remove`, body: { confirmation: 'signed' } },
     ]);
     expect(element().querySelectorAll('[role="group"]')).toHaveLength(1);
+  });
+
+  it.each([
+    ['backup_target_in_use', 'La suppression attend'],
+    ['backup_target_scheduled', 'Retirez leurs planifications'],
+  ])('says in French what still needs a storage: %s', async (code, shown) => {
+    TestBed.inject(I18n).use('fr');
+    await open();
+    await click('Gérer backups-cold');
+    await click('Supprimer');
+    fill('confirm-name', 'backups-cold');
+    harness.fixture.detectChanges();
+    answers = [problem(409, code)];
+    await click('Supprimer le stockage');
+    expect(alert()).toContain(shown);
   });
 
   it('tells a member that administrators manage them, and offers nothing', async () => {

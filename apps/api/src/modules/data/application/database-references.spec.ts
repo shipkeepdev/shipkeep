@@ -14,13 +14,14 @@ const config = (...databases: { ref: string; env: string }[]): ShipkeepConfig =>
 });
 const stored = (name: string) =>
   ({
-    database: { ...environment, id: `id-${name}`, name, state: 'running' },
+    database: { ...environment, id: `id-${name}`, name, engine: 'postgresql', state: 'running' },
     place: { allocationId: `a-${name}`, nodeId: 'n1', nodeName: 'edge-1', nodeRemoved: false },
     observed: null,
   }) as unknown as StoredDatabase;
 const login = (password: string, retiredAt: Date | null = null): DatabaseLogin => ({
   name: 'app',
   password: new Secret(password),
+  givenFrom: new Date(0),
   retiredAt,
 });
 
@@ -77,6 +78,17 @@ describe('the databases of a configuration (ADR 0038)', () => {
       ['B', 'postgresql://app:current@main.prod.shop.internal:5432/app'],
       ['C', 'postgresql://app:audited@audit.prod.shop.internal:5432/app'],
     ]);
+  });
+
+  it('give no container a login the engine may not know yet', async () => {
+    const pending = { ...login('pending'), givenFrom: null };
+    const { subject } = references({ 'id-main': [pending, login('current')] });
+    const connections = await subject.connections(
+      environment,
+      config({ ref: 'main', env: 'A' }),
+      'prod.shop.internal',
+    );
+    expect(connections.get('A')?.expose()).toContain(':current@');
   });
 
   it('refuse a container whose database, or its login, is gone', async () => {

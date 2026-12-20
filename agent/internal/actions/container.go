@@ -1,6 +1,8 @@
 package actions
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -37,7 +39,7 @@ func (e nameTakenError) Cause() string { return causeContainerNameTaken }
 
 // createContainer creates (never starts) a container from a fully validated spec. A replay finds
 // the same container through its name and fingerprint; a different spec under the same name fails.
-func createContainer(engine Engine, spec *agentv1.ContainerSpec, workloads Workloads) (journal.Plan, error) {
+func createContainer(engine Engine, spec *agentv1.ContainerSpec, workloads Workloads, host DatabaseHost) (journal.Plan, error) {
 	name, config, err := containerConfig(spec, workloads)
 	if err != nil {
 		return journal.Plan{}, err
@@ -54,11 +56,19 @@ func createContainer(engine Engine, spec *agentv1.ContainerSpec, workloads Workl
 			existing, err := engine.Container(ctx, name)
 			switch {
 			case err == nil:
-				return reuse(existing, fingerprint)
+				outcome, err := reuse(existing, fingerprint)
+				if err != nil {
+					return outcome, err
+				}
+				// An agent may have stopped between the container and what its engine wants to find.
+				return outcome, seedDatabase(ctx, host, existing.ID, spec.GetDatabaseEngine())
 			case !errors.Is(err, docker.ErrNotFound):
 				return journal.Outcome{}, fmt.Errorf("inspect container: %w", err)
 			}
 			if err := imageVolumesMounted(ctx, engine, config); err != nil {
+				return journal.Outcome{}, err
+			}
+			if err := scratchMounts(ctx, engine, config); err != nil {
 				return journal.Outcome{}, err
 			}
 			if err := onRoutedNetwork(ctx, engine, &config); err != nil {
@@ -68,7 +78,7 @@ func createContainer(engine Engine, spec *agentv1.ContainerSpec, workloads Workl
 			if err != nil {
 				return journal.Outcome{}, fmt.Errorf("create container: %w", err)
 			}
-			return journal.Outcome{ResourceID: id}, nil
+			return journal.Outcome{ResourceID: id}, seedDatabase(ctx, host, id, spec.GetDatabaseEngine())
 		},
 		// Undo only what this plan created: a managed container carrying this exact fingerprint.
 		Compensate: func(ctx context.Context) error {
@@ -88,6 +98,46 @@ func createContainer(engine Engine, spec *agentv1.ContainerSpec, workloads Workl
 			return nil
 		},
 	}}}, nil
+}
+
+// seedDatabase writes what an engine wants on its volume before it starts, in a container that never
+// ran, and only when the volume does not have it: a key that changed would keep the engine out of its
+// own data.
+func seedDatabase(ctx context.Context, host DatabaseHost, id string, kind agentv1.DatabaseEngine) error {
+	seeded, wants := databaseEngines[kind].(seededEngine)
+	switch {
+	case !wants:
+		return nil
+	case host == nil:
+		return errEngine
+	}
+	file, err := seeded.seed()
+	if err != nil {
+		return err
+	}
+	there, err := host.ReadArchive(ctx, id, file.path)
+	if err == nil {
+		return there.Close() //nolint:wrapcheck // it is there, which is all that was asked
+	}
+	if !errors.Is(err, docker.ErrNotFound) {
+		return fmt.Errorf("look for the engine's file: %w", err)
+	}
+	var archive bytes.Buffer
+	files := tar.NewWriter(&archive)
+	header := &tar.Header{Typeflag: tar.TypeReg, Name: path.Base(file.path), Mode: int64(file.mode), Uid: file.owner, Gid: file.owner, Size: int64(len(file.data))}
+	if err := files.WriteHeader(header); err != nil {
+		return fmt.Errorf("write the engine's file: %w", err)
+	}
+	if _, err := files.Write(file.data); err != nil {
+		return fmt.Errorf("write the engine's file: %w", err)
+	}
+	if err := files.Close(); err != nil {
+		return fmt.Errorf("write the engine's file: %w", err)
+	}
+	if err := host.WriteArchive(ctx, id, path.Dir(file.path), &archive); err != nil {
+		return fmt.Errorf("write the engine's file: %w", err)
+	}
+	return nil
 }
 
 func reuse(existing docker.Container, fingerprint string) (journal.Outcome, error) {

@@ -1,6 +1,8 @@
 import { type ShipkeepConfig, volumePath } from '@shipkeep/config-schema';
 import { ConflictError, type PlacementRejection, usageLevel } from '@shipkeep/domain';
 
+import type { BackupStanding } from '../../backups/domain/backups-row';
+
 import { sizeBytes } from './container-plan';
 import { type RemovalAsked, volumeRemoval } from './volume-removal';
 
@@ -34,6 +36,18 @@ interface Named {
   readonly id: string;
   readonly name: string;
 }
+/**
+ * What a restore has to do with a volume that nothing serves from: it `fills` it now, it `failed`
+ * and left it, or it `replaced` it with the restored data (ADR 0038, section 7).
+ */
+export const VOLUME_RESTORES = ['fills', 'failed', 'replaced'] as const;
+export interface VolumeRestore {
+  readonly what: (typeof VOLUME_RESTORES)[number];
+  readonly backupId: string;
+  /** When it ended, or was asked while it runs. */
+  readonly at: Date;
+}
+
 /** A volume with whose it is, as its server's page and the Overview show it. */
 export interface OwnedVolume extends StoredVolume {
   /** Both null once the one it belonged to is deleted: it is then detached. */
@@ -41,6 +55,37 @@ export interface OwnedVolume extends StoredVolume {
   readonly database: Named | null;
   readonly project: Named;
   readonly environment: Named;
+  /** Its backups; null for a database's, whose backups are its own. */
+  readonly backup: BackupStanding | null;
+  /** Why it is there, when a restore left it detached; null for any other. */
+  readonly restore: VolumeRestore | null;
+}
+
+/** A volume that a deployment fills from a backup, to take the place of the one of that name. */
+export interface RestoredVolume {
+  readonly restoreId: string;
+  /** `volumes[].name`, of the one it replaces once the deployment serves. */
+  readonly name: string;
+  readonly volumeId: string;
+  /** Its server has the data. */
+  readonly restored: boolean;
+}
+
+/**
+ * The application's volumes as the deployment that restores some sees them: each has the name of the
+ * one it replaces, which keeps it for everyone else until that deployment serves.
+ */
+export function withRestored(
+  stored: readonly StoredVolume[],
+  restoring: readonly RestoredVolume[],
+): StoredVolume[] {
+  const names = new Map(restoring.map(({ volumeId, name }) => [volumeId, name]));
+  const replaced = new Set(names.values());
+  return stored.flatMap((volume) => {
+    const name = names.get(volume.id);
+    if (name !== undefined) return [{ ...volume, name }];
+    return replaced.has(volume.name) ? [] : [volume];
+  });
 }
 
 /** One of a release's `volumes`, as its containers mount it. */
@@ -51,6 +96,8 @@ export interface ReleaseVolume {
   readonly dockerName: string | null;
   /** Its server made it before: when it is gone there, its data is too, and nothing starts. */
   readonly made: boolean;
+  /** The restore that fills it, until its server has the data. */
+  readonly restoreId?: string;
 }
 
 /**
@@ -68,15 +115,18 @@ export function releaseVolumes(
   config: ShipkeepConfig,
   stored: readonly StoredVolume[],
   nodeId: string | undefined,
+  restoring: readonly RestoredVolume[] = [],
 ): ReleaseVolume[] {
   return (config.volumes ?? []).map(({ name, path }) => {
     const found = stored.find((volume) => volume.name === name);
     const ready = found && found.nodeId === nodeId && found.detachedAt === null;
+    const restore = restoring.find(({ volumeId, restored }) => volumeId === found?.id && !restored);
     return {
       name,
       path: volumePath(path),
       dockerName: ready ? found.dockerName : null,
       made: found !== undefined && found.madeAt !== null,
+      ...(restore ? { restoreId: restore.restoreId } : {}),
     };
   });
 }

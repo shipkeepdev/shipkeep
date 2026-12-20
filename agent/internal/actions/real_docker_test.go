@@ -75,7 +75,7 @@ func newRealAgent(t *testing.T, extra map[string]Handler) *realAgent {
 	tasks := &taskSink{}
 	// A private network that is always ready: its own tests cover the firewall and the DNS, this
 	// one Docker's side of a routed network (ADR 0034).
-	handlers := DockerHandlers(recording, acceptAll{}, store, WithoutEgressCheck(), WithTaskLines(tasks), WithPrivateNetwork(&fakeNetwork{}))
+	handlers := DockerHandlers(recording, acceptAll{}, store, WithoutEgressCheck(), WithTaskLines(tasks), WithPrivateNetwork(&fakeNetwork{}), WithDatabases(DockerExec(engine)))
 	for kind, handler := range extra {
 		handlers[kind] = handler
 	}

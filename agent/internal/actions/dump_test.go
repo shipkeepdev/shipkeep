@@ -54,12 +54,13 @@ type dumpRun struct {
 	code   int
 	// cut ends the output with an error; unknown leaves the exit code out; endless never ends.
 	cut, unknown, endless bool
-	// during runs once the first chunk was read.
+	// during runs once the first chunk was read. A dump that lasts then prints nothing until it is stopped.
 	during func()
+	lasts  bool
 }
 
 func newDumpEngine(dump dumpRun) *dumpEngine {
-	return &dumpEngine{fakeDatabase: databaseEngine(ready), dump: dump, asked: ready}
+	return &dumpEngine{fakeDatabase: fakeEngineOf(ready), dump: dump, asked: ready}
 }
 
 func (e *dumpEngine) note(event string) {
@@ -76,7 +77,7 @@ func (e *dumpEngine) seen() []string {
 
 func (e *dumpEngine) CreateExec(ctx context.Context, ref string, config docker.ExecConfig) (docker.ExecInstance, error) {
 	instance, err := e.fakeDatabase.CreateExec(ctx, ref, config)
-	if config.Argv[0] == "pg_dump" {
+	if strings.HasSuffix(config.Argv[0], "dump") {
 		instance.ID = strings.Repeat("d", 64)
 	}
 	return instance, err
@@ -138,6 +139,10 @@ func (d *fakeDump) Next(int) (int, []byte, error) {
 	}
 	if d.read == 1 && d.run.during != nil {
 		d.run.during()
+		if d.run.lasts {
+			<-d.ctx.Done()
+			return 0, nil, d.ctx.Err()
+		}
 	}
 	if d.read < len(d.run.chunks) {
 		d.read++
@@ -183,6 +188,11 @@ func (a *fakeArchiver) Upload(ctx context.Context, job transfer.Job, source tran
 	return transfer.Result{Size: int64(a.archive.Len()), SHA256: strings.Repeat("ab", 32), Parts: 2, Duration: 3 * time.Second}, nil
 }
 
+// Download is not this file's: restore_test.go has an archiver that gives one back.
+func (a *fakeArchiver) Download(context.Context, transfer.Restore, transfer.Sink) (transfer.Result, error) {
+	return transfer.Result{}, errors.New("a dump reads nothing back")
+}
+
 func dumpRequest(key string) *agentv1.ActionRequest {
 	return &agentv1.ActionRequest{
 		ActionId: testID, IdempotencyKey: key, LeaseEpoch: 3, DeadlineUnixMs: time.Now().Add(time.Minute).UnixMilli(),
@@ -196,17 +206,17 @@ func dumpRequest(key string) *agentv1.ActionRequest {
 	}
 }
 
-func dumpDispatcher(store Executor, engine ExecEngine, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
+func dumpDispatcher(store Executor, engine DatabaseHost, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
 	return dumpDispatcherWithin(30*time.Second, store, engine, archiver, locks)
 }
 
 // dumpDispatcherWithin gives the end of a dump's sessions only that long.
-func dumpDispatcherWithin(closing time.Duration, store Executor, engine ExecEngine, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
+func dumpDispatcherWithin(closing time.Duration, store Executor, engine DatabaseHost, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
 	settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 20 * time.Millisecond, poll: time.Millisecond, ending: 20 * time.Millisecond, closing: closing, archiver: archiver, locks: locks}
 	return &Dispatcher{Journal: store, Epoch: func() uint64 { return 3 }, Handlers: map[string]Handler{"dump_database": settings.dumpHandler()}}
 }
 
-func dump(t *testing.T, engine ExecEngine, archiver Archiver, req *agentv1.ActionRequest) *agentv1.ActionUpdate {
+func dump(t *testing.T, engine DatabaseHost, archiver Archiver, req *agentv1.ActionRequest) *agentv1.ActionUpdate {
 	t.Helper()
 	out := &recorder{}
 	dumpDispatcher(open(t), engine, archiver, &intentlock.Locks{}).Handle(context.Background(), req, out.send)
@@ -237,7 +247,7 @@ func TestDumpDatabaseSendsWhatPgDumpPrints(t *testing.T) {
 		out := &recorder{}
 		d.Handle(context.Background(), dumpRequest("dump:1"), out.send)
 		result := out.last(t).GetResult().GetTransfer()
-		if !succeeded(out.last(t)) || result.GetSizeBytes() != uint64(archiver.archive.Len()) || result.GetSha256() != strings.Repeat("ab", 32) || result.GetParts() != 2 || result.GetDuration().AsDuration() != 3*time.Second { //nolint:gosec // a length
+		if !succeeded(out.last(t)) || result.GetSizeBytes() != uint64(archiver.archive.Len()) || result.GetSha256() != strings.Repeat("ab", 32) || result.GetParts() != 2 || result.Tables == nil || result.GetTables() != 3 || result.GetDuration().AsDuration() != 3*time.Second { //nolint:gosec // a length
 			t.Fatalf("update = %v", out.last(t))
 		}
 		for _, update := range out.updates {
@@ -247,8 +257,8 @@ func TestDumpDatabaseSendsWhatPgDumpPrints(t *testing.T) {
 	if !bytes.Equal(archiver.archive.Bytes(), slices.Concat(dumped.chunks...)) || archiver.completed != 1 || locks.Copying(dbContainer) {
 		t.Fatalf("%d bytes archived %d times, still marked: %v", archiver.archive.Len(), archiver.completed, locks.Copying(dbContainer))
 	}
-	// Asked first whether the database answers, then dumped once.
-	if len(engine.configs) != 2 || engine.configs[0].Argv[0] != "psql" {
+	// Asked first whether the database answers, then dumped once, then counted again.
+	if len(engine.configs) != 3 || engine.configs[0].Argv[0] != "psql" || engine.inputs[0] != postgresTables("app") || engine.inputs[1] != engine.inputs[0] {
 		t.Fatalf("execs = %+v", engine.configs)
 	}
 	want := []string{
@@ -332,6 +342,34 @@ func TestDumpDatabaseNeverEndsAnIncompleteArchive(t *testing.T) {
 	}
 }
 
+// What a dump holds is known only when no table came or went while it was taken. Not knowing it takes
+// nothing from a backup that went well.
+func TestDumpDatabaseCountsItsTables(t *testing.T) {
+	engine := newDumpEngine(dumped)
+	engine.tables = []int{3, 4}
+	if update := dump(t, engine, &fakeArchiver{}, dumpRequest("dump:ddl")); !succeeded(update) || update.GetResult().GetTransfer().Tables != nil {
+		t.Fatalf("a table was created meanwhile: %v", update)
+	}
+	engine = newDumpEngine(dumped)
+	engine.ending = []psqlRun{{code: 2}}
+	if update := dump(t, engine, &fakeArchiver{}, dumpRequest("dump:gone")); !succeeded(update) || update.GetResult().GetTransfer().Tables != nil {
+		t.Fatalf("the database stopped once it was dumped: %v", update)
+	}
+	for answer, want := range map[string]uint32{"tables 0\n": 0, "tables 4294967295\n": 1<<32 - 1} {
+		if count, err := postgresTablesAnswer(answer, 0); err != nil || count != want {
+			t.Errorf("%q: %d, %v", answer, count, err)
+		}
+	}
+	for _, answer := range []string{"", "done\n", "tables \n", "tables -1\n", "tables 4294967296\n", "tables 3\nmore\n", "tables 3 \n", "x tables 3\n"} {
+		if count, err := postgresTablesAnswer(answer, 0); err == nil {
+			t.Errorf("%q is %d tables", answer, count)
+		}
+	}
+	if _, err := postgresTablesAnswer("tables 3\n", 3); err == nil {
+		t.Error("a script that failed counted something")
+	}
+}
+
 // A dump that failed is over once its sessions are: one that PostgreSQL did not end in time, or a client
 // that had no connection, is asked again, and the action has not ended while nobody knows.
 func TestDumpDatabaseWaitsForTheEndOfItsSessions(t *testing.T) {
@@ -351,7 +389,7 @@ func TestDumpDatabaseWaitsForTheEndOfItsSessions(t *testing.T) {
 		engine.ending = []psqlRun{answer}
 		return engine
 	}
-	for name, engine := range map[string]ExecEngine{
+	for name, engine := range map[string]DatabaseHost{
 		"no connection":         ending(refused),
 		"a session that stays":  ending(still),
 		"a script that was cut": ending(psqlRun{}),
@@ -557,7 +595,7 @@ func TestDumpDatabaseRefusesMaliciousInput(t *testing.T) {
 		t.Errorf("an empty action: %v", update)
 	}
 	// An engine this agent cannot dump yet is said to be unsupported: the server needs an upgrade.
-	for _, engine := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MYSQL, agentv1.DatabaseEngine_DATABASE_ENGINE_MARIADB, agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, agentv1.DatabaseEngine_DATABASE_ENGINE_REDIS, 99} {
+	for _, engine := range []agentv1.DatabaseEngine{6, 99} {
 		req := dumpRequest("dump:engine")
 		req.GetDumpDatabase().Engine = engine
 		if update := dump(t, newDumpEngine(dumped), &fakeArchiver{}, req); update.GetError() != errUnsupported {

@@ -7,17 +7,28 @@ import {
 
 import { compareVersions, parseReleaseVersion } from '../../fleet/domain/agent-upgrade';
 
+import type { RotationProblem } from './database-rotation';
 import { ENGINES } from './engine-catalogue';
+import { ENGINE_DATABASE, engineRuntime, leastDiskPercent } from './engine-runtime';
+
+export { ENGINE_DATABASE };
 
 /**
- * What a managed database does (ADR 0038, section 2). An operation is under way in the first four:
- * it ends in `running`, `stopped`, or `failed` with its reason.
+ * What a managed database does (ADR 0038, section 2). An operation is under way in the first nine:
+ * it ends in `running`, `stopped`, or `failed` with its reason; a deletion ends with the database.
+ * One that is `restoring` is created from a backup, and serves nobody before it holds all of it.
+ * One that is `switching` moves to the volume a restore in place filled beside it.
  */
 export const DATABASE_STATES = [
   'creating',
+  'restoring',
   'starting',
   'restarting',
   'stopping',
+  'updating',
+  'rotating',
+  'switching',
+  'deleting',
   'running',
   'stopped',
   'failed',
@@ -25,13 +36,26 @@ export const DATABASE_STATES = [
 export type DatabaseState = (typeof DATABASE_STATES)[number];
 export type UnderwayState = Extract<
   DatabaseState,
-  'creating' | 'starting' | 'restarting' | 'stopping'
+  | 'creating'
+  | 'restoring'
+  | 'starting'
+  | 'restarting'
+  | 'stopping'
+  | 'updating'
+  | 'rotating'
+  | 'switching'
+  | 'deleting'
 >;
 const UNDERWAY: ReadonlySet<DatabaseState> = new Set<UnderwayState>([
   'creating',
+  'restoring',
   'starting',
   'restarting',
   'stopping',
+  'updating',
+  'rotating',
+  'switching',
+  'deleting',
 ]);
 
 export interface DatabaseTarget {
@@ -57,6 +81,15 @@ export interface Database extends DatabaseTarget {
   /** Counts its operations: each one asks its server under keys of its own. */
   readonly operation: number;
   readonly operationAt: Date;
+  /** While an update is under way: what runs again when `image` does not. */
+  readonly previousImage: string | null;
+  /** Why the last update was undone, until the next one. */
+  readonly updateFailure: string | null;
+  /** The rotation under way, or the last one, removes the old password first: it leaked. */
+  readonly rotationCuts: boolean;
+  /** Why the last rotation did not finish, until the next one. */
+  readonly rotationFailure: string | null;
+  readonly rotationProblem: RotationProblem | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -68,31 +101,47 @@ export interface DatabasePlace {
   readonly nodeName: string;
   readonly nodeRemoved: boolean;
   readonly container: string;
+  readonly volumeId: string;
   /** Its volume's name in Docker, on that server. */
   readonly volume: string;
+  /** Its server answered once that it has the volume: without it, the data is gone. */
+  readonly volumeMade: boolean;
+}
+
+/** The keys of an operation's actions start with this; the rest is the step. */
+export function operationKey(database: Pick<Database, 'id' | 'operation'>): string {
+  return `db:${database.id}:${String(database.operation)}:`;
 }
 
 export function isUnderway(state: DatabaseState): state is UnderwayState {
   return UNDERWAY.has(state);
 }
 
-export type DatabaseOperation = 'start' | 'stop' | 'restart';
+/** Its engine runs and takes its applications: a rotation stops nothing. */
+export function acceptsConnections(state: DatabaseState): boolean {
+  return state === 'running' || state === 'rotating';
+}
+
+export type DatabaseOperation = 'start' | 'stop' | 'restart' | 'update' | 'rotate' | 'delete';
 
 /**
  * The state an operation asked by a person puts the database in. A failed database starts or stops
- * again: whatever its last operation left, the next one puts its container right.
+ * again: whatever its last operation left, the next one puts its container right. `unrestored`: it
+ * was created from a backup, which it does not hold yet.
  */
-export function ask(state: DatabaseState, operation: DatabaseOperation): UnderwayState {
-  if (isUnderway(state))
-    throw new ConflictError(
-      'database_busy',
-      'Another operation of this database is under way. Try again once it has ended.',
-      { state },
-    );
+export function ask(
+  state: DatabaseState,
+  operation: DatabaseOperation,
+  unrestored = false,
+): UnderwayState {
+  if (isUnderway(state)) throw databaseBusy(state);
+  // Whatever its last operation left, its container and its volume can go.
+  if (operation === 'delete') return 'deleting';
   const refused = (message: string) => new ConflictError(`database_${state}`, message, { state });
   if (operation === 'start') {
     if (state === 'running') throw refused('The database already runs.');
-    return 'starting';
+    // Started without its backup, it would serve applications an empty database.
+    return unrestored ? 'restoring' : 'starting';
   }
   if (state === 'stopped')
     throw refused(
@@ -102,12 +151,60 @@ export function ask(state: DatabaseState, operation: DatabaseOperation): Underwa
     );
   if (operation === 'stop') return 'stopping';
   if (state === 'failed') throw refused('The last operation of the database failed: start it.');
-  return 'restarting';
+  return ({ update: 'updating', rotate: 'rotating', restart: 'restarting' } as const)[operation];
+}
+
+/** One operation at a time for each database, the restore beside it included. */
+export function databaseBusy(state?: DatabaseState): ConflictError {
+  return new ConflictError(
+    'database_busy',
+    'Another operation of this database is under way. Try again once it has ended.',
+    state === undefined ? {} : { state },
+  );
+}
+
+/**
+ * What its server would answer (`copy_running`), said before anything is asked of it: a copy that
+ * loses its database fails, and the stop would wait for as long as the copy lasts.
+ */
+export function copyRunning(): ConflictError {
+  return new ConflictError(
+    'copy_running',
+    'A backup or a restore of this database is running. Wait until it ends, or cancel it, then try again.',
+  );
 }
 
 /** Where an operation that went well leaves the database. */
 export function outcomeOf(state: UnderwayState): 'running' | 'stopped' {
   return state === 'stopping' ? 'stopped' : 'running';
+}
+
+/** The version an image of the catalogue holds, as its tag says it. */
+export function imageVersion(image: string): string | null {
+  return /:(\d+(?:\.\d+)*)/.exec(image.replace(/@.*/, ''))?.[1] ?? null;
+}
+
+/**
+ * The catalogue's image for the major of a database, when it is newer than the one it runs: a later
+ * minor, or the same one built again. Null otherwise, so that a control plane which went back to an
+ * older release proposes no older engine.
+ */
+export function newerImage({
+  engine,
+  major,
+  image,
+}: Pick<Database, 'engine' | 'major' | 'image'>): string | null {
+  const offered = ENGINES.find(({ id }) => id === engine)?.versions.find(
+    (version) => version.major === major,
+  )?.image;
+  if (offered === undefined || offered === image) return null;
+  const parts = (text: string) => (imageVersion(text) ?? '0').split('.').map(Number);
+  const [now, next] = [parts(image), parts(offered)];
+  for (let index = 0; index < Math.max(now.length, next.length); index++) {
+    const change = (next[index] ?? 0) - (now[index] ?? 0);
+    if (change !== 0) return change > 0 ? offered : null;
+  }
+  return offered;
 }
 
 /** What a person chooses for a new database; anything left out takes the ADR's default. */
@@ -122,7 +219,7 @@ export interface DatabaseRequest {
 
 const MiB = 2 ** 20;
 const GiB = 2 ** 30;
-/** The agent takes at most 256 CPUs and 1 TiB; PostgreSQL's own defaults need 256 MiB. */
+/** The agent takes at most 256 CPUs and 1 TiB. An engine may need more than the least (the catalogue). */
 export const DATABASE_LIMITS = {
   cpuMillis: { min: 100, max: 256_000, default: 1000 },
   memoryBytes: { min: 256 * MiB, max: 1024 * GiB, default: GiB },
@@ -163,61 +260,67 @@ export function newDatabase(request: DatabaseRequest): NewDatabase {
       `${engine.name} is offered in versions ${engine.versions.map(({ major }) => major).join(', ')}.`,
     );
   const amount = (name: keyof typeof DATABASE_LIMITS) => {
-    const limit = DATABASE_LIMITS[name];
+    const limit = { ...DATABASE_LIMITS[name] };
+    if (name === 'memoryBytes') limit.min = Math.max(limit.min, engine.minMemoryBytes);
+    if (name === 'diskBytes') limit.min = Math.max(limit.min, engine.minDiskBytes ?? 0);
     const value = request[name] ?? limit.default;
     if (!Number.isSafeInteger(value) || value < limit.min || value > limit.max)
       throw invalid(
         'invalid_database_size',
-        `${name} is a whole number from ${String(limit.min)} to ${String(limit.max)}.`,
+        `${name} is a whole number from ${String(limit.min)} to ${String(limit.max)} for ${engine.name}.`,
       );
     return value;
   };
+  const memoryBytes = amount('memoryBytes');
+  // One that keeps its data in memory writes it down more than once: what nobody chose follows.
+  const least = Math.ceil((memoryBytes * (leastDiskPercent(engine.id) ?? 0)) / 100);
+  const diskBytes =
+    request.diskBytes === undefined ? Math.max(amount('diskBytes'), least) : amount('diskBytes');
+  if (diskBytes < least)
+    throw invalid(
+      'invalid_database_size',
+      `${engine.name} writes its data more than once: with this memory, diskBytes is at least ${String(least)}.`,
+    );
   return {
     name: request.name,
     engine: engine.id,
     major: version.major,
     image: version.image,
     cpuMillis: amount('cpuMillis'),
-    memoryBytes: amount('memoryBytes'),
-    diskBytes: amount('diskBytes'),
+    memoryBytes,
+    diskBytes,
   };
 }
 
-/** The database and the login the engine holds for applications (ADR 0038, section 4). */
-export const ENGINE_DATABASE = 'app';
+/** The login the engine holds for applications (ADR 0038, section 4). */
 export const ENGINE_LOGIN = 'app';
+
+/**
+ * The name of the login that replaces these. Where a rotation adds a login, never one of them, whose
+ * sessions would go on. Where it adds a password, the same: what an application made there belongs to
+ * the name.
+ */
+export function nextLogin(engine: string, used: readonly string[]): string {
+  if (engineRuntime(engine).rotates === 'password') return ENGINE_LOGIN;
+  let name = ENGINE_LOGIN;
+  for (let next = 2; used.includes(name); next++) name = `${ENGINE_LOGIN}_${String(next)}`;
+  return name;
+}
 /**
  * What its container may write outside its volume (ADR 0022): next to nothing, since the engine
  * keeps its data and its temporary files on the volume.
  */
 export const LAYER_BYTES = GiB;
-/** The engine's usual port. */
-export const DATABASE_PORT = 5432;
-
-/**
- * Where the official image keeps its data, which its volume is mounted at: PostgreSQL 18 moved it.
- * Anywhere else, the data would be in an anonymous volume and go with the container.
- */
-export function dataPath(major: string): string {
-  return Number(major) >= 18 ? '/var/lib/postgresql' : '/var/lib/postgresql/data';
-}
-
-/**
- * What parallel queries share memory through, where Docker gives 64 MiB: a quarter of the memory,
- * which it counts in, up to 1 GiB.
- */
-export function sharedMemoryBytes(memoryBytes: number): number {
-  return Math.min(Math.max(Math.floor(memoryBytes / 4), 64 * MiB), GiB);
-}
 
 /** What an application connects with: never shown, logged or stored, only injected. */
 export function connectionString(
-  database: Pick<Database, 'name'>,
+  database: Pick<Database, 'name' | 'engine'>,
   zone: string,
   login: { readonly name: string; readonly password: Secret },
 ): Secret {
+  const runtime = engineRuntime(database.engine);
   return new Secret(
-    `postgresql://${login.name}:${login.password.expose()}@${database.name}.${zone}:${String(DATABASE_PORT)}/${ENGINE_DATABASE}`,
+    `${runtime.scheme}://${login.name}:${login.password.expose()}@${database.name}.${zone}:${String(runtime.port)}/${runtime.database}${runtime.options ?? ''}`,
   );
 }
 
@@ -236,12 +339,19 @@ export function newPassword(random: Uint8Array): Secret {
   return new Secret(text);
 }
 
-/** Its volume's name among its own: a restore adds others (ADR 0038, section 7). */
+/** Its volume's name among its own: those a restore set aside have others (ADR 0038, section 7). */
 export const VOLUME_NAME = 'data';
 
-/** Its container's name, which no replica's looks like. */
-export function databaseContainer(database: Pick<Database, 'id' | 'name'>): string {
-  return `sk-${database.name.slice(0, 24)}-${database.id.slice(-12)}-db`;
+/**
+ * Its container's name, which no replica's looks like. A restore in place makes another container,
+ * beside the one that serves: `restore` is the end of its id.
+ */
+export function databaseContainer(
+  database: Pick<Database, 'id' | 'name'>,
+  restore?: string,
+): string {
+  const name = `sk-${database.name.slice(0, 24)}-${database.id.slice(-12)}-db`;
+  return restore === undefined ? name : `${name}-${restore}`;
 }
 
 /** The last release whose agent knows neither a database's container nor `ConfigureDatabase`. */
@@ -264,7 +374,7 @@ export function runsDatabases(agentVersion: unknown): boolean {
 /** Why one server cannot run a database. */
 export interface ServerRefusal {
   readonly name: string;
-  readonly reason: PlacementRejection | 'agent_too_old';
+  readonly reason: PlacementRejection | 'processor' | 'kernel' | 'agent_too_old';
 }
 export function outdatedAgents(servers: readonly string[]): ServerRefusal[] {
   return servers.map((name) => ({ name, reason: 'agent_too_old' }));

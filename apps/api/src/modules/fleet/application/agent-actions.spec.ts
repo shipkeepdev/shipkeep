@@ -100,6 +100,7 @@ function setup() {
 
 describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
   const PASSWORD = 'fakePasswordOfLettersAndDigits0123456789abc';
+  const ADMINISTRATOR = 'fakePasswordOfTheAdministrator0123456789abc';
   const record = {
     id: ACTION,
     organizationId: ORG,
@@ -115,16 +116,17 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
             containerId: 'sk-billing-db',
             database: 'app',
             logins: [{ name: 'app', password: PASSWORD }],
+            administratorPassword: ADMINISTRATOR,
           },
         },
       }),
     ),
   } as unknown as AgentActionRecord;
-  function queue(expired: AgentActionRecord[] = []) {
+  function queue(expired: AgentActionRecord[] = [], stored = record) {
     const kept: Uint8Array[] = [];
     const store = {
       apply: (_org: string, _node: string, _id: string, change: AgentActionChange) =>
-        Promise.resolve({ ...record, ...change }),
+        Promise.resolve({ ...stored, ...change }),
       expire: () => Promise.resolve(expired),
       replacePayload: (_org: string, _id: string, payload: Uint8Array) => {
         kept.push(payload);
@@ -165,6 +167,7 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
     await actions.record(identity, create(ActionUpdateSchema, { actionId: ACTION, state }));
     expect(texts()).toHaveLength(1);
     expect(texts()[0]).not.toContain(PASSWORD);
+    expect(texts()[0]).not.toContain(ADMINISTRATOR);
     expect(texts()[0]).toContain('"name":"app"');
   });
 
@@ -173,6 +176,78 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
     await actions.expireOverdue(ORG, NODE, new Date());
     expect(texts()).toHaveLength(1);
     expect(texts()[0]).not.toContain(PASSWORD);
+    expect(texts()[0]).not.toContain(ADMINISTRATOR);
+  });
+
+  it('and so do the random bytes and the password of a backup, unless its server is still to hear it expired', async () => {
+    const line = `shipkeep-backup 1 ${ACTION} postgresql-18 ${'c'.repeat(64)}`;
+    const dump = {
+      ...record,
+      kind: 'dumpDatabase',
+      payload: toBinary(
+        ActionRequestSchema,
+        create(ActionRequestSchema, {
+          action: {
+            case: 'dumpDatabase',
+            value: {
+              containerId: 'sk-billing-db',
+              database: 'app',
+              s3Target: { objectKey: 'a/b', firstLine: line },
+              administratorPassword: ADMINISTRATOR,
+            },
+          },
+        }),
+      ),
+    } as unknown as AgentActionRecord;
+    const { actions, texts } = queue([{ ...dump, state: 'expired' }], dump);
+    await actions.expireOverdue(ORG, NODE, new Date());
+    expect(texts()).toEqual([]);
+    await actions.record(
+      { organizationId: ORG, nodeId: NODE, serial: '01' },
+      create(ActionUpdateSchema, { actionId: ACTION, state: OperationState.SUCCEEDED }),
+    );
+    expect(texts()).toHaveLength(1);
+    expect(texts()[0]).not.toContain('c'.repeat(64));
+    expect(texts()[0]).not.toContain(ADMINISTRATOR);
+    expect(texts()[0]).toContain('"objectKey":"a/b"');
+  });
+
+  it('and so do the key and the passwords of a restore, and an expired one is not sent again', async () => {
+    const identity = 'AGE-SECRET-KEY-PQ-1FAKE';
+    const line = `shipkeep-backup 1 ${ACTION} postgresql-18 ${'c'.repeat(64)}`;
+    const restore = {
+      ...record,
+      kind: 'restoreDatabase',
+      payload: toBinary(
+        ActionRequestSchema,
+        create(ActionRequestSchema, {
+          action: {
+            case: 'restoreDatabase',
+            value: {
+              containerId: 'sk-billing-db',
+              database: 'app',
+              login: { name: 'app', password: PASSWORD },
+              administratorPassword: ADMINISTRATOR,
+              s3Target: { objectKey: 'a/b', identity, firstLine: line },
+            },
+          },
+        }),
+      ),
+    } as unknown as AgentActionRecord;
+    const { actions, texts } = queue([{ ...restore, state: 'expired' }], restore);
+    await actions.expireOverdue(ORG, NODE, new Date());
+    await actions.record(
+      { organizationId: ORG, nodeId: NODE, serial: '01' },
+      create(ActionUpdateSchema, { actionId: ACTION, state: OperationState.SUCCEEDED }),
+    );
+    expect(texts()).toHaveLength(2);
+    for (const text of texts()) {
+      expect(text).not.toContain(identity);
+      expect(text).not.toContain(PASSWORD);
+      expect(text).not.toContain(ADMINISTRATOR);
+      expect(text).not.toContain('c'.repeat(64));
+      expect(text).toContain('"objectKey":"a/b"');
+    }
   });
 });
 

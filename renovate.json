@@ -50,6 +50,13 @@
       "matchFileNames": ["apps/api/src/modules/data/domain/engine-catalogue.ts"],
       "matchUpdateTypes": ["major"],
       "enabled": false
+    },
+    {
+      "description": "MySQL 9.8, MariaDB 12.4, Redis 8.4 and MongoDB 9.1 are other majors, whatever their numbers say",
+      "matchFileNames": ["apps/api/src/modules/data/domain/engine-catalogue.ts"],
+      "matchDepNames": ["mysql", "mariadb", "redis", "mongo"],
+      "matchUpdateTypes": ["minor"],
+      "enabled": false
     }
   ]
 }

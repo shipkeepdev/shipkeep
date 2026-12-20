@@ -4,7 +4,12 @@ import { auditLog } from '../../testing/audit-log';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 
-import { DATABASE_LOGINS, type DatabaseLoginStore } from './application/ports';
+import {
+  DATABASE_LOGINS,
+  DATABASE_STORE,
+  type DatabaseLoginStore,
+  type DatabaseStore,
+} from './application/ports';
 
 interface DatabaseBody {
   readonly id: string;
@@ -56,8 +61,15 @@ describe('databases over HTTP with PostgreSQL', () => {
       details: { servers: [{ name: 'edge-1', reason: 'memory' }] },
     });
     for (const [body, status] of [
-      [{ name: 'orders-db', engine: 'mongodb' }, 400],
+      [{ name: 'orders-db', engine: 'cassandra' }, 400],
+      // MongoDB needs a disk for its oplog too.
+      [{ name: 'orders-db', engine: 'mongodb', diskBytes: 2 ** 30 }, 400],
       [{ name: 'orders-db', major: '12' }, 400],
+      [{ name: 'orders-db', engine: 'mysql', major: '18' }, 400],
+      // MySQL runs with 512 MiB at least, where the others take 256.
+      [{ name: 'orders-db', engine: 'mysql', memoryBytes: 2 ** 28 }, 400],
+      // Redis writes its data down more than once.
+      [{ name: 'orders-db', engine: 'redis', diskBytes: 2 ** 30 }, 400],
       [{ name: 'Orders' }, 400],
       [{ name: 'orders-db', cpuMillis: 1 }, 400],
       [{ name: 'orders-db', password: 'mine' }, 400],
@@ -65,6 +77,40 @@ describe('databases over HTTP with PostgreSQL', () => {
     ] as const)
       await create(body).expect(status);
     expect((await admin.query('SELECT 1 FROM databases')).rowCount).toBe(0);
+  });
+
+  it('lists the engines it offers to whoever reads the environment', async () => {
+    const path = `${fixture.environment}/database-engines`;
+    const { body } = await fixture.get(path, 'environmentViewer').expect(200);
+    const { items } = body as {
+      items: { id: string; versions: { major: string; version: string }[] }[];
+    };
+    expect(items.map(({ id }) => id)).toEqual([
+      'postgresql',
+      'mysql',
+      'mariadb',
+      'redis',
+      'mongodb',
+    ]);
+    expect(items[1]).toMatchObject({
+      name: 'MySQL',
+      license: 'GPL-2.0',
+      port: 3306,
+      minMemoryBytes: 2 ** 29,
+      dataMemoryPercent: null,
+      leastDiskPercent: null,
+    });
+    // It keeps its data in memory: a third of it, written down four times at most.
+    expect(items[3]).toMatchObject({
+      license: 'AGPL-3.0',
+      port: 6379,
+      minDiskBytes: 2 ** 30,
+      dataMemoryPercent: 33,
+      leastDiskPercent: 132,
+    });
+    for (const { versions } of items)
+      for (const { major, version } of versions) expect(version.startsWith(`${major}.`)).toBe(true);
+    await fixture.get(path, 'outsider').expect(404);
   });
 
   it('names the server to upgrade instead of asking an older agent', async () => {
@@ -103,6 +149,7 @@ describe('databases over HTTP with PostgreSQL', () => {
         measuredAt: null,
         usage: null,
       },
+      backup: { lastSucceededAt: null, underway: false, level: 'never', schedule: null },
     });
     const [login] = await fixture.database.runTenant(fixture.organizationId, () =>
       fixture.app.get<DatabaseLoginStore>(DATABASE_LOGINS).list({
@@ -138,6 +185,66 @@ describe('databases over HTTP with PostgreSQL', () => {
     const { rows } = await admin.query('SELECT name, size_bytes, detached_at FROM volumes');
     expect(rows).toEqual([{ name: 'data', size_bytes: String(10 * 2 ** 30), detached_at: null }]);
     await fixture.post(`${fixture.environment}/settings`, 'owner', { name: 'renamed' }).expect(409);
+  });
+
+  it('refuses MongoDB a server on which it would not start, and says why', async () => {
+    const refused = async () => {
+      const { body } = await create({ name: 'docs-db', engine: 'mongodb' }).expect(409);
+      const { code, details } = body as { code: string; details: { servers: unknown } };
+      expect(code).toBe('database_not_placed');
+      return details.servers;
+    };
+    const facts = (reported: object) =>
+      admin.query('UPDATE nodes SET facts = facts || $1::jsonb', [reported]);
+    const named = (reason: string) => [{ name: expect.any(String) as string, reason }];
+    expect(await refused()).toEqual(named('processor'));
+    await facts({ cpu_features: 'avx', kernel_version: '7.0.11-76070011-generic' });
+    expect(await refused()).toEqual(named('kernel'));
+    await facts({ kernel_version: '7.0.0-38-generic', kernel_upstream_version: '7.0.14' });
+    const created = (await create({ name: 'docs-db', engine: 'mongodb' }).expect(201))
+      .body as DatabaseBody;
+    expect(created).toMatchObject({ major: '9.0', port: 27017, diskBytes: 10 * 2 ** 30 });
+    await settle(created.id, 'deleting');
+    await fixture.database.runTenant(fixture.organizationId, () =>
+      fixture.app.get<DatabaseStore>(DATABASE_STORE).delete(created.id, new Date()),
+    );
+  });
+
+  it('draws a password for the administrator of Redis, which nothing shows', async () => {
+    const created = (await create({ name: 'cache-db', engine: 'redis' }).expect(201))
+      .body as DatabaseBody;
+    expect(created).toMatchObject({
+      engine: 'redis',
+      major: '8.2',
+      port: 6379,
+      memoryBytes: 2 ** 30,
+      dataMemoryBytes: Math.floor(0.33 * 2 ** 30),
+    });
+    const store = fixture.app.get<DatabaseStore>(DATABASE_STORE);
+    const { environmentId } = fixture;
+    const password = await fixture.database.runTenant(fixture.organizationId, () =>
+      store.administrator({ id: created.id, environmentId }),
+    );
+    expect(password?.expose()).toMatch(/^[0-9A-Za-z]{43}$/);
+    const { rows } = await admin.query<{ text: string; name: string }>(
+      `SELECT name, encode(administrator_password_enc, 'escape') AS text FROM databases`,
+    );
+    expect(rows.filter(({ text }) => text).map(({ name }) => name)).toEqual(['cache-db']);
+    const read = await fixture.get(`${databases()}/${created.id}`, 'owner').expect(200);
+    const audit = await auditLog().findMany({ where: { targetId: created.id } });
+    for (const text of [JSON.stringify([read.body, created, audit]), JSON.stringify(rows)])
+      expect(text).not.toContain(password?.expose());
+    // It opens for its own database alone.
+    const [{ id: other }] = (
+      await admin.query<{ id: string }>("SELECT id FROM databases WHERE name = 'orders-db'")
+    ).rows;
+    await fixture.database.runTenant(fixture.organizationId, async () => {
+      expect(await store.administrator({ id: other, environmentId })).toBeUndefined();
+    });
+    await settle(created.id, 'deleting');
+    await fixture.database.runTenant(fixture.organizationId, () =>
+      store.delete(created.id, new Date()),
+    );
   });
 
   it('refuses a name an application or a database of the environment has', async () => {
@@ -214,6 +321,51 @@ describe('databases over HTTP with PostgreSQL', () => {
         ['database.restart_requested', 'running'],
         ['database.start_requested', 'failed'],
       ],
+    );
+  });
+
+  it('proposes the newer image of its version, and applies it once asked', async () => {
+    const [{ id }] = (
+      (await fixture.get(databases()).expect(200)).body as { items: DatabaseBody[] }
+    ).items;
+    const path = `${databases()}/${id}`;
+    await settle(id, 'running');
+    const current = (await fixture.get(path).expect(200)).body as { image: string };
+    expect(current).toMatchObject({ update: null, updateFailure: null });
+    const none = await fixture.post(`${path}/update`, 'owner', {}).expect(409);
+    expect(none.body).toMatchObject({ code: 'database_up_to_date' });
+
+    const older = `postgres:18.1-trixie@sha256:${'a'.repeat(64)}`;
+    await admin.query(
+      "UPDATE databases SET image = $2, update_failure = 'It did not hold.' WHERE id = $1",
+      [id, older],
+    );
+    const proposed = await fixture.get(path, 'environmentViewer').expect(200);
+    expect(proposed.body).toMatchObject({
+      image: older,
+      update: { version: expect.stringMatching(/^18\.\d+$/) as string, image: current.image },
+      updateFailure: 'It did not hold.',
+    });
+    await fixture.post(`${path}/update`, 'environmentViewer', {}).expect(404);
+    const asked = await fixture.post(`${path}/update`, 'owner', {}).expect(200);
+    expect(asked.body).toMatchObject({
+      state: 'updating',
+      image: current.image,
+      update: null,
+      updateFailure: null,
+    });
+    const audit = await auditLog().findMany({
+      where: { targetId: id, action: 'database.update_requested' },
+    });
+    expect(audit.map(({ metadata }) => metadata)).toMatchObject([
+      { fromImage: older, toImage: current.image },
+    ]);
+    expect((await fixture.post(`${path}/update`, 'owner', {}).expect(409)).body).toMatchObject({
+      code: 'database_busy',
+    });
+    await admin.query(
+      "UPDATE databases SET state = 'running', previous_image = NULL WHERE id = $1",
+      [id],
     );
   });
 

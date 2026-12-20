@@ -5,19 +5,16 @@ import {
   type DomainEvent,
   isDomainError,
   isFinished,
-  type PlacementRejection,
-  type PlacementRequest,
-  placeReplicas,
   restored,
   rollBack,
   type RoutingOutcome,
-  type SchedulableNode,
   type Secret,
   stop,
   SYSTEM_ACTOR,
 } from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { MAX_ACTION_LIFETIME_MS } from '../../fleet/domain/agent-action';
 import {
   APPLICATION_STORE,
   type ApplicationStore,
@@ -35,13 +32,6 @@ import { DOCKER_HUB_SERVER, type RegistryLogin } from '../../registries/domain/r
 import { SECRET_STORE, type SecretStore } from '../../secrets/application/ports';
 import { containerName, type HealthPlan, healthPlan } from '../domain/container-plan';
 import {
-  assertDatabasesRun,
-  databasesRefusal,
-  reachesDatabases,
-  type ReferencedDatabase,
-} from '../domain/databases';
-import { onNetwork } from '../domain/private-addresses';
-import {
   acceptsDockerHubCredentials,
   credentialServer,
   parseImageReference,
@@ -54,9 +44,8 @@ import {
   plan,
   recovery,
 } from '../domain/pipeline';
-import { placementRequest, schedulableNodes } from '../domain/placement';
 import type { DeploymentRecord, Release } from '../domain/release';
-import { namedVolumes, releaseVolumes, volumesRefusal } from '../domain/volumes';
+import { releaseVolumes, type RestoredVolume } from '../domain/volumes';
 import {
   agentAction,
   type BuildAccess,
@@ -80,8 +69,12 @@ import {
   type PipelineStore,
   REFERENCED_DATABASES,
   type ReferencedDatabases,
+  VOLUME_COPIES,
+  type VolumeCopies,
 } from './ports';
 import { ApplicationVolumes } from './application-volumes';
+import { placeRelease } from './release-placement';
+import { VolumeRestoring } from './volume-restoring';
 import { WorkloadNetworks } from './workload-networks';
 
 /** Agent actions get an hour: release tasks and health probes are bounded well below it. */
@@ -114,6 +107,8 @@ interface Loaded {
   readonly application: PipelineApplication;
   /** Releases whose replicas this deployment replaces. */
   readonly previousReleases: readonly string[];
+  /** The volumes it fills from backups, with trigger `restore` only (ADR 0038, section 7). */
+  readonly restoring: readonly RestoredVolume[];
   /** Servers of the application's replicas that were removed: nothing is asked of them. */
   readonly removedServers: ReadonlySet<string>;
 }
@@ -142,6 +137,8 @@ export class DeploymentPipeline {
     private readonly networks: WorkloadNetworks,
     private readonly volumes: ApplicationVolumes,
     @Inject(REFERENCED_DATABASES) private readonly databases: ReferencedDatabases,
+    @Inject(VOLUME_COPIES) private readonly copies: Pick<VolumeCopies, 'pausing'>,
+    private readonly restoring: VolumeRestoring,
   ) {}
 
   /**
@@ -277,6 +274,7 @@ export class DeploymentPipeline {
               decision.nodeId,
               SYSTEM_ACTOR,
               now,
+              loaded.restoring,
             ),
           );
         } catch (error: unknown) {
@@ -287,7 +285,18 @@ export class DeploymentPipeline {
         return 'continue';
       case 'volumes_made':
         await this.tenant(application, () =>
-          this.volumes.made(application, context.release.config, SYSTEM_ACTOR, now),
+          this.volumes.made(
+            application,
+            context.release.config,
+            SYSTEM_ACTOR,
+            now,
+            loaded.restoring,
+          ),
+        );
+        return 'continue';
+      case 'volumes_restored':
+        await this.tenant(application, () =>
+          this.restoring.volumes.restored(context.deployment.id, now),
         );
         return 'continue';
       case 'run':
@@ -393,9 +402,15 @@ export class DeploymentPipeline {
     // of the previous replicas', read from that release, which never changes (issue #485). A
     // maintenance change keeps the release, and so its hostnames.
     const servedBy = maintenance ? release : await this.newestRelease(previous, release.id);
-    const volumes = release.config.volumes?.length ? await this.volumes.of(application.id) : [];
+    const restoring =
+      deployment.trigger === 'restore' ? await this.restoring.volumes.of(deployment.id) : [];
+    const volumes = release.config.volumes?.length
+      ? await this.volumes.of(application.id, restoring)
+      : [];
+    const stops = deployment.state === 'stopping' || deployment.state === 'draining';
     return {
       application,
+      restoring,
       previousReleases: maintenance ? [] : [...new Set(replaced.map((a) => a.releaseId))],
       removedServers: new Set(
         allocations.filter((a) => a.serverRemoved).map((allocation) => allocation.nodeId),
@@ -425,10 +440,23 @@ export class DeploymentPipeline {
         previousHosts: [...(servedBy?.config.domains ?? [])],
         serving: previous.filter((a) => a.releaseId === servedBy?.id),
         servingHealth: servedBy ? servingHealth(servedBy) : null,
-        volumes: releaseVolumes(release.config, volumes, ownReplicas[0]?.nodeId),
+        volumes: releaseVolumes(release.config, volumes, ownReplicas[0]?.nodeId, restoring),
+        paused: stops && volumes.length > 0 && (await this.paused(application, previous, now)),
         steps,
       },
     };
+  }
+
+  /** Whether a backup keeps what mounts the application's volumes paused, where its replicas are. */
+  private async paused(
+    { id, organizationId }: PipelineApplication,
+    replicas: readonly { readonly nodeId: string }[],
+    now: Date,
+  ): Promise<boolean> {
+    const names = (await this.volumes.of(id)).map((volume) => volume.dockerName);
+    for (const nodeId of new Set(replicas.map((replica) => replica.nodeId)))
+      if (await this.copies.pausing(organizationId, nodeId, names, now)) return true;
+    return false;
   }
 
   /** The newest release among these replicas', other than the one deployed; none without any. */
@@ -461,53 +489,26 @@ export class DeploymentPipeline {
       // The time is read here, not before the lock: a node whose heartbeats stopped while this
       // placement waited is no longer ready (SPEC 5.2).
       const now = clock();
-      // Where the environment's replicas run on its routed network, each takes one of its
-      // addresses there, and a server that cannot serve that network takes none (ADR 0034).
-      const networks = await this.networks.choose(application, nodes);
-      const byName = new Map(nodes.map((node) => [node.name, node]));
-      // Without the private network, the databases it refers to decide the server (ADR 0038).
-      const databases = await this.databases.of(application, config);
-      const routes = await this.networks.routes(
-        databases.map((database) => database.allocationId),
-        now,
+      const placed = await placeRelease(
+        {
+          networks: this.networks,
+          // The data decides the server: the restored one, when this deployment brings it.
+          volumes: { of: (id) => this.volumes.of(id, loaded.restoring) },
+          databases: this.databases,
+        },
+        application,
+        config,
+        replicas,
+        { nodes, load, now },
       );
-      const routed = (database: ReferencedDatabase) => routes.has(database.allocationId);
-      // The data decides the server: only the one that stores every volume there is.
-      const stored = namedVolumes(config, await this.volumes.of(application.id));
-      const scheduler = schedulableNodes(nodes, load, now).map((schedulable) => {
-        const node = byName.get(schedulable.name);
-        if (!node) return schedulable;
-        const network = networks.get(node.id);
-        const held = stored.filter((volume) => volume.nodeId === node.id).map(({ id }) => id);
-        const databasesUnreachable = !reachesDatabases(node, network, databases, routed);
-        return onNetwork({ ...schedulable, volumes: held, databasesUnreachable }, network);
-      });
-      let request: PlacementRequest;
-      let placed: ReturnType<typeof schedule>;
-      try {
-        assertDatabasesRun(config, databases);
-        request = placementRequest(application.id, config, stored);
-        placed = schedule(
-          request,
-          replicas,
-          scheduler,
-          (rejections) =>
-            databasesRefusal(databases, routed, rejections, explain) ??
-            volumesRefusal(stored, rejections, explain),
-        );
-      } catch (error: unknown) {
-        // Same rule as for the planner: a release that cannot be scheduled fails, it is not retried.
-        if (!isDomainError(error)) throw error;
-        return this.failInTransaction(loaded, error.message, now);
-      }
       if ('failure' in placed) return this.failInTransaction(loaded, placed.failure, now);
-      const allocations = placed.nodes.map((name, index) => ({
+      const allocations = placed.nodes.map((node, index) => ({
         index,
-        nodeId: byName.get(name)?.id ?? '',
+        nodeId: node.id,
         container: containerName(application, context.release.number, index),
         port: config.run?.port ?? 0,
         // What placement reserved, which is also what the container plan enforces.
-        ...request.resources,
+        ...placed.resources,
       }));
       if (
         await this.pipeline.place(
@@ -526,7 +527,7 @@ export class DeploymentPipeline {
           (allocation) => allocation.releaseId === context.release.id,
         );
         try {
-          await this.networks.give(application, replicas, networks);
+          await this.networks.give(application, replicas, placed.networks);
         } catch (error: unknown) {
           if (!isDomainError(error)) throw error;
           return this.failInTransaction(loaded, error.message, now);
@@ -612,16 +613,23 @@ export class DeploymentPipeline {
     for (const step of steps) {
       let action: ReturnType<typeof agentAction>;
       try {
-        action = agentAction(step, values, registries, build);
+        action =
+          step.kind === 'restore_volume'
+            ? await this.restoring.volumes.action(step.restoreId, step.volume)
+            : agentAction(step, values, registries, build);
       } catch (error: unknown) {
         return { failure: reason(error, 'A step could not be prepared.'), queued };
       }
-      const { created } = await this.actions.enqueue({
+      const { id, created } = await this.actions.enqueue({
         organizationId: loaded.application.organizationId,
         nodeId: step.nodeId,
         idempotencyKey: step.key,
         action,
-        deadline,
+        // A volume takes the time its archive takes to come: hours, for a large one.
+        deadline:
+          step.kind === 'restore_volume'
+            ? new Date(now.getTime() + MAX_ACTION_LIFETIME_MS)
+            : deadline,
         actor: SYSTEM_ACTOR,
         origin: {
           applicationId: loaded.application.id,
@@ -629,6 +637,8 @@ export class DeploymentPipeline {
         },
       });
       if (step.kind === 'build_image') queued = created;
+      if (step.kind === 'restore_volume')
+        await this.restoring.volumes.asked(step.restoreId, id, now);
     }
     return { queued };
   }
@@ -723,6 +733,18 @@ export class DeploymentPipeline {
         await this.pipeline.stop(application.id, loaded.previousReleases, now);
         // Domains the configuration dropped are free once no placed release serves them (#302).
         await this.releaseDomains(application, now);
+        // The restored volumes are the application's from here on, and the previous ones are kept.
+        if (loaded.restoring.length) {
+          const set = `${now.toISOString().slice(0, 10).replaceAll('-', '')}-${String(context.release.number)}`;
+          const previous = await this.volumes.takeOver(
+            application,
+            loaded.restoring,
+            set,
+            SYSTEM_ACTOR,
+            now,
+          );
+          await this.restoring.volumes.succeeded(current.id, previous, now);
+        }
         // Nothing mounts the volumes this release no longer names. A stop keeps them all.
         if (!current.plan.stop && !current.plan.maintenance)
           await this.volumes.detach(application, context.release.config, SYSTEM_ACTOR, now);
@@ -878,56 +900,6 @@ function cancelledRouting(context: PipelineContext): RoutingOutcome {
     [...context.steps.keys()].some((key) => key.startsWith(`d:${context.deployment.id}:${step}:`));
   if (ran('unroute') || ran('stop')) return 'new_release_serving';
   return ran('route') ? 'restore_previous' : 'untouched';
-}
-
-/** The node of each replica, or why one of them fits nowhere. Pure: it only throws domain errors. */
-function schedule(
-  request: PlacementRequest,
-  replicas: number,
-  nodes: readonly SchedulableNode[],
-  /** Why its databases or its volumes, which decide its server, keep it from running. */
-  pinned: (rejections: Readonly<Record<string, PlacementRejection>>) => string | undefined,
-): { readonly nodes: readonly string[] } | { readonly failure: string } {
-  const placed = placeReplicas(request, replicas, nodes);
-  if (placed.unplaced === 0) return { nodes: placed.nodes };
-  const failure = pinned(placed.rejections ?? {});
-  if (failure) return { failure };
-  // Why the failing replica was refused, beside the replicas placed before it. Without a node to
-  // refuse it, the organization has no server that runs applications: none, or only control
-  // plane machines (ADR 0028).
-  const reasons =
-    Object.entries(placed.rejections ?? {})
-      .map(([node, why]) => `${node}: ${explain(why)}`)
-      .join(', ') || NO_SERVER;
-  return {
-    failure: `No node can run replica ${String(replicas - placed.unplaced + 1)} of ${String(replicas)} (${reasons}).`,
-  };
-}
-
-/** The reason when no node can take an application at all. */
-export const NO_SERVER = 'no server runs applications; add one on the Servers page';
-
-/**
- * Rejections that need more words than their name. On the machine that hosts the control plane, a
- * redeployment that does not fit beside the release it replaces is refused before it starts
- * (ADR 0021): lowering its limits or placing it on another server makes room.
- */
-const REJECTIONS: Partial<Record<PlacementRejection, string>> = {
-  databases:
-    'it does not reach the databases the configuration refers to: they are on another server, and it is not on the private network with them, or its agent is too old for databases',
-  disk: 'not enough free disk space, beside what its volumes may still take',
-  volume_over_size:
-    'one of its volumes has grown past its size; raise that size or remove files to place anything new there',
-  surge:
-    'the old and the new release do not fit together beside the control plane reservation; lower the limits or place the application on another server',
-  addresses:
-    'no private address is left there for this environment: it has 29 per server, the replicas being replaced keep theirs until the switch, and those of stopped containers are freed once every server has applied the latest private network set; place some replicas on another server',
-  private_network:
-    "the environment runs there on its routed network, which the server cannot serve now (its page says why), and a replica on its plain network would be cut off from the environment's other containers",
-};
-
-function explain(why: PlacementRejection): string {
-  return REJECTIONS[why] ?? why;
 }
 
 function reason(error: unknown, fallback: string): string {

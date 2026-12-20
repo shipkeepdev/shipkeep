@@ -32,8 +32,9 @@ type answer struct {
 }
 
 // client makes one request: over HTTPS, to an address checked on the connection itself, through no
-// proxy, and never to where a redirect points.
-func (c *Client) client() *http.Client {
+// proxy, and never to where a redirect points. It gives up on a storage that stops reading, and on
+// one that stops sending for reads when it is not 0.
+func (c *Client) client(reads time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, Control: egress.Guard(c.opened...)}
 	return &http.Client{
 		Transport: &http.Transport{
@@ -42,7 +43,7 @@ func (c *Client) client() *http.Client {
 				if err != nil {
 					return nil, err //nolint:wrapcheck // classified by failed, which keeps no text
 				}
-				return stallingConn{Conn: conn, stall: c.waits.stall}, nil
+				return stallingConn{Conn: conn, stall: c.waits.stall, reads: reads}, nil
 			},
 			TLSClientConfig:       c.tls.Clone(),
 			TLSHandshakeTimeout:   10 * time.Second,
@@ -57,10 +58,19 @@ func (c *Client) client() *http.Client {
 	}
 }
 
-// stallingConn gives up on a storage that stops reading.
+// stallingConn gives up on a storage that stops reading, or sending.
 type stallingConn struct {
 	net.Conn
-	stall time.Duration
+	stall, reads time.Duration
+}
+
+func (c stallingConn) Read(data []byte) (int, error) {
+	if c.reads > 0 {
+		if err := c.SetReadDeadline(time.Now().Add(c.reads)); err != nil {
+			return 0, err //nolint:wrapcheck // classified by failed
+		}
+	}
+	return c.Conn.Read(data) //nolint:wrapcheck // classified by failed
 }
 
 func (c stallingConn) Write(data []byte) (int, error) {
@@ -120,7 +130,7 @@ func (c *Client) put(ctx context.Context, address *url.URL, data []byte) answer 
 	request.Header.Set("Content-MD5", base64.StdEncoding.EncodeToString(sum[:]))
 	// A storage that refuses says so before it gets the part, not by closing the connection on it.
 	request.Header.Set("Expect", "100-continue")
-	response, err := c.client().Do(request)
+	response, err := c.client(0).Do(request)
 	if err != nil {
 		return failed(err)
 	}

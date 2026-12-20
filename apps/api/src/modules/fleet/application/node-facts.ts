@@ -18,6 +18,8 @@ export function factsFromProto(facts: ProtoNodeFacts | undefined): Record<string
     os: facts.os,
     os_version: facts.osVersion,
     kernel_version: facts.kernelVersion,
+    kernel_upstream_version: facts.kernelUpstreamVersion,
+    cpu_features: facts.cpuFeatures.join(','),
     architecture: facts.architecture,
     cpu_count: facts.cpuCount,
     memory_bytes: facts.memoryBytes,

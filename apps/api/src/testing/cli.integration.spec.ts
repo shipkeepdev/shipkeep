@@ -2,10 +2,15 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { Secret } from '@shipkeep/domain';
 import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
+import { BACKUP_TARGET_STORE, type BackupTargetStore } from '../modules/backups/application/ports';
+
 import { auditLog } from './audit-log';
+import { databaseRow, insertRow, volumeBackupRow } from './database-rows';
+import { enrollTestNode } from './enroll-test-node';
 import { buildCli, type CliResult, runCli } from './go-cli';
 import { tenantHttpFixture } from './tenant-http';
 
@@ -80,14 +85,18 @@ describe('the shipkeep CLI against the API', () => {
         expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         // Each permission at the one level the policy accepts it.
         scopes: [
-          ...['environment.read', 'deploy.run', 'secret.write', 'volume.delete'].map(
-            (permission) => ({
-              permission,
-              organizationId,
-              projectId: fixture.projectId,
-              environmentId: fixture.environmentId,
-            }),
-          ),
+          ...[
+            'environment.read',
+            'deploy.run',
+            'secret.write',
+            'volume.delete',
+            'database.delete',
+          ].map((permission) => ({
+            permission,
+            organizationId,
+            projectId: fixture.projectId,
+            environmentId: fixture.environmentId,
+          })),
           ...['organization.read', 'node.manage'].map((permission) => ({
             permission,
             organizationId,
@@ -184,7 +193,7 @@ describe('the shipkeep CLI against the API', () => {
       [volume, fixture.organizationId, fixture.projectId, fixture.environmentId, id],
     );
     expect(expectOk(await cli(['volume', 'list', ...target])).stdout).toMatch(
-      new RegExp(`uploads +- +edge-1 +5\\.0 GiB +- +detached +${volume}`),
+      new RegExp(`uploads +- +edge-1 +5\\.0 GiB +- +never +detached +${volume}`),
     );
     const misnamed = await cli(['volume', 'remove', volume, '--confirm', 'upload', ...target]);
     expect(misnamed.stderr).toContain('confirmation_name_mismatch');
@@ -229,6 +238,216 @@ describe('the shipkeep CLI against the API', () => {
     ]);
     expect(foreign.code).toBe(1);
   });
+
+  it('creates a database, follows it and shows how to reach it, never its password', async () => {
+    const refused = await cli(['db', 'create', 'orders-db', ...target]);
+    expect(refused).toMatchObject({ code: 1, stdout: '' });
+    expect(refused.stderr).toMatch(/No server.*\(database_not_placed\)/);
+    await enrollTestNode(fixture, {
+      name: 'edge-db',
+      facts: {
+        architecture: 'amd64',
+        cpu_count: 4,
+        memory_bytes: 8 * 2 ** 30,
+        disk_free_bytes: 100 * 2 ** 30,
+      },
+    });
+    const created = expectOk(
+      await cli([
+        ...['db', 'create', 'orders-db', '--memory', '512Mi', '--disk', '20Gi', '--no-wait'],
+        ...target,
+      ]),
+    );
+    expect(created.stdout).toBe('Database orders-db: creating\n');
+    expect(expectOk(await cli(['db', 'list', ...target])).stdout).toMatch(
+      /orders-db +postgresql 18 +creating +- of 20Gi +edge-db/,
+    );
+    const busy = await cli(['db', 'stop', 'orders-db', ...target]);
+    expect(busy.stderr).toContain('(database_busy)');
+
+    // No worker runs here: what its server does is written the way the deployments above are.
+    const becomes = (state: string) =>
+      admin.query('UPDATE databases SET state = $1, updated_at = now()', [state]);
+    await becomes('running');
+    const stopping = cli(['db', 'stop', 'orders-db', ...target]);
+    await vi.waitFor(async () => {
+      const { rows } = await admin.query<{ state: string }>('SELECT state FROM databases');
+      expect(rows[0]?.state).toBe('stopping');
+    });
+    await becomes('stopped');
+    expect(expectOk(await stopping).stdout).toBe(
+      'Database orders-db: stopping\nDatabase orders-db: stopped\n',
+    );
+    const shown = expectOk(await cli(['db', 'show', 'orders-db', ...target])).stdout;
+    expect(shown).toContain('postgresql://app:***@orders-db.production.project.internal:5432/app');
+    expect(shown).toContain('- ref: orders-db');
+  }, 30_000);
+
+  it('backs a database up, plans it, and removes a backup on the name of its database', async () => {
+    const none = await cli(['backup', 'create', 'orders-db', ...target]);
+    expect(none).toMatchObject({ code: 1 });
+    expect(none.stderr).toContain('(database_not_running)');
+    await admin.query("UPDATE databases SET state = 'running', updated_at = now()");
+    await admin.query(
+      `UPDATE nodes SET last_heartbeat_at = now() + interval '1 hour',
+         facts = facts || '{"agent_version":"0.1.0"}'`,
+    );
+    for (const args of [
+      ['create', 'orders-db'],
+      ['schedule', 'orders-db', '--cron', '0 3 * * *'],
+    ])
+      expect((await cli(['backup', ...args, ...target])).stderr).toContain(
+        '(backup_target_missing)',
+      );
+    await fixture.database.runTenant(fixture.organizationId, () =>
+      fixture.app.get<BackupTargetStore>(BACKUP_TARGET_STORE).insert(
+        fixture.organizationId,
+        {
+          name: 'backups-par',
+          endpoint: 'https://s3.example.com',
+          region: 'fr-par',
+          bucket: 'acme-backups',
+          prefix: '',
+          pathStyle: true,
+          retention: 'shipkeep',
+          isDefault: true,
+        },
+        {
+          credentials: {
+            accessKeyId: 'FAKEKEY',
+            secretAccessKey: new Secret('sk_test_fake_backup_secret'),
+          },
+          keys: {
+            recipient: `age1pq1${'q'.repeat(1952)}`,
+            identity: new Secret('AGE-SECRET-KEY-PQ-1FAKE'),
+          },
+        },
+        new Date(),
+      ),
+    );
+    const planned = expectOk(
+      await cli(['backup', 'schedule', 'orders-db', '--cron', '30 4 * * 1', ...target]),
+    ).stdout;
+    expect(planned).toMatch(/^Schedule: 30 4 \* \* 1 \(UTC\), the 14 latest kept, next one 20/);
+    expect(planned).toContain('Last good backup: never');
+    expect(planned).toContain('Restore tests: off');
+    const tested = expectOk(
+      await cli(['backup', 'schedule', 'orders-db', '--restore-tests', ...target]),
+    ).stdout;
+    // The rest of the schedule stays as it was.
+    expect(tested).toMatch(/^Schedule: 30 4 \* \* 1 \(UTC\), the 14 latest kept/);
+    expect(tested).toContain(
+      'Restore tests: every week, the next test comes with the backup of 20',
+    );
+    const tooOften = await cli([
+      'backup',
+      'schedule',
+      'orders-db',
+      '--cron',
+      '* * * * *',
+      ...target,
+    ]);
+    expect(tooOften.stderr).toContain('at most every 15 minutes');
+    expect(
+      expectOk(await cli(['backup', 'create', 'orders-db', '--no-wait', ...target])).stdout,
+    ).toBe('Backup of orders-db: starting\n');
+    // No worker runs here: what its server and the storage do is written.
+    await admin.query(
+      `UPDATE backups SET state = 'succeeded', upload_id = 'u', size_bytes = 3221225472, parts = 1,
+         sha256 = repeat('a', 64), ended_at = now()`,
+    );
+    const { rows } = await admin.query<{ id: string }>('SELECT id FROM backups');
+    const id = rows[0].id;
+    // One of a volume, by the names it keeps once both are deleted.
+    const ofVolume = volumeBackupRow(databaseRow(fixture), { application_id: null });
+    await insertRow(admin, 'backups', ofVolume);
+    const listed = expectOk(await cli(['backup', 'list', ...target])).stdout;
+    expect(listed).toMatch(
+      new RegExp(`database +orders-db +- +20[0-9: -]+UTC +hand +3Gi +${id} +succeeded`),
+    );
+    expect(listed).toMatch(new RegExp(`volume +data +files +20[0-9: -]+UTC .*${ofVolume.id}`));
+    expect(
+      expectOk(await cli(['backup', 'list', '--deleted', ...target]))
+        .stdout.trim()
+        .split('\n'),
+    ).toHaveLength(1);
+    expect(
+      expectOk(await cli(['backup', 'remove', ofVolume.id, '--confirm', 'data', ...target])).stdout,
+    ).toBe('Backup of data removed. Its archive stays in the bucket acme-backups.\n');
+    expect(expectOk(await cli(['db', 'list', ...target])).stdout).toMatch(
+      /orders-db .* 20[0-9-]+ [0-9:]+ UTC/,
+    );
+    const restore = ['backup', 'restore', id, '--no-wait', ...target];
+    expect(expectOk(await cli(restore)).stdout).toBe('Database orders-db-restore: restoring\n');
+    const again = await cli(restore);
+    expect(again.stderr).toContain('(database_name_taken)');
+    const inPlace = [...restore, '--in-place', '--confirm', 'orders-db'];
+    expect(expectOk(await cli(inPlace)).stdout).toBe('Restore of orders-db: restoring\n');
+    expect(expectOk(await cli(['db', 'show', 'orders-db', ...target])).stdout).toMatch(
+      /Last restore +restoring/,
+    );
+    const held = await cli(['backup', 'remove', id, '--confirm', 'orders-db', ...target]);
+    expect(held.stderr).toContain('(backup_restoring)');
+    await admin.query("UPDATE restores SET state = 'succeeded', ended_at = now()");
+    const misnamed = await cli(['backup', 'remove', id, '--confirm', 'orders', ...target]);
+    expect(misnamed.stderr).toContain('(confirmation_name_mismatch)');
+    expect(
+      expectOk(await cli(['backup', 'remove', id, '--confirm', 'orders-db', ...target])).stdout,
+    ).toBe('Backup of orders-db removed. Its archive is deleted from the bucket acme-backups.\n');
+    expect(expectOk(await cli(['backup', 'list', ...target])).stdout).not.toContain(id);
+    expectOk(await cli(['backup', 'schedule', 'orders-db', '--remove', ...target]));
+  }, 30_000);
+
+  it('backs up a volume of an application, and brings it back on the name of that one', async () => {
+    const apps = await admin.query<{ id: string }>(
+      "SELECT id FROM applications WHERE name = 'storefront'",
+    );
+    const node = await admin.query<{ id: string }>("SELECT id FROM nodes WHERE name = 'edge-db'");
+    await writeFile(
+      join(directory, 'files.yml'),
+      `${config(8080)}volumes:\n  - name: uploads\n    path: /srv\n`,
+    );
+    expectOk(await cli(['deploy', '--file', 'files.yml', '--no-wait', ...target]));
+    await finishLatest();
+    // No worker runs here: what its server made is written.
+    const volume = uuidv7();
+    await admin.query(
+      `INSERT INTO volumes (id, organization_id, project_id, environment_id, application_id, node_id,
+         name, docker_name, size_bytes, made_at, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 'uploads', 'sk-vol-0123456789ac-uploads', 5368709120, now(),
+         now(), now())`,
+      [
+        volume,
+        fixture.organizationId,
+        fixture.projectId,
+        fixture.environmentId,
+        apps.rows[0].id,
+        node.rows[0].id,
+      ],
+    );
+    expect(
+      expectOk(await cli(['volume', 'backup', volume, '--pause', '--no-wait', ...target])).stdout,
+    ).toBe('Backup of uploads: starting\n');
+    const restore = [
+      ...['volume', 'restore', 'storefront', '--from', 'uploads=latest'],
+      ...['--confirm', 'storefront', '--no-wait', ...target],
+    ];
+    // Nothing to bring back before it has ended.
+    expect((await cli(restore)).stderr).toContain('no backup that can be restored');
+    await admin.query(
+      `UPDATE backups SET state = 'succeeded', upload_id = 'u', size_bytes = 1048576, parts = 1,
+         sha256 = repeat('a', 64), ended_at = now() WHERE volume_id = $1`,
+      [volume],
+    );
+    expect(expectOk(await cli(['volume', 'list', ...target])).stdout).toMatch(
+      /uploads +storefront +edge-db +5\.0 GiB +- +20[0-9-]+ [0-9:]+ UTC +in use/,
+    );
+    expect(expectOk(await cli(['backup', 'list', '--volume', volume, ...target])).stdout).toMatch(
+      /volume +uploads +storefront .* succeeded/,
+    );
+    expect(expectOk(await cli(restore)).stdout).toMatch(/^Deployment [0-9a-f-]{36}: queued\n$/);
+    expect((await cli(restore)).stderr).toContain('(deployment_in_progress)');
+  }, 30_000);
 
   it('forgets the login', async () => {
     expectOk(await cli(['logout']));

@@ -92,6 +92,7 @@ type handlerOptions struct {
 	exec            *execSettings
 	databases       *databaseSettings
 	archiver        Archiver
+	volumes         VolumeEngine
 	builds          *buildSettings
 	tasks           *taskOutput
 	mesh            Mesh
@@ -199,7 +200,11 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 			return ensureVolume(engine, req.GetEnsureVolume())
 		}, Result: resourceResult},
 		"create_container": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
-			return createContainer(engine, req.GetCreateContainer().GetSpec(), settings.workloads)
+			var host DatabaseHost
+			if settings.databases != nil {
+				host = settings.databases.engine
+			}
+			return createContainer(engine, req.GetCreateContainer().GetSpec(), settings.workloads, host)
 		}, Result: resourceResult},
 		"start_container": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
 			return startContainer(engine, intents, settings.locks, req.GetStartContainer())
@@ -217,12 +222,18 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 		}, Result: resourceResult}
 	}
 	if settings.databases != nil {
-		handlers["configure_database"] = settings.databases.handler()
+		databases := *settings.databases
+		databases.archiver, databases.locks = settings.archiver, settings.locks
+		handlers["configure_database"] = databases.handler()
 		if settings.archiver != nil {
-			databases := *settings.databases
-			databases.archiver, databases.locks = settings.archiver, settings.locks
 			handlers["dump_database"] = databases.dumpHandler()
+			handlers["restore_database"] = databases.restoreHandler()
 		}
+	}
+	if settings.volumes != nil && settings.archiver != nil {
+		volumes := &volumeSettings{engine: settings.volumes, archiver: settings.archiver, locks: settings.locks, pause: longestPause}
+		handlers["backup_volume"] = volumes.backupHandler()
+		handlers["restore_volume"] = volumes.restoreHandler()
 	}
 	return handlers
 }
@@ -485,8 +496,13 @@ const causeVolumeMissing = "volume_missing"
 func ensureVolume(engine Engine, action *agentv1.EnsureVolume) (journal.Plan, error) {
 	name := action.GetName()
 	labels, err := volumeLabels(action.GetLabels())
-	if !resourceName.MatchString(name) || err != nil {
+	scratch := action.GetScratch()
+	// A scratch volume is always a new one.
+	if !resourceName.MatchString(name) || err != nil || (scratch && action.GetMustExist()) {
 		return journal.Plan{}, errInput
+	}
+	if scratch {
+		labels[ScratchLabel] = "true"
 	}
 	return journal.Plan{Version: "ensure-volume-v1", Steps: []journal.Step{{
 		Name:      "ensure",
@@ -497,6 +513,10 @@ func ensureVolume(engine Engine, action *agentv1.EnsureVolume) (journal.Plan, er
 			case err == nil:
 				if existing.Labels[docker.ManagedLabel] != "true" {
 					return journal.Outcome{}, errForeign
+				}
+				// The mark is never given later, nor is a volume that has it given to anything else.
+				if isScratch(existing.Labels) != scratch {
+					return journal.Outcome{}, causeError{cause: causeScratch}
 				}
 				return journal.Outcome{ResourceID: name}, nil
 			case !errors.Is(err, docker.ErrNotFound):
@@ -518,10 +538,14 @@ func ensureVolume(engine Engine, action *agentv1.EnsureVolume) (journal.Plan, er
 // volume, running or not: one of failureTexts.
 const causeVolumeInUse = "volume_in_use"
 
-// removeVolume deletes a managed volume after spending a confirmation for exactly that volume.
+// removeVolume deletes a managed volume after spending a confirmation for exactly that volume. Without
+// one it deletes a scratch volume, and refuses any other.
 // The token is checked for shape here and verified and spent in the first journaled step.
 func removeVolume(engine Engine, confirmations Confirmer, locks *intentlock.Locks, action *agentv1.RemoveVolume) (journal.Plan, error) {
 	name, token := action.GetName(), action.GetConfirmationToken()
+	if token == "" && resourceName.MatchString(name) {
+		return removeScratchVolume(engine, locks, name), nil
+	}
 	if !resourceName.MatchString(name) || confirmations == nil || !confirm.Wellformed(token) {
 		return journal.Plan{}, errInput
 	}
@@ -546,35 +570,44 @@ func removeVolume(engine Engine, confirmations Confirmer, locks *intentlock.Lock
 			Name:      "remove",
 			RetrySafe: true,
 			Apply: func(ctx context.Context) (journal.Outcome, error) {
-				release, err := locks.Lock(ctx, volumeLock(name))
-				if err != nil {
-					return journal.Outcome{}, err
-				}
-				defer release()
-				if locks.Copying(volumeLock(name)) {
-					return journal.Outcome{}, causeError{cause: causeCopyRunning}
-				}
-				existing, err := engine.Volume(ctx, name)
-				switch {
-				case errors.Is(err, docker.ErrNotFound):
-					return journal.Outcome{ResourceID: name}, nil
-				case err != nil:
-					return journal.Outcome{}, fmt.Errorf("inspect volume: %w", err)
-				case existing.Labels[docker.ManagedLabel] != "true":
-					return journal.Outcome{}, errForeign
-				}
-				switch err := engine.RemoveVolume(ctx, name); {
-				case errors.Is(err, docker.ErrConflict):
-					return journal.Outcome{}, causeError{cause: causeVolumeInUse}
-				case err != nil && !errors.Is(err, docker.ErrNotFound):
-					return journal.Outcome{}, fmt.Errorf("remove volume: %w", err)
-				}
-				return journal.Outcome{ResourceID: name}, nil
+				return deleteVolume(ctx, engine, locks, name, func(docker.Volume) error { return nil })
 			},
 			// Deleted data cannot be restored here; restores are separate, confirmed actions.
 			Compensate: func(context.Context) error { return nil },
 		},
 	}}, nil
+}
+
+// deleteVolume deletes a managed volume that nothing copies, once allowed accepts what Docker says of it.
+// One that is gone already is what was asked.
+func deleteVolume(ctx context.Context, engine Engine, locks *intentlock.Locks, name string, allowed func(docker.Volume) error) (journal.Outcome, error) {
+	release, err := locks.Lock(ctx, volumeLock(name))
+	if err != nil {
+		return journal.Outcome{}, err
+	}
+	defer release()
+	if locks.Copying(volumeLock(name)) {
+		return journal.Outcome{}, causeError{cause: causeCopyRunning}
+	}
+	existing, err := engine.Volume(ctx, name)
+	switch {
+	case errors.Is(err, docker.ErrNotFound):
+		return journal.Outcome{ResourceID: name}, nil
+	case err != nil:
+		return journal.Outcome{}, fmt.Errorf("inspect volume: %w", err)
+	case existing.Labels[docker.ManagedLabel] != "true":
+		return journal.Outcome{}, errForeign
+	}
+	if err := allowed(existing); err != nil {
+		return journal.Outcome{}, err
+	}
+	switch err := engine.RemoveVolume(ctx, name); {
+	case errors.Is(err, docker.ErrConflict):
+		return journal.Outcome{}, causeError{cause: causeVolumeInUse}
+	case err != nil && !errors.Is(err, docker.ErrNotFound):
+		return journal.Outcome{}, fmt.Errorf("remove volume: %w", err)
+	}
+	return journal.Outcome{ResourceID: name}, nil
 }
 
 // volumeLabels validates caller labels; the `sk.` namespace is reserved for the agent.

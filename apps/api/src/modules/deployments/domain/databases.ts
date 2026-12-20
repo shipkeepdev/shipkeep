@@ -1,7 +1,7 @@
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
 import { ConflictError, type PlacementRejection } from '@shipkeep/domain';
 
-import { type DatabaseState, runsDatabases } from '../../data/domain/database';
+import { acceptsConnections, type DatabaseState, runsDatabases } from '../../data/domain/database';
 
 import type { NodeView } from './placement';
 import type { ServerNetwork } from './private-addresses';
@@ -16,6 +16,47 @@ export interface ReferencedDatabase {
   readonly serverRemoved: boolean;
   readonly allocationId: string;
 }
+
+/** Why an application does not reach a database that a restore moved to another server. */
+export const APART_REASONS = [
+  'deployment_failed',
+  'maintenance',
+  'quota',
+  // Its own volumes are on another server.
+  'volumes',
+  // The server of the database has no room left for it.
+  'room',
+  // The server it runs on does not answer, and nothing can be moved from there.
+  'server_away',
+  'other',
+] as const;
+export interface LeftBehind {
+  readonly id: string;
+  readonly name: string;
+  readonly reason: (typeof APART_REASONS)[number];
+  readonly message: string;
+}
+
+/** Its routes and containers there would outlive it: a deployment waits for them, then fails. */
+export function onServerAway(serverName: string): Pick<LeftBehind, 'reason' | 'message'> {
+  return {
+    reason: 'server_away',
+    message: `It runs on ${serverName}, which does not answer. It is deployed again by itself once that server is back, or removed from Shipkeep.`,
+  };
+}
+
+/** Why an application cannot be deployed again now: a closed reason, and the sentence. */
+export interface RedeployRefusal {
+  readonly reason: 'maintenance' | 'quota' | 'other';
+  readonly message: string;
+}
+
+/** Those a sentence says another way. */
+const STATES: Partial<Record<DatabaseState, string>> = {
+  creating: 'being created',
+  updating: 'being updated',
+  deleting: 'being deleted',
+};
 
 /** `databases`: the database each variable gets the connection string of. */
 export function databaseReferences(
@@ -37,7 +78,7 @@ export function assertDatabasesRun(
   if (missing.length) throw databasesMissing(missing);
   const down = existing.filter(
     ({ name, state, serverRemoved }) =>
-      refs.includes(name) && (state !== 'running' || serverRemoved),
+      refs.includes(name) && (!acceptsConnections(state) || serverRemoved),
   );
   if (down.length)
     throw new ConflictError(
@@ -45,7 +86,7 @@ export function assertDatabasesRun(
       `The configuration refers to ${down
         .map(
           ({ name, state, serverRemoved }) =>
-            `${name}, ${serverRemoved ? 'whose server was removed' : `which is ${state}`}`,
+            `${name}, ${serverRemoved ? 'whose server was removed' : `which is ${STATES[state] ?? state}`}`,
         )
         .join(', and ')}. Deploy once it runs.`,
       { databases: down.map(({ name }) => name) },

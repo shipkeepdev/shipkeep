@@ -1,18 +1,20 @@
 import { Secret } from '@shipkeep/domain';
 
 import {
+  acceptsConnections,
   ask,
   connectionString,
   databaseContainer,
-  dataPath,
   DATABASE_STATES,
   type DatabaseOperation,
+  imageVersion,
   isUnderway,
   newDatabase,
+  newerImage,
   newPassword,
+  nextLogin,
   outcomeOf,
   runsDatabases,
-  sharedMemoryBytes,
 } from './database';
 
 const GiB = 2 ** 30;
@@ -22,32 +24,84 @@ describe('the operations of a database (ADR 0038)', () => {
     const table = Object.fromEntries(
       DATABASE_STATES.map((state) => [
         state,
-        (['start', 'stop', 'restart'] as DatabaseOperation[]).map((operation) => {
-          try {
-            return ask(state, operation);
-          } catch (error: unknown) {
-            return (error as { code: string }).code;
-          }
-        }),
+        (['start', 'stop', 'restart', 'update', 'rotate', 'delete'] as DatabaseOperation[]).map(
+          (operation) => {
+            try {
+              return ask(state, operation);
+            } catch (error: unknown) {
+              return (error as { code: string }).code;
+            }
+          },
+        ),
       ]),
     );
-    const busy = ['database_busy', 'database_busy', 'database_busy'];
+    const busy = Array.from({ length: 6 }, () => 'database_busy');
     expect(table).toEqual({
       creating: busy,
+      restoring: busy,
       starting: busy,
       restarting: busy,
       stopping: busy,
-      running: ['database_running', 'stopping', 'restarting'],
-      stopped: ['starting', 'database_stopped', 'database_stopped'],
+      updating: busy,
+      rotating: busy,
+      switching: busy,
+      deleting: busy,
+      running: ['database_running', 'stopping', 'restarting', 'updating', 'rotating', 'deleting'],
+      // Its update would start it: that is asked first.
+      stopped: ['starting', ...Array.from({ length: 4 }, () => 'database_stopped'), 'deleting'],
       // A creation or an operation that failed is tried again, or given up.
-      failed: ['starting', 'stopping', 'database_failed'],
+      failed: [
+        'starting',
+        'stopping',
+        'database_failed',
+        'database_failed',
+        'database_failed',
+        'deleting',
+      ],
     });
-    expect(DATABASE_STATES.filter(isUnderway).map(outcomeOf)).toEqual([
-      'running',
-      'running',
-      'running',
-      'stopped',
+    expect(
+      DATABASE_STATES.filter(isUnderway)
+        .filter((state) => state !== 'deleting')
+        .map(outcomeOf),
+    ).toEqual([
+      ...['running', 'running', 'running', 'running', 'stopped'],
+      ...['running', 'running', 'running'],
     ]);
+  });
+
+  it('never starts one that waits for its backup without it', () => {
+    for (const state of ['stopped', 'failed'] as const)
+      expect(ask(state, 'start', true)).toBe('restoring');
+    expect(ask('failed', 'stop', true)).toBe('stopping');
+    expect(ask('failed', 'delete', true)).toBe('deleting');
+    expect(acceptsConnections('restoring')).toBe(false);
+  });
+});
+
+describe('the newer image of a database (ADR 0038)', () => {
+  const digest = (letter: string) => `@sha256:${letter.repeat(64)}`;
+  const runs = (major: string, image: string) =>
+    newerImage({ engine: 'postgresql', major, image })?.replace(/@.*/, '');
+
+  it('is the one of the catalogue for its major, when that one is later', () => {
+    expect(runs('18', `postgres:18.6-trixie${digest('a')}`)).toMatch(/^postgres:18\.\d+-trixie$/);
+    expect(runs('16', `postgres:16.9-trixie${digest('a')}`)).toMatch(/^postgres:16\.\d+-trixie$/);
+    // The same version, built again with the fixes of its base image.
+    const { image } = newDatabase({ name: 'orders-db', engine: 'postgresql', major: '17' });
+    expect(newerImage({ engine: 'postgresql', major: '17', image })).toBeNull();
+    expect(
+      newerImage({ engine: 'postgresql', major: '17', image: image.replace(/@.*/, digest('a')) }),
+    ).toBe(image);
+  });
+
+  it('is none after a control plane went back to an older release, nor for a major it left', () => {
+    expect(runs('18', `postgres:18.99-trixie${digest('a')}`)).toBeUndefined();
+    expect(runs('15', `postgres:15.1-trixie${digest('a')}`)).toBeUndefined();
+  });
+
+  it('is named by its version', () => {
+    expect(imageVersion(`postgres:18.7-trixie${digest('a')}`)).toBe('18.7');
+    expect(imageVersion(`postgres${digest('a')}`)).toBeNull();
   });
 });
 
@@ -67,6 +121,20 @@ describe('a new database', () => {
     );
     for (const name of ['localhost-db', 'skills', 'ask-db'])
       expect(newDatabase({ name, engine: 'postgresql' }).name).toBe(name);
+    expect(newDatabase({ name: 'shop-db', engine: 'mysql' })).toMatchObject({
+      major: '9.7',
+      image: expect.stringMatching(/^mysql:9\.7\./) as string,
+    });
+  });
+
+  it('has the least memory its engine runs with', () => {
+    const created = (engine: string, memoryBytes: number) => () =>
+      newDatabase({ name: 'shop-db', engine, memoryBytes });
+    expect(created('mariadb', 2 ** 28)().memoryBytes).toBe(2 ** 28);
+    expect(created('mysql', 2 ** 29)().memoryBytes).toBe(2 ** 29);
+    expect(created('mysql', 2 ** 28)).toThrow(
+      'memoryBytes is a whole number from 536870912 to 1099511627776 for MySQL.',
+    );
   });
 
   it.each([
@@ -75,15 +143,34 @@ describe('a new database', () => {
     [{ name: 'ab' }, 'invalid_database_name'],
     [{ name: 'localhost' }, 'invalid_database_name'],
     [{ name: 'sk-db' }, 'invalid_database_name'],
-    [{ engine: 'mongodb' }, 'invalid_database_engine'],
+    [{ engine: 'cassandra' }, 'invalid_database_engine'],
     [{ major: '15' }, 'invalid_database_version'],
+    [{ engine: 'mysql', major: '18' }, 'invalid_database_version'],
+    [{ engine: 'mysql', major: '9.8' }, 'invalid_database_version'],
     [{ cpuMillis: 99 }, 'invalid_database_size'],
     [{ memoryBytes: 2 ** 27 }, 'invalid_database_size'],
     [{ memoryBytes: GiB + 0.5 }, 'invalid_database_size'],
     [{ diskBytes: 2 ** 60 }, 'invalid_database_size'],
+    [{ engine: 'redis', memoryBytes: GiB / 4 }, 'invalid_database_size'],
+    [{ engine: 'redis', diskBytes: GiB }, 'invalid_database_size'],
+    [{ engine: 'redis', memoryBytes: 16 * GiB, diskBytes: 21 * GiB }, 'invalid_database_size'],
+    [{ engine: 'mongodb', memoryBytes: GiB - 1 }, 'invalid_database_size'],
+    [{ engine: 'mongodb', diskBytes: 5 * GiB - 1 }, 'invalid_database_size'],
   ])('refuses %j', (change, code) => {
     const refused = () => newDatabase({ name: 'billing-db', engine: 'postgresql', ...change });
     expect(refused).toThrow(expect.objectContaining({ code }) as Error);
+  });
+
+  it('gives Redis the disk that its memory calls for, when nobody chose one', () => {
+    const redis = (request: object) =>
+      newDatabase({ name: 'cache-db', engine: 'redis', ...request });
+    expect(redis({})).toMatchObject({ major: '8.2', memoryBytes: GiB, diskBytes: 10 * GiB });
+    const least = Math.ceil(1.32 * 16 * GiB);
+    expect(redis({ memoryBytes: 16 * GiB }).diskBytes).toBe(least);
+    expect(redis({ memoryBytes: 16 * GiB, diskBytes: least }).diskBytes).toBe(least);
+    expect(() => redis({ memoryBytes: 16 * GiB, diskBytes: least - 1 })).toThrow(
+      new RegExp(`at least ${String(least)}`),
+    );
   });
 
   it('has a password of letters and digits that keeps its 32 random bytes', () => {
@@ -98,23 +185,40 @@ describe('a new database', () => {
     expect(String(newPassword(new Uint8Array(32).fill(7)))).not.toMatch(/[0-9A-Za-z]{43}/);
   });
 
+  it('replaces its login with one of another name, whose sessions end with it', () => {
+    const next = (...used: string[]) => nextLogin('postgresql', used);
+    expect(next('app')).toBe('app_2');
+    expect(next('app_2')).toBe('app');
+    // Two are left of a rotation that did not finish.
+    expect(next('app', 'app_2')).toBe('app_3');
+  });
+
+  it('keeps its login where the engine takes two passwords for one', () => {
+    for (const engine of ['mysql', 'mariadb'])
+      expect(nextLogin(engine, ['app', 'app'])).toBe('app');
+  });
+
   it('is connected to with one URL, which nothing shows', () => {
     const login = { name: 'app', password: new Secret('fixture') };
-    const url = connectionString({ name: 'billing-db' }, 'production.shop.internal', login);
+    const to = (engine: string) =>
+      connectionString({ name: 'billing-db', engine }, 'production.shop.internal', login);
+    const url = to('postgresql');
     expect(url.expose()).toBe(
       'postgresql://app:fixture@billing-db.production.shop.internal:5432/app',
     );
     expect(`${String(url)} ${JSON.stringify({ url })}`).not.toContain('fixture');
-  });
-
-  it('keeps its data where its image does, with shared memory inside its limit', () => {
-    expect(['16', '17', '18', '19'].map(dataPath)).toEqual([
-      '/var/lib/postgresql/data',
-      '/var/lib/postgresql/data',
-      '/var/lib/postgresql',
-      '/var/lib/postgresql',
-    ]);
-    expect([GiB / 4, GiB, 100 * GiB].map(sharedMemoryBytes)).toEqual([GiB / 16, GiB / 4, GiB]);
+    for (const engine of ['mysql', 'mariadb'])
+      expect(to(engine).expose()).toBe(
+        'mysql://app:fixture@billing-db.production.shop.internal:3306/app',
+      );
+    // Its databases have numbers.
+    expect(to('redis').expose()).toBe(
+      'redis://app:fixture@billing-db.production.shop.internal:6379/0',
+    );
+    // Its set has an address inside the container alone.
+    expect(to('mongodb').expose()).toBe(
+      'mongodb://app:fixture@billing-db.production.shop.internal:27017/app?directConnection=true',
+    );
   });
 
   it('has a container named after it, unlike any replica', () => {

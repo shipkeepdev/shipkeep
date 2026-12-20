@@ -7,7 +7,11 @@ import {
   type ResourceContext,
 } from '@shipkeep/domain';
 
-import { TENANT_ACCESS_STORE, type TenantAccessStore } from './tenant-access-store';
+import {
+  type PlacedEnvironment,
+  TENANT_ACCESS_STORE,
+  type TenantAccessStore,
+} from './tenant-access-store';
 
 const permissions: ReadonlySet<string> = new Set(PERMISSIONS);
 /**
@@ -59,5 +63,27 @@ export class TenantAccess {
   async require(userId: string, permission: string, target: ResourceContext): Promise<void> {
     // One response for missing resources and unavailable permissions; no cross-tenant existence leak.
     if (!(await this.allows(userId, permission, target))) throw new NotFoundError('resource');
+  }
+
+  /**
+   * The environments of an organization a person may read, for what is listed across all of them:
+   * the decision of each environment's own routes, and none while the organization is being deleted.
+   */
+  readableEnvironments(
+    userId: string,
+    organizationId: string,
+  ): Promise<readonly PlacedEnvironment[]> {
+    return this.store.transaction(organizationId, async () => {
+      const current = await this.store.everywhere(userId, organizationId);
+      if (!current || current.deleting) return [];
+      return current.environments.filter((environment) =>
+        allowsTenantAction(current.membership, 'environment.read', {
+          organizationId,
+          projectId: environment.project.id,
+          environmentId: environment.id,
+          protected: environment.protected,
+        }),
+      );
+    });
   }
 }

@@ -557,6 +557,17 @@ describe('delivery screens', () => {
         [`GET ${BASE}/applications/${APP}`]: () => json({ ...application, config }),
         [`GET ${BASE}/applications/${APP}/deployments`]: () => json({ items: [] }),
         [`GET ${BASE}/applications/${APP}/volumes`]: () => json({ items }),
+        [`GET ${BASE}/volumes`]: () =>
+          json({
+            items: items.map((one) => ({
+              ...one,
+              application: { id: APP, name: application.name },
+              database: null,
+              backup: null,
+              restore: null,
+            })),
+            truncated: false,
+          }),
       };
       await harness.navigateByUrl(danger.replace('=danger', '=storage'));
       await settle();
@@ -570,7 +581,7 @@ describe('delivery screens', () => {
       items = [{ ...volume }];
       sources[0]?.emit({ applicationId: APP });
       await settle();
-      expect(element().querySelector('.note-warn[role=status]')).toBeNull();
+      expect(element().textContent).not.toContain('has grown');
       expect(table()).toContain('3.4 GiB of 5 GiB');
     });
 
@@ -1169,6 +1180,7 @@ describe('delivery screens', () => {
     routes = {
       [`GET ${BASE}`]: () => json(environment),
       [`GET ${BASE}/applications`]: () => json({ items: applications }),
+      [`GET ${BASE}/volumes`]: () => json({ items: [], truncated: false }),
       [`GET ${BASE}/secrets`]: () => json({ items: [] }),
       [`POST ${BASE}/applications`]: () => {
         applications = [application];

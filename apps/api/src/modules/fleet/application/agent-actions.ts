@@ -66,6 +66,8 @@ const WHILE_SUSPENDED: ReadonlySet<ActionKind> = new Set<ActionKind>([
 ]);
 /** The actions that read or write a whole volume, which is not removed meanwhile. */
 const COPIES: readonly ActionKind[] = ['backupVolume', 'restoreVolume'];
+/** What may be given up on its server: it changes nothing there, and undoing it leaves nothing. */
+const CANCELLABLE: readonly ActionKind[] = ['dumpDatabase', 'backupVolume'];
 /** Largest history page; callers may ask for one more row to learn whether another page exists. */
 export const MAX_HISTORY_PAGE = 100;
 /** Most actions one deployment's timeline lists; callers may ask for one more. */
@@ -81,6 +83,15 @@ function storedResult(result: ActionResult): ActionResult {
   if (stored.result.case === 'facts') stored.result.value.privatePrefixes = [];
   return stored;
 }
+
+/** The actions whose payload holds a password or a key, which leaves the queue with their end. */
+const WITH_SECRETS: ReadonlySet<string> = new Set([
+  'configureDatabase',
+  'dumpDatabase',
+  'restoreDatabase',
+  'backupVolume',
+  'restoreVolume',
+]);
 
 /**
  * Durable action queue between the control plane and its agents (PLAN M1.4a2). Delivery is at
@@ -202,13 +213,31 @@ export class AgentActions {
     volume: string,
     now: Date,
   ): Promise<boolean> {
+    return (await this.copies(organizationId, nodeId, now)).some((copy) => copy.volume === volume);
+  }
+
+  /**
+   * Whether a backup that freezes what uses one of these volumes has not ended on the node: the
+   * server stops none of it meanwhile (ADR 0038, section 6). Runs inside the caller's `runTenant`.
+   */
+  async pausing(
+    organizationId: string,
+    nodeId: string,
+    volumes: readonly string[],
+    now: Date,
+  ): Promise<boolean> {
+    return (await this.copies(organizationId, nodeId, now)).some(
+      (copy) => 'pause' in copy && copy.pause && volumes.includes(copy.volume),
+    );
+  }
+
+  private async copies(organizationId: string, nodeId: string, now: Date) {
     const copies = await this.store.unfinished(organizationId, nodeId, COPIES, now);
-    return copies.some(({ payload }) => {
+    return copies.flatMap(({ payload }) => {
       const { action } = fromBinary(ActionRequestSchema, payload);
-      return (
-        (action.case === 'backupVolume' || action.case === 'restoreVolume') &&
-        action.value.volume === volume
-      );
+      return action.case === 'backupVolume' || action.case === 'restoreVolume'
+        ? [action.value]
+        : [];
     });
   }
 
@@ -309,7 +338,7 @@ export class AgentActions {
    */
   async expireOverdue(organizationId: string, nodeId: string, now: Date): Promise<void> {
     const expired = await this.store.expire(organizationId, nodeId, now);
-    for (const record of expired) await this.forgetPasswords(record);
+    for (const record of expired) await this.forgetSecrets(record);
     if (expired.length)
       await this.events.publish(
         expired.map((record) =>
@@ -346,6 +375,23 @@ export class AgentActions {
     });
   }
 
+  /**
+   * Gives up the copy that an action makes, which no one wants any more; nothing for any other action,
+   * nor for one that ended. Its server is told until the action ends, and the action ends as that server
+   * says, or when its deadline passes. Runs inside the caller's `runTenant`.
+   */
+  async cancel(organizationId: string, id: string, now: Date): Promise<void> {
+    await this.store.requestCancel(organizationId, id, CANCELLABLE, now);
+  }
+
+  /** The unfinished actions sent on this stream that were given up since, or before. */
+  async givenUp(identity: NodeIdentity, sent: ReadonlySet<string>): Promise<string[]> {
+    const ids = await this.transaction.runTenant(identity.organizationId, () =>
+      this.store.givenUp(identity.organizationId, identity.nodeId),
+    );
+    return ids.filter((id) => sent.has(id));
+  }
+
   /** Records an agent update for one of its own actions; foreign or unknown ids are ignored. */
   async record(identity: NodeIdentity, update: ActionUpdate, now = new Date()): Promise<void> {
     const state = STATES[update.state];
@@ -374,7 +420,7 @@ export class AgentActions {
           identity.nodeId,
           sanitizeFacts(factsFromProto(update.result.result.value)),
         );
-      if (changed && isTerminalAction(changed.state)) await this.forgetPasswords(changed);
+      if (changed && isTerminalAction(changed.state)) await this.forgetSecrets(changed);
       if (changed && isTerminalAction(changed.state))
         await this.events.publish([
           this.event(
@@ -393,15 +439,38 @@ export class AgentActions {
   }
 
   /**
-   * Takes the passwords out of a `ConfigureDatabase` that has ended, in the transaction that ends
-   * it (ADR 0038, section 4): the queue keeps its history, encrypted, and no password with it. An
-   * expired one is not sent again, since it has nothing to undo (`deliverable`).
+   * Takes the passwords out of a `ConfigureDatabase` that has ended, the administrator's password and
+   * the random bytes out of a backup, and the target's key and both passwords out of a restore with
+   * them, in the transaction that ends it (ADR 0038, sections 4, 6 and 7): the queue keeps its history,
+   * encrypted, and no secret with it. An expired `ConfigureDatabase` or restore is not sent again, since
+   * it has nothing to undo (`deliverable`); an expired backup is, as it was.
    */
-  private async forgetPasswords(record: AgentActionRecord): Promise<void> {
-    if (record.kind !== 'configureDatabase') return;
+  private async forgetSecrets(record: AgentActionRecord): Promise<void> {
+    if (!WITH_SECRETS.has(record.kind)) return;
     const request = fromBinary(ActionRequestSchema, record.payload);
-    if (request.action.case !== 'configureDatabase') return;
-    for (const login of request.action.value.logins) login.password = '';
+    const { action } = request;
+    switch (action.case) {
+      case 'configureDatabase':
+        for (const login of action.value.logins) login.password = '';
+        action.value.administratorPassword = '';
+        break;
+      case 'restoreDatabase':
+        if (action.value.login) action.value.login.password = '';
+        action.value.administratorPassword = '';
+        if (action.value.s3Target) forgetArchive(action.value.s3Target);
+        break;
+      case 'restoreVolume':
+        if (action.value.s3Target) forgetArchive(action.value.s3Target);
+        break;
+      case 'dumpDatabase':
+      case 'backupVolume':
+        if (record.state === 'expired') return;
+        if (action.value.s3Target) action.value.s3Target.firstLine = '';
+        if (action.case === 'dumpDatabase') action.value.administratorPassword = '';
+        break;
+      default:
+        return;
+    }
     await this.store.replacePayload(
       record.organizationId,
       record.id,
@@ -423,4 +492,10 @@ export class AgentActions {
       payload: { nodeId: record.nodeId, kind: record.kind as ActionKind, ...payload },
     });
   }
+}
+
+/** What opens an archive, and what tells it from any other. */
+function forgetArchive(target: { identity: string; firstLine: string }): void {
+  target.identity = '';
+  target.firstLine = '';
 }

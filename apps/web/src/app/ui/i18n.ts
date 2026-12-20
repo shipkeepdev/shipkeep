@@ -7,6 +7,10 @@ export type Language = 'en' | 'fr';
 export const LANGUAGES: readonly Language[] = ['en', 'fr'];
 const KEY = 'shipkeep-lang';
 
+/** A value in a text. An amount of bytes is written as a size, in the interface language. */
+export type TextValue = string | number | { readonly bytes: number };
+export type TextValues = Readonly<Record<string, TextValue>>;
+
 function stored(): Language | null {
   try {
     const value = globalThis.localStorage.getItem(KEY);
@@ -42,12 +46,22 @@ export class I18n {
     this.language.set(language);
   }
 
-  t(text: string, values?: Readonly<Record<string, string | number>>): string {
+  t(text: string, values?: TextValues): string {
     const template = this.language() === 'fr' ? (FR[text] ?? text) : text;
     if (!values) return template;
-    return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-      name in values ? String(values[name]) : match,
-    );
+    return template.replace(/\{(\w+)\}/g, (match, name: string) => {
+      if (!(name in values)) return match;
+      const value = values[name];
+      return typeof value === 'object' ? this.size(value.bytes) : String(value);
+    });
+  }
+
+  /** A size, with one decimal below 10 GiB: "4.2 GiB" in English, "4,2 Gio" in French. */
+  size(bytes: number): string {
+    const gib = bytes / 1024 ** 3;
+    if (gib < 1) return `${this.number(Math.round(bytes / 1024 ** 2))} ${this.t('MiB')}`;
+    const shown = gib < 10 ? Math.round(gib * 10) / 10 : Math.round(gib);
+    return `${this.number(shown, Number.isInteger(shown) ? 0 : 1)} ${this.t('GiB')}`;
   }
 
   /**
@@ -55,12 +69,7 @@ export class I18n {
    * and "2 projets" in French. `one` and `other` are English source texts with an `{n}`, and may use
    * other `values`; an unknown count (null) shows a dash with the plural form.
    */
-  count(
-    n: number | null,
-    one: string,
-    other: string,
-    values?: Readonly<Record<string, string | number>>,
-  ): string {
+  count(n: number | null, one: string, other: string, values?: TextValues): string {
     const single = n !== null && new Intl.PluralRules(this.language()).select(n) === 'one';
     return this.t(single ? one : other, { ...values, n: n ?? '—' });
   }
@@ -108,10 +117,7 @@ export class LocalDate implements PipeTransform {
 @Pipe({ name: 't', pure: false })
 export class T implements PipeTransform {
   private readonly i18n = inject(I18n);
-  transform(
-    text: string | null | undefined,
-    values?: Readonly<Record<string, string | number>>,
-  ): string {
+  transform(text: string | null | undefined, values?: TextValues): string {
     return text ? this.i18n.t(text, values) : '';
   }
 }
@@ -123,12 +129,7 @@ export class T implements PipeTransform {
 @Pipe({ name: 'count', pure: false })
 export class Count implements PipeTransform {
   private readonly i18n = inject(I18n);
-  transform(
-    n: number | null | undefined,
-    one: string,
-    other: string,
-    values?: Readonly<Record<string, string | number>>,
-  ): string {
+  transform(n: number | null | undefined, one: string, other: string, values?: TextValues): string {
     return this.i18n.count(n ?? null, one, other, values);
   }
 }

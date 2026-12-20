@@ -46,8 +46,12 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   builder_unavailable: 'builder not answering',
   database_not_ready: 'database not answering',
   database_missing: 'database not found in its container',
+  database_denied: "administrator's password refused",
   copy_running: 'backup or restore running',
   dump_failed: 'dump failed',
+  dump_view_broken: 'a view of the database is broken',
+  dump_collection_renamed: 'collection renamed during the backup',
+  dump_outlived_changes: 'backup too long for the database',
   copy_interrupted: 'interrupted by a stop of the agent',
   storage_refused: 'storage refused the backup',
   storage_full: 'no space in the bucket',
@@ -57,8 +61,27 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   transfer_unsigned: 'control plane out of reach',
   transfer_refused: 'backup no longer expected',
   archive_too_large: 'backup too large',
+  restore_failed: 'restore failed',
+  out_of_memory: 'database out of memory',
+  restore_denied: 'backup needs the administrator',
+  restore_no_room: 'no room to restore the backup',
+  database_not_empty: 'database not empty',
+  archive_missing: 'archive not in the bucket',
+  archive_replaced: 'not the archive of this backup',
+  archive_damaged: 'archive cut short or changed',
+  volume_changed: 'volume changed during the backup',
+  volume_unsupported: 'volume holds a device',
+  volume_not_empty: 'volume not empty',
+  archive_unsafe: 'unsafe archive',
+  pause_failed: 'container not paused',
+  pause_too_long: 'pause too long',
+  scratch_refused: 'not a scratch volume',
   unknown: 'unknown error',
 };
+
+/** Why an agent refused or failed an action, in a few words; null when it gave no known reason. */
+export const reasonText = (reason: AgentAction['reason']): string | null =>
+  reason ? REASONS[reason] : null;
 
 /** `startContainer` → `StartContainer`, the name in the closed action list (SPEC 3.3). */
 export function actionName(kind: string): string {
@@ -81,7 +104,7 @@ export function agentActionRow(action: AgentAction): AgentActionRow {
     server: action.nodeName,
     result,
     values,
-    reason: action.reason ? REASONS[action.reason] : null,
+    reason: reasonText(action.reason),
     deploymentId: action.deploymentId,
   };
 }

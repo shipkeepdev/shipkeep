@@ -75,10 +75,15 @@ const dashboard: Route[] = [
     path: 'databases',
     title: 'Databases · Shipkeep',
     data: { crumbs: ['Databases'] },
-    loadComponent: () =>
-      import('./dashboard/databases-page').then((module) => module.DatabasesPage),
+    loadComponent: () => import('./data/databases-page').then((module) => module.DatabasesPage),
   },
-  preview('databases/sample', 'db', 'Database', ['Client Lumen', 'production', 'pg-factures']),
+  {
+    path: 'databases/new',
+    title: 'New database · Shipkeep',
+    data: { crumbs: ['Databases', 'New database'] },
+    loadComponent: () =>
+      import('./data/database-create-page').then((module) => module.DatabaseCreatePage),
+  },
   preview('services/sample', 'service', 'Service', ['Internal tools', 'production', 'grafana']),
   {
     path: 'observability',
@@ -149,6 +154,12 @@ const dashboard: Route[] = [
     data: { crumbs: ['Applications'] },
     loadComponent: () =>
       import('./delivery/application-page').then((module) => module.ApplicationPage),
+  },
+  {
+    path: `${ENVIRONMENT}/databases/:databaseId`,
+    title: 'Database · Shipkeep',
+    data: { crumbs: ['Databases'] },
+    loadComponent: () => import('./data/database-page').then((module) => module.DatabasePage),
   },
   {
     path: 'organization',

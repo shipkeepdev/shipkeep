@@ -50,6 +50,13 @@ export type StepState =
   | 'expired';
 
 /** What the pipeline observed for one of its agent actions. */
+/** An archive as its server sent it, encrypted: its size, its SHA-256 and its parts. */
+export interface SentArchive {
+  readonly sizeBytes: number;
+  readonly sha256: string;
+  readonly parts: number;
+}
+
 export interface StepOutcome {
   readonly state: StepState;
   readonly containerId?: string;
@@ -57,11 +64,17 @@ export interface StepOutcome {
   readonly exitCode?: number;
   /** The manifest a build pushed (ADR 0030). */
   readonly imageDigest?: string;
+  /** The archive a backup sent to its bucket (ADR 0038). */
+  readonly transfer?: SentArchive;
+  /** The tables that a backup or a restore counted, when it could. */
+  readonly tables?: number;
   /**
    * Why an unsuccessful action ended as it did, as a code. The text an agent sent never comes
    * this far: a deployment's failure message is built from the code.
    */
   readonly reason?: ActionReason | null;
+  /** When its action ended. */
+  readonly endedAt?: Date;
 }
 
 export interface PipelineContext {
@@ -108,6 +121,11 @@ export interface PipelineContext {
   readonly servingHealth: HealthPlan | null;
   /** The release's volumes, on the server of its one replica (ADR 0038). */
   readonly volumes: readonly ReleaseVolume[];
+  /**
+   * A backup keeps the replicas that serve paused while it reads a volume, 15 minutes at most: their
+   * server refuses to stop them, and they answer nobody (ADR 0038, section 6).
+   */
+  readonly paused?: boolean;
   /** Outcomes of this deployment's agent actions, by idempotency key. */
   readonly steps: ReadonlyMap<string, StepOutcome>;
 }
@@ -127,6 +145,12 @@ export type PipelineStep = { readonly key: string; readonly nodeId: string } & (
       readonly labels: Readonly<Record<string, string>>;
       /** The server made it before: it creates nothing in its place (ADR 0038, section 1). */
       readonly mustExist: boolean;
+    }
+  | {
+      readonly kind: 'restore_volume';
+      readonly volume: string;
+      /** The restore whose backup fills it (ADR 0038, section 7). */
+      readonly restoreId: string;
     }
   | {
       readonly kind: 'build_image';
@@ -179,6 +203,8 @@ export type PipelineDecision =
   | { readonly kind: 'claim_volumes'; readonly nodeId: string }
   /** Record that the server has every volume of the release: from now on they must exist. */
   | { readonly kind: 'volumes_made' }
+  /** Record that the server has the data of every volume the deployment restores. */
+  | { readonly kind: 'volumes_restored' }
   /** Enqueue these actions (already-enqueued keys are no-ops); no steps means wait. */
   | { readonly kind: 'run'; readonly steps: readonly PipelineStep[] }
   /** The current stage is complete: move the aggregate to its next state. */
@@ -298,6 +324,7 @@ function stopPrevious(context: PipelineContext): Progress | PipelineDecision {
   if (prepared.status !== 'done') return prepared;
   const stored = ensureVolumes(context);
   if (!('status' in stored) || stored.status !== 'done') return stored;
+  if (context.paused) return { status: 'pending', steps: [] };
   const routed = context.previousHosts.length ? byNode(context.serving).keys() : [];
   const pages = all(
     [...routed].map((nodeId) =>
@@ -321,7 +348,8 @@ function stopPrevious(context: PipelineContext): Progress | PipelineDecision {
 
 /**
  * The release's volumes on the server of its one replica: recorded first, then made in Docker,
- * then recorded as made, before any container writes to them.
+ * then recorded as made, before any container writes to them. Those that a restore fills then get
+ * their data.
  */
 function ensureVolumes(context: PipelineContext): Progress | PipelineDecision {
   const nodeId = context.allocations[0]?.nodeId;
@@ -342,9 +370,24 @@ function ensureVolumes(context: PipelineContext): Progress | PipelineDecision {
       mustExist: volume.made,
     })),
   );
-  if (ensured.status === 'done' && context.volumes.some((volume) => !volume.made))
-    return { kind: 'volumes_made' };
-  return ensured;
+  if (ensured.status !== 'done') return ensured;
+  if (context.volumes.some((volume) => !volume.made)) return { kind: 'volumes_made' };
+  const restoring = context.volumes.flatMap((volume) =>
+    volume.restoreId ? [{ ...volume, restoreId: volume.restoreId }] : [],
+  );
+  if (!restoring.length) return ensured;
+  // One after the other, as its server does them: the previous release serves meanwhile.
+  const filled = chain(
+    context,
+    restoring.map(({ name, dockerName, restoreId }) => ({
+      kind: 'restore_volume',
+      key: key(context, `data:${name}`),
+      nodeId,
+      volume: dockerName ?? '',
+      restoreId,
+    })),
+  );
+  return filled.status === 'done' ? { kind: 'volumes_restored' } : filled;
 }
 
 /**
@@ -392,7 +435,11 @@ function restorePrevious(context: PipelineContext): PipelineDecision {
   const back = context.serving.filter(
     (replica) => !restarted.refused.has(restart(replica)) && asked(`page:${replica.nodeId}`),
   );
-  const checks = healthChecks(context, back);
+  // One that never stopped answers already, and its health check would start by waiting.
+  const checks = healthChecks(
+    context,
+    back.filter((replica) => asked(`stop:${replica.container}`)),
+  );
   const unasked = checks.filter((step) => !context.steps.has(step.key));
   if (unasked.length) return { kind: 'run', steps: unasked };
   // Only its end counts: a release that does not answer serves as it did before.
@@ -739,6 +786,8 @@ function maintenanceRoutes(context: PipelineContext): Progress {
 }
 
 function drain(context: PipelineContext): Progress {
+  // The replicas of a stop: a deployment that replaces them waited before it stopped them.
+  if (context.paused && context.deployment.plan.stop) return { status: 'pending', steps: [] };
   const serving = new Set(
     domains(context.release.config).length ? context.allocations.map((a) => a.nodeId) : [],
   );

@@ -3,7 +3,15 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { agentCsr, enrollTestNode } from '../../testing/enroll-test-node';
 import { auditLog } from '../../testing/audit-log';
-import { databaseAllocationRow, databaseRow, insertRow } from '../../testing/database-rows';
+import {
+  backupRow,
+  backupScheduleRow,
+  databaseAllocationRow,
+  databaseRow,
+  insertRow,
+  restoreRow,
+  restoreTestRow,
+} from '../../testing/database-rows';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import { ConfirmationCommands } from '../confirmations/application/confirmation-commands';
 import { EnrollNode } from '../fleet/application/enroll-node';
@@ -372,8 +380,13 @@ describe('organization deletion against PostgreSQL', () => {
       (await admin.query('SELECT 1 FROM volumes WHERE organization_id = $1', [organizationId]))
         .rowCount,
     ).toBe(2);
-    // And its database (#228), with its login, its container's allocation and its volume.
-    const database = databaseRow(fixture);
+    // And its database (#228), with its login, its administrator's password, its container's
+    // allocation and its volume.
+    const database = databaseRow(fixture, {
+      engine: 'redis',
+      major: '8.2',
+      administrator_password_enc: Buffer.from('fake administrator ciphertext'),
+    });
     const { rows: servers } = await admin.query<{ id: string }>(
       'SELECT id FROM nodes WHERE organization_id = $1',
       [organizationId],
@@ -388,6 +401,7 @@ describe('organization deletion against PostgreSQL', () => {
       name: 'app',
       password_enc: Buffer.from('fake ciphertext'),
       created_at: new Date(),
+      given_from: new Date(),
     });
     await admin.query(
       `INSERT INTO volumes (id, organization_id, project_id, environment_id, database_id, node_id,
@@ -402,6 +416,14 @@ describe('organization deletion against PostgreSQL', () => {
         allocation.node_id,
       ],
     );
+    // And its backup (#229): the row goes, and the archive stays in the customer's bucket.
+    const schedule = backupScheduleRow(database);
+    await insertRow(admin, 'backup_schedules', schedule);
+    const backup = backupRow(database, { scheduled: true, schedule_id: schedule.id });
+    await insertRow(admin, 'backups', backup);
+    // A restore that nobody will end: its servers are gone.
+    await insertRow(admin, 'restores', restoreRow(backup, database));
+    await insertRow(admin, 'restore_tests', restoreTestRow(backup, servers[0].id));
     eraser.metricsFailures = 1;
     eraser.logsRunning = 1;
     const tags = registry.deleted.length;

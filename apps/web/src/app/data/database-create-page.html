@@ -1,0 +1,124 @@
+<div class="flex flex-col gap-[18px]">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">{{ 'New database' | t }}</h1>
+      <div class="page-sub">
+        {{ 'It runs on one of your servers, and only its environment reaches it.' | t }}
+      </div>
+    </div>
+    <a class="btn" [routerLink]="['/orgs', organizationId(), 'databases']"
+      ><sk-icon name="x" />{{ 'Cancel' | t }}</a
+    >
+  </div>
+
+  @if (places()?.length === 0) {
+    <div class="note flex-wrap items-center" role="status">
+      <sk-icon name="info-circle" class="text-mute" />
+      <span class="min-w-[200px] flex-1">{{
+        'A database lives in an environment: create a project and an environment first.' | t
+      }}</span>
+      <a class="btn btn-xs" [routerLink]="['/orgs', organizationId(), 'projects']">{{
+        'Projects' | t
+      }}</a>
+    </div>
+  } @else {
+    <form
+      [formGroup]="form"
+      (ngSubmit)="create()"
+      class="card flex max-w-[640px] flex-col gap-3.5 p-5"
+      aria-labelledby="database-engine"
+    >
+      <div>
+        <h2 id="database-engine" class="text-[15px] font-medium">{{ 'Engine' | t }}</h2>
+        <p class="mt-0.5 text-[11.5px] text-dim">
+          {{ 'Managed database · official image' | t }}
+        </p>
+      </div>
+      @if (unread()) {
+        <div class="alert flex-wrap items-center" role="alert">
+          <span class="min-w-[200px] flex-1">{{ 'The engines could not be read.' | t }}</span>
+          <button type="button" class="btn btn-xs" (click)="readEngines()">
+            {{ 'Try again' | t }}
+          </button>
+        </div>
+      }
+      <fieldset class="m-0 min-w-0 border-0 p-0" aria-labelledby="database-engine">
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,170px),1fr))] gap-2.5">
+          @for (one of engines(); track one.id) {
+            <label
+              class="relative flex min-w-0 cursor-pointer items-center gap-3 rounded-[14px] border p-3 transition-[border-color] duration-200 hover:border-[#3A3A40] sm:flex-col sm:items-start sm:p-3.5"
+              [class.border-line]="engine()?.id !== one.id"
+              [class.border-[#3A3A42]]="engine()?.id === one.id"
+              [class.bg-sel]="engine()?.id === one.id"
+              [attr.for]="'database-engine-' + one.id"
+            >
+              <span
+                class="grid size-[38px] shrink-0 place-items-center rounded-[10px] border border-line"
+              >
+                @if (logo(one.id); as name) {
+                  <sk-brand [name]="name" class="size-5 text-fg2" />
+                } @else {
+                  <sk-icon name="database" class="text-[19px] text-fg2" />
+                }
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-[13.5px] font-medium">{{ one.name }}</span>
+                <span class="mt-0.5 block text-[11.5px] text-dim">{{ one.license }}</span>
+              </span>
+              <input
+                type="radio"
+                name="database-engine"
+                class="shrink-0 sm:absolute sm:top-3.5 sm:right-3.5"
+                [id]="'database-engine-' + one.id"
+                [checked]="engine()?.id === one.id"
+                (change)="chosen.set(one.id)"
+              />
+            </label>
+          } @empty {
+            @if (!unread()) {
+              @for (place of [1, 2, 3]; track place) {
+                <div
+                  class="h-[64px] rounded-[14px] border border-line sm:h-[118px]"
+                  aria-hidden="true"
+                ></div>
+              }
+            }
+          }
+        </div>
+      </fieldset>
+
+      @if (license(); as note) {
+        <p class="field-hint mt-0" aria-live="polite">{{ note | t }}</p>
+      }
+
+      <sk-database-fields
+        [form]="form"
+        [places]="places()"
+        [engine]="engine()?.id ?? ''"
+        [kind]="engine()"
+        [versions]="versions()"
+        [minMemoryGib]="minMemoryGib()"
+      />
+
+      @if (refusal(); as r) {
+        <sk-database-refusal [refusal]="r" [organizationId]="organizationId()" />
+      } @else if (runner.problem(); as problem) {
+        <div class="alert" role="alert">{{ problem | t }}</div>
+      }
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button
+          class="btn btn-primary"
+          type="submit"
+          [disabled]="runner.busy() || !!runner.cooldown() || !places() || !engine()"
+        >
+          {{ (runner.busy() ? 'Creating…' : 'Create the database') | t
+          }}<sk-icon name="arrow-right" />
+        </button>
+      </div>
+      <span class="field-hint -mt-1">{{
+        'Its password is made for it and never shown: the applications that refer to it receive it.'
+          | t
+      }}</span>
+    </form>
+  }
+</div>

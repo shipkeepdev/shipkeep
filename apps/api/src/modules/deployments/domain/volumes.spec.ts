@@ -10,6 +10,7 @@ import {
   releaseVolumes,
   type StoredVolume,
   volumesRefusal,
+  withRestored,
 } from './volumes';
 
 const GIB = 2 ** 30;
@@ -191,5 +192,29 @@ describe('fullest', () => {
 
   it('keeps only those to warn about: from 80 % of their size, and mounted by something', () => {
     expect(names(fullest(volumes, 'high'))).toEqual(['files', 'mail']);
+  });
+});
+
+describe('the volumes of a deployment that restores some (ADR 0038, section 7)', () => {
+  const restored = { restoreId: 'r1', name: 'uploads', volumeId: 'v9', restored: false };
+  const all = [
+    stored('uploads', { id: 'v1' }),
+    stored('cache', { id: 'v2' }),
+    stored('uploads-restored-abcdef', { id: 'v9', nodeId: 'n2', madeAt: null }),
+  ];
+
+  it('have the new one under the name of the one it replaces, for that deployment alone', () => {
+    expect(withRestored(all, [])).toEqual(all);
+    const seen = withRestored(all, [restored]);
+    expect(seen.map(({ id, name }) => [id, name])).toEqual([
+      ['v2', 'cache'],
+      ['v9', 'uploads'],
+    ]);
+    const [volume] = releaseVolumes(config('uploads'), seen, 'n2', [restored]);
+    expect(volume).toMatchObject({ made: false, restoreId: 'r1', dockerName: seen[1].dockerName });
+    const [filled] = releaseVolumes(config('uploads'), seen, 'n2', [
+      { ...restored, restored: true },
+    ]);
+    expect(filled).not.toHaveProperty('restoreId');
   });
 });

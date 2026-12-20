@@ -72,10 +72,14 @@ describe('summarizeAction', () => {
       // ConfigureDatabase (ADR 0038)
       'the database does not accept connections': 'database_not_ready',
       'the database does not exist in its container': 'database_missing',
+      "the database refuses its administrator's password": 'database_denied',
       // StopContainer, RemoveContainer and RemoveVolume during a copy (ADR 0038)
       'a backup or a restore of it is running': 'copy_running',
       // DumpDatabase (ADR 0038)
       "the database's dump failed": 'dump_failed',
+      'a view of the database refers to something that no longer exists': 'dump_view_broken',
+      'a collection of the database was renamed during the backup': 'dump_collection_renamed',
+      'the backup lasted longer than the database keeps its changes': 'dump_outlived_changes',
       'the agent stopped during the backup or the restore': 'copy_interrupted',
       'the storage refused the backup': 'storage_refused',
       'no space in the bucket': 'storage_full',
@@ -85,6 +89,22 @@ describe('summarizeAction', () => {
       "the control plane gave no address for the backup's parts": 'transfer_unsigned',
       "the control plane refused the backup's parts, or signed other ones": 'transfer_refused',
       'the backup does not fit in the parts of one upload': 'archive_too_large',
+      "the database's restore failed": 'restore_failed',
+      'the database ran out of memory': 'out_of_memory',
+      "the backup holds what only the engine's administrator may create": 'restore_denied',
+      'the server has no room to restore the backup': 'restore_no_room',
+      'the database already holds something': 'database_not_empty',
+      'the archive is not in the bucket': 'archive_missing',
+      "the archive in the bucket is not this backup's": 'archive_replaced',
+      'the archive is cut short, or was changed': 'archive_damaged',
+      'the volume changed while it was backed up': 'volume_changed',
+      'the volume holds something no backup keeps, such as a device': 'volume_unsupported',
+      'the volume already holds something': 'volume_not_empty',
+      'the backup holds something no volume may': 'archive_unsafe',
+      'the container could not be paused': 'pause_failed',
+      'the backup took longer than a container may stay paused': 'pause_too_long',
+      'a scratch volume is for restore tests alone, and no other goes without a confirmation':
+        'scratch_refused',
     } as const;
     for (const [error, reason] of Object.entries(causes)) {
       // A failed step is usually undone, so its action ends compensated.

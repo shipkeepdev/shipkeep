@@ -22,9 +22,9 @@ func TestControlPlaneActionsPassAgentValidation(t *testing.T) {
 }
 
 // TestDatabaseActionsPassAgentValidation does the same with what a managed database asks, on both
-// kinds of network (vectors written by apps/api database-actions.spec.ts).
+// kinds of network, then each other engine, and what a restore test asks of its own (vectors written by apps/api database-actions.spec.ts).
 func TestDatabaseActionsPassAgentValidation(t *testing.T) {
-	planVectors(t, "testdata/database-actions.txt", 16)
+	planVectors(t, "testdata/database-actions.txt", 52)
 }
 
 func planVectors(t *testing.T, path string, least int) {

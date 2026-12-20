@@ -9,10 +9,14 @@ export type FrontHook = (request: IncomingMessage, response: ServerResponse) => 
 
 /**
  * A plain HTTP test service behind HTTPS on `localhost`, as its clients must reach it. The request
- * is passed on as it came, its Host header included, so that a signature over it still holds.
+ * is passed on as it came, its Host header included, so that a signature over it still holds. With
+ * `address`, it is reached at that address of this machine instead.
  */
-export async function httpsFront(target: string): Promise<{
-  /** `https://localhost:<port>` */
+export async function httpsFront(
+  target: string,
+  address?: string,
+): Promise<{
+  /** `https://localhost:<port>`, or that address in its place. */
   url: string;
   ca: string;
   /** Answers some requests in place of the service; reset it with `undefined`. */
@@ -21,7 +25,7 @@ export async function httpsFront(target: string): Promise<{
   requests: string[];
   stop: () => Promise<void>;
 }> {
-  const tls = await localhostTls();
+  const tls = await localhostTls(address);
   const behind = new URL(target);
   const requests: string[] = [];
   let intercepted: FrontHook | undefined;
@@ -44,9 +48,9 @@ export async function httpsFront(target: string): Promise<{
     passed.on('error', () => outgoing.destroy());
     incoming.pipe(passed);
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  await new Promise<void>((done) => server.listen(0, address ?? '127.0.0.1', done));
   return {
-    url: `https://localhost:${String((server.address() as AddressInfo).port)}`,
+    url: `https://${address ?? 'localhost'}:${String((server.address() as AddressInfo).port)}`,
     ca: tls.cert,
     intercept: (hook) => {
       intercepted = hook;

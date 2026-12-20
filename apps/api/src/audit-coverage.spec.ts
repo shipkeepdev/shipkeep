@@ -78,12 +78,32 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases': [
     'database.created',
   ],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/backups/:backupId/restore':
+    ['database.created', 'database.backup_restore_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backups/:backupId/restore':
+    ['database.restore_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/start':
-    ['database.start_requested'],
+    ['database.start_requested', 'database.restore_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/stop':
     ['database.stop_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/restart':
     ['database.restart_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backups':
+    ['database.backup_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backups/:backupId/cancel':
+    ['database.backup_cancel_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backup-schedule':
+    ['database.backup_schedule_set'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backup-schedule/remove':
+    ['database.backup_schedule_removed'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/backups/:backupId/remove':
+    ['database.backup_deleted'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/update':
+    ['database.update_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/rotate-password':
+    ['database.rotate_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/delete':
+    ['database.delete_requested', 'database.deleted'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/bindings': [
     'role_binding.assigned',
   ],
@@ -115,6 +135,19 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
     ['secret.removed'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/volumes/:volumeId/remove':
     ['volume.removal_requested', 'volume.removed'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/volumes/:volumeId/backups':
+    ['volume.backup_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/volumes/:volumeId/backups/:backupId/cancel':
+    ['volume.backup_cancel_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/volumes/restore':
+    [
+      'application.restore_requested',
+      'volume.backup_restore_requested',
+      'release.created',
+      'deployment.queued',
+    ],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/volume-backups/:backupId/remove':
+    ['volume.backup_deleted'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/clone': [
     'environment.created',
     'application.created',
