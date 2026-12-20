@@ -133,8 +133,9 @@ export interface BackedUpEnvironment {
 export interface BackedUpDatabase extends BackedUpEnvironment {
   readonly databaseId: string;
 }
-/** An organization, one of its environments, or one database there. */
-export type BackupScope = Pick<BackedUpDatabase, 'organizationId'> & Partial<BackedUpDatabase>;
+/** An organization, one of its environments, or one database there; null means deleted databases. */
+export type BackupScope = Pick<BackedUpDatabase, 'organizationId'> &
+  Partial<Omit<BackedUpDatabase, 'databaseId'>> & { readonly databaseId?: string | null };
 /** What a step of a backup writes; what it leaves out stays as it was. */
 export type BackupChange = Partial<
   Pick<

@@ -109,6 +109,7 @@ describe('S3 storages of an organization', () => {
     harness = await RouterTestingHarness.create();
   });
   afterEach(() => {
+    localStorage.removeItem('shipkeep-lang');
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -346,6 +347,21 @@ describe('S3 storages of an organization', () => {
       { path: `${TARGETS}/${COLD}/remove`, body: { confirmation: 'signed' } },
     ]);
     expect(element().querySelectorAll('[role="group"]')).toHaveLength(1);
+  });
+
+  it.each([
+    ['backup_target_in_use', 'La suppression attend'],
+    ['backup_target_scheduled', 'Retirez leurs planifications'],
+  ])('says in French what still needs a storage: %s', async (code, shown) => {
+    TestBed.inject(I18n).use('fr');
+    await open();
+    await click('Gérer backups-cold');
+    await click('Supprimer');
+    fill('confirm-name', 'backups-cold');
+    harness.fixture.detectChanges();
+    answers = [problem(409, code)];
+    await click('Supprimer le stockage');
+    expect(alert()).toContain(shown);
   });
 
   it('tells a member that administrators manage them, and offers nothing', async () => {
