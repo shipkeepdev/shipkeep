@@ -19,6 +19,7 @@ import { REMOVAL } from './backup-confirmation';
 import { BackupRemovals } from './backup-removals';
 import { backupEvent, BackupRequests } from './backup-requests';
 import {
+  BACKUP_ACTIONS,
   type BackedUpDatabase,
   type BackedUpEnvironment,
   type BackedUpVolume,
@@ -26,6 +27,7 @@ import {
   BACKUP_STORE,
   BACKUP_TARGET_STORE,
   BACKUP_WAKER,
+  type BackupActions,
   type BackupPlace,
   type BackupScheduleStore,
   type BackupStore,
@@ -61,6 +63,7 @@ export class BackupCommands {
     @Inject(BACKUP_STORE) private readonly store: BackupStore,
     @Inject(BACKUP_TARGET_STORE) private readonly targets: BackupTargetStore,
     @Inject(BACKUP_WAKER) private readonly waker: BackupWaker,
+    @Inject(BACKUP_ACTIONS) private readonly actions: Pick<BackupActions, 'cancel'>,
     @Inject(DATABASE_STORE) private readonly databases: DatabaseStore,
     @Inject(VOLUME_STORE) private readonly volumes: Pick<VolumeStore, 'find'>,
     @Inject(BACKUP_SCHEDULE_STORE) private readonly schedules: Pick<BackupScheduleStore, 'of'>,
@@ -98,8 +101,8 @@ export class BackupCommands {
   }
 
   /**
-   * Gives a backup up. Its server stops once it asks for more addresses, or once the last ones
-   * lapsed; what it had sent is then removed.
+   * Gives a backup up. Its server is told to stop, and gets no more addresses: one that hears nothing
+   * ends once those it has lapsed. What it had sent is then removed.
    */
   cancel(
     context: SecurityContext,
@@ -113,6 +116,8 @@ export class BackupCommands {
       assertCancellable(backup);
       if (backup.cancelledAt) return this.view(backup);
       await this.store.change(id, { cancelledAt: now }, now);
+      if (backup.actionId !== null)
+        await this.actions.cancel(backup.organizationId, backup.actionId, now);
       await this.events.publish([
         backupEvent('backup_cancel_requested', backup, resourceActor(context), now),
       ]);
