@@ -11,7 +11,8 @@ fail() {
 (($# == 3)) || fail 'usage: build-bundle.sh <version> <image-reference> <output-directory>'
 version=$1 reference=$2 output=$3
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || fail 'Invalid version.'
-[[ $reference =~ ^[a-z0-9]([a-z0-9._/-]{0,198}[a-z0-9])?:[A-Za-z0-9._-]{1,128}@sha256:[a-f0-9]{64}$ ]] || fail 'The image reference must carry a tag and a digest.'
+# A registry may have a port.
+[[ $reference =~ ^[a-z0-9]([a-z0-9._/:-]{0,198}[a-z0-9])?:[A-Za-z0-9._-]{1,128}@sha256:[a-f0-9]{64}$ ]] || fail 'The image reference must carry a tag and a digest.'
 tagged=${reference%%@*}
 [[ ${tagged##*:} == "$version" ]] || fail 'The image tag is not the version.'
 source=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
