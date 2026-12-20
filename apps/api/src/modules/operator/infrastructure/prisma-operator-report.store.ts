@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { OrganizationSuspension } from '@shipkeep/domain';
 
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import { organizationSuspension } from '../../organizations/infrastructure/prisma-organization-suspension.store';
+import { organizationSuspension } from '../../organizations/domain/organization-suspension';
 import type { OperatorReportStore, SystemEvent } from '../application/ports';
 
 /** The operator's reports: lists across organizations in the operator's scope, SELECT only. */
