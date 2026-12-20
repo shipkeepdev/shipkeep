@@ -1688,6 +1688,104 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/control-plane": {
+      "get": {
+        "operationId": "readControlPlane",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlPlaneDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/control-plane/upgrades": {
+      "post": {
+        "operationId": "upgradeControlPlane",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartControlPlaneUpgradeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlPlaneUpgradeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/join-tokens": {
       "post": {
         "operationId": "issueJoinToken",
@@ -10731,6 +10829,7 @@
               "integration.manage",
               "member.manage",
               "node.manage",
+              "control_plane.upgrade",
               "project.read",
               "project.create",
               "project.update",
@@ -11455,6 +11554,257 @@
           "version"
         ]
       },
+      "ControlPlaneReleaseDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "notesUrl": {
+            "type": "string",
+            "description": "Where its release notes are, on GitHub."
+          }
+        },
+        "required": [
+          "version",
+          "notesUrl"
+        ]
+      },
+      "ControlPlaneUpgradeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "description": "The version asked for."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "succeeded",
+              "refused",
+              "rolled_back",
+              "failed",
+              "unanswered"
+            ],
+            "description": "`refused`: nothing was changed. `rolled_back`: the previous version runs again, with everything it had. `failed`: going back did not finish. `unanswered`: the machine did not say how it ended. `reason` says why, when it is known."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "malformed_request",
+              "unsupported_action",
+              "stale_lease_epoch",
+              "invalid_input",
+              "idempotency_conflict",
+              "deadline_exceeded",
+              "action_failed",
+              "registry_denied",
+              "image_not_found",
+              "registry_unreachable",
+              "registry_untrusted",
+              "disk_full",
+              "image_volume_undeclared",
+              "egress_unguarded",
+              "container_name_taken",
+              "volume_in_use",
+              "volume_missing",
+              "upgrade_dev_build",
+              "upgrade_not_newer",
+              "upgrade_unit_outdated",
+              "upgrade_unverified",
+              "upgrade_unavailable",
+              "upgrade_in_progress",
+              "control_plane_elsewhere",
+              "control_plane_by_hand",
+              "control_plane_invalid_bundle",
+              "control_plane_not_running",
+              "control_plane_same_release",
+              "control_plane_files_changed",
+              "control_plane_pull_failed",
+              "control_plane_older_release",
+              "control_plane_no_room",
+              "control_plane_postgres_major",
+              "control_plane_other_files",
+              "control_plane_copy_failed",
+              "control_plane_migration_failed",
+              "control_plane_check_failed",
+              "control_plane_start_failed",
+              "control_plane_interrupted",
+              "control_plane_failed",
+              "control_plane_answer",
+              "build_failed",
+              "build_timeout",
+              "builder_unavailable",
+              "database_not_ready",
+              "database_missing",
+              "database_denied",
+              "copy_running",
+              "dump_failed",
+              "dump_view_broken",
+              "dump_collection_renamed",
+              "dump_outlived_changes",
+              "copy_interrupted",
+              "storage_refused",
+              "storage_full",
+              "storage_unreachable",
+              "storage_untrusted",
+              "storage_address_refused",
+              "transfer_unsigned",
+              "transfer_refused",
+              "archive_too_large",
+              "restore_failed",
+              "out_of_memory",
+              "restore_denied",
+              "restore_no_room",
+              "database_not_empty",
+              "archive_missing",
+              "archive_replaced",
+              "archive_damaged",
+              "volume_changed",
+              "volume_unsupported",
+              "volume_not_empty",
+              "archive_unsafe",
+              "pause_failed",
+              "pause_too_long",
+              "scratch_refused",
+              "unknown",
+              null
+            ]
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the machine said how it ended, or ran out of time. Null before that, also once the version asked for runs: the machine is then finishing."
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "state",
+          "reason",
+          "requestedAt",
+          "endedAt"
+        ]
+      },
+      "ControlPlaneMachineDto": {
+        "type": "object",
+        "properties": {
+          "nodeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The server the control plane runs on."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, which confirms an upgrade."
+          },
+          "release": {
+            "description": "The newest release the control plane can go to: a prerelease only when it runs one. Null when there is none, on a development build, and when `releasesRead` is false.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ControlPlaneReleaseDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "releasesRead": {
+            "type": "boolean",
+            "description": "False when the releases could not be read from GitHub."
+          },
+          "obstacle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "agent_outdated",
+              "not_connected",
+              null
+            ],
+            "description": "Why its server cannot take an upgrade now: its agent is too old for it, or is not connected."
+          },
+          "upgrade": {
+            "description": "The upgrade asked last; null when there was none, or when a later version runs since.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ControlPlaneUpgradeDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "nodeId",
+          "name",
+          "release",
+          "releasesRead",
+          "obstacle",
+          "upgrade"
+        ]
+      },
+      "ControlPlaneDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The version that runs; `dev` on a development build."
+          },
+          "machine": {
+            "description": "Null when the organization does not have the server the control plane runs on: nothing is then said of releases or upgrades.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ControlPlaneMachineDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "machine"
+        ]
+      },
+      "StartControlPlaneUpgradeDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "maxLength": 64,
+            "example": "0.2.0",
+            "description": "The release the person saw, as `release.version` gave it. Another one offered by now refuses the upgrade."
+          },
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Confirmation token for `control_plane.upgrade` on the control plane's server (SPEC 3.6)."
+          }
+        },
+        "required": [
+          "version",
+          "confirmation"
+        ]
+      },
       "JoinTokenIssuedDto": {
         "type": "object",
         "properties": {
@@ -11719,6 +12069,7 @@
             "enum": [
               "node.remove",
               "node.container.remove",
+              "control_plane.upgrade",
               "application.delete",
               "volume.remove",
               "database.delete",

@@ -10,6 +10,7 @@ export const PERMISSIONS = [
   'integration.manage',
   'member.manage',
   'node.manage',
+  'control_plane.upgrade',
   'project.read',
   'project.create',
   'project.update',

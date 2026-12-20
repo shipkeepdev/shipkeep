@@ -11,6 +11,7 @@ import type {
   AgentActionRecord,
   AgentActionState,
 } from '../domain/agent-action';
+import type { ControlPlaneUpgradeAction } from '../domain/control-plane-upgrade';
 
 const UNFINISHED = ['queued', 'pending', 'running', 'compensating'];
 /**
@@ -207,6 +208,32 @@ export class PrismaAgentActionStore implements AgentActionStore {
       take: 100,
     });
     return Promise.all(rows.map((row) => this.record(row)));
+  }
+
+  async latestControlPlaneUpgrade(
+    organizationId: string,
+    nodeId: string,
+  ): Promise<ControlPlaneUpgradeAction | undefined> {
+    const row = await this.database.client.agentAction.findFirst({
+      // The key's prefix finds it by the node's index of keys, whatever else the node did.
+      where: {
+        organizationId,
+        nodeId,
+        kind: 'upgradeControlPlane',
+        idempotencyKey: { startsWith: 'cp:' },
+      },
+      orderBy: { id: 'desc' },
+      select: {
+        id: true,
+        idempotencyKey: true,
+        state: true,
+        error: true,
+        deadline: true,
+        createdAt: true,
+        completedAt: true,
+      },
+    });
+    return row ? { ...row, state: row.state as AgentActionState } : undefined;
   }
 
   async expire(organizationId: string, nodeId: string, now: Date): Promise<AgentActionRecord[]> {
