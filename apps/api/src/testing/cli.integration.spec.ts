@@ -6,6 +6,7 @@ import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
 import { auditLog } from './audit-log';
+import { enrollTestNode } from './enroll-test-node';
 import { buildCli, type CliResult, runCli } from './go-cli';
 import { tenantHttpFixture } from './tenant-http';
 
@@ -229,6 +230,50 @@ describe('the shipkeep CLI against the API', () => {
     ]);
     expect(foreign.code).toBe(1);
   });
+
+  it('creates a database, follows it and shows how to reach it, never its password', async () => {
+    const refused = await cli(['db', 'create', 'orders-db', ...target]);
+    expect(refused).toMatchObject({ code: 1, stdout: '' });
+    expect(refused.stderr).toMatch(/No server.*\(database_not_placed\)/);
+    await enrollTestNode(fixture, {
+      name: 'edge-db',
+      facts: {
+        architecture: 'amd64',
+        cpu_count: 4,
+        memory_bytes: 8 * 2 ** 30,
+        disk_free_bytes: 100 * 2 ** 30,
+      },
+    });
+    const created = expectOk(
+      await cli([
+        ...['db', 'create', 'orders-db', '--memory', '512Mi', '--disk', '20Gi', '--no-wait'],
+        ...target,
+      ]),
+    );
+    expect(created.stdout).toBe('Database orders-db: creating\n');
+    expect(expectOk(await cli(['db', 'list', ...target])).stdout).toMatch(
+      /orders-db +postgresql 18 +creating +- of 20Gi +edge-db/,
+    );
+    const busy = await cli(['db', 'stop', 'orders-db', ...target]);
+    expect(busy.stderr).toContain('(database_busy)');
+
+    // No worker runs here: what its server does is written the way the deployments above are.
+    const becomes = (state: string) =>
+      admin.query('UPDATE databases SET state = $1, updated_at = now()', [state]);
+    await becomes('running');
+    const stopping = cli(['db', 'stop', 'orders-db', ...target]);
+    await vi.waitFor(async () => {
+      const { rows } = await admin.query<{ state: string }>('SELECT state FROM databases');
+      expect(rows[0]?.state).toBe('stopping');
+    });
+    await becomes('stopped');
+    expect(expectOk(await stopping).stdout).toBe(
+      'Database orders-db: stopping\nDatabase orders-db: stopped\n',
+    );
+    const shown = expectOk(await cli(['db', 'show', 'orders-db', ...target])).stdout;
+    expect(shown).toContain('postgresql://app:***@orders-db.production.project.internal:5432/app');
+    expect(shown).toContain('- ref: orders-db');
+  }, 30_000);
 
   it('forgets the login', async () => {
     expectOk(await cli(['logout']));
