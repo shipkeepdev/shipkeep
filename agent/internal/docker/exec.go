@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strconv"
 	"sync"
+
+	"github.com/shipkeepdev/shipkeep/lib/secret"
 )
 
 // ExecConfig is one command run inside a container (SPEC 3.3, ExecSession). Argv is an argument
@@ -24,6 +26,9 @@ type ExecConfig struct {
 	TTY  bool
 	// User inside the container; empty means the container's default.
 	User string
+	// Env is added to the environment of this command alone, each as `NAME=value`. Docker shows it in
+	// no description of the container or of the exec.
+	Env []secret.String
 }
 
 // Output streams of an exec, as Docker numbers them in its multiplexed frames.
@@ -57,6 +62,10 @@ func (c *Client) CreateExec(ctx context.Context, ref string, config ExecConfig) 
 	if len(config.Argv) == 0 {
 		return ExecInstance{}, errors.New("docker exec needs an argument vector")
 	}
+	var env []string
+	for _, variable := range config.Env {
+		env = append(env, variable.Expose())
+	}
 	body := struct {
 		AttachStdin  bool
 		AttachStdout bool
@@ -64,8 +73,9 @@ func (c *Client) CreateExec(ctx context.Context, ref string, config ExecConfig) 
 		Tty          bool
 		DetachKeys   string
 		Cmd          []string
-		User         string `json:",omitempty"`
-	}{true, true, true, config.TTY, detachKeys, config.Argv, config.User}
+		User         string   `json:",omitempty"`
+		Env          []string `json:",omitempty"`
+	}{true, true, true, config.TTY, detachKeys, config.Argv, config.User, env}
 	var created struct {
 		ID string `json:"Id"`
 	}

@@ -36,18 +36,22 @@ type databaseEngine interface {
 	// endDump ends in the engine what a dump that failed left there, and fails until nothing is left.
 	endDump(ctx context.Context, client databaseClient, action string) error
 
+	// restoresUnder says whether a restore runs under login, which is nil when the action has none.
+	restoresUnder(login *databaseLogin) bool
 	// restore is the tool that reads a backup into database, once it found the database ready and
 	// empty; errDatabaseStarting asks to try again.
-	restore(ctx context.Context, client databaseClient, database, action string) (docker.ExecConfig, error)
+	restore(ctx context.Context, client databaseClient, database string, login *databaseLogin, action string) (docker.ExecConfig, error)
 	// restoreCause is the fixed cause for what restore's tool said when it failed.
 	restoreCause(said string) string
 	// endRestore ends in the engine what a restore that failed left there, and fails until nothing is left.
-	endRestore(ctx context.Context, client databaseClient, database, action string) error
+	endRestore(ctx context.Context, client databaseClient, database string, login *databaseLogin, action string) error
 }
 
 // databaseEngines are the engines this agent knows.
 var databaseEngines = map[agentv1.DatabaseEngine]databaseEngine{
 	agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL: postgresEngine{},
+	agentv1.DatabaseEngine_DATABASE_ENGINE_MYSQL:      mysqlEngine{},
+	agentv1.DatabaseEngine_DATABASE_ENGINE_MARIADB:    mysqlEngine{mariadb: true},
 }
 
 // errEngine: an engine of the contract, or of a later one, that this agent cannot handle yet.
@@ -74,7 +78,12 @@ type databaseClient struct {
 
 // run gives script to the client, and returns what it printed and its exit code.
 func (c databaseClient) run(ctx context.Context, script []byte) (string, int, error) {
-	return c.settings.run(ctx, c.container, c.config, script)
+	return c.read(ctx, script, maxDatabaseOutput)
+}
+
+// read is run for a script that may print more, up to limit.
+func (c databaseClient) read(ctx context.Context, script []byte, limit int) (string, int, error) {
+	return c.settings.run(ctx, c.container, c.config, script, limit)
 }
 
 // pause waits a moment before a script looks again.
