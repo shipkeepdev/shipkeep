@@ -157,7 +157,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Delete the database again, or start it': 'Supprimez la base à nouveau, ou démarrez-la',
   'Deletes its container and its volume, with all its data.':
     'Supprime son conteneur et son volume, avec toutes ses données.',
-  deleting: 'suppression en cours',
   'Deployments in the last hour': 'Déploiements de la dernière heure',
   'Deployments of this organization pull private images with the credentials stored for the registry of the image. A password is encrypted and never shown again: it can only be replaced.':
     "Les déploiements de cette organisation récupèrent les images privées avec les identifiants enregistrés pour le registre de l'image. Un mot de passe est chiffré et n'est plus jamais affiché : il peut seulement être remplacé.",
@@ -438,6 +437,7 @@ export const FR: Readonly<Record<string, string>> = {
   'See the volumes': 'Voir les volumes',
   'Servers enrolled in this organization. A removed server no longer counts.':
     'Serveurs enrôlés dans cette organisation. Un serveur retiré ne compte plus.',
+  Text: 'Texte',
   'The agent of its server is too old to run databases. Upgrade it on the Servers page, then try again.':
     "L'agent de son serveur est trop ancien pour faire tourner des bases. Mettez-le à jour sur la page Serveurs, puis réessayez.",
   'The command checks the installer and agent checksums. The agent checks the fingerprint, enrolls, then deletes the token.':
@@ -2136,6 +2136,12 @@ export const FR: Readonly<Record<string, string>> = {
   'control plane out of reach': 'plan de contrôle injoignable',
   'backup no longer expected': 'sauvegarde plus attendue',
   'backup too large': 'sauvegarde trop volumineuse',
+  'restore failed': 'échec de la restauration',
+  'backup needs the administrator': "sauvegarde réservée à l'administrateur",
+  'database not empty': 'base de données non vide',
+  'archive not in the bucket': 'archive absente du bucket',
+  'not the archive of this backup': "pas l'archive de cette sauvegarde",
+  'archive cut short or changed': 'archive tronquée ou modifiée',
   'stopped: disk limit': 'arrêté : limite disque',
   'docker cleanup · 4.2 GiB freed': 'docker cleanup · 4,2 Gio libérés',
   down: 'hors service',
@@ -2817,8 +2823,8 @@ export const FR: Readonly<Record<string, string>> = {
   'The provider wants the bucket in the host name (virtual-hosted style)':
     'Le fournisseur veut le bucket dans le nom d’hôte (style « virtual-hosted »)',
   'Test and save': 'Tester et enregistrer',
-  'The test writes a small object in the folder, reads it back and deletes it.':
-    'Le test écrit un petit objet dans le dossier, le relit et le supprime.',
+  'The test writes a small object in the folder, reads it back and deletes it. With a bucket that removes old backups itself, a key that may not delete leaves it there.':
+    'Le test écrit un petit objet dans le dossier, le relit et le supprime. Si le bucket supprime lui-même les anciennes sauvegardes, une clé sans droit de suppression l’y laisse.',
   'Access key ID': 'Identifiant de la clé d’accès',
   'Secret key': 'Clé secrète',
   'Leave both empty to keep the key stored. A new one is tested first.':

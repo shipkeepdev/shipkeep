@@ -89,8 +89,9 @@ func (a *realAgent) restore(container, login string, archive io.Reader) {
 	if err := <-written; err != nil {
 		a.t.Fatalf("write the dump: %v, %s", err, said.String())
 	}
-	if state, err := a.engine.InspectExec(a.t.Context(), instance.ID); err != nil || !state.Exited || state.ExitCode != 0 {
-		a.t.Fatalf("pg_restore: %+v, %v, %s", state, err, said.String())
+	settings := databaseSettings{engine: DockerExec(a.engine), poll: 100 * time.Millisecond, ending: 10 * time.Second}
+	if code, err := settings.exitCode(a.t.Context(), instance.ID); err != nil || code != 0 {
+		a.t.Fatalf("pg_restore: %d, %v, %s", code, err, said.String())
 	}
 }
 
@@ -186,7 +187,10 @@ func TestRealPostgreSQLDumpRestoresElsewhere(t *testing.T) {
 					t.Error(err)
 				}
 			}
-			if update := dump(source); update.GetError() != "the storage refused the backup" || sessions() != "0" {
+			// This storage says it takes the part, then closes the connection on it: the agent does not
+			// always get to read why.
+			update := dump(source)
+			if why := update.GetError(); why != "the storage refused the backup" && why != "the storage does not answer" || sessions() != "0" {
 				t.Fatalf("an aborted upload: %v, %s sessions left", update, sessions())
 			}
 
@@ -210,7 +214,7 @@ func TestRealPostgreSQLDumpRestoresElsewhere(t *testing.T) {
 				}
 				shown["arguments"] = fmt.Sprint(top.Processes)
 			}
-			update := dump(source)
+			update = dump(source)
 			result := update.GetResult().GetTransfer()
 			if !succeeded(update) || result.GetParts() < 3 || sessions() != "0" {
 				t.Fatalf("update = %v", update)

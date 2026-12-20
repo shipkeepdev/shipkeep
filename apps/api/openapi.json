@@ -10518,6 +10518,12 @@
               "transfer_unsigned",
               "transfer_refused",
               "archive_too_large",
+              "restore_failed",
+              "restore_denied",
+              "database_not_empty",
+              "archive_missing",
+              "archive_replaced",
+              "archive_damaged",
               "unknown",
               null
             ],
@@ -12008,6 +12014,12 @@
               "transfer_unsigned",
               "transfer_refused",
               "archive_too_large",
+              "restore_failed",
+              "restore_denied",
+              "database_not_empty",
+              "archive_missing",
+              "archive_replaced",
+              "archive_damaged",
               "unknown",
               null
             ]
@@ -12150,6 +12162,12 @@
               "transfer_unsigned",
               "transfer_refused",
               "archive_too_large",
+              "restore_failed",
+              "restore_denied",
+              "database_not_empty",
+              "archive_missing",
+              "archive_replaced",
+              "archive_damaged",
               "unknown",
               null
             ],
