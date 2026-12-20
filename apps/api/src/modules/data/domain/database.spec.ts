@@ -1,5 +1,8 @@
+import { Secret } from '@shipkeep/domain';
+
 import {
   ask,
+  connectionString,
   databaseContainer,
   dataPath,
   DATABASE_STATES,
@@ -93,6 +96,15 @@ describe('a new database', () => {
     for (const digit of written(0xff)) value = value * 62n + BigInt(digits.indexOf(digit));
     expect(value).toBe(2n ** 256n - 1n);
     expect(String(newPassword(new Uint8Array(32).fill(7)))).not.toMatch(/[0-9A-Za-z]{43}/);
+  });
+
+  it('is connected to with one URL, which nothing shows', () => {
+    const login = { name: 'app', password: new Secret('fixture') };
+    const url = connectionString({ name: 'billing-db' }, 'production.shop.internal', login);
+    expect(url.expose()).toBe(
+      'postgresql://app:fixture@billing-db.production.shop.internal:5432/app',
+    );
+    expect(`${String(url)} ${JSON.stringify({ url })}`).not.toContain('fixture');
   });
 
   it('keeps its data where its image does, with shared memory inside its limit', () => {
