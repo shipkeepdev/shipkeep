@@ -120,11 +120,11 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
       }),
     ),
   } as unknown as AgentActionRecord;
-  function queue(expired: AgentActionRecord[] = []) {
+  function queue(expired: AgentActionRecord[] = [], stored = record) {
     const kept: Uint8Array[] = [];
     const store = {
       apply: (_org: string, _node: string, _id: string, change: AgentActionChange) =>
-        Promise.resolve({ ...record, ...change }),
+        Promise.resolve({ ...stored, ...change }),
       expire: () => Promise.resolve(expired),
       replacePayload: (_org: string, _id: string, payload: Uint8Array) => {
         kept.push(payload);
@@ -173,6 +173,37 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
     await actions.expireOverdue(ORG, NODE, new Date());
     expect(texts()).toHaveLength(1);
     expect(texts()[0]).not.toContain(PASSWORD);
+  });
+
+  it('and so do the random bytes of a backup, unless its server is still to hear it expired', async () => {
+    const line = `shipkeep-backup 1 ${ACTION} postgresql-18 ${'c'.repeat(64)}`;
+    const dump = {
+      ...record,
+      kind: 'dumpDatabase',
+      payload: toBinary(
+        ActionRequestSchema,
+        create(ActionRequestSchema, {
+          action: {
+            case: 'dumpDatabase',
+            value: {
+              containerId: 'sk-billing-db',
+              database: 'app',
+              s3Target: { objectKey: 'a/b', firstLine: line },
+            },
+          },
+        }),
+      ),
+    } as unknown as AgentActionRecord;
+    const { actions, texts } = queue([{ ...dump, state: 'expired' }], dump);
+    await actions.expireOverdue(ORG, NODE, new Date());
+    expect(texts()).toEqual([]);
+    await actions.record(
+      { organizationId: ORG, nodeId: NODE, serial: '01' },
+      create(ActionUpdateSchema, { actionId: ACTION, state: OperationState.SUCCEEDED }),
+    );
+    expect(texts()).toHaveLength(1);
+    expect(texts()[0]).not.toContain('c'.repeat(64));
+    expect(texts()[0]).toContain('"objectKey":"a/b"');
   });
 });
 

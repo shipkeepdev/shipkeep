@@ -309,7 +309,7 @@ export class AgentActions {
    */
   async expireOverdue(organizationId: string, nodeId: string, now: Date): Promise<void> {
     const expired = await this.store.expire(organizationId, nodeId, now);
-    for (const record of expired) await this.forgetPasswords(record);
+    for (const record of expired) await this.forgetSecrets(record);
     if (expired.length)
       await this.events.publish(
         expired.map((record) =>
@@ -374,7 +374,7 @@ export class AgentActions {
           identity.nodeId,
           sanitizeFacts(factsFromProto(update.result.result.value)),
         );
-      if (changed && isTerminalAction(changed.state)) await this.forgetPasswords(changed);
+      if (changed && isTerminalAction(changed.state)) await this.forgetSecrets(changed);
       if (changed && isTerminalAction(changed.state))
         await this.events.publish([
           this.event(
@@ -393,15 +393,23 @@ export class AgentActions {
   }
 
   /**
-   * Takes the passwords out of a `ConfigureDatabase` that has ended, in the transaction that ends
-   * it (ADR 0038, section 4): the queue keeps its history, encrypted, and no password with it. An
-   * expired one is not sent again, since it has nothing to undo (`deliverable`).
+   * Takes the passwords out of a `ConfigureDatabase` that has ended, and the random bytes out of a
+   * `DumpDatabase`, in the transaction that ends it (ADR 0038, sections 4 and 6): the queue keeps
+   * its history, encrypted, and no secret with it. An expired `ConfigureDatabase` is not sent
+   * again, since it has nothing to undo (`deliverable`); an expired dump is, as it was.
    */
-  private async forgetPasswords(record: AgentActionRecord): Promise<void> {
-    if (record.kind !== 'configureDatabase') return;
+  private async forgetSecrets(record: AgentActionRecord): Promise<void> {
+    if (record.kind !== 'configureDatabase' && record.kind !== 'dumpDatabase') return;
     const request = fromBinary(ActionRequestSchema, record.payload);
-    if (request.action.case !== 'configureDatabase') return;
-    for (const login of request.action.value.logins) login.password = '';
+    if (request.action.case === 'configureDatabase')
+      for (const login of request.action.value.logins) login.password = '';
+    else if (
+      request.action.case === 'dumpDatabase' &&
+      request.action.value.s3Target &&
+      record.state !== 'expired'
+    )
+      request.action.value.s3Target.firstLine = '';
+    else return;
     await this.store.replacePayload(
       record.organizationId,
       record.id,

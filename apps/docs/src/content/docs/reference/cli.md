@@ -13,6 +13,7 @@ tableOfContents:
 - `login` saves the address and the token in a file only you can read. `SHIPKEEP_URL` and `SHIPKEEP_TOKEN` replace the saved login, for automation.
 - Commands that reach an environment take `--org`, `--project` and `--env`, or `SHIPKEEP_ORG`, `SHIPKEEP_PROJECT` and `SHIPKEEP_ENV`. Each is an identifier: the environment's page in the web UI shows the three under **Use from the CLI**, with a line that exports them.
 - `deploy` sends the local `shipkeep.yml`, so it serves applications that run an image. An application created from a GitHub repository takes its configuration from the repository, and a push to its branch deploys it. In a protected environment, or while the application is in maintenance even in an unprotected one, the push is held: leaving maintenance serves the same release again, and the pushed commit waits for **Deploy** in the web UI. The CLI follows such an application with `status` and returns to an earlier release with `rollback --app`.
+- The `db` commands create and run an environment's managed databases. None shows a password: the API never gives one, and an application receives it in the variable its `shipkeep.yml` names.
 - A flag takes one or two dashes. A misplaced flag or an extra argument is refused, never ignored.
 - The exit status is 0 on success, 1 when the command failed, and 2 when it was not understood.
 
@@ -162,6 +163,158 @@ shipkeep rollback [flags]
       deployment to return to; by default the last good one before the current release
 ```
 
+## `shipkeep db list`
+
+Show an environment's databases.
+
+```text
+shipkeep db list [flags]
+
+  --env string
+      environment ID
+  --org string
+      organization ID
+  --project string
+      project ID
+```
+
+## `shipkeep db create`
+
+Create a PostgreSQL database.
+
+```text
+shipkeep db create DATABASE [flags]
+
+  --cpu string
+      CPU limit, such as 500m or 2; by default 1
+  --disk string
+      what its server keeps for its data, such as 20Gi; by default 10Gi
+  --env string
+      environment ID
+  --memory string
+      memory limit, such as 512Mi or 4Gi; by default 1Gi
+  --no-wait
+      return once the operation is asked for
+  --org string
+      organization ID
+  --project string
+      project ID
+  --server string
+      server ID; by default Shipkeep chooses the server
+  --timeout duration
+      how long to follow the operation (default 15m0s)
+  --version string
+      PostgreSQL major version; by default the newest one offered
+```
+
+## `shipkeep db show`
+
+Show a database, its address and how an application refers to it.
+
+```text
+shipkeep db show DATABASE [flags]
+
+  --env string
+      environment ID
+  --org string
+      organization ID
+  --project string
+      project ID
+```
+
+## `shipkeep db start`
+
+Start a database, or try again after a failure.
+
+```text
+shipkeep db start DATABASE [flags]
+
+  --env string
+      environment ID
+  --no-wait
+      return once the operation is asked for
+  --org string
+      organization ID
+  --project string
+      project ID
+  --timeout duration
+      how long to follow the operation (default 15m0s)
+```
+
+## `shipkeep db stop`
+
+Stop a database; its data and its address are kept.
+
+```text
+shipkeep db stop DATABASE [flags]
+
+  --env string
+      environment ID
+  --no-wait
+      return once the operation is asked for
+  --org string
+      organization ID
+  --project string
+      project ID
+  --timeout duration
+      how long to follow the operation (default 15m0s)
+```
+
+## `shipkeep db restart`
+
+Restart a database.
+
+```text
+shipkeep db restart DATABASE [flags]
+
+  --env string
+      environment ID
+  --no-wait
+      return once the operation is asked for
+  --org string
+      organization ID
+  --project string
+      project ID
+  --timeout duration
+      how long to follow the operation (default 15m0s)
+```
+
+## `shipkeep volume list`
+
+Show the volumes of an environment, what uses them and their size.
+
+```text
+shipkeep volume list [flags]
+
+  --env string
+      environment ID
+  --org string
+      organization ID
+  --project string
+      project ID
+```
+
+## `shipkeep volume remove`
+
+Delete a detached volume and its data, given its exact name with --confirm.
+
+```text
+shipkeep volume remove VOLUME_ID [flags]
+
+  --confirm string
+      the volume's exact name; its data cannot be brought back
+  --env string
+      environment ID
+  --no-wait
+      return once the server is asked
+  --org string
+      organization ID
+  --project string
+      project ID
+  --timeout duration
+      how long to wait for the server (default 6m0s)
+```
+
 ## `shipkeep server remove`
 
 Remove a server, given its exact name with --confirm.
@@ -171,6 +324,8 @@ shipkeep server remove SERVER_ID [flags]
 
   --confirm string
       the server's exact name; removal cannot be undone
+  --leave-volumes
+      remove a server that stores volumes: their data stays on its disk, out of reach
   --org string
       organization ID
 ```

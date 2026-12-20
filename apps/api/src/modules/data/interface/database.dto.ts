@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { USAGE_LEVELS, type UsageLevel, usageLevel } from '@shipkeep/domain';
 import {
   IsBoolean,
   IsIn,
@@ -20,8 +21,10 @@ import {
   DATABASE_NAME,
   DATABASE_PORT,
   DATABASE_STATES,
+  dataPath,
   imageVersion,
   newerImage,
+  VOLUME_NAME,
 } from '../domain/database';
 import { ROTATION_PROBLEMS, ROTATION_REASONS } from '../domain/database-rotation';
 import { ENGINES } from '../domain/engine-catalogue';
@@ -132,6 +135,20 @@ export class DatabaseContainerDto {
   @ApiProperty({ type: String, nullable: true }) stopReason!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) observedAt!: string | null;
 }
+export class DatabaseBackupsDto {
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'When its last backup that succeeded ended, whatever failed since. Null: never backed up.',
+  })
+  lastSucceededAt!: string | null;
+  @ApiProperty({
+    description: 'Its server may be copying it: it is then neither stopped nor changed.',
+  })
+  underway!: boolean;
+}
 export class DatabaseUpdateDto {
   @ApiProperty({ description: 'The minor version it brings.' }) version!: string;
   @ApiProperty({ description: 'The official image, by tag and digest.' }) image!: string;
@@ -155,6 +172,24 @@ export class RotationProblemDto {
     description: 'What its server answered, in the words of `failure`.',
   })
   detail!: string | null;
+}
+export class DatabaseVolumeDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'Where the engine keeps its data in the container.' }) path!: string;
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description: 'What it held at `measuredAt`; null before its server measured it.',
+  })
+  usedBytes!: number | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) measuredAt!: string | null;
+  @ApiProperty({
+    type: String,
+    enum: USAGE_LEVELS,
+    nullable: true,
+    description: '`high` from 80 % of `diskBytes`, `over` past it.',
+  })
+  usage!: UsageLevel | null;
 }
 export class DatabaseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
@@ -207,6 +242,8 @@ export class DatabaseDto {
   @ApiProperty({ type: 'integer' }) port!: number;
   @ApiProperty({ type: DatabaseServerDto }) server!: DatabaseServerDto;
   @ApiProperty({ type: DatabaseContainerDto }) container!: DatabaseContainerDto;
+  @ApiProperty({ type: DatabaseVolumeDto }) volume!: DatabaseVolumeDto;
+  @ApiProperty({ type: DatabaseBackupsDto }) backup!: DatabaseBackupsDto;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
@@ -214,7 +251,8 @@ export class DatabaseListDto {
   @ApiProperty({ type: [DatabaseDto] }) items!: DatabaseDto[];
 }
 
-export function databaseDto({ database, place, observed, address }: DatabaseView): DatabaseDto {
+export function databaseDto(view: DatabaseView): DatabaseDto {
+  const { database, place, observed, address, volume, backup } = view;
   const image = newerImage(database);
   return {
     id: database.id,
@@ -242,6 +280,17 @@ export function databaseDto({ database, place, observed, address }: DatabaseView
       state: observed?.state ?? null,
       stopReason: observed?.stopReason ?? null,
       observedAt: observed?.observedAt.toISOString() ?? null,
+    },
+    volume: {
+      name: VOLUME_NAME,
+      path: dataPath(database.major),
+      usedBytes: volume.usedBytes,
+      measuredAt: volume.measuredAt?.toISOString() ?? null,
+      usage: volume.usedBytes === null ? null : usageLevel(volume.usedBytes, database.diskBytes),
+    },
+    backup: {
+      lastSucceededAt: backup.lastSucceededAt?.toISOString() ?? null,
+      underway: backup.underway,
     },
     createdAt: database.createdAt.toISOString(),
     updatedAt: database.updatedAt.toISOString(),

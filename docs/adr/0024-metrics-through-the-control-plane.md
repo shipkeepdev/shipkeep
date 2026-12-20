@@ -18,7 +18,7 @@ Caddy 2.11.9 was measured with `apps.http.metrics.per_host` enabled. Its admin e
 
 ## Decision
 
-The maintainer chose to send metrics through the control plane.
+Metrics go through the control plane.
 
 - **The agent samples every 30 seconds:**
   - the node: CPU in use, memory in use and in total, disk in use and in total under Docker's data root, and network bytes received and sent;

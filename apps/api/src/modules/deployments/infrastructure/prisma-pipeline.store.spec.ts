@@ -35,6 +35,31 @@ describe('pipeline step outcomes', () => {
     ).toEqual({ state: 'running', reason: null });
   });
 
+  it('reads the archive a server sent, and nothing that cannot be one', () => {
+    const sent = { sizeBytes: '5905580032', sha256: 'a'.repeat(64), parts: 353, duration: '9s' };
+    const read = (transfer: unknown) =>
+      outcome({ state: 'succeeded', result: { transfer }, error: null }).transfer;
+    expect(read(sent)).toEqual({
+      sizeBytes: 5_905_580_032,
+      sha256: 'a'.repeat(64),
+      parts: 353,
+    });
+    for (const change of [
+      { sizeBytes: undefined },
+      { sizeBytes: '0' },
+      { sizeBytes: '-5' },
+      { sizeBytes: '1e3' },
+      { sizeBytes: 5 },
+      { sizeBytes: '9999999999999999' },
+      { sha256: 'A'.repeat(64) },
+      { sha256: `${'a'.repeat(64)}\n` },
+      { parts: undefined },
+      { parts: 10_001 },
+      { parts: '3' },
+    ])
+      expect(read({ ...sent, ...change }), JSON.stringify(change)).toBeUndefined();
+  });
+
   it('keeps the reason of an unsuccessful action, never the text the agent sent', () => {
     expect(
       outcome({ state: 'compensated', result: null, error: 'registry refused the pull' }),

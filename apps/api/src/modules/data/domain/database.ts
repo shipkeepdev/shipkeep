@@ -1,4 +1,9 @@
-import { ConflictError, InvalidInputError, Secret } from '@shipkeep/domain';
+import {
+  ConflictError,
+  InvalidInputError,
+  type PlacementRejection,
+  Secret,
+} from '@shipkeep/domain';
 
 import { compareVersions, parseReleaseVersion } from '../../fleet/domain/agent-upgrade';
 
@@ -125,7 +130,10 @@ export function ask(state: DatabaseState, operation: DatabaseOperation): Underwa
   return ({ update: 'updating', rotate: 'rotating', restart: 'restarting' } as const)[operation];
 }
 
-/** Nothing stops, replaces or deletes a database that is being copied (ADR 0038, section 6). */
+/**
+ * What its server would answer (`copy_running`), said before anything is asked of it: a copy that
+ * loses its database fails, and the stop would wait for as long as the copy lasts.
+ */
 export function copyRunning(): ConflictError {
   return new ConflictError(
     'copy_running',
@@ -200,6 +208,12 @@ export function newDatabase(request: DatabaseRequest): NewDatabase {
     throw invalid(
       'invalid_database_name',
       'A database name has 3 to 40 lowercase letters, digits and hyphens, starts with a letter and does not end with a hyphen.',
+    );
+  // Others answer to these on the network, so the agent refuses them: it would never start.
+  if (request.name === 'localhost' || request.name.startsWith('sk-'))
+    throw invalid(
+      'invalid_database_name',
+      'A database is not named localhost, and its name does not start with sk-: other things of its network have those names.',
     );
   const engine = ENGINES.find(({ id }) => id === request.engine);
   if (!engine) throw invalid('invalid_database_engine', 'This engine is not offered.');
@@ -318,11 +332,20 @@ export function runsDatabases(agentVersion: unknown): boolean {
   );
 }
 
+/** Why one server cannot run a database. */
+export interface ServerRefusal {
+  readonly name: string;
+  readonly reason: PlacementRejection | 'agent_too_old';
+}
+export function outdatedAgents(servers: readonly string[]): ServerRefusal[] {
+  return servers.map((name) => ({ name, reason: 'agent_too_old' }));
+}
+
 /** Nothing new is asked of an older agent: it is named, for a person to upgrade it. */
 export function agentsWithoutDatabases(servers: readonly string[]): ConflictError {
   return new ConflictError(
     'agent_upgrade_required',
     `The agent of ${servers.join(', ')} is too old to run databases. Upgrade it on the Servers page, then try again.`,
-    { servers },
+    { servers: outdatedAgents(servers) },
   );
 }

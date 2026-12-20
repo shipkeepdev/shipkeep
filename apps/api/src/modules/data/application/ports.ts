@@ -15,6 +15,16 @@ export interface StoredDatabase {
     readonly stopReason: StopReason | null;
     readonly observedAt: Date;
   } | null;
+  /** What its volume held at `measuredAt`; both null before its server measured it. */
+  readonly volume: { readonly usedBytes: number | null; readonly measuredAt: Date | null };
+}
+
+/** What a database's backups come to (ADR 0038, section 6). */
+export interface DatabaseBackups {
+  /** When its last backup that succeeded ended; null when none ever did. */
+  readonly lastSucceededAt: Date | null;
+  /** Its server may be copying it: what `copying` answers. */
+  readonly underway: boolean;
 }
 
 export interface DatabaseTransaction {
@@ -35,6 +45,15 @@ export interface DatabaseStore {
   list(target: DatabaseTarget): Promise<StoredDatabase[]>;
   /** Those of the environment with these names, however many it has. */
   named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]>;
+  /** Keeps its state as it is read from now on, until the transaction ends. */
+  lock(id: string): Promise<void>;
+  /**
+   * Whether its server may be copying it for a backup: it is then neither stopped nor changed. With
+   * `lock` first, no backup starts in between.
+   */
+  copying(id: string): Promise<boolean>;
+  /** Those of each of these databases. */
+  backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>>;
   /**
    * Moves the database from the state and operation it was read in; false when another change came
    * first. A new operation has its own number and time.

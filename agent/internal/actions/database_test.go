@@ -105,7 +105,7 @@ func (f *fakeDatabase) InspectExec(context.Context, string) (docker.ExecState, e
 		f.stillRunning--
 		return docker.ExecState{Running: true}, nil
 	}
-	return docker.ExecState{ExitCode: f.current.code}, f.inspectErr
+	return docker.ExecState{Exited: true, ExitCode: f.current.code}, f.inspectErr
 }
 
 // fakePsql answers only once its standard input is closed, as psql ends its script there.
@@ -172,7 +172,7 @@ func configureDatabaseRequest(key string) *agentv1.ActionRequest {
 
 // databaseDispatcher handles ConfigureDatabase with engine, quickly where a server would wait.
 func databaseDispatcher(store Executor, engine *fakeDatabase) *Dispatcher {
-	settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 20 * time.Second, poll: time.Millisecond}
+	settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 20 * time.Second, poll: time.Millisecond, ending: time.Second}
 	return &Dispatcher{Journal: store, Epoch: func() uint64 { return 3 }, Handlers: map[string]Handler{"configure_database": settings.handler()}}
 }
 
@@ -288,8 +288,6 @@ func TestConfigureDatabaseRefusesMaliciousInput(t *testing.T) {
 	type action = agentv1.ConfigureDatabase
 	cases := map[string]func(*action){
 		"no engine":          func(a *action) { a.Engine = agentv1.DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED },
-		"MySQL":              func(a *action) { a.Engine = agentv1.DatabaseEngine_DATABASE_ENGINE_MYSQL },
-		"unknown engine":     func(a *action) { a.Engine = 99 },
 		"no container":       func(a *action) { a.ContainerId = "" },
 		"container prefix":   func(a *action) { a.ContainerId = dbID[:12] },
 		"container path":     func(a *action) { a.ContainerId = "../" + dbContainer },
@@ -340,6 +338,14 @@ func TestConfigureDatabaseRefusesMaliciousInput(t *testing.T) {
 			}
 		})
 	}
+	// An engine this agent does not know yet is said to be unsupported: the server needs an upgrade.
+	for _, other := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MYSQL, 99} {
+		engine, req := databaseEngine(ready), configureDatabaseRequest("db:engine")
+		req.GetConfigureDatabase().Engine = other
+		if update := configure(t, engine, req); update.GetError() != errUnsupported || len(engine.configs) != 0 {
+			t.Fatalf("%v: %v", other, update)
+		}
+	}
 	// Nor an action without its message, nor any on an agent that has no client for databases.
 	req := configureDatabaseRequest("db:empty")
 	req.Action = &agentv1.ActionRequest_ConfigureDatabase{}
@@ -387,21 +393,22 @@ func TestConfigureDatabaseWaitsForTheDatabase(t *testing.T) {
 	if update := configure(t, engine, configureDatabaseRequest("db:wait")); !succeeded(update) || len(engine.configs) != 4 {
 		t.Fatalf("%v after %d runs", update, len(engine.configs))
 	}
+	// How often it was asked in so short a time depends on the machine: that it is asked again is above.
 	for name, run := range map[string]psqlRun{"refused": refused, "starting": starting} {
 		engine := databaseEngine(run)
-		settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 50 * time.Millisecond, poll: time.Millisecond}
+		settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 50 * time.Millisecond, poll: time.Millisecond, ending: time.Second}
 		d := &Dispatcher{Journal: open(t), Epoch: func() uint64 { return 3 }, Handlers: map[string]Handler{"configure_database": settings.handler()}}
 		out := &recorder{}
 		d.Handle(context.Background(), configureDatabaseRequest("db:never"), out.send)
 		update := out.last(t)
-		if update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED || update.GetError() != "the database does not accept connections" || len(engine.configs) < 2 {
+		if update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED || update.GetError() != "the database does not accept connections" {
 			t.Fatalf("%s: %v after %d runs", name, update, len(engine.configs))
 		}
 	}
 	// The action's own end is heard while it waits.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	settings := &databaseSettings{engine: databaseEngine(refused), timeout: time.Minute, readiness: time.Minute, poll: time.Minute}
+	settings := &databaseSettings{engine: databaseEngine(refused), timeout: time.Minute, readiness: time.Minute, poll: time.Minute, ending: time.Second}
 	if _, err := settings.configure(ctx, dbContainer, "postgresql", func() ([]byte, error) { return nil, nil }); !errors.Is(err, context.Canceled) {
 		t.Fatalf("waited past its end: %v", err)
 	}
@@ -452,7 +459,7 @@ func TestConfigureDatabaseBelievesOnlyACompleteScript(t *testing.T) {
 		t.Fatalf("update = %v", update)
 	}
 	// One that never answers ends with the action's own bound, not with the journal's lane held.
-	settings := &databaseSettings{engine: databaseEngine(psqlRun{hang: true}), timeout: 50 * time.Millisecond, readiness: time.Minute, poll: time.Millisecond}
+	settings := &databaseSettings{engine: databaseEngine(psqlRun{hang: true}), timeout: 50 * time.Millisecond, readiness: time.Minute, poll: time.Millisecond, ending: time.Second}
 	if _, err := settings.configure(context.Background(), dbContainer, "postgresql", func() ([]byte, error) { return nil, nil }); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a client that never answers: %v", err)
 	}

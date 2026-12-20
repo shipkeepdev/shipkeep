@@ -46,8 +46,23 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   builder_unavailable: 'builder not answering',
   database_not_ready: 'database not answering',
   database_missing: 'database not found in its container',
+  copy_running: 'backup or restore running',
+  dump_failed: 'dump failed',
+  copy_interrupted: 'interrupted by a stop of the agent',
+  storage_refused: 'storage refused the backup',
+  storage_full: 'no space in the bucket',
+  storage_unreachable: 'storage not answering',
+  storage_untrusted: 'storage certificate not trusted',
+  storage_address_refused: 'storage address not allowed',
+  transfer_unsigned: 'control plane out of reach',
+  transfer_refused: 'backup no longer expected',
+  archive_too_large: 'backup too large',
   unknown: 'unknown error',
 };
+
+/** Why an agent refused or failed an action, in a few words; null when it gave no known reason. */
+export const reasonText = (reason: AgentAction['reason']): string | null =>
+  reason ? REASONS[reason] : null;
 
 /** `startContainer` → `StartContainer`, the name in the closed action list (SPEC 3.3). */
 export function actionName(kind: string): string {
@@ -70,7 +85,7 @@ export function agentActionRow(action: AgentAction): AgentActionRow {
     server: action.nodeName,
     result,
     values,
-    reason: action.reason ? REASONS[action.reason] : null,
+    reason: reasonText(action.reason),
     deploymentId: action.deploymentId,
   };
 }

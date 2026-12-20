@@ -62,6 +62,20 @@ func sizeInBytes(text string) float64 {
 	return number(match[1]) * sizeUnits[match[2]]
 }
 
+// CPUMillis reads a CPU amount as shipkeep.yml writes it ("0.5", "500m"), in whole millicores.
+func CPUMillis(text string) (int64, bool) { return amount(cpuMillicores(text)) }
+
+// SizeBytes reads a size as shipkeep.yml writes it ("512Mi", "2G"), in bytes.
+func SizeBytes(text string) (int64, bool) { return amount(sizeInBytes(text)) }
+
+// amount is a positive whole number that both sides count exactly.
+func amount(value float64) (int64, bool) {
+	if math.IsNaN(value) || value < 1 || value > maxCountable || value != math.Trunc(value) {
+		return 0, false
+	}
+	return int64(value), true
+}
+
 // durationInMs reads a Go-style duration ("30s", "1m30s", "500ms"); NaN when it is not one.
 func durationInMs(text string) float64 {
 	if !durationPattern.MatchString(text) {

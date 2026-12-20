@@ -1,5 +1,6 @@
 import { type BrandName } from '../shell/brands';
 import { type IconName } from '../shell/icons';
+import { type TextValues } from '../ui/i18n';
 
 /**
  * The building blocks of a dashboard screen, after the design's screen renderer. A screen is a
@@ -17,7 +18,7 @@ export interface Cell {
   readonly logo?: BrandName;
   readonly icon?: IconName;
   /** Values for the placeholders of `t`, such as `{n}`. */
-  readonly values?: Readonly<Record<string, string | number>>;
+  readonly values?: TextValues;
 }
 export type CellInput = string | Cell;
 
