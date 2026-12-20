@@ -75,6 +75,18 @@ describe('deployments per organization', () => {
     expect(world.locks).toContain(`${ORG}:deployments`);
   });
 
+  it('tells why one more than others would be refused, and admits nothing', async () => {
+    const { world, quotas: q } = quotas({ deployments: 3 });
+    world.deployments.set(ORG, [minutesAgo(30)]);
+    expect(await q.deploymentRefusal(ORG, 1, NOW)).toBeUndefined();
+    expect(await q.deploymentRefusal(ORG, 2, NOW)).toMatchObject({
+      code: 'quota_exceeded',
+      details: { quota: 'deployments', limit: 3, used: 3 },
+    });
+    expect(world.locks).toEqual([]);
+    expect(await quotas().quotas.deploymentRefusal(ORG, 1_000, NOW)).toBeUndefined();
+  });
+
   it('refuses a build while the images fill the registry quota, and only a build', async () => {
     const { world, quotas: q } = quotas({ registry: 1000 });
     const usage = {
