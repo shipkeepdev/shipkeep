@@ -238,6 +238,23 @@ describe('agent action rows', () => {
     ).toMatch(/^Le serveur n'a pas créé le conteneur : /);
   });
 
+  it('says in French too that a volume and its data are gone', () => {
+    const row = agentActionRow({
+      ...base,
+      kind: 'ensureVolume',
+      state: 'compensated',
+      outcome: 'compensated',
+      reason: 'volume_missing',
+    });
+    expect(row.reason).toBe('volume no longer on the server');
+    expect(FR['volume no longer on the server']).toBeTruthy();
+    expect(
+      FR[
+        'The server no longer has a volume of this application that it made before: its disk was replaced, or the volume was removed there. Nothing was stopped and nothing was started, since the application would start without its data. Restore the disk of that server, or give the volume another name in the configuration to start with it empty.'
+      ],
+    ).toMatch(/^Le serveur n'a plus un volume de cette application/);
+  });
+
   it('reports a probe or a release task that ran but did not pass', () => {
     const unhealthy = agentActionRow({
       ...base,

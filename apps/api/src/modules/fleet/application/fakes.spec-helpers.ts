@@ -125,6 +125,9 @@ export class MemoryNodeStore implements NodeStore {
     this.nodes[index] = { ...node, status: 'removed' };
     return Promise.resolve(true);
   }
+  volumes(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
   setPrivateNetworkReport(
     organizationId: string,
     id: string,
@@ -260,6 +263,13 @@ export class MemoryNodeStore implements NodeStore {
     const node = this.nodes.at(index);
     if (index >= 0 && node) this.nodes[index] = { ...node, facts };
     return Promise.resolve();
+  }
+  async mergeFacts(organizationId: string, id: string, facts: NodeFacts): Promise<boolean> {
+    const node = await this.findById(organizationId, id);
+    if (!node || node.status === 'removed') return false;
+    if (Object.entries(facts).every(([key, value]) => node.facts[key] === value)) return false;
+    await this.updateFacts(organizationId, id, { ...node.facts, ...facts });
+    return true;
   }
   setPublicAddresses(
     organizationId: string,

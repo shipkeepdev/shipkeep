@@ -478,6 +478,10 @@ func registryAuth(credentials *agentv1.RegistryCredentials, registry string) (*d
 	return &docker.Auth{Server: registry, Username: credentials.GetUsername(), Password: secret.NewString(credentials.GetPassword())}, nil
 }
 
+// causeVolumeMissing is the cause of an EnsureVolume whose volume the server made before and no
+// longer has: one of failureTexts. The control plane names the remedies.
+const causeVolumeMissing = "volume_missing"
+
 func ensureVolume(engine Engine, action *agentv1.EnsureVolume) (journal.Plan, error) {
 	name := action.GetName()
 	labels, err := volumeLabels(action.GetLabels())
@@ -497,6 +501,8 @@ func ensureVolume(engine Engine, action *agentv1.EnsureVolume) (journal.Plan, er
 				return journal.Outcome{ResourceID: name}, nil
 			case !errors.Is(err, docker.ErrNotFound):
 				return journal.Outcome{}, fmt.Errorf("inspect volume: %w", err)
+			case action.GetMustExist():
+				return journal.Outcome{}, causeError{cause: causeVolumeMissing}
 			}
 			if err := engine.CreateVolume(ctx, name, labels); err != nil {
 				return journal.Outcome{}, fmt.Errorf("create volume: %w", err)
@@ -507,6 +513,10 @@ func ensureVolume(engine Engine, action *agentv1.EnsureVolume) (journal.Plan, er
 		Compensate: func(context.Context) error { return nil },
 	}}}, nil
 }
+
+// causeVolumeInUse is the cause of a removal the daemon refuses because a container mounts the
+// volume, running or not: one of failureTexts.
+const causeVolumeInUse = "volume_in_use"
 
 // removeVolume deletes a managed volume after spending a confirmation for exactly that volume.
 // The token is checked for shape here and verified and spent in the first journaled step.
@@ -553,7 +563,10 @@ func removeVolume(engine Engine, confirmations Confirmer, locks *intentlock.Lock
 				case existing.Labels[docker.ManagedLabel] != "true":
 					return journal.Outcome{}, errForeign
 				}
-				if err := engine.RemoveVolume(ctx, name); err != nil && !errors.Is(err, docker.ErrNotFound) {
+				switch err := engine.RemoveVolume(ctx, name); {
+				case errors.Is(err, docker.ErrConflict):
+					return journal.Outcome{}, causeError{cause: causeVolumeInUse}
+				case err != nil && !errors.Is(err, docker.ErrNotFound):
 					return journal.Outcome{}, fmt.Errorf("remove volume: %w", err)
 				}
 				return journal.Outcome{ResourceID: name}, nil

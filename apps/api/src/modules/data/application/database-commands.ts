@@ -32,7 +32,9 @@ import {
   type DatabaseTarget,
   ENGINE_LOGIN,
   newDatabase,
+  newerImage,
   newPassword,
+  nextLogin,
   runsDatabases,
   VOLUME_NAME,
 } from '../domain/database';
@@ -123,6 +125,10 @@ export class DatabaseCommands {
         failure: null,
         operation: 1,
         operationAt: now,
+        previousImage: null,
+        updateFailure: null,
+        rotationCuts: false,
+        rotationFailure: null,
         createdAt: now,
         updatedAt: now,
       };
@@ -133,6 +139,7 @@ export class DatabaseCommands {
         nodeRemoved: false,
         container: databaseContainer(database),
         volume: dockerVolumeName(id, VOLUME_NAME),
+        volumeMade: false,
       };
       await this.store.create(database, place);
       await this.logins.add(
@@ -152,16 +159,20 @@ export class DatabaseCommands {
         nodeId: server.id,
       });
       await this.waker.wake(organizationId, id);
-      return view({ database, place, observed: null }, zone);
+      const volume = { usedBytes: null, measuredAt: null };
+      return view({ database, place, observed: null, volume }, zone);
     });
   }
 
-  /** Starts, stops or restarts a database; its server does it after this answers. */
+  /**
+   * Starts, stops, restarts or updates a database; its server does it after this answers. An update
+   * replaces its container with the catalogue's newer image of the same major.
+   */
   operate(
     context: SecurityContext,
     target: DatabaseTarget,
     id: string,
-    operation: DatabaseOperation,
+    operation: Exclude<DatabaseOperation, 'rotate'>,
     now = new Date(),
   ): Promise<DatabaseView> {
     return this.scoped(context, 'deploy.run', target, async () => {
@@ -171,11 +182,61 @@ export class DatabaseCommands {
       if (place.nodeRemoved) throw SERVER_REMOVED();
       if (await this.store.copying(id)) throw copyRunning();
       if (operation !== 'stop') await this.assertAgent(target.organizationId, place.nodeId);
-      const next = { state, failure: null, operation: database.operation + 1 };
+      const image = operation === 'update' ? newerImage(database) : null;
+      if (operation === 'update' && image === null) throw UP_TO_DATE();
+      const next = {
+        state,
+        failure: null,
+        operation: database.operation + 1,
+        ...(image === null ? {} : { image, previousImage: database.image, updateFailure: null }),
+      };
       // Another operation came first: what it left is read again and refused as such.
       if (!(await this.store.move(database, next, now))) ask(state, operation);
       await this.publish(`${operation}_requested`, context, database, now, {
         from: database.state,
+        ...(image === null ? {} : { fromImage: database.image, toImage: image }),
+      });
+      await this.waker.wake(target.organizationId, id);
+      return this.found(target, id);
+    });
+  }
+
+  /**
+   * Replaces the password of a database, and deploys the applications that use it again
+   * (`planRotation`). One that did not finish goes on from where it stopped, without another
+   * password. `immediately`, after a leak: every password there is stops working first.
+   */
+  rotate(
+    context: SecurityContext,
+    target: DatabaseTarget,
+    id: string,
+    immediately: boolean,
+    now = new Date(),
+  ): Promise<DatabaseView> {
+    return this.scoped(context, 'deploy.run', target, async () => {
+      const { database, place } = await this.found(target, id);
+      const state = ask(database.state, 'rotate');
+      if (place.nodeRemoved) throw SERVER_REMOVED();
+      await this.assertAgent(target.organizationId, place.nodeId);
+      const next = {
+        state,
+        failure: null,
+        operation: database.operation + 1,
+        rotationCuts: immediately,
+        rotationFailure: null,
+      };
+      if (!(await this.store.move(database, next, now))) ask(state, 'rotate');
+      const logins = await this.logins.list({ ...target, databaseId: id });
+      if (immediately || logins.every(({ retiredAt }) => retiredAt === null))
+        await this.logins.add(
+          { ...target, databaseId: id },
+          nextLogin(logins.map(({ name }) => name)),
+          newPassword(randomBytes(32)),
+          now,
+          true,
+        );
+      await this.publish('rotate_requested', context, database, now, {
+        immediately: String(immediately),
       });
       await this.waker.wake(target.organizationId, id);
       return this.found(target, id);
@@ -266,6 +327,11 @@ const WITHOUT_ADDRESS = () =>
   new ConflictError(
     'environment_without_address',
     "A database is reached at <database>.<environment>.<project>.internal, and the name of this environment or its project's slug cannot be part of an address: each starts with a letter and has at most 40 lowercase letters, digits and hyphens. Rename it, then create the database.",
+  );
+const UP_TO_DATE = () =>
+  new ConflictError(
+    'database_up_to_date',
+    'The database already runs the newest image that this control plane offers for its version.',
   );
 const SERVER_REMOVED = () =>
   new ConflictError(

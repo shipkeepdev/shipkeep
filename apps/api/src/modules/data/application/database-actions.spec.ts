@@ -37,6 +37,10 @@ const placed: PlacedDatabase = {
     operationAt: new Date(0),
     createdAt: new Date(0),
     updatedAt: new Date(0),
+    previousImage: null,
+    updateFailure: null,
+    rotationCuts: false,
+    rotationFailure: null,
   },
   place: {
     allocationId: ID,
@@ -45,6 +49,7 @@ const placed: PlacedDatabase = {
     nodeRemoved: false,
     container: 'sk-billing-db-0123456789ab-db',
     volume: 'sk-vol-0123456789ab-data',
+    volumeMade: false,
   },
   zone: 'production.shop.internal',
 };
@@ -56,6 +61,13 @@ const spec = (action: ActionRequest['action']) =>
   action.case === 'createContainer' ? action.value.spec : undefined;
 
 describe('the agent actions of a database (ADR 0038)', () => {
+  it('makes its volume once: later, one that is gone is never replaced by an empty one', () => {
+    const volume = (volumeMade: boolean) =>
+      databaseAction('volume', { ...placed, place: { ...placed.place, volumeMade } });
+    expect(volume(false)).toMatchObject({ case: 'ensureVolume', value: { mustExist: false } });
+    expect(volume(true)).toMatchObject({ case: 'ensureVolume', value: { mustExist: true } });
+  });
+
   it('runs one container on its volume, named on the ordinary network', () => {
     const container = spec(databaseAction('create', placed));
     expect(container).toMatchObject({

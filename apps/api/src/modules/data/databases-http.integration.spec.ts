@@ -53,6 +53,7 @@ describe('databases over HTTP with PostgreSQL', () => {
     expect(large.body).toMatchObject({
       code: 'database_not_placed',
       detail: 'No server can run this database: edge-1 does not have enough free memory.',
+      details: { servers: [{ name: 'edge-1', reason: 'memory' }] },
     });
     for (const [body, status] of [
       [{ name: 'orders-db', engine: 'mongodb' }, 400],
@@ -95,6 +96,13 @@ describe('databases over HTTP with PostgreSQL', () => {
       port: 5432,
       server: { name: 'edge-1' },
       container: { state: null },
+      volume: {
+        name: 'data',
+        path: '/var/lib/postgresql',
+        usedBytes: null,
+        measuredAt: null,
+        usage: null,
+      },
       backup: { lastSucceededAt: null, underway: false },
     });
     const [login] = await fixture.database.runTenant(fixture.organizationId, () =>
@@ -109,6 +117,18 @@ describe('databases over HTTP with PostgreSQL', () => {
     const read = await fixture.get(`${databases()}/${created.id}`, 'environmentViewer').expect(200);
     const listed = await fixture.get(databases(), 'environmentViewer').expect(200);
     expect((listed.body as { items: unknown[] }).items).toEqual([read.body]);
+    // What its server measured, for everyone who reads the database.
+    await admin.query(
+      `UPDATE volumes SET used_bytes = $2, measured_at = '2026-12-19T10:00:00Z'
+       WHERE database_id = $1`,
+      [created.id, 9 * 2 ** 30],
+    );
+    const measured = await fixture
+      .get(`${databases()}/${created.id}`, 'environmentViewer')
+      .expect(200);
+    expect(measured.body).toMatchObject({
+      volume: { usedBytes: 9 * 2 ** 30, measuredAt: '2026-12-19T10:00:00.000Z', usage: 'high' },
+    });
     const audit = await auditLog().findMany({ where: { targetId: created.id } });
     expect(audit.map((event) => [event.action, event.actorId])).toEqual([
       ['database.created', fixture.actors.owner.id],
@@ -195,6 +215,51 @@ describe('databases over HTTP with PostgreSQL', () => {
         ['database.restart_requested', 'running'],
         ['database.start_requested', 'failed'],
       ],
+    );
+  });
+
+  it('proposes the newer image of its version, and applies it once asked', async () => {
+    const [{ id }] = (
+      (await fixture.get(databases()).expect(200)).body as { items: DatabaseBody[] }
+    ).items;
+    const path = `${databases()}/${id}`;
+    await settle(id, 'running');
+    const current = (await fixture.get(path).expect(200)).body as { image: string };
+    expect(current).toMatchObject({ update: null, updateFailure: null });
+    const none = await fixture.post(`${path}/update`, 'owner', {}).expect(409);
+    expect(none.body).toMatchObject({ code: 'database_up_to_date' });
+
+    const older = `postgres:18.1-trixie@sha256:${'a'.repeat(64)}`;
+    await admin.query(
+      "UPDATE databases SET image = $2, update_failure = 'It did not hold.' WHERE id = $1",
+      [id, older],
+    );
+    const proposed = await fixture.get(path, 'environmentViewer').expect(200);
+    expect(proposed.body).toMatchObject({
+      image: older,
+      update: { version: expect.stringMatching(/^18\.\d+$/) as string, image: current.image },
+      updateFailure: 'It did not hold.',
+    });
+    await fixture.post(`${path}/update`, 'environmentViewer', {}).expect(404);
+    const asked = await fixture.post(`${path}/update`, 'owner', {}).expect(200);
+    expect(asked.body).toMatchObject({
+      state: 'updating',
+      image: current.image,
+      update: null,
+      updateFailure: null,
+    });
+    const audit = await auditLog().findMany({
+      where: { targetId: id, action: 'database.update_requested' },
+    });
+    expect(audit.map(({ metadata }) => metadata)).toMatchObject([
+      { fromImage: older, toImage: current.image },
+    ]);
+    expect((await fixture.post(`${path}/update`, 'owner', {}).expect(409)).body).toMatchObject({
+      code: 'database_busy',
+    });
+    await admin.query(
+      "UPDATE databases SET state = 'running', previous_image = NULL WHERE id = $1",
+      [id],
     );
   });
 

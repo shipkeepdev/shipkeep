@@ -69,7 +69,7 @@ type databaseLogin struct {
 // through engine inside the database's container.
 func WithDatabases(engine ExecEngine) Option {
 	return func(o *handlerOptions) {
-		o.databases = &databaseSettings{engine: engine, timeout: 2 * time.Minute, readiness: time.Minute, poll: time.Second, ending: 10 * time.Second}
+		o.databases = &databaseSettings{engine: engine, timeout: 2 * time.Minute, readiness: time.Minute, poll: time.Second, ending: 10 * time.Second, closing: 10 * time.Minute}
 	}
 }
 
@@ -80,6 +80,8 @@ type databaseSettings struct {
 	timeout, readiness, poll time.Duration
 	// ending is how long a client may take to end once its output has.
 	ending time.Duration
+	// closing is how long the engine is asked again to end the sessions of a copy that failed.
+	closing time.Duration
 	// archiver sends dumps, when the agent can; locks mark the database one is made of.
 	archiver Archiver
 	locks    *intentlock.Locks
@@ -172,7 +174,8 @@ func (s *databaseSettings) configure(ctx context.Context, ref, engine string, sc
 	}
 }
 
-// database is the running container ref names, when Shipkeep created it as a database of engine.
+// database is the running container ref names, when Shipkeep created it as a database of engine. One that
+// does not run comes with the error, for its state.
 func (s *databaseSettings) database(ctx context.Context, ref, engine string) (docker.Container, error) {
 	container, err := managedExecTarget(ctx, s.engine, ref)
 	switch {
@@ -181,7 +184,7 @@ func (s *databaseSettings) database(ctx context.Context, ref, engine string) (do
 	case container.Config.Labels[DatabaseLabel] != engine:
 		return docker.Container{}, errNotDatabase
 	case !container.State.Running || container.State.Status != "running":
-		return docker.Container{}, causeError{cause: causeDatabaseNotReady}
+		return container, causeError{cause: causeDatabaseNotReady}
 	}
 	return container, nil
 }

@@ -6,6 +6,7 @@ import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { JoinTokenStore, MeshStore, NodeStore, WireGuardStore } from '../application/ports';
 import type { JoinTokenRecord } from '../domain/join-token';
 import type { NodeCertificateRecord, NodeFacts, NodeRecord, NodeStatus } from '../domain/node';
+import type { NodeVolume } from '../domain/node-volumes';
 
 import type {
   InstallationKeyKind,
@@ -102,6 +103,32 @@ export class PrismaNodeStore implements NodeStore {
     return true;
   }
 
+  async volumes(organizationId: string, id: string): Promise<NodeVolume[]> {
+    const { client } = this.database;
+    const rows = await client.volume.findMany({
+      where: { organizationId, nodeId: id },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      select: { id: true, name: true, applicationId: true, databaseId: true },
+    });
+    if (!rows.length) return [];
+    const owners = [
+      ...(await client.application.findMany({
+        where: { id: { in: rows.flatMap((row) => row.applicationId ?? []) } },
+        select: { id: true, name: true },
+      })),
+      ...(await client.database.findMany({
+        where: { id: { in: rows.flatMap((row) => row.databaseId ?? []) } },
+        select: { id: true, name: true },
+      })),
+    ];
+    const names = new Map(owners.map((owner) => [owner.id, owner.name]));
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      owner: names.get(row.applicationId ?? row.databaseId ?? '') ?? null,
+    }));
+  }
+
   async heartbeat(
     organizationId: string,
     id: string,
@@ -121,6 +148,16 @@ export class PrismaNodeStore implements NodeStore {
       where: { organizationId, id, status: { not: 'removed' } },
       data: { facts },
     });
+  }
+
+  async mergeFacts(organizationId: string, id: string, facts: NodeFacts): Promise<boolean> {
+    // One statement: reading the facts first would write back those another report just replaced.
+    const merged = JSON.stringify(facts);
+    const count = await this.database.client.$executeRaw`
+      UPDATE nodes SET facts = facts || ${merged}::jsonb
+      WHERE organization_id = ${organizationId}::uuid AND id = ${id}::uuid
+        AND status <> 'removed' AND facts || ${merged}::jsonb <> facts`;
+    return count === 1;
   }
 
   async setPeerListVersion(

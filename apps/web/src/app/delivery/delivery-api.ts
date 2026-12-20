@@ -6,8 +6,10 @@ export type Application = Schema<'ApplicationDto'>;
 export type Deployment = Schema<'DeploymentDto'>;
 export type SecretMetadata = Schema<'SecretDto'>;
 export type DomainStatus = Schema<'DomainDto'>;
+export type EnvironmentVolume = Schema<'OrganizationVolumeDto'>;
 export type Replica = Schema<'ReplicaDto'>;
 export type Release = Schema<'ReleaseDto'>;
+export type Volume = Schema<'VolumeDto'>;
 export type AgentAction = Schema<'AgentActionDto'>;
 export type DeploymentTimeline = Schema<'DeploymentTimelineDto'>;
 export type DeploymentStep = Schema<'DeploymentStepDto'>;
@@ -160,6 +162,61 @@ export class DeliveryApi extends WorkspaceApi {
         ),
       )
     ).items;
+  }
+  async volumes(environment: EnvironmentRef, applicationId: string): Promise<readonly Volume[]> {
+    return (
+      await this.required(() =>
+        this.client.GET(
+          '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/volumes',
+          { params: { path: { ...environment, applicationId } } },
+        ),
+      )
+    ).items;
+  }
+  /** Those of the whole environment, the ones nothing uses any more included (ADR 0038). */
+  environmentVolumes(environment: EnvironmentRef): Promise<Schema<'OrganizationVolumeListDto'>> {
+    return this.required(() =>
+      this.client.GET(
+        '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes',
+        { params: { path: { ...environment } } },
+      ),
+    );
+  }
+  /** Single-use token proving the user typed the volume's exact name (SPEC 3.6). */
+  async confirmVolumeRemoval(
+    organizationId: string,
+    volumeId: string,
+    name: string,
+  ): Promise<string> {
+    return (
+      await this.required(() =>
+        this.client.POST('/api/v1/organizations/{organizationId}/confirmations', {
+          body: { action: 'volume.remove', target: volumeId, name },
+          params: {
+            path: { organizationId },
+            header: { Origin: this.origin, 'X-Shipkeep-CSRF': '' },
+          },
+        }),
+      )
+    ).token;
+  }
+  /** The action that deletes its files, or null when its server was removed: only its entry goes. */
+  async removeVolume(
+    environment: EnvironmentRef,
+    volumeId: string,
+    confirmation: string,
+  ): Promise<string | null> {
+    return (
+      await this.required(() =>
+        this.client.POST(
+          '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes/{volumeId}/remove',
+          {
+            body: { confirmation },
+            params: { path: { ...environment, volumeId } },
+          },
+        ),
+      )
+    ).actionId;
   }
   async releases(environment: EnvironmentRef, applicationId: string): Promise<readonly Release[]> {
     return (

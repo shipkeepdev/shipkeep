@@ -4,6 +4,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 
 import { appRoutes } from '../app.routes';
 import { IDENTITY_FETCH } from '../identity/identity-api';
+import { DEFAULT_VOLUME } from '../delivery/volume-view.spec-helpers';
 import { I18n } from '../ui/i18n';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
@@ -119,6 +120,61 @@ describe('server page (#264)', () => {
     expect(table).toContain('256 MiB');
     expect(table).toContain('running');
     expect(table).not.toContain('Only the first 200 replicas are listed.');
+  });
+
+  it('lists its volumes with what each holds, and says what closes it (ADR 0038)', async () => {
+    const { application, project, environment } = replica;
+    const volume = {
+      ...DEFAULT_VOLUME,
+      nodeId: NODE,
+      application,
+      database: null,
+      project,
+      environment,
+    };
+    const items = [
+      { ...volume, id: 'v1', usedBytes: 6 * 2 ** 30, usage: 'over' },
+      { ...volume, id: 'v2', name: 'cache', usedBytes: null, measuredAt: null, usage: null },
+      { ...volume, id: 'v3', name: 'old', application: null, detachedAt: '2026-12-18T10:00:00Z' },
+      // A database's: named, without a page to open yet, and never called deleted.
+      {
+        ...volume,
+        id: 'v5',
+        name: 'data',
+        application: null,
+        database: { id: 'd1', name: 'orders' },
+      },
+      // Its application is there, and its page does not list a detached volume.
+      { ...volume, id: 'v4', name: 'unused', detachedAt: '2026-12-18T10:00:00Z' },
+    ];
+    routes[`GET ${BASE}/volumes`] = () => json({ items, truncated: false });
+    await open(`/orgs/${ORG}/servers/${NODE}?section=resources`);
+    expect(element().querySelector('.note-warn')?.textContent).toContain(
+      'shop-web · uploads has grown past its size.',
+    );
+    const section = element().querySelector('[aria-labelledby="server-volumes-title"]');
+    const text = section?.textContent.replace(/\s+/g, ' ') ?? '';
+    expect(text).toContain('6 GiB of 5 GiB');
+    expect(text).toContain('5 GiB, not measured yet');
+    expect(text).toMatch(/data\s*3.4 GiB of 5 GiB\s*orders/);
+    expect(text).toMatch(/old\s*detached\s*3.4 GiB of 5 GiB\s*nothing any more/);
+    const links = [...(section?.querySelectorAll('a') ?? [])];
+    expect(links.map((a) => a.textContent)).toEqual(['uploads', 'cache', 'old', 'unused']);
+    // Nothing uses them: they are deleted from the page of their environment.
+    for (const link of links.slice(2))
+      expect(link.getAttribute('href')).toBe(
+        `/orgs/${ORG}/projects/${project.id}/environments/${environment.id}`,
+      );
+    expect(links[0]?.getAttribute('href')).toBe(
+      `/orgs/${ORG}/projects/${project.id}/environments/${environment.id}/applications/${application.id}?tab=config&section=storage`,
+    );
+  });
+
+  it('still shows the server when its volumes cannot be read, or when it has none', async () => {
+    await open(`/orgs/${ORG}/servers/${NODE}?section=resources`);
+    expect(element().textContent).toContain('shop-web');
+    expect(element().querySelector('#server-volumes-title')).toBeNull();
+    expect(element().querySelector('.note-warn')).toBeNull();
   });
 
   it('speaks French, names stay as typed', async () => {

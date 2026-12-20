@@ -1,11 +1,16 @@
-import { ConflictError, InvalidInputError, Secret } from '@shipkeep/domain';
+import {
+  ConflictError,
+  InvalidInputError,
+  type PlacementRejection,
+  Secret,
+} from '@shipkeep/domain';
 
 import { compareVersions, parseReleaseVersion } from '../../fleet/domain/agent-upgrade';
 
 import { ENGINES } from './engine-catalogue';
 
 /**
- * What a managed database does (ADR 0038, section 2). An operation is under way in the first four:
+ * What a managed database does (ADR 0038, section 2). An operation is under way in the first six:
  * it ends in `running`, `stopped`, or `failed` with its reason.
  */
 export const DATABASE_STATES = [
@@ -13,6 +18,8 @@ export const DATABASE_STATES = [
   'starting',
   'restarting',
   'stopping',
+  'updating',
+  'rotating',
   'running',
   'stopped',
   'failed',
@@ -20,13 +27,15 @@ export const DATABASE_STATES = [
 export type DatabaseState = (typeof DATABASE_STATES)[number];
 export type UnderwayState = Extract<
   DatabaseState,
-  'creating' | 'starting' | 'restarting' | 'stopping'
+  'creating' | 'starting' | 'restarting' | 'stopping' | 'updating' | 'rotating'
 >;
 const UNDERWAY: ReadonlySet<DatabaseState> = new Set<UnderwayState>([
   'creating',
   'starting',
   'restarting',
   'stopping',
+  'updating',
+  'rotating',
 ]);
 
 export interface DatabaseTarget {
@@ -52,6 +61,14 @@ export interface Database extends DatabaseTarget {
   /** Counts its operations: each one asks its server under keys of its own. */
   readonly operation: number;
   readonly operationAt: Date;
+  /** While an update is under way: what runs again when `image` does not. */
+  readonly previousImage: string | null;
+  /** Why the last update was undone, until the next one. */
+  readonly updateFailure: string | null;
+  /** The rotation under way, or the last one, removes the old password first: it leaked. */
+  readonly rotationCuts: boolean;
+  /** Why the last rotation did not finish, until the next one. */
+  readonly rotationFailure: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -65,13 +82,20 @@ export interface DatabasePlace {
   readonly container: string;
   /** Its volume's name in Docker, on that server. */
   readonly volume: string;
+  /** Its server answered once that it has the volume: without it, the data is gone. */
+  readonly volumeMade: boolean;
 }
 
 export function isUnderway(state: DatabaseState): state is UnderwayState {
   return UNDERWAY.has(state);
 }
 
-export type DatabaseOperation = 'start' | 'stop' | 'restart';
+/** Its engine runs and takes its applications: a rotation stops nothing. */
+export function acceptsConnections(state: DatabaseState): boolean {
+  return state === 'running' || state === 'rotating';
+}
+
+export type DatabaseOperation = 'start' | 'stop' | 'restart' | 'update' | 'rotate';
 
 /**
  * The state an operation asked by a person puts the database in. A failed database starts or stops
@@ -97,7 +121,7 @@ export function ask(state: DatabaseState, operation: DatabaseOperation): Underwa
     );
   if (operation === 'stop') return 'stopping';
   if (state === 'failed') throw refused('The last operation of the database failed: start it.');
-  return 'restarting';
+  return ({ update: 'updating', rotate: 'rotating', restart: 'restarting' } as const)[operation];
 }
 
 /**
@@ -114,6 +138,34 @@ export function copyRunning(): ConflictError {
 /** Where an operation that went well leaves the database. */
 export function outcomeOf(state: UnderwayState): 'running' | 'stopped' {
   return state === 'stopping' ? 'stopped' : 'running';
+}
+
+/** The version an image of the catalogue holds, as its tag says it. */
+export function imageVersion(image: string): string | null {
+  return /:(\d+(?:\.\d+)*)/.exec(image.replace(/@.*/, ''))?.[1] ?? null;
+}
+
+/**
+ * The catalogue's image for the major of a database, when it is newer than the one it runs: a later
+ * minor, or the same one built again. Null otherwise, so that a control plane which went back to an
+ * older release proposes no older engine.
+ */
+export function newerImage({
+  engine,
+  major,
+  image,
+}: Pick<Database, 'engine' | 'major' | 'image'>): string | null {
+  const offered = ENGINES.find(({ id }) => id === engine)?.versions.find(
+    (version) => version.major === major,
+  )?.image;
+  if (offered === undefined || offered === image) return null;
+  const parts = (text: string) => (imageVersion(text) ?? '0').split('.').map(Number);
+  const [now, next] = [parts(image), parts(offered)];
+  for (let index = 0; index < Math.max(now.length, next.length); index++) {
+    const change = (next[index] ?? 0) - (now[index] ?? 0);
+    if (change !== 0) return change > 0 ? offered : null;
+  }
+  return offered;
 }
 
 /** What a person chooses for a new database; anything left out takes the ADR's default. */
@@ -151,6 +203,12 @@ export function newDatabase(request: DatabaseRequest): NewDatabase {
       'invalid_database_name',
       'A database name has 3 to 40 lowercase letters, digits and hyphens, starts with a letter and does not end with a hyphen.',
     );
+  // Others answer to these on the network, so the agent refuses them: it would never start.
+  if (request.name === 'localhost' || request.name.startsWith('sk-'))
+    throw invalid(
+      'invalid_database_name',
+      'A database is not named localhost, and its name does not start with sk-: other things of its network have those names.',
+    );
   const engine = ENGINES.find(({ id }) => id === request.engine);
   if (!engine) throw invalid('invalid_database_engine', 'This engine is not offered.');
   const version =
@@ -186,6 +244,13 @@ export function newDatabase(request: DatabaseRequest): NewDatabase {
 /** The database and the login the engine holds for applications (ADR 0038, section 4). */
 export const ENGINE_DATABASE = 'app';
 export const ENGINE_LOGIN = 'app';
+
+/** The name of the login that replaces these: never one of them, whose sessions would go on. */
+export function nextLogin(used: readonly string[]): string {
+  let name = ENGINE_LOGIN;
+  for (let next = 2; used.includes(name); next++) name = `${ENGINE_LOGIN}_${String(next)}`;
+  return name;
+}
 /**
  * What its container may write outside its volume (ADR 0022): next to nothing, since the engine
  * keeps its data and its temporary files on the volume.
@@ -208,6 +273,17 @@ export function dataPath(major: string): string {
  */
 export function sharedMemoryBytes(memoryBytes: number): number {
   return Math.min(Math.max(Math.floor(memoryBytes / 4), 64 * MiB), GiB);
+}
+
+/** What an application connects with: never shown, logged or stored, only injected. */
+export function connectionString(
+  database: Pick<Database, 'name'>,
+  zone: string,
+  login: { readonly name: string; readonly password: Secret },
+): Secret {
+  return new Secret(
+    `postgresql://${login.name}:${login.password.expose()}@${database.name}.${zone}:${String(DATABASE_PORT)}/${ENGINE_DATABASE}`,
+  );
 }
 
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -250,11 +326,20 @@ export function runsDatabases(agentVersion: unknown): boolean {
   );
 }
 
+/** Why one server cannot run a database. */
+export interface ServerRefusal {
+  readonly name: string;
+  readonly reason: PlacementRejection | 'agent_too_old';
+}
+export function outdatedAgents(servers: readonly string[]): ServerRefusal[] {
+  return servers.map((name) => ({ name, reason: 'agent_too_old' }));
+}
+
 /** Nothing new is asked of an older agent: it is named, for a person to upgrade it. */
 export function agentsWithoutDatabases(servers: readonly string[]): ConflictError {
   return new ConflictError(
     'agent_upgrade_required',
     `The agent of ${servers.join(', ')} is too old to run databases. Upgrade it on the Servers page, then try again.`,
-    { servers },
+    { servers: outdatedAgents(servers) },
   );
 }

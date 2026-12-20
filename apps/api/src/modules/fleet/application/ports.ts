@@ -1,3 +1,5 @@
+import type { ActionKind } from '@shipkeep/proto-ts';
+
 import type {
   AgentActionChange,
   AgentActionEntry,
@@ -12,6 +14,7 @@ import type { JoinTokenRecord } from '../domain/join-token';
 import type { NodeCertificateRecord, NodeFacts, NodeRecord, NodeStatus } from '../domain/node';
 import type { NodeCredential, NodeIdentity } from '../domain/node-identity';
 import type { ReadoptionRequest } from '../domain/node-readoption';
+import type { NodeVolume } from '../domain/node-volumes';
 
 export interface NodeCredentialStore {
   /** Looks the serial up inside `organizationId` only (the organization of the TLS identity). */
@@ -113,6 +116,8 @@ export interface NodeStore {
    * certificate. False when the node was already removed.
    */
   remove(organizationId: string, id: string, now: Date): Promise<boolean>;
+  /** Run under `runTenant(organizationId)`: every volume the node stores, by name. */
+  volumes(organizationId: string, id: string): Promise<NodeVolume[]>;
   /**
    * Run under `runTenant(organizationId)`: records a heartbeat and the status it implies if the
    * node is still in `expected`. False when the status changed meanwhile.
@@ -126,6 +131,12 @@ export interface NodeStore {
   ): Promise<boolean>;
   /** Run under `runTenant(organizationId)`: replaces the facts of a node that is not removed. */
   updateFacts(organizationId: string, id: string, facts: NodeFacts): Promise<void>;
+  /**
+   * Run under `runTenant(organizationId)`: writes these facts, and leaves the others as they are
+   * at that moment, whoever wrote them since they were read. False when the node has them already,
+   * is removed or is not there.
+   */
+  mergeFacts(organizationId: string, id: string, facts: NodeFacts): Promise<boolean>;
   /**
    * Run under `runTenant(organizationId)`: compare-and-swap of the declared public addresses of a
    * node that is not removed. Returns the updated node, or undefined when the node is gone or its
@@ -280,6 +291,13 @@ export interface AgentActionStore {
     exceptId: string | null,
     now: Date,
   ): Promise<boolean>;
+  /** The node's unfinished actions of these kinds whose deadline is ahead. */
+  unfinished(
+    organizationId: string,
+    nodeId: string,
+    kinds: readonly ActionKind[],
+    now: Date,
+  ): Promise<AgentActionRecord[]>;
   /** Marks overdue non-terminal actions `expired` and returns them. */
   expire(organizationId: string, nodeId: string, now: Date): Promise<AgentActionRecord[]>;
   /** Applies a change unless the action is terminal; returns the updated action, if any. */

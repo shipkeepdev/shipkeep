@@ -152,6 +152,22 @@ describe('an application with a volume on a real server', () => {
       state,
     ]);
 
+  /** Stops the application: no container of it is left. */
+  async function stop(): Promise<void> {
+    const { id } = (await ask('stop')) as { id: string };
+    await until('the application is stopped', async () => {
+      const answer = await fixture.get(`${application}/deployments/${id}`, 'owner').expect(200);
+      return (answer.body as { state: string }).state === 'succeeded';
+    });
+  }
+  const volumes = async () =>
+    (
+      await server.docker.listVolumes({
+        filters: { label: [`shipkeep.application=${applicationId}`] },
+      })
+    ).Volumes.map(({ Name }) => Name);
+  const dockerName = (name: string) => `sk-vol-${applicationId.slice(-12)}-${name}`;
+
   let first = '';
 
   it('keeps its file from one deployment to the next', async () => {
@@ -212,12 +228,36 @@ describe('an application with a volume on a real server', () => {
     expect(most).toBe(1);
   });
 
-  it('leaves its volume on the server, detached, once the application is deleted', async () => {
-    const { id } = (await ask('stop')) as { id: string };
-    await until('the application is stopped', async () => {
+  it('starts nothing once its volume is gone, says so, and starts empty under another name', async () => {
+    await stop();
+    // Behind the agent's back, as a disk that is replaced takes it.
+    await server.docker.getVolume(dockerName('data')).remove();
+    const before = watched.changes.length;
+    const { id } = ((await ask('deployments')) as { deployment: { id: string } }).deployment;
+    let deployment = { state: '', error: null as string | null, finishedAt: null as string | null };
+    await until('the deployment ends', async () => {
       const answer = await fixture.get(`${application}/deployments/${id}`, 'owner').expect(200);
-      return (answer.body as { state: string }).state === 'succeeded';
+      deployment = answer.body as typeof deployment;
+      return deployment.finishedAt !== null;
     });
+    expect(deployment).toMatchObject({
+      state: 'failed',
+      error:
+        'The server no longer has a volume of this application that it made before: its disk was replaced, or the volume was removed there. Nothing was stopped and nothing was started, since the application would start without its data. Restore the disk of that server, or give the volume another name in the configuration to start with it empty.',
+    });
+    // No empty volume stands in for the lost one, and no container ran, the release task included.
+    expect(await volumes()).toEqual([]);
+    expect(await server.containers(applicationId)).toEqual([]);
+    expect(watched.changes.length).toBe(before);
+
+    const renamed = { ...config('four'), volumes: [{ name: 'files', path: '/data/' }] };
+    expect(await deploy(renamed)).toMatchObject({ state: 'succeeded', error: null });
+    expect(await history()).toEqual(['four']);
+    expect(await volumes()).toEqual([dockerName('files')]);
+  }, 180_000);
+
+  it('leaves its volume on the server, detached, once the application is deleted', async () => {
+    await stop();
     const issued = await fixture
       .post(`${fixture.root}/confirmations`, 'owner', {
         action: 'application.delete',
@@ -227,11 +267,60 @@ describe('an application with a volume on a real server', () => {
       .expect(201);
     const { token } = issued.body as { token: string };
     await fixture.post(`${application}/delete`, 'owner', { confirmation: token }).expect(204);
-    const { Volumes } = await server.docker.listVolumes({
-      filters: { label: [`shipkeep.application=${applicationId}`] },
+    expect(await volumes()).toEqual([dockerName('files')]);
+  }, 120_000);
+
+  it('deletes the data once its own confirmation is spent, and never under a container', async () => {
+    const name = dockerName('files');
+    interface Listed {
+      readonly id: string;
+      readonly name: string;
+      readonly removal: { readonly state: string; readonly reason: string | null } | null;
+    }
+    const listed = async (wanted: string) =>
+      (
+        (await fixture.get(`${fixture.environment}/volumes`, 'owner').expect(200)).body as {
+          items: Listed[];
+        }
+      ).items.find((volume) => volume.name === wanted);
+    const remove = async (wanted: string) => {
+      const target = (await listed(wanted))?.id;
+      const confirmed = await fixture
+        .post(`${fixture.root}/confirmations`, 'owner', {
+          action: 'volume.remove',
+          target,
+          name: wanted,
+        })
+        .expect(201);
+      await fixture
+        .post(`${fixture.environment}/volumes/${String(target)}/remove`, 'owner', {
+          confirmation: (confirmed.body as { token: string }).token,
+        })
+        .expect(202);
+    };
+    // Something mounts it, a copy for example: Docker keeps it, whatever was confirmed.
+    const user = await server.docker.createContainer({
+      Image: 'busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec',
+      Cmd: ['true'],
+      HostConfig: { Binds: [`${name}:/data`] },
     });
-    expect(Volumes.map((volume) => volume.Name)).toEqual([
-      `sk-vol-${applicationId.slice(-12)}-data`,
-    ]);
+    try {
+      await remove('files');
+      await until(
+        'the server refuses',
+        async () => (await listed('files'))?.removal?.state === 'failed',
+      );
+      expect((await listed('files'))?.removal).toMatchObject({ reason: 'volume_in_use' });
+    } finally {
+      await user.remove();
+    }
+    expect(await volumes()).toEqual([name]);
+
+    await remove('files');
+    await until('the volume is gone', async () => (await listed('files')) === undefined);
+    expect(await volumes()).toEqual([]);
+    // The one whose disk was replaced is forgotten the same way: its server has nothing to delete.
+    await remove('data');
+    await until('the lost volume is gone', async () => (await listed('data')) === undefined);
   }, 120_000);
 });

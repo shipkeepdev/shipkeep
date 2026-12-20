@@ -88,6 +88,10 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
     ['database.backup_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backups/:backupId/cancel':
     ['database.backup_cancel_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/update':
+    ['database.update_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/rotate-password':
+    ['database.rotate_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/bindings': [
     'role_binding.assigned',
   ],
@@ -117,6 +121,8 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
   ],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/secrets/:name/remove':
     ['secret.removed'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/volumes/:volumeId/remove':
+    ['volume.removal_requested', 'volume.removed'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/clone': [
     'environment.created',
     'application.created',
