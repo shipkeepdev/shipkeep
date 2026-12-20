@@ -77,6 +77,13 @@ const dashboard: Route[] = [
     data: { crumbs: ['Databases'] },
     loadComponent: () => import('./data/databases-page').then((module) => module.DatabasesPage),
   },
+  {
+    path: 'databases/new',
+    title: 'New database · Shipkeep',
+    data: { crumbs: ['Databases', 'New database'] },
+    loadComponent: () =>
+      import('./data/database-create-page').then((module) => module.DatabaseCreatePage),
+  },
   preview('services/sample', 'service', 'Service', ['Internal tools', 'production', 'grafana']),
   {
     path: 'observability',
