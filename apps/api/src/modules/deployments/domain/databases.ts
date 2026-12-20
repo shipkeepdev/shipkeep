@@ -1,7 +1,7 @@
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
 import { ConflictError, type PlacementRejection } from '@shipkeep/domain';
 
-import { type DatabaseState, runsDatabases } from '../../data/domain/database';
+import { acceptsConnections, type DatabaseState, runsDatabases } from '../../data/domain/database';
 
 import type { NodeView } from './placement';
 import type { ServerNetwork } from './private-addresses';
@@ -37,7 +37,7 @@ export function assertDatabasesRun(
   if (missing.length) throw databasesMissing(missing);
   const down = existing.filter(
     ({ name, state, serverRemoved }) =>
-      refs.includes(name) && (state !== 'running' || serverRemoved),
+      refs.includes(name) && (!acceptsConnections(state) || serverRemoved),
   );
   if (down.length)
     throw new ConflictError(

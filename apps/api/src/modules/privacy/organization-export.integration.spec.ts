@@ -155,6 +155,7 @@ describe('organization export against PostgreSQL', () => {
       name: 'app',
       password_enc: Buffer.from(DATABASE_CIPHERTEXT),
       created_at: new Date(),
+      given_from: new Date(),
     });
     // The DPA its owner accepted for it (#711).
     await admin.query(

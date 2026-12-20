@@ -21,6 +21,7 @@ import {
   DatabaseEnvironmentPathDto,
   DatabaseListDto,
   DatabasePathDto,
+  RotatePasswordDto,
 } from './database.dto';
 
 const DATABASES = ':organizationId/projects/:projectId/environments/:environmentId/databases';
@@ -123,10 +124,34 @@ export class DatabaseController {
     return this.operate(request, path, 'update');
   }
 
+  /**
+   * Gives the database a new password and deploys the applications that use it again. The old one
+   * works until none of them has it, unless `immediately` is set.
+   */
+  @Post(`${DATABASE}/rotate-password`)
+  @HttpCode(200)
+  @RequireTenant('deploy.run', 'environment')
+  @AllowApiToken('deploy.run')
+  @ApiOkResponse({ type: DatabaseDto })
+  async rotateDatabasePassword(
+    @Req() request: IdentityRequest,
+    @Param() path: DatabasePathDto,
+    @Body() { immediately }: RotatePasswordDto,
+  ): Promise<DatabaseDto> {
+    return databaseDto(
+      await this.databases.rotate(
+        resourceContext(request),
+        target(path),
+        path.databaseId,
+        immediately === true,
+      ),
+    );
+  }
+
   private async operate(
     request: IdentityRequest,
     path: DatabasePathDto,
-    operation: DatabaseOperation,
+    operation: Exclude<DatabaseOperation, 'rotate'>,
   ): Promise<DatabaseDto> {
     return databaseDto(
       await this.databases.operate(

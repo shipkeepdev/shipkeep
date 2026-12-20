@@ -18,7 +18,13 @@ export class PrismaDatabaseLoginStore implements DatabaseLoginStore {
     private readonly envelope: EnvelopeService,
   ) {}
 
-  async add(target: LoginTarget, name: string, password: Secret, now = new Date()): Promise<void> {
+  async add(
+    target: LoginTarget,
+    name: string,
+    password: Secret,
+    now = new Date(),
+    pending = false,
+  ): Promise<void> {
     const id = uuidv7();
     const passwordEnc = new Uint8Array(
       await this.envelope.encryptFor(
@@ -29,7 +35,39 @@ export class PrismaDatabaseLoginStore implements DatabaseLoginStore {
     );
     const { organizationId, databaseId } = target;
     await this.database.client.databaseLogin.createMany({
-      data: { id, organizationId, databaseId, name, passwordEnc, createdAt: now },
+      data: {
+        id,
+        organizationId,
+        databaseId,
+        name,
+        passwordEnc,
+        createdAt: now,
+        givenFrom: pending ? null : now,
+      },
+    });
+  }
+
+  async give({ organizationId, databaseId }: LoginTarget, now: Date): Promise<void> {
+    const logins = this.database.client.databaseLogin;
+    const of = { organizationId, databaseId };
+    if (!(await logins.count({ where: { ...of, givenFrom: null } }))) return;
+    await logins.updateMany({
+      where: { ...of, givenFrom: { not: null }, retiredAt: null },
+      data: { retiredAt: now },
+    });
+    await logins.updateMany({ where: { ...of, givenFrom: null }, data: { givenFrom: now } });
+  }
+
+  async forget(
+    { organizationId, databaseId }: LoginTarget,
+    which: 'pending' | 'retired',
+  ): Promise<void> {
+    await this.database.client.databaseLogin.deleteMany({
+      where: {
+        organizationId,
+        databaseId,
+        ...(which === 'pending' ? { givenFrom: null } : { retiredAt: { not: null } }),
+      },
     });
   }
 
@@ -52,6 +90,7 @@ export class PrismaDatabaseLoginStore implements DatabaseLoginStore {
             )
           ).toString('utf8'),
         ),
+        givenFrom: row.givenFrom,
         retiredAt: row.retiredAt,
       })),
     );

@@ -13,6 +13,7 @@ import { connectionString, type DatabaseTarget } from '../domain/database';
 import {
   DATABASE_LOGINS,
   DATABASE_STORE,
+  inUse,
   type DatabaseLoginStore,
   type DatabaseStore,
   type StoredDatabase,
@@ -49,7 +50,7 @@ export class DatabaseReferences implements ReferencedDatabases {
       const logins = database
         ? await this.logins.list({ ...database, databaseId: database.id })
         : [];
-      const login = logins.find(({ retiredAt }) => retiredAt === null);
+      const login = logins.find(inUse);
       // Deleted since the deployment was placed.
       if (!database || !login) throw databasesMissing([ref]);
       connections.set(env, connectionString(database, zone, login));

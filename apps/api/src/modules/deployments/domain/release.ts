@@ -26,7 +26,8 @@ export interface Release {
   readonly createdAt: Date;
 }
 
-export const DEPLOYMENT_TRIGGERS = ['manual', 'webhook', 'rollback'] as const;
+/** `rotation`: what serves, deployed again to get the new password of a database (ADR 0038). */
+export const DEPLOYMENT_TRIGGERS = ['manual', 'webhook', 'rollback', 'rotation'] as const;
 export type DeploymentTrigger = (typeof DEPLOYMENT_TRIGGERS)[number];
 
 /** A deployment row: the SPEC 5.1 aggregate plus what it deploys and who asked. */

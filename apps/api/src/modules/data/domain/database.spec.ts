@@ -12,6 +12,7 @@ import {
   newDatabase,
   newerImage,
   newPassword,
+  nextLogin,
   outcomeOf,
   runsDatabases,
   sharedMemoryBytes,
@@ -24,33 +25,37 @@ describe('the operations of a database (ADR 0038)', () => {
     const table = Object.fromEntries(
       DATABASE_STATES.map((state) => [
         state,
-        (['start', 'stop', 'restart', 'update'] as DatabaseOperation[]).map((operation) => {
-          try {
-            return ask(state, operation);
-          } catch (error: unknown) {
-            return (error as { code: string }).code;
-          }
-        }),
+        (['start', 'stop', 'restart', 'update', 'rotate'] as DatabaseOperation[]).map(
+          (operation) => {
+            try {
+              return ask(state, operation);
+            } catch (error: unknown) {
+              return (error as { code: string }).code;
+            }
+          },
+        ),
       ]),
     );
-    const busy = ['database_busy', 'database_busy', 'database_busy', 'database_busy'];
+    const busy = Array.from({ length: 5 }, () => 'database_busy');
     expect(table).toEqual({
       creating: busy,
       starting: busy,
       restarting: busy,
       stopping: busy,
       updating: busy,
-      running: ['database_running', 'stopping', 'restarting', 'updating'],
+      rotating: busy,
+      running: ['database_running', 'stopping', 'restarting', 'updating', 'rotating'],
       // Its update would start it: that is asked first.
-      stopped: ['starting', 'database_stopped', 'database_stopped', 'database_stopped'],
+      stopped: ['starting', ...Array.from({ length: 4 }, () => 'database_stopped')],
       // A creation or an operation that failed is tried again, or given up.
-      failed: ['starting', 'stopping', 'database_failed', 'database_failed'],
+      failed: ['starting', 'stopping', 'database_failed', 'database_failed', 'database_failed'],
     });
     expect(DATABASE_STATES.filter(isUnderway).map(outcomeOf)).toEqual([
       'running',
       'running',
       'running',
       'stopped',
+      'running',
       'running',
     ]);
   });
@@ -128,6 +133,13 @@ describe('a new database', () => {
     for (const digit of written(0xff)) value = value * 62n + BigInt(digits.indexOf(digit));
     expect(value).toBe(2n ** 256n - 1n);
     expect(String(newPassword(new Uint8Array(32).fill(7)))).not.toMatch(/[0-9A-Za-z]{43}/);
+  });
+
+  it('replaces its login with one of another name, whose sessions end with it', () => {
+    expect(nextLogin(['app'])).toBe('app_2');
+    expect(nextLogin(['app_2'])).toBe('app');
+    // Two are left of a rotation that did not finish.
+    expect(nextLogin(['app', 'app_2'])).toBe('app_3');
   });
 
   it('is connected to with one URL, which nothing shows', () => {
