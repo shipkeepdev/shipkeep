@@ -14,6 +14,7 @@ export default defineConfig(() => ({
     globals: true,
     environment: 'node',
     include: ['src/**/*.server.spec.ts'],
+    globalSetup: ['src/test-temp.ts'],
     setupFiles: ['src/test-setup.integration.ts'],
     // Each step of what the server went through, also when all is well.
     reporters: ['verbose'],
