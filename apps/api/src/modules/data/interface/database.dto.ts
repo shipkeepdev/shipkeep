@@ -13,6 +13,7 @@ import {
   Min,
 } from 'class-validator';
 
+import { NamedRefDto } from '../../deployments/interface/node-replica.dto';
 import { ApplicationEnvironmentPathDto } from '../../apps/interface/application.dto';
 import {
   DatabaseBackupsDto,
@@ -20,6 +21,7 @@ import {
 } from '../../backups/interface/database-backups.dto';
 import { OBSERVED_STATES } from '../../deployments/domain/observations';
 import type { DatabaseView } from '../application/database-commands';
+import type { PlacedDatabase } from '../application/organization-databases';
 import {
   DATABASE_LIMITS,
   DATABASE_NAME,
@@ -237,6 +239,18 @@ export class DatabaseDto {
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
+export class OrganizationDatabaseDto extends DatabaseDto {
+  @ApiProperty({ type: NamedRefDto }) project!: NamedRefDto;
+  @ApiProperty({ type: NamedRefDto }) environment!: NamedRefDto;
+}
+export class OrganizationDatabaseListDto {
+  @ApiProperty({
+    type: [OrganizationDatabaseDto],
+    description: 'Those this account may read, by name, at most 200.',
+  })
+  items!: OrganizationDatabaseDto[];
+  @ApiProperty({ description: 'True when there are more than listed.' }) truncated!: boolean;
+}
 export class DatabaseListDto {
   @ApiProperty({ type: [DatabaseDto] }) items!: DatabaseDto[];
 }
@@ -282,4 +296,12 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
     createdAt: database.createdAt.toISOString(),
     updatedAt: database.updatedAt.toISOString(),
   };
+}
+
+export function organizationDatabaseDto(database: PlacedDatabase): OrganizationDatabaseDto {
+  const { id, name, project } = database.environment;
+  return Object.assign(databaseDto(database), {
+    project: { id: project.id, name: project.name },
+    environment: { id, name },
+  });
 }

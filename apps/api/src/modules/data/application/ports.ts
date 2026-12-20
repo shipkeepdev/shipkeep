@@ -53,6 +53,8 @@ export interface DatabaseStore {
   list(target: DatabaseTarget): Promise<StoredDatabase[]>;
   /** Those of the environment with these names, however many it has. */
   named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]>;
+  /** Those of several environments, by name; at most `limit`. */
+  ofEnvironments(environmentIds: readonly string[], limit: number): Promise<StoredDatabase[]>;
   /** Keeps its state as it is read from now on, until the transaction ends. */
   lock(id: string): Promise<void>;
   /**

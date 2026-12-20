@@ -13,6 +13,7 @@ import { ConnectionsModule } from './connections.module';
 import { DatabaseCommands } from './application/database-commands';
 import { DatabaseDeletion } from './application/database-deletion';
 import { DatabaseRuns } from './application/database-runs';
+import { OrganizationDatabases } from './application/organization-databases';
 import { DATABASE_ACTIONS, DATABASE_TRANSACTION, DATABASE_WAKER } from './application/ports';
 import { DatabaseQueue } from './infrastructure/database-queue';
 import { DatabaseWorker } from './infrastructure/database-worker';
@@ -33,6 +34,7 @@ import { DatabaseController } from './interface/database.controller';
   providers: [
     DatabaseCommands,
     DatabaseDeletion,
+    OrganizationDatabases,
     { provide: DATABASE_TRANSACTION, useExisting: PrismaUnitOfWork },
     { provide: DATABASE_ACTIONS, useExisting: AgentActions },
     DatabaseQueue,

@@ -317,7 +317,7 @@ export class DatabaseCommands {
 }
 
 /** The environment keeps the names of its zone while it holds a database. */
-function view(
+export function view(
   stored: StoredDatabase,
   zone: string | undefined,
   backup: DatabaseBackups = { lastSucceededAt: null, underway: false, schedule: null },
