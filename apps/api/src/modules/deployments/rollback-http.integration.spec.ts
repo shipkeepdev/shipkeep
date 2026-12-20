@@ -1,6 +1,12 @@
 import { Client } from 'pg';
+import { v7 as uuidv7 } from 'uuid';
 
 import { tenantHttpFixture } from '../../testing/tenant-http';
+import {
+  REGISTRY_SERVICE,
+  REGISTRY_STORAGE,
+  type RegistryStorage,
+} from '../registries/application/ports';
 
 interface Queued {
   release: { id: string; number: number; image: string; imageDigest: string | null };
@@ -10,9 +16,22 @@ interface Queued {
 /** PLAN M3.5a: rollback targets over HTTP, with the digest recorded by SQL. */
 describe('rollback over HTTP', () => {
   let fixture: Awaited<ReturnType<typeof tenantHttpFixture>>;
+  /** What the installation's registry answers for a manifest (#729), and what it was asked. */
+  let held: 'present' | 'gone' | 'unanswered' = 'present';
+  const asked: { repository: string; reference: string }[] = [];
+  const registry: RegistryStorage = {
+    repositories: () => Promise.resolve([]),
+    tags: () => Promise.resolve([]),
+    deleteTag: () => Promise.resolve(false),
+    manifest: (repository, reference) => {
+      asked.push({ repository, reference });
+      if (held === 'unanswered') return Promise.reject(new Error('the registry answered 503'));
+      return Promise.resolve(held === 'present' ? { schemaVersion: 2 } : undefined);
+    },
+  };
 
   beforeAll(async () => {
-    fixture = await tenantHttpFixture();
+    fixture = await tenantHttpFixture([{ token: REGISTRY_STORAGE, value: registry }]);
   });
   afterAll(async () => {
     await fixture.close();
@@ -90,7 +109,101 @@ describe('rollback over HTTP', () => {
         .expect((response) => {
           expect(response.body).toMatchObject({ code: 'deployment_in_progress' });
         });
+      // An image application's image is its own registry's: the installation's is never asked.
+      expect(asked).toEqual([]);
     } finally {
+      await admin.end();
+    }
+  });
+
+  // #729: an image Shipkeep built is pulled from the installation's registry, by its digest.
+  it('refuses, before anything is queued, a rollback to a built image the registry no longer holds', async () => {
+    const created = await fixture
+      .post(`${fixture.environment}/applications`, 'owner', {
+        config: {
+          version: 1,
+          name: 'rollback-built',
+          build: { type: 'image', image: 'ghcr.io/acme/built:1.0.0' },
+          run: { port: 3000 },
+        },
+      })
+      .expect(201);
+    const applicationId = (created.body as { id: string }).id;
+    const application = `${fixture.environment}/applications/${applicationId}`;
+    const repository = `${fixture.organizationId}/${applicationId}`;
+    const host = fixture.app.get<string>(REGISTRY_SERVICE);
+    const digest = `sha256:${'b'.repeat(64)}`;
+    const admin = new Client({ connectionString: fixture.databaseUrl });
+    await admin.connect();
+    const finish = (id: string, state = 'succeeded') =>
+      admin.query(
+        'UPDATE deployments SET state=$2, finished_at=now(), updated_at=now() WHERE id=$1',
+        [id, state],
+      );
+    const count = async (table: 'releases' | 'deployments') =>
+      Number(
+        (
+          await admin.query<{ n: string }>(
+            `SELECT count(*) AS n FROM ${table} WHERE application_id=$1`,
+            [applicationId],
+          )
+        ).rows[0]?.n,
+      );
+    try {
+      const first = (await fixture.post(`${application}/deployments`, 'owner', {}).expect(201))
+        .body as Queued;
+      await finish(first.deployment.id);
+      // Release 2 as a build leaves it, with its image in the application's own repository, and a
+      // deployment of it that succeeded. Releases cannot change: it is written whole.
+      const built = { release: uuidv7(), deployment: uuidv7() };
+      await admin.query(
+        `INSERT INTO releases (id, organization_id, application_id, number, image, image_digest, config,
+           config_sha, created_by, created_at)
+         SELECT $2, organization_id, application_id, 2, $3, $4,
+           jsonb_set(config, '{build}', '{"type":"dockerfile"}'), config_sha, created_by, now()
+         FROM releases WHERE id = $1`,
+        [first.release.id, built.release, `${host}/${repository}:2`, digest],
+      );
+      await admin.query(
+        `INSERT INTO deployments SELECT (jsonb_populate_record(NULL::deployments,
+           to_jsonb(d) || jsonb_build_object('id', $2::uuid, 'release_id', $3::uuid, 'finished_at', now()))).*
+         FROM deployments d WHERE id = $1`,
+        [first.deployment.id, built.deployment, built.release],
+      );
+      const third = (await fixture.post(`${application}/deployments`, 'owner', {}).expect(201))
+        .body as Queued;
+      await finish(third.deployment.id);
+      const target = `${application}/deployments/${built.deployment}/rollback`;
+
+      held = 'gone';
+      await fixture
+        .post(target, 'owner', {})
+        .expect(409)
+        .expect((response) => {
+          expect(response.body).toMatchObject({
+            code: 'release_image_gone',
+            details: { release: 2 },
+          });
+          expect((response.body as { detail: string }).detail).toContain('next deployment');
+        });
+      expect(asked).toEqual([{ repository, reference: digest }]);
+      expect([await count('releases'), await count('deployments')]).toEqual([3, 3]);
+
+      held = 'present';
+      const rollback = (await fixture.post(target, 'owner', {}).expect(201)).body as Queued;
+      expect(rollback.release).toMatchObject({
+        number: 4,
+        image: `${host}/${repository}:2`,
+        imageDigest: digest,
+      });
+      await finish(rollback.deployment.id, 'cancelled');
+
+      // A registry that does not answer says nothing of the image: the rollback goes on.
+      held = 'unanswered';
+      await fixture.post(target, 'owner', {}).expect(201);
+      expect(asked).toHaveLength(3);
+    } finally {
+      held = 'present';
       await admin.end();
     }
   });

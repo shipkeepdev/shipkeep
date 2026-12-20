@@ -5,8 +5,10 @@ import {
   assertSecretsSet,
   type DeploymentRecord,
   deploymentInProgress,
+  imageInRegistry,
   type Release,
   releaseDraft,
+  releaseImageGone,
   rollbackDraft,
 } from './release';
 
@@ -144,6 +146,52 @@ describe('rollback', () => {
     expect(() => rollbackDraft(release({ imageDigest: null }))).toThrow(
       expect.objectContaining({ code: 'release_not_deployable' }),
     );
+  });
+
+  // #729: the image a rollback needs the installation's registry to hold still.
+  it("finds a built release's image in the application's repository of the registry", () => {
+    const digest = `sha256:${'a'.repeat(64)}`;
+    const built = release({ image: 'cp.example.com/o1/a1:7' });
+    expect(imageInRegistry(built, 'cp.example.com', 'o1/a1')).toEqual({
+      repository: 'o1/a1',
+      digest,
+    });
+    // A registry on another port, as the control plane's name may carry one.
+    expect(
+      imageInRegistry(
+        release({ image: 'cp.example.com:8443/o1/a1:7' }),
+        'cp.example.com:8443',
+        'o1/a1',
+      ),
+    ).toEqual({ repository: 'o1/a1', digest });
+  });
+
+  it('leaves alone an image anywhere else, and one never resolved', () => {
+    // An image application's, which its own registry serves.
+    expect(imageInRegistry(release(), 'cp.example.com', 'o1/a1')).toBeUndefined();
+    // Another application's repository, another registry, or the registry's name in a path.
+    for (const image of [
+      'cp.example.com/o1/a2:7',
+      'cp.example.com.evil.example/o1/a1:7',
+      'docker.io/cp.example.com/o1/a1:7',
+      'cp.example.com:5000/o1/a1:7',
+      'o1/a1:7',
+      'not a reference',
+    ])
+      expect(imageInRegistry(release({ image }), 'cp.example.com', 'o1/a1')).toBeUndefined();
+    expect(
+      imageInRegistry(
+        release({ image: 'cp.example.com/o1/a1:7', imageDigest: null }),
+        'cp.example.com',
+        'o1/a1',
+      ),
+    ).toBeUndefined();
+  });
+
+  it('refuses a rollback whose image is gone with a stable code and what to do', () => {
+    const refusal = releaseImageGone(7);
+    expect(refusal).toMatchObject({ code: 'release_image_gone', details: { release: 7 } });
+    expect(refusal.message).toContain('next deployment');
   });
 
   it('accepts only versions that ran and are not serving', () => {

@@ -16,6 +16,11 @@ declare class MutationObserver {
   observe(target: unknown, options: Record<string, boolean>): void;
   disconnect(): void;
 }
+declare class PerformanceObserver {
+  constructor(callback: () => void);
+  observe(options: { type: 'layout-shift' }): void;
+  disconnect(): void;
+}
 declare function addEventListener(
   type: 'resize' | 'scroll',
   listener: () => void,
@@ -145,12 +150,16 @@ async function violations(page: Page, axe: () => AxeBuilder): Promise<string[]> 
         childList: true,
         subtree: true,
       });
+      // Chromium names any move of what is on screen, whatever made it: a font, an image, a row.
+      const shifts = new PerformanceObserver(note);
+      shifts.observe({ type: 'layout-shift' });
       addEventListener('resize', note);
       addEventListener('scroll', note, true);
       document.fonts.addEventListener('loadingdone', note);
       return {
         end: () => {
           watcher.disconnect();
+          shifts.disconnect();
           removeEventListener('resize', note);
           removeEventListener('scroll', note, true);
           document.fonts.removeEventListener('loadingdone', note);

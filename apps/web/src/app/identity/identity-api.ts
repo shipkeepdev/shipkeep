@@ -237,6 +237,13 @@ const LEGAL_REFUSALS: Readonly<Record<string, string>> = {
     'This organization does nothing new until an owner accepts the updated data processing agreement.',
 };
 
+/** Refusals of a deployment that no reload changes, saying what to do instead. */
+const DEPLOYMENT_REFUSALS: Readonly<Record<string, string>> = {
+  // #729: a rollback to an image Shipkeep built, which its registry no longer holds.
+  release_image_gone:
+    "The registry no longer holds this release's image. The next deployment builds a new one.",
+};
+
 function refusalText(status: number, problem?: RequestProblem): string {
   if (problem?.code === EMAIL_NOT_CONFIGURED)
     return 'This installation sends no email: its administrator creates accounts and resets passwords.';
@@ -244,6 +251,8 @@ function refusalText(status: number, problem?: RequestProblem): string {
   if (problem?.code === ORGANIZATION_SUSPENDED) return organizationSuspendedText(problem.reason);
   const legal = problem ? LEGAL_REFUSALS[problem.code] : undefined;
   if (legal) return legal;
+  const deployment = problem ? DEPLOYMENT_REFUSALS[problem.code] : undefined;
+  if (deployment) return deployment;
   if ((problem?.code === QUOTA_EXCEEDED || problem?.code === 'rate_limited') && problem.quota)
     return QUOTA_REFUSALS[problem.quota];
   if (status === 0) return 'Connection lost. You can retry this request.';
