@@ -24,6 +24,7 @@ import { BackupScheduleForm } from './backup-schedule-form';
 import { ago, backupState, lastBackup, placeOf, planText, SKIPPED } from './backup-view';
 import { type Backup, type Database, DatabaseApi } from './database-api';
 import { NO_STORAGE, refusalOf } from './database-view';
+import { isRestorable } from './restore-view';
 
 /** How often the list is read again while a backup is under way. */
 const UNDERWAY_MS = 3_000;
@@ -98,6 +99,7 @@ export class DatabaseBackups {
     const skipped = this.schedule()?.skipped;
     return skipped ? { at: skipped.at, why: SKIPPED.get(skipped.reason) ?? null } : null;
   });
+  protected readonly restorable = computed(() => (this.backups() ?? []).some(isRestorable));
   private readonly underway = computed(
     () =>
       this.database().backup.underway ||
@@ -162,7 +164,7 @@ export class DatabaseBackups {
     this.removing.set(question === 'remove');
   }
 
-  protected deleted(): void {
+  protected reread(): void {
     this.changed.emit();
     void this.load();
   }

@@ -15,7 +15,7 @@ import { I18n, T } from '../ui/i18n';
 
 import { BackupRemoval } from './backup-removal';
 import { backupBars, backupState, isLastGood } from './backup-view';
-import { type Backup } from './database-api';
+import { type Backup, type Database } from './database-api';
 import { RestorePanel } from './restore-panel';
 import { isRestorable } from './restore-view';
 
@@ -132,6 +132,8 @@ import { isRestorable } from './restore-view';
                   class="col-span-full my-1.5"
                   [environment]="environment"
                   [backup]="r.backup"
+                  [database]="database()"
+                  (changed)="changed.emit()"
                   (closed)="restoring.set(null)"
                 />
               }
@@ -153,11 +155,15 @@ export class BackupHistory {
   /** Where a restore opens under its line; null when whoever gave the list shows the one `chosen`. */
   readonly restoresIn = input<EnvironmentRef | null>(null);
   readonly chosen = output<Backup>();
+  /** The one whose place a backup can take; null once it is deleted. */
+  readonly database = input<Database | null>(null);
   readonly chart = input(true);
   readonly busy = input(false);
   readonly cancelled = output<Backup>();
   /** One was deleted: whoever gave the list reads it again. */
   readonly removed = output();
+  /** A backup or a restore was asked under a line. */
+  readonly changed = output();
   /** The backup whose deletion is being confirmed, right under its line. */
   protected readonly deleting = signal<string | null>(null);
   /** The one being restored, under its line. */

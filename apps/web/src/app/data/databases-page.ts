@@ -20,6 +20,7 @@ import { Collection } from '../workspace/collection';
 import { BackupPanel } from './backup-panel';
 import { lastBackup } from './backup-view';
 import { OrphanBackups } from './orphan-backups';
+import { goesOn } from './restore-view';
 import { type Database, DatabaseApi } from './database-api';
 import { databaseLink, databaseState, engineOf } from './database-view';
 
@@ -128,7 +129,12 @@ const UNDERWAY_MS = 3_000;
           </div>
         }
         @if (chosen(); as c) {
-          <sk-backup-panel [environment]="c.environment" [database]="c.database" [link]="c.link" />
+          <sk-backup-panel
+            [environment]="c.environment"
+            [database]="c.database"
+            [link]="c.link"
+            (changed)="refresh()"
+          />
         }
       } @else if (list.state() === 'loading') {
         <p role="status" class="text-[13px] text-mute2">{{ 'Loading…' | t }}</p>
@@ -183,7 +189,7 @@ export class DatabasesPage {
       if (this.organizationId()) void this.list.refresh();
     });
     effect((onCleanup) => {
-      if (!this.rows().some((row) => row.state.underway)) return;
+      if (!this.rows().some(({ state, database }) => state.underway || goesOn(database))) return;
       const timer = setInterval(() => void this.list.refresh(), UNDERWAY_MS);
       onCleanup(() => {
         clearInterval(timer);
