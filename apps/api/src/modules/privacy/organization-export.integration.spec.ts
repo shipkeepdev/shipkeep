@@ -374,6 +374,7 @@ describe('organization export against PostgreSQL', () => {
         sha256: 'b'.repeat(64),
         createdAt: expect.any(String) as string,
         endedAt: expect.any(String) as string,
+        deletedAt: null,
       },
     ]);
     expect(byType('audit_event').map((event) => event['action'])).toEqual(

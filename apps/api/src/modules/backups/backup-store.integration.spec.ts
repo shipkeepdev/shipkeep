@@ -129,6 +129,7 @@ describe('the store of backups with PostgreSQL', () => {
       endedAt: null,
       scheduled: false,
       scheduleId: null,
+      deletedAt: null,
       ...changes,
     };
     const secret = new Secret(randomBytes(32).toString('hex'));
@@ -245,12 +246,13 @@ describe('the store of backups with PostgreSQL', () => {
       [databaseId, nothing],
       [never, nothing],
     ]);
-    const at = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    const start = Date.now();
+    const at = (minutes: number) => new Date(start - minutes * 60_000);
     const ended = at(200);
     await recorded({ ...succeeded(5), targetId: null, endedAt: at(300) });
     await recorded({ ...succeeded(5), targetId: null, endedAt: ended });
     await admin.query(
-      `INSERT INTO backups SELECT (jsonb_populate_record(b, jsonb_build_object(
+      `INSERT INTO backups OVERRIDING USER VALUE SELECT (jsonb_populate_record(b, jsonb_build_object(
            'id', gen_random_uuid(), 'state', 'failed', 'failure', 'dump_failed',
            'ended_at', now() - n * interval '1 minute'))).*
        FROM backups b, generate_series(1, 150) n WHERE b.ended_at = $1`,
@@ -277,7 +279,8 @@ describe('the store of backups with PostgreSQL', () => {
       // The page and the refusal of a stop never disagree.
       expect(underway, state).toBe(await tenant(() => databases.copying(databaseId)));
       expect(underway, state).toBe(state === 'starting' || state === 'copying');
-      expect(lastSucceededAt, state).toEqual(ended);
+      // The last one made, also when a clock set back dates it before the others.
+      expect(lastSucceededAt, state).toEqual(state === 'succeeded' ? at(400) : ended);
     }
     // Another organization learns nothing of it.
     const foreign = await tenant(() => databases.backups([databaseId]), fixture.foreignId);

@@ -2,15 +2,30 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
 
 import { ENGINES } from '../../data/domain/engine-catalogue';
-import { DatabasePathDto } from '../../data/interface/database.dto';
+import { DatabaseEnvironmentPathDto, DatabasePathDto } from '../../data/interface/database.dto';
+import type { BackupView } from '../application/backup-commands';
 import { SCHEDULE_KEEP } from '../domain/backup-schedule';
-import { type Backup, BACKUP_FAILURES, BACKUP_STATES, failureText } from '../domain/backup';
+import { BACKUP_RETENTIONS } from '../domain/backup-target';
+import { BACKUP_FAILURES, BACKUP_STATES, failureText } from '../domain/backup';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const STATES = [...BACKUP_STATES.slice(0, 4), 'cancelling', ...BACKUP_STATES.slice(4)];
 
 export class BackupPathDto extends DatabasePathDto {
   @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) backupId!: string;
+}
+
+export class EnvironmentBackupPathDto extends DatabaseEnvironmentPathDto {
+  @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) backupId!: string;
+}
+export class RemoveBackupDto {
+  @ApiProperty({
+    maxLength: 2048,
+    description: 'Confirmation token for `backup.delete` on this backup (SPEC 3.6).',
+  })
+  @IsString()
+  @Length(1, 2048)
+  confirmation!: string;
 }
 
 export class SetBackupScheduleDto {
@@ -49,6 +64,14 @@ export class BackupDestinationDto {
     description: 'The backup target, null once it was removed.',
   })
   targetId!: string | null;
+  @ApiProperty({
+    enum: BACKUP_RETENTIONS,
+    nullable: true,
+    type: String,
+    description:
+      'Who removes the archive. With bucket, and null once the target is gone, removing the backup removes its entry alone: the archive stays in the bucket.',
+  })
+  retention!: string | null;
   @ApiProperty() endpoint!: string;
   @ApiProperty() bucket!: string;
   @ApiProperty({
@@ -103,11 +126,14 @@ export class BackupDto {
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) endedAt!: string | null;
 }
 export class BackupListDto {
-  @ApiProperty({ type: [BackupDto], description: 'The last 100, the latest first.' })
+  @ApiProperty({
+    type: [BackupDto],
+    description: 'The last 100, the latest first. A removed one is not listed.',
+  })
   items!: BackupDto[];
 }
 
-export function backupDto(backup: Backup): BackupDto {
+export function backupDto(backup: BackupView): BackupDto {
   const { failure } = backup;
   return {
     id: backup.id,
@@ -122,6 +148,7 @@ export function backupDto(backup: Backup): BackupDto {
     retryAt: backup.retryAt?.toISOString() ?? null,
     destination: {
       targetId: backup.targetId,
+      retention: backup.retention,
       endpoint: backup.endpoint,
       bucket: backup.bucket,
       objectKey: backup.objectKey,

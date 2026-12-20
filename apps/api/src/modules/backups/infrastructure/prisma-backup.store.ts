@@ -4,7 +4,7 @@ import { Secret } from '@shipkeep/domain';
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import type { Backup as Row } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { BackedUpDatabase, BackupChange, BackupStore } from '../application/ports';
+import type { BackupChange, BackupStore } from '../application/ports';
 import { type Backup, BACKUP_STATES, backupFailure } from '../domain/backup';
 
 /** A read of a backup never takes its random bytes: only `secret` does. */
@@ -39,24 +39,55 @@ export class PrismaBackupStore implements BackupStore {
   async lock(id: string): Promise<Backup | undefined> {
     await this.database.client.$queryRaw`
       SELECT id FROM backups WHERE id = ${id}::uuid FOR UPDATE`;
+    return this.byId(id);
+  }
+
+  async byId(id: string): Promise<Backup | undefined> {
     const row = await this.database.client.backup.findUnique({ where: { id }, omit: OMIT });
     return row ? shown(row) : undefined;
   }
 
-  async find(database: BackedUpDatabase, id: string): Promise<Backup | undefined> {
-    const { organizationId, projectId, environmentId, databaseId } = database;
+  async find(place: Parameters<BackupStore['find']>[0], id: string): Promise<Backup | undefined> {
     const row = await this.database.client.backup.findFirst({
-      where: { organizationId, projectId, environmentId, databaseId, id },
+      where: { ...within(place), id },
       omit: OMIT,
     });
     return row ? shown(row) : undefined;
   }
 
-  async list(database: BackedUpDatabase, limit: number): Promise<Backup[]> {
-    const { organizationId, projectId, environmentId, databaseId } = database;
+  async list(place: Parameters<BackupStore['list']>[0], limit: number): Promise<Backup[]> {
     const rows = await this.database.client.backup.findMany({
-      where: { organizationId, projectId, environmentId, databaseId },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      where: within(place),
+      orderBy: { ordinal: 'desc' },
+      take: limit,
+      omit: OMIT,
+    });
+    return rows.map(shown);
+  }
+
+  async beyond(scheduleId: string, keep: number, limit: number): Promise<Backup[]> {
+    const { client } = this.database;
+    const good = { scheduleId, state: 'succeeded', deletedAt: null };
+    const kept = await client.backup.findMany({
+      where: good,
+      orderBy: { ordinal: 'desc' },
+      select: { ordinal: true },
+      skip: keep - 1,
+      take: 1,
+    });
+    const [oldest] = kept as (typeof kept)[number][] | [undefined];
+    if (!oldest) return [];
+    const targets = await client.backupTarget.findMany({
+      where: { retention: 'shipkeep' },
+      select: { id: true },
+    });
+    const rows = await client.backup.findMany({
+      where: {
+        ...good,
+        ordinal: { lt: oldest.ordinal },
+        targetId: { in: targets.map(({ id }) => id) },
+      },
+      orderBy: { ordinal: 'asc' },
       take: limit,
       omit: OMIT,
     });
@@ -73,8 +104,8 @@ export class PrismaBackupStore implements BackupStore {
 
   async lastSize(databaseId: string): Promise<number | undefined> {
     const row = await this.database.client.backup.findFirst({
-      where: { databaseId, state: 'succeeded' },
-      orderBy: { endedAt: 'desc' },
+      where: { databaseId, state: 'succeeded', deletedAt: null },
+      orderBy: { ordinal: 'desc' },
       select: { sizeBytes: true },
     });
     return row?.sizeBytes ? Number(row.sizeBytes) : undefined;
@@ -122,7 +153,18 @@ function purpose(id: string): string {
   return `backup:${id}:secret`;
 }
 
-function shown({ sizeBytes, ...row }: Omit<Row, 'secretEnc'>): Backup {
+/** The backups of one database, or of an environment, that nobody removed. */
+function within({
+  organizationId,
+  projectId,
+  environmentId,
+  databaseId,
+}: Parameters<BackupStore['list']>[0]) {
+  const environment = { organizationId, projectId, environmentId, deletedAt: null };
+  return databaseId === undefined ? environment : { ...environment, databaseId };
+}
+
+function shown({ sizeBytes, ordinal: _order, ...row }: Omit<Row, 'secretEnc'>): Backup {
   return {
     ...row,
     // The column's CHECK holds the same list.

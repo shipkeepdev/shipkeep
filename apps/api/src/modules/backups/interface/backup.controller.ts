@@ -8,8 +8,9 @@ import {
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { Secret } from '@shipkeep/domain';
 
-import { DatabasePathDto } from '../../data/interface/database.dto';
+import { DatabaseEnvironmentPathDto, DatabasePathDto } from '../../data/interface/database.dto';
 import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
 import { RequireTenant } from '../../identity/interface/route-access';
@@ -23,12 +24,15 @@ import {
   backupDto,
   BackupListDto,
   BackupPathDto,
+  EnvironmentBackupPathDto,
+  RemoveBackupDto,
   SetBackupScheduleDto,
 } from './backup.dto';
 
 const BACKUPS =
   ':organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backups';
 const BACKUP = `${BACKUPS}/:backupId`;
+const ENVIRONMENT_BACKUPS = BACKUPS.replace('databases/:databaseId/', '');
 const SCHEDULE = BACKUPS.replace(/backups$/, 'backup-schedule');
 
 const PROTECTED =
@@ -95,6 +99,42 @@ export class BackupController {
   ): Promise<BackupDto> {
     return backupDto(
       await this.backups.cancel(resourceContext(request), database(path), path.backupId),
+    );
+  }
+
+  /** Every backup of the environment, those of deleted databases included. */
+  @Get(ENVIRONMENT_BACKUPS)
+  @RequireTenant('environment.read', 'environment')
+  @AllowApiToken('environment.read')
+  @ApiOkResponse({ type: BackupListDto })
+  async listEnvironmentBackups(
+    @Req() request: IdentityRequest,
+    @Param() { organizationId, projectId, environmentId }: DatabaseEnvironmentPathDto,
+  ): Promise<BackupListDto> {
+    const place = { organizationId, projectId, environmentId };
+    const items = await this.backups.list(resourceContext(request), place);
+    return { items: items.map(backupDto) };
+  }
+
+  /**
+   * Removes a backup, and its archive when Shipkeep is the one that removes them. It can be restored
+   * no more.
+   */
+  @Post(`${ENVIRONMENT_BACKUPS}/:backupId/remove`)
+  @HttpCode(204)
+  @RequireTenant('database.delete', 'environment')
+  @AllowApiToken('database.delete')
+  @ApiNoContentResponse()
+  removeBackup(
+    @Req() request: IdentityRequest,
+    @Param() { organizationId, projectId, environmentId, backupId }: EnvironmentBackupPathDto,
+    @Body() body: RemoveBackupDto,
+  ): Promise<void> {
+    return this.backups.remove(
+      resourceContext(request),
+      { organizationId, projectId, environmentId },
+      backupId,
+      new Secret(body.confirmation),
     );
   }
 

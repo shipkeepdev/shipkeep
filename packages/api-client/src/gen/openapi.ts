@@ -1560,6 +1560,38 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/backups": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listEnvironmentBackups"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/backups/{backupId}/remove": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["removeBackup"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/bindings": {
         readonly parameters: {
             readonly query?: never;
@@ -2393,6 +2425,11 @@ export type components = {
             /** @description The name of the archive in the bucket. Each attempt has another one. */
             readonly objectKey: string;
             /**
+             * @description Who removes the archive. With bucket, and null once the target is gone, removing the backup removes its entry alone: the archive stays in the bucket.
+             * @enum {string|null}
+             */
+            readonly retention: "shipkeep" | "bucket" | null;
+            /**
              * Format: uuid
              * @description The backup target, null once it was removed.
              */
@@ -2443,7 +2480,7 @@ export type components = {
             readonly reason: "dump_failed" | "database_not_ready" | "database_missing" | "database_stopped" | "copy_running" | "copy_interrupted" | "storage_refused" | "storage_full" | "storage_unreachable" | "storage_untrusted" | "storage_address_refused" | "transfer_unsigned" | "transfer_refused" | "archive_too_large" | "archive_mismatch" | "target_removed" | "server_unreachable" | "agent_outdated" | "backup_failed";
         };
         readonly BackupListDto: {
-            /** @description The last 100, the latest first. */
+            /** @description The last 100, the latest first. A removed one is not listed. */
             readonly items: readonly components["schemas"]["BackupDto"][];
         };
         readonly BackupScheduleDto: {
@@ -3705,6 +3742,10 @@ export type components = {
             /** @description Most recent first, at most 50. */
             readonly items: readonly components["schemas"]["ReleaseDto"][];
         };
+        readonly RemoveBackupDto: {
+            /** @description Confirmation token for `backup.delete` on this backup (SPEC 3.6). */
+            readonly confirmation: string;
+        };
         readonly RemoveBackupTargetDto: {
             /** @description A confirmation token for `backup_target.delete` (SPEC 3.6). */
             readonly confirmation: string;
@@ -3818,7 +3859,7 @@ export type components = {
         };
         readonly RequestConfirmationDto: {
             /** @enum {string} */
-            readonly action: "node.remove" | "node.container.remove" | "application.delete" | "volume.remove" | "database.delete" | "backup_target.delete" | "organization.delete";
+            readonly action: "node.remove" | "node.container.remove" | "application.delete" | "volume.remove" | "database.delete" | "backup.delete" | "backup_target.delete" | "organization.delete";
             /** @description The resource's exact current name, typed by the user. */
             readonly name: string;
             readonly target: string;
@@ -6935,6 +6976,55 @@ export interface operations {
                 content: {
                     readonly "application/json": components["schemas"]["ApplicationDto"];
                 };
+            };
+        };
+    };
+    readonly listEnvironmentBackups: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["BackupListDto"];
+                };
+            };
+        };
+    };
+    readonly removeBackup: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly backupId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RemoveBackupDto"];
+            };
+        };
+        readonly responses: {
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
