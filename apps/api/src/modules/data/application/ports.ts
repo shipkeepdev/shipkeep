@@ -167,8 +167,11 @@ export interface DatabasePlaces {
   leaving(databaseId: string): Promise<LeavingContainer[]>;
   /** It is gone, or its server was removed and is asked nothing. */
   left(allocationId: string, now: Date): Promise<void>;
-  /** The databases with a container to end on that server. */
-  leavingFrom(nodeId: string): Promise<string[]>;
+  /**
+   * The databases that may wait for that server: those with a container to end there, and those
+   * whose last restore left applications on a server that did not answer, whichever it was.
+   */
+  waitingFor(nodeId: string): Promise<string[]>;
 }
 
 export interface LoginTarget {

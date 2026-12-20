@@ -1,7 +1,6 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { USAGE_LEVELS, type UsageLevel, usageLevel } from '@shipkeep/domain';
 import {
-  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -156,13 +155,11 @@ export class RestoreInPlaceDto {
   @ApiPropertyOptional({
     type: [String],
     format: 'uuid',
-    maxItems: 200,
     description:
       'The applications that cannot follow the database to that server, all of those that 409 `applications_left_behind` names and no other. They do not reach it once it is restored.',
   })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(200)
   @Matches(UUID, { each: true })
   leavingBehind?: string[];
 }

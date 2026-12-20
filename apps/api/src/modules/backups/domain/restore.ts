@@ -50,6 +50,8 @@ export interface Restore {
   readonly resumes: boolean;
   /** Its server stopped it for the switch. Otherwise it may still run there, and be written to. */
   readonly previousStopped: boolean;
+  /** In place: since when the restored data serves, whatever happens to the database later. */
+  readonly servedAt: Date | null;
   /** The action of its server that reads the archive, once it is asked. */
   readonly actionId: string | null;
   readonly createdAt: Date;
