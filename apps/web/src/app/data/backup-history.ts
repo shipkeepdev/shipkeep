@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -6,6 +7,7 @@ import {
   input,
   output,
   signal,
+  type TemplateRef,
 } from '@angular/core';
 
 import { duration, shortDate } from '../dashboard/format';
@@ -15,8 +17,7 @@ import { I18n, T } from '../ui/i18n';
 
 import { BackupRemoval } from './backup-removal';
 import { backupBars, backupState, isLastGood } from './backup-view';
-import { type Backup, type Database } from './database-api';
-import { RestorePanel } from './restore-panel';
+import { type AnyBackup, type Backup } from './database-api';
 import { isRestorable } from './restore-view';
 
 /**
@@ -25,7 +26,7 @@ import { isRestorable } from './restore-view';
  */
 @Component({
   selector: 'sk-backup-history',
-  imports: [BackupRemoval, Icon, RestorePanel, T],
+  imports: [BackupRemoval, Icon, NgTemplateOutlet, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-4' },
   template: `
@@ -126,16 +127,14 @@ import { isRestorable } from './restore-view';
                 />
               }
             }
-            @if (restoresIn(); as environment) {
+            @if (restorePanel(); as panel) {
               @if (restoring() === r.backup.id) {
-                <sk-restore-panel
-                  class="col-span-full my-1.5"
-                  [environment]="environment"
-                  [backup]="r.backup"
-                  [database]="database()"
-                  (changed)="changed.emit()"
-                  (closed)="restoring.set(null)"
-                />
+                <div class="col-span-full my-1.5 min-w-0">
+                  <ng-container
+                    [ngTemplateOutlet]="panel"
+                    [ngTemplateOutletContext]="{ $implicit: r.backup, close }"
+                  />
+                </div>
               }
             }
           </li>
@@ -144,26 +143,24 @@ import { isRestorable } from './restore-view';
     }
   `,
 })
-export class BackupHistory {
+export class BackupHistory<B extends AnyBackup = Backup> {
   protected readonly i18n = inject(I18n);
-  readonly backups = input.required<readonly Backup[]>();
+  readonly backups = input.required<readonly B[]>();
   /** The lines shown, the latest ones; the bars count every backup. */
   readonly limit = input<number>(100);
   readonly cancellable = input(false);
   /** Where they are, for someone who may delete them; null for the others. */
   readonly removableIn = input<EnvironmentRef | null>(null);
-  /** Where a restore opens under its line; null when whoever gave the list shows the one `chosen`. */
-  readonly restoresIn = input<EnvironmentRef | null>(null);
-  readonly chosen = output<Backup>();
-  /** The one whose place a backup can take; null once it is deleted. */
-  readonly database = input<Database | null>(null);
+  /** What restores one, opened under its line; null when whoever gave the list shows the `chosen`. */
+  readonly restorePanel = input<TemplateRef<{ $implicit: B; close: () => void }> | null>(null);
+  /** No line offers to restore: nothing here could take what it holds. */
+  readonly restores = input(true);
+  readonly chosen = output<B>();
   readonly chart = input(true);
   readonly busy = input(false);
-  readonly cancelled = output<Backup>();
+  readonly cancelled = output<B>();
   /** One was deleted: whoever gave the list reads it again. */
   readonly removed = output();
-  /** A backup or a restore was asked under a line. */
-  readonly changed = output();
   /** The backup whose deletion is being confirmed, right under its line. */
   protected readonly deleting = signal<string | null>(null);
   /** The one being restored, under its line. */
@@ -192,7 +189,7 @@ export class BackupHistory {
         return {
           backup,
           state,
-          restorable: isRestorable(backup),
+          restorable: this.restores() && isRestorable(backup),
           at: shortDate(backup.createdAt),
           origin: backup.scheduled ? 'automatic' : 'made by hand',
           size: backup.sizeBytes === null ? '—' : this.i18n.size(backup.sizeBytes),
@@ -206,15 +203,19 @@ export class BackupHistory {
   );
 
   /** One question at a time. */
-  protected restore(backup: Backup): void {
+  protected restore(backup: B): void {
     this.deleting.set(null);
     this.restoring.set(backup.id);
     this.chosen.emit(backup);
   }
-  protected remove(backup: Backup): void {
+  protected remove(backup: B): void {
     this.restoring.set(null);
     this.deleting.set(backup.id);
   }
+
+  protected readonly close = (): void => {
+    this.restoring.set(null);
+  };
 
   protected gone(): void {
     this.deleting.set(null);

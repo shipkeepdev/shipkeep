@@ -14,7 +14,7 @@ tableOfContents:
 - Commands that reach an environment take `--org`, `--project` and `--env`, or `SHIPKEEP_ORG`, `SHIPKEEP_PROJECT` and `SHIPKEEP_ENV`. Each is an identifier: the environment's page in the web UI shows the three under **Use from the CLI**, with a line that exports them.
 - `deploy` sends the local `shipkeep.yml`, so it serves applications that run an image. An application created from a GitHub repository takes its configuration from the repository, and a push to its branch deploys it. In a protected environment, or while the application is in maintenance even in an unprotected one, the push is held: leaving maintenance serves the same release again, and the pushed commit waits for **Deploy** in the web UI. The CLI follows such an application with `status` and returns to an earlier release with `rollback --app`.
 - The `db` commands create and run an environment's managed databases. None shows a password: the API never gives one, and an application receives it in the variable its `shipkeep.yml` names.
-- The `backup` commands make and plan the backups of those databases. They also list and remove those of volumes, which the configuration of each application plans (`volumes[].backup`). Every time is in UTC. What they need is a backup storage, which an administrator connects on the Integrations page of the web UI.
+- The `backup` commands make, plan and restore the backups of those databases. They also list and remove those of volumes, which the configuration of each application plans (`volumes[].backup`). `volume backup` makes one of a volume at once, and `volume restore` brings them back, on the same server or on another one: that is how an application with volumes moves. Every time is in UTC. What they need is a backup storage, which an administrator connects on the Integrations page of the web UI.
 - A flag takes one or two dashes. A misplaced flag or an extra argument is refused, never ignored.
 - The exit status is 0 on success, 1 when the command failed, and 2 when it was not understood.
 
@@ -351,13 +351,17 @@ shipkeep backup list [flags]
   --database string
       only those of this database, by its name
   --deleted
-      only those that deleted databases left
+      only those that deleted databases left, or deleted volumes with --kind volume
   --env string
       environment ID
+  --kind string
+      only those of databases, or only those of volumes: database or volume
   --org string
       organization ID
   --project string
       project ID
+  --volume string
+      only those of this volume, by its ID
 ```
 
 ## `shipkeep backup create`
@@ -471,6 +475,54 @@ shipkeep volume list [flags]
       organization ID
   --project string
       project ID
+```
+
+## `shipkeep volume backup`
+
+Back a volume up now, and follow it to its end.
+
+```text
+shipkeep volume backup VOLUME_ID [flags]
+
+  --env string
+      environment ID
+  --no-wait
+      return once the backup is asked for
+  --org string
+      organization ID
+  --pause
+      pause the application while its files are read, 15 minutes at most, so that they stand still; by default as shipkeep.yml says
+  --project string
+      project ID
+  --timeout duration
+      how long to follow the backup (default 6h0m0s)
+```
+
+## `shipkeep volume restore`
+
+Restore an application's volumes from backups, or move it with them to another --server.
+
+```text
+shipkeep volume restore APPLICATION [flags]
+
+  --confirm string
+      the application's exact name; what it wrote since is kept on detached volumes, and no longer used
+  --env string
+      environment ID
+  --from value
+      VOLUME=BACKUP_ID, or VOLUME=latest; give it once for each volume to restore
+  --latest
+      restore the latest backup of every volume that --from does not name
+  --no-wait
+      return once the deployment that restores is queued
+  --org string
+      organization ID
+  --project string
+      project ID
+  --server string
+      server ID, to move the application there with every volume; by default it stays on its server
+  --timeout duration
+      how long to follow it (default 24h0m0s)
 ```
 
 ## `shipkeep volume remove`
