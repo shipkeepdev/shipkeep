@@ -16722,7 +16722,6 @@
             "description": "The server that will hold the restored data: its own when left out, or the one placement chooses once its own was removed."
           },
           "leavingBehind": {
-            "maxItems": 200,
             "description": "The applications that cannot follow the database to that server, all of those that 409 `applications_left_behind` names and no other. They do not reach it once it is restored.",
             "type": "array",
             "items": {

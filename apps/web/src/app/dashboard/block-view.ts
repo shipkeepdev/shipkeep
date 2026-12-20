@@ -4,8 +4,9 @@ import { RouterLink } from '@angular/router';
 
 import { Icon } from '../shell/icon';
 import { Brand } from '../ui/brand';
-import { T } from '../ui/i18n';
+import { I18n, T } from '../ui/i18n';
 import { Notice } from '../ui/notice';
+import { ScrollRegion } from '../ui/scroll-region';
 import { type Block, type Cell, type CellInput, type CodeLine, type Row } from './screen-model';
 import { viewCommands } from './views';
 
@@ -18,7 +19,7 @@ const line = (input: string | CodeLine): CodeLine =>
 /** One block of a dashboard screen: stats, fields, a table, cards, code, steps, danger or a note. */
 @Component({
   selector: 'sk-block',
-  imports: [Icon, Brand, NgTemplateOutlet, RouterLink, T],
+  imports: [Icon, Brand, NgTemplateOutlet, RouterLink, ScrollRegion, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-2.5' },
   template: `
@@ -84,7 +85,7 @@ const line = (input: string | CodeLine): CodeLine =>
         </div>
       }
       @case ('table') {
-        <div class="card overflow-x-auto">
+        <div class="card overflow-x-auto" [skScrollRegion]="name()">
           <div class="min-w-[560px]">
             <div class="grid-table th px-[18px] py-[11px]" [style.grid-template-columns]="b.cols">
               @for (h of b.heads; track $index) {
@@ -193,6 +194,7 @@ const line = (input: string | CodeLine): CodeLine =>
       @case ('code') {
         <div
           class="overflow-auto rounded-[14px] border border-line bg-black px-4 py-3.5 font-mono text-[12px] leading-[1.8]"
+          [skScrollRegion]="name()"
           [style.max-height]="b.mh || null"
         >
           @for (l of lines(); track $index) {
@@ -309,6 +311,13 @@ export class BlockView {
   readonly organizationId = input.required<string>();
   protected readonly notice = inject(Notice);
   protected readonly asCell = cell;
+  private readonly i18n = inject(I18n);
+  /** What a screen reader calls a block that scrolls: its title, or else a table's columns. */
+  protected readonly name = computed(() => {
+    const b = this.block();
+    const texts = b.title ? [b.title] : b.type === 'table' ? b.heads.filter(Boolean) : ['Text'];
+    return texts.map((text) => this.i18n.t(text)).join(', ');
+  });
   protected readonly rows = computed(() => {
     const b = this.block();
     return b.type === 'table' ? b.rows.map(row) : [];

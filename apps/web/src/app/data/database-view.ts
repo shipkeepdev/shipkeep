@@ -1,7 +1,9 @@
 import { BLUE, GREEN, GREY, percent, RED, type Status } from '../dashboard/format';
+import { type EnvironmentRef } from '../delivery/delivery-api';
 import { type Text } from '../delivery/deployment-view';
 import { size } from '../delivery/volume-view';
 import { type BrandName } from '../shell/brands';
+import { type I18n } from '../ui/i18n';
 
 import { type RefusalReason } from '../identity/identity-api';
 
@@ -44,18 +46,38 @@ const STATES: ReadonlyMap<string, DatabaseStateView> = new Map([
   ['failed', settled('failed', RED, 'start', 'stop', 'delete')],
 ]);
 
+/** The page of a database. */
+export const databaseLink = (
+  { organizationId, projectId, environmentId }: EnvironmentRef,
+  databaseId: string,
+): string[] => [
+  '/orgs',
+  organizationId,
+  'projects',
+  projectId,
+  'environments',
+  environmentId,
+  'databases',
+  databaseId,
+];
+
 /** A state this version does not know shows its name, and nothing to press. */
 export function databaseState({
   state,
   container,
   updatedAt,
+  restore,
 }: {
   readonly state: string;
+  readonly restore?: Pick<NonNullable<Database['restore']>, 'inPlace' | 'state'> | null;
   readonly container: { readonly state: string | null; readonly observedAt: string | null };
   readonly updatedAt: string;
 }): DatabaseStateView {
   const known = STATES.get(state);
   if (!known) return settled(state, GREY);
+  // It goes on, and nothing else may be asked until the restored data took over.
+  if (restore?.inPlace && (restore.state === 'restoring' || restore.state === 'switching'))
+    return { ...known, underway: true, actions: [] };
   // What its server reported since the last operation ended says more than the operation did.
   const since = container.observedAt !== null && container.observedAt >= updatedAt;
   return state === 'running' && since && container.state !== 'running'
@@ -78,6 +100,14 @@ export function engineOf({ engine, major }: { readonly engine: string; readonly 
 } {
   const known = ENGINES.get(engine);
   return { title: `${known?.name ?? engine} ${major}`, logo: known?.logo ?? null };
+}
+
+/** "1 core", "1.5 cores", as each language writes the number. */
+export function coresText(i18n: I18n, cpuMillis: number): string {
+  const n = (cpuMillis / 1000).toLocaleString(i18n.language() === 'fr' ? 'fr-FR' : 'en-US', {
+    maximumFractionDigits: 3,
+  });
+  return i18n.t(cpuMillis <= 1000 ? '{n} core' : '{n} cores', { n });
 }
 
 /** The address applications use, its password hidden: no route gives it. */
@@ -130,6 +160,7 @@ const STEPS = [
   'The container was not created',
   'The container was not started',
   "The database's login was not set",
+  'The backup was not restored',
   // What its deletion asks.
   'Its container was not stopped',
   'Its container was not removed',
@@ -147,7 +178,11 @@ export function failureParts(failure: string): readonly string[] {
   return rest.startsWith(': ') ? [step, rest.slice(2, -1)] : [failure];
 }
 
-const NO_RETURN = 'The previous version did not come back either';
+/** Neither what was tried nor what there was before runs. */
+const NO_RETURN = [
+  'The previous version did not come back either',
+  'The database as it was did not come back either',
+];
 /** A failed deletion: what is left, the step with its reason, and what to do. */
 const DELETION =
   /^(The data (?:is still|may still be) there)\. (Its (?:container|volume) was not .+\.) (Delete the database again, or start it)\.$/;
@@ -165,11 +200,12 @@ export function failureSentences(failure: string): {
   readonly kept: boolean;
 } {
   const kept = !DATA_AT_STAKE.some((start) => failure.startsWith(start));
-  const at = failure.indexOf(` ${NO_RETURN}: `);
-  if (at > 0) {
-    const back = failure.slice(at + NO_RETURN.length + 3);
+  for (const neither of NO_RETURN) {
+    const at = failure.indexOf(` ${neither}: `);
+    if (at <= 0) continue;
+    const back = failure.slice(at + neither.length + 3);
     return {
-      sentences: [failureParts(failure.slice(0, at)), [NO_RETURN, ...failureParts(back)]],
+      sentences: [failureParts(failure.slice(0, at)), [neither, ...failureParts(back)]],
       kept,
     };
   }
@@ -210,6 +246,28 @@ const REFUSED: ReadonlyMap<string, string> = new Map([
   ['backup_completing', 'This backup is almost done: it ends in a moment.'],
   ['backup_running', 'This backup is under way: cancel it, then delete it once it has ended.'],
   ['backup_ended', 'This backup has already ended.'],
+  [
+    'backup_not_succeeded',
+    'This backup holds nothing to restore: only one that succeeded can be restored.',
+  ],
+  [
+    'backup_target_removed',
+    'The storage of this backup was removed from Shipkeep, and the key that opens its archive with it. If the archive is still in its bucket, only the recovery key opens it, by hand.',
+  ],
+  [
+    'backup_target_unreadable',
+    'What Shipkeep keeps of this storage could not be read. An administrator gives its credentials again on the Integrations page.',
+  ],
+  [
+    'backup_major_newer',
+    'This backup comes from a later version of the engine: choose that version, or a later one.',
+  ],
+  [
+    'database_unrestored',
+    'This database does not hold the backup it was created from yet: start it, which restores that one again.',
+  ],
+  ['database_restoring', 'This database is being restored: back it up once that has ended.'],
+  ['backup_restoring', 'This backup is being restored: delete it once that has ended.'],
   [
     'backup_schedule_protected',
     'Only an administrator of this environment can change or remove the schedule: it decides which backups are kept.',
