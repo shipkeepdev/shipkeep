@@ -461,6 +461,9 @@ export const FR: Readonly<Record<string, string>> = {
   '{n} to schedule': '{n} à planifier',
   '{n} to come': '{n} à venir',
   'Coming soon': 'Bientôt',
+  'Runs the control plane, no application': 'Héberge le panneau, aucune application',
+  'None for applications yet': 'Aucun pour les applications pour le moment',
+  'Applications need a server of their own.': 'Les applications ont besoin de leur propre serveur.',
   '{n} not live': '{n} pas en ligne',
   'The logs and the metrics of every application and database in one place, with alerts.':
     'Les journaux et les métriques de toutes les applications et bases au même endroit, avec des alertes.',
@@ -1342,8 +1345,8 @@ export const FR: Readonly<Record<string, string>> = {
   Metrics: 'Métriques',
   Modified: 'Modifié',
   Mon: 'lun.',
-  'Moving stateless replicas to healthy servers arrives with automatic failover (M4.5).':
-    'Le déplacement des répliques sans état vers les serveurs sains arrive avec la bascule automatique (M4.5).',
+  'Coming soon: its replicas without volumes move to healthy servers by themselves.':
+    'Bientôt : ses réplicas sans volume passeront seuls sur des serveurs en bonne santé.',
   Name: 'Nom',
   'Name and use': 'Nom et usage',
   Network: 'Réseau',

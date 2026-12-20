@@ -291,6 +291,35 @@ describe('organization overview', () => {
     expect(section('alerts-title')).toContain('edge-2 down');
   });
 
+  it('never counts the machine of the control plane as a server for applications (ADR 0028)', async () => {
+    const panel = { ...node('panel-1', 'ready'), facts: { role: 'control-plane-only' } };
+    routes[`GET ${O}/nodes`] = () => page([panel]);
+    await open();
+    expect(stat('Servers ready')).toMatch(/0\s*\/ 0/);
+    expect(stat('Servers ready')).toContain('None for applications yet');
+    const servers = section('servers-title');
+    expect(servers).toContain('Runs the control plane, no application');
+    expect(servers).toContain('Applications need a server of their own.');
+    expect(element().querySelector('.next-step a')?.getAttribute('href')).toBe(
+      `/orgs/${ORG}/servers`,
+    );
+    // Nor is the first server added yet.
+    await harness.navigateByUrl(`/orgs/${ORG}/onboarding`);
+    for (let i = 0; i < 8; i++) {
+      await harness.fixture.whenStable();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    harness.fixture.detectChanges();
+    expect(element().querySelector('[aria-current=step]')?.textContent).toContain(
+      'Add your first server',
+    );
+
+    routes[`GET ${O}/nodes`] = () => page([panel, node('edge-1', 'ready')]);
+    await open();
+    expect(stat('Servers ready')).toMatch(/1\s*\/ 1/);
+    expect(section('servers-title')).not.toContain('Applications need a server of their own.');
+  });
+
   it('warns about full volumes and disks (ADR 0038)', async () => {
     const GIB = 2 ** 30;
     const disk = (name: string, status: string, free: number) => ({

@@ -20,7 +20,7 @@ import { recoverOnEdit } from '../workspace/form-recovery';
 import { required } from '../workspace/validators';
 
 import { AgentUpgrades } from './agent-upgrades';
-import { FleetApi, type FleetNode, type JoinToken } from './fleet-api';
+import { FleetApi, type FleetNode, type JoinToken, runsApplications } from './fleet-api';
 import { InstallCommand } from './install-command';
 import { NodeMetricsPanel } from './node-metrics';
 import { NodeReadoptions } from './node-readoptions';
@@ -135,6 +135,11 @@ const COLUMNS =
                       >{{ n.node.name }}</a
                     >
                     <div class="mt-0.5 truncate text-[11px] text-dim">{{ n.agent }}</div>
+                    @if (n.panel) {
+                      <div class="mt-0.5 text-[11px] text-mute2">
+                        {{ 'Runs the control plane, no application' | t }}
+                      </div>
+                    }
                   </div>
                   <div>
                     <div
@@ -443,6 +448,7 @@ export class ServersPage {
       return {
         node,
         status: nodeStatus(node.status),
+        panel: !runsApplications(node),
         beat: ageSeconds(node.lastHeartbeatAt, this.now()),
         agent: [text('agent_version') && `agent ${text('agent_version')}`, text('hostname')]
           .filter(Boolean)
@@ -465,7 +471,7 @@ export class ServersPage {
     { t: '60 s', d: 'The lease expires: the server is down.' },
     {
       t: '—',
-      d: 'Moving stateless replicas to healthy servers arrives with automatic failover (M4.5).',
+      d: 'Coming soon: its replicas without volumes move to healthy servers by themselves.',
     },
   ];
 

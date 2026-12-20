@@ -98,6 +98,9 @@ const COLUMNS =
                     ><span class="dot" [style.background]="v.status.color"></span
                     >{{ v.status.label | t }}</span
                   >
+                  @if (v.panel) {
+                    <span class="pill">{{ 'Runs the control plane, no application' | t }}</span>
+                  }
                   @if (v.agentVersion) {
                     <span class="pill">{{
                       'agent {version}' | t: { version: v.agentVersion }
