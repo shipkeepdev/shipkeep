@@ -222,6 +222,168 @@ describe('the Databases pages (ADR 0038)', () => {
     expect(button('Démarrer')?.disabled).toBe(false);
   });
 
+  it('proposes the newer version, and restarts the database on it once asked twice', async () => {
+    const update = { version: '18.8', image: `postgres:18.8-trixie@sha256:${'e'.repeat(64)}` };
+    database = { ...DATABASE, update };
+    routes[`POST ${E}/databases/${DATABASE.id}/update`] = () => {
+      database = { ...DATABASE, state: 'updating' };
+      return json(database);
+    };
+    await open(detail);
+    expect(text()).toContain('PostgreSQL 18.8 is available, and this database runs 18.7.');
+    await press('Update');
+    expect(sent).toEqual([]);
+    expect(text()).toContain('Linked apps lose their connection');
+    await press('Update now');
+    expect(sent).toEqual([`POST ${E}/databases/${DATABASE.id}/update`]);
+    expect(element().querySelector('.pill')?.textContent).toContain('updating');
+    expect(button('Update')).toBeUndefined();
+  });
+
+  it('says that an update was undone, and nothing of it once the database failed', async () => {
+    TestBed.inject(I18n).use('fr');
+    const update = { version: '18.8', image: `postgres:18.8-trixie@sha256:${'e'.repeat(64)}` };
+    const updateFailure = 'The container was not started: no space left on the server.';
+    database = { ...DATABASE, update, updateFailure };
+    await open(detail);
+    const box = () => element().querySelector('.note-warn')?.textContent.replace(/\s+/g, ' ') ?? '';
+    expect(box()).toContain("La dernière mise à jour a été annulée : la base tourne sur l'image");
+    expect(box()).toContain("Le conteneur n'a pas été démarré : il n'y a plus de place");
+    // One box for one remedy: the update is not proposed a second time beside it.
+    expect(element().querySelectorAll('.note').length).toBe(1);
+    expect(button('Réessayer')).toBeTruthy();
+    database = { ...database, state: 'failed', failure: updateFailure };
+    await open(`/orgs/${ORG}/databases`);
+    await open(detail);
+    expect(element().querySelector('.note-warn')).toBeNull();
+  });
+
+  describe('its password', () => {
+    let body: unknown;
+    beforeEach(() => {
+      answer = (request) =>
+        request.json().then((value: unknown) => {
+          body = value;
+          database = { ...DATABASE, state: 'rotating' };
+          return json(database);
+        });
+    });
+    it('changes without cutting anything, unless it leaked', async () => {
+      await open(detail);
+      for (const [choice, immediately] of [
+        ['keep', false],
+        ['leak', true],
+      ] as const) {
+        database = DATABASE;
+        await open(`/orgs/${ORG}/databases`);
+        await open(detail);
+        await press('Change');
+        const keep = element().querySelector<HTMLInputElement>('#password-keep');
+        expect(keep?.checked).toBe(true);
+        // The choice opens below the fields: on a phone, the focus brings it into view.
+        expect(document.activeElement).toBe(keep);
+        element().querySelector<HTMLInputElement>(`#password-${choice}`)?.click();
+        await settle();
+        await press('Change the password');
+        expect(body).toEqual({ immediately });
+        expect(element().querySelector('.pill')?.textContent).toContain('changing its password');
+        expect(button('Change')).toBeUndefined();
+      }
+      expect(sent.every((call) => call.endsWith('/rotate-password'))).toBe(true);
+    });
+
+    it('names the apps that still have the old one, with a way to finish', async () => {
+      TestBed.inject(I18n).use('fr');
+      database = {
+        ...DATABASE,
+        rotationFailure: 'The previous password still works, since these applications use it: …',
+        rotationProblem: {
+          code: 'applications_left',
+          applications: [{ name: 'api-facturation', reason: 'maintenance' }],
+          detail: null,
+        },
+      };
+      await open(detail);
+      const box = element().querySelector('.note-warn')?.textContent.replace(/\s+/g, ' ') ?? '';
+      expect(box).toContain("L'ancien mot de passe fonctionne toujours");
+      expect(box).toMatch(/api-facturation\s*elle est en maintenance/);
+      expect(box).not.toContain('previous password');
+      await press('Terminer le changement');
+      // It goes on from there, with no other password.
+      expect(body).toEqual({ immediately: false });
+    });
+  });
+
+  describe('deleting it', () => {
+    const CONFIRM = `POST ${O}/confirmations`;
+    const DELETE = `POST ${E}/databases/${DATABASE.id}/delete`;
+    const type = (value: string) => {
+      const field = element().querySelector<HTMLInputElement>('#confirm-name');
+      if (!field) throw new Error('no field');
+      field.value = value;
+      field.dispatchEvent(new Event('input'));
+    };
+    it('asks for its name, then follows it until it is gone', async () => {
+      const bodies: Record<string, unknown> = {};
+      answer = (request) =>
+        request.json().then((value: unknown) => {
+          const call = `POST ${new URL(request.url).pathname}`;
+          bodies[call] = value;
+          if (call === CONFIRM) return json({ token: 'signed' }, 201);
+          database = { ...DATABASE, state: 'deleting' };
+          return json({ deletesData: true }, 202);
+        });
+      await open(`${detail}?section=danger`);
+      await press('Delete');
+      expect(text()).toContain('Its data on srv-par-1 is deleted for good');
+      type('pg-facture');
+      await settle();
+      expect(button('Delete the database')?.disabled).toBe(true);
+      type('pg-factures');
+      await settle();
+      await press('Delete the database');
+      expect(sent).toEqual([CONFIRM, DELETE]);
+      expect(bodies).toEqual({
+        [CONFIRM]: { action: 'database.delete', target: DATABASE.id, name: 'pg-factures' },
+        [DELETE]: { confirmation: 'signed' },
+      });
+      expect(element().querySelector('.pill')?.textContent).toContain('deleting');
+      // Its data is gone: the page has nothing to show any more.
+      routes[`GET ${E}/databases/${DATABASE.id}`] = () => json({}, 404);
+      routes[`GET ${E}/databases`] = () => json({ items: [] });
+      await new Promise((resolve) => setTimeout(resolve, 3_100));
+      await settle();
+      expect(text()).toContain('No database yet.');
+    }, 10_000);
+
+    it('says which apps use it, in French too, and keeps it', async () => {
+      TestBed.inject(I18n).use('fr');
+      answer = (request) =>
+        Promise.resolve(
+          new URL(request.url).pathname.endsWith('/confirmations')
+            ? json({ token: 'signed' }, 201)
+            : json(
+                {
+                  code: 'database_in_use',
+                  detail: 'secret words',
+                  details: { applications: [{ id: APP, name: 'api-facturation' }] },
+                },
+                409,
+              ),
+        );
+      await open(`${detail}?section=danger`);
+      await press('Supprimer');
+      type('pg-factures');
+      await settle();
+      await press('Supprimer la base');
+      const alert = element().querySelector('[role=alert]')?.textContent.replace(/\s+/g, ' ') ?? '';
+      expect(alert).toContain('Ces apps utilisent cette base : api-facturation.');
+      expect(alert).not.toContain('secret words');
+      // Refused before anything happened: it can be asked again at once.
+      expect(button('Supprimer')?.disabled).toBe(false);
+    });
+  });
+
   it('shows a state it does not know by its name, with nothing to press', async () => {
     database = { ...DATABASE, state: 'hibernating' as Database['state'] };
     await open(`${detail}?section=danger`);

@@ -46,6 +46,8 @@ export interface RequestProblem {
   readonly quota?: QuotaName;
   /** Why each server cannot run a database (ADR 0038). */
   readonly refusals?: readonly ServerRefusal[];
+  /** The applications that keep a database from being deleted, by name. */
+  readonly applications?: readonly string[];
 }
 
 /** Why a server cannot run a database, one of a closed list. */
@@ -67,6 +69,16 @@ function serverRefusals(value: unknown): ServerRefusal[] | undefined {
       : [];
   });
   return refusals.length === value.length ? refusals : undefined;
+}
+
+const APPLICATION_NAME = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
+function applicationNames(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length > 1000) return undefined;
+  const names = value.flatMap((item: unknown) => {
+    const name = (item as { name?: unknown } | null)?.name;
+    return typeof name === 'string' && APPLICATION_NAME.test(name) ? [name] : [];
+  });
+  return names.length === value.length ? names : undefined;
 }
 
 /** An organization named by a refusal: its id, name and slug, checked. */
@@ -128,6 +140,7 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
           purgeAt?: unknown;
           organizations?: unknown;
           servers?: unknown;
+          applications?: unknown;
         })
       : {};
   const index = fields.index;
@@ -138,6 +151,7 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
   const servers = fields.servers;
   const organizations = ownedOrganizations(fields.organizations);
   const refusals = serverRefusals(fields.servers);
+  const applications = applicationNames(fields.applications);
   return {
     ...(typeof purgeAt === 'string' && ISO_TIME.test(purgeAt) ? { purgeAt } : {}),
     ...(organizations ? { organizations } : {}),
@@ -155,6 +169,7 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
     // Only a GitHub App page is ever linked from a refusal.
     ...(typeof appUrl === 'string' && GITHUB_APP_PAGE.test(appUrl) ? { appUrl } : {}),
     ...(isSuspensionReason(reason) ? { reason } : {}),
+    ...(applications ? { applications } : {}),
     ...(typeof quota === 'string' && QUOTAS.has(quota) ? { quota: quota as QuotaName } : {}),
   };
 }
