@@ -849,6 +849,15 @@ export const FR: Readonly<Record<string, string>> = {
   'It has no running replica.': "Elle n'a aucune réplique en marche.",
   'Its certificates are revoked and its agent is disconnected.':
     'Ses certificats sont révoqués et son agent est déconnecté.',
+  'The volumes it stores have changed since you opened this. Read the list again, then type its name.':
+    "Les volumes qu'il stocke ont changé depuis que vous avez ouvert cette confirmation. Relisez la liste, puis tapez son nom.",
+  'The volumes it stores could not be read, so it is not removed yet.':
+    "Les volumes qu'il stocke n'ont pas pu être lus : il n'est donc pas encore retiré.",
+  'It stores more volumes than can be listed here. Delete those that nothing uses any more, then remove it.':
+    "Il stocke plus de volumes qu'il n'est possible d'en lister ici. Supprimez ceux que plus rien n'utilise, puis retirez-le.",
+  'These volumes stay on its disk, out of reach of Shipkeep. Copy what you need before you remove it:':
+    'Ces volumes restent sur son disque, hors de portée de Shipkeep. Copiez ce dont vous avez besoin avant de le retirer :',
+  'Reading the volumes it stores…': "Lecture des volumes qu'il stocke…",
   'Its certificates are revoked and its agent is disconnected. Its stateless instances are rescheduled elsewhere. Irreversible action: type':
     'Ses certificats sont révoqués et son agent est déconnecté. Ses instances sans état sont replacées ailleurs. Action irréversible : tapez',
   'Its instances are rescheduled, then it leaves the fleet.':
