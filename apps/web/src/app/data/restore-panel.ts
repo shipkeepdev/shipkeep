@@ -22,6 +22,7 @@ import { shortDate } from '../dashboard/format';
 import { type EnvironmentRef } from '../delivery/delivery-api';
 import { MutationRunner } from '../identity/mutation-runner';
 import { I18n, T } from '../ui/i18n';
+import { instanceIds } from '../ui/instance-ids';
 import { recoverOnEdit } from '../workspace/form-recovery';
 
 import { type Backup, type Database, DatabaseApi, type Engine } from './database-api';
@@ -64,8 +65,8 @@ const MODES: readonly { readonly key: Mode; readonly label: string }[] = [
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="card flex min-w-0 flex-col gap-3 p-5" aria-labelledby="restore-title">
-      <h3 #heading id="restore-title" tabindex="-1" class="text-[14px] font-medium outline-none">
+    <section class="card flex min-w-0 flex-col gap-3 p-5" [attr.aria-labelledby]="title">
+      <h3 #heading [id]="title" tabindex="-1" class="text-[14px] font-medium outline-none">
         {{ 'Restoring' | t }}
       </h3>
       @if (backup(); as b) {
@@ -180,6 +181,7 @@ export class RestorePanel {
   /** A backup or a restore in place was asked: the database says where it stands. */
   readonly changed = output();
 
+  protected readonly title = instanceIds('restore-title');
   protected readonly modes = MODES;
   protected readonly mode = signal<Mode>('new');
   protected readonly place = computed(() => (this.mode() === 'place' ? this.database() : null));
@@ -200,6 +202,7 @@ export class RestorePanel {
     initialValue: this.form.getRawValue(),
   });
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
+  private readonly fields = viewChild(DatabaseFields);
   private readonly chosen = computed(() => this.backup()?.id);
   /** The button that chose the backup: the focus goes back to it. */
   #opener: Element | null = null;
@@ -269,11 +272,14 @@ export class RestorePanel {
     this.refusal.set(null);
     const environment = this.environment();
     const { place, body } = requestOf(this.form);
-    const outcome = await this.runner.run({ backup: backup.id, place, body }, async () => {
+    // False once another backup was chosen, even when this one was chosen again since.
+    let isCurrent = () => false;
+    const outcome = await this.runner.run({ backup: backup.id, place, body }, async (_key, is) => {
+      isCurrent = is;
       try {
         return await this.api.restore(environment, backup.id, { ...body, ...place });
       } catch (error: unknown) {
-        if (backup.id === this.chosen()) this.refusal.set(creationRefusal(error));
+        if (isCurrent()) this.refusal.set(creationRefusal(error));
         throw error;
       }
     });
@@ -282,6 +288,7 @@ export class RestorePanel {
       await this.router.navigate(databaseLink({ organizationId, ...place }, outcome.value.id));
       return;
     }
+    if (!isCurrent()) return;
     const known = refusalOf(this.runner.problemCode());
     if (!this.refusal() && known)
       this.refusal.set({ text: known, servers: [], aboutServers: false });
@@ -293,9 +300,7 @@ export class RestorePanel {
   /** The fields show, from the first: its name. */
   private edit(): void {
     this.editing.set(true);
-    afterNextRender(() => this.document.getElementById('database-name')?.focus(), {
-      injector: this.injector,
-    });
+    afterNextRender(() => this.fields()?.focusName(), { injector: this.injector });
   }
 
   private start(backup: Backup | null): void {

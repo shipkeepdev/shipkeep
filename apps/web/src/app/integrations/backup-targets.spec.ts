@@ -350,7 +350,7 @@ describe('S3 storages of an organization', () => {
   });
 
   it.each([
-    ['backup_target_in_use', 'La suppression attend'],
+    ['backup_target_in_use', 'Supprimez-le de nouveau une fois'],
     ['backup_target_scheduled', 'Retirez leurs planifications'],
   ])('says in French what still needs a storage: %s', async (code, shown) => {
     TestBed.inject(I18n).use('fr');
