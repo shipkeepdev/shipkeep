@@ -2,7 +2,15 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from 'playwright';
 
 // Used only inside a callback serialized into Chromium; DOM lib globals stay out of the Node project.
+// What runs in the page, which this Node project's types do not describe.
 declare const document: { getAnimations: () => { playState: string }[] };
+declare class MutationObserver {
+  constructor(callback: () => void);
+  observe(target: unknown, options: Record<string, boolean>): void;
+  disconnect(): void;
+}
+declare function addEventListener(type: 'resize', listener: () => void): void;
+declare function removeEventListener(type: 'resize', listener: () => void): void;
 
 export const FIXTURE_PASSWORD = 'browser fixture passphrase 2026';
 
