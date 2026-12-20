@@ -1017,7 +1017,8 @@ type ContainerSpec struct {
 	DatabaseEngine DatabaseEngine `protobuf:"varint,24,opt,name=database_engine,json=databaseEngine,proto3,enum=shipkeep.agent.v1.DatabaseEngine" json:"database_engine,omitempty"`
 	// A container for a restore test (ADR 0038, section 7). It has no network at all, so nothing but the
 	// agent reaches it, and Docker does not start it again. It mounts scratch volumes alone, and no other
-	// container mounts one: what a scratch volume holds never came from an application.
+	// container mounts one: what a scratch volume holds never came from an application. Beside them it may
+	// mount a tmpfs.
 	Scratch       bool `protobuf:"varint,25,opt,name=scratch,proto3" json:"scratch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2863,8 +2864,8 @@ type RestoreDatabase struct {
 	ExpectedSizeBytes uint64 `protobuf:"varint,7,opt,name=expected_size_bytes,json=expectedSizeBytes,proto3" json:"expected_size_bytes,omitempty"`
 	// MySQL and MariaDB only, and required there: the login of the application, as ConfigureDatabase
 	// made it. The restore runs under it, and these engines let no one else in without its password.
-	// Refused for PostgreSQL, whose agent finds a login that needs none inside the container, and for
-	// Redis, where only the administrator loads a backup.
+	// Refused for PostgreSQL, whose agent finds a login that needs none inside the container, for Redis,
+	// where only the administrator loads a backup, and for MongoDB, whose agent makes a login for it.
 	Login *DatabaseLogin `protobuf:"bytes,8,opt,name=login,proto3" json:"login,omitempty"`
 	// As in ConfigureDatabase, which gave it to the engine.
 	AdministratorPassword string `protobuf:"bytes,9,opt,name=administrator_password,json=administratorPassword,proto3" json:"administrator_password,omitempty"`
@@ -2971,7 +2972,8 @@ type DatabaseLogin struct {
 	// `^[a-z][a-z0-9_]{0,30}$`, and no name the engine or the agent keeps: for PostgreSQL, `postgres`,
 	// `public`, `none`, `pg_...` and `<database>_owner`; for MySQL and MariaDB, `root`, `mysql`,
 	// `mariadb`, `healthcheck`, `event_scheduler`, `public`, `none`, `current_...` and `shipkeep_...`;
-	// for Redis, `default`, `shipkeep` and `shipkeep_...`.
+	// for Redis, `default`, `shipkeep` and `shipkeep_...`; for MongoDB, `admin`, `config`, `local`,
+	// `test` and `shipkeep...`.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// 43 ASCII letters and digits: 32 random bytes in base 62. Nothing in it needs escaping.
 	Password      string `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
@@ -3028,27 +3030,28 @@ func (x *DatabaseLogin) GetPassword() string {
 // of the engine but its administrator is closed, and its sessions end. Repeating it changes nothing.
 type ConfigureDatabase struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The engine the container was created with (`ContainerSpec.database_engine`). PostgreSQL, MySQL,
-	// MariaDB and Redis for now.
+	// The engine the container was created with (`ContainerSpec.database_engine`).
 	Engine      DatabaseEngine `protobuf:"varint,1,opt,name=engine,proto3,enum=shipkeep.agent.v1.DatabaseEngine" json:"engine,omitempty"`
 	ContainerId string         `protobuf:"bytes,2,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
 	// The database the logins own, which exists already: `^[a-z][a-z0-9_]{0,30}$`, and not one of the
 	// engine's own. Redis numbers its databases, and its login has them all: the name only has to match.
+	// MongoDB makes a database when something is first written there.
 	Database string `protobuf:"bytes,3,opt,name=database,proto3" json:"database,omitempty"`
 	// The whole set, never a difference: 1 login, or 2 while a password is rotated.
 	//
-	// PostgreSQL: two logins have distinct names. MySQL, MariaDB and Redis: they have one name and two
-	// passwords, and are then one login that accepts both, the first being its new one. The other form
-	// is refused for each engine.
+	// PostgreSQL and MongoDB: two logins have distinct names. MySQL, MariaDB and Redis: they have one
+	// name and two passwords, and are then one login that accepts both, the first being its new one. The
+	// other form is refused for each engine.
 	//
-	// None of the three says which password opened a session. The open sessions of a login whose
+	// None of these three says which password opened a session. The open sessions of a login whose
 	// password changes stay when one of its passwords was accepted before, and end when none was: a
 	// leaked password is replaced by a single new one.
 	Logins []*DatabaseLogin `protobuf:"bytes,4,rep,name=logins,proto3" json:"logins,omitempty"`
 	// Redis only, and required there: the password of the engine's administrator, `shipkeep`, with the
 	// grammar of a login's. Redis cannot keep a login to the inside of its container, so this one has a
 	// password, which no application gets. The first ConfigureDatabase of a new database sets it. Refused
-	// for PostgreSQL, MySQL and MariaDB, whose administrator is let in from inside alone.
+	// for the others, whose administrator is let in from inside alone. MongoDB's has a password too, which
+	// is drawn in the container and kept on the volume: nobody gives it one.
 	AdministratorPassword string `protobuf:"bytes,5,opt,name=administrator_password,json=administratorPassword,proto3" json:"administrator_password,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache

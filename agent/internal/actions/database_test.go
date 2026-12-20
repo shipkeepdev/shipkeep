@@ -372,7 +372,7 @@ func TestConfigureDatabaseRefusesMaliciousInput(t *testing.T) {
 		})
 	}
 	// An engine this agent does not know yet is said to be unsupported: the server needs an upgrade.
-	for _, other := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, 99} {
+	for _, other := range []agentv1.DatabaseEngine{6, 99} {
 		engine, req := fakeEngineOf(ready), configureDatabaseRequest("db:engine")
 		req.GetConfigureDatabase().Engine = other
 		if update := configure(t, engine, req); update.GetError() != errUnsupported || len(engine.configs) != 0 {
@@ -589,7 +589,7 @@ func TestOnlyTheTypedFieldMarksADatabase(t *testing.T) {
 	}
 	for name, mutate := range map[string]func(*agentv1.ContainerSpec){
 		"forged label":   func(s *agentv1.ContainerSpec) { s.Labels[DatabaseLabel] = "postgresql" },
-		"MongoDB":        func(s *agentv1.ContainerSpec) { s.DatabaseEngine = agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB },
+		"a later engine": func(s *agentv1.ContainerSpec) { s.DatabaseEngine = 99 },
 		"unknown engine": func(s *agentv1.ContainerSpec) { s.DatabaseEngine = -1 },
 	} {
 		spec := validSpec()

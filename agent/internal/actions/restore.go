@@ -95,13 +95,24 @@ func (s *databaseSettings) restore(ctx context.Context, ref string, engine datab
 	}); err != nil {
 		return journal.Outcome{}, err
 	}
+	client := databaseClient{settings: s, container: container.ID, config: engine.client()}
+	lending, lends := engine.(lendingEngine)
 	result, err := s.archiver.Download(ctx, from, func(ctx context.Context, archive io.ReadCloser) error {
 		begins()
+		if lends {
+			if err := lending.lend(ctx, client, backup.database, true); err != nil {
+				return errors.Join(causeError{cause: causeRestoreFailed}, err)
+			}
+		}
 		return s.feed(ctx, container.ID, tool, engine.restoreCause, archive)
 	})
 	if err == nil {
 		// Only now is every byte known to be the backup's.
-		err = engine.load(ctx, databaseClient{settings: s, container: container.ID, config: engine.client()}, backup)
+		err = engine.load(ctx, client, backup)
+	}
+	if err == nil && lends {
+		// A restore's login may write: the restore is over once it is gone.
+		err = lending.takeBack(ctx, client, true)
 	}
 	if err != nil {
 		var caused causeError

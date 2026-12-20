@@ -33,6 +33,7 @@ type copyBench struct {
 	identity *age.HybridIdentity
 	logs     *bytes.Buffer
 	line     string
+	kind     agentv1.DatabaseEngine
 }
 
 func newCopyBench(t *testing.T, major, key string) *copyBench {
@@ -50,6 +51,7 @@ func newCopyBench(t *testing.T, major, key string) *copyBench {
 	return &copyBench{
 		realAgent: agent, control: control, archiver: archiver, identity: identity, logs: logs,
 		line: "shipkeep-backup 1 019d0000-0000-7000-8000-0000000000b1 postgresql-" + major + " " + dumpNonce,
+		kind: agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
 	}
 }
 
@@ -62,13 +64,17 @@ func (b *copyBench) begin(name, id string) {
 	}}}, 3*time.Minute)
 }
 
+func (b *copyBench) dumpRequest(name string) *agentv1.ActionRequest {
+	return &agentv1.ActionRequest{Action: &agentv1.ActionRequest_DumpDatabase{DumpDatabase: &agentv1.DumpDatabase{
+		Engine: b.kind, ContainerId: name, Database: "app",
+		S3Target: &agentv1.S3Target{EndpointHost: b.control.Host(), ObjectKey: b.control.Key, Recipient: b.identity.Recipient().String(), PartSizeBytes: 16 << 20, FirstLine: b.line},
+	}}}
+}
+
 func (b *copyBench) dump(name string) *agentv1.ActionResult_TransferResult {
 	b.t.Helper()
 	b.control.Start()
-	dumped := b.must("dump", &agentv1.ActionRequest{Action: &agentv1.ActionRequest_DumpDatabase{DumpDatabase: &agentv1.DumpDatabase{
-		Engine: agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL, ContainerId: name, Database: "app",
-		S3Target: &agentv1.S3Target{EndpointHost: b.control.Host(), ObjectKey: b.control.Key, Recipient: b.identity.Recipient().String(), PartSizeBytes: 16 << 20, FirstLine: b.line},
-	}}}, 5*time.Minute).GetResult().GetTransfer()
+	dumped := b.must("dump", b.dumpRequest(name), 5*time.Minute).GetResult().GetTransfer()
 	b.archiver.size = int64(dumped.GetSizeBytes()) //nolint:gosec // an archive's size
 	b.control.Complete(dumped.GetParts(), b.archiver.size)
 	return dumped
@@ -77,7 +83,7 @@ func (b *copyBench) dump(name string) *agentv1.ActionResult_TransferResult {
 func (b *copyBench) restore(dumped *agentv1.ActionResult_TransferResult, name string) *agentv1.ActionUpdate {
 	b.t.Helper()
 	return b.send(&agentv1.ActionRequest{Action: &agentv1.ActionRequest_RestoreDatabase{RestoreDatabase: &agentv1.RestoreDatabase{
-		Engine: agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL, ContainerId: name, Database: "app", ExpectedSizeBytes: dumped.GetSizeBytes(), ExpectedSha256: dumped.GetSha256(),
+		Engine: b.kind, ContainerId: name, Database: "app", ExpectedSizeBytes: dumped.GetSizeBytes(), ExpectedSha256: dumped.GetSha256(),
 		S3Target: &agentv1.S3Target{EndpointHost: b.control.Host(), ObjectKey: b.control.Key, Identity: b.identity.String(), PartSizeBytes: 16 << 20, FirstLine: b.line},
 	}}}, 5*time.Minute)
 }
