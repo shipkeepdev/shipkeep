@@ -879,8 +879,10 @@ finish() {
 main() {
   umask 077
   export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-  local here file port listeners memory attempt=0 user_given=0
+  local file port listeners memory attempt=0 user_given=0
   own_variables
+  # Not local: `unfinished` also runs once `set -e` has ended main, whose local variables are gone.
+  here=''
   directory=/opt/shipkeep writing=0
   domain='' owner_email='' owner_password=''
   smtp_host='' smtp_port='' smtp_from='' smtp_user='' smtp_password=''
