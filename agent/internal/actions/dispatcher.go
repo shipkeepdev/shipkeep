@@ -71,6 +71,7 @@ var failureTexts = withTransferTexts(map[string]string{
 	causeArchiveUnsafe:              "the backup holds something no volume may",
 	causePauseFailed:                "the container could not be paused",
 	causePauseTooLong:               "the backup took longer than a container may stay paused",
+	causeScratch:                    "a scratch volume is for restore tests alone, and no other goes without a confirmation",
 })
 
 // withTransferTexts adds why a backup could not be sent (agent/internal/transfer).

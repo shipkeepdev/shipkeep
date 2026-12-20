@@ -97,6 +97,8 @@ describe('summarizeAction', () => {
       'the backup holds something no volume may': 'archive_unsafe',
       'the container could not be paused': 'pause_failed',
       'the backup took longer than a container may stay paused': 'pause_too_long',
+      'a scratch volume is for restore tests alone, and no other goes without a confirmation':
+        'scratch_refused',
     } as const;
     for (const [error, reason] of Object.entries(causes)) {
       // A failed step is usually undone, so its action ends compensated.

@@ -169,6 +169,7 @@ describe('agent action rows', () => {
       archive_unsafe: 'unsafe archive',
       pause_failed: 'container not paused',
       pause_too_long: 'pause too long',
+      scratch_refused: 'not a scratch volume',
     } as const;
     for (const [reason, label] of Object.entries(labels)) {
       const row = agentActionRow({

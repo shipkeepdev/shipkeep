@@ -88,7 +88,12 @@ func (s *databaseSettings) restore(ctx context.Context, ref, engine, database, i
 	if err != nil {
 		return journal.Outcome{}, fmt.Errorf("restore the database: %w", err)
 	}
-	return transferOutcome(container.ID, result), nil
+	outcome := transferOutcome(container.ID, result)
+	// Everything is back. A count that fails takes nothing from that.
+	if tables, err := s.tables(ctx, ref, engine, database); err == nil {
+		outcome.Tables = &tables
+	}
+	return outcome, nil
 }
 
 // copied is the running database ref names, marked as being copied until done.
