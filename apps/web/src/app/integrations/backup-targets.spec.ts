@@ -266,6 +266,19 @@ describe('S3 storages of an organization', () => {
     expect(text()).toContain('Save the recovery key of backups-new');
   });
 
+  it('names the actions that uploads in several parts need', async () => {
+    await open();
+    await fillNew();
+    for (const [code, action] of [
+      ['backup_target_list_refused', 's3:ListBucketMultipartUploads'],
+      ['backup_target_abort_refused', 's3:AbortMultipartUpload'],
+    ]) {
+      answers = [problem(400, code)];
+      await submit();
+      expect(alert(), code).toContain(action);
+    }
+  });
+
   it('tells what to do when the answer with the recovery key was lost', async () => {
     await open();
     await fillNew();

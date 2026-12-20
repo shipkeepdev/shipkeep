@@ -1,8 +1,10 @@
-import { Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -13,13 +15,24 @@ import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.gua
 import { RequireTenant } from '../../identity/interface/route-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { BackupCommands } from '../application/backup-commands';
+import { BackupSchedules } from '../application/backup-schedules';
 import type { BackedUpDatabase } from '../application/ports';
 
-import { BackupDto, backupDto, BackupListDto, BackupPathDto } from './backup.dto';
+import {
+  BackupDto,
+  backupDto,
+  BackupListDto,
+  BackupPathDto,
+  SetBackupScheduleDto,
+} from './backup.dto';
 
 const BACKUPS =
   ':organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backups';
 const BACKUP = `${BACKUPS}/:backupId`;
+const SCHEDULE = BACKUPS.replace(/backups$/, 'backup-schedule');
+
+const PROTECTED =
+  'backup_schedule_protected: changing or removing a schedule takes database.delete too, since it decides which backups are kept.';
 
 /** Backups of a managed database (ADR 0038, section 6). No route returns an archive or a key. */
 @ApiTags('backups')
@@ -28,7 +41,10 @@ const BACKUP = `${BACKUPS}/:backupId`;
 @IdentityAttemptLimit('api')
 @Controller('organizations')
 export class BackupController {
-  constructor(private readonly backups: BackupCommands) {}
+  constructor(
+    private readonly backups: BackupCommands,
+    private readonly schedules: BackupSchedules,
+  ) {}
 
   @Get(BACKUPS)
   @RequireTenant('environment.read', 'environment')
@@ -80,6 +96,41 @@ export class BackupController {
     return backupDto(
       await this.backups.cancel(resourceContext(request), database(path), path.backupId),
     );
+  }
+
+  /**
+   * Sets when the database is backed up. Changing it takes `database.delete` as well: 403
+   * `backup_schedule_protected` otherwise. The same values again change nothing.
+   */
+  @Post(SCHEDULE)
+  @HttpCode(204)
+  @RequireTenant('deploy.run', 'environment')
+  @AllowApiToken('deploy.run')
+  @ApiNoContentResponse()
+  @ApiForbiddenResponse({ description: PROTECTED })
+  setBackupSchedule(
+    @Req() request: IdentityRequest,
+    @Param() path: DatabasePathDto,
+    @Body() body: SetBackupScheduleDto,
+  ): Promise<void> {
+    return this.schedules.set(resourceContext(request), database(path), body);
+  }
+
+  /**
+   * Removes the schedule; the backups it made stay. It takes `database.delete` as well: 403
+   * `backup_schedule_protected` otherwise.
+   */
+  @Post(`${SCHEDULE}/remove`)
+  @HttpCode(204)
+  @RequireTenant('deploy.run', 'environment')
+  @AllowApiToken('deploy.run')
+  @ApiNoContentResponse()
+  @ApiForbiddenResponse({ description: PROTECTED })
+  removeBackupSchedule(
+    @Req() request: IdentityRequest,
+    @Param() path: DatabasePathDto,
+  ): Promise<void> {
+    return this.schedules.remove(resourceContext(request), database(path));
   }
 }
 

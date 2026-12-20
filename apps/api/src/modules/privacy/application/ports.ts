@@ -226,6 +226,7 @@ export const EXPORT_RECORDS = [
   'volume',
   'database',
   'database_login',
+  'backup_schedule',
   'backup',
   'audit_event',
 ] as const;

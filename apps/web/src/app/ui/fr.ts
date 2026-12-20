@@ -2672,8 +2672,8 @@ export const FR: Readonly<Record<string, string>> = {
     'Ce n’est pas une région. Écrivez-la comme le fournisseur, par exemple fr-par.',
   'A bucket name has 3 to 63 lowercase letters, digits, dots or hyphens.':
     'Un nom de bucket a 3 à 63 lettres minuscules, chiffres, points ou tirets.',
-  'The folder is empty or a path such as shipkeep/, of letters, digits, dots, dashes and underscores.':
-    'Le dossier est vide ou un chemin comme shipkeep/, fait de lettres, chiffres, points, tirets et tirets bas.',
+  'The folder is empty or a path such as shipkeep/, of letters, digits, dots, dashes and underscores. No part of it starts with a dot.':
+    'Le dossier est vide ou un chemin comme shipkeep/, fait de lettres, chiffres, points, tirets et tirets bas. Aucune de ses parties ne commence par un point.',
   'Use 1 to 64 visible characters for the name.':
     'Utilisez 1 à 64 caractères visibles pour le nom.',
   'This is not an access key ID. Copy it again from your provider.':
@@ -2698,6 +2698,10 @@ export const FR: Readonly<Record<string, string>> = {
     'Ce stockage n’accepte pas les envois en plusieurs parties, dont chaque sauvegarde a besoin.',
   'This key may not write in this folder of the bucket. Allow it s3:PutObject there.':
     'Cette clé ne peut pas écrire dans ce dossier du bucket. Donnez-lui s3:PutObject à cet endroit.',
+  'This key may not list the uploads it started in this folder of the bucket. Allow it s3:ListMultipartUploadParts there, and s3:ListBucketMultipartUploads on the bucket.':
+    'Cette clé ne peut pas lister les envois qu’elle a commencés dans ce dossier du bucket. Donnez-lui s3:ListMultipartUploadParts à cet endroit, et s3:ListBucketMultipartUploads sur le bucket.',
+  'This key may not give up an upload it started in this folder of the bucket. Allow it s3:AbortMultipartUpload there.':
+    'Cette clé ne peut pas abandonner un envoi qu’elle a commencé dans ce dossier du bucket. Donnez-lui s3:AbortMultipartUpload à cet endroit.',
   'This key may not read what it wrote in this folder of the bucket. Allow it s3:GetObject there.':
     'Cette clé ne peut pas lire ce qu’elle a écrit dans ce dossier du bucket. Donnez-lui s3:GetObject à cet endroit.',
   'This key may not delete what it wrote in this folder of the bucket. Allow it s3:DeleteObject there, or let the bucket remove old backups.':

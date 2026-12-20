@@ -1,11 +1,11 @@
 import { create } from '@bufbuild/protobuf';
 import { Inject, Injectable } from '@nestjs/common';
-import { createEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
+import { SYSTEM_ACTOR } from '@shipkeep/domain';
 import { type ActionRequest, DatabaseEngine, DumpDatabaseSchema } from '@shipkeep/proto-ts';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { DATABASE_STORE, type DatabaseStore } from '../../data/application/ports';
-import { ENGINE_DATABASE } from '../../data/domain/database';
+import { acceptsConnections, ENGINE_DATABASE } from '../../data/domain/database';
 import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
 import { MAX_ACTION_LIFETIME_MS } from '../../fleet/domain/agent-action';
 import { ExternalOperations } from '../../operations/application/external-operations';
@@ -14,6 +14,7 @@ import { type Backup, dumpKey, firstLine } from '../domain/backup';
 import { type BackupDecision, planBackup } from '../domain/backup-plan';
 import { archiveKey, PART_SIZE } from '../domain/backup-upload';
 
+import { backupEvent } from './backup-requests';
 import {
   BACKUP_ACTIONS,
   BACKUP_STORAGE,
@@ -96,7 +97,7 @@ export class BackupRuns {
         operation: await this.operation(backup),
         dump: stored && (await this.dump(backup, stored.place.nodeId, now)),
         database: stored && {
-          running: stored.database.state === 'running' && !stored.place.nodeRemoved,
+          running: acceptsConnections(stored.database.state) && !stored.place.nodeRemoved,
           serverSeenAt: await this.seenAt(backup.organizationId, stored.place.nodeId),
         },
       },
@@ -272,7 +273,14 @@ export class BackupRuns {
     const { state } = decision;
     await this.store.change(
       backup.id,
-      { state, failure, retryAt: null, operationId: null, endedAt: now },
+      {
+        state,
+        // What made it wait is still why it had not succeeded when it was given up.
+        ...(state === 'cancelled' ? {} : { failure }),
+        retryAt: null,
+        operationId: null,
+        endedAt: now,
+      },
       now,
     );
     await this.publish(state, backup, now, {
@@ -301,21 +309,9 @@ export class BackupRuns {
     payload: Readonly<Record<string, unknown>>,
   ): Promise<void> {
     return this.events.publish([
-      createEvent({
-        type: `database.backup_${what}`,
-        organizationId: backup.organizationId,
-        actor: SYSTEM_ACTOR,
-        target: { type: 'database', id: backup.databaseId ?? backup.id },
-        payload: {
-          projectId: backup.projectId,
-          environmentId: backup.environmentId,
-          databaseId: backup.databaseId,
-          name: backup.databaseName,
-          backupId: backup.id,
-          attempt: backup.attempt,
-          ...payload,
-        },
-        occurredAt: now,
+      backupEvent(`backup_${what}`, backup, SYSTEM_ACTOR, now, {
+        attempt: backup.attempt,
+        ...payload,
       }),
     ]);
   }

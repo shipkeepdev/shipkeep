@@ -123,6 +123,8 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
+| POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backup-schedule` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
+| POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backup-schedule/remove` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backups` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backups` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backups/:backupId` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
@@ -152,3 +154,12 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | GET | `/ready` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/registry/token` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/webhooks/github/:organizationId` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
+
+## Asked by the command itself
+
+These routes let in who the table says, then need a stronger permission: 403, with who can.
+
+| Route | Permission | When |
+| --- | --- | --- |
+| `POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backup-schedule` | database.delete | to change the schedule there is; not for the first one |
+| `POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backup-schedule/remove` | database.delete | always |

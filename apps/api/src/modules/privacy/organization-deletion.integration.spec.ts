@@ -5,6 +5,7 @@ import { agentCsr, enrollTestNode } from '../../testing/enroll-test-node';
 import { auditLog } from '../../testing/audit-log';
 import {
   backupRow,
+  backupScheduleRow,
   databaseAllocationRow,
   databaseRow,
   insertRow,
@@ -409,7 +410,13 @@ describe('organization deletion against PostgreSQL', () => {
       ],
     );
     // And its backup (#229): the row goes, and the archive stays in the customer's bucket.
-    await insertRow(admin, 'backups', backupRow(database));
+    const schedule = backupScheduleRow(database);
+    await insertRow(admin, 'backup_schedules', schedule);
+    await insertRow(
+      admin,
+      'backups',
+      backupRow(database, { scheduled: true, schedule_id: schedule.id }),
+    );
     eraser.metricsFailures = 1;
     eraser.logsRunning = 1;
     const tags = registry.deleted.length;

@@ -60,10 +60,11 @@ describe('backups over HTTP with PostgreSQL', () => {
   });
 
   const settle = (state: string) =>
-    admin.query('UPDATE databases SET state = $1, failure = $2', [
-      state,
-      state === 'failed' ? 'The server did not answer in time.' : null,
-    ]);
+    admin.query(
+      `UPDATE databases SET state = $1::varchar, failure = $2,
+         previous_image = CASE WHEN $1::varchar = 'updating' THEN image END`,
+      [state, state === 'failed' ? 'The server did not answer in time.' : null],
+    );
   const end = () =>
     admin.query(
       `UPDATE backups SET state = 'failed', failure = 'dump_failed', retry_at = NULL,
@@ -101,7 +102,7 @@ describe('backups over HTTP with PostgreSQL', () => {
     );
 
   it('refuses what cannot be made, with the reason, and records nothing', async () => {
-    for (const state of ['creating', 'starting', 'stopping', 'stopped', 'failed']) {
+    for (const state of ['creating', 'starting', 'updating', 'stopping', 'stopped', 'failed']) {
       await settle(state);
       expect(await refusal(backups), state).toBe('database_not_running');
     }
