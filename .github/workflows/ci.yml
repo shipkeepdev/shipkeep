@@ -261,6 +261,45 @@ jobs:
           docker logs sk-it-registry
           docker logs sk-it-s3
 
+  installed-builder:
+    # The builder people run (ADR 0030, #849): the functions of deploy/install.sh set it up on the
+    # runner itself, an Ubuntu 24.04 with systemd whose kernel restricts user namespaces, where the
+    # part "builds" above runs the standard BuildKit image, privileged. The same Go tests go through it.
+    name: Builds on the installed builder (Ubuntu 24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: |
+            agent/go.sum
+            lib/go.sum
+      - name: Docker Engine 29, the oldest the installer takes
+        # From Docker's repository, which the runner's own Docker comes from.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --only-upgrade docker-ce docker-ce-cli containerd.io
+          docker version --format 'Docker {{.Server.Version}}'
+      - name: Install the builder, and build through it
+        env:
+          SHIPKEEP_IT_THROWAWAY: 'yes'
+          SHIPKEEP_IT_BUILD_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}.git
+          # The commit under test: the merge commit on a pull request, as in "builds" above (#582).
+          SHIPKEEP_IT_BUILD_COMMIT: ${{ github.sha }}
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/shipkeep-agent" ./agent/cmd/shipkeep-agent
+          CGO_ENABLED=0 go test -c -tags integration -o "$RUNNER_TEMP/buildkit.test" ./agent/internal/buildkit/
+          sudo --preserve-env=GITHUB_ACTIONS,SHIPKEEP_IT_THROWAWAY,SHIPKEEP_IT_BUILD_REPOSITORY,SHIPKEEP_IT_BUILD_COMMIT \
+            bash deploy/builder-test.sh "$RUNNER_TEMP/shipkeep-agent" "$RUNNER_TEMP/buildkit.test"
+      - name: Builder, egress proxy, Docker, AppArmor and firewall
+        if: failure()
+        run: |
+          sudo journalctl --no-pager -n 300 -u shipkeep-build -u shipkeep-egress -u docker
+          sudo journalctl --no-pager -k --grep 'apparmor="DENIED"' | tail -30
+          sudo nft list ruleset
+
   generated-code:
     name: Generated code is up to date
     runs-on: ubuntu-latest
