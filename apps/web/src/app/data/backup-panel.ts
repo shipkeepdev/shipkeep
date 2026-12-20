@@ -5,6 +5,7 @@ import {
   effect,
   inject,
   input,
+  output,
   signal,
   untracked,
 } from '@angular/core';
@@ -69,6 +70,8 @@ const LINES = 4;
       class="min-w-0 flex-[1_1_min(100%,360px)]"
       [environment]="environment()"
       [backup]="restoring()"
+      [database]="database()"
+      (changed)="changed.emit()"
       (closed)="restoring.set(null)"
     />
   `,
@@ -78,6 +81,8 @@ export class BackupPanel {
   readonly environment = input.required<EnvironmentRef>();
   readonly database = input.required<Database>();
   readonly link = input.required<readonly string[]>();
+  /** A backup or a restore was asked: the list says where the database stands. */
+  readonly changed = output();
   protected readonly lines = LINES;
   protected readonly backups = signal<readonly Backup[] | null>(null);
   protected readonly unread = signal(false);

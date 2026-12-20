@@ -30,6 +30,8 @@ type Result<T> = { data?: T; error?: unknown; response: Response };
  * position of the first bad value. Bounded and validated, never server text.
  */
 export interface RequestProblem {
+  /** Those that would lose their database, in full: none when every one of them can follow. */
+  readonly apart?: readonly ApartApplication[];
   readonly code: string;
   readonly index?: number;
   /** A GitHub App's page, when GitHub created an App the control plane could not keep. */
@@ -72,6 +74,29 @@ function serverRefusals(value: unknown): ServerRefusal[] | undefined {
 }
 
 const APPLICATION_NAME = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
+/** An application that cannot follow its database to another server, and why (ADR 0038). */
+export interface ApartApplication {
+  readonly id: string;
+  readonly name: string;
+  readonly reason: string;
+}
+const CODE = /^[a-z_]{1,32}$/;
+function apartApplications(value: unknown): ApartApplication[] | undefined {
+  if (!Array.isArray(value) || value.length > 1000) return undefined;
+  const apart = value.flatMap((item: unknown) => {
+    const { id, name, reason } = (item ?? {}) as Record<string, unknown>;
+    return typeof id === 'string' &&
+      UUID.test(id) &&
+      typeof name === 'string' &&
+      APPLICATION_NAME.test(name) &&
+      typeof reason === 'string' &&
+      CODE.test(reason)
+      ? [{ id, name, reason }]
+      : [];
+  });
+  return apart.length === value.length ? apart : undefined;
+}
+
 function applicationNames(value: unknown): string[] | undefined {
   if (!Array.isArray(value) || value.length > 1000) return undefined;
   const names = value.flatMap((item: unknown) => {
@@ -152,6 +177,8 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
   const organizations = ownedOrganizations(fields.organizations);
   const refusals = serverRefusals(fields.servers);
   const applications = applicationNames(fields.applications);
+  const apart =
+    code === 'applications_left_behind' ? apartApplications(fields.applications) : undefined;
   return {
     ...(typeof purgeAt === 'string' && ISO_TIME.test(purgeAt) ? { purgeAt } : {}),
     ...(organizations ? { organizations } : {}),
@@ -170,6 +197,7 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
     ...(typeof appUrl === 'string' && GITHUB_APP_PAGE.test(appUrl) ? { appUrl } : {}),
     ...(isSuspensionReason(reason) ? { reason } : {}),
     ...(applications ? { applications } : {}),
+    ...(apart ? { apart } : {}),
     ...(typeof quota === 'string' && QUOTAS.has(quota) ? { quota: quota as QuotaName } : {}),
   };
 }

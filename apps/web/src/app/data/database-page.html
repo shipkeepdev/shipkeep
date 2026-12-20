@@ -122,10 +122,36 @@
             }}</a>
           </div>
         }
+        @if (former(); as f) {
+          <div class="note note-warn" role="status">
+            <sk-icon name="alert-triangle" class="text-amber" />
+            <span>{{ f.t | t: f.values }}</span>
+          </div>
+        }
         @if (restoring(); as r) {
-          <div class="note" role="status">
-            <sk-icon name="history" class="text-mute" />
-            <span>{{ r.t | t: r.values }}</span>
+          <div class="note" [class.note-warn]="r.warns" role="status">
+            <sk-icon
+              [name]="r.warns ? 'alert-triangle' : 'history'"
+              [class]="r.warns ? 'text-amber' : 'text-mute'"
+            />
+            <div class="flex min-w-0 flex-1 flex-col gap-1">
+              <span
+                >{{ r.t | t: r.values }}
+                @if (r.failure) {
+                  {{ sentences(r.failure) }}
+                }
+              </span>
+              @if (r.applications?.length) {
+                <ul class="m-0 flex list-none flex-col gap-1 p-0">
+                  @for (one of r.applications; track one.name) {
+                    <li>
+                      <span class="font-mono text-[12px] text-fg">{{ one.name }}</span>
+                      <span class="ml-1.5">{{ one.why | t }}</span>
+                    </li>
+                  }
+                </ul>
+              }
+            </div>
           </div>
         }
         @if (undone(); as why) {
@@ -401,6 +427,27 @@
                     }
                   </div>
                 </div>
+                @if (replaced()) {
+                  <div class="note flex-wrap items-center">
+                    <sk-icon name="info-circle" class="text-mute" />
+                    <span class="min-w-[200px] flex-1">{{
+                      'What its restore in place replaced stays on a detached volume. The page of its environment lists it until someone deletes it.'
+                        | t
+                    }}</span>
+                    <a
+                      class="btn btn-xs"
+                      [routerLink]="[
+                        '/orgs',
+                        organizationId(),
+                        'projects',
+                        projectId(),
+                        'environments',
+                        environmentId(),
+                      ]"
+                      >{{ 'See it there' | t }}</a
+                    >
+                  </div>
+                }
               }
               @case ('logs') {
                 <sk-application-logs
