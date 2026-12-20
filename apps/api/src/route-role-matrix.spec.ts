@@ -41,6 +41,7 @@ const SPEC_7: Readonly<Partial<Record<string, readonly TenantActor[]>>> = {
   // Fixture environments are protected: developers may not write their secrets (SPEC 7).
   'secret.write@environment': ['owner', 'admin', 'projectAdmin', 'environmentAdmin'],
   // Deleting data: developers never, in any environment.
+  'volume.delete@environment': ['owner', 'admin', 'projectAdmin', 'environmentAdmin'],
   'database.delete@environment': ['owner', 'admin', 'projectAdmin', 'environmentAdmin'],
   'deploy.run@environment': ['owner', 'admin', 'projectAdmin', 'environmentAdmin'],
   // Developers may exec on unprotected environments only, and the fixture's are protected.

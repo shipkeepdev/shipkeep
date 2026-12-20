@@ -92,9 +92,10 @@ function world(
     volumes = volumes.map((v) => (ids.includes(v.id) ? { ...v, detachedAt } : v));
     return Promise.resolve();
   };
+  const unused = () => Promise.reject(new Error('not used by the pipeline'));
   const volumeStore: VolumeStore = {
     ofApplication: () => Promise.resolve(volumes),
-    ofOrganization: () => Promise.reject(new Error('not used by the pipeline')),
+    ofOrganization: unused,
     create: (_application, created) => {
       volumes = [
         ...volumes,
@@ -105,6 +106,7 @@ function world(
           serverName: nodes.find((node) => node.id === v.nodeId)?.name ?? '',
           serverRemoved: false,
           detachedAt: null,
+          removal: null,
           madeAt: null,
         })),
       ];
@@ -116,6 +118,12 @@ function world(
       return Promise.resolve();
     },
     detach: (ids, at) => mark(ids, at),
+    lockOfApplication: () => Promise.resolve(),
+    find: unused,
+    lock: unused,
+    askRemoval: unused,
+    removedBy: unused,
+    delete: unused,
     made: (ids, at) => {
       volumes = volumes.map((v) => (ids.includes(v.id) ? { ...v, madeAt: at } : v));
       return Promise.resolve();
@@ -1520,6 +1528,7 @@ describe('DeploymentPipeline', () => {
       serverName: 'edge-2',
       serverRemoved: false,
       detachedAt: null,
+      removal: null,
       madeAt: NOW,
       ...overrides,
     });
@@ -1614,6 +1623,33 @@ describe('DeploymentPipeline', () => {
         ['sk-vol-0123456789ab-uploads', true],
         ['sk-vol-0123456789ab-logs', false],
       ]);
+    });
+
+    it('starts nothing while the data of a volume it names is being deleted', async () => {
+      const w = files(
+        {
+          volumes: [
+            volume('uploads', {
+              detachedAt: NOW,
+              removal: {
+                askedAt: NOW,
+                deadline: new Date(NOW.getTime() + 300_000),
+                state: 'queued',
+                error: null,
+              },
+            }),
+          ],
+        },
+        'uploads',
+      );
+      await drive(w);
+      expect(w.deployment).toMatchObject({
+        state: 'failed',
+        error:
+          'A volume of this application is being deleted, as it was asked. Nothing was started. Deploy again once it is gone, to start with a new one.',
+      });
+      expect(w.volumes).toMatchObject([{ name: 'uploads', detachedAt: NOW }]);
+      expect([...w.queued.values()].some(({ kind }) => kind === 'ensureVolume')).toBe(false);
     });
 
     it('detaches what a release no longer names once it serves, and deletes nothing', async () => {

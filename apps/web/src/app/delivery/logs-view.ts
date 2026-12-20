@@ -34,6 +34,31 @@ export function clock(time: string): string {
   });
 }
 
+/** A line of a database: the level its engine gave it, and what it says. */
+export interface LeveledLine {
+  /** Null on a line without one, which stays whole. */
+  readonly level: string | null;
+  readonly tone: 'plain' | 'warn' | 'bad';
+  readonly text: string;
+}
+/** PostgreSQL's prefix, its own time and process, then the level or the part of a message. */
+const LEVEL =
+  /^(?:\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d{1,6})? \S{1,10} \[\d{1,10}\] )?(DEBUG[1-5]?|INFO|NOTICE|LOG|WARNING|ERROR|FATAL|PANIC|DETAIL|HINT|QUERY|CONTEXT|LOCATION|STATEMENT): +/;
+const TONES: Readonly<Record<string, LeveledLine['tone']>> = {
+  WARNING: 'warn',
+  ERROR: 'bad',
+  FATAL: 'bad',
+  PANIC: 'bad',
+};
+
+/** Reads the level of a line. PostgreSQL writes every level to stderr, which says nothing. */
+export function leveled(line: string): LeveledLine {
+  const found = LEVEL.exec(line);
+  const level = found?.[1];
+  if (!found || !level) return { level: null, tone: 'plain', text: line };
+  return { level, tone: TONES[level] ?? 'plain', text: line.slice(found[0].length) };
+}
+
 /**
  * How far before its newest line a live view reads again: lines from several servers reach the
  * store in batches, so one stamped a little earlier may arrive after a later one.

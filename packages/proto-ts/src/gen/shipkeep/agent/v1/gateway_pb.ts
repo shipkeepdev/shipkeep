@@ -84,7 +84,9 @@ export const SignTransferResponseSchema: GenMessage<SignTransferResponse> = /*@_
   messageDesc(file_shipkeep_agent_v1_gateway, 1);
 
 /**
- * One part of a copy and the URL that writes it, or reads it, and nothing else.
+ * One part of a copy and the URL that writes it, or reads it, and nothing else. For a restore, part n
+ * is the archive's range of `part_size_bytes` that starts at byte (n - 1) * `part_size_bytes`, cut at
+ * the archive's end: the URL signs a GET with that `Range` header (`bytes=first-last`).
  *
  * @generated from message shipkeep.agent.v1.SignedPart
  */

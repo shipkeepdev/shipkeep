@@ -124,12 +124,9 @@ export function ageSeconds(at: string | null, now = Date.now()): number | null {
   return at ? Math.max(0, Math.round((now - Date.parse(at)) / 1000)) : null;
 }
 
-export function bytes(value: unknown): string | null {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
-  const gib = value / 1024 ** 3;
-  return gib >= 1
-    ? `${String(gib >= 10 ? Math.round(gib) : Number(gib.toFixed(1)))} GiB`
-    : `${String(Math.round(value / 1024 ** 2))} MiB`;
+/** A size an agent reports, for `I18n` to write; null when it is absent or makes no sense. */
+export function bytes(value: unknown): { readonly bytes: number } | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? { bytes: value } : null;
 }
 
 export function percent(used: number, total: number): number {

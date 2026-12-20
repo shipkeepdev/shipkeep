@@ -21,8 +21,9 @@ const (
 )
 
 // refusals are the control plane's answers for what is not a running copy of this server, such as one
-// that was cancelled. Asking again changes nothing.
-var refusals = []codes.Code{codes.NotFound, codes.InvalidArgument, codes.PermissionDenied, codes.FailedPrecondition, codes.Unauthenticated}
+// that was cancelled. Asking again changes nothing. Unauthenticated is not one of them: the session's
+// certificate is revoked as soon as it is renewed, just before the next session starts.
+var refusals = []codes.Code{codes.NotFound, codes.InvalidArgument, codes.PermissionDenied, codes.FailedPrecondition}
 
 // waits are how long a copy waits for what it needs.
 type waits struct {
@@ -45,22 +46,26 @@ var defaultWaits = waits{
 // addresses holds the signed addresses of the next parts, and asks for more as they are needed.
 type addresses struct {
 	client *Client
-	job    Job
+	action string
+	// last is the last part there can be.
+	last int
+	// allowed checks one part's address, and reads the upload it belongs to.
+	allowed func(raw string, part int) (*url.URL, string, error)
 	// next are those of the parts from first on, until until.
 	next  []secret.String
 	first int
 	until time.Time
-	// upload is the one every address must belong to, known from the first.
+	// upload is the one every address of a backup must belong to, known from the first.
 	upload string
 }
 
-// of is the address of part, checked against the job.
+// of is the address of part, checked against the copy.
 func (a *addresses) of(ctx context.Context, part int) (*url.URL, error) {
 	signed, err := a.signed(ctx, part)
 	if err != nil {
 		return nil, err
 	}
-	address, upload, err := a.job.allowed(signed.Expose(), part)
+	address, upload, err := a.allowed(signed.Expose(), part)
 	if err != nil || a.upload != "" && upload != a.upload {
 		return nil, ErrSigning
 	}
@@ -75,11 +80,12 @@ func (a *addresses) signed(ctx context.Context, part int) (secret.String, error)
 	if index := part - a.first; index >= 0 && index < len(a.next) && time.Now().Before(a.until) {
 		return a.next[index], nil
 	}
-	count := min(partsAtOnce, a.job.maxParts-part+1)
-	patience := time.Now().Add(a.client.waits.patience)
+	count := min(partsAtOnce, a.last-part+1)
+	patience, cancel := context.WithTimeout(ctx, a.client.waits.patience)
+	defer cancel()
 	for pause := a.client.waits.sign; ; pause = min(2*pause, a.client.waits.signMax) {
 		asked := time.Now()
-		answer, err := a.client.signer.SignTransfer(ctx, a.job.action, uint32(part), uint32(count)) //nolint:gosec // at most maxParts
+		answer, err := a.client.signer.SignTransfer(patience, a.action, uint32(part), uint32(count)) //nolint:gosec // at most maxParts
 		if err == nil {
 			validity := answer.GetValidFor()
 			if len(answer.GetParts()) != count || validity.CheckValid() != nil || validity.AsDuration() <= expiryMargin || validity.AsDuration() > maxValidity {
@@ -99,10 +105,11 @@ func (a *addresses) signed(ctx context.Context, part int) (secret.String, error)
 		if slices.Contains(refusals, status.Code(err)) {
 			return secret.String{}, ErrSigning
 		}
-		if time.Now().Add(pause).After(patience) {
-			return secret.String{}, ErrNoAddress
-		}
-		if err := sleep(ctx, pause); err != nil {
+		// The patience ends with the copy as well, whose own end is then the reason.
+		if err := sleep(patience, pause); err != nil {
+			if ctx.Err() == nil {
+				err = ErrNoAddress
+			}
 			return secret.String{}, err
 		}
 	}

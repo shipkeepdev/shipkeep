@@ -1,17 +1,26 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { createEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
+import { type Actor, createEvent, type DomainEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
 import type { ActionRequest } from '@shipkeep/proto-ts';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
+import { parseConfirmationToken } from '../../confirmations/domain/confirmation-token';
 import { DatabaseApplications } from '../../deployments/application/database-applications';
 import { WorkloadNetworks } from '../../deployments/application/workload-networks';
+import type { RedeployRefusal } from '../../deployments/domain/databases';
 import type { StepOutcome } from '../../deployments/domain/pipeline';
 import { type Database, isUnderway, outcomeOf, VOLUME_NAME } from '../domain/database';
+import { CONFIRMATION_PASSED, type DeletionStep, planDeletion } from '../domain/database-deletion';
 import { planDatabase } from '../domain/database-plan';
-import { planRotation } from '../domain/database-rotation';
+import { planRotation, type RotationProblem } from '../domain/database-rotation';
 
-import { configureAction, databaseAction } from './database-actions';
+import {
+  configureAction,
+  databaseAction,
+  eraseAction,
+  removeAction,
+  stopAction,
+} from './database-actions';
 import {
   DATABASE_ACTIONS,
   DATABASE_LOGINS,
@@ -35,6 +44,31 @@ const MAX_ROUNDS = 20;
 /** The keys of an operation's actions start with this; the rest is the step. */
 export function operationKey(database: Pick<Database, 'id' | 'operation'>): string {
   return `db:${database.id}:${String(database.operation)}:`;
+}
+
+/** `dataRemoved` is false when its server was removed first: the data stays on that disk. */
+export function databaseDeleted(
+  { database, place }: StoredDatabase,
+  actor: Actor,
+  dataRemoved: boolean,
+  now: Date,
+): DomainEvent {
+  return createEvent({
+    type: 'database.deleted',
+    organizationId: database.organizationId,
+    actor,
+    target: { type: 'database', id: database.id },
+    payload: {
+      projectId: database.projectId,
+      environmentId: database.environmentId,
+      databaseId: database.id,
+      name: database.name,
+      nodeId: place.nodeId,
+      volume: place.volume,
+      dataRemoved,
+    },
+    occurredAt: now,
+  });
 }
 
 /**
@@ -75,7 +109,10 @@ export class DatabaseRuns {
     const stored = await this.store.byId(databaseId);
     if (!stored || !isUnderway(stored.database.state)) return 'done';
     const { database, place } = stored;
-    if (place.nodeRemoved) return this.settle(database, SERVER_REMOVED, now);
+    if (place.nodeRemoved)
+      return database.state === 'deleting'
+        ? this.forget(stored, false, now)
+        : this.settle(database, SERVER_REMOVED, now);
     // A server that is away ends nothing itself: what it was asked too long ago ends here.
     await this.actions.expireOverdue(database.organizationId, place.nodeId, now);
     const prefix = operationKey(database);
@@ -89,6 +126,19 @@ export class DatabaseRuns {
     if (answered.get('volume')?.state === 'succeeded' && !place.volumeMade)
       await this.volumeMade(stored, now);
     if (database.state === 'rotating') return this.rotate(stored, answered, now);
+    if (database.state === 'deleting') {
+      const deletion = planDeletion(answered);
+      switch (deletion.kind) {
+        case 'wait':
+          return 'wait';
+        case 'gone':
+          return this.forget(stored, true, now);
+        case 'settle':
+          return this.settle(database, deletion.failure, now);
+        case 'ask':
+          return this.deletionStep(stored, deletion.step, now);
+      }
+    }
     const decision = planDatabase(
       { state: database.state, startedAt: database.operationAt, routed, steps: answered },
       now,
@@ -114,11 +164,39 @@ export class DatabaseRuns {
     }
   }
 
+  /** Every step ends before the confirmation that its server checks for the last one. */
+  private async deletionStep(
+    stored: StoredDatabase,
+    step: DeletionStep,
+    now: Date,
+  ): Promise<'continue' | 'wait' | 'done'> {
+    const { database, place } = stored;
+    const token = await this.store.confirmation(database);
+    const expiry = token && parseConfirmationToken(token.expose())?.claims.exp;
+    if (!token || !expiry || now.getTime() >= expiry * 1000)
+      return this.settle(database, CONFIRMATION_PASSED, now);
+    const action = {
+      stop: () => stopAction(place),
+      remove: () => removeAction(place),
+      erase: () => eraseAction(place, token),
+    }[step]();
+    await this.ask(stored, step, action, now, new Date(expiry * 1000));
+    return 'wait';
+  }
+
+  /** Its data is gone, or stays on a server that was removed: its records go. */
+  private async forget(stored: StoredDatabase, dataRemoved: boolean, now: Date): Promise<'done'> {
+    await this.store.delete(stored.database.id, now);
+    await this.events.publish([databaseDeleted(stored, SYSTEM_ACTOR, dataRemoved, now)]);
+    return 'done';
+  }
+
   private async ask(
     { database, place }: StoredDatabase,
     key: string,
     action: ActionRequest['action'],
     now: Date,
+    deadline = new Date(now.getTime() + ACTION_LIFETIME_MS),
   ): Promise<void> {
     await this.actions.enqueue(
       {
@@ -126,7 +204,7 @@ export class DatabaseRuns {
         nodeId: place.nodeId,
         idempotencyKey: `${operationKey(database)}${key}`,
         action,
-        deadline: new Date(now.getTime() + ACTION_LIFETIME_MS),
+        deadline,
         actor: SYSTEM_ACTOR,
         underway: true,
       },
@@ -153,7 +231,7 @@ export class DatabaseRuns {
       },
       steps,
     };
-    const refused = new Map<string, string>();
+    const refused = new Map<string, RedeployRefusal>();
     for (;;) {
       const users = await this.applications.using(database);
       const decision = planRotation({ ...context, users, refused }, now);
@@ -187,7 +265,9 @@ export class DatabaseRuns {
         case 'settle':
           // One the engine did not take was never given to anyone.
           await this.logins.forget(target, 'pending');
-          return this.settle(database, null, now, decision.failure ?? undefined);
+          return decision.failure === null
+            ? this.settle(database, null, now)
+            : this.settle(database, null, now, decision.failure, decision.problem);
       }
     }
   }
@@ -218,6 +298,7 @@ export class DatabaseRuns {
     failure: string | null,
     now: Date,
     undone?: string,
+    problem?: RotationProblem,
   ): Promise<'continue' | 'done'> {
     if (!isUnderway(database.state)) return 'done';
     const state = failure === null ? outcomeOf(database.state) : ('failed' as const);
@@ -237,7 +318,12 @@ export class DatabaseRuns {
       state,
       failure: failure?.slice(0, MAX_FAILURE) ?? null,
       ...update,
-      ...(rotating ? { rotationFailure: undone?.slice(0, MAX_FAILURE) ?? null } : {}),
+      ...(rotating
+        ? {
+            rotationFailure: undone?.slice(0, MAX_FAILURE) ?? null,
+            rotationProblem: problem ?? null,
+          }
+        : {}),
     };
     // Moved meanwhile: the next round reads it again.
     if (!(await this.store.move(database, to, now))) return 'continue';

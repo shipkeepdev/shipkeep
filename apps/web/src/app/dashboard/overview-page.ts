@@ -6,7 +6,7 @@ import { size, volumeTitle, WARN_PERCENT } from '../delivery/volume-view';
 import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
 import { ShellContext } from '../shell/shell-context';
-import { Count, I18n, T } from '../ui/i18n';
+import { Count, I18n, T, type TextValues } from '../ui/i18n';
 import { OverviewStore } from '../workspace/overview-store';
 import {
   ageSeconds,
@@ -31,17 +31,17 @@ interface Kpi {
   readonly value: string;
   readonly unit: string;
   readonly delta: string;
-  readonly deltaValues?: Readonly<Record<string, string | number>>;
+  readonly deltaValues?: TextValues;
   readonly deltaColor: string;
   readonly sub: string;
-  readonly subValues?: Readonly<Record<string, string | number>>;
+  readonly subValues?: TextValues;
 }
 
 interface Alert {
   readonly title: string;
-  readonly titleValues: Readonly<Record<string, string | number>>;
+  readonly titleValues: TextValues;
   readonly sub: string;
-  readonly subValues?: Readonly<Record<string, string | number>>;
+  readonly subValues?: TextValues;
   readonly color: string;
   readonly at: string;
 }
@@ -154,13 +154,14 @@ export class OverviewPage {
     (this.store.nodes() ?? []).slice(0, 6).map((node) => {
       const facts = node.facts as Record<string, unknown>;
       const disk = diskUse(facts);
+      const memory = bytes(facts['memory_bytes']);
       const cpus = typeof facts['cpu_count'] === 'number' ? facts['cpu_count'] : null;
       return {
         node,
         status: nodeStatus(node.status),
         disk: disk?.percent ?? null,
         diskHigh: !!disk && disk.percent >= WARN_PERCENT,
-        spec: [cpus ? `${String(cpus)} CPU` : null, bytes(facts['memory_bytes'])]
+        spec: [cpus ? `${String(cpus)} CPU` : null, memory && this.i18n.size(memory.bytes)]
           .filter(Boolean)
           .join(' · '),
       };

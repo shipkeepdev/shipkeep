@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { ActionKind } from '@shipkeep/proto-ts';
 
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import type { AgentAction, Prisma } from '../../../platform/prisma/generated/client';
@@ -129,6 +130,24 @@ export class PrismaAgentActionStore implements AgentActionStore {
       select: { id: true },
     });
     return found !== null;
+  }
+
+  async unfinished(
+    organizationId: string,
+    nodeId: string,
+    kinds: readonly ActionKind[],
+    now: Date,
+  ): Promise<AgentActionRecord[]> {
+    const rows = await this.database.client.agentAction.findMany({
+      where: {
+        organizationId,
+        nodeId,
+        kind: { in: [...kinds] },
+        state: { in: UNFINISHED },
+        deadline: { gt: now },
+      },
+    });
+    return Promise.all(rows.map((row) => this.record(row)));
   }
 
   async deliverable(

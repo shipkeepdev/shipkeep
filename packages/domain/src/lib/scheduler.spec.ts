@@ -478,6 +478,16 @@ describe('volumes on a node (ADR 0038, section 9)', () => {
     expect(placed).toEqual({ nodes: ['a', 'a'], unplaced: 1, rejections: { a: 'disk' } });
   });
 
+  it('counts what was promised to others for each replica of a new workload, not the first alone', () => {
+    // 5 GiB free, 2 promised: one budget of 1 leaves the margin, and nothing more.
+    const free = { diskFreeBytes: 5 * GiB, diskReservedBytes: 2 * GiB };
+    const two = (on: Partial<SchedulableNode>) =>
+      placeReplicas({ ...request, diskBytes: GiB, spread: 'none' }, 2, [held({ ...free, ...on })]);
+    expect(two({})).toEqual({ nodes: ['a'], unplaced: 1, rejections: { a: 'disk' } });
+    // One that ran there before replaces itself, all of it.
+    expect(two({ apps: ['api'] })).toEqual({ nodes: ['a', 'a'], unplaced: 0 });
+  });
+
   it('lets a workload that is there already be replaced, whatever was promised to others', () => {
     // 4 GiB are free, all promised: a new workload waits, a new release of one that is there does not.
     const full = { diskFreeBytes: 4 * GiB, diskReservedBytes: 4 * GiB };
@@ -496,6 +506,11 @@ describe('volumes on a node (ADR 0038, section 9)', () => {
     expect(place({}, over)).toBe('volume_over_size');
     expect(place({}, { ...over, apps: ['api'] })).toBe('placed');
     expect(place({ volumes: ['v1'] }, { ...over, volumes: ['v1'] })).toBe('placed');
+    // Another volume is something new, whoever brings it. A larger size for its own is not.
+    const there = { ...over, apps: ['api'], volumes: ['v1'] };
+    const more = { volumes: ['v1'], volumeBytes: GiB };
+    expect(place({ ...more, newVolumes: true }, there)).toBe('volume_over_size');
+    expect(place(more, there)).toBe('placed');
   });
 
   it('refuses amounts that are not whole bytes', () => {

@@ -6,6 +6,7 @@ import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
 import { auditLog } from './audit-log';
+import { enrollTestNode } from './enroll-test-node';
 import { buildCli, type CliResult, runCli } from './go-cli';
 import { tenantHttpFixture } from './tenant-http';
 
@@ -80,12 +81,14 @@ describe('the shipkeep CLI against the API', () => {
         expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         // Each permission at the one level the policy accepts it.
         scopes: [
-          ...['environment.read', 'deploy.run', 'secret.write'].map((permission) => ({
-            permission,
-            organizationId,
-            projectId: fixture.projectId,
-            environmentId: fixture.environmentId,
-          })),
+          ...['environment.read', 'deploy.run', 'secret.write', 'volume.delete'].map(
+            (permission) => ({
+              permission,
+              organizationId,
+              projectId: fixture.projectId,
+              environmentId: fixture.environmentId,
+            }),
+          ),
           ...['organization.read', 'node.manage'].map((permission) => ({
             permission,
             organizationId,
@@ -163,19 +166,49 @@ describe('the shipkeep CLI against the API', () => {
     expect(expectOk(await cli(['secrets', 'list', ...target])).stdout.trim()).toBe('');
   });
 
-  it('removes a server only with its exact name', async () => {
+  it('removes a server only with its exact name, and names the volumes it leaves', async () => {
     const id = uuidv7();
     await admin.query(
-      `INSERT INTO nodes (id, organization_id, name, status, labels, facts, lease_epoch, created_at)
-       VALUES ($1, $2, 'edge-1', 'ready', '{}', '{}', 1, now())`,
+      `INSERT INTO nodes (id, organization_id, name, status, labels, facts, lease_epoch,
+         last_heartbeat_at, created_at)
+       VALUES ($1, $2, 'edge-1', 'ready', '{}', '{}', 1, now() + interval '10 minutes', now())`,
       [id, fixture.organizationId],
     );
     const org = ['--org', fixture.organizationId];
+    // Left by an application deleted since: deleted alone first, then left with its server.
+    const volume = uuidv7();
+    await admin.query(
+      `INSERT INTO volumes (id, organization_id, project_id, environment_id, node_id, name,
+         docker_name, size_bytes, detached_at, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, 'uploads', 'sk-vol-0123456789ab-uploads', 5368709120, now(),
+         now(), now())`,
+      [volume, fixture.organizationId, fixture.projectId, fixture.environmentId, id],
+    );
+    expect(expectOk(await cli(['volume', 'list', ...target])).stdout).toMatch(
+      new RegExp(`uploads +- +edge-1 +5\\.0 GiB +- +detached +${volume}`),
+    );
+    const misnamed = await cli(['volume', 'remove', volume, '--confirm', 'upload', ...target]);
+    expect(misnamed.stderr).toContain('confirmation_name_mismatch');
+    expectOk(
+      await cli(['volume', 'remove', volume, '--confirm', 'uploads', '--no-wait', ...target]),
+    );
+    expect(expectOk(await cli(['volume', 'list', ...target])).stdout).toContain('being deleted');
+    const left = await cli(['server', 'remove', id, '--confirm', 'edge-1', ...org]);
+    expect(left.code).toBe(1);
+    expect(left.stderr).toContain('uploads, used by -, 5.0 GiB');
     expect((await cli(['server', 'remove', id, ...org])).code).toBe(1);
-    const wrong = await cli(['server', 'remove', id, '--confirm', 'edge-2', ...org]);
+    const wrong = await cli([
+      'server',
+      'remove',
+      id,
+      '--confirm',
+      'edge-2',
+      '--leave-volumes',
+      ...org,
+    ]);
     expect(wrong.code).toBe(1);
     expect(wrong.stderr).toContain('confirmation_name_mismatch');
-    expectOk(await cli(['server', 'remove', id, '--confirm', 'edge-1', ...org]));
+    expectOk(await cli(['server', 'remove', id, '--confirm', 'edge-1', '--leave-volumes', ...org]));
     const { rows } = await admin.query<{ status: string }>(`SELECT status FROM nodes WHERE id=$1`, [
       id,
     ]);
@@ -197,6 +230,50 @@ describe('the shipkeep CLI against the API', () => {
     ]);
     expect(foreign.code).toBe(1);
   });
+
+  it('creates a database, follows it and shows how to reach it, never its password', async () => {
+    const refused = await cli(['db', 'create', 'orders-db', ...target]);
+    expect(refused).toMatchObject({ code: 1, stdout: '' });
+    expect(refused.stderr).toMatch(/No server.*\(database_not_placed\)/);
+    await enrollTestNode(fixture, {
+      name: 'edge-db',
+      facts: {
+        architecture: 'amd64',
+        cpu_count: 4,
+        memory_bytes: 8 * 2 ** 30,
+        disk_free_bytes: 100 * 2 ** 30,
+      },
+    });
+    const created = expectOk(
+      await cli([
+        ...['db', 'create', 'orders-db', '--memory', '512Mi', '--disk', '20Gi', '--no-wait'],
+        ...target,
+      ]),
+    );
+    expect(created.stdout).toBe('Database orders-db: creating\n');
+    expect(expectOk(await cli(['db', 'list', ...target])).stdout).toMatch(
+      /orders-db +postgresql 18 +creating +- of 20Gi +edge-db/,
+    );
+    const busy = await cli(['db', 'stop', 'orders-db', ...target]);
+    expect(busy.stderr).toContain('(database_busy)');
+
+    // No worker runs here: what its server does is written the way the deployments above are.
+    const becomes = (state: string) =>
+      admin.query('UPDATE databases SET state = $1, updated_at = now()', [state]);
+    await becomes('running');
+    const stopping = cli(['db', 'stop', 'orders-db', ...target]);
+    await vi.waitFor(async () => {
+      const { rows } = await admin.query<{ state: string }>('SELECT state FROM databases');
+      expect(rows[0]?.state).toBe('stopping');
+    });
+    await becomes('stopped');
+    expect(expectOk(await stopping).stdout).toBe(
+      'Database orders-db: stopping\nDatabase orders-db: stopped\n',
+    );
+    const shown = expectOk(await cli(['db', 'show', 'orders-db', ...target])).stdout;
+    expect(shown).toContain('postgresql://app:***@orders-db.production.project.internal:5432/app');
+    expect(shown).toContain('- ref: orders-db');
+  }, 30_000);
 
   it('forgets the login', async () => {
     expectOk(await cli(['logout']));

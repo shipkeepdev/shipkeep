@@ -222,6 +222,7 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 			databases := *settings.databases
 			databases.archiver, databases.locks = settings.archiver, settings.locks
 			handlers["dump_database"] = databases.dumpHandler()
+			handlers["restore_database"] = databases.restoreHandler()
 		}
 	}
 	return handlers
@@ -514,6 +515,10 @@ func ensureVolume(engine Engine, action *agentv1.EnsureVolume) (journal.Plan, er
 	}}}, nil
 }
 
+// causeVolumeInUse is the cause of a removal the daemon refuses because a container mounts the
+// volume, running or not: one of failureTexts.
+const causeVolumeInUse = "volume_in_use"
+
 // removeVolume deletes a managed volume after spending a confirmation for exactly that volume.
 // The token is checked for shape here and verified and spent in the first journaled step.
 func removeVolume(engine Engine, confirmations Confirmer, locks *intentlock.Locks, action *agentv1.RemoveVolume) (journal.Plan, error) {
@@ -559,7 +564,10 @@ func removeVolume(engine Engine, confirmations Confirmer, locks *intentlock.Lock
 				case existing.Labels[docker.ManagedLabel] != "true":
 					return journal.Outcome{}, errForeign
 				}
-				if err := engine.RemoveVolume(ctx, name); err != nil && !errors.Is(err, docker.ErrNotFound) {
+				switch err := engine.RemoveVolume(ctx, name); {
+				case errors.Is(err, docker.ErrConflict):
+					return journal.Outcome{}, causeError{cause: causeVolumeInUse}
+				case err != nil && !errors.Is(err, docker.ErrNotFound):
 					return journal.Outcome{}, fmt.Errorf("remove volume: %w", err)
 				}
 				return journal.Outcome{ResourceID: name}, nil

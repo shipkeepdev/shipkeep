@@ -44,6 +44,7 @@ const LABELS: Readonly<Record<BearerPermission, string>> = {
   'environment.update': 'Change environment settings',
   'deploy.run': 'Change applications and deploy them',
   'secret.write': 'Set and remove secrets',
+  'volume.delete': 'Delete volumes and their data',
   'database.delete': 'Delete databases and their data',
 };
 /**
@@ -124,29 +125,34 @@ const selected = (event: Event): string => (event.target as HTMLSelectElement).v
           }}
         </p>
         @for (item of available(); track item.permission) {
-          <div class="flex items-center gap-2">
+          <!-- 24 px from one box to the next: each is its own target. -->
+          <div class="flex items-start gap-2.5 py-[3px]">
             <input
+              class="check"
               type="checkbox"
               [id]="'token-permission-' + item.permission"
               [checked]="ticked().has(item.permission)"
               (change)="toggle(item.permission)"
             />
-            <label class="mb-0" [for]="'token-permission-' + item.permission">{{
+            <label class="check-label mb-0" [for]="'token-permission-' + item.permission">{{
               item.label | t
             }}</label>
           </div>
         }
       </fieldset>
       @if (projectId()) {
-        <div class="flex items-center gap-2">
+        <div class="flex items-start gap-2.5 py-[3px]">
           <input
             id="token-bound"
+            class="check"
             type="checkbox"
             aria-describedby="token-bound-hint"
             [checked]="bound()"
             (change)="bound.set(!bound())"
           />
-          <label class="mb-0" for="token-bound">{{ 'Tie this token to the project' | t }}</label>
+          <label class="check-label mb-0" for="token-bound">{{
+            'Tie this token to the project' | t
+          }}</label>
         </div>
         <p id="token-bound-hint" class="hint">
           {{
