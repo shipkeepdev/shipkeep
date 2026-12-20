@@ -12,7 +12,9 @@ import { tenantHttpFixture } from '../../testing/tenant-http';
 import type { TenantActor } from '../../testing/tenant-personas';
 import { BACKUP_STORAGE } from '../backups/application/ports';
 import { DeploymentPipeline } from '../deployments/application/deployment-pipeline';
+import { WorkloadNetworks } from '../deployments/application/workload-networks';
 import { NodeHellos } from '../fleet/application/node-hellos';
+import { OrganizationQuotas } from '../quotas/application/organization-quotas';
 
 import { DatabaseRuns } from './application/database-runs';
 
@@ -264,6 +266,20 @@ describe('a backup restored in place of a database', () => {
     )
       .slice(from)
       .map(({ action, metadata }) => ({ action, ...(metadata as Record<string, unknown>) }));
+  /** A server says hello: the databases whose run that queues. */
+  async function hello(nodeId: string): Promise<unknown[]> {
+    await admin.query('DELETE FROM shipkeep_jobs.job');
+    await fixture.app
+      .get(NodeHellos)
+      .deliver(
+        { organizationId: fixture.organizationId, nodeId, serial: '' },
+        create(HelloSchema, {}),
+      );
+    const { rows } = await admin.query<{ data: { databaseId?: string } }>(
+      "SELECT data FROM shipkeep_jobs.job WHERE name = 'database-run'",
+    );
+    return rows.map(({ data }) => data.databaseId);
+  }
   const day = () => new Date(now).toISOString().slice(0, 10).replaceAll('-', '');
 
   it('fills a volume beside the database, then puts it in its place, and keeps the other', async () => {
@@ -450,6 +466,15 @@ describe('a backup restored in place of a database', () => {
       restore: { state: 'failed', failure: expect.stringMatching(/not started/) as string },
     });
     expect(servers.containers.get(other)?.size).toBe(0);
+    // The volume that serves again has nothing to do with the restore; the one it filled does.
+    const { body } = await fixture
+      .get(`${fixture.root}/volumes?nodeId=${edge}`, 'admin')
+      .expect(200);
+    expect(body).toMatchObject({ items: [{ name: 'data', detachedAt: null, restore: null }] });
+    expect(await listed()).toEqual([
+      ['data', null],
+      [expect.stringMatching(/^restored-/), expect.objectContaining({ what: 'failed' })],
+    ]);
 
     // The container it replaced stopped for the switch: it is no danger while it waits to go.
     servers.refuse = (_action, key) => (/:al-[^:]+:remove/.test(key) ? 'action failed' : undefined);
@@ -502,20 +527,10 @@ describe('a backup restored in place of a database', () => {
     now += 120 * MINUTE;
     const asked = servers.asked.length;
     expect(await run(orders.id)).toBe('done');
-    await admin.query('DELETE FROM shipkeep_jobs.job');
 
     servers.away.delete(edge);
     await connected(edge, 1);
-    await fixture.app
-      .get(NodeHellos)
-      .deliver(
-        { organizationId: fixture.organizationId, nodeId: edge, serial: '' },
-        create(HelloSchema, {}),
-      );
-    const { rows } = await admin.query<{ data: { databaseId?: string } }>(
-      "SELECT data FROM shipkeep_jobs.job WHERE name = 'database-run'",
-    );
-    expect(rows.map(({ data }) => data.databaseId)).toEqual([orders.id]);
+    expect(await hello(edge)).toEqual([orders.id]);
     await play(orders);
     expect(
       servers.asked.slice(asked).map(({ nodeId, key }) => [nodeId, key.split(':').at(-1)]),
@@ -771,6 +786,131 @@ describe('a backup restored in place of a database', () => {
       expect(await placed(id)).toEqual([other]);
       expect(await deployments()).toEqual(['manual succeeded', 'restore succeeded']);
       expect(answering()).toEqual({ nodeId: other, holds: BACKUP });
+    });
+
+    it('moves it once that server is back, after another restore and with nothing to end there', async () => {
+      const { orders, backupId } = await database();
+      const id = await web();
+      await restoring(orders, backupId, { serverId: other });
+      // The old container is gone, and the application's deployment waits for its server, which is
+      // then lost.
+      for (let round = 0; (await read(orders)).formerServers.length || round === 0; round++) {
+        if (round > 60) throw new Error('the old container never goes');
+        await run(orders.id);
+        for (const node of [edge, other]) await servers.serve(node);
+      }
+      for (let round = 0; (await read(orders)).restore?.state !== 'redeploying'; round++) {
+        if (round > 60) throw new Error('the database never serves');
+        await run(orders.id);
+        for (const node of [edge, other]) await servers.serve(node);
+      }
+      servers.away.add(edge);
+      await connected(edge, -5);
+      for (let round = 0; (await run(orders.id)) === 'wait'; round++) {
+        if (round > 60) throw new Error('the restore never ends');
+        await servers.serve(other);
+      }
+      const left = { state: 'incomplete', applications: [{ id, reason: 'server_away' }] };
+      expect((await read(orders)).restore).toMatchObject(left);
+      // Another one where it is now, which that server does not hold back either.
+      await restoring(orders, backupId, { leavingBehind: [id] });
+      for (let round = 0; (await run(orders.id)) === 'wait'; round++) {
+        if (round > 60) throw new Error('the restore never ends');
+        await servers.serve(other);
+      }
+      expect((await read(orders)).restore).toMatchObject(left);
+      expect((await read(orders)).formerServers).toEqual([]);
+
+      expect(await hello(other)).toEqual([orders.id]);
+      expect(await run(orders.id)).toBe('done');
+      servers.away.delete(edge);
+      await connected(edge, 1);
+      expect(await hello(edge)).toEqual([orders.id]);
+      expect((await follow(orders)).restore).toMatchObject({ state: 'succeeded' });
+      expect(await placed(id)).toEqual([other]);
+      expect(await hello(edge)).toEqual([]);
+    });
+
+    it('asks for one deployment of each, whatever happens to the database meanwhile', async () => {
+      const { orders, backupId } = await database();
+      const id = await web();
+      await restoring(orders, backupId, { serverId: other });
+      for (let round = 0; (await read(orders)).restore?.state !== 'redeploying'; round++) {
+        if (round > 60) throw new Error('the database never serves');
+        await run(orders.id);
+        for (const node of [edge, other]) await servers.serve(node);
+      }
+      servers.refuse = (action, key) =>
+        key.startsWith('d:') && action.case === 'createContainer' ? 'action failed' : undefined;
+      // Its deployment is queued, then the database restarts, then that deployment fails.
+      await run(orders.id);
+      now += MINUTE;
+      await operate(orders, 'restart').expect(200);
+      expect((await follow(orders)).restore).toMatchObject({
+        state: 'incomplete',
+        applications: [{ id, reason: 'deployment_failed' }],
+      });
+      expect(await deployments()).toEqual(['manual succeeded', 'restore failed']);
+    });
+
+    it('counts the deployments that the quota allows, and the addresses left there', async () => {
+      const { orders, backupId } = await database();
+      const first = await web({ name: 'files' });
+      const second = await web();
+      const quotas = fixture.app.get(OrganizationQuotas);
+      const allow = (deployments: number | 'default') =>
+        quotas.setOverride(fixture.organizationId, 'deployments', deployments, { kind: 'system' });
+      const refused = async (body: object = {}) =>
+        (await ask(orders, backupId, { serverId: other, ...body })).body as object;
+      try {
+        // As many as were made by now, then one more.
+        const made = (await admin.query('SELECT 1 FROM deployments')).rowCount ?? 0;
+        await allow(made);
+        expect(await refused()).toMatchObject({
+          code: 'applications_left_behind',
+          details: {
+            applications: [
+              { id: first, reason: 'quota' },
+              { id: second, reason: 'quota' },
+            ],
+          },
+        });
+        await allow(made + 1);
+        expect(await refused()).toMatchObject({
+          details: { applications: [{ id: second, reason: 'quota' }] },
+        });
+      } finally {
+        await allow('default');
+      }
+
+      // On the private network of that server, with a single address left beside the database.
+      const networks = fixture.app.get(WorkloadNetworks);
+      const choose = networks.choose.bind(networks);
+      const routed = { kind: 'routed', block: '10.216.8.0/21', freeAddresses: 1 } as const;
+      const spied = vi
+        .spyOn(networks, 'choose')
+        .mockImplementation(async (workload, nodes) =>
+          [first, second].includes(workload.id)
+            ? new Map([[other, routed]])
+            : choose(workload, nodes),
+        );
+      try {
+        expect(await refused()).toMatchObject({
+          details: {
+            applications: [
+              {
+                id: second,
+                message: expect.stringMatching(/no private address is left/) as string,
+              },
+            ],
+          },
+        });
+      } finally {
+        spied.mockRestore();
+      }
+      // However many they are, they can all be named.
+      const leavingBehind = Array.from({ length: 1_000 }, () => uuidv7());
+      expect(await refused({ leavingBehind })).toMatchObject({ code: 'applications_left_behind' });
     });
 
     it('counts together the room that those which follow need there', async () => {

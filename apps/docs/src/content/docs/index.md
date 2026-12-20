@@ -47,4 +47,6 @@ Every change is recorded in the audit log. Anything destructive, such as deletin
 - [Install](/start/install/) the control plane, on one machine or on several.
 - [First deployment](/start/first-deployment/), from the web UI or the CLI.
 - [Deploy from GitHub](/guides/deploy-from-github/): build from a repository and deploy on every push.
+- [Databases](/guides/databases/): create one, connect an application to it, and [back it up](/guides/back-up-and-restore/).
+- [Keep files](/guides/application-volumes/) of an application, and move it to another server.
 - [Concepts](/concepts/overview/): organizations, projects, environments, servers, releases and deployments.
