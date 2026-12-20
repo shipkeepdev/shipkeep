@@ -6,6 +6,7 @@ import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { JoinTokenStore, MeshStore, NodeStore, WireGuardStore } from '../application/ports';
 import type { JoinTokenRecord } from '../domain/join-token';
 import type { NodeCertificateRecord, NodeFacts, NodeRecord, NodeStatus } from '../domain/node';
+import type { NodeVolume } from '../domain/node-volumes';
 
 import type {
   InstallationKeyKind,
@@ -100,6 +101,32 @@ export class PrismaNodeStore implements NodeStore {
       data: { revokedAt: now },
     });
     return true;
+  }
+
+  async volumes(organizationId: string, id: string): Promise<NodeVolume[]> {
+    const { client } = this.database;
+    const rows = await client.volume.findMany({
+      where: { organizationId, nodeId: id },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      select: { id: true, name: true, applicationId: true, databaseId: true },
+    });
+    if (!rows.length) return [];
+    const owners = [
+      ...(await client.application.findMany({
+        where: { id: { in: rows.flatMap((row) => row.applicationId ?? []) } },
+        select: { id: true, name: true },
+      })),
+      ...(await client.database.findMany({
+        where: { id: { in: rows.flatMap((row) => row.databaseId ?? []) } },
+        select: { id: true, name: true },
+      })),
+    ];
+    const names = new Map(owners.map((owner) => [owner.id, owner.name]));
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      owner: names.get(row.applicationId ?? row.databaseId ?? '') ?? null,
+    }));
   }
 
   async heartbeat(

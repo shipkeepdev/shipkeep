@@ -40,6 +40,8 @@ type fakeEngine struct {
 	exitCode          int
 	hang              bool
 	auth              *docker.Auth
+	// removeVolumeErr makes every removal of a volume fail with this error.
+	removeVolumeErr error
 	// pullErr makes every pull fail with this error.
 	pullErr error
 	// proxies are what the daemon reports; the egress proxy by default (ADR 0023).
@@ -189,6 +191,9 @@ func (f *fakeEngine) CreateVolume(_ context.Context, name string, labels map[str
 func (f *fakeEngine) RemoveVolume(_ context.Context, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.removeVolumeErr != nil {
+		return f.removeVolumeErr
+	}
 	delete(f.volumes, name)
 	f.removed = append(f.removed, name)
 	return nil
@@ -705,6 +710,22 @@ func TestRemoveVolumeNeedsConfirmationAndManagedVolume(t *testing.T) {
 	}
 	if !succeeded(remove(engine, confirmer{}, "sk-data")) || len(engine.removed) != 1 {
 		t.Fatal("confirmed removal failed")
+	}
+	// Already gone: what was asked is done.
+	if !succeeded(remove(engine, confirmer{}, "sk-data")) {
+		t.Fatal("a volume that is gone failed its removal")
+	}
+	// A container mounts it, one that copies it included: the daemon refuses, and the cause says so.
+	used := newFakeEngine()
+	used.volumes["sk-data"] = docker.Volume{Name: "sk-data", Labels: map[string]string{docker.ManagedLabel: "true"}}
+	for err, text := range map[error]string{
+		fmt.Errorf("docker DELETE: %w", docker.ErrConflict):     "a container on the server still uses the volume",
+		errors.New("docker DELETE: status 500 /var/lib/docker"): errFailed,
+	} {
+		used.removeVolumeErr = err
+		if update := remove(used, confirmer{}, "sk-data"); succeeded(update) || update.GetError() != text {
+			t.Fatalf("%v: %v, %q", err, update.GetState(), update.GetError())
+		}
 	}
 	foreign := newFakeEngine()
 	foreign.volumes["sk-data"] = docker.Volume{Name: "sk-data"}

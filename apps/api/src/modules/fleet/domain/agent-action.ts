@@ -119,6 +119,7 @@ export const ACTION_REASONS = [
   'image_volume_undeclared',
   'egress_unguarded',
   'container_name_taken',
+  'volume_in_use',
   'volume_missing',
   'upgrade_dev_build',
   'upgrade_not_newer',
@@ -163,6 +164,7 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   'the image declares a volume the configuration does not mount': 'image_volume_undeclared',
   "the server's Docker does not go through its egress proxy": 'egress_unguarded',
   'a container with this name already exists on the server': 'container_name_taken',
+  'a container on the server still uses the volume': 'volume_in_use',
   'the volume is not on the server any more': 'volume_missing',
   // Why an UpgradeAgent was refused or failed (ADR 0028).
   'a development build of the agent is not upgraded': 'upgrade_dev_build',
@@ -205,6 +207,7 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'image_volume_undeclared',
   'egress_unguarded',
   'container_name_taken',
+  'volume_in_use',
   'volume_missing',
   'upgrade_dev_build',
   'upgrade_not_newer',

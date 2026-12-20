@@ -6732,10 +6732,146 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "apiToken": []
           }
         ],
         "tags": [
           "fleet"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes": {
+      "get": {
+        "operationId": "listEnvironmentVolumes",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationVolumeListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "volumes"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes/{volumeId}/remove": {
+      "post": {
+        "operationId": "removeVolume",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "volumeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveVolumeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeRemovalAskedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "volumes"
         ]
       }
     },
@@ -9588,6 +9724,7 @@
               "image_volume_undeclared",
               "egress_unguarded",
               "container_name_taken",
+              "volume_in_use",
               "volume_missing",
               "upgrade_dev_build",
               "upgrade_not_newer",
@@ -9877,6 +10014,15 @@
             "type": "string",
             "maxLength": 2048,
             "description": "Confirmation token for `node.remove` on this node (SPEC 3.6)."
+          },
+          "volumes": {
+            "maxItems": 1000,
+            "description": "The ids of the volumes the server stores, all of them and no other: their data stays on its disk, out of reach. Left out, a server that stores one is not removed: 409 `node_holds_volumes` names them.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         },
         "required": [
@@ -9996,6 +10142,7 @@
               "node.remove",
               "node.container.remove",
               "application.delete",
+              "volume.remove",
               "backup_target.delete",
               "organization.delete"
             ]
@@ -12489,6 +12636,7 @@
               "image_volume_undeclared",
               "egress_unguarded",
               "container_name_taken",
+              "volume_in_use",
               "volume_missing",
               "upgrade_dev_build",
               "upgrade_not_newer",
@@ -12594,6 +12742,78 @@
           "truncated"
         ]
       },
+      "VolumeRemovalDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "failed"
+            ],
+            "description": "`requested` until the server answers; `failed` can be asked again."
+          },
+          "askedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "malformed_request",
+              "unsupported_action",
+              "stale_lease_epoch",
+              "invalid_input",
+              "idempotency_conflict",
+              "deadline_exceeded",
+              "action_failed",
+              "registry_denied",
+              "image_not_found",
+              "registry_unreachable",
+              "registry_untrusted",
+              "disk_full",
+              "image_volume_undeclared",
+              "egress_unguarded",
+              "container_name_taken",
+              "volume_in_use",
+              "volume_missing",
+              "upgrade_dev_build",
+              "upgrade_not_newer",
+              "upgrade_unit_outdated",
+              "upgrade_unverified",
+              "upgrade_unavailable",
+              "upgrade_in_progress",
+              "build_failed",
+              "build_timeout",
+              "builder_unavailable",
+              "database_not_ready",
+              "database_missing",
+              "copy_running",
+              "dump_failed",
+              "copy_interrupted",
+              "storage_refused",
+              "storage_full",
+              "storage_unreachable",
+              "storage_untrusted",
+              "storage_address_refused",
+              "transfer_unsigned",
+              "transfer_refused",
+              "archive_too_large",
+              "unknown",
+              null
+            ],
+            "description": "Why it failed."
+          }
+        },
+        "required": [
+          "state",
+          "askedAt",
+          "reason"
+        ]
+      },
       "VolumeDto": {
         "type": "object",
         "properties": {
@@ -12651,6 +12871,21 @@
             ],
             "format": "date-time",
             "description": "Since when no release mounts it; null while the application uses it."
+          },
+          "serverRemoved": {
+            "type": "boolean",
+            "description": "Its server was removed: the data stays on its disk, out of reach. Removing the volume then only forgets it."
+          },
+          "removal": {
+            "description": "The removal of its data, once asked; the volume goes when it succeeds.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolumeRemovalDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -12662,7 +12897,9 @@
           "usedBytes",
           "measuredAt",
           "usage",
-          "detachedAt"
+          "detachedAt",
+          "serverRemoved",
+          "removal"
         ]
       },
       "VolumeListDto": {
@@ -13100,6 +13337,21 @@
             "format": "date-time",
             "description": "Since when no release mounts it; null while the application uses it."
           },
+          "serverRemoved": {
+            "type": "boolean",
+            "description": "Its server was removed: the data stays on its disk, out of reach. Removing the volume then only forgets it."
+          },
+          "removal": {
+            "description": "The removal of its data, once asked; the volume goes when it succeeds.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolumeRemovalDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "application": {
             "description": "The application that uses it; null for a database, or once it is deleted.",
             "anyOf": [
@@ -13139,6 +13391,8 @@
           "measuredAt",
           "usage",
           "detachedAt",
+          "serverRemoved",
+          "removal",
           "application",
           "database",
           "project",
@@ -13163,6 +13417,35 @@
         "required": [
           "items",
           "truncated"
+        ]
+      },
+      "RemoveVolumeDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Confirmation token for `volume.remove` on this volume (SPEC 3.6)."
+          }
+        },
+        "required": [
+          "confirmation"
+        ]
+      },
+      "VolumeRemovalAskedDto": {
+        "type": "object",
+        "properties": {
+          "actionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The agent action that removes the data; null when its server was removed: only the record is gone, and the data stays on its disk."
+          }
+        },
+        "required": [
+          "actionId"
         ]
       },
       "OpenExecSessionDto": {

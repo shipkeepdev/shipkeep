@@ -19,6 +19,10 @@ export const CONFIRMABLE_ACTIONS = {
   'node.container.remove': { permission: 'node.manage', scope: 'organization' },
   // The target is the application id; the permission is checked on its environment.
   'application.delete': { permission: 'environment.update', scope: 'environment' },
+  // A volume's data (ADR 0038, section 8): the target is the volume's id, the name typed the
+  // volume's. Once it is spent, the control plane signs the one the server checks, which names the
+  // volume in Docker (AgentConfirmations).
+  'volume.remove': { permission: 'volume.delete', scope: 'environment' },
   // A backup target (ADR 0038, section 6): its identity goes with it, and only the recovery key
   // reads what its bucket holds. Checked by the control plane only.
   'backup_target.delete': { permission: 'organization.update', scope: 'organization' },
