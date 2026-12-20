@@ -1,5 +1,6 @@
 import type { Secret } from '@shipkeep/domain';
 
+import type { Backup } from '../domain/backup';
 import type {
   BackupCredentials,
   BackupKeyPair,
@@ -112,6 +113,56 @@ export interface BackupStorage {
     parts: { readonly first: number; readonly count: number },
     validForSeconds: number,
   ): Promise<{ readonly number: number; readonly url: Secret }[]>;
+}
+
+/** The path of a database, as the API names it. */
+export interface BackedUpDatabase {
+  readonly organizationId: string;
+  readonly projectId: string;
+  readonly environmentId: string;
+  readonly databaseId: string;
+}
+/** What a step of a backup writes; what it leaves out stays as it was. */
+export type BackupChange = Partial<
+  Pick<
+    Backup,
+    | 'state'
+    | 'failure'
+    | 'attempt'
+    | 'objectKey'
+    | 'cancelledAt'
+    | 'retryAt'
+    | 'operationId'
+    | 'actionId'
+    | 'uploadId'
+    | 'partSizeBytes'
+    | 'sizeBytes'
+    | 'sha256'
+    | 'parts'
+    | 'endedAt'
+  >
+>;
+export const BACKUP_STORE = Symbol('BackupStore');
+/** Every method runs inside `runTenant` for the organization. */
+export interface BackupStore {
+  /** Records a backup with the random bytes of its first line, which the store encrypts. */
+  insert(backup: Backup, secret: Secret): Promise<void>;
+  /** The backup, which nobody else changes until the transaction ends. */
+  lock(id: string): Promise<Backup | undefined>;
+  find(database: BackedUpDatabase, id: string): Promise<Backup | undefined>;
+  /** The database's latest backups, the last one first. */
+  list(database: BackedUpDatabase, limit: number): Promise<Backup[]>;
+  /** Whether a backup of the database has not ended. */
+  underway(databaseId: string): Promise<boolean>;
+  /** Whether a backup to the target has not ended. */
+  usesTarget(targetId: string): Promise<boolean>;
+  /** The size of the last archive made of the database. */
+  lastSize(databaseId: string): Promise<number | undefined>;
+  /** The backup whose copy is that very action, and who runs it. */
+  byAction(actionId: string): Promise<Backup | undefined>;
+  change(id: string, change: BackupChange, now: Date): Promise<void>;
+  /** The random bytes, decrypted, in hexadecimal. */
+  secret(backup: Pick<Backup, 'id' | 'organizationId'>): Promise<Secret>;
 }
 
 export const BACKUP_KEY_GENERATOR = Symbol('BackupKeyGenerator');
