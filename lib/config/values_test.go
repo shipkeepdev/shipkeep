@@ -37,6 +37,22 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 				{Path: "/deploy/drain_timeout", Message: "is too long to be counted"},
 			},
 		},
+		"every text the agent refuses": {
+			"  command: [serve, \"a\\0b\"]\n  healthcheck:\n    path: //a b\nrelease:\n  command: [" + strings.Repeat("é", 2049) + "]\n  timeout: 61m\nenv:\n  B: \"\\0\"\n  A: " + strings.Repeat("é", 16385) + "\ndomains: [a.example.com, example.xn--p1ai]\n",
+			[]config.Issue{
+				{Path: "/run/command/1", Message: "must be at most 4096 bytes, without a NUL"},
+				{Path: "/release/command/0", Message: "must be at most 4096 bytes, without a NUL"},
+				{Path: "/env/A", Message: "must be at most 32768 bytes, without a NUL"},
+				{Path: "/env/B", Message: "must be at most 32768 bytes, without a NUL"},
+				{Path: "/run/healthcheck/path", Message: "must be at most 2048 bytes, start with one slash, and have no space, # or backslash"},
+				{Path: "/release/timeout", Message: "must be between 1s and 1h"},
+				{Path: "/domains/1", Message: "must end with letters only, as in example.com"},
+			},
+		},
+		"a release timeout too long to be counted is said once": {
+			"release:\n  command: [migrate]\n  timeout: " + endless + "\n",
+			[]config.Issue{{Path: "/release/timeout", Message: "is too long to be counted"}},
+		},
 		"a variable declared twice": {
 			"env:\n  LOG_LEVEL: info\n  TOKEN: x\nsecrets: [TOKEN, API_KEY]\ndatabases:\n  - { ref: orders-db, env: LOG_LEVEL }\n  - { ref: orders-db, env: API_KEY }\n  - { ref: orders-db, env: URL }\n  - { ref: orders-db, env: URL }\n",
 			[]config.Issue{
@@ -149,6 +165,44 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 			t.Parallel()
 			if _, err := config.Load([]byte(valueDocument + extra)); err != nil {
 				t.Fatalf("Load() error = %v", err)
+			}
+		})
+	}
+}
+
+// What a build takes (issue #728): the schema's path rules let through more than the agent does.
+func TestABuildTheAgentWouldRefuse(t *testing.T) {
+	t.Parallel()
+	const path = "must be at most 255 characters, in parts of letters, digits and . _ @ + -, none of which starts with a dot"
+	tests := map[string]struct {
+		build string
+		want  []config.Issue
+	}{
+		"hidden parts": {"  context: .docker/api\n  dockerfile: api/.hidden/Dockerfile\n", []config.Issue{
+			{Path: "/build/context", Message: path}, {Path: "/build/dockerfile", Message: path},
+		}},
+		"a space and a letter outside ASCII": {"  context: my app\n  dockerfile: déploiement/Dockerfile\n", []config.Issue{
+			{Path: "/build/context", Message: path}, {Path: "/build/dockerfile", Message: path},
+		}},
+		"256 characters": {"  context: " + strings.Repeat("a/", 127) + "aa\n", []config.Issue{{Path: "/build/context", Message: path}}},
+		"a value of too many bytes": {
+			"  args:\n    LABEL: " + strings.Repeat("é", 2049) + "\n",
+			[]config.Issue{
+				{Path: "/build/args/LABEL", Message: "must be at most 4096 bytes, without a NUL"},
+			},
+		},
+		"255 characters, with parts the control plane drops": {"  context: ./" + strings.Repeat("a/", 126) + "a\n  dockerfile: .//Dockerfile.prod\n", nil},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := config.Load([]byte(strings.Replace(valueDocument, "  type: dockerfile\n", "  type: dockerfile\n"+test.build, 1)))
+			var invalid *config.ValidationError
+			if errors.As(err, &invalid) != (test.want != nil) {
+				t.Fatalf("Load: %v", err)
+			}
+			if test.want != nil && !reflect.DeepEqual(invalid.Issues, test.want) {
+				t.Fatalf("got %v, want %v", invalid.Issues, test.want)
 			}
 		})
 	}

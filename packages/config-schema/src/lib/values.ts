@@ -94,6 +94,11 @@ function volumeIssues(config: ShipkeepConfig): ConfigIssue[] {
         path: `${at}/path`,
         message: 'must be outside /proc, /sys, /dev, /etc, /run and /var/run',
       });
+    else if (!printable(path, TEXT_LIMITS.mountBytes))
+      issues.push({
+        path: `${at}/path`,
+        message: 'must be at most 1024 bytes of visible characters',
+      });
     else if (paths.has(path)) issues.push({ path: `${at}/path`, message: 'is already mounted' });
     const size = volume.size === undefined ? undefined : sizeInBytes(volume.size);
     if (
@@ -169,6 +174,93 @@ export function valueIssues(config: ShipkeepConfig): ConfigIssue[] {
     if (value !== undefined && !Number.isSafeInteger(durationInMs(value)))
       issues.push({ path, message: 'is too long to be counted' });
   if (check) issues.push(...healthCheckIssues(check));
+  issues.push(...textIssues(config));
+  return issues;
+}
+
+/** What the agent takes of a container, a build and a probe (SPEC 3.3), texts in bytes. */
+const TEXT_LIMITS = {
+  variables: 256,
+  argumentBytes: 4096,
+  envValueBytes: 32 * 1024,
+  buildArgBytes: 4096,
+  buildPathBytes: 255,
+  mountBytes: 1024,
+  probeBytes: 2048,
+  minReleaseMs: 1_000,
+  maxReleaseMs: 3_600_000,
+} as const;
+
+/** A part of a path inside the repository, as the agent takes it (ADR 0030). */
+const BUILD_PATH_PART = /^[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*$/;
+/** The last label of a domain the agent routes. */
+const TOP_LEVEL = /\.[a-z]{2,63}$/;
+/** Go's unicode.IsPrint: letters, marks, numbers, punctuation, symbols and the ASCII space. */
+const PRINTABLE = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]*$/u;
+
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+const fits = (text: string, limit: number) => bytes(text) <= limit && !text.includes('\0');
+const printable = (text: string, limit: number) => bytes(text) <= limit && PRINTABLE.test(text);
+const sorted = (values: Readonly<Record<string, unknown>> | undefined) =>
+  Object.entries(values ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
+
+/**
+ * Whether the agent takes a path inside the repository, once the control plane has dropped its empty
+ * and `.` parts.
+ */
+function buildPath(written: string): boolean {
+  return (
+    bytes(written) <= TEXT_LIMITS.buildPathBytes &&
+    written.split('/').every((part) => part === '' || part === '.' || BUILD_PATH_PART.test(part))
+  );
+}
+
+/**
+ * The texts that the agent would refuse at every deployment (SPEC 3.3). The schema counts
+ * characters, and the agent counts bytes.
+ */
+function textIssues(config: ShipkeepConfig): ConfigIssue[] {
+  const issues: ConfigIssue[] = [];
+  const say = (path: string, message: string) => issues.push({ path, message });
+  for (const field of ['context', 'dockerfile'] as const) {
+    const written = config.build?.[field];
+    if (written !== undefined && !buildPath(written))
+      say(
+        `/build/${field}`,
+        'must be at most 255 characters, in parts of letters, digits and . _ @ + -, none of which starts with a dot',
+      );
+  }
+  for (const [name, value] of sorted(config.build?.args))
+    if (!fits(String(value), TEXT_LIMITS.buildArgBytes))
+      say(`/build/args/${name}`, 'must be at most 4096 bytes, without a NUL');
+  for (const field of ['run', 'release'] as const)
+    for (const [index, argument] of (config[field]?.command ?? []).entries())
+      if (!fits(argument, TEXT_LIMITS.argumentBytes))
+        say(`/${field}/command/${String(index)}`, 'must be at most 4096 bytes, without a NUL');
+  const env = sorted(config.env);
+  for (const [name, value] of env)
+    if (!fits(String(value), TEXT_LIMITS.envValueBytes))
+      say(`/env/${name}`, 'must be at most 32768 bytes, without a NUL');
+  const variables = env.length + (config.secrets?.length ?? 0) + (config.databases?.length ?? 0);
+  if (variables > TEXT_LIMITS.variables)
+    say('', 'has more than 256 variables in env, secrets and databases together');
+  const probe = config.run?.healthcheck?.path;
+  if (
+    probe !== undefined &&
+    (probe.startsWith('//') || /[ #\\]/.test(probe) || !printable(probe, TEXT_LIMITS.probeBytes))
+  )
+    say(
+      '/run/healthcheck/path',
+      'must be at most 2048 bytes, start with one slash, and have no space, # or backslash',
+    );
+  const timeout = config.release?.timeout;
+  const ms = timeout === undefined ? TEXT_LIMITS.minReleaseMs : durationInMs(timeout);
+  // One too long to be counted is said already.
+  if (Number.isSafeInteger(ms) && (ms < TEXT_LIMITS.minReleaseMs || ms > TEXT_LIMITS.maxReleaseMs))
+    say('/release/timeout', 'must be between 1s and 1h');
+  for (const [index, domain] of (config.domains ?? []).entries())
+    if (!TOP_LEVEL.test(domain))
+      say(`/domains/${String(index)}`, 'must end with letters only, as in example.com');
   return issues;
 }
 

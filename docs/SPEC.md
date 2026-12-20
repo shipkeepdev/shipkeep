@@ -114,6 +114,14 @@ compose:
   - `resources.memory` below `6Mi`: Docker refuses less.
   - A duration the pipeline reads (`run.healthcheck.interval`, `timeout` and `start_period`, `release.timeout`, `deploy.drain_timeout`) that is too long to be counted.
   - A `run.healthcheck` the agent refuses (section 3.3): an `interval` outside 1 s to 1 min, a `timeout` outside 100 ms to 1 min, a `start_period` above 10 min, or a `timeout` (2 s by default) longer than the `interval` (5 s by default).
+  - A text the agent refuses (section 3.3), which counts bytes where the schema counts characters (#728):
+    - `build.context` and `build.dockerfile` above 255 characters, or with a part that starts with a dot or holds anything but ASCII letters, digits and `._@+-`. Empty and `.` parts are dropped before the agent reads them;
+    - a value of `build.args` above 4096 bytes;
+    - an item of `run.command` or `release.command` above 4096 bytes, an `env` value above 32 KiB, and a NUL in any of these;
+    - `run.healthcheck.path` above 2048 bytes, starting with `//`, or with a space, `#`, `\` or a character that does not print;
+    - `volumes[].path` above 1024 bytes, or with a character that does not print;
+    - a domain whose last label is not letters only.
+  - `release.timeout` outside 1 s to 1 h, and more than 256 variables in `env`, `secrets` and `databases` together.
   - `scale.replicas` above 1 with a non-empty `volumes` (ADR 0038): a volume lives on one server, and two containers writing the same files would corrupt them.
   - `deploy.strategy: rolling` with a non-empty `volumes`, for the same reason: two releases would write the same files.
   - `volumes[].size` below `64Mi` or above `16Ti`.
@@ -128,8 +136,8 @@ compose:
   - `disk` (default `1Gi`, between `64Mi` and `1Ti`) is the size each container's writable layer may reach. It is not reserved by placement. The agent measures it and stops a container above it, with the reason `disk_limit` (ADR 0022).
   - `run.read_only_root: true` runs each container with a read-only root filesystem and a `64Mi` tmpfs at `/tmp`, which counts in its memory: it then writes only there and to its volumes. Off by default.
   - The release task runs under the same limits. It needs no reservation of its own: it runs on the first replica's node before that replica starts, in the room already reserved for it.
-- The control plane refuses what the schema describes but no deployment applies yet, on save and again on deploy (`unsupported_config_field`, with the field's JSON pointer), rather than ignore it. Refused for now: `previews` unless `enabled: false`, and `deploy.keep_images`. Each is accepted again when the feature that applies it lands.
-- Domains: valid hostnames, max 50 per app, wildcard only with DNS-01 configured.
+- The control plane refuses what the schema describes but no deployment applies yet, on save and again on deploy (`unsupported_config_field`, with the field's JSON pointer), rather than ignore it. Refused for now: `previews` unless `enabled: false`, `deploy.keep_images`, and `scale.placement.labels`, since nothing gives a server labels yet. Each is accepted again when the feature that applies it lands.
+- Domains: valid hostnames, max 32 per app (what one route of the agent takes), wildcard only with DNS-01 configured.
 - Volumes: at most 15 per app, since the agent mounts at most 16 things and a read-only root takes one. Paths are absolute, at most 1024 characters, without `..`, and not under `/proc`, `/sys`, `/dev`, `/etc`, `/run` or `/var/run`.
 - `volumes[].backup` (ADR 0038, section 6; section 10 below): `schedule`, five fields in UTC, at most every 15 minutes and due within a year (400 `invalid_backup_schedule`, with the field); `keep`, from 1 to 365, 14 by default; `pause`, `false` by default. Saving or deploying it without a backup target answers 409 `backup_target_missing`: a backup that never runs must not look like one.
   - `size` (default `5Gi`, between `64Mi` and `16Ti`) is the room the server keeps for the volume (ADR 0038, section 9), which placement reserves until the volume has filled it (section 6). Docker's local volumes have no size limit, so it is not one either: a volume may pass it, and nothing is stopped for it.
@@ -1633,7 +1641,6 @@ ADR 0037, section 9 (#711). For an installation that offers its service to other
 
 - Resource limits (issue #301). Reservations equal limits, so with the defaults a node runs as many applications as it has CPUs, unless they declare less. Still open:
   - a reservation smaller than the limit, quotas per environment, and capacity kept back for the node's own services (agent, Caddy, Docker);
-  - health check and release durations outside what the agent accepts, for example a release timeout above one hour, pass validation and fail when that step runs;
   - containers created before the limits became mandatory keep running without them, with a reservation of zero, until their application is deployed again.
 
 - `recreate` (ADR 0038, section 5.1): a deployment that ends while the new release's server is out of reach does not start the previous release elsewhere, since nobody can tell that the new one stopped. The application shows the maintenance page until that server answers or is removed. Fencing (ADR 0008) would let the previous release start again without it.

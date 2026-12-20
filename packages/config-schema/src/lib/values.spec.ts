@@ -221,6 +221,85 @@ describe('valueIssues', () => {
     ).toEqual([]);
   });
 
+  // The same texts as lib/config/values_test.go, with the same answers.
+  it('refuses every text the agent refuses, counting bytes as it does', () => {
+    expect(
+      valueIssues({
+        version: 1,
+        name: 'api',
+        build: { type: 'dockerfile' },
+        run: { port: 3000, command: ['serve', 'a\0b'], healthcheck: { path: '//a b' } },
+        release: { command: ['é'.repeat(2049)], timeout: '61m' },
+        env: { B: '\0', A: 'é'.repeat(16_385) },
+        domains: ['a.example.com', 'example.xn--p1ai'],
+      }),
+    ).toEqual([
+      { path: '/run/command/1', message: 'must be at most 4096 bytes, without a NUL' },
+      { path: '/release/command/0', message: 'must be at most 4096 bytes, without a NUL' },
+      { path: '/env/A', message: 'must be at most 32768 bytes, without a NUL' },
+      { path: '/env/B', message: 'must be at most 32768 bytes, without a NUL' },
+      {
+        path: '/run/healthcheck/path',
+        message:
+          'must be at most 2048 bytes, start with one slash, and have no space, # or backslash',
+      },
+      { path: '/release/timeout', message: 'must be between 1s and 1h' },
+      { path: '/domains/1', message: 'must end with letters only, as in example.com' },
+    ]);
+  });
+
+  it('refuses a build the agent would refuse (#728)', () => {
+    const issues = (build: object) =>
+      valueIssues({
+        version: 1,
+        name: 'api',
+        build: { type: 'dockerfile', ...build },
+        run: { port: 3000 },
+      });
+    const refused = [
+      {
+        path: '/build/context',
+        message:
+          'must be at most 255 characters, in parts of letters, digits and . _ @ + -, none of which starts with a dot',
+      },
+      {
+        path: '/build/dockerfile',
+        message:
+          'must be at most 255 characters, in parts of letters, digits and . _ @ + -, none of which starts with a dot',
+      },
+    ];
+    expect(issues({ context: '.docker/api', dockerfile: 'api/.hidden/Dockerfile' })).toEqual(
+      refused,
+    );
+    expect(issues({ context: 'my app', dockerfile: 'déploiement/Dockerfile' })).toEqual(refused);
+    expect(issues({ context: `${'a/'.repeat(127)}aa` })).toEqual([refused[0]]);
+    expect(issues({ args: { LABEL: 'é'.repeat(2049) } })).toEqual([
+      { path: '/build/args/LABEL', message: 'must be at most 4096 bytes, without a NUL' },
+    ]);
+    expect(issues({ context: `./${'a/'.repeat(126)}a`, dockerfile: './/Dockerfile.prod' })).toEqual(
+      [],
+    );
+  });
+
+  it('counts the variables of env, secrets and databases together', () => {
+    const named = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, index) => `${prefix}${String(index)}`);
+    const of = (secrets: number) =>
+      valueIssues({
+        version: 1,
+        name: 'api',
+        build: { type: 'dockerfile' },
+        run: { port: 3000 },
+        env: Object.fromEntries(named('E', 150).map((name) => [name, 'x'])),
+        secrets: named('S', secrets),
+        databases: [{ ref: 'orders-db', env: 'URL' }],
+      });
+    expect(of(105)).toEqual([]);
+    expect(of(106)).toEqual([
+      { path: '', message: 'has more than 256 variables in env, secrets and databases together' },
+    ]);
+  });
+
   it('is part of the validation every consumer runs', () => {
     expect(validateShipkeepConfig({ ...base, resources: { memory: '5Mi' } })).toEqual({
       ok: false,
