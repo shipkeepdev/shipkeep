@@ -28,11 +28,19 @@ export interface StoredDatabase {
    */
   readonly formerServers: readonly { readonly id: string; readonly name: string }[];
 }
-/** A restore in place runs beside it, or takes over: nothing else changes the database meanwhile. */
+/** A restore in place that has not ended. */
 export function restoringInPlace({
   restore,
 }: Pick<StoredDatabase, 'restore'>): Restore | undefined {
   return restore?.inPlace && restore.endedAt === null ? restore : undefined;
+}
+/**
+ * One that runs beside the database, or takes over: nothing else changes the database meanwhile.
+ * Once the restored data serves, only its applications are still to follow.
+ */
+export function beingReplaced(stored: Pick<StoredDatabase, 'restore'>): boolean {
+  const restore = restoringInPlace(stored);
+  return restore !== undefined && restore.state !== 'redeploying';
 }
 /** It was created from a backup, and does not hold it yet: it is restored before it serves. */
 export function unrestored({ restore }: Pick<StoredDatabase, 'restore'>): boolean {
@@ -159,8 +167,11 @@ export interface DatabasePlaces {
   leaving(databaseId: string): Promise<LeavingContainer[]>;
   /** It is gone, or its server was removed and is asked nothing. */
   left(allocationId: string, now: Date): Promise<void>;
-  /** The databases with a container to end on that server. */
-  leavingFrom(nodeId: string): Promise<string[]>;
+  /**
+   * The databases that may wait for that server: those with a container to end there, and those
+   * whose last restore left applications on a server that did not answer, whichever it was.
+   */
+  waitingFor(nodeId: string): Promise<string[]>;
 }
 
 export interface LoginTarget {

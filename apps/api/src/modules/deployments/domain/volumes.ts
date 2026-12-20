@@ -34,6 +34,18 @@ interface Named {
   readonly id: string;
   readonly name: string;
 }
+/**
+ * What a restore has to do with a volume that nothing serves from: it `fills` it now, it `failed`
+ * and left it, or it `replaced` it with the restored data (ADR 0038, section 7).
+ */
+export const VOLUME_RESTORES = ['fills', 'failed', 'replaced'] as const;
+export interface VolumeRestore {
+  readonly what: (typeof VOLUME_RESTORES)[number];
+  readonly backupId: string;
+  /** When it ended, or was asked while it runs. */
+  readonly at: Date;
+}
+
 /** A volume with whose it is, as its server's page and the Overview show it. */
 export interface OwnedVolume extends StoredVolume {
   /** Both null once the one it belonged to is deleted: it is then detached. */
@@ -41,6 +53,8 @@ export interface OwnedVolume extends StoredVolume {
   readonly database: Named | null;
   readonly project: Named;
   readonly environment: Named;
+  /** Why it is there, when a restore left it detached; null for any other. */
+  readonly restore: VolumeRestore | null;
 }
 
 /** One of a release's `volumes`, as its containers mount it. */

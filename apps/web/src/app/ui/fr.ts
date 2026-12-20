@@ -2301,6 +2301,7 @@ export const FR: Readonly<Record<string, string>> = {
   releasing: 'release',
   removed: 'retiré',
   'renews in': 'renouvelé dans',
+  restore: 'restauration',
   'restore from backup': 'restauration depuis sauvegarde',
   'restored ok': 'restaurée ok',
   'retry SMTP 1/3 · reminder-8781': 'retry SMTP 1/3 · relance-8781',
