@@ -973,6 +973,14 @@ model Database {
   previousImage            String?         @map("previous_image") @db.VarChar(512)
   /// Why the last update was undone, until the next one.
   updateFailure            String?         @map("update_failure") @db.VarChar(512)
+  /// Set while a resize is under way: the size it goes back to when the new container does not run.
+  previousCpuMillis        Int?            @map("previous_cpu_millis")
+  previousMemoryBytes      BigInt?         @map("previous_memory_bytes")
+  previousDiskBytes        BigInt?         @map("previous_disk_bytes")
+  /// Why the last resize was undone, until the next one.
+  resizeFailure            String?         @map("resize_failure") @db.VarChar(512)
+  /// The disk it was created with, once it has another: what an engine reads once follows that one.
+  createdDiskBytes         BigInt?         @map("created_disk_bytes")
   /// The rotation under way, or the last one, removes the old password before anything else.
   rotationCuts             Boolean         @default(false) @map("rotation_cuts")
   /// Why the last rotation did not finish, until the next one.

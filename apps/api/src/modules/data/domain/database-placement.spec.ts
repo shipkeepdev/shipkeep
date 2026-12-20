@@ -1,4 +1,5 @@
-import { type DatabaseServer, placeDatabase } from './database-placement';
+import type { DatabaseSize } from './database';
+import { assertRoomToGrow, type DatabaseServer, placeDatabase } from './database-placement';
 
 const GiB = 2 ** 30;
 const server = (name: string, overrides: Partial<DatabaseServer> = {}): DatabaseServer => ({
@@ -116,5 +117,64 @@ describe('the server of a new database (ADR 0038)', () => {
       code: 'database_not_placed',
       message: expect.stringMatching(/add one on the Servers page/) as string,
     });
+  });
+});
+
+describe('the room a database grows in (#814)', () => {
+  /** Its own gigabyte of memory is among what its server has reserved. */
+  const full = (overrides: Partial<DatabaseServer> = {}) =>
+    server('edge-1', {
+      reserved: { cpuMillis: 3000, memoryBytes: 7 * GiB },
+      diskFreeBytes: 20 * GiB,
+      ...overrides,
+    });
+  const grow = (
+    change: Partial<DatabaseSize>,
+    on: DatabaseServer | null = full(),
+    usedBytes: number | null = 4 * GiB,
+  ) => {
+    try {
+      const volume = { id: 'v1', usedBytes };
+      assertRoomToGrow(database, { ...database, ...change }, volume, on ?? undefined, 'edge-1');
+      return 'fits';
+    } catch (error: unknown) {
+      const { code, details } = error as { code: string; details: { servers: unknown } };
+      expect(code).toBe('database_not_placed');
+      return details.servers;
+    }
+  };
+  const refused = (reason: string) => [{ name: 'edge-1', reason }];
+
+  it('is what its server has left, and what it already has there', () => {
+    expect(grow({ memoryBytes: 2 * GiB })).toBe('fits');
+    expect(grow({ memoryBytes: 2 * GiB + 1 })).toEqual(refused('memory'));
+    expect(grow({ cpuMillis: 2000 })).toBe('fits');
+    expect(grow({ cpuMillis: 2001 })).toEqual(refused('cpu'));
+  });
+
+  it('is, on the disk, what its volume did not have, and nothing for its container', () => {
+    // 20 GiB free, 2 of margin, and what the volumes there have not used yet, its own 6 included.
+    const promised = { diskReservedBytes: 10 * GiB };
+    expect(grow({ diskBytes: 18 * GiB }, full(promised))).toBe('fits');
+    expect(grow({ diskBytes: 18 * GiB + 1 }, full(promised))).toEqual(refused('disk'));
+    // Another container writes a layer of its own.
+    expect(grow({ diskBytes: 18 * GiB, cpuMillis: 2000 }, full(promised))).toEqual(refused('disk'));
+    // Never measured: all of it is still promised.
+    expect(grow({ diskBytes: 18 * GiB }, full(promised), null)).toBe('fits');
+  });
+
+  it('is given to one past its size, which is what reopens its server', () => {
+    const closed = full({ volumeOverSize: true });
+    expect(grow({ diskBytes: 16 * GiB }, closed, 12 * GiB)).toBe('fits');
+    expect(grow({ memoryBytes: 2 * GiB }, closed, 12 * GiB)).toBe('fits');
+  });
+
+  it('is asked of a server that answers, and never to give some back', () => {
+    const away = full({ status: 'down' });
+    expect(grow({ diskBytes: 11 * GiB }, away)).toEqual(refused('not_ready'));
+    expect(grow({ memoryBytes: GiB / 2, diskBytes: 5 * GiB }, away)).toBe('fits');
+    const over = full({ reserved: { cpuMillis: 9000, memoryBytes: 9 * GiB }, diskFreeBytes: 0 });
+    expect(grow({ cpuMillis: 500 }, over)).toBe('fits');
+    expect(grow({ cpuMillis: 2000 }, null)).toEqual(refused('not_allowed'));
   });
 });

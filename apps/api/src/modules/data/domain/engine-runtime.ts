@@ -35,8 +35,11 @@ export interface EngineRuntime {
    * (`administered`).
    */
   readonly env: (database: string) => readonly { readonly name: string; readonly value: string }[];
-  /** The engine's own command, with the settings of its size; none for the image's own. */
-  readonly command: (memoryBytes: number, diskBytes: number) => readonly string[];
+  /**
+   * The engine's own command, with the settings of its size; none for the image's own. The disk is the
+   * one the database was created with, for a setting that the engine reads with an empty volume alone.
+   */
+  readonly command: (memoryBytes: number, createdDiskBytes: number) => readonly string[];
   /** The size of /dev/shm, where Docker gives 64 MiB; undefined for Docker's. */
   readonly sharedMemoryBytes: (memoryBytes: number) => number | undefined;
   /** What a rotation adds beside what is in use: another login, or another password of the same. */
@@ -225,7 +228,7 @@ const MONGODB: EngineRuntime = {
   dataPath: () => '/data/db',
   emptyPath: '/data/configdb',
   env: () => [],
-  command: (_memoryBytes, diskBytes) => [
+  command: (_memoryBytes, createdDiskBytes) => [
     'mongod',
     // Only a replica set has the oplog that makes a dump of one instant.
     '--replSet',
@@ -234,8 +237,9 @@ const MONGODB: EngineRuntime = {
     '--keyFile',
     '/data/db/shipkeep.key',
     '--bind_ip_all',
+    // MongoDB makes it with its first start, and no later value changes it.
     '--oplogSize',
-    String(oplogMegabytes(diskBytes)),
+    String(oplogMegabytes(createdDiskBytes)),
     // Without a line for each connection.
     '--quiet',
   ],

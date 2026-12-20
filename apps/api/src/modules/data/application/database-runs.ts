@@ -22,9 +22,11 @@ import { MAX_ACTION_LIFETIME_MS } from '../../fleet/domain/agent-action';
 import {
   type Database,
   type DatabasePlace,
+  type DatabaseSize,
   isUnderway,
   operationKey,
   outcomeOf,
+  sizeOf,
   VOLUME_NAME,
 } from '../domain/database';
 import { CONFIRMATION_PASSED, type DeletionStep, planDeletion } from '../domain/database-deletion';
@@ -205,8 +207,10 @@ export class DatabaseRuns {
           step === 'configure'
             ? await this.logins.list({ ...database, databaseId: database.id })
             : [];
-        const image = (decision.previous && database.previousImage) || database.image;
-        const placed = { database: { ...database, image }, place, zone, routed };
+        const asBefore = decision.previous
+          ? { image: database.previousImage ?? database.image, ...database.previousSize }
+          : {};
+        const placed = { database: { ...database, ...asBefore }, place, zone, routed };
         const administrator =
           step === 'configure' ? await this.store.administrator(database) : undefined;
         const action = databaseAction(step, placed, logins, administrator);
@@ -424,6 +428,18 @@ export class DatabaseRuns {
       const updateFailure = undone?.slice(0, MAX_FAILURE) ?? null;
       update = { image, previousImage: null, updateFailure };
     }
+    let resize:
+      { size: DatabaseSize; previousSize: null; resizeFailure: string | null } | undefined;
+    if (database.state === 'resizing') {
+      if (failure === null) what = undone === undefined ? 'resized' : 'resize_undone';
+      // One that did not hold leaves the size it had before, for the next start too.
+      const size = sizeOf((reason !== undefined && database.previousSize) || database);
+      resize = {
+        size,
+        previousSize: null,
+        resizeFailure: undone?.slice(0, MAX_FAILURE) ?? null,
+      };
+    }
     const restored = database.state === 'restoring' ? restore : null;
     if (restored && failure === null) what = 'restored';
     const rotating = database.state === 'rotating' && failure === null;
@@ -432,6 +448,7 @@ export class DatabaseRuns {
       state,
       failure: failure?.slice(0, MAX_FAILURE) ?? null,
       ...update,
+      ...resize,
       ...(rotating
         ? {
             rotationFailure: undone?.slice(0, MAX_FAILURE) ?? null,
@@ -441,6 +458,8 @@ export class DatabaseRuns {
     };
     // Moved meanwhile: the next round reads it again.
     if (!(await this.store.move(database, to, now))) return 'continue';
+    // The room of the size that it no longer needs is free.
+    if (resize) await this.store.reserve(database.id, resize.size, now);
     if (restored)
       await this.restores.change(
         restored.id,
@@ -465,6 +484,7 @@ export class DatabaseRuns {
           name: database.name,
           from: database.state,
           ...(update ? { image: update.image } : {}),
+          ...resize?.size,
           ...(restored ? { backupId: restored.backupId } : {}),
           ...(reason === undefined ? {} : { reason }),
         },
@@ -478,7 +498,7 @@ export class DatabaseRuns {
 
 /** What an operation that ended leaves to say, beside its failure. */
 interface Outcome {
-  /** Why an update was undone, or a rotation left unfinished. */
+  /** Why an update or a resize was undone, or a rotation left unfinished. */
   readonly undone?: string;
   readonly problem?: RotationProblem;
   /** Part of a backup may be in the volume. */
