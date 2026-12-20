@@ -45,7 +45,7 @@ describe('choosing when a database is backed up', () => {
     form.read({ cron: '0 2 * * *', keep: 14 });
     expect(form.field('schedule-time')?.value).toBe('05:45');
     form.submit();
-    expect(form.saved).toEqual([{ cron: '45 5 * * *', keep: 30 }]);
+    expect(form.saved).toEqual([{ cron: '45 5 * * *', keep: 30, restoreTests: false }]);
     // Somebody else changed it meanwhile: that one is shown.
     form.read({ cron: '0 4 * * 1', keep: 7 });
     expect(form.field('schedule-every')?.value).toBe('week');
@@ -66,6 +66,6 @@ describe('choosing when a database is backed up', () => {
     }
     form.give('schedule-keep', '365');
     form.submit();
-    expect(form.saved).toEqual([{ cron: '0 */6 * * *', keep: 365 }]);
+    expect(form.saved).toEqual([{ cron: '0 */6 * * *', keep: 365, restoreTests: false }]);
   });
 });

@@ -285,6 +285,7 @@ export class VolumeRestores implements RestoringVolumes, OnModuleInit {
       previousVolumeId: null,
       resumes: false,
       previousStopped: false,
+      servedAt: null,
       actionId: null,
       createdAt: now,
       updatedAt: now,

@@ -275,8 +275,10 @@ describe('the rotation of a database password with PostgreSQL', () => {
     await rotate().expect(200);
     expect(await run()).toBe('wait');
     const [{ password: never }] = await logins();
+    expect(await read()).toMatchObject({ state: 'rotating', rotationImmediate: false });
     expect((await rotate({ immediately: true }).expect(200)).body).toMatchObject({
       state: 'rotating',
+      rotationImmediate: true,
     });
     // One leak, one cut: what comes after it did not leak.
     for (const body of [{}, { immediately: true }])

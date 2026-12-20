@@ -10,8 +10,8 @@
     <span>{{ 'Only owners and administrators of the organization manage its storages.' | t }}</span>
   </div>
 } @else {
-  @if (created(); as added) {
-    <sk-recovery-key [created]="added" (closed)="keySaved()" />
+  @for (added of unsaved(); track added.target.id) {
+    <sk-recovery-key [created]="added" (closed)="keySaved(added.target)" />
   }
   @if (status() === 'failed') {
     <div class="alert flex-wrap items-center justify-between" role="alert">
@@ -236,7 +236,7 @@
           id="backup-target-add"
           type="button"
           class="btn btn-sm"
-          [disabled]="runner.busy() || !usable() || adding()"
+          [disabled]="runner.busy() || !usable() || adding() || unsaved().length > 0"
           (click)="add()"
         >
           <sk-icon name="plus" />{{ 'Add storage' | t }}
@@ -340,18 +340,11 @@
         </button>
       </div>
       <span class="field-hint -mt-1">{{
-        'The test writes a small object in the folder, reads it back and deletes it.' | t
+        'The test writes a small object in the folder, reads it back and deletes it. With a bucket that removes old backups itself, a key that may not delete leaves it there.'
+          | t
       }}</span>
     </form>
   }
-
-  <div class="note text-[12px] text-mute2">
-    <sk-icon name="info-circle" class="text-[15px]" />
-    <span>{{
-      'No backup is made yet: databases and volumes will use these storages in a coming version.'
-        | t
-    }}</span>
-  </div>
 }
 
 <ng-template #naming>
