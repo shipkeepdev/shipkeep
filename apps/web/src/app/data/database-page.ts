@@ -52,7 +52,7 @@ import {
   refusalOf,
   rotationView,
 } from './database-view';
-import { isUnrestored, restoreNotice } from './restore-view';
+import { formerServers, goesOn, isUnrestored, restoreNotice, SERVES } from './restore-view';
 
 type SectionKey =
   'general' | 'connection' | 'backups' | 'storage' | 'limits' | 'logs' | 'metrics' | 'danger';
@@ -176,6 +176,11 @@ export class DatabasePage {
     const failure = this.database()?.failure;
     return failure ? { text: this.sentences(failure), kept: failureSentences(failure).kept } : null;
   });
+  /** Something goes on: it is read again soon. */
+  private readonly soon = computed(() => {
+    const database = this.database();
+    return database !== null && (this.state()?.underway === true || goesOn(database));
+  });
   /** It was created from a backup that it does not hold yet. */
   protected readonly unrestored = computed(() => {
     const database = this.database();
@@ -184,6 +189,15 @@ export class DatabasePage {
   protected readonly restoring = computed(() => {
     const database = this.database();
     return database && restoreNotice(database);
+  });
+  /** Restored data serves in place of other data, which is kept. */
+  protected readonly replaced = computed(() => {
+    const restore = this.database()?.restore;
+    return restore?.inPlace === true && SERVES.has(restore.state);
+  });
+  protected readonly former = computed(() => {
+    const database = this.database();
+    return database && formerServers(database);
   });
   /**
    * What did not hold while the database still runs: an update undone, a password not wholly
@@ -302,7 +316,7 @@ export class DatabasePage {
           void this.refresh();
           if (this.environmentName() === null || this.applications() === null) void this.around();
         },
-        this.state()?.underway ? UNDERWAY_MS : IDLE_MS,
+        this.soon() ? UNDERWAY_MS : IDLE_MS,
       );
       onCleanup(() => {
         clearInterval(timer);
@@ -437,7 +451,7 @@ export class DatabasePage {
   }
 
   /** A failure of the control plane, each of its parts in the interface's language. */
-  private sentences(failure: string): string {
+  protected sentences(failure: string): string {
     const colon = this.i18n.language() === 'fr' ? ' : ' : ': ';
     return failureSentences(failure)
       .sentences.map((parts) => parts.map((part) => this.i18n.t(part)).join(colon))

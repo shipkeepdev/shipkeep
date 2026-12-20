@@ -180,6 +180,34 @@ export class DatabaseApi extends WorkspaceApi {
       ),
     );
   }
+  /**
+   * Restores one of its own backups in place of a database, once the control plane accepted its name
+   * (ADR 0038, section 7). `leavingBehind` is every application that cannot follow it to `serverId`.
+   */
+  async restoreInPlace(
+    environment: EnvironmentRef,
+    databaseId: string,
+    backupId: string,
+    name: string,
+    choice: Omit<Schema<'RestoreInPlaceDto'>, 'confirmation'>,
+  ): Promise<Database> {
+    const { organizationId } = environment;
+    const { token } = await this.required(() =>
+      this.client.POST('/api/v1/organizations/{organizationId}/confirmations', {
+        body: { action: 'database.restore', target: databaseId, name },
+        params: {
+          path: { organizationId },
+          header: { Origin: this.origin, 'X-Shipkeep-CSRF': '' },
+        },
+      }),
+    );
+    return this.required(() =>
+      this.client.POST(`${DATABASE}/backups/{backupId}/restore`, {
+        body: { confirmation: token, ...choice },
+        params: { path: { ...environment, databaseId, backupId } },
+      }),
+    );
+  }
   cancelBackup(environment: EnvironmentRef, databaseId: string, backupId: string): Promise<Backup> {
     return this.required(() =>
       this.client.POST(`${DATABASE}/backups/{backupId}/cancel`, {
