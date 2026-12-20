@@ -26,7 +26,7 @@ import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 import { link, open, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { Decrypter, Encrypter, generateX25519Identity, identityToRecipient } from 'age-encryption';
+import { Decrypter, Encrypter, generateHybridIdentity, identityToRecipient } from 'age-encryption';
 import { z } from 'zod';
 
 export const BACKUP_FORMAT = 'shipkeep-instance-backup';
@@ -40,9 +40,16 @@ const MAX_IDENTITY_BYTES = 8 * 1024;
 const AGE_HEADER = new TextEncoder().encode('age-encryption.org/v1\n');
 /** A Prisma migration directory: a UTC timestamp, then a name. */
 const MIGRATION = /^\d{14}_[a-z0-9_]{1,100}$/;
-/** An age X25519 recipient and identity (Bech32): what every age tool reads. */
-export const RECIPIENT = /^age1[02-9ac-hj-np-z]{58}$/;
-const IDENTITY = /^AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}$/;
+/**
+ * The two kinds of age key pairs (Bech32). `keygen` makes the hybrid one, ML-KEM-768 with X25519: an
+ * archive is kept for years, often in someone else's bucket, and what is copied today must stay
+ * closed to a quantum computer later (#749). X25519 is what `keygen` made until 0.1.0-beta.3: a
+ * server that has such a key still backs up to it, and its archives are still restored.
+ */
+const HYBRID_RECIPIENT = /^age1pq1[02-9ac-hj-np-z]{1952}$/;
+const X25519_RECIPIENT = /^age1[02-9ac-hj-np-z]{58}$/;
+const isRecipient = (text: string) => HYBRID_RECIPIENT.test(text) || X25519_RECIPIENT.test(text);
+const IDENTITY = /^AGE-SECRET-KEY-(?:PQ-)?1[02-9AC-HJ-NP-Z]{58}$/;
 const AUTHENTICATION_BYTES = 32;
 const AUTHENTICATION_INFO = 'shipkeep-instance-backup/1 authentication';
 /** An archive's name: what `backup.sh` names a file or an object, and what its manifest binds. */
@@ -86,19 +93,26 @@ export interface BackupKey {
 }
 
 const backupKeySchema = z
-  .object({ recipient: z.string().regex(RECIPIENT), authentication: z.base64() })
+  .object({ recipient: z.string().refine(isRecipient), authentication: z.base64() })
   .strict();
 
 /** A new identity, for `backup keygen`, and the public key that backups are encrypted to. */
 export async function newIdentity(): Promise<{ identity: string; recipient: string }> {
-  const identity = await generateX25519Identity();
+  const identity = await generateHybridIdentity();
   return { identity, recipient: await identityToRecipient(identity) };
+}
+
+/** Whether a backup key is of the kind `keygen` no longer makes, which is to be replaced (#749). */
+export function isOutdated(key: BackupKey): boolean {
+  return X25519_RECIPIENT.test(key.recipient);
 }
 
 /** The backup key of an identity: what `keygen` leaves on the server, and a restore checks. */
 export async function backupKeyFor(identity: string): Promise<BackupKey> {
   if (!IDENTITY.test(identity))
-    throw new BackupRefusal('The identity is not an age secret key (AGE-SECRET-KEY-1…).');
+    throw new BackupRefusal(
+      'The identity is not an age secret key (AGE-SECRET-KEY-PQ-1… or AGE-SECRET-KEY-1…).',
+    );
   return {
     recipient: await identityToRecipient(identity),
     authentication: new Uint8Array(
@@ -167,10 +181,7 @@ export async function createArchive(input: {
   readonly name: string;
   readonly dump: ReadableStream<Uint8Array>;
 }): Promise<ReadableStream<Uint8Array>> {
-  if (
-    !RECIPIENT.test(input.key.recipient) ||
-    input.key.authentication.length !== AUTHENTICATION_BYTES
-  )
+  if (!isRecipient(input.key.recipient) || input.key.authentication.length !== AUTHENTICATION_BYTES)
     throw new BackupRefusal(
       'The backup key of this server cannot be read: run ./backup.sh keygen.',
     );

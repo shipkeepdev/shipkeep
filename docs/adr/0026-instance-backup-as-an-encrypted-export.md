@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-23
-- Amended: 2026-12-01, the restored database is checked against the manifest and the restore is audited (#568, #579); file archives get the time and a random part in their names (#580)
+- Amended: 2026-12-01, the restored database is checked against the manifest and the restore is audited (#568, #579); file archives get the time and a random part in their names (#580). 2026-12-20, hybrid post-quantum keys (#749)
 
 ## Context
 
@@ -20,11 +20,12 @@ Losing the control plane's server loses the organizations, applications, release
 - Its plaintext is a manifest line (JSON: format, version, creation time, the migration the dumped database is at, the key, the archive's name, and a tag), then a `pg_dump --format=custom` stream. The migration is the database's newest applied one, which `backup.sh create` reads before the dump, not the image's newest: the backup an upgrade takes runs from the new image before its migrations. Manifests of version 3 (#568) carry that migration; versions 1 and 2 named the image's newest, so the database of one taken during an upgrade is behind it. The version is one of the tagged fields, so a version 3 manifest cannot pass as version 2.
 - age authenticates each chunk and the end of the stream, so a changed or cut archive is refused, not restored in part.
 
-**Encrypted to a public key.** `backup keygen` makes an X25519 key pair:
+**Encrypted to a public key.** `backup keygen` makes a hybrid key pair, ML-KEM-768 with X25519 (`age1pq1…`, `AGE-SECRET-KEY-PQ-1…`):
 
 - The identity is kept off the server. Whoever holds it reads every backup and every secret in it.
 - The server keeps a backup key in the `keys` volume, read-only: the public key, and an authentication key derived from the identity (HKDF-SHA256). Neither gives the identity back. Creating a backup needs the server's keys only, which a scheduled upload to S3 will also need.
-- X25519 rather than age's hybrid post-quantum keys: the age tool of current distributions can then read an archive too.
+- Hybrid keys, because an archive holds every secret and is kept for years, often in someone else's bucket: one copied today must stay closed to a quantum computer later. age's authors say that X25519 keys no longer suit such files ([post-quantum warning](https://age-encryption.org/pq-warning)). To open an archive by hand, the age tool must be 1.3 or later, or rage 0.13; some distributions package an earlier one.
+- Until `v0.1.0-beta.3`, `keygen` made X25519 keys, which the age tool of every distribution reads (amended on 2026-12-20, #749). A server that has one keeps backing up to it, so that an upgrade never stops its backups, and each backup says to replace it with `keygen`. The archives it made open with their own identity, as before.
 
 **Authenticated by the server that made it.** age does not say who wrote an archive: anyone who knows the public key can encrypt to it. A forged archive would reach `pg_restore`, which runs its statements as the database owner, and would replace the key-encryption key. So:
 
