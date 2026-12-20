@@ -1,5 +1,7 @@
 import { type Actor, createEvent, type DomainEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
 
+import type { NodeVolume } from './node-volumes';
+
 export function joinTokenIssued(input: {
   organizationId: string;
   tokenId: string;
@@ -223,6 +225,8 @@ export function nodeRemoved(input: {
   name: string;
   /** The confirmation spent; null when the operator deletes the organization (ADR 0037). */
   confirmationId: string | null;
+  /** The volumes it stored, whose data stays on its disk (ADR 0038, section 8). */
+  volumes: readonly NodeVolume[];
   actor: Actor;
 }): DomainEvent {
   return createEvent({
@@ -230,7 +234,11 @@ export function nodeRemoved(input: {
     organizationId: input.organizationId,
     actor: input.actor,
     target: { type: 'node', id: input.nodeId },
-    payload: { name: input.name, confirmationId: input.confirmationId },
+    payload: {
+      name: input.name,
+      confirmationId: input.confirmationId,
+      volumes: input.volumes.map(({ id, name, owner }) => ({ id, name, owner })),
+    },
   });
 }
 

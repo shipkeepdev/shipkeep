@@ -153,7 +153,7 @@ describe('deployments over HTTP', () => {
   });
 
   it('refuses a field no deployment applies, also in a configuration saved before', async () => {
-    const databases = [{ ref: 'ledger-db', env: 'DATABASE_URL' }];
+    const previews = { enabled: true };
     const base = {
       version: 1,
       name: 'ledger',
@@ -161,12 +161,12 @@ describe('deployments over HTTP', () => {
       run: { port: 8080 },
     };
     await fixture
-      .post(`${fixture.environment}/applications`, 'owner', { config: { ...base, databases } })
+      .post(`${fixture.environment}/applications`, 'owner', { config: { ...base, previews } })
       .expect(400)
       .expect((response) => {
         expect(response.body).toMatchObject({
           code: 'unsupported_config_field',
-          details: { field: '/databases' },
+          details: { field: '/previews' },
         });
       });
     const created = (
@@ -191,7 +191,7 @@ describe('deployments over HTTP', () => {
     try {
       await admin.query('UPDATE applications SET config = config || $2::jsonb WHERE id = $1', [
         created.id,
-        JSON.stringify({ databases }),
+        JSON.stringify({ previews }),
       ]);
     } finally {
       await admin.end();
@@ -202,7 +202,7 @@ describe('deployments over HTTP', () => {
       .expect((response) => {
         expect(response.body).toMatchObject({
           code: 'unsupported_config_field',
-          details: { field: '/databases' },
+          details: { field: '/previews' },
         });
       });
     const releases = await fixture.get(`${ledger}/releases`, 'owner').expect(200);

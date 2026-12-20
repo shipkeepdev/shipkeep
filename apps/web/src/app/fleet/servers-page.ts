@@ -16,7 +16,6 @@ import { MutationRunner } from '../identity/mutation-runner';
 import { PrivateClipboard } from '../identity/private-clipboard';
 import { I18n, T } from '../ui/i18n';
 import { Collection } from '../workspace/collection';
-import { ConfirmByName } from '../workspace/confirm-by-name';
 import { recoverOnEdit } from '../workspace/form-recovery';
 import { required } from '../workspace/validators';
 
@@ -26,6 +25,7 @@ import { InstallCommand } from './install-command';
 import { NodeMetricsPanel } from './node-metrics';
 import { NodeReadoptions } from './node-readoptions';
 import { PublicAddressesEditor } from './public-addresses-editor';
+import { ServerRemoval } from './server-removal';
 
 /** The agent configuration for a new server (deploy/agent/agent.example.yaml). */
 export function agentConfig(token: JoinToken): string {
@@ -49,7 +49,7 @@ const COLUMNS =
   selector: 'sk-servers-page',
   imports: [
     AgentUpgrades,
-    ConfirmByName,
+    ServerRemoval,
     NodeMetricsPanel,
     NodeReadoptions,
     PublicAddressesEditor,
@@ -220,21 +220,12 @@ const COLUMNS =
       }
 
       @if (removing(); as node) {
-        <sk-confirm-by-name
-          [heading]="i18n.t('Remove {name}', { name: node.name })"
-          [resourceName]="node.name"
-          [fieldLabel]="i18n.t('Server name')"
-          [actionLabel]="i18n.t('Remove the server')"
-          [busyLabel]="i18n.t('Removing…')"
-          [keepLabel]="i18n.t('Keep it')"
-          [typeLabel]="i18n.t('This cannot be undone. Type its name to confirm:')"
-          [busy]="runner.busy()"
-          [blocked]="!!runner.cooldown()"
-          (confirmed)="remove(node, $event)"
+        <sk-server-removal
+          [organizationId]="organizationId()"
+          [node]="node"
+          (removed)="removed()"
           (cancelled)="keep()"
-        >
-          {{ 'Its certificates are revoked and its agent is disconnected.' | t }}
-        </sk-confirm-by-name>
+        />
       }
 
       @if (editing(); as node) {
@@ -553,6 +544,8 @@ export class ServersPage {
   protected startRemoval(node: FleetNode): void {
     if (this.busy()) return;
     this.editing.set(null);
+    // A refusal left by another server would hold this one back.
+    this.runner.reset();
     this.removing.set(node);
   }
 
@@ -567,12 +560,7 @@ export class ServersPage {
     this.runner.reset();
   }
 
-  protected async remove(node: FleetNode, name: string): Promise<void> {
-    const outcome = await this.runner.run({ remove: node.id, name }, async () => {
-      const confirmation = await this.api.confirmRemoval(this.organizationId(), node, name);
-      await this.api.removeNode(this.organizationId(), node.id, confirmation);
-    });
-    if (!outcome.ok) return;
+  protected async removed(): Promise<void> {
     this.removing.set(null);
     await this.nodes.refresh();
   }

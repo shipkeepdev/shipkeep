@@ -114,6 +114,7 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/changes` | deploy.run @ environment | - | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/preview` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/stop` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
+| GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/volumes` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/github` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/bindings` | member.manage @ environment | - | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/bindings` | member.manage @ environment | - | yes | yes | no | yes | no | no | yes | no | no | no | no |
@@ -122,20 +123,27 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
+| GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/logs` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
+| GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/metrics` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/restart` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
+| POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/rotate-password` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/start` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/stop` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
+| POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/update` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/events` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/secrets` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/secrets` | secret.write @ environment | secret.write | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/secrets/:name/remove` | secret.write @ environment | secret.write | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/settings` | environment.update @ environment | environment.update | yes | yes | no | yes | no | no | yes | no | no | no | no |
+| GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/volumes` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
+| POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/volumes/:volumeId/remove` | volume.delete @ environment | volume.delete | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/settings` | project.update @ project | project.update | yes | yes | no | yes | no | no | no | no | no | yes | no |
 | GET | `/organizations/:organizationId/registries` | organization.update @ organization | organization.update | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/registries` | organization.update @ organization | organization.update | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/registries/:registryId/remove` | organization.update @ organization | organization.update | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/settings` | organization.update @ organization | organization.update | yes | yes | no | no | no | no | no | no | no | no | no |
 | GET | `/organizations/:organizationId/usage` | organization.read @ organization | organization.read | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
+| GET | `/organizations/:organizationId/volumes` | node.manage @ organization | node.manage | yes | yes | no | no | no | no | no | no | no | no | no |
 | GET | `/ready` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/registry/token` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/webhooks/github/:organizationId` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |

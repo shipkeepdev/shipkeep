@@ -40,12 +40,13 @@ env:
   LOG_LEVEL: info
 
 secrets:
-  - DATABASE_URL
+  - SESSION_KEY
   - STRIPE_KEY
 
 volumes:
   - name: uploads
     path: /app/uploads
+    size: 20Gi
     backup: { schedule: '0 3 * * *', keep: 14 }
 
 databases:

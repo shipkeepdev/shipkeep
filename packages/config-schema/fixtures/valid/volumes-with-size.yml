@@ -1,0 +1,16 @@
+version: 1
+name: files
+build:
+  type: dockerfile
+run:
+  port: 3000
+volumes:
+  - name: uploads
+    path: /app/uploads
+    size: 20Gi
+  - name: cache
+    path: /app/cache
+    size: 64Mi
+  - name: archive
+    path: /archive
+    size: 16Ti

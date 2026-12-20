@@ -188,14 +188,17 @@ message ContainerStatus {
   }
 }
 
+// A managed volume and what Docker measures of it (ADR 0038, section 9).
 message VolumeStatus {
   string name = 1;
+  // The sum of its files' sizes, a hard link once: a sparse file counts for its length.
   uint64 size_bytes = 2;
 }
 
 // Full snapshot of what the agent observes on its node.
 message StateReport {
   repeated ContainerStatus containers = 1;
+  // The managed volumes measured, at most 256, the largest kept when there are more.
   repeated VolumeStatus volumes = 2;
   uint64 routing_version = 3;
   uint64 peer_list_version = 4;
@@ -211,6 +214,15 @@ message StateReport {
   uint64 private_network_version = 9;
   // Why the node cannot serve a routed network yet (ADR 0034), empty when it can, as in Hello.
   string private_network_unready = 10;
+  // When the agent last measured what `volumes` holds, about every ten minutes (ADR 0038): each
+  // report repeats the last measurement. Unset before the first one, and from an agent that
+  // predates it: `volumes` then says nothing.
+  google.protobuf.Timestamp volumes_measured_at = 11;
+  // The file system that holds Docker's data, volumes included: its size and what is free for new
+  // files. Read right after the volumes, so that the two agree, and after a measurement that
+  // failed. Both 0 before the first.
+  uint64 disk_bytes = 12;
+  uint64 disk_free_bytes = 13;
 }
 
 // Where a node's WireGuard interface last heard one peer from (ADR 0033).

@@ -118,10 +118,11 @@ func postgresDump(database, action string) docker.ExecConfig {
 func postgresDumpName(action string) string { return "shipkeep-dump-" + action }
 
 // postgresEndDump ends the sessions of one dump. An application can take that name for its own
-// sessions, which are not the administrator's and stay.
+// sessions, which are not the administrator's and stay. It says done once there is none left: one that
+// is still there after five seconds makes it say waiting.
 func postgresEndDump(action string) string {
-	return "SELECT count(pg_terminate_backend(pid, 5000)) AS ended FROM pg_stat_activity WHERE usename = session_user AND application_name = '" +
-		postgresDumpName(action) + "' \\gset\n\\echo done\n"
+	return "SELECT count(*) FILTER (WHERE NOT pg_terminate_backend(pid, 5000)) > 0 AS staying FROM pg_stat_activity WHERE usename = session_user AND application_name = '" +
+		postgresDumpName(action) + "' \\gset\n\\if :staying\n\\echo waiting\n\\else\n\\echo done\n\\endif\n"
 }
 
 // postgresOwner is the role that owns database.

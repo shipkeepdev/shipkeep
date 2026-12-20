@@ -1,4 +1,23 @@
-import { deploymentStatus, leftLive, servingStatus } from './format';
+import { deploymentStatus, diskUse, leftLive, servingStatus } from './format';
+
+describe('the disk of a server', () => {
+  it('reads a free space of 0 as full, and an absent one as unknown', () => {
+    expect(diskUse({ disk_bytes: 100, disk_free_bytes: 20 })).toEqual({
+      total: 100,
+      free: 20,
+      percent: 80,
+    });
+    expect(diskUse({ disk_bytes: 100, disk_free_bytes: 0 })?.percent).toBe(100);
+    for (const facts of [
+      {},
+      { disk_bytes: 100 },
+      { disk_bytes: 0, disk_free_bytes: 0 },
+      { disk_bytes: 100, disk_free_bytes: 101 },
+      { disk_bytes: 100, disk_free_bytes: '20' },
+    ])
+      expect(diskUse(facts)).toBeNull();
+  });
+});
 
 describe('deployment status', () => {
   it('names a stop for what it does to the application', () => {

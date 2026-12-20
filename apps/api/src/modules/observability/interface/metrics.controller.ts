@@ -2,6 +2,7 @@ import { Controller, Get, Param, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 
 import { ApplicationPathDto } from '../../apps/interface/application.dto';
+import { DatabasePathDto } from '../../data/interface/database.dto';
 import { NodePathDto } from '../../fleet/interface/fleet-administration.dto';
 import { OrganizationPathDto } from '../../organizations/interface/resource.dto';
 import { AllowApiToken } from '../../identity/interface/api-token-access';
@@ -12,6 +13,7 @@ import { MetricsQueries } from '../application/metrics-queries';
 
 import {
   ApplicationMetricsDto,
+  DatabaseMetricsDto,
   MetricsRangeQueryDto,
   metricsDto,
   NodeMetricsDto,
@@ -19,7 +21,7 @@ import {
   OrganizationMetricsQueryDto,
 } from './metrics.dto';
 
-/** Charts of applications, servers and the organization's requests (ADR 0024, SPEC 12). */
+/** Charts of applications, databases, servers and the organization's requests (ADR 0024, SPEC 12). */
 @ApiTags('metrics')
 @ApiCookieAuth('session')
 @ApiBearerAuth('apiToken')
@@ -45,6 +47,29 @@ export class MetricsController {
         resourceContext(request),
         target,
         applicationId,
+        query.range ?? '1h',
+      ),
+    );
+  }
+
+  /** A managed database's CPU and memory (ADR 0038). */
+  @Get(
+    ':organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/metrics',
+  )
+  @RequireTenant('environment.read', 'environment')
+  @AllowApiToken('environment.read')
+  @ApiOkResponse({ type: DatabaseMetricsDto })
+  async databaseMetrics(
+    @Req() request: IdentityRequest,
+    @Param() path: DatabasePathDto,
+    @Query() query: MetricsRangeQueryDto,
+  ): Promise<DatabaseMetricsDto> {
+    const { databaseId, ...target } = path;
+    return metricsDto(
+      await this.metrics.database(
+        resourceContext(request),
+        target,
+        databaseId,
         query.range ?? '1h',
       ),
     );

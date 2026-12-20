@@ -97,7 +97,11 @@ class World {
     readonly previousHosts: readonly string[] = config.domains ? [OLD_HOST] : [],
     readonly serving: readonly Allocation[] = previous,
   ) {
-    this.volumes = (config.volumes ?? []).map((volume) => ({ ...volume, dockerName: null }));
+    this.volumes = (config.volumes ?? []).map((volume) => ({
+      ...volume,
+      dockerName: null,
+      made: false,
+    }));
     this.deployment = {
       id: '0190f5a8-7b1c-7e2d-8f3a-00000000000d',
       organizationId: '0190f5a8-7b1c-7e2d-8f3a-00000000000e',
@@ -160,6 +164,12 @@ class World {
       case 'claim_volumes':
         expect(decision.nodeId).toBe(NODES[0]);
         this.volumes = this.volumes.map((v) => ({ ...v, dockerName: `sk-vol-${v.name}` }));
+        return true;
+      case 'volumes_made':
+        // Recorded on the word of the servers alone.
+        if (this.volumes.some((v) => !this.made.has(v.dockerName ?? '')))
+          throw new Error('recorded a volume no server made');
+        this.volumes = this.volumes.map((v) => ({ ...v, made: true }));
         return true;
       case 'run':
         for (const step of decision.steps) {
@@ -415,6 +425,35 @@ describe('a recreate deployment (ADR 0038)', () => {
       `stop:${PREVIOUS[0]?.container ?? ''}`,
       `stop:${PREVIOUS[1]?.container ?? ''}`,
     ]);
+  });
+
+  it('asks for a volume its server made before as one that must exist, and starts nothing without it', () => {
+    const ensured = (world: World) =>
+      [...world.asked.values()].flatMap(({ step }) =>
+        step.kind === 'ensure_volume' ? [[step.volume, step.mustExist]] : [],
+      );
+    // Never made: the server may create them. One it made before: it may not.
+    expect(ensured(simulate(new World(withVolumes)))).toEqual([
+      ['sk-vol-uploads', false],
+      ['sk-vol-cache', false],
+    ]);
+    const world = new World(withVolumes);
+    world.volumes = world.volumes.map((volume) => ({
+      ...volume,
+      dockerName: `sk-vol-${volume.name}`,
+      made: volume.name === 'uploads',
+    }));
+    while (world.deployment.state !== 'failed' && world.decide())
+      for (const asked of world.unsettled())
+        if (asked.step.kind === 'ensure_volume')
+          world.set({ ...asked, state: 'compensated' }, { reason: 'volume_missing' });
+        else world.finish(asked);
+    expect(ensured(world)).toEqual([['sk-vol-uploads', true]]);
+    expect(world.deployment.error).toBe(
+      'The server no longer has a volume of this application that it made before: its disk was replaced, or the volume was removed there. Nothing was stopped and nothing was started, since the application would start without its data. Restore the disk of that server, or give the volume another name in the configuration to start with it empty.',
+    );
+    expect(world.log.some((step) => /^(page|stop|task|create|start)/.test(step))).toBe(false);
+    simulate(world).expectPrevious('a volume is gone');
   });
 
   it('never makes a container without its data, nor two replicas with volumes', () => {

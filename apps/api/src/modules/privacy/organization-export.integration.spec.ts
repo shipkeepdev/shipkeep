@@ -155,6 +155,7 @@ describe('organization export against PostgreSQL', () => {
       name: 'app',
       password_enc: Buffer.from(DATABASE_CIPHERTEXT),
       created_at: new Date(),
+      given_from: new Date(),
     });
     // A backup of it, whose archive is in the organization's own bucket.
     await insertRow(admin, 'backups', backupRow(database));
@@ -310,7 +311,10 @@ describe('organization export against PostgreSQL', () => {
         name: 'uploads',
         dockerName: 'sk-web-uploads',
         sizeBytes: '5368709120',
+        usedBytes: null,
+        measuredAt: null,
         detachedAt: null,
+        madeAt: null,
       }),
       expect.objectContaining({
         applicationId: null,

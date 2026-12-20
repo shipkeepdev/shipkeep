@@ -75,7 +75,11 @@ export function databaseAction(
     case 'volume':
       return {
         case: 'ensureVolume',
-        value: create(EnsureVolumeSchema, { name: place.volume, labels }),
+        value: create(EnsureVolumeSchema, {
+          name: place.volume,
+          labels,
+          mustExist: place.volumeMade,
+        }),
       };
     case 'stop':
       return {
@@ -135,14 +139,22 @@ export function databaseAction(
         value: create(StartContainerSchema, { containerId: container }),
       };
     case 'configure':
-      return {
-        case: 'configureDatabase',
-        value: create(ConfigureDatabaseSchema, {
-          engine: DatabaseEngine.POSTGRESQL,
-          containerId: container,
-          database: ENGINE_DATABASE,
-          logins: logins.map(({ name, password }) => ({ name, password: password.expose() })),
-        }),
-      };
+      return configureAction(place, logins);
   }
+}
+
+/** Makes the logins of the engine exactly these. */
+export function configureAction(
+  { container }: Pick<DatabasePlace, 'container'>,
+  logins: readonly { readonly name: string; readonly password: Secret }[],
+): ActionRequest['action'] {
+  return {
+    case: 'configureDatabase',
+    value: create(ConfigureDatabaseSchema, {
+      engine: DatabaseEngine.POSTGRESQL,
+      containerId: container,
+      database: ENGINE_DATABASE,
+      logins: logins.map(({ name, password }) => ({ name, password: password.expose() })),
+    }),
+  };
 }

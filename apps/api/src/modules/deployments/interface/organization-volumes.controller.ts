@@ -1,0 +1,45 @@
+import { Controller, Get, Param, Query, Req } from '@nestjs/common';
+import { ApiBearerAuth, ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+
+import { AllowApiToken } from '../../identity/interface/api-token-access';
+import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
+import { RequireTenant } from '../../identity/interface/route-access';
+import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
+import { OrganizationPathDto } from '../../organizations/interface/resource.dto';
+import { DeploymentCommands } from '../application/deployment-commands';
+
+import {
+  organizationVolumeDto,
+  OrganizationVolumeListDto,
+  OrganizationVolumeQueryDto,
+} from './organization-volume.dto';
+
+/**
+ * The volumes of an organization, for a server's page and the Overview (ADR 0038, section 9).
+ * Open to API tokens, so that the CLI names what a server holds before it removes it.
+ */
+@ApiTags('fleet')
+@ApiCookieAuth('session')
+@Controller('organizations')
+export class OrganizationVolumesController {
+  constructor(private readonly deployments: DeploymentCommands) {}
+
+  @Get(':organizationId/volumes')
+  @RequireTenant('node.manage', 'organization')
+  @AllowApiToken('node.manage')
+  @ApiBearerAuth('apiToken')
+  @IdentityAttemptLimit('api')
+  @ApiOkResponse({ type: OrganizationVolumeListDto })
+  async listOrganizationVolumes(
+    @Req() request: IdentityRequest,
+    @Param() path: OrganizationPathDto,
+    @Query() query: OrganizationVolumeQueryDto,
+  ): Promise<OrganizationVolumeListDto> {
+    const { items, truncated } = await this.deployments.volumesOfOrganization(
+      resourceContext(request),
+      path.organizationId,
+      { nodeId: query.nodeId, usage: query.usage },
+    );
+    return { items: items.map((volume) => organizationVolumeDto(volume)), truncated };
+  }
+}
