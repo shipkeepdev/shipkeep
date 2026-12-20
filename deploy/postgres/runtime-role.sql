@@ -31,6 +31,8 @@ GRANT SELECT,INSERT,UPDATE ON deployments,allocations,allocation_observations TO
 -- A volume's row says where an application's data is (ADR 0038): recorded, detached and attached
 -- again. Deleting one comes with its confirmed command (M5.0e), and its grant with it.
 GRANT SELECT,INSERT,UPDATE ON volumes TO shipkeep_runtime;
+-- A backup target is created, changed and deleted by its own commands (ADR 0038, section 6).
+GRANT SELECT,INSERT,UPDATE,DELETE ON backup_targets TO shipkeep_runtime;
 -- A managed database (ADR 0038), deleted like a volume by its own confirmed command (M5.1f), whose
 -- grant comes with it. A login's password is never rewritten: a rotation adds a login and retires
 -- the previous one.
