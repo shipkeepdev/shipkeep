@@ -60,11 +60,14 @@ export class BackupRestores {
     from: BackupScope,
     id: string,
     subject: S,
+    /** Refuses whoever may not read it, before anything about its state is told. */
+    authorize?: (backup: Extract<Backup, { readonly subject: S }>) => Promise<void>,
   ): Promise<Extract<Backup, { readonly subject: S }>> {
     await this.targets.lock(from.organizationId);
     const found = await this.backups.find(from, id);
     const backup = found && (await this.backups.lock(id));
     if (!backup || backup.deletedAt || !copied(backup, subject)) throw new NotFoundError('backup');
+    await authorize?.(backup);
     assertRestorable(backup);
     await this.opened(backup);
     return backup;

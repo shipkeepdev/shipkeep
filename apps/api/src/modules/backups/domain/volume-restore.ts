@@ -48,9 +48,23 @@ export function restoringServer(
   return server;
 }
 
-/** What a restored volume is called until the application runs on it: never a name of the file's. */
+/** The longest name `shipkeep.yml` gives a volume. */
+const CONFIG_NAME = 40;
+/** The longest name the table keeps. */
+const STORED_NAME = 63;
+
+/**
+ * What a restored volume is called until the application runs on it: longer than any name the file
+ * can give, so that none is ever this one, from the random end of its id.
+ */
 export function beside(name: string, volumeId: string): string {
-  return `${name}-restored-${volumeId.slice(-6)}`;
+  const start = `${name}-restored-`;
+  const random = volumeId.replaceAll('-', '');
+  const length = Math.max(
+    CONFIG_NAME + 1 - start.length,
+    Math.min(random.length, STORED_NAME - start.length),
+  );
+  return start + random.slice(-length);
 }
 
 /** A restore in place is a deployment too: whoever asks for it may run one. */

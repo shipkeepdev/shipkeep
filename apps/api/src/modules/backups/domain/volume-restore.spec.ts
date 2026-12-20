@@ -79,9 +79,17 @@ describe('the server of a restore in place', () => {
     ).toBe('volume_not_in_release');
   });
 
-  it('keeps what it restores under a name that a configuration rarely has, and the table takes', () => {
-    const name = beside('a'.repeat(40), '0190f5a8-7b1c-7e2d-8f3a-0123456789ab');
-    expect(name).toBe(`${'a'.repeat(40)}-restored-6789ab`);
-    expect(name.length).toBeLessThanOrEqual(63);
+  it('keeps what it restores under a name that no configuration has, and the table takes', () => {
+    const id = '0190f5a8-7b1c-7e2d-8f3a-0123456789ab';
+    for (const length of [1, 3, 20, 33, 40]) {
+      const name = beside('a'.repeat(length), id);
+      // Longer than the 40 characters a configuration gives a volume, and no longer than the table.
+      expect(name.length, String(length)).toBeGreaterThan(40);
+      expect(name.length, String(length)).toBeLessThanOrEqual(63);
+      expect(name).toMatch(/^[a-z][a-z0-9-]{1,61}[a-z0-9]$/);
+      expect(name.startsWith(`${'a'.repeat(length)}-restored-`)).toBe(true);
+    }
+    // From the random end of the id, never its time.
+    expect(beside('a'.repeat(40), id)).toBe(`${'a'.repeat(40)}-restored-a0123456789ab`);
   });
 });
