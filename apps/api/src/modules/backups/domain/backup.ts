@@ -97,6 +97,9 @@ export interface Backup {
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly endedAt: Date | null;
+  /** Asked for by a schedule; `scheduleId` is which one, until it is removed. */
+  readonly scheduled: boolean;
+  readonly scheduleId: string | null;
 }
 
 /**

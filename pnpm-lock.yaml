@@ -377,6 +377,9 @@ importers:
       class-validator:
         specifier: ^0.15.1
         version: 0.15.1
+      cron-parser:
+        specifier: 5.10.2
+        version: 5.10.2
       emailjs:
         specifier: 5.0.4
         version: 5.0.4(typescript@6.0.3)

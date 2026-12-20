@@ -320,7 +320,7 @@ export class DatabaseCommands {
 function view(
   stored: StoredDatabase,
   zone: string | undefined,
-  backup: DatabaseBackups = { lastSucceededAt: null, underway: false },
+  backup: DatabaseBackups = { lastSucceededAt: null, underway: false, schedule: null },
 ): DatabaseView {
   return { ...stored, address: `${stored.database.name}.${zone ?? 'internal'}`, backup };
 }

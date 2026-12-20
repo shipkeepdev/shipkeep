@@ -1,8 +1,9 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { Length, Matches } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
 
 import { ENGINES } from '../../data/domain/engine-catalogue';
 import { DatabasePathDto } from '../../data/interface/database.dto';
+import { SCHEDULE_KEEP } from '../domain/backup-schedule';
 import { type Backup, BACKUP_FAILURES, BACKUP_STATES, failureText } from '../domain/backup';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -10,6 +11,30 @@ const STATES = [...BACKUP_STATES.slice(0, 4), 'cancelling', ...BACKUP_STATES.sli
 
 export class BackupPathDto extends DatabasePathDto {
   @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) backupId!: string;
+}
+
+export class SetBackupScheduleDto {
+  @ApiProperty({
+    maxLength: 128,
+    example: '0 3 * * *',
+    description:
+      'Five fields, in UTC: minute, hour, day of the month, month, day of the week. At most every 15 minutes, and due within a year.',
+  })
+  @IsString()
+  @MaxLength(128)
+  cron!: string;
+  @ApiPropertyOptional({
+    type: 'integer',
+    minimum: SCHEDULE_KEEP.min,
+    maximum: SCHEDULE_KEEP.max,
+    default: SCHEDULE_KEEP.default,
+    description: 'How many of its successful backups are kept, the latest ones.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(SCHEDULE_KEEP.min)
+  @Max(SCHEDULE_KEEP.max)
+  keep?: number;
 }
 
 export class BackupFailureDto {
@@ -43,6 +68,8 @@ export class BackupDto {
   @ApiProperty() databaseName!: string;
   @ApiProperty({ enum: ENGINES.map(({ id }) => id) }) engine!: string;
   @ApiProperty() major!: string;
+  @ApiProperty({ description: 'Asked for by a schedule, rather than by a person.' })
+  scheduled!: boolean;
   @ApiProperty({
     enum: STATES,
     description:
@@ -53,7 +80,8 @@ export class BackupDto {
   @ApiProperty({
     type: BackupFailureDto,
     nullable: true,
-    description: 'Why the last attempt that failed did, unless the backup then succeeded.',
+    description:
+      'Why the last attempt that failed did. Null when none failed, and once the backup succeeded; a cancelled one keeps it.',
   })
   failure!: BackupFailureDto | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) retryAt!: string | null;
@@ -87,6 +115,7 @@ export function backupDto(backup: Backup): BackupDto {
     databaseName: backup.databaseName,
     engine: backup.engine,
     major: backup.major,
+    scheduled: backup.scheduled,
     state: backup.cancelledAt && !backup.endedAt ? 'cancelling' : backup.state,
     attempt: backup.attempt,
     failure: failure && { reason: failure, message: failureText(failure) },

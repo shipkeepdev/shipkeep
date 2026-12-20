@@ -74,6 +74,7 @@ model Organization {
   registryGrants       RegistryGrant[]
   backupTargets        BackupTarget[]
   backups              Backup[]
+  backupSchedules      BackupSchedule[]
   agentUpgrades        AgentUpgrade[]
   externalOperations   ExternalOperation[]
   githubApp            GithubApp?
@@ -790,6 +791,9 @@ model Backup {
   createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime     @map("updated_at") @db.Timestamptz(6)
   endedAt        DateTime?    @map("ended_at") @db.Timestamptz(6)
+  /// Asked for by a schedule; which one, until it is removed.
+  scheduled      Boolean      @default(false)
+  scheduleId     String?      @map("schedule_id") @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   environment    Environment  @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: NoAction, onUpdate: Restrict, map: "backups_environment_fkey")
 
@@ -797,6 +801,29 @@ model Backup {
   @@index([targetId])
   @@index([actionId])
   @@map("backups")
+}
+
+/// When a database is backed up, in UTC, and how many of those backups are kept (ADR 0038, section
+/// 6). Row security. At most one per database.
+model BackupSchedule {
+  id             String       @id @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  projectId      String       @map("project_id") @db.Uuid
+  environmentId  String       @map("environment_id") @db.Uuid
+  databaseId     String       @unique @map("database_id") @db.Uuid
+  /// Five fields.
+  cron           String       @db.VarChar(128)
+  keep           Int
+  lastRunAt      DateTime?    @map("last_run_at") @db.Timestamptz(6)
+  /// Why its last run was skipped; null once one is not.
+  skippedAt      DateTime?    @map("skipped_at") @db.Timestamptz(6)
+  skipReason     String?      @map("skip_reason") @db.VarChar(32)
+  createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
+  setAt          DateTime     @map("set_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([organizationId, id])
+  @@map("backup_schedules")
 }
 
 /// A managed database of an environment (ADR 0038): one container, one volume, on one server. Row

@@ -242,6 +242,28 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
       createdAt: iso(row.createdAt),
       updatedAt: iso(row.updatedAt),
     })),
+  backup_schedule: async (client, organizationId, after, limit) =>
+    (
+      await client.backupSchedule.findMany({
+        where: { organizationId, ...after },
+        select: {
+          id: true,
+          databaseId: true,
+          cron: true,
+          keep: true,
+          lastRunAt: true,
+          createdAt: true,
+          setAt: true,
+        },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map((row) => ({
+      ...row,
+      lastRunAt: iso(row.lastRunAt),
+      createdAt: iso(row.createdAt),
+      setAt: iso(row.setAt),
+    })),
   // Each archive's place, which the recovery key opens there: never the random bytes it starts with.
   backup: async (client, organizationId, after, limit) =>
     (
@@ -261,6 +283,7 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
           objectKey: true,
           state: true,
           failure: true,
+          scheduled: true,
           sizeBytes: true,
           sha256: true,
           createdAt: true,
