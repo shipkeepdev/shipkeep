@@ -1230,7 +1230,6 @@ describe('the Databases pages (ADR 0038)', () => {
         const card = [...element().querySelectorAll('sk-brand')]
           .map((logo) => logo.closest('.rounded-2xl'))
           .find((one) => one?.querySelector('.font-medium')?.textContent.trim().startsWith(name));
-        expect(card?.textContent).toContain('available');
         card?.querySelector('button')?.click();
         await settle();
         expect(

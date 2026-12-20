@@ -98,6 +98,9 @@ const COLUMNS =
                     ><span class="dot" [style.background]="v.status.color"></span
                     >{{ v.status.label | t }}</span
                   >
+                  @if (v.panel) {
+                    <span class="pill">{{ 'Runs the control plane, no application' | t }}</span>
+                  }
                   @if (v.agentVersion) {
                     <span class="pill">{{
                       'agent {version}' | t: { version: v.agentVersion }
@@ -109,14 +112,6 @@ const COLUMNS =
                     {{ v.sub }}
                   </div>
                 }
-              </div>
-              <div class="flex flex-wrap gap-2.5">
-                <button type="button" class="btn" (click)="notice.notYet('Terminal')">
-                  <sk-icon name="terminal-2" />{{ 'Terminal' | t }}
-                </button>
-                <button type="button" class="btn" (click)="notice.notYet('Drain')">
-                  <sk-icon name="player-pause" />{{ 'Drain' | t }}
-                </button>
               </div>
             </div>
 

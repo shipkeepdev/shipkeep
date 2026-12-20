@@ -22,6 +22,7 @@ import { type EnvironmentRef, type EnvironmentVolume } from '../delivery/deliver
 import { type Text } from '../delivery/deployment-view';
 import { MutationRunner } from '../identity/mutation-runner';
 import { Icon } from '../shell/icon';
+import { runsApplications } from '../fleet/fleet-api';
 import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
 
@@ -283,7 +284,9 @@ export class VolumeRestore {
     return { id, name };
   });
   private readonly nodes = computed(
-    () => this.shell.nodes()?.filter(({ status }) => status !== 'removed') ?? null,
+    () =>
+      this.shell.nodes()?.filter((node) => node.status !== 'removed' && runsApplications(node)) ??
+      null,
   );
   /** How its server is: without the right to see the servers, as if it answered. */
   protected readonly source = computed((): 'answers' | 'away' | 'removed' => {

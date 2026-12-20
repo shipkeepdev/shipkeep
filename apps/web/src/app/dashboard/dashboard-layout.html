@@ -91,8 +91,8 @@
     @for (
       group of [
         { title: 'Platform', entries: platform },
-        { title: 'Infrastructure', entries: infrastructure },
         { title: 'Manage', entries: manage },
+        { title: 'Coming soon', entries: soon },
       ];
       track group.title
     ) {
@@ -249,14 +249,6 @@
             shell.connected() | count: '{n} agent connected · mTLS' : '{n} agents connected · mTLS'
           }}
         </a>
-        <button
-          type="button"
-          class="relative grid size-8 place-items-center rounded-full border border-line"
-          [attr.aria-label]="'Notifications' | t"
-          (click)="notice.notYet('Notifications')"
-        >
-          <sk-icon name="bell" class="text-[16px] text-fg2" />
-        </button>
       </div>
     </div>
     @if (shell.refused()) {
