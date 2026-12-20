@@ -317,6 +317,8 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
           projectId: true,
           environmentId: true,
           backupId: true,
+          applicationId: true,
+          deploymentId: true,
           databaseId: true,
           volumeId: true,
           inPlace: true,

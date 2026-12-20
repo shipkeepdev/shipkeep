@@ -11,10 +11,13 @@ import {
   dockerVolumeName,
   namedVolumes,
   type OwnedVolume,
+  type RestoredVolume,
   type StoredVolume,
+  withRestored,
 } from '../domain/volumes';
 
 import {
+  type NewVolume,
   type PipelineApplication,
   VOLUME_STORE,
   type VolumeFilter,
@@ -38,8 +41,12 @@ export class ApplicationVolumes {
     private readonly events: DomainEventBus,
   ) {}
 
-  of(applicationId: string): Promise<StoredVolume[]> {
-    return this.store.ofApplication(applicationId);
+  /** Those of the application, as a deployment that restores some sees them (`withRestored`). */
+  async of(
+    applicationId: string,
+    restoring: readonly RestoredVolume[] = [],
+  ): Promise<StoredVolume[]> {
+    return withRestored(await this.store.ofApplication(applicationId), restoring);
   }
 
   /** Those of the organization or an environment, or every one of a server, the fullest first. */
@@ -59,11 +66,12 @@ export class ApplicationVolumes {
     nodeId: string,
     actor: Actor,
     now: Date,
+    restoring: readonly RestoredVolume[] = [],
   ): Promise<void> {
     await this.store.lockOfApplication(application.id);
     const { create, attach } = claimVolumes(
       config,
-      await this.store.ofApplication(application.id),
+      await this.of(application.id, restoring),
       nodeId,
       now,
     );
@@ -106,8 +114,14 @@ export class ApplicationVolumes {
    * Records that the server of the release has its volumes: one of them missing there later took
    * its data with it, and is never replaced by an empty one.
    */
-  async made(application: Owner, config: ShipkeepConfig, actor: Actor, now: Date): Promise<void> {
-    const made = namedVolumes(config, await this.store.ofApplication(application.id)).filter(
+  async made(
+    application: Owner,
+    config: ShipkeepConfig,
+    actor: Actor,
+    now: Date,
+    restoring: readonly RestoredVolume[] = [],
+  ): Promise<void> {
+    const made = namedVolumes(config, await this.of(application.id, restoring)).filter(
       (volume) => volume.madeAt === null,
     );
     await this.store.made(
@@ -115,6 +129,65 @@ export class ApplicationVolumes {
       now,
     );
     await this.publish('volume.made', application, made, actor, now);
+  }
+
+  /** Records volumes that a restore fills, beside those the application has. */
+  async add(
+    application: Owner,
+    volumes: readonly NewVolume[],
+    actor: Actor,
+    now: Date,
+  ): Promise<void> {
+    await this.store.create(application, volumes, now);
+    await this.publish('volume.created', application, volumes, actor, now);
+  }
+
+  /** Detaches those of these volumes that the application did not take: their data stays. */
+  async abandon(
+    application: Owner,
+    ids: readonly string[],
+    actor: Actor,
+    now: Date,
+  ): Promise<void> {
+    const left = (await this.store.ofApplication(application.id)).filter(
+      (volume) => volume.detachedAt === null && ids.includes(volume.id),
+    );
+    await this.store.detach(
+      left.map((volume) => volume.id),
+      now,
+    );
+    await this.publish('volume.detached', application, left, actor, now);
+  }
+
+  /**
+   * Gives each restored volume the name of the one it replaces, which keeps its data under another
+   * one: `set` tells those of two restores apart. Nothing is deleted. Answers with the previous
+   * volume of each restore that had one.
+   */
+  async takeOver(
+    application: Owner,
+    restoring: readonly RestoredVolume[],
+    set: string,
+    actor: Actor,
+    now: Date,
+  ): Promise<Map<string, string>> {
+    const stored = await this.store.ofApplication(application.id);
+    const replaced = new Map<string, string>();
+    for (const { restoreId, name, volumeId } of restoring) {
+      const previous = stored.find((volume) => volume.name === name);
+      const next = stored.find((volume) => volume.id === volumeId);
+      if (!next) throw new Error('a restored volume is gone');
+      const aside = `${name}-${set}`;
+      if (previous) {
+        await this.store.rename(previous.id, aside, now);
+        replaced.set(restoreId, previous.id);
+      }
+      await this.store.rename(volumeId, name, now);
+      await this.publish('volume.restored', application, [{ ...next, name }], actor, now, {
+        ...(previous ? { previousVolumeId: previous.id, previousName: aside } : {}),
+      });
+    }
+    return replaced;
   }
 
   /**
@@ -140,12 +213,17 @@ export class ApplicationVolumes {
 
   private async publish(
     type:
-      'volume.created' | 'volume.made' | 'volume.attached' | 'volume.detached' | 'volume.resized',
+      | 'volume.created'
+      | 'volume.made'
+      | 'volume.attached'
+      | 'volume.detached'
+      | 'volume.resized'
+      | 'volume.restored',
     application: Owner,
     volumes: readonly Pick<StoredVolume, 'id' | 'name' | 'nodeId'>[],
     actor: Actor,
     now: Date,
-    extra: Readonly<Record<string, number>> = {},
+    extra: Readonly<Record<string, number | string>> = {},
   ): Promise<void> {
     if (!volumes.length) return;
     await this.events.publish(

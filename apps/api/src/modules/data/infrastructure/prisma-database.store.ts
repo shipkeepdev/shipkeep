@@ -260,7 +260,9 @@ export class PrismaDatabaseStore implements DatabaseStore {
       ORDER BY database_id, ordinal DESC`;
     if (!last.length) return new Map();
     const rows = await client.restore.findMany({ where: { id: { in: last.map(({ id }) => id) } } });
-    return new Map(rows.map((row) => [row.databaseId, storedRestore(row)]));
+    return new Map(
+      rows.flatMap((row) => (row.databaseId ? [[row.databaseId, storedRestore(row)]] : [])),
+    );
   }
 
   private async read(where: Prisma.DatabaseWhereInput, take: number): Promise<StoredDatabase[]> {

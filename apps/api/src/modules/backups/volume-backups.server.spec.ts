@@ -70,7 +70,9 @@ describe('the backup of a volume on a real server', () => {
   });
   async function deploy(): Promise<void> {
     const { body } = await real.fixture.post(`${application}/deployments`, 'owner', {}).expect(201);
-    const { id } = (body as { deployment: { id: string } }).deployment;
+    await deployed((body as { deployment: { id: string } }).deployment.id);
+  }
+  async function deployed(id: string): Promise<void> {
     let state = '';
     await real.until('the application is deployed', async () => {
       const answer = await real.fixture.get(`${application}/deployments/${id}`, 'owner');
@@ -137,6 +139,50 @@ describe('the backup of a volume on a real server', () => {
     if (a && b) expect([0, 1]).toContain(a - b);
     expect(a + b).toBeGreaterThan(0);
     expect(files.get('./large')).toHaveLength(20_000_000);
+  }, 240_000);
+
+  it('comes back in a new volume, which the application then runs on', async () => {
+    const { fixture, server } = real;
+    const inside = (script: string) => server.execute(applicationId, ['sh', '-c', script]);
+    const before = await inside('sha256sum /data/large; echo of the backup > /data/note');
+    const { id: backupId } = (await fixture.post(`${volume}/backups`, 'owner', {}).expect(201))
+      .body as Backup;
+    await becomes(backupId, 'succeeded');
+    await inside('echo written since > /data/note; rm /data/large');
+
+    const { token } = (
+      await fixture
+        .post(`${fixture.root}/confirmations`, 'owner', {
+          action: 'volume.restore',
+          target: applicationId,
+          name: 'ledger',
+        })
+        .expect(201)
+    ).body as { token: string };
+    const asked = await fixture
+      .post(`${application}/volumes/restore`, 'owner', {
+        volumes: [{ name: 'data', backupId }],
+        confirmation: token,
+      })
+      .expect(201);
+    await deployed((asked.body as { deployment: { id: string } }).deployment.id);
+    expect(await inside('sha256sum /data/large; cat /data/note; readlink /data/link')).toBe(
+      `${before}of the backup\n/etc/passwd\n`,
+    );
+    await real.until('it answers', async () => (await server.get(HOST, '/large')).status === 200);
+    // What it wrote since is in the previous volume, which nothing mounts.
+    const { items } = (await fixture.get(`${fixture.environment}/volumes`, 'owner').expect(200))
+      .body as { items: { name: string; detachedAt: string | null }[] };
+    expect(
+      items.map(({ name, detachedAt }) => [name.replace(/\d{8}/, 'today'), detachedAt !== null]),
+    ).toEqual(
+      expect.arrayContaining([
+        ['data', false],
+        ['data-today-2', true],
+      ]),
+    );
+    const { body } = await fixture.get(`${application}/volumes/restores`, 'owner').expect(200);
+    expect(body).toMatchObject({ items: [{ state: 'succeeded', volumeName: 'data' }] });
   }, 240_000);
 
   it('leaves no container behind, and no secret in the log of the agent', async () => {

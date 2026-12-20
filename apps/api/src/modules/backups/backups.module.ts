@@ -5,6 +5,7 @@ import { JobsModule } from '../../platform/jobs/jobs.module';
 import { GUARDED_LIMITS, GuardedHttps } from '../../platform/net/guarded-https';
 import { addressPolicy } from '../../platform/net/private-networks';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
+import { AppsModule } from '../apps/apps.module';
 import { ConfirmationsModule } from '../confirmations/confirmations.module';
 import { ConnectionsModule } from '../data/connections.module';
 import { DeploymentsModule } from '../deployments/deployments.module';
@@ -27,6 +28,7 @@ import { BackupSources } from './application/backup-sources';
 import { BackupTargetCommands } from './application/backup-target-commands';
 import { BackupTargetConfirmation } from './application/backup-target-confirmation';
 import { BackupUploads } from './application/backup-uploads';
+import { VolumeRestores } from './application/volume-restores';
 import { VolumeSchedules } from './application/volume-schedules';
 import {
   BACKUP_ACTIONS,
@@ -55,6 +57,7 @@ import { S3TargetTester } from './infrastructure/s3-target-tester';
 import { BackupController } from './interface/backup.controller';
 import { BackupTargetController } from './interface/backup-target.controller';
 import { VolumeBackupController } from './interface/volume-backup.controller';
+import { VolumeRestoreController } from './interface/volume-restore.controller';
 
 /** Connections to storages; the tests give one that trusts the storage under test. */
 export const BACKUP_HTTPS = Symbol('BackupHttps');
@@ -75,10 +78,17 @@ const COMPLETION_MS = 5 * 60_000;
     // A backup copies a stored database, or a volume that a deployment made.
     ConnectionsModule,
     DeploymentsModule,
+    // A restore in place deploys the application again.
+    AppsModule,
     FleetModule,
     JobsModule,
   ],
-  controllers: [BackupTargetController, BackupController, VolumeBackupController],
+  controllers: [
+    BackupTargetController,
+    BackupController,
+    VolumeBackupController,
+    VolumeRestoreController,
+  ],
   providers: [
     BackupTargetCommands,
     BackupTargetConfirmation,
@@ -107,6 +117,7 @@ const COMPLETION_MS = 5 * 60_000;
     { provide: BACKUP_STORE, useClass: PrismaBackupStore },
     { provide: RESTORE_STORE, useClass: PrismaRestoreStore },
     BackupRestores,
+    VolumeRestores,
     { provide: BACKUP_ACTIONS, useExisting: AgentActions },
     BackupQueue,
     { provide: BACKUP_WAKER, useExisting: BackupQueue },

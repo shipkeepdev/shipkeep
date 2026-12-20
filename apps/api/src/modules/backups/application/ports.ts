@@ -229,6 +229,11 @@ export interface RestoreStore {
   insert(restore: Restore): Promise<void>;
   /** The restore whose data that very action brings, while it does. */
   byAction(actionId: string): Promise<Restore | undefined>;
+  byId(id: string): Promise<Restore | undefined>;
+  /** Those a deployment of an application makes. */
+  ofDeployment(deploymentId: string): Promise<Restore[]>;
+  /** The latest ones of an application, the last one first. */
+  ofApplication(applicationId: string, limit: number): Promise<Restore[]>;
   /** Whether a restore of the backup has not ended: nothing removes it meanwhile. */
   reads(backupId: string): Promise<boolean>;
   change(id: string, change: RestoreChange, now: Date): Promise<void>;
