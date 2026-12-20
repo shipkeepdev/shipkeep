@@ -22,6 +22,10 @@ ALTER TABLE node_images FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON node_images
   USING (organization_id = nullif(current_setting('app.org_id',true),'')::uuid)
   WITH CHECK (organization_id = nullif(current_setting('app.org_id',true),'')::uuid);
+-- The purge function's policy (ADR 0037, section 8): the migration role alone, while it purges.
+CREATE POLICY shipkeep_purge ON node_images TO CURRENT_USER
+  USING (pg_catalog.current_setting('shipkeep.purging', true) = 'on')
+  WITH CHECK (pg_catalog.current_setting('shipkeep.purging', true) = 'on');
 
 -- What the servers were asked to pull before this table: the image of each release on the servers its
 -- replicas were placed on, and of each database on its own, since their agents kept every one. The name
