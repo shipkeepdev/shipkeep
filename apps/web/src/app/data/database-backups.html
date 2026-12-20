@@ -1,0 +1,175 @@
+@if (refusal() ?? runner.problem(); as problem) {
+  <div class="alert flex-wrap items-center" role="alert">
+    <span class="min-w-[200px] flex-1 max-sm:basis-full">{{ problem | t }}</span>
+    @if (problem === noStorage) {
+      <a
+        class="btn btn-xs"
+        [routerLink]="['/orgs', environment().organizationId, 'integrations']"
+        >{{ 'Integrations' | t }}</a
+      >
+    }
+  </div>
+}
+@if (warning(); as w) {
+  <div
+    class="flex-wrap items-center"
+    [class]="w.grave ? 'alert' : 'note note-warn'"
+    [attr.role]="w.grave ? 'alert' : 'status'"
+  >
+    <span class="min-w-[200px] flex-1">{{ w.t | t: w.values }}</span>
+  </div>
+}
+@if (skipped(); as s) {
+  <div class="note note-warn" role="status">
+    <sk-icon name="alert-triangle" class="text-amber" />
+    <span class="min-w-0 flex-1"
+      >{{ 'The backup due on {at} was not made.' | t: { at: shortDate(s.at) } }}
+      @if (s.why) {
+        {{ s.why | t }}
+      }
+    </span>
+  </div>
+}
+
+<div class="card px-5 py-1.5">
+  <div class="field-row">
+    <div>
+      <div class="field-label">{{ 'Schedule' | t }}</div>
+      @if (schedule(); as s) {
+        <div class="field-hint">
+          {{ 'Next one: {at}, your time' | t: { at: shortDate(s.nextRunAt) } }}
+        </div>
+      }
+    </div>
+    <div class="field-box flex-wrap">
+      @if (plan(); as p) {
+        <span class="min-w-0 flex-1">{{ p.t | t: p.values }}</span>
+      } @else {
+        <span class="min-w-0 flex-1 text-dim">{{ 'none' | t }}</span>
+      }
+      @if (!editing() && !removing()) {
+        @if (!schedule()) {
+          <button type="button" class="btn btn-xs -my-1" (click)="ask('edit')">
+            {{ 'Set a schedule' | t }}
+          </button>
+        } @else if (administers()) {
+          <span class="-my-1 flex gap-2">
+            <button
+              type="button"
+              class="btn btn-xs"
+              [attr.aria-label]="'Change the schedule' | t"
+              (click)="ask('edit')"
+            >
+              {{ 'Change' | t }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-xs"
+              [attr.aria-label]="'Remove the schedule' | t"
+              (click)="ask('remove')"
+            >
+              {{ 'Remove' | t }}
+            </button>
+          </span>
+        }
+      }
+    </div>
+  </div>
+  @if (schedule(); as s) {
+    <div class="field-row">
+      <div>
+        <div class="field-label">{{ 'Retention' | t }}</div>
+        @if (administers() === false) {
+          <div class="field-hint">
+            {{ 'An administrator of this environment changes the schedule and the retention.' | t }}
+          </div>
+        }
+      </div>
+      <div class="field-box">
+        {{
+          (bucket()
+            ? 'the bucket removes old backups itself'
+            : 'the {n} latest automatic ones, and every one made by hand'
+          ) | t: { n: s.keep }
+        }}
+      </div>
+    </div>
+  }
+  <div class="field-row">
+    <div>
+      <div class="field-label">{{ 'Destination' | t }}</div>
+      @if (destination(); as d) {
+        <div class="field-hint">{{ d.host }}</div>
+      }
+    </div>
+    <div class="field-box">
+      @if (destination(); as d) {
+        <span class="min-w-0 flex-1 truncate font-mono">{{ d.bucket }}</span>
+        <span class="text-[10.5px] whitespace-nowrap text-mute">{{ 'encrypted' | t }}</span>
+      } @else {
+        <span class="text-dim">{{ 'the storage this organization uses by default' | t }}</span>
+      }
+    </div>
+  </div>
+</div>
+
+@if (editing()) {
+  <sk-backup-schedule-form
+    [current]="schedule()"
+    [bucket]="bucket()"
+    [busy]="runner.busy()"
+    (saved)="save($event)"
+    (closed)="ask('none')"
+  />
+}
+@if (removing()) {
+  <div class="note note-warn flex-wrap items-center" role="status">
+    <span class="min-w-[200px] flex-1 max-sm:basis-full">{{
+      'No backup is made any more once its schedule is removed. Those it made stay, and nothing removes them.'
+        | t
+    }}</span>
+    <span class="flex flex-wrap gap-2">
+      <button
+        type="button"
+        class="btn btn-xs btn-danger"
+        [disabled]="runner.busy()"
+        (click)="removeSchedule()"
+      >
+        {{ 'Remove the schedule' | t }}
+      </button>
+      <button type="button" class="btn btn-xs" [disabled]="runner.busy()" (click)="ask('none')">
+        {{ 'Keep it' | t }}
+      </button>
+    </span>
+  </div>
+}
+
+<section class="card flex flex-col gap-4 p-5" aria-labelledby="history-title">
+  <div class="flex flex-wrap items-center justify-between gap-2.5">
+    <h3 id="history-title" class="text-[14px] font-medium">
+      {{ 'Backups of {name} · 14 days' | t: { name: database().name } }}
+    </h3>
+    @if (!last().dim) {
+      <span class="text-[12px] text-mute2"
+        >{{ 'Last good one:' | t }}
+        <span [style.color]="last().color">{{ last().t | t: last().values }}</span></span
+      >
+    }
+  </div>
+  @if (unread()) {
+    <div class="alert flex-wrap items-center justify-between" role="alert">
+      <span>{{ 'The backups could not be read.' | t }}</span>
+      <button type="button" class="btn btn-sm" (click)="load()">{{ 'Try again' | t }}</button>
+    </div>
+  }
+  @if (backups(); as list) {
+    <sk-backup-history
+      [backups]="list"
+      [cancellable]="true"
+      [busy]="runner.busy()"
+      (cancelled)="cancel($event)"
+    />
+  } @else if (!unread()) {
+    <p role="status" class="text-[12.5px] text-mute2">{{ 'Loading…' | t }}</p>
+  }
+</section>

@@ -1,4 +1,4 @@
-import { type Database } from './database-api';
+import { type Backup, type Database } from './database-api';
 
 /** A running PostgreSQL that uses about half its disk, as the API answers it. */
 export const DATABASE: Database = {
@@ -35,4 +35,29 @@ export const DATABASE: Database = {
   backup: { lastSucceededAt: null, underway: false, level: 'never', schedule: null },
   createdAt: '2026-12-01T09:00:00.000Z',
   updatedAt: '2026-12-19T10:00:00.000Z',
+};
+
+/** A backup that succeeded last night, as the API answers it. */
+export const BACKUP: Backup = {
+  id: '0190f5a8-7b1c-7e2d-8f3a-0000000000e1',
+  databaseId: DATABASE.id,
+  databaseName: DATABASE.name,
+  engine: 'postgresql',
+  major: '18',
+  scheduled: true,
+  state: 'succeeded',
+  attempt: 1,
+  failure: null,
+  retryAt: null,
+  destination: {
+    targetId: '0190f5a8-7b1c-7e2d-8f3a-0000000000e2',
+    retention: 'shipkeep',
+    endpoint: 'https://s3.fr-par.scw.cloud',
+    bucket: 'atelier-nord-backups',
+    objectKey: 'databases/pg-factures/2026-12-19.dump.age',
+  },
+  sizeBytes: 2.1 * 2 ** 30,
+  sha256: 'a'.repeat(64),
+  createdAt: '2026-12-19T02:00:00.000Z',
+  endedAt: '2026-12-19T02:01:48.000Z',
 };

@@ -32,6 +32,7 @@ import {
   DatabaseApi,
   type DatabaseOperation,
 } from './database-api';
+import { DatabaseBackups } from './database-backups';
 import { DatabaseDanger } from './database-danger';
 import { DatabaseMetricsPanel } from './database-metrics';
 import { DatabasePassword } from './database-password';
@@ -46,25 +47,25 @@ import {
   linkedApplications,
   LOGIN,
   newerVersion,
+  NO_STORAGE,
   refusalOf,
   rotationView,
 } from './database-view';
 
-type SectionKey = 'general' | 'connection' | 'storage' | 'limits' | 'logs' | 'metrics' | 'danger';
+type SectionKey =
+  'general' | 'connection' | 'backups' | 'storage' | 'limits' | 'logs' | 'metrics' | 'danger';
 interface Section {
   readonly k: SectionKey;
   readonly label: string;
   readonly icon: IconName;
   readonly head?: string;
 }
-/**
- * The sections of the design that exist. Backups and importing a dump come before Storage, under
- * Data (M5.2f, M5.3).
- */
+/** The sections of the design that exist. Importing a dump comes after Backups (M5.3). */
 const SECTIONS: readonly Section[] = [
   { k: 'general', label: 'General', icon: 'adjustments', head: 'Database' },
   { k: 'connection', label: 'Connection', icon: 'plug' },
-  { k: 'storage', label: 'Storage', icon: 'device-sd-card', head: 'Data' },
+  { k: 'backups', label: 'Backups', icon: 'database-export', head: 'Data' },
+  { k: 'storage', label: 'Storage', icon: 'device-sd-card' },
   { k: 'limits', label: 'Limits', icon: 'cpu', head: 'Run' },
   { k: 'logs', label: 'Logs', icon: 'file-text' },
   { k: 'metrics', label: 'Metrics', icon: 'chart-bar' },
@@ -88,6 +89,7 @@ interface Field {
   selector: 'sk-database-page',
   imports: [
     Brand,
+    DatabaseBackups,
     DatabaseDanger,
     DatabaseMetricsPanel,
     DatabasePassword,
@@ -252,6 +254,9 @@ export class DatabasePage {
   protected readonly updating = signal(false);
   /** The choice of how to change the password is open. */
   protected readonly changing = signal(false);
+  protected readonly noStorage = NO_STORAGE;
+  /** How many backups were asked for from here: the section reads its list again. */
+  protected readonly backedUp = signal(0);
   #revision = 0;
 
   constructor() {
@@ -321,6 +326,24 @@ export class DatabasePage {
     this.updating.set(false);
   }
 
+  /** Asks for a backup now, and shows it being made. */
+  protected async backUp(): Promise<void> {
+    const id = this.databaseId();
+    this.refusal.set(null);
+    const outcome = await this.runner.run({ backup: id }, () =>
+      this.api.backUp(this.environment(), id),
+    );
+    if (id !== this.databaseId()) return;
+    if (outcome.ok) {
+      this.backedUp.update((n) => n + 1);
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { section: 'backups' },
+      });
+    } else this.explain();
+    await this.refresh();
+  }
+
   /** Goes on with a change of password that left the old one alive: no other one is made. */
   protected async finishRotation(): Promise<void> {
     const id = this.databaseId();
@@ -352,13 +375,16 @@ export class DatabasePage {
       if (id === this.databaseId()) this.database.set(outcome.value);
       return;
     }
-    const known = refusalOf(this.runner.problemCode());
-    if (known) {
-      this.refusal.set(known);
-      // Nothing happened, and the page now shows why: the next try is a new one.
-      this.runner.reset();
-    }
+    this.explain();
     await this.refresh();
+  }
+
+  private explain(): void {
+    const known = refusalOf(this.runner.problemCode());
+    if (!known) return;
+    this.refusal.set(known);
+    // Nothing happened, and the page now shows why: the next try is a new one.
+    this.runner.reset();
   }
 
   protected async copy(): Promise<void> {
