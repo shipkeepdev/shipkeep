@@ -110,6 +110,19 @@ export class DatabaseController {
     return this.operate(request, path, 'restart');
   }
 
+  /** Replaces its container with the newer image, on the same volume: its connections are cut. */
+  @Post(`${DATABASE}/update`)
+  @HttpCode(200)
+  @RequireTenant('deploy.run', 'environment')
+  @AllowApiToken('deploy.run')
+  @ApiOkResponse({ type: DatabaseDto })
+  updateDatabase(
+    @Req() request: IdentityRequest,
+    @Param() path: DatabasePathDto,
+  ): Promise<DatabaseDto> {
+    return this.operate(request, path, 'update');
+  }
+
   private async operate(
     request: IdentityRequest,
     path: DatabasePathDto,

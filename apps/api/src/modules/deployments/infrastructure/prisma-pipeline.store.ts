@@ -154,6 +154,7 @@ export class PrismaPipelineStore implements PipelineStore {
         state: true,
         result: true,
         error: true,
+        completedAt: true,
         node: { select: { status: true } },
       },
       take: MAX_STEPS,
@@ -425,6 +426,7 @@ export function outcome(row: {
   state: string;
   result: unknown;
   error: string | null;
+  completedAt?: Date | null;
 }): StepOutcome {
   const state = STEP_STATES.find((candidate) => candidate === row.state) ?? 'failed';
   const result =
@@ -445,6 +447,7 @@ export function outcome(row: {
     state,
     // A code, never the text: an action that did not end well has a reason, the others none.
     reason: UNSUCCESSFUL.has(state) ? actionReason(row.error) : null,
+    ...(row.completedAt ? { endedAt: row.completedAt } : {}),
     ...(typeof result['containerId'] === 'string' ? { containerId: result['containerId'] } : {}),
     ...(health ? { healthy: health['healthy'] === true } : {}),
     ...(task ? { exitCode: typeof task['exitCode'] === 'number' ? task['exitCode'] : 0 } : {}),

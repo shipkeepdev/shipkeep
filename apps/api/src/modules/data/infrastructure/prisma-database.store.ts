@@ -28,7 +28,7 @@ const ROW = {
   },
 } as const;
 type Row = Prisma.DatabaseGetPayload<{ include: typeof ROW }>;
-type AttachedVolume = Pick<Volume, 'dockerName' | 'usedBytes' | 'measuredAt'>;
+type AttachedVolume = Pick<Volume, 'dockerName' | 'usedBytes' | 'measuredAt' | 'madeAt'>;
 
 @Injectable()
 export class PrismaDatabaseStore implements DatabaseStore {
@@ -104,11 +104,28 @@ export class PrismaDatabaseStore implements DatabaseStore {
       data: {
         state: to.state,
         failure: to.failure,
+        image: to.image,
+        previousImage: to.previousImage,
+        updateFailure: to.updateFailure,
         updatedAt: now,
         ...(to.operation === undefined ? {} : { operation: to.operation, operationAt: now }),
       },
     });
     return moved.count === 1;
+  }
+
+  async volumeMade(databaseId: string, now: Date): Promise<string | undefined> {
+    const { volume } = this.unitOfWork.client;
+    const made = await volume.findFirst({
+      where: { databaseId, detachedAt: null, madeAt: null },
+      select: { id: true },
+    });
+    if (!made) return undefined;
+    const { count } = await volume.updateMany({
+      where: { id: made.id, madeAt: null },
+      data: { madeAt: now, updatedAt: now },
+    });
+    return count ? made.id : undefined;
   }
 
   private async read(where: Prisma.DatabaseWhereInput, take: number): Promise<StoredDatabase[]> {
@@ -121,7 +138,13 @@ export class PrismaDatabaseStore implements DatabaseStore {
     });
     const volumes = await client.volume.findMany({
       where: { databaseId: { in: rows.map((row) => row.id) }, detachedAt: null },
-      select: { databaseId: true, dockerName: true, usedBytes: true, measuredAt: true },
+      select: {
+        databaseId: true,
+        dockerName: true,
+        usedBytes: true,
+        measuredAt: true,
+        madeAt: true,
+      },
     });
     const attached = new Map(volumes.map((volume) => [volume.databaseId, volume]));
     return rows.flatMap((row) => stored(row, attached.get(row.id)));
@@ -149,6 +172,7 @@ function stored(row: Row, volume: AttachedVolume | undefined): StoredDatabase[] 
         nodeRemoved: node.status === 'removed',
         container: allocation.container,
         volume: volume.dockerName,
+        volumeMade: volume.madeAt !== null,
       },
       volume: {
         usedBytes: volume.usedBytes === null ? null : Number(volume.usedBytes),
