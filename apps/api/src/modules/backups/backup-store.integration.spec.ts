@@ -232,6 +232,58 @@ describe('the store of backups with PostgreSQL', () => {
     targetId = '';
   });
 
+  it('tells the last good backup of each database, whatever failed since', async () => {
+    const databases = fixture.app.get<DatabaseStore>(DATABASE_STORE);
+    const never = uuidv7();
+    const read = () => tenant(() => databases.backups([databaseId, never]));
+    const nothing = { lastSucceededAt: null, underway: false };
+    expect([...(await read())]).toEqual([
+      [databaseId, nothing],
+      [never, nothing],
+    ]);
+    const at = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    const ended = at(200);
+    await recorded({ ...succeeded(5), targetId: null, endedAt: at(300) });
+    await recorded({ ...succeeded(5), targetId: null, endedAt: ended });
+    await admin.query(
+      `INSERT INTO backups SELECT (jsonb_populate_record(b, jsonb_build_object(
+           'id', gen_random_uuid(), 'state', 'failed', 'failure', 'dump_failed',
+           'ended_at', now() - n * interval '1 minute'))).*
+       FROM backups b, generate_series(1, 150) n WHERE b.ended_at = $1`,
+      [ended],
+    );
+    expect((await read()).get(databaseId)).toEqual({ lastSucceededAt: ended, underway: false });
+    const { id } = await recorded({ targetId: null });
+    for (const state of BACKUP_STATES) {
+      const over = ['succeeded', 'failed', 'cancelled'].includes(state);
+      await store((each) =>
+        each.change(
+          id,
+          {
+            ...succeeded(5),
+            state,
+            failure: 'dump_failed',
+            retryAt: state === 'waiting' ? new Date() : null,
+            endedAt: over ? at(400) : null,
+          },
+          new Date(),
+        ),
+      );
+      const { underway, lastSucceededAt } = (await read()).get(databaseId) ?? nothing;
+      // The page and the refusal of a stop never disagree.
+      expect(underway, state).toBe(await tenant(() => databases.copying(databaseId)));
+      expect(underway, state).toBe(state === 'starting' || state === 'copying');
+      expect(lastSucceededAt, state).toEqual(ended);
+    }
+    // Another organization learns nothing of it.
+    const foreign = await tenant(() => databases.backups([databaseId]), fixture.foreignId);
+    expect(foreign.get(databaseId)).toEqual(nothing);
+    const database = `${fixture.environment}/databases`;
+    const shown = { backup: { lastSucceededAt: ended.toISOString(), underway: false } };
+    expect((await fixture.get(database).expect(200)).body).toMatchObject({ items: [shown] });
+    expect((await fixture.get(`${database}/${databaseId}`).expect(200)).body).toMatchObject(shown);
+  });
+
   it('keeps a backup once its database is deleted', async () => {
     const { id } = await recorded({ ...succeeded(5), targetId: null });
     await admin.query('BEGIN');
