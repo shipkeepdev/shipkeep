@@ -7,6 +7,7 @@ import type {
   BackupRetention,
   BackupTarget,
 } from '../domain/backup-target';
+import type { StorageFailure, StoredPart } from '../domain/backup-upload';
 
 export const BACKUP_TARGET_STORE = Symbol('BackupTargetStore');
 /** Every method runs inside `runTenant` for the organization. The store encrypts and decrypts. */
@@ -63,6 +64,54 @@ export interface BackupTargetTester {
     credentials: BackupCredentials,
     retention: BackupRetention,
   ): Promise<void>;
+}
+
+/** Where one archive is in a target's bucket, with what signs the requests about it. */
+export interface ArchivePlace {
+  readonly location: BackupLocation;
+  readonly credentials: BackupCredentials;
+  readonly key: string;
+}
+/** What the storage answered, in one fixed word: its own text may quote the request. */
+export class BackupStorageError extends Error {
+  constructor(readonly failure: StorageFailure) {
+    super(`backup storage: ${failure}`);
+    this.name = 'BackupStorageError';
+  }
+}
+export const BACKUP_STORAGE = Symbol('BackupStorage');
+/**
+ * The uploads and the archives of a target, never asked inside a transaction. Each method throws a
+ * `BackupStorageError`, and stops when `signal` aborts.
+ */
+export interface BackupStorage {
+  /** The unfinished uploads of that very key. */
+  uploads(place: ArchivePlace, signal: AbortSignal): Promise<string[]>;
+  start(place: ArchivePlace, signal: AbortSignal): Promise<string>;
+  /** The parts the storage holds, in their order; undefined when it has no such upload. */
+  parts(
+    place: ArchivePlace,
+    uploadId: string,
+    signal: AbortSignal,
+  ): Promise<StoredPart[] | undefined>;
+  complete(
+    place: ArchivePlace,
+    uploadId: string,
+    parts: readonly StoredPart[],
+    signal: AbortSignal,
+  ): Promise<void>;
+  /** Nothing when there is no such upload any more. */
+  abort(place: ArchivePlace, uploadId: string, signal: AbortSignal): Promise<void>;
+  /** The size of the archive; undefined when there is none. */
+  size(place: ArchivePlace, signal: AbortSignal): Promise<number | undefined>;
+  remove(place: ArchivePlace, signal: AbortSignal): Promise<void>;
+  /** The addresses that write these parts for `validForSeconds`. Asks the storage nothing. */
+  sign(
+    place: ArchivePlace,
+    uploadId: string,
+    parts: { readonly first: number; readonly count: number },
+    validForSeconds: number,
+  ): Promise<{ readonly number: number; readonly url: Secret }[]>;
 }
 
 export const BACKUP_KEY_GENERATOR = Symbol('BackupKeyGenerator');

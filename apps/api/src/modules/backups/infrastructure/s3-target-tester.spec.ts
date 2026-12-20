@@ -9,7 +9,7 @@ import {
 
 import { S3TargetTester } from './s3-target-tester';
 
-type Kind = 'create' | 'part' | 'complete' | 'abort' | 'read' | 'delete';
+type Kind = 'create' | 'part' | 'uploads' | 'parts' | 'complete' | 'abort' | 'read' | 'delete';
 
 /** A bucket in memory. `then` runs once a request of that kind was done: it can lose its answer. */
 class Bucket implements GuardedTransport {
@@ -39,6 +39,16 @@ class Bucket implements GuardedTransport {
       case 'part':
         this.uploads.set(key, Buffer.from(request.body as Uint8Array));
         return { status: 200, headers: { etag: '"part"' }, body: Buffer.alloc(0) };
+      case 'uploads': {
+        const [name] = [...this.uploads.keys()].map((each) => each.replace(/^\/[^/]+\//, ''));
+        return xml(
+          `<ListMultipartUploadsResult><Upload><Key>${name}</Key><UploadId>u1</UploadId></Upload>`,
+        );
+      }
+      case 'parts':
+        return xml(
+          `<ListPartsResult><Part><PartNumber>1</PartNumber><Size>${String(this.uploads.get(key)?.length)}</Size></Part>`,
+        );
       case 'complete': {
         this.objects.set(key, this.uploads.get(key) ?? Buffer.alloc(0));
         this.uploads.delete(key);
@@ -61,7 +71,8 @@ function kindOf(url: URL, { method }: GuardedRequest): Kind {
   if (method === 'POST') return upload ? 'complete' : 'create';
   if (method === 'PUT') return 'part';
   if (method === 'DELETE') return upload ? 'abort' : 'delete';
-  return 'read';
+  if (url.searchParams.has('uploads')) return 'uploads';
+  return upload ? 'parts' : 'read';
 }
 
 function xml(open: string): GuardedResponse {
@@ -94,7 +105,10 @@ describe('what the test of a backup target leaves in the bucket', () => {
 
   it('is nothing when every request is answered', async () => {
     await test();
-    expect(bucket.asked).toEqual(['create', 'part', 'complete', 'read', 'delete']);
+    expect(bucket.asked).toEqual([
+      ...['create', 'part', 'uploads', 'parts', 'complete', 'read', 'delete'],
+      ...['create', 'abort'],
+    ]);
     expect(left()).toEqual([0, 0]);
   });
 
@@ -110,6 +124,17 @@ describe('what the test of a backup target leaves in the bucket', () => {
     let late = true;
     bucket.before = (kind) => {
       if (kind !== 'delete' || !late) return undefined;
+      late = false;
+      throw new GuardedHttpsError('timeout');
+    };
+    await expect(test()).rejects.toMatchObject({ code: 'backup_target_unreachable' });
+    expect(left()).toEqual([0, 0]);
+  });
+
+  it('is nothing when giving an upload up runs out of time', async () => {
+    let late = true;
+    bucket.before = (kind) => {
+      if (kind !== 'abort' || !late) return undefined;
       late = false;
       throw new GuardedHttpsError('timeout');
     };
