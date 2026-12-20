@@ -62,6 +62,8 @@ describe('S3 storages of an organization', () => {
   let stored: (typeof paris)[];
   let answers: (Response | Error | Promise<Response>)[];
   let listStatus: number;
+  /** The list answers once this ends. */
+  let listing: Promise<void> | undefined;
   let copied: string[];
 
   beforeEach(async () => {
@@ -69,6 +71,7 @@ describe('S3 storages of an organization', () => {
     stored = [cold, paris];
     answers = [];
     listStatus = 200;
+    listing = undefined;
     copied = [];
     TestBed.configureTestingModule({
       providers: [
@@ -89,6 +92,7 @@ describe('S3 storages of an organization', () => {
           useValue: async (request: Request) => {
             const path = new URL(request.url).pathname;
             if (request.method === 'GET') {
+              if (path === TARGETS) await listing;
               if (path === TARGETS)
                 return listStatus === 200
                   ? json({ items: stored })
@@ -466,5 +470,82 @@ describe('S3 storages of an organization', () => {
     account('second');
     await settle();
     expect(element().innerHTML).not.toContain(RECOVERY);
+  });
+
+  // #863: the answer comes once another account is on screen, or nobody.
+  it('gives a recovery key that comes late to nobody but the account that asked for it', async () => {
+    const session = TestBed.inject(SessionStore);
+    const account = (userId: string) => {
+      session.accept({ ...profile, userId });
+    };
+    const asked = async () => {
+      let end: (answer: Response) => void = () => undefined;
+      account('first');
+      await open();
+      await fillNew();
+      answers = [new Promise<Response>((resolve) => (end = resolve))];
+      await submit();
+      await harness.navigateByUrl(`/orgs/${ORG}/integrations?section=git`);
+      await settle();
+      return async () => {
+        end(json({ target: added, recoveryKey: RECOVERY }, 201));
+        await settle();
+      };
+    };
+    const shown = async () => {
+      await open();
+      return element().innerHTML.includes(RECOVERY);
+    };
+    // The first one signs out, and a second one signs in before the answer.
+    let answer = await asked();
+    session.clear();
+    await settle();
+    account('second');
+    await settle();
+    await answer();
+    expect(await shown()).toBe(false);
+    // Nor does the first one's return bring back what came while it was away.
+    account('first');
+    await settle();
+    expect(await shown()).toBe(false);
+
+    // The answer comes while nobody is signed in.
+    answer = await asked();
+    session.clear();
+    await settle();
+    await answer();
+    account('second');
+    await settle();
+    expect(await shown()).toBe(false);
+
+    // The same account, back on the page: its key waited for it.
+    answer = await asked();
+    await answer();
+    expect(await shown()).toBe(true);
+  });
+
+  it('shows no recovery key before the server says who manages the storages', async () => {
+    await open();
+    await fillNew();
+    answers = [json({ target: added, recoveryKey: RECOVERY }, 201)];
+    await submit();
+    expect(element().innerHTML).toContain(RECOVERY);
+    await harness.navigateByUrl(`/orgs/${ORG}/integrations?section=git`);
+    await settle();
+    let end: () => void = () => undefined;
+    listing = new Promise<void>((resolve) => (end = resolve));
+    listStatus = 404;
+    await open();
+    expect(element().innerHTML).not.toContain(RECOVERY);
+    end();
+    await settle();
+    expect(text()).toContain('Only owners and administrators');
+    expect(element().innerHTML).not.toContain(RECOVERY);
+    // Its account manages them, and the list cannot be read: the key is not lost.
+    listing = undefined;
+    listStatus = 503;
+    await open(OTHER_ORG);
+    await open();
+    expect(element().innerHTML).toContain(RECOVERY);
   });
 });
