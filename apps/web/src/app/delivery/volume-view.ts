@@ -1,13 +1,13 @@
 import { HIGH_USAGE } from '@shipkeep/domain';
 
-import { AMBER, bytes, percent, RED } from '../dashboard/format';
+import { AMBER, percent, RED } from '../dashboard/format';
 
 import { type Volume } from './delivery-api';
 import { type Text } from './deployment-view';
 
 const MIB = 2 ** 20;
-/** A size in words, 0 included: an empty volume and a full disk are not unknown. */
-export const size = (value: number): string => bytes(value) ?? '0 MiB';
+/** A size in a text, 0 included: an empty volume and a full disk are not unknown. */
+export const size = (bytes: number): { readonly bytes: number } => ({ bytes });
 
 /** The share from which the interface warns, of a volume's size or of a server's disk, in %. */
 export const WARN_PERCENT = HIGH_USAGE * 100;

@@ -1,0 +1,471 @@
+import { Secret } from '@shipkeep/domain';
+import type { Page } from 'playwright';
+import { v7 as uuidv7 } from 'uuid';
+
+import {
+  BACKUP_STORAGE,
+  BACKUP_TARGET_STORE,
+  type BackupTargetStore,
+} from '../modules/backups/application/ports';
+import { DATABASE_STORE, type DatabaseStore } from '../modules/data/application/ports';
+import { PrismaUnitOfWork } from '../platform/prisma/prisma-unit-of-work';
+
+import { browserApp } from './browser-app';
+import {
+  accessible,
+  createAccount,
+  fillPrivate,
+  FIXTURE_PASSWORD,
+  submit,
+} from './browser-identity';
+import { enrollTestNode } from './enroll-test-node';
+import { MemoryBackupStorage } from './memory-backup-storage';
+
+// Browser-only globals, inside callbacks serialized into Chromium.
+declare const document: { documentElement: { scrollWidth: number } };
+declare const innerWidth: number;
+
+const GIB = 2 ** 30;
+
+/** The Databases pages in Chromium against the real API (ADR 0038, M5.1g). */
+describe('managed databases in Chromium', () => {
+  let fixture: Awaited<ReturnType<typeof browserApp>>;
+  let close: (() => Promise<void>) | undefined;
+  beforeAll(async () => {
+    fixture = await browserApp([{ token: BACKUP_STORAGE, value: new MemoryBackupStorage() }]);
+    close = fixture.close;
+  });
+  afterAll(async () => {
+    await close?.();
+  });
+
+  /** An organization with one server, and an environment. Returns where it is. */
+  async function organization(page: Page, slug: string) {
+    await page.goto('/orgs');
+    await page.locator('#organization-name').fill('Atelier Nord');
+    await page.locator('#organization-slug').fill(slug);
+    await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);
+    await submit(page, 'Create organization', '/api/v1/organizations', 201);
+    await page.getByRole('heading', { name: 'Overview', exact: true, level: 1 }).waitFor();
+    const organizationId = /\/orgs\/([0-9a-f-]{36})/.exec(page.url())?.[1] ?? '';
+    const nodeId = await enrollTestNode(
+      { app: fixture.app, organizationId, actors: { owner: { id: uuidv7() } } },
+      {
+        name: 'edge-1',
+        facts: {
+          hostname: 'edge-1.example.com',
+          architecture: 'amd64',
+          cpu_count: 4,
+          memory_bytes: 8 * GIB,
+          disk_bytes: 100 * GIB,
+          disk_free_bytes: 80 * GIB,
+        },
+      },
+    );
+    const scope = { organizationId, projectId: uuidv7(), environmentId: uuidv7() };
+    await database().runTenant(organizationId, async () => {
+      const { client } = database();
+      await client.project.create({
+        data: { id: scope.projectId, organizationId, name: 'Client Lumen', slug: 'lumen' },
+      });
+      await client.environment.create({
+        data: {
+          id: scope.environmentId,
+          organizationId,
+          projectId: scope.projectId,
+          name: 'production',
+        },
+      });
+    });
+    return { ...scope, nodeId };
+  }
+  const database = () => fixture.app.get(PrismaUnitOfWork);
+  async function add(place: Awaited<ReturnType<typeof organization>>, name: string) {
+    const { nodeId, ...scope } = place;
+    const [id, now] = [uuidv7(), new Date()];
+    const times = { createdAt: now, updatedAt: now };
+    await database().runTenant(scope.organizationId, async () => {
+      const { client } = database();
+      await client.database.create({
+        data: {
+          id,
+          ...scope,
+          name,
+          engine: 'postgresql',
+          major: '18',
+          image: `postgres:18.7-trixie@sha256:${'d'.repeat(64)}`,
+          cpuMillis: 1000,
+          memoryBytes: BigInt(GIB),
+          diskBytes: BigInt(10 * GIB),
+          state: 'running',
+          operation: 1,
+          operationAt: now,
+          ...times,
+        },
+      });
+      await client.allocation.create({
+        data: {
+          id: uuidv7(),
+          organizationId: scope.organizationId,
+          databaseId: id,
+          nodeId,
+          replica: 0,
+          container: `sk-${name}-${id.slice(-12)}-db`,
+          port: 5432,
+          cpuMillis: 1000,
+          memoryBytes: BigInt(GIB),
+          state: 'placed',
+          ...times,
+        },
+      });
+      await client.volume.create({
+        data: {
+          id: uuidv7(),
+          ...scope,
+          databaseId: id,
+          nodeId,
+          name: 'data',
+          dockerName: `sk-vol-${id.slice(-12)}-data`,
+          sizeBytes: BigInt(10 * GIB),
+          usedBytes: BigInt(4 * GIB),
+          measuredAt: now,
+          ...times,
+        },
+      });
+    });
+    return id;
+  }
+  const settle = (organizationId: string, id: string, state: string, failure: string | null) =>
+    database().runTenant(organizationId, () =>
+      database().client.database.update({
+        where: { id },
+        data: { state, failure, updatedAt: new Date() },
+      }),
+    );
+  /** Readable at both widths: nothing for axe to report, and no sideways scroll of the page. */
+  async function readable(page: Page): Promise<void> {
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await accessible(page);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+    }
+  }
+
+  it('lists a database, says how to reach it, and stops and starts it from the keyboard', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'databases@example.com');
+      const place = await organization(page, 'atelier-databases');
+      const id = await add(place, 'pg-factures');
+      await page.getByRole('link', { name: 'Databases', exact: true }).click();
+      const link = page.getByRole('link', { name: 'pg-factures', exact: true });
+      await link.waitFor();
+      await readable(page);
+      await link.focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('heading', { name: 'pg-factures', level: 1 }).waitFor();
+      for (const section of ['Connection', 'Storage', 'Limits', 'Logs', 'Metrics']) {
+        await page.getByRole('link', { name: section, exact: true }).click();
+        await page.getByRole('heading', { name: section, level: 2 }).waitFor();
+        await readable(page);
+        if (section === 'Connection')
+          await page
+            .getByText('postgresql://app:•••@pg-factures.production.lumen.internal:5432/app')
+            .waitFor();
+      }
+
+      await page.getByRole('link', { name: 'Danger zone', exact: true }).click();
+      await page.getByRole('button', { name: 'Stop', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('button', { name: 'Stop it now', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('status').getByText('stopping', { exact: true }).waitFor();
+      // What its server does next, which no agent does here.
+      await settle(
+        place.organizationId,
+        id,
+        'failed',
+        'The container was not stopped: no space left on the server.',
+      );
+      const alert = page.getByRole('alert');
+      await alert.getByText('The container was not stopped: no space left').waitFor();
+      await readable(page);
+      await page.getByRole('button', { name: 'Start', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('status').getByText('starting', { exact: true }).waitFor();
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('updates one, changes its password and deletes it with its data, from the keyboard', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    const enter = async (name: string) => {
+      await page.getByRole('button', { name, exact: true }).focus();
+      await page.keyboard.press('Enter');
+    };
+    const state = (name: string) =>
+      page.getByRole('status').getByText(name, { exact: true }).waitFor();
+    try {
+      await createAccount(page, fixture.messages, 'operates-databases@example.com');
+      const place = await organization(page, 'atelier-operates');
+      const { organizationId, nodeId } = place;
+      const id = await add(place, 'pg-factures');
+      const change = (data: object) =>
+        database().runTenant(organizationId, () =>
+          database().client.database.update({ where: { id }, data }),
+        );
+      const { image } = await database().runTenant(organizationId, () =>
+        database().client.database.findUniqueOrThrow({ where: { id } }),
+      );
+      await change({ image: image.replace('18.7', '18.1') });
+      await page.goto(
+        `/orgs/${organizationId}/projects/${place.projectId}/environments/${place.environmentId}/databases/${id}`,
+      );
+      await page.getByText('is available, and this database runs 18.1').waitFor();
+      await enter('Update');
+      await page.getByText('Linked apps lose their connection while it restarts').waitFor();
+      await readable(page);
+      await enter('Update now');
+      await state('updating');
+
+      // Its server does each thing next, which no agent does here.
+      await change({ state: 'running', previousImage: null });
+      await page.getByRole('button', { name: 'Change the password', exact: true }).waitFor();
+      await enter('Change the password');
+      await page.getByRole('radio', { name: 'It leaked' }).check();
+      await readable(page);
+      await enter('Change the password');
+      await state('changing its password');
+      await change({
+        state: 'running',
+        rotationFailure: 'The previous password no longer works.',
+        rotationProblem: {
+          code: 'applications_cut',
+          applications: [{ name: 'web', reason: 'deployment_failed' }],
+          detail: null,
+        },
+      });
+      await page.getByText('its deployment failed').waitFor();
+      await readable(page);
+
+      await page.getByRole('link', { name: 'Danger zone', exact: true }).click();
+      await enter('Delete');
+      await page.getByRole('textbox', { name: 'Database name' }).fill('pg-facture');
+      const confirm = page.getByRole('button', { name: 'Delete the database', exact: true });
+      expect(await confirm.isDisabled()).toBe(true);
+      await page.getByRole('textbox', { name: 'Database name' }).fill('pg-factures');
+      await readable(page);
+      await database().runTenant(organizationId, () =>
+        database().client.node.update({
+          where: { id: nodeId },
+          data: { lastHeartbeatAt: new Date() },
+        }),
+      );
+      await page.keyboard.press('Enter');
+      await state('deleting');
+      await database().runTenant(organizationId, () =>
+        fixture.app.get<DatabaseStore>(DATABASE_STORE).delete(id, new Date()),
+      );
+      await page.getByRole('heading', { name: 'Databases', level: 1 }).waitFor();
+      await page.getByText('No database yet.').waitFor();
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('backs one up on demand and on a schedule, once there is a storage', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'backs-up-databases@example.com');
+      const place = await organization(page, 'atelier-backups');
+      const { organizationId, projectId, environmentId } = place;
+      const id = await add(place, 'pg-factures');
+      await page.goto(
+        `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}/databases/${id}`,
+      );
+      const enter = async (name: string) => {
+        await page.getByRole('button', { name, exact: true }).focus();
+        await page.keyboard.press('Enter');
+      };
+      await enter('Back up');
+      const alert = page.getByRole('alert').filter({ hasText: 'no backup storage yet' });
+      await alert.getByRole('link', { name: 'Integrations', exact: true }).waitFor();
+      await database().runTenant(organizationId, () =>
+        fixture.app.get<BackupTargetStore>(BACKUP_TARGET_STORE).insert(
+          organizationId,
+          {
+            name: 'backups-par',
+            endpoint: 'https://s3.example.com',
+            region: 'fr-par',
+            bucket: 'atelier-nord-backups',
+            prefix: 'shipkeep/',
+            pathStyle: true,
+            retention: 'shipkeep',
+            isDefault: true,
+          },
+          {
+            credentials: {
+              accessKeyId: 'FAKEKEY',
+              secretAccessKey: new Secret('sk_test_fake_backup_secret'),
+            },
+            keys: {
+              recipient: `age1pq1${'q'.repeat(1952)}`,
+              identity: new Secret('AGE-SECRET-KEY-PQ-1FAKE'),
+            },
+          },
+          new Date(),
+        ),
+      );
+      await enter('Back up');
+      await page.getByRole('heading', { name: 'Backups', level: 2 }).waitFor();
+      const history = page.getByRole('list', { name: 'Backups', exact: true });
+      await history.getByRole('listitem').first().waitFor();
+      await page.getByText('s3://atelier-nord-backups/shipkeep', { exact: true }).waitFor();
+      await readable(page);
+
+      await enter('Set a schedule');
+      await page.getByLabel('How often', { exact: true }).selectOption({ label: 'Every week' });
+      await page.getByLabel('Day', { exact: true }).selectOption({ label: 'Monday' });
+      await page.getByLabel('Time (UTC)', { exact: true }).fill('03:30');
+      await page.getByLabel('Backups kept', { exact: true }).fill('8');
+      await readable(page);
+      await page.keyboard.press('Enter');
+      await page.getByText('every Monday at 03:30 UTC', { exact: true }).waitFor();
+      await page.getByText('the 8 latest automatic ones', { exact: false }).waitFor();
+      // This account owns the organization, so it may also take the schedule away.
+      await enter('Remove the schedule');
+      await page.getByText('Those it made stay', { exact: false }).waitFor();
+      await readable(page);
+      await page
+        .getByRole('status')
+        .getByRole('button', { name: 'Remove the schedule', exact: true })
+        .click();
+      await page.getByRole('button', { name: 'Set a schedule', exact: true }).waitFor();
+
+      await page.goto(`/orgs/${organizationId}/databases`);
+      await page.getByRole('heading', { name: 'Backups of pg-factures · 14 days' }).waitFor();
+      await history.getByRole('listitem').first().waitFor();
+      await readable(page);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('deletes backups, also those that a deleted database left, on its name', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'deletes-backups@example.com');
+      const place = await organization(page, 'atelier-deletes');
+      const { nodeId: _, ...scope } = place;
+      const id = await add(place, 'pg-factures');
+      const now = new Date();
+      await database().runTenant(scope.organizationId, () =>
+        database().client.backup.createMany({
+          data: [
+            { databaseId: id, databaseName: 'pg-factures' },
+            { databaseId: null, databaseName: 'pg-ancienne' },
+          ].map((of) => ({
+            id: uuidv7(),
+            ...scope,
+            ...of,
+            engine: 'postgresql',
+            major: '18',
+            endpoint: 'https://s3.example.com',
+            bucket: 'atelier-nord-backups',
+            objectKey: `databases/${of.databaseName}-1/x.dump.age`,
+            state: 'succeeded',
+            attempt: 1,
+            uploadId: 'upload-fixture',
+            secretEnc: Buffer.from('fake'),
+            partSizeBytes: 16 * 2 ** 20,
+            sizeBytes: BigInt(2 * GIB),
+            sha256: 'a'.repeat(64),
+            parts: 128,
+            createdAt: now,
+            updatedAt: now,
+            endedAt: now,
+          })),
+        }),
+      );
+      const erase = async (name: string) => {
+        const opener = page.getByRole('button', { name: /^Delete the backup of / }).first();
+        const dialog = page.getByRole('alertdialog');
+        await opener.focus();
+        // Given up, the keyboard is back where it was.
+        await page.keyboard.press('Enter');
+        await dialog.waitFor();
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+        expect(
+          await page.evaluate<string>("document.activeElement.getAttribute('aria-label')"),
+        ).toMatch(/^Delete the backup of /);
+        await page.keyboard.press('Enter');
+        // Their storage was removed since: the archive stays where it is.
+        await dialog.getByText('its archive stays in the bucket atelier-nord-backups').waitFor();
+        await readable(page);
+        await dialog.getByRole('textbox', { name: 'Database name' }).fill(name);
+        await dialog.locator('button[type=submit]:enabled').waitFor();
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({ state: 'detached' });
+      };
+      await page.goto(
+        `/orgs/${scope.organizationId}/projects/${scope.projectId}/environments/${scope.environmentId}/databases/${id}?section=backups`,
+      );
+      await erase('pg-factures');
+      await page.getByText('No backup yet.', { exact: true }).waitFor();
+
+      await page.goto(`/orgs/${scope.organizationId}/databases`);
+      const orphans = page.getByRole('region', { name: 'Backups of deleted databases' });
+      await orphans.getByRole('button', { name: 'Backups of pg-ancienne', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await readable(page);
+      await erase('pg-ancienne');
+      await orphans.waitFor({ state: 'detached' });
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('creates one from New resource, after a refusal that names its server', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'creates-databases@example.com');
+      const place = await organization(page, 'atelier-creates');
+      await page.goto(`/orgs/${place.organizationId}/new`);
+      const card = page.getByText('Relational, SQL standard and extensible.').locator('..');
+      await card.getByRole('button', { name: 'Create' }).click();
+      await page.getByRole('heading', { name: 'New database', level: 1 }).waitFor();
+      await page.getByLabel('Name', { exact: true }).fill('pg-factures');
+      // More than the server has: 8 GiB.
+      await page.getByLabel('Memory (GiB)', { exact: true }).fill('64');
+      await readable(page);
+      const create = page.getByRole('button', { name: 'Create the database', exact: true });
+      await create.click();
+      const alert = page.getByRole('alert');
+      await alert.getByText('edge-1', { exact: true }).waitFor();
+      await alert.getByText('not enough free memory', { exact: true }).waitFor();
+      await readable(page);
+
+      await page.getByLabel('Memory (GiB)', { exact: true }).fill('1');
+      await create.focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('heading', { name: 'pg-factures', level: 1 }).waitFor();
+      await page.getByRole('status').getByText('creating', { exact: true }).waitFor();
+      // Its name is taken from now on.
+      await page.goto(`/orgs/${place.organizationId}/databases/new`);
+      await page.getByLabel('Name', { exact: true }).fill('pg-factures');
+      await create.click();
+      await alert.getByText('already has this name').waitFor();
+    } finally {
+      await context.close();
+    }
+  });
+});

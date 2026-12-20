@@ -15,8 +15,6 @@ ADR 0012 builds images in rootless BuildKit on `builder` nodes, by default the c
 
 ## Decision
 
-The maintainer chose these on 2026-11-24.
-
 ### Where builds run
 
 A build runs on the server where the deployment places the application's first replica, so it has the same trust as the application itself. On one machine (ADR 0021), that is the machine. A control-plane-only machine never builds. `builder` labels stay for a later version.

@@ -90,6 +90,7 @@ export class DatabaseDeletion implements ConfirmationTargetResolver, OnModuleIni
         return this.transaction.runTenant(organizationId, async () => {
           // No application is placed beside it meanwhile: placement reads its state after this.
           await this.pipeline.lockPlacement(organizationId);
+          // Nor does a backup of it start.
           await this.store.lock(id);
           const stored = await this.store.find(target, id);
           if (!stored) throw new NotFoundError('database');
