@@ -162,6 +162,42 @@ shipkeep rollback [flags]
       deployment to return to; by default the last good one before the current release
 ```
 
+## `shipkeep volume list`
+
+Show the volumes of an environment, what uses them and their size.
+
+```text
+shipkeep volume list [flags]
+
+  --env string
+      environment ID
+  --org string
+      organization ID
+  --project string
+      project ID
+```
+
+## `shipkeep volume remove`
+
+Delete a detached volume and its data, given its exact name with --confirm.
+
+```text
+shipkeep volume remove VOLUME_ID [flags]
+
+  --confirm string
+      the volume's exact name; its data cannot be brought back
+  --env string
+      environment ID
+  --no-wait
+      return once the server is asked
+  --org string
+      organization ID
+  --project string
+      project ID
+  --timeout duration
+      how long to wait for the server (default 6m0s)
+```
+
 ## `shipkeep server remove`
 
 Remove a server, given its exact name with --confirm.
@@ -171,6 +207,8 @@ shipkeep server remove SERVER_ID [flags]
 
   --confirm string
       the server's exact name; removal cannot be undone
+  --leave-volumes
+      remove a server that stores volumes: their data stays on its disk, out of reach
   --org string
       organization ID
 ```
