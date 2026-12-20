@@ -52,9 +52,9 @@
       "enabled": false
     },
     {
-      "description": "MySQL 9.8 and MariaDB 12.4 are other majors, whatever their numbers say",
+      "description": "MySQL 9.8, MariaDB 12.4 and Redis 8.4 are other majors, whatever their numbers say",
       "matchFileNames": ["apps/api/src/modules/data/domain/engine-catalogue.ts"],
-      "matchDepNames": ["mysql", "mariadb"],
+      "matchDepNames": ["mysql", "mariadb", "redis"],
       "matchUpdateTypes": ["minor"],
       "enabled": false
     }

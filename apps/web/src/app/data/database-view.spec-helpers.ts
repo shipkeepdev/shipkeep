@@ -1,4 +1,4 @@
-import { type Backup, type Database } from './database-api';
+import { type Backup, type Database, type Engine } from './database-api';
 
 /** A running PostgreSQL that uses about half its disk, as the API answers it. */
 export const DATABASE: Database = {
@@ -9,11 +9,13 @@ export const DATABASE: Database = {
   image: `postgres:18.7-trixie@sha256:${'d'.repeat(64)}`,
   cpuMillis: 1000,
   memoryBytes: 2 ** 30,
+  dataMemoryBytes: null,
   diskBytes: 10 * 2 ** 30,
   state: 'running',
   failure: null,
   update: null,
   updateFailure: null,
+  rotationImmediate: false,
   rotationFailure: null,
   rotationProblem: null,
   address: 'pg-factures.production.lumen.internal',
@@ -45,6 +47,35 @@ export const DATABASE: Database = {
   updatedAt: '2026-12-19T10:00:00.000Z',
 };
 
+const engine = (
+  id: Engine['id'],
+  name: string,
+  license: string,
+  port: number,
+  minMemoryBytes: number,
+  ...majors: string[]
+): Engine => ({
+  id,
+  name,
+  license,
+  port,
+  minMemoryBytes,
+  dataMemoryPercent: null,
+  leastDiskPercent: null,
+  versions: majors.map((major) => ({ major, version: `${major}.1` })),
+});
+/** What the control plane offers, as the API answers it. */
+export const ENGINES: readonly Engine[] = [
+  engine('postgresql', 'PostgreSQL', 'PostgreSQL License', 5432, 2 ** 28, '18', '17', '16'),
+  engine('mysql', 'MySQL', 'GPL-2.0', 3306, 2 ** 29, '9.7', '8.4'),
+  engine('mariadb', 'MariaDB', 'GPL-2.0', 3306, 2 ** 28, '12.3', '11.8'),
+  {
+    ...engine('redis', 'Redis', 'AGPL-3.0', 6379, 2 ** 29, '8.2'),
+    dataMemoryPercent: 33,
+    leastDiskPercent: 132,
+  },
+];
+
 /** A backup that succeeded last night, as the API answers it. */
 export const BACKUP: Backup = {
   id: '0190f5a8-7b1c-7e2d-8f3a-0000000000e1',
@@ -62,6 +93,7 @@ export const BACKUP: Backup = {
   memoryBytes: DATABASE.memoryBytes,
   diskBytes: DATABASE.diskBytes,
   scheduled: true,
+  restoreTest: null,
   state: 'succeeded',
   attempt: 1,
   failure: null,
@@ -75,7 +107,6 @@ export const BACKUP: Backup = {
   },
   sizeBytes: 2.1 * 2 ** 30,
   sha256: 'a'.repeat(64),
-  restoreTest: null,
   createdAt: '2026-12-19T02:00:00.000Z',
   endedAt: '2026-12-19T02:01:48.000Z',
 };
@@ -89,4 +120,17 @@ export const RESTORE: NonNullable<Database['restore']> = {
   applications: [],
   createdAt: '2026-12-19T10:00:00.000Z',
   endedAt: null,
+};
+
+/** A restore test of that backup that passed, as the API answers it. */
+export const RESTORE_TEST: NonNullable<Backup['restoreTest']> = {
+  backupId: BACKUP.id,
+  state: 'passed',
+  reason: null,
+  message: null,
+  expectedTables: 12,
+  foundTables: 12,
+  clearing: false,
+  startedAt: '2026-12-19T02:02:00.000Z',
+  endedAt: '2026-12-19T02:04:00.000Z',
 };

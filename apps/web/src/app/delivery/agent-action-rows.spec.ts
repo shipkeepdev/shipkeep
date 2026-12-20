@@ -130,6 +130,7 @@ describe('agent action rows', () => {
     const labels = {
       database_not_ready: 'database not answering',
       database_missing: 'database not found in its container',
+      database_denied: "administrator's password refused",
     } as const;
     for (const [reason, label] of Object.entries(labels)) {
       const row = agentActionRow({
@@ -161,6 +162,7 @@ describe('agent action rows', () => {
       restore_failed: 'restore failed',
       out_of_memory: 'database out of memory',
       restore_denied: 'backup needs the administrator',
+      restore_no_room: 'no room to restore the backup',
       database_not_empty: 'database not empty',
       archive_missing: 'archive not in the bucket',
       archive_replaced: 'not the archive of this backup',

@@ -19,6 +19,7 @@ import {
   submit,
 } from './browser-identity';
 import { enrollTestNode } from './enroll-test-node';
+import { keepConnected } from './keep-connected';
 import { MemoryBackupStorage } from './memory-backup-storage';
 
 // Browser-only globals, inside callbacks serialized into Chromium.
@@ -31,11 +32,13 @@ const GIB = 2 ** 30;
 describe('managed databases in Chromium', () => {
   let fixture: Awaited<ReturnType<typeof browserApp>>;
   let close: (() => Promise<void>) | undefined;
+  const disconnects: (() => void)[] = [];
   beforeAll(async () => {
     fixture = await browserApp([{ token: BACKUP_STORAGE, value: new MemoryBackupStorage() }]);
     close = fixture.close;
   });
   afterAll(async () => {
+    for (const disconnect of disconnects) disconnect();
     await close?.();
   });
 
@@ -62,6 +65,7 @@ describe('managed databases in Chromium', () => {
         },
       },
     );
+    disconnects.push(keepConnected(fixture.app, organizationId, [nodeId]));
     const scope = { organizationId, projectId: uuidv7(), environmentId: uuidv7() };
     await database().runTenant(organizationId, async () => {
       const { client } = database();
@@ -303,9 +307,16 @@ describe('managed databases in Chromium', () => {
       await change({ state: 'running', previousImage: null });
       await page.getByRole('button', { name: 'Change the password', exact: true }).waitFor();
       await enter('Change the password');
-      await page.getByRole('radio', { name: 'It leaked' }).check();
+      await readable(page);
+      await page.locator('#password-title + fieldset ~ div button[type=submit]').focus();
+      await page.keyboard.press('Enter');
+      await state('changing its password');
+      // It turns out that it leaked: this one is cut short.
+      await enter('It leaked: change the password at once');
+      await page.getByRole('heading', { name: 'The password leaked' }).waitFor();
       await readable(page);
       await enter('Change the password');
+      await page.getByRole('heading', { name: 'The password leaked' }).waitFor({ state: 'hidden' });
       await state('changing its password');
       await change({
         state: 'running',
@@ -374,10 +385,68 @@ describe('managed databases in Chromium', () => {
       await page.getByLabel('How often', { exact: true }).selectOption({ label: 'Every week' });
       await page.getByLabel('Day', { exact: true }).selectOption({ label: 'Monday' });
       await page.getByLabel('Time (UTC)', { exact: true }).fill('03:30');
+      const tests = page.getByRole('checkbox', { name: /^Restore one into a scratch database/ });
+      expect(await tests.isChecked()).toBe(false);
+      await tests.focus();
+      await page.keyboard.press('Space');
       await page.getByLabel('Backups kept', { exact: true }).fill('8');
       await readable(page);
       await page.keyboard.press('Enter');
       await page.getByText('every Monday at 03:30 UTC', { exact: true }).waitFor();
+      await page.getByText('every week, the next test comes with', { exact: false }).waitFor();
+      const [backup] = await database().runTenant(organizationId, () =>
+        database().client.backup.findMany({ where: { databaseId: id } }),
+      );
+      // Its server made the backup, then could not read it back, then could.
+      const tested = (state: string, reason: string | null) =>
+        database().runTenant(organizationId, async () => {
+          const { client } = database();
+          const now = new Date();
+          await client.backup.update({
+            where: { id: backup.id },
+            data: {
+              state: 'succeeded',
+              uploadId: 'upload-fixture',
+              sizeBytes: BigInt(GIB),
+              sha256: 'a'.repeat(64),
+              parts: 64,
+              endedAt: now,
+            },
+          });
+          const result = { state, reason, expectedTables: 12n, endedAt: now, clearedAt: now };
+          const name = `sk-test-${backup.id.slice(-12)}`;
+          await client.restoreTest.upsert({
+            where: { backupId: backup.id },
+            update: result,
+            create: {
+              ...result,
+              backupId: backup.id,
+              organizationId,
+              databaseId: id,
+              nodeId: place.nodeId,
+              container: name,
+              volume: name,
+              cpuMillis: 1000,
+              memoryBytes: BigInt(GIB),
+              diskBytes: BigInt(GIB),
+              createdAt: now,
+              updatedAt: now,
+            },
+          });
+        });
+      await tested('failed', 'archive_missing');
+      await page.reload();
+      await page
+        .getByRole('alert')
+        .getByText('The archive is not in the bucket any more.', { exact: false })
+        .waitFor();
+      await history.getByText('would not come back', { exact: true }).waitFor();
+      await readable(page);
+      await tested('passed', null);
+      await page.reload();
+      await history.getByText('encrypted, verified', { exact: true }).waitFor();
+      await page.getByText('every week, the last test passed just now', { exact: true }).waitFor();
+      await readable(page);
       await page.getByText('the 8 latest automatic ones', { exact: false }).waitFor();
       // This account owns the organization, so it may also take the schedule away.
       await enter('Remove the schedule');
@@ -607,6 +676,19 @@ describe('managed databases in Chromium', () => {
       await page.getByLabel('Name', { exact: true }).fill('pg-factures');
       await create.click();
       await alert.getByText('already has this name').waitFor();
+
+      // Another engine, chosen with the arrows: its versions and its least memory come with it.
+      await page.getByRole('radio', { name: 'PostgreSQL' }).focus();
+      await page.keyboard.press('ArrowDown');
+      expect(await page.getByRole('radio', { name: 'MySQL' }).isChecked()).toBe(true);
+      await page.getByLabel('Version', { exact: true }).selectOption('8.4');
+      await page.getByText('From 0.5 to 1024').waitFor();
+      await readable(page);
+      await page.getByLabel('Name', { exact: true }).fill('mysql-boutique');
+      await create.focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('heading', { name: 'mysql-boutique', level: 1 }).waitFor();
+      await page.getByText('MySQL 8.4 ·').waitFor();
     } finally {
       await context.close();
     }

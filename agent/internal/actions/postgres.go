@@ -25,6 +25,9 @@ func (postgresEngine) keeps(name string) bool          { return postgresKeeps(na
 func (postgresEngine) client() docker.ExecConfig       { return postgresClient() }
 func (postgresEngine) dumpCause(string) string         { return causeDumpFailed }
 func (postgresEngine) restoreCause(said string) string { return postgresRestoreCause(said) }
+func (postgresEngine) leaves() string                  { return "" }
+
+func (postgresEngine) load(context.Context, databaseClient, databaseRestore) error { return nil }
 
 // accepts refuses one name twice: PostgreSQL's logins have one password each.
 func (postgresEngine) accepts(database string, logins []databaseLogin) bool {
@@ -63,20 +66,20 @@ func (postgresEngine) endDump(ctx context.Context, client databaseClient, action
 // restoresUnder refuses a login: the agent finds one, and needs no password of it.
 func (postgresEngine) restoresUnder(login *databaseLogin) bool { return login == nil }
 
-func (postgresEngine) restore(ctx context.Context, client databaseClient, database string, _ *databaseLogin, action string) (docker.ExecConfig, error) {
-	output, code, err := client.run(ctx, []byte(postgresEmpty(database)))
+func (postgresEngine) restore(ctx context.Context, client databaseClient, backup databaseRestore) (docker.ExecConfig, error) {
+	output, code, err := client.run(ctx, []byte(postgresEmpty(backup.database)))
 	if err != nil {
 		return docker.ExecConfig{}, err
 	}
-	login, err := postgresEmptyAnswer(database, output, code)
+	login, err := postgresEmptyAnswer(backup.database, output, code)
 	if err != nil {
 		return docker.ExecConfig{}, err
 	}
-	return postgresRestore(database, login, action), nil
+	return postgresRestore(backup.database, login, backup.action), nil
 }
 
-func (postgresEngine) endRestore(ctx context.Context, client databaseClient, database string, _ *databaseLogin, action string) error {
-	return postgresAsk(ctx, client, []byte(postgresEndRestore(database, action)))
+func (postgresEngine) endRestore(ctx context.Context, client databaseClient, backup databaseRestore) error {
+	return postgresAsk(ctx, client, []byte(postgresEndRestore(backup.database, backup.action)))
 }
 
 // postgresAsk runs a script that ends with `done`, and nothing else.
