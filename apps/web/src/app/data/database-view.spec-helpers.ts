@@ -61,6 +61,7 @@ const engine = (
   license,
   port,
   minMemoryBytes,
+  minDiskBytes: 2 ** 30,
   dataMemoryPercent: null,
   leastDiskPercent: null,
   versions: majors.map((major) => ({ major, version: `${major}.1` })),
