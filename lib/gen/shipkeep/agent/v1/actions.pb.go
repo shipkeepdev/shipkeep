@@ -2592,11 +2592,16 @@ func (x *ExecSession) GetUser() string {
 	return ""
 }
 
-// Stream a volume to S3 as an encrypted tar.
+// Back a volume up to S3 (ADR 0038, section 6): Docker's own archive of it, read through a container
+// made from an empty image and never started. A volume in use is copied file by file, not at one
+// instant, unless `pause` says otherwise.
 type BackupVolume struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Volume        string                 `protobuf:"bytes,1,opt,name=volume,proto3" json:"volume,omitempty"`
-	S3Target      *S3Target              `protobuf:"bytes,2,opt,name=s3_target,json=s3Target,proto3" json:"s3_target,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Volume   string                 `protobuf:"bytes,1,opt,name=volume,proto3" json:"volume,omitempty"`
+	S3Target *S3Target              `protobuf:"bytes,2,opt,name=s3_target,json=s3Target,proto3" json:"s3_target,omitempty"`
+	// Freeze the containers that use the volume while it is read, 15 minutes at most. They run again
+	// whatever happens to the copy, and an agent that stopped meanwhile unfreezes them when it starts.
+	Pause         bool `protobuf:"varint,3,opt,name=pause,proto3" json:"pause,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2645,16 +2650,27 @@ func (x *BackupVolume) GetS3Target() *S3Target {
 	return nil
 }
 
-// Restore a volume from S3. Overwriting an existing volume is destructive: the agent then requires a
-// confirmation token whose action is `restore_volume` and whose target is the volume name (ADR 0013).
-// Restoring into a volume that does not exist yet needs no token.
+func (x *BackupVolume) GetPause() bool {
+	if x != nil {
+		return x.Pause
+	}
+	return false
+}
+
+// Restore a backup into a volume that exists, holds nothing and is used by no container (ADR 0038,
+// section 7). A volume that holds anything is refused, whatever token comes with it: a restore in
+// place goes into a new volume beside the old one. An entry that would leave the volume is refused.
 type RestoreVolume struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Volume   string                 `protobuf:"bytes,1,opt,name=volume,proto3" json:"volume,omitempty"`
-	S3Target *S3Target              `protobuf:"bytes,2,opt,name=s3_target,json=s3Target,proto3" json:"s3_target,omitempty"`
-	// Expected SHA-256 of the encrypted archive, verified before extraction.
-	ExpectedSha256    string `protobuf:"bytes,3,opt,name=expected_sha256,json=expectedSha256,proto3" json:"expected_sha256,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Volume string                 `protobuf:"bytes,1,opt,name=volume,proto3" json:"volume,omitempty"`
+	// With the target's identity, and the first line of the backup to restore.
+	S3Target *S3Target `protobuf:"bytes,2,opt,name=s3_target,json=s3Target,proto3" json:"s3_target,omitempty"`
+	// SHA-256 of the archive as it was sent, encrypted: 64 hexadecimal digits.
+	ExpectedSha256 string `protobuf:"bytes,3,opt,name=expected_sha256,json=expectedSha256,proto3" json:"expected_sha256,omitempty"`
+	// Read by nothing: the agent never overwrites (ADR 0038 replaces this part of ADR 0013).
 	ConfirmationToken string `protobuf:"bytes,4,opt,name=confirmation_token,json=confirmationToken,proto3" json:"confirmation_token,omitempty"`
+	// Size of the archive as it was sent, encrypted.
+	ExpectedSizeBytes uint64 `protobuf:"varint,5,opt,name=expected_size_bytes,json=expectedSizeBytes,proto3" json:"expected_size_bytes,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -2715,6 +2731,13 @@ func (x *RestoreVolume) GetConfirmationToken() string {
 		return x.ConfirmationToken
 	}
 	return ""
+}
+
+func (x *RestoreVolume) GetExpectedSizeBytes() uint64 {
+	if x != nil {
+		return x.ExpectedSizeBytes
+	}
+	return 0
 }
 
 // Engine-native logical dump of a managed database to S3.
@@ -4537,15 +4560,17 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"session_id\x18\x04 \x01(\tR\tsessionId\x128\n" +
 	"\n" +
 	"time_limit\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\ttimeLimit\x12\x12\n" +
-	"\x04user\x18\x06 \x01(\tR\x04user\"`\n" +
+	"\x04user\x18\x06 \x01(\tR\x04user\"v\n" +
 	"\fBackupVolume\x12\x16\n" +
 	"\x06volume\x18\x01 \x01(\tR\x06volume\x128\n" +
-	"\ts3_target\x18\x02 \x01(\v2\x1b.shipkeep.agent.v1.S3TargetR\bs3Target\"\xbe\x01\n" +
+	"\ts3_target\x18\x02 \x01(\v2\x1b.shipkeep.agent.v1.S3TargetR\bs3Target\x12\x14\n" +
+	"\x05pause\x18\x03 \x01(\bR\x05pause\"\xee\x01\n" +
 	"\rRestoreVolume\x12\x16\n" +
 	"\x06volume\x18\x01 \x01(\tR\x06volume\x128\n" +
 	"\ts3_target\x18\x02 \x01(\v2\x1b.shipkeep.agent.v1.S3TargetR\bs3Target\x12'\n" +
 	"\x0fexpected_sha256\x18\x03 \x01(\tR\x0eexpectedSha256\x122\n" +
-	"\x12confirmation_token\x18\x04 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\"\xc2\x01\n" +
+	"\x12confirmation_token\x18\x04 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\x12.\n" +
+	"\x13expected_size_bytes\x18\x05 \x01(\x04R\x11expectedSizeBytes\"\xc2\x01\n" +
 	"\fDumpDatabase\x129\n" +
 	"\x06engine\x18\x01 \x01(\x0e2!.shipkeep.agent.v1.DatabaseEngineR\x06engine\x12!\n" +
 	"\fcontainer_id\x18\x02 \x01(\tR\vcontainerId\x128\n" +
