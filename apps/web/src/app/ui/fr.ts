@@ -2301,6 +2301,97 @@ export const FR: Readonly<Record<string, string>> = {
   'This control plane is a development build: it has no release to upgrade agents to.':
     "Ce plan de contrôle est une version de développement : il n'a pas de version vers laquelle mettre à jour les agents.",
   'A rollout upgrades at most 1,000 servers.': 'Une mise à jour porte sur 1 000 serveurs au plus.',
+  'This is a development build: it has no release to go to.':
+    'Ceci est une version de développement : aucune version publiée ne lui succède.',
+  'This server runs Shipkeep {running}. Version {version} is available.':
+    'Ce serveur fait tourner Shipkeep {running}. La version {version} est disponible.',
+  'What it changes': "Ce qu'elle change",
+  'This server runs Shipkeep {running}, the newest version.':
+    'Ce serveur fait tourner Shipkeep {running}, la version la plus récente.',
+  'This server runs Shipkeep {running}. Whether there is a newer version could not be read from GitHub.':
+    "Ce serveur fait tourner Shipkeep {running}. GitHub n'a pas pu dire s'il existe une version plus récente.",
+  'Upgrade to {version}': 'Passer à {version}',
+  'Upgrade Shipkeep to {version}': 'Passer Shipkeep à {version}',
+  Upgrade: 'Mettre à jour',
+  'Not now': 'Pas maintenant',
+  'Type the name of this server to confirm:': 'Saisissez le nom de ce serveur pour confirmer :',
+  'The interface closes for a minute or two. Applications keep running, and this page comes back by itself.':
+    "L'interface se ferme une minute ou deux. Les applications continuent de tourner, et cette page revient d'elle-même.",
+  'If {version} does not work, Shipkeep goes back to {running} by itself, with everything it has now.':
+    "Si {version} ne fonctionne pas, Shipkeep revient de lui-même à {running}, avec tout ce qu'il a maintenant.",
+  'Upgrading Shipkeep to {version}. The interface closes for a minute or two, and this page comes back by itself. Applications keep running.':
+    "Shipkeep passe à {version}. L'interface se ferme une minute ou deux, et cette page revient d'elle-même. Les applications continuent de tourner.",
+  'The interface is closed while the server starts Shipkeep {version}. Keep this page open: it comes back by itself. Applications keep running.':
+    "L'interface est fermée pendant que le serveur démarre Shipkeep {version}. Gardez cette page ouverte : elle revient d'elle-même. Les applications continuent de tourner.",
+  'It takes longer than usual. On the server, this command says where it is:':
+    "C'est plus long que d'habitude. Sur le serveur, cette commande dit où il en est :",
+  'On the server, this command shows what happened:':
+    "Sur le serveur, cette commande montre ce qui s'est passé :",
+  'Upgraded to {version} on {date}.': 'Passé à {version} le {date}.',
+  'Only an owner of this organization can upgrade it.':
+    'Seul un propriétaire de cette organisation peut le mettre à jour.',
+  'Download the bundle of {version} on the server and check its signature, as the guide shows. Then run, from the same directory:':
+    "Téléchargez l'archive de {version} sur le serveur et vérifiez sa signature, comme le montre le guide. Puis lancez, depuis le même dossier :",
+  'How to upgrade on the server': 'Comment mettre à jour sur le serveur',
+  'The agent of this server is too old to upgrade the control plane. Upgrade the agents first, on the Servers page.':
+    "L'agent de ce serveur est trop ancien pour mettre à jour le plan de contrôle. Mettez d'abord les agents à jour, sur la page Serveurs.",
+  'The agent of this server is not connected, and the upgrade goes through it. Check shipkeep-agent on the server.':
+    "L'agent de ce serveur n'est pas connecté, et la mise à jour passe par lui. Vérifiez shipkeep-agent sur le serveur.",
+  'The upgrade to {version} did not start. Nothing was changed.':
+    "Le passage à {version} n'a pas commencé. Rien n'a changé.",
+  'The upgrade to {version} did not work. Shipkeep went back to {running}, with everything it had.':
+    "Le passage à {version} n'a pas fonctionné. Shipkeep est revenu à {running}, avec tout ce qu'il avait.",
+  'The upgrade to {version} failed, and going back to {running} did not finish.':
+    "Le passage à {version} a échoué, et le retour à {running} n'est pas allé au bout.",
+  'The server did not say how the upgrade to {version} ended. Shipkeep runs {running}.':
+    "Le serveur n'a pas dit comment le passage à {version} s'est terminé. Shipkeep tourne en {running}.",
+  'The agent of this server does not know how to do it. Upgrade it first.':
+    "L'agent de ce serveur ne sait pas le faire. Mettez-le d'abord à jour.",
+  'The server was too busy to take it in time. Try again.':
+    'Le serveur était trop occupé pour la prendre à temps. Réessayez.',
+  'The disk of the server is full. Free some space, then try again.':
+    'Le disque du serveur est plein. Libérez de la place, puis réessayez.',
+  'The signature of {version} did not verify, so the server did not use it. Do not install this release by hand either.':
+    "La signature de {version} n'est pas valide, donc le serveur ne l'a pas utilisée. N'installez pas non plus cette version à la main.",
+  'The server could not download {version} from GitHub. Check that it reaches github.com, then try again.':
+    "Le serveur n'a pas pu télécharger {version} depuis GitHub. Vérifiez qu'il joint github.com, puis réessayez.",
+  'Its agent is not set up as the one of the control plane.':
+    "Son agent n'est pas configuré comme celui du plan de contrôle.",
+  'This installation is older than upgrades from the interface. Upgrade it on the server this once; the next upgrades can start from here.':
+    "Cette installation date d'avant les mises à jour depuis l'interface. Mettez-la à jour sur le serveur cette fois ; les suivantes pourront partir d'ici.",
+  'The release is not complete. Wait for the next one.':
+    "La version publiée n'est pas complète. Attendez la suivante.",
+  'The control plane or its database was not running normally. Check its containers on the server, then try again.':
+    'Le plan de contrôle ou sa base ne tournait pas normalement. Vérifiez ses conteneurs sur le serveur, puis réessayez.',
+  'The server runs this version already.': 'Le serveur fait déjà tourner cette version.',
+  'Files of the installation were changed by hand, and the upgrade would replace them. Upgrade it on the server: the script names them and keeps a copy.':
+    "Des fichiers de l'installation ont été modifiés à la main, et la mise à jour les remplacerait. Mettez-la à jour sur le serveur : le script les nomme et en garde une copie.",
+  'The server could not download the images of {version}. Check that it reaches ghcr.io and docker.io, then try again.':
+    "Le serveur n'a pas pu télécharger les images de {version}. Vérifiez qu'il joint ghcr.io et docker.io, puis réessayez.",
+  '{version} is older than the version that runs.':
+    '{version} est plus ancienne que la version qui tourne.',
+  'The disk of the server has no room for a copy of the database, which the upgrade keeps to go back to. Free some space, then try again.':
+    "Le disque du serveur n'a pas la place pour une copie de la base, que la mise à jour garde pour pouvoir revenir en arrière. Libérez de la place, puis réessayez.",
+  '{version} runs another major version of PostgreSQL, which has its own procedure. Its release notes say how.':
+    "{version} utilise une autre version majeure de PostgreSQL, qui a sa propre procédure. Ses notes de version l'expliquent.",
+  'This installation was started with Compose files of its own, which an upgrade does not know.':
+    "Cette installation a été démarrée avec ses propres fichiers Compose, qu'une mise à jour ne connaît pas.",
+  'The database could not be copied.': "La base n'a pas pu être copiée.",
+  'The new version did not start, or could not change the database.':
+    "La nouvelle version n'a pas démarré, ou n'a pas pu modifier la base.",
+  'The new version started, and did not answer.':
+    "La nouvelle version a démarré, mais n'a pas répondu.",
+  'The new version worked when it was checked, then did not start.':
+    "La nouvelle version fonctionnait lors de la vérification, puis n'a pas démarré.",
+  'The server stopped during the upgrade.': "Le serveur s'est arrêté pendant la mise à jour.",
+  'Somebody has to finish it on the server. Your data is there, in the database or in its copy.':
+    "Quelqu'un doit la terminer sur le serveur. Vos données y sont, dans la base ou dans sa copie.",
+  'An upgrade is already under way.': 'Une mise à jour est déjà en cours.',
+  'Another release is offered now. Read what it changes, then ask again.':
+    "Une autre version est proposée maintenant. Lisez ce qu'elle change, puis recommencez.",
+  'No newer release is offered any more.': "Aucune version plus récente n'est proposée.",
+  'The release could not be read from GitHub. Check that the control plane reaches github.com and api.github.com.':
+    "La version n'a pas pu être lue sur GitHub. Vérifiez que le plan de contrôle joint github.com et api.github.com.",
   'The logs could not be loaded.': 'Les logs n’ont pas pu être chargés.',
   'This installation keeps no logs: its control plane has no log store.':
     'Cette installation ne garde pas de logs : son plan de contrôle n’a pas de stockage de logs.',
