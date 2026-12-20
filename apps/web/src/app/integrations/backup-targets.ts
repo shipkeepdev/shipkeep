@@ -144,8 +144,15 @@ export class BackupTargets {
   protected readonly usable = computed(() => this.status() === 'ready' && !!this.current());
   protected readonly opened = signal<Opened | null>(null);
   protected readonly adding = signal(false);
-  /** The storage just added, with its recovery key, until it is said saved: one at a time. */
-  protected readonly unsaved = computed(() => this.keys.of(this.organizationId()).slice(0, 1));
+  /**
+   * The storage just added, with its recovery key, until it is said saved: one at a time. Not before
+   * the server said that this account manages these storages, or could not be asked.
+   */
+  protected readonly unsaved = computed(() =>
+    this.current() || this.status() === 'failed'
+      ? this.keys.of(this.organizationId()).slice(0, 1)
+      : [],
+  );
   private readonly refusal = signal<string | null>(null);
   protected readonly problem = computed(() => this.refusal() ?? this.runner.problem());
   protected readonly busy = computed(() => this.runner.busy() || !!this.runner.cooldown());
@@ -250,6 +257,7 @@ export class BackupTargets {
     const { name, region, bucket, prefix, accessKeyId, secretAccessKey } = value;
     const endpoint = withScheme(value.endpoint);
     const organizationId = this.organizationId();
+    const receive = this.keys.receiver(organizationId);
     // The secret key never enters the retry fingerprint.
     const done = await this.run({ add: name, endpoint, bucket, prefix }, async () => {
       try {
@@ -265,7 +273,7 @@ export class BackupTargets {
           secretAccessKey: secretAccessKey.trim(),
         });
         // At once, whatever is on screen by now: nobody gives this key again.
-        this.keys.keep(organizationId, created);
+        receive(created);
       } catch (error: unknown) {
         if (error instanceof IdentityRequestError && !error.problem)
           this.refuse(organizationId, LOST);
