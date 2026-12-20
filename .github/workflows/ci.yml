@@ -266,35 +266,16 @@ jobs:
       - run: git diff --exit-code
 
   # Side by side: one after the other, these took 20 of the 26 minutes of a pull request. Vitest shares
-  # the test files out between three shards; each file that needs a real server has a part of its own,
-  # for these take minutes each, and a new one then makes no other wait.
-  integration-plan:
-    name: Integration plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      parts: ${{ steps.plan.outputs.parts }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: plan
-        working-directory: apps/api
-        run: |
-          parts=$(git ls-files 'src/*.server.spec.ts' | jq -Rnc '
-            [inputs | {part: "real server, \(sub(".*/"; "") | rtrimstr(".server.spec.ts"))", file: .}] as $files
-            | if $files == [] then error("no test of a real server") else . end
-            | ["1/3", "2/3", "3/3" | {part: ., shard: .}] + $files')
-          echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
-
+  # the test files out between the three shards.
   integration-parts:
     name: Integration part (${{ matrix.part }})
-    needs: integration-plan
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       # The other parts still say what they found.
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.integration-plan.outputs.parts) }}
+        part: ['1/3', '2/3', '3/3', 'real server 1/3', 'real server 2/3', 'real server 3/3']
     services:
       postgres:
         image: postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
@@ -325,14 +306,14 @@ jobs:
       # application's files, a database and its backups went through, with the agent of this commit,
       # Docker and Caddy.
       - name: An application's files, a database and its backups on a real server
-        if: matrix.file
-        run: pnpm test:server "$FILE"
+        if: startsWith(matrix.part, 'real server')
+        run: pnpm test:server --shard="${PART#real server }"
         env:
-          FILE: ${{ matrix.file }}
-      - run: pnpm nx run api:test:integration --shard="$SHARD"
-        if: matrix.shard
+          PART: ${{ matrix.part }}
+      - run: pnpm nx run api:test:integration --shard="$PART"
+        if: "!startsWith(matrix.part, 'real server')"
         env:
-          SHARD: ${{ matrix.shard }}
+          PART: ${{ matrix.part }}
 
   # The check that main requires: green when every part is, and never skipped.
   integration:
