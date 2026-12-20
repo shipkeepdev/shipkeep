@@ -45,6 +45,16 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   database_not_ready: 'database not answering',
   database_missing: 'database not found in its container',
   copy_running: 'backup or restore running',
+  dump_failed: 'dump failed',
+  copy_interrupted: 'interrupted by a stop of the agent',
+  storage_refused: 'storage refused the backup',
+  storage_full: 'no space in the bucket',
+  storage_unreachable: 'storage not answering',
+  storage_untrusted: 'storage certificate not trusted',
+  storage_address_refused: 'storage address not allowed',
+  transfer_unsigned: 'control plane out of reach',
+  transfer_refused: 'backup no longer expected',
+  archive_too_large: 'backup too large',
   unknown: 'unknown error',
 };
 

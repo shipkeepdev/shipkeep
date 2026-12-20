@@ -11,6 +11,7 @@ import (
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/actions"
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
+	"github.com/shipkeepdev/shipkeep/agent/internal/intentlock"
 )
 
 type fakeEngine struct {
@@ -152,5 +153,21 @@ func TestRunStopsWithItsContext(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the watcher outlived its context")
+	}
+}
+
+// ADR 0038: a backup holds a stop of its database back, not this one: the server comes first. The
+// backup then fails, and says so.
+func TestStopsAContainerOverItsBudgetDuringItsBackup(t *testing.T) {
+	engine := &fakeEngine{stopped: map[string]int{}, containers: []docker.ContainerSummary{container("sk-over-1", "running", 100<<20, "67108864")}}
+	w, _ := watcher(engine, &fakeState{intents: map[string]bool{}, reasons: map[string]string{}})
+	w.Locks = &intentlock.Locks{}
+	done, err := w.Locks.Copy(t.Context(), "sk-over-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	if err := w.Pass(t.Context()); err != nil || len(engine.stopped) != 1 {
+		t.Fatalf("stopped %v: %v", engine.stopped, err)
 	}
 }
