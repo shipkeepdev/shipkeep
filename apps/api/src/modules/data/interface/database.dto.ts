@@ -21,6 +21,8 @@ import {
   DATABASE_PORT,
   DATABASE_STATES,
   dataPath,
+  imageVersion,
+  newerImage,
   VOLUME_NAME,
 } from '../domain/database';
 import { ENGINES } from '../domain/engine-catalogue';
@@ -103,6 +105,10 @@ export class DatabaseContainerDto {
   @ApiProperty({ type: String, nullable: true }) stopReason!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) observedAt!: string | null;
 }
+export class DatabaseUpdateDto {
+  @ApiProperty({ description: 'The minor version it brings.' }) version!: string;
+  @ApiProperty({ description: 'The official image, by tag and digest.' }) image!: string;
+}
 export class DatabaseVolumeDto {
   @ApiProperty() name!: string;
   @ApiProperty({ description: 'Where the engine keeps its data in the container.' }) path!: string;
@@ -133,7 +139,7 @@ export class DatabaseDto {
   @ApiProperty({
     enum: DATABASE_STATES,
     description:
-      'creating, starting, restarting and stopping are under way. After failed, start tries again.',
+      'creating, starting, restarting, stopping and updating are under way. After failed, start tries again.',
   })
   state!: string;
   @ApiProperty({
@@ -142,6 +148,18 @@ export class DatabaseDto {
     description: 'Why the last operation failed, when the state is failed.',
   })
   failure!: string | null;
+  @ApiProperty({
+    type: DatabaseUpdateDto,
+    nullable: true,
+    description: 'The newer image of its version, to apply with update. Null when it runs it.',
+  })
+  update!: DatabaseUpdateDto | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Why the last update was undone: the database runs the image it had before.',
+  })
+  updateFailure!: string | null;
   @ApiProperty({ description: 'Its name on the private network of its environment, for life.' })
   address!: string;
   @ApiProperty({ type: 'integer' }) port!: number;
@@ -157,6 +175,7 @@ export class DatabaseListDto {
 
 export function databaseDto(view: DatabaseView): DatabaseDto {
   const { database, place, observed, address, volume } = view;
+  const image = newerImage(database);
   return {
     id: database.id,
     name: database.name,
@@ -168,6 +187,8 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
     diskBytes: database.diskBytes,
     state: database.state,
     failure: database.failure,
+    update: image === null ? null : { version: imageVersion(image) ?? database.major, image },
+    updateFailure: database.updateFailure,
     address,
     port: DATABASE_PORT,
     server: { id: place.nodeId, name: place.nodeName },
