@@ -2771,9 +2771,11 @@ type DumpDatabase struct {
 	ContainerId string                 `protobuf:"bytes,2,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
 	S3Target    *S3Target              `protobuf:"bytes,3,opt,name=s3_target,json=s3Target,proto3" json:"s3_target,omitempty"`
 	// Database name inside the engine. Validated per engine.
-	Database      string `protobuf:"bytes,4,opt,name=database,proto3" json:"database,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Database string `protobuf:"bytes,4,opt,name=database,proto3" json:"database,omitempty"`
+	// As in ConfigureDatabase, which gave it to the engine.
+	AdministratorPassword string `protobuf:"bytes,5,opt,name=administrator_password,json=administratorPassword,proto3" json:"administrator_password,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *DumpDatabase) Reset() {
@@ -2834,6 +2836,13 @@ func (x *DumpDatabase) GetDatabase() string {
 	return ""
 }
 
+func (x *DumpDatabase) GetAdministratorPassword() string {
+	if x != nil {
+		return x.AdministratorPassword
+	}
+	return ""
+}
+
 // Engine-native restore of a backup into a managed database that exists and holds nothing (ADR 0038,
 // section 7). A database that holds anything is refused, whatever token comes with it: a restore in
 // place goes into a new volume beside the old one. The engine's own tool runs under the login of the
@@ -2854,10 +2863,13 @@ type RestoreDatabase struct {
 	ExpectedSizeBytes uint64 `protobuf:"varint,7,opt,name=expected_size_bytes,json=expectedSizeBytes,proto3" json:"expected_size_bytes,omitempty"`
 	// MySQL and MariaDB only, and required there: the login of the application, as ConfigureDatabase
 	// made it. The restore runs under it, and these engines let no one else in without its password.
-	// Refused for PostgreSQL, whose agent finds a login that needs none inside the container.
-	Login         *DatabaseLogin `protobuf:"bytes,8,opt,name=login,proto3" json:"login,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Refused for PostgreSQL, whose agent finds a login that needs none inside the container, and for
+	// Redis, where only the administrator loads a backup.
+	Login *DatabaseLogin `protobuf:"bytes,8,opt,name=login,proto3" json:"login,omitempty"`
+	// As in ConfigureDatabase, which gave it to the engine.
+	AdministratorPassword string `protobuf:"bytes,9,opt,name=administrator_password,json=administratorPassword,proto3" json:"administrator_password,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *RestoreDatabase) Reset() {
@@ -2946,12 +2958,20 @@ func (x *RestoreDatabase) GetLogin() *DatabaseLogin {
 	return nil
 }
 
+func (x *RestoreDatabase) GetAdministratorPassword() string {
+	if x != nil {
+		return x.AdministratorPassword
+	}
+	return ""
+}
+
 // One login of a managed database (ADR 0038).
 type DatabaseLogin struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// `^[a-z][a-z0-9_]{0,30}$`, and no name the engine or the agent keeps: for PostgreSQL, `postgres`,
 	// `public`, `none`, `pg_...` and `<database>_owner`; for MySQL and MariaDB, `root`, `mysql`,
-	// `mariadb`, `healthcheck`, `event_scheduler`, `public`, `none`, `current_...` and `shipkeep_...`.
+	// `mariadb`, `healthcheck`, `event_scheduler`, `public`, `none`, `current_...` and `shipkeep_...`;
+	// for Redis, `default`, `shipkeep` and `shipkeep_...`.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// 43 ASCII letters and digits: 32 random bytes in base 62. Nothing in it needs escaping.
 	Password      string `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
@@ -3008,25 +3028,30 @@ func (x *DatabaseLogin) GetPassword() string {
 // of the engine but its administrator is closed, and its sessions end. Repeating it changes nothing.
 type ConfigureDatabase struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The engine the container was created with (`ContainerSpec.database_engine`). PostgreSQL, MySQL
-	// and MariaDB for now.
+	// The engine the container was created with (`ContainerSpec.database_engine`). PostgreSQL, MySQL,
+	// MariaDB and Redis for now.
 	Engine      DatabaseEngine `protobuf:"varint,1,opt,name=engine,proto3,enum=shipkeep.agent.v1.DatabaseEngine" json:"engine,omitempty"`
 	ContainerId string         `protobuf:"bytes,2,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
 	// The database the logins own, which exists already: `^[a-z][a-z0-9_]{0,30}$`, and not one of the
-	// engine's own.
+	// engine's own. Redis numbers its databases, and its login has them all: the name only has to match.
 	Database string `protobuf:"bytes,3,opt,name=database,proto3" json:"database,omitempty"`
 	// The whole set, never a difference: 1 login, or 2 while a password is rotated.
 	//
-	// PostgreSQL: two logins have distinct names. MySQL and MariaDB: they have one name and two
+	// PostgreSQL: two logins have distinct names. MySQL, MariaDB and Redis: they have one name and two
 	// passwords, and are then one login that accepts both, the first being its new one. The other form
 	// is refused for each engine.
 	//
-	// MySQL and MariaDB do not say which password opened a session. The open sessions of a login whose
+	// None of the three says which password opened a session. The open sessions of a login whose
 	// password changes stay when one of its passwords was accepted before, and end when none was: a
 	// leaked password is replaced by a single new one.
-	Logins        []*DatabaseLogin `protobuf:"bytes,4,rep,name=logins,proto3" json:"logins,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Logins []*DatabaseLogin `protobuf:"bytes,4,rep,name=logins,proto3" json:"logins,omitempty"`
+	// Redis only, and required there: the password of the engine's administrator, `shipkeep`, with the
+	// grammar of a login's. Redis cannot keep a login to the inside of its container, so this one has a
+	// password, which no application gets. The first ConfigureDatabase of a new database sets it. Refused
+	// for PostgreSQL, MySQL and MariaDB, whose administrator is let in from inside alone.
+	AdministratorPassword string `protobuf:"bytes,5,opt,name=administrator_password,json=administratorPassword,proto3" json:"administrator_password,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *ConfigureDatabase) Reset() {
@@ -3085,6 +3110,13 @@ func (x *ConfigureDatabase) GetLogins() []*DatabaseLogin {
 		return x.Logins
 	}
 	return nil
+}
+
+func (x *ConfigureDatabase) GetAdministratorPassword() string {
+	if x != nil {
+		return x.AdministratorPassword
+	}
+	return ""
 }
 
 // Replace the WireGuard peer set of the node.
@@ -4625,12 +4657,13 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\ts3_target\x18\x02 \x01(\v2\x1b.shipkeep.agent.v1.S3TargetR\bs3Target\x12'\n" +
 	"\x0fexpected_sha256\x18\x03 \x01(\tR\x0eexpectedSha256\x122\n" +
 	"\x12confirmation_token\x18\x04 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\x12.\n" +
-	"\x13expected_size_bytes\x18\x05 \x01(\x04R\x11expectedSizeBytes\"\xc2\x01\n" +
+	"\x13expected_size_bytes\x18\x05 \x01(\x04R\x11expectedSizeBytes\"\xfe\x01\n" +
 	"\fDumpDatabase\x129\n" +
 	"\x06engine\x18\x01 \x01(\x0e2!.shipkeep.agent.v1.DatabaseEngineR\x06engine\x12!\n" +
 	"\fcontainer_id\x18\x02 \x01(\tR\vcontainerId\x128\n" +
 	"\ts3_target\x18\x03 \x01(\v2\x1b.shipkeep.agent.v1.S3TargetR\bs3Target\x12\x1a\n" +
-	"\bdatabase\x18\x04 \x01(\tR\bdatabase\"\x8a\x03\n" +
+	"\bdatabase\x18\x04 \x01(\tR\bdatabase\x12:\n" +
+	"\x16administrator_password\x18\x05 \x01(\tB\x03\x80\x01\x01R\x15administratorPassword\"\xc6\x03\n" +
 	"\x0fRestoreDatabase\x129\n" +
 	"\x06engine\x18\x01 \x01(\x0e2!.shipkeep.agent.v1.DatabaseEngineR\x06engine\x12!\n" +
 	"\fcontainer_id\x18\x02 \x01(\tR\vcontainerId\x128\n" +
@@ -4639,15 +4672,17 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\x0fexpected_sha256\x18\x05 \x01(\tR\x0eexpectedSha256\x122\n" +
 	"\x12confirmation_token\x18\x06 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\x12.\n" +
 	"\x13expected_size_bytes\x18\a \x01(\x04R\x11expectedSizeBytes\x126\n" +
-	"\x05login\x18\b \x01(\v2 .shipkeep.agent.v1.DatabaseLoginR\x05login\"D\n" +
+	"\x05login\x18\b \x01(\v2 .shipkeep.agent.v1.DatabaseLoginR\x05login\x12:\n" +
+	"\x16administrator_password\x18\t \x01(\tB\x03\x80\x01\x01R\x15administratorPassword\"D\n" +
 	"\rDatabaseLogin\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
-	"\bpassword\x18\x02 \x01(\tB\x03\x80\x01\x01R\bpassword\"\xc7\x01\n" +
+	"\bpassword\x18\x02 \x01(\tB\x03\x80\x01\x01R\bpassword\"\x83\x02\n" +
 	"\x11ConfigureDatabase\x129\n" +
 	"\x06engine\x18\x01 \x01(\x0e2!.shipkeep.agent.v1.DatabaseEngineR\x06engine\x12!\n" +
 	"\fcontainer_id\x18\x02 \x01(\tR\vcontainerId\x12\x1a\n" +
 	"\bdatabase\x18\x03 \x01(\tR\bdatabase\x128\n" +
-	"\x06logins\x18\x04 \x03(\v2 .shipkeep.agent.v1.DatabaseLoginR\x06logins\"\xcf\x01\n" +
+	"\x06logins\x18\x04 \x03(\v2 .shipkeep.agent.v1.DatabaseLoginR\x06logins\x12:\n" +
+	"\x16administrator_password\x18\x05 \x01(\tB\x03\x80\x01\x01R\x15administratorPassword\"\xcf\x01\n" +
 	"\x0eConfigurePeers\x126\n" +
 	"\x05peers\x18\x01 \x03(\v2 .shipkeep.agent.v1.WireGuardPeerR\x05peers\x12#\n" +
 	"\rlocal_address\x18\x02 \x01(\tR\flocalAddress\x12\x1f\n" +

@@ -1,0 +1,70 @@
+===== a new database
+redis-cli --json: PING
+    ACL LIST
+install -m 600 /dev/stdin /data/shipkeep.conf.new
+sync /data/shipkeep.conf.new
+mv -f /data/shipkeep.conf.new /data/shipkeep.conf
+sync /data
+redis-cli --json: PING
+    MULTI
+    ACL SETUSER shipkeep reset on #<hash of administrator> ~* &* +@all
+    ACL SETUSER app reset on #<hash of first> sanitize-payload ~* &* +@all -@admin -@dangerous +info +role +config|get +client|list +keys +sort +sort_ro +flushdb +flushall +swapdb +ft._list +ft.tagvals +ft.dropindex
+    ACL SETUSER default reset
+    EXEC
+----- /data/shipkeep.conf
+user shipkeep reset on #<hash of administrator> ~* &* +@all
+user app reset on #<hash of first> sanitize-payload ~* &* +@all -@admin -@dangerous +info +role +config|get +client|list +keys +sort +sort_ro +flushdb +flushall +swapdb +ft._list +ft.tagvals +ft.dropindex
+user default reset
+===== a rotation starts
+redis-cli --json: PING
+    ACL LIST
+install -m 600 /dev/stdin /data/shipkeep.conf.new
+sync /data/shipkeep.conf.new
+mv -f /data/shipkeep.conf.new /data/shipkeep.conf
+sync /data
+redis-cli --json: PING
+    MULTI
+    ACL SETUSER shipkeep reset on #<hash of administrator> ~* &* +@all
+    ACL SETUSER app reset on #<hash of second> #<hash of first> sanitize-payload ~* &* +@all -@admin -@dangerous +info +role +config|get +client|list +keys +sort +sort_ro +flushdb +flushall +swapdb +ft._list +ft.tagvals +ft.dropindex
+    ACL SETUSER default reset
+    EXEC
+----- /data/shipkeep.conf
+user shipkeep reset on #<hash of administrator> ~* &* +@all
+user app reset on #<hash of second> #<hash of first> sanitize-payload ~* &* +@all -@admin -@dangerous +info +role +config|get +client|list +keys +sort +sort_ro +flushdb +flushall +swapdb +ft._list +ft.tagvals +ft.dropindex
+user default reset
+===== a rotation ends
+redis-cli --json: PING
+    ACL LIST
+install -m 600 /dev/stdin /data/shipkeep.conf.new
+sync /data/shipkeep.conf.new
+mv -f /data/shipkeep.conf.new /data/shipkeep.conf
+sync /data
+redis-cli --json: PING
+    MULTI
+    ACL SETUSER shipkeep reset on #<hash of administrator> ~* &* +@all
+    ACL SETUSER app reset on #<hash of second> sanitize-payload ~* &* +@all -@admin -@dangerous +info +role +config|get +client|list +keys +sort +sort_ro +flushdb +flushall +swapdb +ft._list +ft.tagvals +ft.dropindex
+    ACL SETUSER default reset
+    EXEC
+----- /data/shipkeep.conf
+user shipkeep reset on #<hash of administrator> ~* &* +@all
+user app reset on #<hash of second> sanitize-payload ~* &* +@all -@admin -@dangerous +info +role +config|get +client|list +keys +sort +sort_ro +flushdb +flushall +swapdb +ft._list +ft.tagvals +ft.dropindex
+user default reset
+===== a password leaked, and someone made a login
+redis-cli --json: PING
+    ACL LIST
+install -m 600 /dev/stdin /data/shipkeep.conf.new
+sync /data/shipkeep.conf.new
+mv -f /data/shipkeep.conf.new /data/shipkeep.conf
+sync /data
+redis-cli --json: PING
+    MULTI
+    ACL SETUSER shipkeep reset on #<hash of administrator> ~* &* +@all
+    ACL SETUSER app reset on #<hash of second> sanitize-payload ~* &* +@all -@admin -@dangerous +info +role +config|get +client|list +keys +sort +sort_ro +flushdb +flushall +swapdb +ft._list +ft.tagvals +ft.dropindex
+    ACL DELUSER "\x78\x22"
+    CLIENT KILL USER app
+    ACL SETUSER default reset
+    EXEC
+----- /data/shipkeep.conf
+user shipkeep reset on #<hash of administrator> ~* &* +@all
+user app reset on #<hash of second> sanitize-payload ~* &* +@all -@admin -@dangerous +info +role +config|get +client|list +keys +sort +sort_ro +flushdb +flushall +swapdb +ft._list +ft.tagvals +ft.dropindex
+user default reset

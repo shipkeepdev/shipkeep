@@ -173,7 +173,7 @@ describe('S3 storages of an organization', () => {
   }
   const added = { ...paris, id: 'new', name: 'backups-new', bucket: 'acme-new' };
 
-  it('lists each storage as the mockup does, and says that no backup is made yet', async () => {
+  it('lists each storage as the mockup does, and no longer says that no backup is made', async () => {
     await open();
     expect(element().querySelector('.sidenav-item[aria-current="page"]')?.textContent).toContain(
       'S3 storage',
@@ -186,7 +186,7 @@ describe('S3 storages of an organization', () => {
     expect(rows[0]).toContain('no environment');
     for (const part of ['backups-par', 'default', 'every environment', 'tested'])
       expect(rows[1]).toContain(part);
-    expect(text()).toContain('No backup is made yet');
+    expect(text()).not.toContain('No backup is made yet');
     expect(element().querySelector('input[type="password"]')).toBeNull();
   });
 
