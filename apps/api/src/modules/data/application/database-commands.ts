@@ -129,6 +129,7 @@ export class DatabaseCommands {
         updateFailure: null,
         rotationCuts: false,
         rotationFailure: null,
+        rotationProblem: null,
         createdAt: now,
         updatedAt: now,
       };
@@ -159,7 +160,8 @@ export class DatabaseCommands {
         nodeId: server.id,
       });
       await this.waker.wake(organizationId, id);
-      return view({ database, place, observed: null }, zone);
+      const volume = { usedBytes: null, measuredAt: null };
+      return view({ database, place, observed: null, volume }, zone);
     });
   }
 
@@ -171,7 +173,7 @@ export class DatabaseCommands {
     context: SecurityContext,
     target: DatabaseTarget,
     id: string,
-    operation: Exclude<DatabaseOperation, 'rotate'>,
+    operation: Exclude<DatabaseOperation, 'rotate' | 'delete'>,
     now = new Date(),
   ): Promise<DatabaseView> {
     return this.scoped(context, 'deploy.run', target, async () => {
@@ -223,6 +225,7 @@ export class DatabaseCommands {
         operation: database.operation + 1,
         rotationCuts: immediately,
         rotationFailure: null,
+        rotationProblem: null,
       };
       if (!(await this.store.move(database, next, now))) ask(state, 'rotate');
       const logins = await this.logins.list({ ...target, databaseId: id });

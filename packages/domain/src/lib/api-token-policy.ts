@@ -54,6 +54,8 @@ export const BEARER_GRANTS = [
   { permission: 'environment.update', level: 'environment' },
   { permission: 'deploy.run', level: 'environment' },
   { permission: 'secret.write', level: 'environment' },
+  { permission: 'volume.delete', level: 'environment' },
+  { permission: 'database.delete', level: 'environment' },
 ] as const satisfies readonly { permission: Permission; level: ScopeLevel }[];
 export type BearerPermission = (typeof BEARER_GRANTS)[number]['permission'];
 export const API_TOKEN_MAX_AGE_MS = 90 * 86400000;

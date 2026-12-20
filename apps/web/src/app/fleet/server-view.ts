@@ -12,6 +12,7 @@ import {
 import { size, volumeTitle, WARN_PERCENT } from '../delivery/volume-view';
 
 import { type FleetNode, type NodeReplica, type ServerVolume } from './fleet-api';
+import { type TextValue, type TextValues } from '../ui/i18n';
 
 /**
  * Text for the page: English source text with its values, translated by the page. `count` picks
@@ -19,7 +20,7 @@ import { type FleetNode, type NodeReplica, type ServerVolume } from './fleet-api
  */
 export interface Text {
   readonly t: string;
-  readonly values?: Readonly<Record<string, string | number>>;
+  readonly values?: TextValues;
   readonly count?: { readonly n: number; readonly other: string };
 }
 
@@ -52,7 +53,7 @@ export interface ReplicaRow {
   readonly container: string;
   /** CPU reserved, in cores; the page writes it in the interface language. Null when none. */
   readonly cpu: number | null;
-  readonly memory: string;
+  readonly memory: Text;
   readonly status: Status | null;
 }
 
@@ -140,22 +141,22 @@ export function serverView(
         sub: reservedMemory
           ? {
               t: '{memory} reserved for the control plane',
-              values: { memory: bytes(reservedMemory) ?? '' },
+              values: { memory: size(reservedMemory) },
             }
           : undefined,
       },
       {
         icon: 'database',
         label: 'Disk',
-        value: raw(use ? (bytes(use.total - use.free) ?? '0') : '—'),
+        value: raw(use ? size(use.total - use.free) : '—'),
         sub:
           disk === null
             ? undefined
             : use === null
-              ? { t: 'of {total}', values: { total: bytes(disk) ?? '' } }
+              ? { t: 'of {total}', values: { total: size(disk) } }
               : {
                   t: 'of {total} · {percent} %',
-                  values: { total: bytes(disk) ?? '', percent: use.percent },
+                  values: { total: size(disk), percent: use.percent },
                 },
         color: diskHigh ? AMBER : undefined,
       },
@@ -221,7 +222,7 @@ export function serverView(
           : null,
       container: replica.container,
       cpu: replica.cpuMillis ? replica.cpuMillis / 1000 : null,
-      memory: bytes(replica.memoryBytes) ?? '—',
+      memory: raw(bytes(replica.memoryBytes) ?? '—'),
       status: replicaStatus(replica),
     })),
     truncated: replicas.truncated,
@@ -249,6 +250,6 @@ function overSize(volumes: readonly ServerVolume[]): Text[] {
 }
 
 /** A measured or typed value: shown as is, never looked up for translation. */
-export function raw(value: string): Text {
+export function raw(value: TextValue): Text {
   return { t: '{v}', values: { v: value } };
 }

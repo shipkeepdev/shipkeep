@@ -1,35 +1,45 @@
 import { TestBed } from '@angular/core/testing';
 
+import { I18n } from '../ui/i18n';
+
 import { formatMetric, linePath, MetricChart, scaleTop, sumSeries } from './metric-chart';
 
 describe('formatMetric', () => {
-  it('writes each unit as the charts show it', () => {
-    expect(formatMetric(0.042, 'cores')).toBe('42 mCPU');
-    expect(formatMetric(1.5, 'cores')).toBe('1.50 CPU');
-    expect(formatMetric(256 * 1024 ** 2, 'bytes')).toBe('256 MiB');
-    expect(formatMetric(0, 'bytes')).toBe('0 MiB');
-    expect(formatMetric(3.25, 'perSecond')).toBe('3.3/s');
-    expect(formatMetric(42.4, 'perSecond')).toBe('42/s');
-    expect(formatMetric(0.0123, 'seconds')).toBe('12 ms');
-    expect(formatMetric(0.0006, 'seconds')).toBe('0.6 ms');
-    expect(formatMetric(1.5, 'seconds')).toBe('1.50 s');
-    expect(formatMetric(1.5 * 1024 ** 3, 'bytes')).toBe('1.5 GiB');
-    expect(formatMetric(12 * 1024 ** 3, 'bytes')).toBe('12 GiB');
-    expect(formatMetric(512, 'bytesPerSecond')).toBe('512 B/s');
-    expect(formatMetric(1536, 'bytesPerSecond')).toBe('1.5 KiB/s');
-    expect(formatMetric(40 * 1024 ** 2, 'bytesPerSecond')).toBe('40 MiB/s');
+  let i18n: I18n;
+  beforeEach(() => {
+    i18n = TestBed.inject(I18n);
+    i18n.use('en');
+  });
+  afterEach(() => {
+    localStorage.removeItem('shipkeep-lang');
   });
 
-  it('writes numbers in the interface language', () => {
-    const french = (value: number, digits: number) =>
-      value.toLocaleString('fr-FR', {
-        minimumFractionDigits: digits,
-        maximumFractionDigits: digits,
-      });
-    expect(formatMetric(0.0006, 'seconds', french)).toBe('0,6 ms');
-    expect(formatMetric(1.5, 'cores', french)).toBe('1,50 CPU');
-    expect(formatMetric(3.25, 'perSecond', french)).toBe('3,3/s');
-    expect(formatMetric(1.5 * 1024 ** 3, 'bytes', french)).toBe('1,5 GiB');
+  it('writes each unit as the charts show it', () => {
+    expect(formatMetric(0.042, 'cores', i18n)).toBe('42 mCPU');
+    expect(formatMetric(1.5, 'cores', i18n)).toBe('1.50 CPU');
+    expect(formatMetric(256 * 1024 ** 2, 'bytes', i18n)).toBe('256 MiB');
+    expect(formatMetric(0, 'bytes', i18n)).toBe('0 MiB');
+    expect(formatMetric(3.25, 'perSecond', i18n)).toBe('3.3/s');
+    expect(formatMetric(42.4, 'perSecond', i18n)).toBe('42/s');
+    expect(formatMetric(0.0123, 'seconds', i18n)).toBe('12 ms');
+    expect(formatMetric(0.0006, 'seconds', i18n)).toBe('0.6 ms');
+    expect(formatMetric(1.5, 'seconds', i18n)).toBe('1.50 s');
+    expect(formatMetric(1.5 * 1024 ** 3, 'bytes', i18n)).toBe('1.5 GiB');
+    expect(formatMetric(12 * 1024 ** 3, 'bytes', i18n)).toBe('12 GiB');
+    expect(formatMetric(512, 'bytesPerSecond', i18n)).toBe('512 B/s');
+    expect(formatMetric(1536, 'bytesPerSecond', i18n)).toBe('1.5 KiB/s');
+    expect(formatMetric(40 * 1024 ** 2, 'bytesPerSecond', i18n)).toBe('40 MiB/s');
+  });
+
+  it('writes numbers and units in the interface language', () => {
+    i18n.use('fr');
+    expect(formatMetric(0.0006, 'seconds', i18n)).toBe('0,6 ms');
+    expect(formatMetric(1.5, 'cores', i18n)).toBe('1,50 CPU');
+    expect(formatMetric(3.25, 'perSecond', i18n)).toBe('3,3/s');
+    expect(formatMetric(1.5 * 1024 ** 3, 'bytes', i18n)).toBe('1,5 Gio');
+    expect(formatMetric(256 * 1024 ** 2, 'bytes', i18n)).toBe('256 Mio');
+    expect(formatMetric(1536, 'bytesPerSecond', i18n)).toBe('1,5 Kio/s');
+    expect(formatMetric(512, 'bytesPerSecond', i18n)).toBe('512 o/s');
   });
 });
 

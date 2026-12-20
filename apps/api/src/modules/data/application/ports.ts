@@ -5,6 +5,7 @@ import type { BackupSchedule } from '../../backups/domain/backup-schedule';
 import type { BackupRetention } from '../../backups/domain/backup-target';
 import type { AgentActions } from '../../fleet/application/agent-actions';
 import type { Database, DatabasePlace, DatabaseState, DatabaseTarget } from '../domain/database';
+import type { RotationProblem } from '../domain/database-rotation';
 
 /** A database as stored, with its place and what its server last said of its container. */
 export interface StoredDatabase {
@@ -16,6 +17,8 @@ export interface StoredDatabase {
     readonly stopReason: StopReason | null;
     readonly observedAt: Date;
   } | null;
+  /** What its volume held at `measuredAt`; both null before its server measured it. */
+  readonly volume: { readonly usedBytes: number | null; readonly measuredAt: Date | null };
 }
 
 /** What a database's backups come to (ADR 0038, section 6). */
@@ -48,6 +51,8 @@ export interface DatabaseStore {
   find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined>;
   byId(id: string): Promise<StoredDatabase | undefined>;
   list(target: DatabaseTarget): Promise<StoredDatabase[]>;
+  /** Those of the environment with these names, however many it has. */
+  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]>;
   /** Keeps its state as it is read from now on, until the transaction ends. */
   lock(id: string): Promise<void>;
   /**
@@ -57,8 +62,6 @@ export interface DatabaseStore {
   copying(id: string): Promise<boolean>;
   /** Those of each of these databases. */
   backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>>;
-  /** Those of the environment with these names, however many it has. */
-  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]>;
   /**
    * Moves the database from the state and operation it was read in; false when another change came
    * first. A new operation has its own number and time.
@@ -75,9 +78,21 @@ export interface DatabaseStore {
       readonly updateFailure?: string | null;
       readonly rotationCuts?: boolean;
       readonly rotationFailure?: string | null;
+      readonly rotationProblem?: RotationProblem | null;
     },
     now: Date,
   ): Promise<boolean>;
+  /**
+   * Keeps the confirmation its server checks before it removes the volume, encrypted, until the
+   * deletion ends.
+   */
+  keepConfirmation(database: Database, token: Secret): Promise<void>;
+  confirmation(database: Database): Promise<Secret | undefined>;
+  /**
+   * Deletes a database that is `deleting`, with its logins, its place and the record of the volume
+   * it ran on. Those a restore left beside it stay, detached and without an owner.
+   */
+  delete(id: string, now: Date): Promise<void>;
   /** Records that its server has the volume it runs on; its id the first time, then nothing. */
   volumeMade(databaseId: string, now: Date): Promise<string | undefined>;
 }

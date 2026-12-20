@@ -713,7 +713,7 @@ export class DeploymentCommands {
   }
 
   /**
-   * The volumes of the organization, at most 200 and the fullest first, with what they belong to.
+   * The volumes of the organization or of one server, the fullest first, with what they belong to.
    * For those who manage its servers, like the replicas of one.
    */
   volumesOfOrganization(
@@ -721,12 +721,17 @@ export class DeploymentCommands {
     organizationId: string,
     filter: VolumeFilter,
   ): Promise<{ items: OwnedVolume[]; truncated: boolean }> {
-    return this.accounts.run(context, async () => {
-      await this.access.require(context.userId, 'node.manage', { organizationId });
-      return this.transaction.runTenant(organizationId, () =>
-        this.volumes.ofOrganization(organizationId, filter),
-      );
-    });
+    const target = { organizationId };
+    return this.accounts.run(
+      context,
+      async () => {
+        await this.access.require(context.userId, 'node.manage', target);
+        return this.transaction.runTenant(organizationId, () =>
+          this.volumes.ofOrganization(organizationId, filter),
+        );
+      },
+      { permission: 'node.manage', target },
+    );
   }
 
   /**

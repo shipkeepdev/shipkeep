@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -118,11 +119,97 @@ func postgresDump(database, action string) docker.ExecConfig {
 func postgresDumpName(action string) string { return "shipkeep-dump-" + action }
 
 // postgresEndDump ends the sessions of one dump. An application can take that name for its own
-// sessions, which are not the administrator's and stay.
+// sessions, which are not the administrator's and stay. It says done once there is none left: one that
+// is still there after five seconds makes it say waiting.
 func postgresEndDump(action string) string {
-	return "SELECT count(pg_terminate_backend(pid, 5000)) AS ended FROM pg_stat_activity WHERE usename = session_user AND application_name = '" +
-		postgresDumpName(action) + "' \\gset\n\\echo done\n"
+	return "SELECT count(*) FILTER (WHERE NOT pg_terminate_backend(pid, 5000)) > 0 AS staying FROM pg_stat_activity WHERE usename = session_user AND application_name = '" +
+		postgresDumpName(action) + "' \\gset\n" + postgresEnded
 }
+
+// postgresEnded is the last word of a script that ends the sessions of a copy.
+const postgresEnded = "\\if :staying\n\\echo waiting\n\\else\n\\echo done\n\\endif\n"
+
+// postgresHolds is whether the database the client is in holds anything. Every kind of object has its
+// own catalog, and those PostgreSQL made itself have a lower number (FirstNormalObjectId). A session
+// that once made a temporary table leaves an empty schema for the next one.
+const postgresHolds = `SELECT EXISTS (SELECT FROM pg_namespace WHERE oid >= 16384 AND nspname !~ '^pg_(toast_)?temp_')
+  OR EXISTS (SELECT FROM pg_largeobject_metadata)
+  OR EXISTS (SELECT FROM (
+    SELECT oid FROM pg_class UNION ALL SELECT oid FROM pg_proc UNION ALL SELECT oid FROM pg_type UNION ALL SELECT oid FROM pg_extension
+    UNION ALL SELECT oid FROM pg_operator UNION ALL SELECT oid FROM pg_opclass UNION ALL SELECT oid FROM pg_opfamily UNION ALL SELECT oid FROM pg_am
+    UNION ALL SELECT oid FROM pg_cast UNION ALL SELECT oid FROM pg_collation UNION ALL SELECT oid FROM pg_conversion UNION ALL SELECT oid FROM pg_language
+    UNION ALL SELECT oid FROM pg_ts_config UNION ALL SELECT oid FROM pg_ts_dict UNION ALL SELECT oid FROM pg_ts_parser UNION ALL SELECT oid FROM pg_ts_template
+    UNION ALL SELECT oid FROM pg_foreign_data_wrapper UNION ALL SELECT oid FROM pg_foreign_server UNION ALL SELECT oid FROM pg_event_trigger
+    UNION ALL SELECT oid FROM pg_publication UNION ALL SELECT oid FROM pg_default_acl
+  ) objects WHERE oid >= 16384) AS holding \gset
+`
+
+// postgresEmpty asks whether the engine answers, has database, and holds nothing in it, and which
+// login a restore runs under: one that ConfigureDatabase made, which starts in the owner's role and
+// is nobody's administrator. Of two, while a password is rotated, both own the same things.
+func postgresEmpty(database string) string {
+	return strings.NewReplacer("{database}", database, "{owner}", postgresOwner(database)).Replace(postgresPresence + `SELECT coalesce(min(r.rolname::text), '') AS login, count(*) = 0 AS closed FROM pg_auth_members m JOIN pg_roles o ON o.oid = m.roleid JOIN pg_roles r ON r.oid = m.member
+WHERE o.rolname = '{owner}' AND r.rolcanlogin AND NOT (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls) AND r.rolname ~ '^[a-z][a-z0-9_]{0,30}$' \gset
+\if :closed
+\echo closed
+\quit
+\endif
+\connect "{database}"
+` + postgresHolds + `\if :holding
+\echo holding
+\quit
+\endif
+\echo login :login
+`)
+}
+
+// postgresEmptyAnswer reads the login of a database that is ready for a restore.
+func postgresEmptyAnswer(database, output string, code int) (string, error) {
+	if login, found := strings.CutPrefix(strings.TrimSuffix(output, "\n"), "login "); code == 0 && found && databaseName.MatchString(login) && !postgresKeeps(login) && login != postgresOwner(database) {
+		return login, nil
+	}
+	switch {
+	case code == 0 && output == "holding\n":
+		return "", causeError{cause: causeDatabaseNotEmpty}
+	case code == 0 && output == "closed\n":
+		// Its logins were not made yet: it accepts nobody's connections.
+		return "", causeError{cause: causeDatabaseNotReady}
+	case code == 0 && output == "done\n":
+		return "", errors.New("the database client answered another question")
+	}
+	return "", postgresAnswer(output, code)
+}
+
+// postgresRestore is pg_restore as the agent runs it, of the backup it reads on its standard input
+// (ADR 0038, section 7). It connects as the application's login, through the container's own socket,
+// where the official image asks for no password, and works in the owner's role: what comes back is
+// the application's, and nothing in it can do more than the application could. Everything is in one
+// transaction, which the first error ends, and no timeout of the database's settings cuts it while a
+// part is fetched.
+func postgresRestore(database, login, action string) docker.ExecConfig {
+	return docker.ExecConfig{User: "postgres", Argv: []string{
+		"pg_restore", "--format=custom", "--no-owner", "--no-privileges", "--no-password", "--exit-on-error", "--single-transaction",
+		"--dbname=host=/var/run/postgresql user=" + login + " dbname=" + database + " connect_timeout=5 application_name=" + postgresRestoreName(action) + " " +
+			"options='-c role=" + postgresOwner(database) + " -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c idle_in_transaction_session_timeout=0'",
+	}}
+}
+
+// postgresEndRestore ends the session of one restore. What a backup runs may have renamed it, so every
+// session ends, but the administrator's, of a database that still holds nothing: what a transaction
+// that did not end wrote is not seen. A database that holds something is at work, and nobody in it is
+// disturbed by a restore that was refused. It ends with done or waiting, as postgresEndDump does.
+func postgresEndRestore(database, action string) string {
+	return strings.NewReplacer("{database}", database, "{session}", postgresRestoreName(action)).Replace(`SELECT count(*) FILTER (WHERE NOT pg_terminate_backend(pid, 5000)) > 0 AS staying FROM pg_stat_activity WHERE datname = '{database}' AND usename <> session_user AND application_name = '{session}' \gset
+\connect "{database}"
+` + postgresHolds + `\if :holding
+\else
+SELECT count(*) FILTER (WHERE NOT pg_terminate_backend(pid, 5000)) > 0 AS staying FROM pg_stat_activity WHERE datname = '{database}' AND usename <> session_user \gset
+\endif
+` + postgresEnded)
+}
+
+// postgresRestoreName names the session of one restore in the engine.
+func postgresRestoreName(action string) string { return "shipkeep-restore-" + action }
 
 // postgresOwner is the role that owns database.
 func postgresOwner(database string) string { return database + "_owner" }

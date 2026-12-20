@@ -88,12 +88,16 @@ describe('applications and databases over HTTP with PostgreSQL', () => {
         config: config({ ref: 'orders-db', env: 'DATABASE_URL' }),
       })
       .expect(200);
-    for (const state of ['creating', 'stopped']) {
+    for (const [state, words] of [
+      ['creating', 'being created'],
+      ['deleting', 'being deleted'],
+      ['stopped', 'stopped'],
+    ]) {
       await becomes(state);
       const refused = await fixture.post(deployments, 'owner', {}).expect(409);
       expect(refused.body).toMatchObject({
         code: 'databases_not_running',
-        detail: `The configuration refers to orders-db, which is ${state}. Deploy once it runs.`,
+        detail: `The configuration refers to orders-db, which is ${words}. Deploy once it runs.`,
       });
     }
     expect((await admin.query('SELECT 1 FROM deployments')).rowCount).toBe(0);

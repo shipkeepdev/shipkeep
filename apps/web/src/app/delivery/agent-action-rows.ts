@@ -33,6 +33,7 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   image_volume_undeclared: 'image volume not declared',
   egress_unguarded: 'egress proxy missing',
   container_name_taken: 'container name already in use',
+  volume_in_use: 'volume used by a container',
   volume_missing: 'volume no longer on the server',
   upgrade_dev_build: 'development build, not upgraded',
   upgrade_not_newer: 'already on this version or a later one',
@@ -56,8 +57,18 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   transfer_unsigned: 'control plane out of reach',
   transfer_refused: 'backup no longer expected',
   archive_too_large: 'backup too large',
+  restore_failed: 'restore failed',
+  restore_denied: 'backup needs the administrator',
+  database_not_empty: 'database not empty',
+  archive_missing: 'archive not in the bucket',
+  archive_replaced: 'not the archive of this backup',
+  archive_damaged: 'archive cut short or changed',
   unknown: 'unknown error',
 };
+
+/** Why an agent refused or failed an action, in a few words; null when it gave no known reason. */
+export const reasonText = (reason: AgentAction['reason']): string | null =>
+  reason ? REASONS[reason] : null;
 
 /** `startContainer` → `StartContainer`, the name in the closed action list (SPEC 3.3). */
 export function actionName(kind: string): string {
@@ -80,7 +91,7 @@ export function agentActionRow(action: AgentAction): AgentActionRow {
     server: action.nodeName,
     result,
     values,
-    reason: action.reason ? REASONS[action.reason] : null,
+    reason: reasonText(action.reason),
     deploymentId: action.deploymentId,
   };
 }

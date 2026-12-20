@@ -41,6 +41,7 @@ const placed: PlacedDatabase = {
     updateFailure: null,
     rotationCuts: false,
     rotationFailure: null,
+    rotationProblem: null,
   },
   place: {
     allocationId: ID,

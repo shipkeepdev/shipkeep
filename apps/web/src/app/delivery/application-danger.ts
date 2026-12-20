@@ -171,7 +171,7 @@ import { volumeUse } from './volume-view';
         @if (volumes().length) {
           <p>
             {{
-              'Its files are kept: these volumes stay on their servers, and nothing uses them any more.'
+              "Its files are kept: these volumes stay on their servers, and nothing uses them any more. Delete them from the environment's page once you no longer need them."
                 | t
             }}
           </p>

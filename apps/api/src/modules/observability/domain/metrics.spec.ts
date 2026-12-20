@@ -1,5 +1,6 @@
 import {
   applicationQueries,
+  databaseQueries,
   organizationQueries,
   organizationTotals,
   exposition,
@@ -167,6 +168,15 @@ describe('queries', () => {
       `sum(rate(shipkeep_container_cpu_seconds_total{organization_id="${ORG}",application_id="${APP}"}[120s]))`,
     );
     expect(nodeQueries(ORG, NODE, '7d').cpu).toContain('[1800s]');
+  });
+
+  it('filter on a managed database alone for its charts', () => {
+    const where = `{organization_id="${ORG}",database_id="${APP}"}`;
+    expect(databaseQueries(ORG, APP, '1h')).toEqual({
+      cpu: `sum(rate(shipkeep_container_cpu_seconds_total${where}[120s]))`,
+      memory: `sum(shipkeep_container_memory_used_bytes${where})`,
+    });
+    expect(() => databaseQueries(ORG, 'x"} or {', '1h')).toThrow();
   });
 
   it('cover the whole organization, or only the environments given', () => {

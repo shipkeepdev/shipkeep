@@ -25,7 +25,7 @@ describe('the operations of a database (ADR 0038)', () => {
     const table = Object.fromEntries(
       DATABASE_STATES.map((state) => [
         state,
-        (['start', 'stop', 'restart', 'update', 'rotate'] as DatabaseOperation[]).map(
+        (['start', 'stop', 'restart', 'update', 'rotate', 'delete'] as DatabaseOperation[]).map(
           (operation) => {
             try {
               return ask(state, operation);
@@ -36,7 +36,7 @@ describe('the operations of a database (ADR 0038)', () => {
         ),
       ]),
     );
-    const busy = Array.from({ length: 5 }, () => 'database_busy');
+    const busy = Array.from({ length: 6 }, () => 'database_busy');
     expect(table).toEqual({
       creating: busy,
       starting: busy,
@@ -44,20 +44,25 @@ describe('the operations of a database (ADR 0038)', () => {
       stopping: busy,
       updating: busy,
       rotating: busy,
-      running: ['database_running', 'stopping', 'restarting', 'updating', 'rotating'],
+      deleting: busy,
+      running: ['database_running', 'stopping', 'restarting', 'updating', 'rotating', 'deleting'],
       // Its update would start it: that is asked first.
-      stopped: ['starting', ...Array.from({ length: 4 }, () => 'database_stopped')],
+      stopped: ['starting', ...Array.from({ length: 4 }, () => 'database_stopped'), 'deleting'],
       // A creation or an operation that failed is tried again, or given up.
-      failed: ['starting', 'stopping', 'database_failed', 'database_failed', 'database_failed'],
+      failed: [
+        'starting',
+        'stopping',
+        'database_failed',
+        'database_failed',
+        'database_failed',
+        'deleting',
+      ],
     });
-    expect(DATABASE_STATES.filter(isUnderway).map(outcomeOf)).toEqual([
-      'running',
-      'running',
-      'running',
-      'stopped',
-      'running',
-      'running',
-    ]);
+    expect(
+      DATABASE_STATES.filter(isUnderway)
+        .filter((state) => state !== 'deleting')
+        .map(outcomeOf),
+    ).toEqual(['running', 'running', 'running', 'stopped', 'running', 'running']);
   });
 });
 
@@ -102,12 +107,16 @@ describe('a new database', () => {
     expect(newDatabase({ name: 'old', engine: 'postgresql', major: '16' }).image).toMatch(
       /^postgres:16\./,
     );
+    for (const name of ['localhost-db', 'skills', 'ask-db'])
+      expect(newDatabase({ name, engine: 'postgresql' }).name).toBe(name);
   });
 
   it.each([
     [{ name: 'Billing' }, 'invalid_database_name'],
     [{ name: 'db; DROP' }, 'invalid_database_name'],
     [{ name: 'ab' }, 'invalid_database_name'],
+    [{ name: 'localhost' }, 'invalid_database_name'],
+    [{ name: 'sk-db' }, 'invalid_database_name'],
     [{ engine: 'mongodb' }, 'invalid_database_engine'],
     [{ major: '15' }, 'invalid_database_version'],
     [{ cpuMillis: 99 }, 'invalid_database_size'],

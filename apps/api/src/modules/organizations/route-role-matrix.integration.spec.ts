@@ -84,6 +84,7 @@ describe('registered tenant routes for every role', () => {
       .replace(':environmentId', fixture.environmentId)
       .replace(':membershipId', fixture.actors.member.membershipId)
       .replace(':nodeId', nodeId)
+      .replace(':volumeId', nodeId)
       .replace(':applicationId', route.method === 'POST' ? 'invalid' : applicationId)
       .replace(':databaseId', route.method === 'POST' ? 'invalid' : databaseId)
       .replace(':backupId', backupId)

@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { USAGE_LEVELS, type UsageLevel, usageLevel } from '@shipkeep/domain';
 import {
   IsBoolean,
   IsIn,
@@ -24,9 +25,12 @@ import {
   DATABASE_NAME,
   DATABASE_PORT,
   DATABASE_STATES,
+  dataPath,
   imageVersion,
   newerImage,
+  VOLUME_NAME,
 } from '../domain/database';
+import { ROTATION_PROBLEMS, ROTATION_REASONS } from '../domain/database-rotation';
 import { ENGINES } from '../domain/engine-catalogue';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -102,6 +106,23 @@ export class RotatePasswordDto {
   immediately?: boolean;
 }
 
+export class DeleteDatabaseDto {
+  @ApiProperty({
+    maxLength: 2048,
+    description: 'Confirmation token for `database.delete` on this database (SPEC 3.6).',
+  })
+  @IsString()
+  @Length(1, 2048)
+  confirmation!: string;
+}
+export class DatabaseDeletionDto {
+  @ApiProperty({
+    description:
+      'True: its server is asked to delete the data, and the database is `deleting` until it is gone. False: its server was removed from Shipkeep before, so only its records were deleted, and the data stays on that disk. Backups stay in both cases.',
+  })
+  deletesData!: boolean;
+}
+
 export class DatabaseServerDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
@@ -122,6 +143,44 @@ export class DatabaseUpdateDto {
   @ApiProperty({ description: 'The minor version it brings.' }) version!: string;
   @ApiProperty({ description: 'The official image, by tag and digest.' }) image!: string;
 }
+export class RotationApplicationDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ enum: ROTATION_REASONS, description: 'Why it still has the old password.' })
+  reason!: string;
+}
+export class RotationProblemDto {
+  @ApiProperty({
+    enum: ROTATION_PROBLEMS,
+    description:
+      '`password_not_set`: the current password works. `password_unknown`: after a leak, its server did not say whether the new one was set. `applications_left`: the old one works, since these applications use it. `applications_cut`: it does not, and they still use it. `old_password_kept`: no application uses it, and it was not removed.',
+  })
+  code!: string;
+  @ApiProperty({ type: [RotationApplicationDto] }) applications!: RotationApplicationDto[];
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'What its server answered, in the words of `failure`.',
+  })
+  detail!: string | null;
+}
+export class DatabaseVolumeDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'Where the engine keeps its data in the container.' }) path!: string;
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description: 'What it held at `measuredAt`; null before its server measured it.',
+  })
+  usedBytes!: number | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) measuredAt!: string | null;
+  @ApiProperty({
+    type: String,
+    enum: USAGE_LEVELS,
+    nullable: true,
+    description: '`high` from 80 % of `diskBytes`, `over` past it.',
+  })
+  usage!: UsageLevel | null;
+}
 export class DatabaseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
@@ -134,7 +193,7 @@ export class DatabaseDto {
   @ApiProperty({
     enum: DATABASE_STATES,
     description:
-      'creating, starting, restarting, stopping, updating and rotating are under way; the database keeps running while it rotates. After failed, start tries again.',
+      'creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again.',
   })
   state!: string;
   @ApiProperty({
@@ -162,11 +221,18 @@ export class DatabaseDto {
       'Why the last rotation of its password did not finish, with the applications concerned.',
   })
   rotationFailure!: string | null;
+  @ApiProperty({
+    type: RotationProblemDto,
+    nullable: true,
+    description: 'What `rotationFailure` says, as a code and a list.',
+  })
+  rotationProblem!: RotationProblemDto | null;
   @ApiProperty({ description: 'Its name on the private network of its environment, for life.' })
   address!: string;
   @ApiProperty({ type: 'integer' }) port!: number;
   @ApiProperty({ type: DatabaseServerDto }) server!: DatabaseServerDto;
   @ApiProperty({ type: DatabaseContainerDto }) container!: DatabaseContainerDto;
+  @ApiProperty({ type: DatabaseVolumeDto }) volume!: DatabaseVolumeDto;
   @ApiProperty({ type: DatabaseBackupsDto }) backup!: DatabaseBackupsDto;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
@@ -175,13 +241,8 @@ export class DatabaseListDto {
   @ApiProperty({ type: [DatabaseDto] }) items!: DatabaseDto[];
 }
 
-export function databaseDto({
-  database,
-  place,
-  observed,
-  address,
-  backup,
-}: DatabaseView): DatabaseDto {
+export function databaseDto(view: DatabaseView): DatabaseDto {
+  const { database, place, observed, address, volume, backup } = view;
   const image = newerImage(database);
   return {
     id: database.id,
@@ -197,6 +258,10 @@ export function databaseDto({
     update: image === null ? null : { version: imageVersion(image) ?? database.major, image },
     updateFailure: database.updateFailure,
     rotationFailure: database.rotationFailure,
+    rotationProblem: database.rotationProblem && {
+      ...database.rotationProblem,
+      applications: [...database.rotationProblem.applications],
+    },
     address,
     port: DATABASE_PORT,
     server: { id: place.nodeId, name: place.nodeName },
@@ -205,6 +270,13 @@ export function databaseDto({
       state: observed?.state ?? null,
       stopReason: observed?.stopReason ?? null,
       observedAt: observed?.observedAt.toISOString() ?? null,
+    },
+    volume: {
+      name: VOLUME_NAME,
+      path: dataPath(database.major),
+      usedBytes: volume.usedBytes,
+      measuredAt: volume.measuredAt?.toISOString() ?? null,
+      usage: volume.usedBytes === null ? null : usageLevel(volume.usedBytes, database.diskBytes),
     },
     backup: databaseBackupsDto(backup),
     createdAt: database.createdAt.toISOString(),

@@ -190,14 +190,17 @@ describe('an application with a volume on a real server', () => {
         await delay(100);
       }
     })();
-    const failed = await deploy(config('three', 'exit 1'));
-    expect(failed.state).toBe('failed');
-    expect(failed.error).not.toContain('could not be put back');
-    // The code came back, the data did not go back (ADR 0038, section 1).
-    expect(await history()).toEqual(['one', 'two', 'three']);
-    expect(await running()).toEqual([['r2-0', 'running']]);
-    watching.abort();
-    await visitor;
+    try {
+      const failed = await deploy(config('three', 'exit 1'));
+      expect(failed.state).toBe('failed');
+      expect(failed.error).not.toContain('could not be put back');
+      // The code came back, the data did not go back (ADR 0038, section 1).
+      expect(await history()).toEqual(['one', 'two', 'three']);
+      expect(await running()).toEqual([['r2-0', 'running']]);
+    } finally {
+      watching.abort();
+      await visitor;
+    }
     expect([...seen].sort()).toEqual([200, 503]);
   }, 240_000);
 
@@ -268,5 +271,59 @@ describe('an application with a volume on a real server', () => {
     const { token } = issued.body as { token: string };
     await fixture.post(`${application}/delete`, 'owner', { confirmation: token }).expect(204);
     expect(await volumes()).toEqual([dockerName('files')]);
+  }, 120_000);
+
+  it('deletes the data once its own confirmation is spent, and never under a container', async () => {
+    const name = dockerName('files');
+    interface Listed {
+      readonly id: string;
+      readonly name: string;
+      readonly removal: { readonly state: string; readonly reason: string | null } | null;
+    }
+    const listed = async (wanted: string) =>
+      (
+        (await fixture.get(`${fixture.environment}/volumes`, 'owner').expect(200)).body as {
+          items: Listed[];
+        }
+      ).items.find((volume) => volume.name === wanted);
+    const remove = async (wanted: string) => {
+      const target = (await listed(wanted))?.id;
+      const confirmed = await fixture
+        .post(`${fixture.root}/confirmations`, 'owner', {
+          action: 'volume.remove',
+          target,
+          name: wanted,
+        })
+        .expect(201);
+      await fixture
+        .post(`${fixture.environment}/volumes/${String(target)}/remove`, 'owner', {
+          confirmation: (confirmed.body as { token: string }).token,
+        })
+        .expect(202);
+    };
+    // Something mounts it, a copy for example: Docker keeps it, whatever was confirmed.
+    const user = await server.docker.createContainer({
+      Image: 'busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec',
+      Cmd: ['true'],
+      HostConfig: { Binds: [`${name}:/data`] },
+    });
+    try {
+      await remove('files');
+      await until(
+        'the server refuses',
+        async () => (await listed('files'))?.removal?.state === 'failed',
+      );
+      expect((await listed('files'))?.removal).toMatchObject({ reason: 'volume_in_use' });
+    } finally {
+      await user.remove();
+    }
+    expect(await volumes()).toEqual([name]);
+
+    await remove('files');
+    await until('the volume is gone', async () => (await listed('files')) === undefined);
+    expect(await volumes()).toEqual([]);
+    // The one whose disk was replaced is forgotten the same way: its server has nothing to delete.
+    await remove('data');
+    await until('the lost volume is gone', async () => (await listed('data')) === undefined);
   }, 120_000);
 });
