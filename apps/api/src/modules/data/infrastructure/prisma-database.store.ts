@@ -10,7 +10,7 @@ import {
   stopReason,
 } from '../../deployments/domain/observations';
 import { COPYING } from '../../backups/domain/backup';
-import type { DatabaseStore, StoredDatabase } from '../application/ports';
+import type { DatabaseBackups, DatabaseStore, StoredDatabase } from '../application/ports';
 import {
   type Database,
   DATABASE_PORT,
@@ -102,11 +102,19 @@ export class PrismaDatabaseStore implements DatabaseStore {
   }
 
   async copying(id: string): Promise<boolean> {
-    const underway = await this.unitOfWork.client.backup.findFirst({
-      where: { databaseId: id, state: { in: [...COPYING] } },
-      select: { id: true },
-    });
-    return underway !== null;
+    return (await this.backups([id])).get(id)?.underway === true;
+  }
+
+  async backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>> {
+    // One look in a partial index for each, however many backups succeeded or failed.
+    const rows = await this.unitOfWork.client.$queryRaw<(DatabaseBackups & { id: string })[]>`
+      SELECT d.id,
+        (SELECT b.ended_at FROM backups b WHERE b.database_id = d.id AND b.state = 'succeeded'
+          ORDER BY b.ended_at DESC LIMIT 1) AS "lastSucceededAt",
+        EXISTS (SELECT 1 FROM backups b WHERE b.database_id = d.id AND b.ended_at IS NULL
+          AND b.state = ANY(${[...COPYING]}::text[])) AS underway
+      FROM unnest(${[...ids]}::uuid[]) AS d(id)`;
+    return new Map(rows.map(({ id, ...backups }) => [id, backups]));
   }
 
   async move(

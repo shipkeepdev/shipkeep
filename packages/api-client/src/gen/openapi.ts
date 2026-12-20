@@ -1640,6 +1640,54 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/backups": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listBackups"];
+        readonly put?: never;
+        readonly post: operations["createBackup"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/backups/{backupId}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["getBackup"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/backups/{backupId}/cancel": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["cancelBackup"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/logs": {
         readonly parameters: {
             readonly query?: never;
@@ -2291,6 +2339,63 @@ export type components = {
             /** @description The legal documents this installation asks for, to link at sign-up (ADR 0037, section 9). */
             readonly legal: components["schemas"]["LegalDocumentsDto"];
         };
+        readonly BackupDestinationDto: {
+            readonly bucket: string;
+            readonly endpoint: string;
+            /** @description The name of the archive in the bucket. Each attempt has another one. */
+            readonly objectKey: string;
+            /**
+             * Format: uuid
+             * @description The backup target, null once it was removed.
+             */
+            readonly targetId: string | null;
+        };
+        readonly BackupDto: {
+            /** @description From 1 to 4. */
+            readonly attempt: number;
+            /** Format: date-time */
+            readonly createdAt: string;
+            /**
+             * Format: uuid
+             * @description Null once the database was deleted.
+             */
+            readonly databaseId: string | null;
+            readonly databaseName: string;
+            readonly destination: components["schemas"]["BackupDestinationDto"];
+            /** Format: date-time */
+            readonly endedAt: string | null;
+            /** @enum {string} */
+            readonly engine: "postgresql";
+            /** @description Why the last attempt that failed did, unless the backup then succeeded. */
+            readonly failure: components["schemas"]["BackupFailureDto"] | null;
+            /** Format: uuid */
+            readonly id: string;
+            readonly major: string;
+            /** Format: date-time */
+            readonly retryAt: string | null;
+            /** @description SHA-256 of the archive as its server sent it, encrypted. */
+            readonly sha256: string | null;
+            /**
+             * Format: int64
+             * @description Of the archive, encrypted, once its server sent it.
+             */
+            readonly sizeBytes: number | null;
+            /**
+             * @description starting, copying and completing are under way. waiting: the last attempt failed, and the next one starts at retryAt. cancelling: it was given up, and its server still writes.
+             * @enum {string}
+             */
+            readonly state: "starting" | "copying" | "completing" | "waiting" | "cancelling" | "succeeded" | "failed" | "cancelled";
+        };
+        readonly BackupFailureDto: {
+            /** @description The reason in words. */
+            readonly message: string;
+            /** @enum {string} */
+            readonly reason: "dump_failed" | "database_not_ready" | "database_missing" | "database_stopped" | "copy_running" | "copy_interrupted" | "storage_refused" | "storage_full" | "storage_unreachable" | "storage_untrusted" | "storage_address_refused" | "transfer_unsigned" | "transfer_refused" | "archive_too_large" | "archive_mismatch" | "target_removed" | "server_unreachable" | "agent_outdated" | "backup_failed";
+        };
+        readonly BackupListDto: {
+            /** @description The last 100, the latest first. */
+            readonly items: readonly components["schemas"]["BackupDto"][];
+        };
         readonly BackupTargetCreatedDto: {
             /**
              * @description The recovery key: the age identity that reads every backup of this target, with age 1.3 or later. Shown once, by this answer alone.
@@ -2574,6 +2679,15 @@ export type components = {
             /** Format: uuid */
             readonly userId: string;
         };
+        readonly DatabaseBackupsDto: {
+            /**
+             * Format: date-time
+             * @description When its last backup that succeeded ended, whatever failed since. Null: never backed up.
+             */
+            readonly lastSucceededAt: string | null;
+            /** @description Its server may be copying it: it is then neither stopped nor changed. */
+            readonly underway: boolean;
+        };
         readonly DatabaseContainerDto: {
             readonly name: string;
             /** Format: date-time */
@@ -2588,6 +2702,7 @@ export type components = {
         readonly DatabaseDto: {
             /** @description Its name on the private network of its environment, for life. */
             readonly address: string;
+            readonly backup: components["schemas"]["DatabaseBackupsDto"];
             readonly container: components["schemas"]["DatabaseContainerDto"];
             readonly cpuMillis: number;
             /** Format: date-time */
@@ -6896,6 +7011,104 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["DatabaseDto"];
+                };
+            };
+        };
+    };
+    readonly listBackups: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["BackupListDto"];
+                };
+            };
+        };
+    };
+    readonly createBackup: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["BackupDto"];
+                };
+            };
+        };
+    };
+    readonly getBackup: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly backupId: string;
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["BackupDto"];
+                };
+            };
+        };
+    };
+    readonly cancelBackup: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly backupId: string;
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["BackupDto"];
                 };
             };
         };
