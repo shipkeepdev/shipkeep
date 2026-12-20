@@ -1,9 +1,8 @@
-import { applyDecorators, Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
-  ApiHeader,
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -11,6 +10,7 @@ import {
 import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
 import { RequireTenant } from '../../identity/interface/route-access';
+import { SessionHeaders } from '../../identity/interface/session-headers';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { GithubAppCommands } from '../application/github-app-commands';
 import { GithubRepositories } from '../application/github-repositories';
@@ -27,18 +27,6 @@ import {
 } from './github-app.dto';
 
 const APP = ':organizationId/github-app';
-
-/** OpenAPI headers of a session-only mutation: its exact Origin and its CSRF proof. */
-function SessionHeaders(): MethodDecorator {
-  return applyDecorators(
-    ApiHeader({ name: 'Origin', required: true, description: 'Exact API origin.' }),
-    ApiHeader({
-      name: 'X-Shipkeep-CSRF',
-      required: true,
-      description: 'Session-bound CSRF proof.',
-    }),
-  );
-}
 
 /**
  * An organization's GitHub App (ADR 0031). Creating it is a browser flow of an owner, so its two
