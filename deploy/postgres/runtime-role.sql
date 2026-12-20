@@ -39,6 +39,7 @@ GRANT SELECT,INSERT,UPDATE ON backups TO shipkeep_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON backup_schedules TO shipkeep_runtime;
 -- A restore is recorded and moves from state to state. It goes with what it restored, by cascade.
 GRANT SELECT,INSERT,UPDATE ON restores TO shipkeep_runtime;
+GRANT SELECT,INSERT,UPDATE ON restore_tests TO shipkeep_runtime;
 -- A managed database (ADR 0038), deleted like a volume by its own confirmed command: the policy
 -- databases_delete_confirmed keeps the others. A login's password is never rewritten: a rotation
 -- adds a login, retires the previous one and deletes it once the engine refuses it. The policy

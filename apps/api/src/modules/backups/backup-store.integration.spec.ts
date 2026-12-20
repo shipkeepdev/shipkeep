@@ -130,6 +130,7 @@ describe('the store of backups with PostgreSQL', () => {
       sizeBytes: null,
       sha256: null,
       parts: null,
+      tables: null,
       createdAt: at,
       updatedAt: at,
       endedAt: null,
@@ -247,7 +248,8 @@ describe('the store of backups with PostgreSQL', () => {
     const databases = fixture.app.get<DatabaseStore>(DATABASE_STORE);
     const never = uuidv7();
     const read = () => tenant(() => databases.backups([databaseId, never]));
-    const nothing = { lastSucceededAt: null, underway: false, schedule: null };
+    const tests = { last: null, lastPassedAt: null, failing: false };
+    const nothing = { lastSucceededAt: null, underway: false, schedule: null, tests };
     expect([...(await read())]).toEqual([
       [databaseId, nothing],
       [never, nothing],

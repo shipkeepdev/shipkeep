@@ -3,11 +3,11 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   type ActionRequest,
   BackupVolumeSchema,
-  DatabaseEngine,
   DumpDatabaseSchema,
   type S3TargetSchema,
 } from '@shipkeep/proto-ts';
 
+import { agentEngine } from '../../data/application/database-actions';
 import { DATABASE_STORE, type DatabaseStore } from '../../data/application/ports';
 import { acceptsConnections, ENGINE_DATABASE } from '../../data/domain/database';
 import {
@@ -61,7 +61,7 @@ export class BackupSources {
           action: (s3Target) => ({
             case: 'dumpDatabase',
             value: create(DumpDatabaseSchema, {
-              engine: DatabaseEngine.POSTGRESQL,
+              engine: agentEngine(stored.database.engine),
               containerId: stored.place.container,
               database: ENGINE_DATABASE,
               s3Target,
