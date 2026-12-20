@@ -1,14 +1,8 @@
-import { createHash, createHmac, randomUUID } from 'node:crypto';
-
-import { Secret } from '@shipkeep/domain';
 import type { Page } from 'playwright';
 
-import {
-  GITHUB_API,
-  GITHUB_MANIFESTS,
-  type GithubApi,
-  type GithubManifests,
-} from '../modules/git/application/ports';
+import { GITHUB_API, GITHUB_MANIFESTS } from '../modules/git/application/ports';
+import { GithubApiClient } from '../modules/git/infrastructure/github-api.client';
+import { GithubManifestClient } from '../modules/git/infrastructure/github-manifest.client';
 import { LOGS_STORE, type LogsStore } from '../modules/observability/application/ports';
 
 import { browserApp } from './browser-app';
@@ -20,11 +14,9 @@ import {
   submit,
 } from './browser-identity';
 import { enrollTestNode } from './enroll-test-node';
-import { noGithubWrites } from './github-writes';
+import { GithubStandIn, type StandInDelivery } from './github-stand-in';
 
 const API = '/api/v1/organizations';
-const WEBHOOK = 'whsec_test_fake_webhook_secret';
-const APP_ID = 929292;
 const HEAD = 'a'.repeat(40);
 /** The repository's shipkeep.yml, comments included (#214). */
 const CONFIG =
@@ -54,12 +46,6 @@ const BUILD_OUTPUT = [
   '#8 exporting layers 1.2s done',
 ];
 
-/** A key-shaped value that is no key, put together here so that no scanner reads the source as one. */
-function fakePem(body: string): string {
-  const armor = (edge: string, kind = 'PRIVATE') => `-----${edge} RSA ${kind} KEY-----`;
-  return `${armor('BEGIN')}\n${body}\n${armor('END')}\n`;
-}
-
 async function created(page: Page, button: string, path: string): Promise<string> {
   const [response] = await Promise.all([
     page.waitForResponse(
@@ -76,10 +62,11 @@ async function created(page: Page, button: string, path: string): Promise<string
 }
 
 /**
- * Issue #213 in Chromium, with a fake GitHub behind the API and in front of the browser: an owner
- * creates the organization's GitHub App through the manifest flow (the CSP lets the form go to
- * github.com and nowhere else), the App's installation arrives as a signed webhook, and an
- * application is created from a repository it reaches.
+ * Issue #213 in Chromium, with a stand-in for GitHub behind the API and in front of the browser,
+ * which sends the browser where the App's manifest says, as GitHub does (#844): an owner creates the
+ * organization's GitHub App through the manifest flow (the CSP lets the form go to github.com and
+ * nowhere else), installs it, and creates an application from a repository it reaches. They then
+ * replace the App, and connect the application again.
  */
 describe('GitHub in Chromium', () => {
   let fixture: Awaited<ReturnType<typeof browserApp>>;
@@ -89,6 +76,7 @@ describe('GitHub in Chromium', () => {
   let application = '';
   /** The application's deployments in the API. */
   let deployments = '';
+  let integrations = '';
   /** The build lines the log store answers, stamped from its first build read. */
   let builtFrom: number | undefined;
   const logs: LogsStore = {
@@ -108,81 +96,70 @@ describe('GitHub in Chromium', () => {
       );
     },
   };
-  const manifests: GithubManifests = {
-    convert: (code) =>
-      Promise.resolve(
-        code === 'c0de'
-          ? {
-              id: APP_ID,
-              slug: 'shipkeep-acme-a1b2c3',
-              name: 'Shipkeep acme a1b2c3',
-              owner: { login: 'acme-corp' },
-              client_id: 'Iv23liFakeBrowser',
-              client_secret: 'sk_test_fake_client_secret',
-              webhook_secret: WEBHOOK,
-              pem: fakePem('MIIEfakeKeyMaterialForShipkeepTests=='),
-            }
-          : {},
-      ),
-  };
   /** What GitHub received from the configuration editor (#214). */
   const written: { branch: string; text: string }[] = [];
   const pulls: { head: string; base: string; title: string }[] = [];
-  const github: GithubApi = {
-    appJwt: (appId) => new Secret(`jwt-for-${String(appId)}`),
-    installationToken: () =>
-      Promise.resolve({
-        token: new Secret('ghs_token_for_browser'),
-        expiresAt: new Date(Date.now() + 3_600_000),
-      }),
-    repositories: (_token, installationId) =>
-      Promise.resolve({
-        repositories: [
-          {
-            installationId,
-            id: 501,
-            fullName: 'acme-corp/billing',
-            defaultBranch: 'main',
-            private: true,
-          },
-        ],
-        truncated: false,
-      }),
-    repository: (_token, installationId, repositoryId) =>
-      Promise.resolve({
-        installationId,
-        id: repositoryId,
-        fullName: 'acme-corp/billing',
-        defaultBranch: 'main',
-        private: true,
-      }),
-    branchHead: () => Promise.resolve(HEAD),
-    file: () => Promise.resolve(CONFIG),
-    ...noGithubWrites,
-    fileAt: () =>
-      Promise.resolve({ blobSha: createHash('sha1').update(CONFIG).digest('hex'), text: CONFIG }),
-    createBranch: () => Promise.resolve(true),
+  const standIn = new GithubStandIn();
+  standIn.repositories.set(501, {
+    id: 501,
+    fullName: 'acme-corp/billing',
+    branches: { main: HEAD },
+    files: { 'shipkeep.yml': CONFIG },
+  });
+  /** Reads go to the stand-in; the writes of the configuration editor are kept here. */
+  class Github extends GithubApiClient {
+    override createBranch(): Promise<boolean> {
+      return Promise.resolve(true);
+    }
     // A new branch holds no earlier attempt of the change, and has no pull request open yet.
-    commitMessage: () => Promise.resolve(undefined),
-    openPullRequestFrom: () => Promise.resolve(undefined),
-    writeFile: (_token, _fullName, change) => {
+    override commitMessage(): Promise<undefined> {
+      return Promise.resolve(undefined);
+    }
+    override openPullRequestFrom(): Promise<undefined> {
+      return Promise.resolve(undefined);
+    }
+    override writeFile(
+      ...[, , change]: Parameters<GithubApiClient['writeFile']>
+    ): Promise<{ commitSha: string; url: string }> {
       written.push({ branch: change.branch, text: change.text });
       return Promise.resolve({
         commitSha: 'c'.repeat(40),
         url: `https://github.com/acme-corp/billing/commit/${'c'.repeat(40)}`,
       });
-    },
-    openPullRequest: (_token, _fullName, request) => {
+    }
+    override openPullRequest(
+      ...[, , request]: Parameters<GithubApiClient['openPullRequest']>
+    ): Promise<{ number: number; url: string }> {
       pulls.push({ head: request.head, base: request.base, title: request.title });
       return Promise.resolve({ number: 12, url: 'https://github.com/acme-corp/billing/pull/12' });
-    },
-    revoke: () => Promise.resolve(true),
+    }
+  }
+  /** What github.com does when the browser goes there: each visit, and where it sends it back. */
+  const visits: string[] = [];
+  let installed: { id: number; event: StandInDelivery } | undefined;
+  const githubCom = async (page: Page) => {
+    await page.route('https://github.com/**', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      visits.push(`${request.method()} ${url.pathname}`);
+      let location: string;
+      if (request.method() === 'POST') {
+        const manifest = new URLSearchParams(request.postData() ?? '').get('manifest') ?? '';
+        location = standIn.register(manifest, url.searchParams.get('state') ?? '');
+      } else {
+        // The owner chooses the repository and confirms, on GitHub's own page.
+        const installation = standIn.install(standIn.app().id, [501]);
+        installed = installation;
+        ({ location } = installation);
+      }
+      await route.fulfill({ status: 302, headers: { location } });
+    });
   };
 
   beforeAll(async () => {
     fixture = await browserApp([
-      { token: GITHUB_MANIFESTS, value: manifests },
-      { token: GITHUB_API, value: github },
+      { token: GITHUB_MANIFESTS, value: new GithubManifestClient(standIn.fetch) },
+      { token: GITHUB_API, value: new Github(standIn.fetch) },
       { token: LOGS_STORE, value: logs },
     ]);
     close = fixture.close;
@@ -207,58 +184,37 @@ describe('GitHub in Chromium', () => {
     const organizationId = await created(owner, 'Create organization', API);
     await owner.getByRole('heading', { name: 'Overview', exact: true, level: 1 }).waitFor();
 
-    // GitHub: it takes the manifest the form posted, then sends the owner back with a code.
-    const posted: string[] = [];
-    await owner.route('https://github.com/**', async (route) => {
-      const request = route.request();
-      posted.push(request.postData() ?? '');
-      const state = new URL(request.url()).searchParams.get('state') ?? '';
-      await route.fulfill({
-        status: 302,
-        headers: {
-          location: `${fixture.origin}/orgs/${organizationId}/integrations/github?code=c0de&state=${encodeURIComponent(state)}`,
-        },
-      });
-    });
-    await owner.goto(`/orgs/${organizationId}/integrations`);
+    await githubCom(owner);
+    integrations = `/orgs/${organizationId}/integrations`;
+    await owner.goto(integrations);
     await owner.getByRole('button', { name: 'Create the GitHub App', exact: true }).click();
-    await owner.waitForURL(`**/orgs/${organizationId}/integrations?connected=github`);
-    expect(posted).toHaveLength(1);
-    const manifest = JSON.parse(new URLSearchParams(posted[0]).get('manifest') ?? '{}') as {
-      name?: string;
-      public?: boolean;
-    };
-    expect(manifest.name).toMatch(/^Shipkeep acme /);
-    expect(manifest.public).toBe(false);
+    await owner.waitForURL(`**${integrations}?connected=github`);
+    expect(visits).toEqual(['POST /settings/apps/new']);
+    expect(standIn.app().name).toMatch(/^Shipkeep acme /);
     await owner.getByText('On the GitHub account acme-corp', { exact: true }).waitFor();
     await owner.getByText('No repository yet', { exact: false }).waitFor();
 
-    // GitHub reports the App's installation, signed with its webhook secret.
-    const event = JSON.stringify({
-      action: 'created',
-      installation: {
-        id: 77,
-        app_id: APP_ID,
-        repository_selection: 'selected',
-        updated_at: new Date().toISOString(),
-        account: { login: 'acme-corp', type: 'Organization' },
-      },
-      sender: { login: 'octocat' },
-    });
+    // The owner installs the App. GitHub sends them back without a code (#844), and its event is
+    // late: the page says what GitHub answers, and the repository is there.
+    await owner.getByRole('link', { name: 'Install on repositories', exact: true }).click();
+    await owner.waitForURL(`**${integrations}/github?installation_id=*&setup_action=install`);
+    await owner.getByText('Installed on acme-corp', { exact: true }).waitFor();
+    await owner.getByText('acme-corp/billing', { exact: true }).waitFor();
+    await accessible(owner);
+    await owner.getByRole('link', { name: 'Back to the integrations', exact: true }).click();
+    await owner.getByText('acme-corp/billing', { exact: true }).waitFor();
     const delivered = await owner
       .context()
       .request.post(`/api/v1/webhooks/github/${organizationId}`, {
-        headers: {
-          'content-type': 'application/json',
-          'x-github-event': 'installation',
-          'x-github-delivery': randomUUID(),
-          'x-hub-signature-256': `sha256=${createHmac('sha256', WEBHOOK).update(event).digest('hex')}`,
-        },
-        data: event,
+        headers: { ...installed?.event.headers },
+        data: installed?.event.body ?? '',
       });
     expect(delivered.status()).toBe(204);
-    await owner.reload();
-    await owner.getByText('acme-corp/billing', { exact: true }).waitFor();
+
+    // The page a member of a GitHub organization comes back to once they asked its owners.
+    await owner.goto(`${integrations}/github?setup_action=request`);
+    await owner.getByText('Your request went to the owners', { exact: false }).waitFor();
+    await accessible(owner);
 
     // An application whose configuration is that repository's shipkeep.yml.
     await owner.goto(`/orgs/${organizationId}/projects`);
@@ -374,6 +330,39 @@ describe('GitHub in Chromium', () => {
     // The change is in the pull request: the editor holds the branch's file again.
     await expect.poll(() => editor.inputValue()).toBe(CONFIG);
     await accessible(owner);
+    expect(problems).toEqual([]);
+  });
+
+  it('replaces the App with its name typed, then connects the application again (#844)', async () => {
+    const old = standIn.app();
+    await owner.goto(integrations);
+    await owner.getByRole('button', { name: 'Replace', exact: true }).click();
+    await owner.getByText('connect them again here: billing', { exact: false }).waitFor();
+    await accessible(owner);
+    await owner.locator('#confirm-name').fill(old.name);
+    await owner.getByRole('button', { name: 'Replace it on GitHub', exact: true }).click();
+    await owner.getByText('Shipkeep now uses', { exact: false }).waitFor();
+    await owner.getByText(`Shipkeep now uses ${standIn.app().name}`, { exact: true }).waitFor();
+    expect(standIn.app().id).not.toBe(old.id);
+    // The code and the state left the address bar.
+    await owner.waitForURL(`**${integrations}/github`);
+    expect(
+      await owner
+        .getByRole('link', { name: 'Open the old App on GitHub', exact: true })
+        .getAttribute('href'),
+    ).toBe(`https://github.com/apps/${old.slug}`);
+    await accessible(owner);
+
+    await owner
+      .getByRole('link', { name: 'Install the new App on repositories', exact: true })
+      .click();
+    await owner.getByText('Applications to connect again', { exact: true }).waitFor();
+    await owner.getByRole('button', { name: 'Connect billing again', exact: true }).click();
+    await owner.getByText('Connected again', { exact: true }).waitFor();
+    await accessible(owner);
+    // It reads its repository again.
+    await owner.goto(`${application}?tab=config&section=yml`);
+    await owner.getByText('The application runs this file, at commit aaaaaaa.').waitFor();
     expect(problems).toEqual([]);
   });
 });

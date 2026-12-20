@@ -6,7 +6,12 @@ export const MAX_LISTED_REPOSITORIES = 500;
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const NAME = /^[A-Za-z0-9._-]{1,100}$/;
 const SHA = /^[0-9a-f]{40}$/;
-const TOKEN = /^[A-Za-z0-9_]{20,255}$/;
+/**
+ * An installation token is opaque: GitHub made it 40 characters, then about 520 with a JWT inside
+ * (`ghs_APPID_JWT`, October 2026), and says its length varies. Only what a bearer token may hold
+ * (RFC 6750) is checked, and the 4 KiB an agent takes for a build's.
+ */
+const TOKEN = /^[A-Za-z0-9._~+/-]{20,}=*$/;
 
 /** A repository an installation can reach. */
 export interface GithubRepository {
@@ -38,6 +43,7 @@ export function installationTokenOf(raw: unknown): { token: Secret; expiresAt: D
     typeof value?.['expires_at'] === 'string' ? new Date(value['expires_at']) : null;
   if (
     typeof token !== 'string' ||
+    token.length > 4096 ||
     !TOKEN.test(token) ||
     !expiresAt ||
     !Number.isFinite(expiresAt.getTime())

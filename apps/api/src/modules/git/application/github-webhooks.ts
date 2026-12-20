@@ -28,8 +28,8 @@ import {
 export type DeliveryOutcome = 'applied' | 'duplicate' | 'ignored';
 
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
-/** The audit event of each installation change. */
-const AUDITED = {
+/** The audit event of each installation change, learned from an event or read from GitHub. */
+export const INSTALLATION_AUDITED = {
   created: 'github.installation_added',
   deleted: 'github.installation_removed',
   suspend: 'github.installation_suspended',
@@ -83,6 +83,9 @@ export class GithubWebhooks {
     // the same delivery.
     const bodySha256 = new Uint8Array(createHash('sha256').update(body).digest());
     return this.transaction.runTenant(organizationId, async () => {
+      // The App whose secret signed this may have been replaced since it was read (#844): its
+      // deliveries are then refused, as they are from now on.
+      if ((await this.store.holdApp(organizationId)) !== app.appId) throw new WebhookRejected();
       // A suspended organization's deliveries are ignored, and not recorded (ADR 0037, section
       // 7): GitHub's redelivery once the suspension ends is applied. The answer is the same.
       if (await this.suspensions.isSuspended(organizationId)) return 'ignored';
@@ -124,7 +127,7 @@ export class GithubWebhooks {
     const sender = (payload as { sender?: { login?: unknown } }).sender?.login;
     await this.events.publish([
       createEvent({
-        type: AUDITED[change.action],
+        type: INSTALLATION_AUDITED[change.action],
         organizationId,
         actor: SYSTEM_ACTOR,
         target: { type: 'github_installation', id: String(change.installationId) },

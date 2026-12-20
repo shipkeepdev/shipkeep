@@ -62,6 +62,8 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | POST | `/organizations/:organizationId/export` | organization.delete @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
 | GET | `/organizations/:organizationId/github-app` | organization.read @ organization | organization.read | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/github-app` | integration.manage @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
+| GET | `/organizations/:organizationId/github-app/applications` | integration.manage @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
+| POST | `/organizations/:organizationId/github-app/installations` | integration.manage @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/github-app/manifests` | integration.manage @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
 | GET | `/organizations/:organizationId/github-app/repositories` | organization.read @ organization | organization.read | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/join-tokens` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
@@ -117,6 +119,7 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/changes` | deploy.run @ environment | - | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/preview` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
+| POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository/connect` | deploy.run @ environment | - | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/stop` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/volumes` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/volumes/restore` | volume.delete @ environment | volume.delete | yes | yes | no | yes | no | no | yes | no | no | no | no |

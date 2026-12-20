@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConflictError, InvalidInputError, type Secret } from '@shipkeep/domain';
 
 import type {
@@ -390,6 +390,36 @@ export class GithubSources implements RepositorySource {
 
   async revoke(token: Secret): Promise<boolean> {
     return this.github.revoke(token);
+  }
+
+  installations(organizationId: string): Promise<number[]> {
+    return this.transaction.runTenant(organizationId, () =>
+      this.store.activeInstallations(organizationId),
+    );
+  }
+
+  async locate(
+    organizationId: string,
+    repositoryId: number,
+  ): Promise<{ installationId: number; fullName: string }> {
+    let unanswered: ServiceUnavailableException | undefined;
+    for (const installationId of await this.installations(organizationId))
+      try {
+        const { token } = await this.mint(organizationId, { installationId, repositoryId });
+        try {
+          const found = await this.github.repository(token, installationId, repositoryId);
+          if (found) return { installationId, fullName: found.fullName };
+        } finally {
+          await this.github.revoke(token);
+        }
+      } catch (error: unknown) {
+        // This installation does not include the repository, or has just gone: another one may.
+        if (error instanceof InvalidInputError) continue;
+        // One GitHub does not answer for must not hide another that reaches it.
+        if (!(error instanceof ServiceUnavailableException)) throw error;
+        unanswered = error;
+      }
+    throw unanswered ?? unreachable();
   }
 
   /**

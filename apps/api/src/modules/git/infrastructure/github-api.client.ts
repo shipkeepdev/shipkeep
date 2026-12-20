@@ -31,6 +31,8 @@ import {
   type WrittenCommit,
   writtenCommitOf,
 } from '../domain/github-api';
+import { appRefused } from '../domain/github-app';
+import { type InstallationRead, installationRead } from '../domain/github-webhook';
 
 import { discardGithubAnswer, githubUnavailable, readGithubAnswer } from './github-http';
 
@@ -66,6 +68,31 @@ export class GithubApiClient implements GithubApi {
       // A key that does not sign is the stored App's problem, not the caller's request.
       throw githubUnavailable();
     }
+  }
+
+  async installation(
+    jwt: Secret,
+    appId: number,
+    installationId: number,
+    now: Date,
+  ): Promise<InstallationRead | undefined> {
+    if (!Number.isSafeInteger(installationId) || installationId <= 0) return undefined;
+    const answer = await this.call(
+      'GET',
+      `/app/installations/${String(installationId)}`,
+      jwt,
+      undefined,
+      'json',
+      [401],
+    );
+    // GitHub no longer takes this App's key: the App was deleted there, or the key revoked.
+    if (answer.status === 401) throw appRefused();
+    // 404 for an identifier that is no installation, or one of another App.
+    if (answer.status === 404) return undefined;
+    const read =
+      answer.status === 200 ? installationRead(answer.body, installationId, appId, now) : undefined;
+    if (!read) throw githubUnavailable();
+    return read;
   }
 
   async installationToken(

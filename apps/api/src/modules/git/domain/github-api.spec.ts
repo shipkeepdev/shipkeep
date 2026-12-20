@@ -40,8 +40,20 @@ describe("GitHub's answers to the App (ADR 0031)", () => {
       { token: 'short', expires_at: '2026-11-25T13:00:00Z' },
       { token: 'ghs_fake token with spaces 00', expires_at: '2026-11-25T13:00:00Z' },
       { token: 'ghs_fakeInstallationToken0123', expires_at: 'soon' },
+      // Never a value that would break out of the header it is sent in, nor an unbounded one.
+      { token: 'ghs_fake\r\nX-Injected: 1 0000', expires_at: '2026-11-25T13:00:00Z' },
+      { token: `ghs_${'a'.repeat(4096)}`, expires_at: '2026-11-25T13:00:00Z' },
     ])
       expect(installationTokenOf(bad)).toBeUndefined();
+  });
+
+  it("reads GitHub's stateless installation tokens, about 520 characters with a JWT inside", () => {
+    // `ghs_APPID_JWT`, what GitHub mints for every App since October 2026. Its length varies.
+    const part = (length: number) => 'fake-Jwt_part'.repeat(50).slice(0, length);
+    const stateless = `ghs_929292_${part(36)}.${part(380)}.${part(86)}`;
+    expect(stateless.length).toBeGreaterThan(500);
+    const read = installationTokenOf({ token: stateless, expires_at: '2026-11-25T13:00:00Z' });
+    expect(read?.token.expose()).toBe(stateless);
   });
 
   it('reads a page of repositories, leaving out the entries it could not be', () => {

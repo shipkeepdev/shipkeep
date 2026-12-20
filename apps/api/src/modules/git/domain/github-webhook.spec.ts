@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   changeApplies,
+  changeSince,
   deliveryHeaders,
   type InstallationChange,
   installationChange,
+  installationRead,
   pingedApp,
   WebhookRejected,
   pushOf,
@@ -134,6 +136,12 @@ describe('GitHub deliveries (ADR 0031)', () => {
       expect(changeApplies(change('unsuspend', 9), suspended)).toBe(false);
     });
 
+    it('never takes a creation for a change of an installation recorded already (#844)', () => {
+      // Read from GitHub before its event came: the event is the older state, whatever its time.
+      for (const minute of [5, 10, 11])
+        expect(changeApplies(change('created', minute), active)).toBe(false);
+    });
+
     it('keeps the more restrictive state at equal times', () => {
       expect(changeApplies(change('suspend', 10), active)).toBe(true);
       for (const action of ['created', 'unsuspend', 'repositories', 'suspend'] as const)
@@ -149,6 +157,70 @@ describe('GitHub deliveries (ADR 0031)', () => {
         for (const minute of [11, 13])
           expect(changeApplies(change(action, minute), removed), action).toBe(false);
     });
+  });
+});
+
+describe('an installation read from GitHub (#844)', () => {
+  const now = new Date('2026-12-20T10:00:00Z');
+  /** As `GET /app/installations/{id}` describes it, the fields Shipkeep does not read aside. */
+  const answer = (overrides: Record<string, unknown> = {}) => ({
+    id: 99,
+    app_id: 7,
+    account: { login: 'acme-corp', type: 'Organization', id: 1 },
+    repository_selection: 'selected',
+    updated_at: '2026-12-20T09:00:00Z',
+    suspended_at: null,
+    ...overrides,
+  });
+  const recorded = {
+    updatedAt: new Date('2026-12-20T08:00:00Z'),
+    suspendedAt: null,
+    deletedAt: null,
+  };
+
+  it('reads the installation asked for, of this App alone', () => {
+    const read = installationRead(answer(), 99, 7, now);
+    expect(read).toEqual({
+      installationId: 99,
+      accountLogin: 'acme-corp',
+      accountType: 'Organization',
+      repositorySelection: 'selected',
+      updatedAt: new Date('2026-12-20T09:00:00Z'),
+      suspended: false,
+    });
+    const suspended = answer({ suspended_at: '2026-12-20T09:00:00Z' });
+    expect(installationRead(suspended, 99, 7, now)?.suspended).toBe(true);
+    for (const [raw, id, appId] of [
+      [answer(), 98, 7],
+      [answer(), 99, 8],
+      [answer({ account: null }), 99, 7],
+      [answer({ suspended_at: true }), 99, 7],
+      [answer({ suspended_at: 'soon' }), 99, 7],
+      [answer({ updated_at: 1_766_224_800 }), 99, 7],
+      [null, 99, 7],
+      [[answer()], 99, 7],
+    ] as const)
+      expect(installationRead(raw, id, appId, now), JSON.stringify(raw)).toBeUndefined();
+  });
+
+  it('makes the change its event would have made', () => {
+    const read = installationRead(answer(), 99, 7, now);
+    const suspended = installationRead(
+      answer({ suspended_at: '2026-12-20T09:00:00Z' }),
+      99,
+      7,
+      now,
+    );
+    if (!read || !suspended) throw new Error('not read');
+    expect(changeSince(read, undefined)).not.toHaveProperty('suspended');
+    expect(changeSince(read, undefined).action).toBe('created');
+    expect(changeSince(suspended, undefined).action).toBe('suspend');
+    expect(changeSince(suspended, recorded).action).toBe('suspend');
+    expect(changeSince(read, { ...recorded, suspendedAt: now }).action).toBe('unsuspend');
+    expect(changeSince(read, recorded).action).toBe('repositories');
+    // Nothing new since: not a change.
+    const same = { ...recorded, updatedAt: read.updatedAt };
+    expect(changeApplies(changeSince(read, same), same)).toBe(false);
   });
 });
 
