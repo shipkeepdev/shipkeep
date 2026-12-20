@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shipkeepdev/shipkeep/lib/secret"
 )
@@ -367,5 +368,29 @@ func TestNetworkRoutedSubnet(t *testing.T) {
 		if _, ok := n.RoutedSubnet(); ok {
 			t.Fatalf("%s taken for a routed network", name)
 		}
+	}
+}
+
+// A start answers once the container's process runs, which a busy daemon delays past the response
+// timeout of the other calls: the start waits for it, and only for it.
+func TestAStartWaitsForABusyDaemon(t *testing.T) {
+	client := fakeDaemon(t, func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(300 * time.Millisecond)
+		if strings.HasSuffix(r.URL.Path, "/containers/create") {
+			_, _ = w.Write([]byte(`{"Id":"c"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	transport, ok := client.http.Transport.(*http.Transport)
+	if !ok {
+		t.Fatal("the client has another transport")
+	}
+	transport.ResponseHeaderTimeout = 50 * time.Millisecond
+	if _, err := client.CreateContainer(t.Context(), "sk-busy", ContainerConfig{}); err == nil {
+		t.Fatal("the other calls do not time out: this test proves nothing")
+	}
+	if err := client.StartContainer(t.Context(), "c"); err != nil {
+		t.Fatalf("a slow start failed: %v", err)
 	}
 }

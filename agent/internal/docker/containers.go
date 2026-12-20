@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strconv"
+	"time"
 )
 
 // Container is the subset of an inspected container the agent relies on.
@@ -154,9 +155,15 @@ func (c *Client) CreateContainer(ctx context.Context, name string, config Contai
 	return created.ID, nil
 }
 
+// startTimeout bounds a start. Docker answers once the container's process runs, after its mounts and
+// its network: a busy daemon or a slow disk makes that longer than the other calls' 30 seconds.
+const startTimeout = 3 * time.Minute
+
 // StartContainer starts a created container; an already running one is left as is.
 func (c *Client) StartContainer(ctx context.Context, id string) error {
-	return c.do(ctx, http.MethodPost, "/containers/"+url.PathEscape(id)+"/start", nil, nil)
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	return c.request(ctx, c.long, http.MethodPost, "/containers/"+url.PathEscape(id)+"/start", nil, nil)
 }
 
 // StopContainer stops a container, killing it after timeout seconds.

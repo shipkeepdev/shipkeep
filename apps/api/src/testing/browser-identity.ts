@@ -3,14 +3,29 @@ import type { Locator, Page } from 'playwright';
 
 // Used only inside a callback serialized into Chromium; DOM lib globals stay out of the Node project.
 // What runs in the page, which this Node project's types do not describe.
-declare const document: { getAnimations: () => { playState: string }[] };
+declare const document: {
+  getAnimations: () => { playState: string }[];
+  fonts: {
+    status: string;
+    addEventListener: (type: 'loadingdone', listener: () => void) => void;
+    removeEventListener: (type: 'loadingdone', listener: () => void) => void;
+  };
+};
 declare class MutationObserver {
   constructor(callback: () => void);
   observe(target: unknown, options: Record<string, boolean>): void;
   disconnect(): void;
 }
-declare function addEventListener(type: 'resize', listener: () => void): void;
-declare function removeEventListener(type: 'resize', listener: () => void): void;
+declare function addEventListener(
+  type: 'resize' | 'scroll',
+  listener: () => void,
+  capture?: boolean,
+): void;
+declare function removeEventListener(
+  type: 'resize' | 'scroll',
+  listener: () => void,
+  capture?: boolean,
+): void;
 
 export const FIXTURE_PASSWORD = 'browser fixture passphrase 2026';
 
@@ -97,17 +112,22 @@ export async function createAccount(page: Page, messages: string[], email: strin
   await signIn(page, email);
 }
 
-/** Entrance animations fade text in; contrast is measured once they are over. */
+/**
+ * Entrance animations fade text in; contrast is measured once they are over. A font still loading
+ * moves the text it is for once it comes, so measures wait for it too.
+ */
 async function settled(page: Page): Promise<void> {
-  await page.waitForFunction(() =>
-    document.getAnimations().every((animation) => animation.playState !== 'running'),
+  await page.waitForFunction(
+    () =>
+      document.fonts.status === 'loaded' &&
+      document.getAnimations().every((animation) => animation.playState !== 'running'),
   );
 }
 
 /**
  * What axe finds, as the rule and where: never snapshots, which could contain private form values. It
  * reads a page in several turns, and compares where things were with where they are: one that moved in
- * between, because a poll brought a row, shows text and buttons over one another that never were. What
+ * between, because a poll brought a row or a font came, shows text and buttons over one another that never were. What
  * is found then counts for nothing, and the page is read again.
  */
 async function violations(page: Page, axe: () => AxeBuilder): Promise<string[]> {
@@ -126,10 +146,14 @@ async function violations(page: Page, axe: () => AxeBuilder): Promise<string[]> 
         subtree: true,
       });
       addEventListener('resize', note);
+      addEventListener('scroll', note, true);
+      document.fonts.addEventListener('loadingdone', note);
       return {
         end: () => {
           watcher.disconnect();
           removeEventListener('resize', note);
+          removeEventListener('scroll', note, true);
+          document.fonts.removeEventListener('loadingdone', note);
           return seen.moved;
         },
       };
