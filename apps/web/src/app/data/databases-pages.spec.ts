@@ -601,7 +601,7 @@ describe('the Databases pages (ADR 0038)', () => {
       routes[`GET ${E}/databases/${other.id}/backups`] = () => json({ items: [] });
       await open(`/orgs/${ORG}/databases`);
       const panel = () =>
-        element().querySelector('[aria-labelledby=restore-title]')?.textContent ?? '';
+        element().querySelector('[aria-labelledby^=restore-title]')?.textContent ?? '';
       expect(panel()).toContain('Choose a backup');
       // One that failed holds nothing, and nobody can read a storage that was removed.
       const lines = [...element().querySelectorAll('ul[aria-label="Backups"] li')];
@@ -643,9 +643,9 @@ describe('the Databases pages (ADR 0038)', () => {
         [...(line()?.querySelectorAll('button') ?? [])].map((one) => one.textContent.trim()),
       ).toEqual(['Restore', 'Delete']);
       await press('Restore');
-      expect(line()?.querySelector('[aria-labelledby=restore-title]')).not.toBeNull();
+      expect(line()?.querySelector('[aria-labelledby^=restore-title]')).not.toBeNull();
       await press('Delete');
-      expect(line()?.querySelector('[aria-labelledby=restore-title]')).toBeNull();
+      expect(line()?.querySelector('[aria-labelledby^=restore-title]')).toBeNull();
       await press('Keep the backup');
       await press('Restore');
       await press('Create pg-factures-restore');
@@ -1062,9 +1062,7 @@ describe('the Databases pages (ADR 0038)', () => {
 
   describe('creating one', () => {
     const type = (id: string, value: string) => {
-      const field = element().querySelector<HTMLInputElement | HTMLSelectElement>(
-        `#database-${id}`,
-      );
+      const field = element().querySelector<HTMLInputElement | HTMLSelectElement>(`[id$="-${id}"]`);
       if (!field) throw new Error(`no field ${id}`);
       field.value = value;
       field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input'));
@@ -1089,7 +1087,7 @@ describe('the Databases pages (ADR 0038)', () => {
         ['memoryGib', '1'],
         ['diskGib', '10'],
       ])
-        expect(element().querySelector<HTMLInputElement>(`#database-${id}`)?.value).toBe(value);
+        expect(element().querySelector<HTMLInputElement>(`[id$="-${id}"]`)?.value).toBe(value);
       type('name', 'pg-factures');
       type('version', '17');
       type('cores', '0.5');
@@ -1117,11 +1115,11 @@ describe('the Databases pages (ADR 0038)', () => {
       const chosen = () =>
         element().querySelector<HTMLInputElement>('input[name=database-engine]:checked')?.id;
       const versions = () =>
-        [...element().querySelectorAll('#database-version option')].map((one) => one.textContent);
+        [...element().querySelectorAll('[id$="-version"] option')].map((one) => one.textContent);
       await open(`/orgs/${ORG}/databases/new?engine=mysql`);
       expect(chosen()).toBe('database-engine-mysql');
       expect(versions()).toEqual(['9.7', '8.4']);
-      expect(element().querySelector<HTMLInputElement>('#database-name')?.placeholder).toBe(
+      expect(element().querySelector<HTMLInputElement>('[id$="-name"]')?.placeholder).toBe(
         'mysql-boutique',
       );
       expect(text()).toContain('From 0.5 to 1024');
@@ -1129,14 +1127,14 @@ describe('the Databases pages (ADR 0038)', () => {
       type('memoryGib', '0.25');
       await press('Create the database');
       expect(sent).toEqual([]);
-      expect(element().querySelector('#database-memoryGib')?.getAttribute('aria-invalid')).toBe(
+      expect(element().querySelector('[id$="-memoryGib"]')?.getAttribute('aria-invalid')).toBe(
         'true',
       );
       // MariaDB runs with that much, and its versions replace MySQL's.
       element().querySelector<HTMLInputElement>('#database-engine-mariadb')?.click();
       await settle();
       expect(versions()).toEqual(['12.3', '11.8']);
-      expect(element().querySelector<HTMLInputElement>('#database-version')?.value).toBe('12.3');
+      expect(element().querySelector<HTMLInputElement>('[id$="-version"]')?.value).toBe('12.3');
       await press('Create the database');
       expect(body).toMatchObject({
         name: 'ma-base',
@@ -1153,7 +1151,7 @@ describe('the Databases pages (ADR 0038)', () => {
           body = value;
           return json({ ...DATABASE, engine: 'redis', state: 'creating' }, 201);
         });
-      const disk = () => element().querySelector<HTMLInputElement>('#database-diskGib');
+      const disk = () => element().querySelector<HTMLInputElement>('[id$="-diskGib"]');
       await open(`/orgs/${ORG}/databases/new?engine=redis`);
       expect(text()).toContain('Redis keeps its data in memory: 338');
       expect(text()).toContain('it refuses writes and still reads');
@@ -1183,7 +1181,7 @@ describe('the Databases pages (ADR 0038)', () => {
     });
 
     it('names the license of MongoDB, and takes no disk smaller than it needs', async () => {
-      const disk = () => element().querySelector<HTMLInputElement>('#database-diskGib');
+      const disk = () => element().querySelector<HTMLInputElement>('[id$="-diskGib"]');
       await open(`/orgs/${ORG}/databases/new?engine=mongodb`);
       expect(text()).toContain('SSPL-1.0');
       expect(text()).toContain('is not an open source one');
@@ -1248,7 +1246,7 @@ describe('the Databases pages (ADR 0038)', () => {
       await press('Create the database');
       expect(sent).toEqual([]);
       for (const id of ['name', 'memoryGib'])
-        expect(element().querySelector(`#database-${id}`)?.getAttribute('aria-invalid')).toBe(
+        expect(element().querySelector(`[id$="-${id}"]`)?.getAttribute('aria-invalid')).toBe(
           'true',
         );
     });
