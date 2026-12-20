@@ -34,6 +34,8 @@ type volume struct {
 	Removal       *volumeRemoval `json:"removal"`
 	Application   *named         `json:"application"`
 	Database      *named         `json:"database"`
+	// Backup is how its backups stand; nil for a database's, which has its own.
+	Backup *databaseBackups `json:"backup"`
 }
 
 type volumeList struct {
@@ -51,6 +53,13 @@ func (v volume) owner() string {
 	default:
 		return "-"
 	}
+}
+
+func (v volume) lastBackup() string {
+	if v.Backup == nil {
+		return "-"
+	}
+	return v.Backup.last()
 }
 
 func (v volume) state() string {
@@ -88,18 +97,28 @@ func (a *App) volume(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "list":
 		return a.volumesList(ctx, args[1:])
-	case "remove":
+	case "backup", "restore", "remove":
 		if len(args) < 2 {
 			return a.volumeUsage()
 		}
-		return a.volumeRemove(ctx, args[1], args[2:])
+		switch args[0] {
+		case "backup":
+			return a.volumeBackup(ctx, args[1], args[2:])
+		case "restore":
+			return a.volumeRestore(ctx, args[1], args[2:])
+		default:
+			return a.volumeRemove(ctx, args[1], args[2:])
+		}
 	default:
 		return a.volumeUsage()
 	}
 }
 
 func (a *App) volumeUsage() error {
-	_, _ = fmt.Fprintln(a.Err, "Usage: shipkeep volume list\n       shipkeep volume remove VOLUME_ID --confirm NAME")
+	_, _ = fmt.Fprintln(a.Err, `Usage: shipkeep volume list
+       shipkeep volume backup VOLUME_ID
+       shipkeep volume restore APPLICATION --from VOLUME=BACKUP_ID --confirm APPLICATION
+       shipkeep volume remove VOLUME_ID --confirm NAME`)
 	return errUsage
 }
 
@@ -122,14 +141,14 @@ func (a *App) volumesList(ctx context.Context, args []string) error {
 		return err
 	}
 	table := tabwriter.NewWriter(a.Out, 0, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(table, "VOLUME\tUSED BY\tSERVER\tSIZE\tUSED\tSTATE\tID")
+	_, _ = fmt.Fprintln(table, "VOLUME\tUSED BY\tSERVER\tSIZE\tUSED\tLAST BACKUP\tSTATE\tID")
 	for _, item := range volumes.Items {
 		used := "-"
 		if item.UsedBytes != nil {
 			used = gibibytes(*item.UsedBytes)
 		}
-		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", client.Clean(item.Name), item.owner(),
-			client.Clean(item.NodeName), gibibytes(item.SizeBytes), used, item.state(), client.Clean(item.ID))
+		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", client.Clean(item.Name), item.owner(),
+			client.Clean(item.NodeName), gibibytes(item.SizeBytes), used, item.lastBackup(), item.state(), client.Clean(item.ID))
 	}
 	if err := table.Flush(); err != nil {
 		return fmt.Errorf("write the table: %w", err)

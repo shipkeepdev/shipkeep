@@ -43,7 +43,8 @@ var Commands = []Command{
 	{Name: "deploy", Summary: "Save shipkeep.yml on the control plane and deploy it"},
 	{Name: "rollback", Summary: "Return to an earlier good release"},
 	{Name: "db list", Summary: "Show an environment's databases"},
-	{Name: "db create", Args: "DATABASE", Summary: "Create a PostgreSQL database"},
+	{Name: "db engines", Summary: "Show the engines a database can be created with, their versions and their least memory"},
+	{Name: "db create", Args: "DATABASE", Summary: "Create a database: PostgreSQL, or another engine with --engine"},
 	{Name: "db show", Args: "DATABASE", Summary: "Show a database, its address and how an application refers to it"},
 	{Name: "db start", Args: "DATABASE", Summary: "Start a database, or try again after a failure"},
 	{Name: "db stop", Args: "DATABASE", Summary: "Stop a database; its data and its address are kept"},
@@ -57,6 +58,8 @@ var Commands = []Command{
 	{Name: "backup restore", Args: "BACKUP_ID", Summary: "Restore a backup into a new database, or in place with --in-place"},
 	{Name: "backup remove", Args: "BACKUP_ID", Summary: "Delete a backup, given the exact name of its database or volume with --confirm"},
 	{Name: "volume list", Summary: "Show the volumes of an environment, what uses them and their size"},
+	{Name: "volume backup", Args: "VOLUME_ID", Summary: "Back a volume up now, and follow it to its end"},
+	{Name: "volume restore", Args: "APPLICATION", Summary: "Restore an application's volumes from backups, or move it with them to another --server"},
 	{Name: "volume remove", Args: "VOLUME_ID", Summary: "Delete a detached volume and its data, given its exact name with --confirm"},
 	{Name: "server remove", Args: "SERVER_ID", Summary: "Remove a server, given its exact name with --confirm"},
 }

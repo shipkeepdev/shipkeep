@@ -64,10 +64,27 @@ const mariadb: PlacedDatabase = {
     image: `mariadb:11.8.10-noble@sha256:${'e'.repeat(64)}`,
   },
 };
+const redis: PlacedDatabase = {
+  ...placed,
+  database: {
+    ...placed.database,
+    engine: 'redis',
+    major: '8.2',
+    image: `redis:8.2.13-bookworm@sha256:${'f'.repeat(64)}`,
+  },
+};
+const ADMINISTRATOR = 'fakePasswordOfTheAdministrator0123456789abc';
 const routed = { subnet: '10.216.8.0/27', address: '10.216.8.2', named: true };
 const logins = [{ name: 'app', password: new Secret(PASSWORD) }] as const;
 const all = (database: PlacedDatabase) =>
-  STEPS.map((step) => databaseAction(step, database, logins));
+  STEPS.map((step) =>
+    databaseAction(
+      step,
+      database,
+      logins,
+      database === redis ? new Secret(ADMINISTRATOR) : undefined,
+    ),
+  );
 const spec = (action: ActionRequest['action']) =>
   action.case === 'createContainer' ? action.value.spec : undefined;
 
@@ -128,7 +145,7 @@ describe('the agent actions of a database (ADR 0038)', () => {
     });
   });
 
-  it('fills a database with what the archive must be, and never as its administrator', () => {
+  it('fills a database with what the archive must be, as its administrator in Redis alone', () => {
     const s3Target = {
       endpointHost: 's3.example.com',
       objectKey: 'shipkeep/archive.dump.age',
@@ -153,7 +170,30 @@ describe('the agent actions of a database (ADR 0038)', () => {
     // The agent finds PostgreSQL's login by itself, and refuses one; the others ask for a password.
     expect(restore(placed).value).not.toHaveProperty('login');
     for (const database of [mysql, mariadb])
-      expect(restore(database).value).toMatchObject({ login: { name: 'app', password: PASSWORD } });
+      expect(restore(database).value).toMatchObject({
+        login: { name: 'app', password: PASSWORD },
+        administratorPassword: '',
+      });
+    const filled = restoreAction(
+      redis.database,
+      redis.place,
+      { s3Target, ...expected },
+      logins[0],
+      new Secret(ADMINISTRATOR),
+    );
+    expect(filled.value).toMatchObject({ administratorPassword: ADMINISTRATOR });
+    expect(filled.value).not.toHaveProperty('login');
+  });
+
+  it('runs Redis with its data on the volume, and its logins beside them', () => {
+    expect(spec(databaseAction('create', redis))).toMatchObject({
+      imageRef: `redis@sha256:${'f'.repeat(64)}`,
+      databaseEngine: DatabaseEngine.REDIS,
+      env: [],
+      command: expect.arrayContaining(['--include', '/data/shipkeep.con[f]']) as string[],
+      ports: [{ containerPort: 6379, hostPort: 0 }],
+      mounts: [{ containerPath: '/data' }],
+    });
   });
 
   it('leaves its names to the private network set on a routed network', () => {
@@ -196,16 +236,19 @@ describe('the agent actions of a database (ADR 0038)', () => {
   });
 
   it('carries the password in ConfigureDatabase alone', () => {
-    for (const action of [placed, mysql, mariadb].flatMap(all)) {
+    for (const action of [placed, mysql, mariadb, redis].flatMap(all)) {
       const text = toJsonString(ActionRequestSchema, create(ActionRequestSchema, { action }));
-      expect(text.includes(PASSWORD), action.case).toBe(action.case === 'configureDatabase');
+      const configures = action.case === 'configureDatabase';
+      expect(text.includes(PASSWORD), action.case).toBe(configures);
+      const administered = configures && action.value.engine === DatabaseEngine.REDIS;
+      expect(text.includes(ADMINISTRATOR), action.case).toBe(administered);
     }
   });
 
   it('is what the agent accepts: the vectors its Go tests plan', async () => {
     const scratch = { ...placed, zone: '', scratch: true };
     const test = (['volume', 'create'] as const).map((step) => databaseAction(step, scratch));
-    const lines = [placed, { ...placed, routed }, mysql, mariadb]
+    const lines = [placed, { ...placed, routed }, mysql, mariadb, redis]
       .flatMap(all)
       .concat(eraseScratchAction(placed.place), test)
       .map((action) => {

@@ -20,13 +20,13 @@ func detached(id, name string, removal *volumeRemoval) volume {
 func TestVolumeListShowsWhoUsesEachAndWhatItHolds(t *testing.T) {
 	t.Parallel()
 	used := int64(3 << 29)
-	reason := "volume_in_use"
+	reason, backedUp := "volume_in_use", "2026-12-19T02:00:00.000Z"
 	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != base+"/volumes" {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		}
 		answer(w, http.StatusOK, volumeList{Truncated: true, Items: []volume{
-			{ID: volume1, Name: "uploads\x1b[31m", NodeName: "edge-1", SizeBytes: 5 << 30, UsedBytes: &used, Application: &named{"files"}},
+			{ID: volume1, Name: "uploads\x1b[31m", NodeName: "edge-1", SizeBytes: 5 << 30, UsedBytes: &used, Application: &named{"files"}, Backup: &databaseBackups{LastSucceededAt: &backedUp, Level: "late"}},
 			{ID: volume1, Name: "data", NodeName: "edge-1", SizeBytes: 10 << 30, Database: &named{"orders"}},
 			detached(volume2, "old", nil),
 			detached(volume2, "going", &volumeRemoval{State: "requested"}),
@@ -39,13 +39,13 @@ func TestVolumeListShowsWhoUsesEachAndWhatItHolds(t *testing.T) {
 	}
 	lines := strings.Split(h.out.String(), "\n")
 	for index, want := range []string{
-		"VOLUME USED BY SERVER SIZE USED STATE ID",
-		"uploads[31m files edge-1 5.0 GiB 1.5 GiB in use " + volume1,
-		"data orders (database) edge-1 10.0 GiB - in use " + volume1,
-		"old - edge-1 5.0 GiB - detached " + volume2,
-		"going - edge-1 5.0 GiB - being deleted " + volume2,
-		"kept - edge-1 5.0 GiB - not deleted: volume in use " + volume2,
-		"lost - edge-2 1.0 GiB - server removed " + volume2,
+		"VOLUME USED BY SERVER SIZE USED LAST BACKUP STATE ID",
+		"uploads[31m files edge-1 5.0 GiB 1.5 GiB 2026-12-19 02:00 UTC, late in use " + volume1,
+		"data orders (database) edge-1 10.0 GiB - - in use " + volume1,
+		"old - edge-1 5.0 GiB - - detached " + volume2,
+		"going - edge-1 5.0 GiB - - being deleted " + volume2,
+		"kept - edge-1 5.0 GiB - - not deleted: volume in use " + volume2,
+		"lost - edge-2 1.0 GiB - - server removed " + volume2,
 	} {
 		if got := strings.Join(strings.Fields(lines[index]), " "); got != want {
 			t.Fatalf("line %d = %q, want %q", index, got, want)

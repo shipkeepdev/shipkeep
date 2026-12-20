@@ -116,7 +116,8 @@ export class DatabaseInPlace {
           return this.notRestored(stored, restore, why, false, now);
         }
         const login = await loginInUse(this.logins, database);
-        const action = restoreAction(database, place, archive, login);
+        const administrator = await this.store.administrator(database);
+        const action = restoreAction(database, place, archive, login, administrator);
         const actionId = await this.ask(database, place, key, action, now, MAX_ACTION_LIFETIME_MS);
         await this.restores.change(restore.id, { actionId }, now);
         return 'wait';
@@ -403,9 +404,10 @@ export class DatabaseInPlace {
   ): Promise<ActionRequest['action'] | undefined> {
     const zone = await this.pipeline.zone(database.environmentId);
     if (zone === undefined) return undefined;
-    const logins =
-      step === 'configure' ? await this.logins.list({ ...database, databaseId: database.id }) : [];
-    return databaseAction(step, { database, place, zone, ...on }, logins);
+    const placed = { database, place, zone, ...on };
+    if (step !== 'configure') return databaseAction(step, placed);
+    const logins = await this.logins.list({ ...database, databaseId: database.id });
+    return databaseAction(step, placed, logins, await this.store.administrator(database));
   }
 
   private async ask(
