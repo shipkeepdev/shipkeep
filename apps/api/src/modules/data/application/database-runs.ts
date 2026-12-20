@@ -4,7 +4,7 @@ import { createEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
 import { WorkloadNetworks } from '../../deployments/application/workload-networks';
-import { type Database, isUnderway, outcomeOf } from '../domain/database';
+import { type Database, isUnderway, outcomeOf, VOLUME_NAME } from '../domain/database';
 import { planDatabase } from '../domain/database-plan';
 
 import { databaseAction } from './database-actions';
@@ -17,10 +17,13 @@ import {
   type DatabaseLoginStore,
   type DatabaseStore,
   type DatabaseTransaction,
+  type StoredDatabase,
 } from './ports';
 
 /** How long a server has for one step: pulling the image is the longest. */
 const ACTION_LIFETIME_MS = 30 * 60_000;
+/** What the columns of a failure hold. */
+const MAX_FAILURE = 512;
 /** Steps taken in one run before yielding; each one moves the operation forward. */
 const MAX_ROUNDS = 20;
 
@@ -73,13 +76,14 @@ export class DatabaseRuns {
     const steps = await this.pipeline.stepsUnder(prefix);
     const routes = await this.networks.routes([place.allocationId], now);
     const routed = routes.get(place.allocationId);
+    const answered = new Map(
+      [...steps].map(([key, outcome]) => [key.slice(prefix.length), outcome]),
+    );
+    // Before any container writes to it: from here on, one that is missing took the data with it.
+    if (answered.get('volume')?.state === 'succeeded' && !place.volumeMade)
+      await this.volumeMade(stored, now);
     const decision = planDatabase(
-      {
-        state: database.state,
-        startedAt: database.operationAt,
-        routed,
-        steps: new Map([...steps].map(([key, outcome]) => [key.slice(prefix.length), outcome])),
-      },
+      { state: database.state, startedAt: database.operationAt, routed, steps: answered },
       now,
     );
     switch (decision.kind) {
@@ -87,7 +91,7 @@ export class DatabaseRuns {
       case 'wait':
         return decision.kind;
       case 'settle':
-        return this.settle(database, decision.failure, now);
+        return this.settle(database, decision.failure, now, decision.undone);
       case 'ask': {
         const zone = await this.pipeline.zone(database.environmentId);
         if (zone === undefined) return this.settle(database, NO_ADDRESS, now);
@@ -95,12 +99,14 @@ export class DatabaseRuns {
           decision.step === 'configure'
             ? await this.logins.list({ ...database, databaseId: database.id })
             : [];
+        const image = (decision.previous && database.previousImage) || database.image;
+        const placed = { database: { ...database, image }, place, zone, routed };
         await this.actions.enqueue(
           {
             organizationId: database.organizationId,
             nodeId: place.nodeId,
             idempotencyKey: `${prefix}${decision.key}`,
-            action: databaseAction(decision.step, { database, place, zone, routed }, logins),
+            action: databaseAction(decision.step, placed, logins),
             deadline: new Date(now.getTime() + ACTION_LIFETIME_MS),
             actor: SYSTEM_ACTOR,
             underway: true,
@@ -112,18 +118,51 @@ export class DatabaseRuns {
     }
   }
 
+  private async volumeMade({ database, place }: StoredDatabase, now: Date): Promise<void> {
+    const id = await this.store.volumeMade(database.id, now);
+    if (id === undefined) return;
+    await this.events.publish([
+      createEvent({
+        type: 'volume.made',
+        organizationId: database.organizationId,
+        actor: SYSTEM_ACTOR,
+        target: { type: 'volume', id },
+        payload: {
+          projectId: database.projectId,
+          environmentId: database.environmentId,
+          databaseId: database.id,
+          name: VOLUME_NAME,
+          nodeId: place.nodeId,
+        },
+        occurredAt: now,
+      }),
+    ]);
+  }
+
   private async settle(
     database: Database,
     failure: string | null,
     now: Date,
+    undone?: string,
   ): Promise<'continue' | 'done'> {
     if (!isUnderway(database.state)) return 'done';
-    const state = failure === null ? outcomeOf(database.state) : 'failed';
+    const state = failure === null ? outcomeOf(database.state) : ('failed' as const);
+    const reason = failure ?? undone;
+    let what: string = state;
+    let update: { image: string; previousImage: null; updateFailure: string | null } | undefined;
+    if (database.state === 'updating') {
+      if (failure === null) what = undone === undefined ? 'updated' : 'update_undone';
+      // One that did not hold leaves the image it ran before, for the next start too.
+      const image = (reason !== undefined && database.previousImage) || database.image;
+      const updateFailure = undone?.slice(0, MAX_FAILURE) ?? null;
+      update = { image, previousImage: null, updateFailure };
+    }
+    const to = { state, failure: failure?.slice(0, MAX_FAILURE) ?? null, ...update };
     // Moved meanwhile: the next round reads it again.
-    if (!(await this.store.move(database, { state, failure }, now))) return 'continue';
+    if (!(await this.store.move(database, to, now))) return 'continue';
     await this.events.publish([
       createEvent({
-        type: `database.${state}`,
+        type: `database.${what}`,
         organizationId: database.organizationId,
         actor: SYSTEM_ACTOR,
         target: { type: 'database', id: database.id },
@@ -133,7 +172,8 @@ export class DatabaseRuns {
           databaseId: database.id,
           name: database.name,
           from: database.state,
-          ...(failure === null ? {} : { reason: failure }),
+          ...(update ? { image: update.image } : {}),
+          ...(reason === undefined ? {} : { reason }),
         },
         occurredAt: now,
       }),
