@@ -13,6 +13,7 @@ function context(
 ): DatabaseContext {
   return {
     state,
+    restoresWhole: true,
     startedAt: AT,
     steps: new Map(
       Object.entries(steps).map(([step, outcome]) => [step, { state: 'succeeded', ...outcome }]),
@@ -233,6 +234,19 @@ describe('the steps of a database (ADR 0038)', () => {
           failure: expect.any(String) as string,
           soiled: true,
         });
+    });
+
+    it('leave the volume behind after any failure where a restore is no single transaction', () => {
+      const part = (outcome: Partial<StepOutcome>) =>
+        planDatabase(restoring(outcome, { restoresWhole: false }), AT);
+      for (const reason of ['restore_failed', 'archive_damaged', 'storage_refused', null] as const)
+        expect(part({ state: 'failed', reason })).toMatchObject({ kind: 'settle', soiled: true });
+      expect(part({})).toEqual({ kind: 'settle', failure: null });
+      // Nothing of the backup came before the restore itself.
+      const steps = { network: {}, pull: { state: 'failed', reason: 'disk_full' } } as const;
+      expect(
+        planDatabase(context('restoring', steps, { restoresWhole: false }), AT),
+      ).not.toHaveProperty('soiled');
     });
 
     it('end when the server has been away for an hour, and not before', () => {

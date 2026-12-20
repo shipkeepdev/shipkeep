@@ -1,7 +1,7 @@
 import { type ShipkeepConfig, volumePath } from '@shipkeep/config-schema';
 import { ConflictError, type PlacementRejection, usageLevel } from '@shipkeep/domain';
 
-import type { DatabaseBackups } from '../../data/application/ports';
+import type { BackupStanding } from '../../backups/domain/backups-row';
 
 import { sizeBytes } from './container-plan';
 import { type RemovalAsked, volumeRemoval } from './volume-removal';
@@ -56,7 +56,7 @@ export interface OwnedVolume extends StoredVolume {
   readonly project: Named;
   readonly environment: Named;
   /** Its backups; null for a database's, whose backups are its own. */
-  readonly backup: DatabaseBackups | null;
+  readonly backup: BackupStanding | null;
   /** Why it is there, when a restore left it detached; null for any other. */
   readonly restore: VolumeRestore | null;
 }

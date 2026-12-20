@@ -174,6 +174,7 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
           sizeBytes: 33 * MiB,
           sha256: 'b'.repeat(64),
           parts: 3,
+          tables: null,
           createdAt: now,
           updatedAt: now,
           endedAt: now,

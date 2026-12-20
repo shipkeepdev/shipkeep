@@ -14,7 +14,7 @@ import { ENGINES } from '../../apps/api/src/modules/data/domain/engine-catalogue
 
 const PLATFORMS = ['linux/amd64', 'linux/arm64'];
 /** A Docker official image pinned by its tag, a version and the release of its base, and digest. */
-const OFFICIAL_IMAGE = /^([a-z0-9]+):([0-9.]+)-([a-z]+)@(sha256:[0-9a-f]{64})$/;
+const OFFICIAL_IMAGE = /^([a-z0-9]+):([0-9.]+)-([a-z]+[0-9]*)@(sha256:[0-9a-f]{64})$/;
 const ACCEPT =
   'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json';
 
@@ -80,11 +80,13 @@ function problem(body, { version, release, digest }) {
   const missing = PLATFORMS.filter((_, position) => !images[position]);
   if (missing.length) return `has no ${missing.join(', ')}`;
   // What Docker's official images say of themselves: `18.7` or `18.7-bookworm`, on
-  // `debian:bookworm-slim`.
+  // `debian:bookworm-slim`. MySQL's count the rebuilds of a version, `9.7.4.1`, and its tag names the
+  // system too: `oraclelinux9`, on `oraclelinux:9-slim`.
   const same = images.every(({ annotations }) => {
     const said = annotations?.['org.opencontainers.image.version']?.split('-')[0];
-    const base = annotations?.['org.opencontainers.image.base.name']?.split(/[:-]/)[1];
-    return said === version && base === release;
+    const [system, base] = annotations?.['org.opencontainers.image.base.name']?.split(/[:-]/) ?? [];
+    const versioned = said === version || said?.startsWith(`${version}.`);
+    return versioned && (base === release || `${system}${base}` === release);
   });
   return same ? undefined : `is not ${version}-${release}`;
 }
