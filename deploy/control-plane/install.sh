@@ -104,7 +104,6 @@ write_env() {
   set -o noclobber
   {
     printf '# Written by the Shipkeep installer. Keep this file private: it holds the database passwords.\n'
-    env_line SHIPKEEP_IMAGE "$image"
     env_line SHIPKEEP_DOMAIN "$domain"
     env_line POSTGRES_ADMIN_PASSWORD "$admin_password"
     env_line POSTGRES_APP_PASSWORD "$app_password"
@@ -767,6 +766,12 @@ install_timers() {
     "run $directory/watch.sh from that directory every 5 minutes."
 }
 
+# The units that run the upgrade an owner asks from the web interface, which this machine's agent
+# hands over (ADR 0028, section 3). upgrade.sh writes them, so that one script knows them.
+enable_upgrades() {
+  bash "$directory/upgrade.sh" --enable
+}
+
 # PostgreSQL and the API run in this slice, protected up to the reservation (ADR 0021). Its parent,
 # shipkeep.slice, gets the same protection from the server installer. Written once .env exists, so
 # that a run stopped before leaves nothing a new run refuses, and again on resume.
@@ -793,6 +798,7 @@ finish() {
   compose up -d
   ((started)) || record started
   install_timers
+  enable_upgrades
   if ((!account_done)); then
     [[ -n $owner_password ]] || ask_owner_password
     printf 'Creating the account %s...\n' "$owner_email"
@@ -980,7 +986,7 @@ main() {
     return 0
   fi
   read_image "$here/image"
-  for file in compose.yml compose.single-machine.yml Caddyfile registry.yml backup.sh registry-gc.sh watch.sh; do
+  for file in compose.yml compose.single-machine.yml Caddyfile registry.yml backup.sh registry-gc.sh watch.sh upgrade.sh; do
     [[ -f $here/$file && ! -L $here/$file ]] || fail "Run this installer from a release bundle: $file is missing."
   done
   assert_root_directory "$directory"
@@ -1092,9 +1098,9 @@ main() {
   assert_root_directory "$directory"
   writing=1
   install -m 0644 "$here/compose.yml" "$here/compose.single-machine.yml" "$here/Caddyfile" "$here/registry.yml" "$directory/"
-  # Instance backup and restore (ADR 0026), the registry's garbage collection (ADR 0030), and the
-  # host check with its heartbeats (ADR 0037).
-  install -m 0755 "$here/backup.sh" "$here/registry-gc.sh" "$here/watch.sh" "$directory/"
+  # Instance backup and restore (ADR 0026), the registry's garbage collection (ADR 0030), the host
+  # check with its heartbeats (ADR 0037), and the control plane's own upgrade (ADR 0028).
+  install -m 0755 "$here/backup.sh" "$here/registry-gc.sh" "$here/watch.sh" "$here/upgrade.sh" "$directory/"
   # What a run stopped before .env left behind: never used, since nothing started without .env.
   rm -f -- "$directory/.env.new" "$directory/install-state.new"
   # What --resume yes needs to finish, nothing secret, in place before .env: whoever finds .env

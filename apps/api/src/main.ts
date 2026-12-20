@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 
 import { Logger } from 'nestjs-pino';
 
+import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { isDomainError } from '@shipkeep/domain';
 
@@ -31,6 +32,7 @@ import { PurgeWorker } from './modules/privacy/infrastructure/purge-worker';
 import { AppConfig } from './platform/config/app-config';
 import { API_VERSION } from './platform/health/health.controller';
 import { API_PREFIX } from './platform/http/constants';
+import { ControlPlaneUpgradingError } from './platform/http/hold';
 import { installWebApp } from './platform/http/web-app';
 import { buildOpenApiDocument, OPENAPI_JSON_PATH } from './platform/openapi/openapi';
 import { allowOperatorScope } from './platform/prisma/prisma-unit-of-work';
@@ -66,21 +68,8 @@ async function main(): Promise<void> {
     if (webDirectory) await installWebApp(app, webDirectory);
     await app.init();
     await app.get(AgentGateway).start();
-    await app.get(DeploymentWorker).start();
-    await app.get(DatabaseWorker).start();
-    await app.get(BackupWorker).start();
-    await app.get(BackupScheduleWorker).start();
-    await app.get(PushWorker).start();
-    await app.get(ImageRetentionWorker).start();
-    await app.get(ExternalOperationsWorker).start();
-    await app.get(AgentUpgradeWorker).start();
-    await app.get(MeshPeersQueue).start();
-    await app.get(PrivateNetworkSetsQueue).start();
-    await app.get(RegistryUsageQueue).start();
-    // Runs the purges that are due once at start too: after a restore, before anything reads them.
-    await app.get(PurgeWorker).start();
-    // Before the API listens: no exec session of this process exists yet (issue #489).
-    await app.get(ExecSessionChecks).start();
+    // On hold, nothing runs: what a job would do could not be taken back with the database.
+    if (!config.get('SHIPKEEP_HOLD')) await startJobs(app);
     await app.listen(port);
   } catch (error: unknown) {
     await app.close();
@@ -89,6 +78,25 @@ async function main(): Promise<void> {
   logger.log(
     `control plane listening on http://localhost:${String(port)}${API_PREFIX}, OpenAPI at ${OPENAPI_JSON_PATH}`,
   );
+}
+
+/** Starts everything the control plane does by itself. */
+async function startJobs(app: INestApplication): Promise<void> {
+  await app.get(DeploymentWorker).start();
+  await app.get(DatabaseWorker).start();
+  await app.get(BackupWorker).start();
+  await app.get(BackupScheduleWorker).start();
+  await app.get(PushWorker).start();
+  await app.get(ImageRetentionWorker).start();
+  await app.get(ExternalOperationsWorker).start();
+  await app.get(AgentUpgradeWorker).start();
+  await app.get(MeshPeersQueue).start();
+  await app.get(PrivateNetworkSetsQueue).start();
+  await app.get(RegistryUsageQueue).start();
+  // Runs the purges that are due once at start too: after a restore, before anything reads them.
+  await app.get(PurgeWorker).start();
+  // Before the API listens: no exec session of this process exists yet (issue #489).
+  await app.get(ExecSessionChecks).start();
 }
 
 /**
@@ -107,6 +115,10 @@ async function operate(argv: readonly string[]): Promise<void> {
   // The application without its HTTP server, and without its startup lines: the command writes
   // one line, which they would bury. Warnings and errors still show.
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
+  if (app.get(AppConfig).get('SHIPKEEP_HOLD')) {
+    await app.close();
+    throw new ControlPlaneUpgradingError();
+  }
   await runThenClose(app, command, password, process.stdout, process.stderr);
 }
 
