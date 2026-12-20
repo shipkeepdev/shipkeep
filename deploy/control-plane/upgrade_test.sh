@@ -239,6 +239,14 @@ grep -qxF "ExecStart=$work/libexec/shipkeep-upgrade --requested --dir $work/opt"
 : >"$work/fake/calls"
 if by_hand; then die 'the same release was installed twice'; fi
 ! grep -q ' stop ' "$work/fake/calls" || die 'the control plane was stopped for the same release'
+# A service that cannot begin: the command says so instead of waiting, and leaves nothing behind that
+# the timer would install one night.
+installed
+as_root install -d -m 0700 "$work/opt/upgrades"
+printf 'phase=unknown\n' | as_root tee "$work/opt/upgrades/state" >/dev/null
+if by_hand; then die 'a service that cannot begin was said to be a success'; fi
+! as_root test -e "$work/opt/upgrades/by-hand" || die 'a request nobody took was left for later'
+! grep -q ' stop \| up ' "$work/fake/calls" || die 'a service that cannot begin changed something'
 # On a system without systemd, the command does the work itself.
 installed as-a-beta
 (

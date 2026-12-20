@@ -551,7 +551,7 @@ enable() {
 
 # By hand, the service upgrades: it goes on when the terminal closes, and finishes after a power cut.
 hand_over() {
-  local staged=$directory/upgrades/by-hand file following request
+  local staged=$directory/upgrades/by-hand file following request attempt
   request=$(</proc/sys/kernel/random/uuid)
   rm -rf -- "${directory:?}/upgrades/by-hand" "${directory:?}/upgrades/by-hand.new"
   install -d -m 0700 -- "$staged.new"
@@ -563,11 +563,20 @@ hand_over() {
   mv -- "$staged.new" "$staged"
   journalctl --unit shipkeep-upgrade.service --follow --since now --output cat &
   following=$!
-  # A run already under way takes no new request: the next one does.
-  while [[ -d $staged ]]; do systemctl start shipkeep-upgrade.service || true; done
+  # The first start may only join a run under way, which takes no new request: the next one does.
+  for attempt in 1 2 3; do
+    systemctl start shipkeep-upgrade.service || true
+    [[ -d $staged ]] || break
+    sleep "$attempt"
+  done
   sleep 1
   kill "$following" 2>/dev/null || true
   wait "$following" 2>/dev/null || true
+  # Nobody took it: it must not be found by the timer, one night, when nobody expects it.
+  if [[ -d $staged ]]; then
+    rm -rf -- "${directory:?}/upgrades/by-hand"
+    return 1
+  fi
   answered "$request" && grep -qFx state=succeeded "$answers/result"
 }
 
