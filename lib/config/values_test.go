@@ -138,7 +138,7 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 
 func TestAmountsAreReadAsShipkeepYmlWritesThem(t *testing.T) {
 	t.Parallel()
-	for text, want := range map[string]int64{"0.5": 500, "500m": 500, "2": 2000} {
+	for text, want := range map[string]int64{"0.5": 500, "500m": 500, "2": 2000, "1.001": 1001, "0.29": 290, "4.0350": 4035, "0.001": 1} {
 		if got, ok := config.CPUMillis(text); !ok || got != want {
 			t.Errorf("CPUMillis(%q) = %d, %t", text, got, ok)
 		}
@@ -148,7 +148,7 @@ func TestAmountsAreReadAsShipkeepYmlWritesThem(t *testing.T) {
 			t.Errorf("SizeBytes(%q) = %d, %t", text, got, ok)
 		}
 	}
-	for _, text := range []string{"", "0", "-1", "lots", "1.5Gi", "1gi", "0.0001", strings.Repeat("9", 400)} {
+	for _, text := range []string{"", "0", "-1", "lots", "1.5Gi", "1gi", "0.0001", "1.0005", "2.", strings.Repeat("9", 400)} {
 		if got, ok := config.SizeBytes(text); ok {
 			t.Errorf("SizeBytes(%q) = %d", text, got)
 		}

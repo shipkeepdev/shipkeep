@@ -422,6 +422,10 @@ func (a *App) followDatabase(
 	for last := asked; ; {
 		switch last.State {
 		case "running", "stopped":
+			// Somebody else's operation came after this one, whose end nobody saw.
+			if end, known := endOf[asked.State]; known && last.State != end {
+				return last, fmt.Errorf("database %s is %s: another operation came after this one, which may have failed; shipkeep db show %s says where it stands", name, last.State, name)
+			}
 			return last, nil
 		case "failed":
 			if last.Failure != nil {
@@ -439,6 +443,10 @@ func (a *App) followDatabase(
 		last = next
 	}
 }
+
+// endOf is the state an operation brings a database to when it goes well, by the state it is in meanwhile.
+// The others bring it back to what it was.
+var endOf = map[string]string{"creating": "running", "restoring": "running", "starting": "running", "restarting": "running", "stopping": "stopped"}
 
 func (a *App) dbWaitFlags(set *flag.FlagSet) (*bool, *time.Duration) {
 	return set.Bool("no-wait", false, "return once the operation is asked for"),
