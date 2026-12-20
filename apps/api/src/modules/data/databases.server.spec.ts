@@ -306,6 +306,58 @@ describe('a managed database on a real server', () => {
     expect(await rows()).toEqual({ code: 0, out: 'kept\nwritten by 18.7' });
   }, 600_000);
 
+  it('gets another size with its data, its address and its login, or keeps the one it had', async () => {
+    const MIB = 2 ** 20;
+    const limits = async () => {
+      const { id } = await container();
+      const { HostConfig } = await server.docker.getContainer(id).inspect();
+      const { Memory, NanoCpus, ShmSize } = HostConfig;
+      return { id, memory: Memory, cpu: NanoCpus, shared: ShmSize };
+    };
+    const resize = async (size: object) => {
+      const asked = await fixture.post(`${path}/resize`, 'owner', size).expect(200);
+      const { state } = asked.body as { state: string };
+      await becomes('running');
+      return { state, after: (await fixture.get(path).expect(200)).body as object };
+    };
+    const before = await rows();
+    const first = await limits();
+    expect(first.memory).toBe(256 * MIB);
+
+    const larger = await resize({ memoryBytes: 512 * MIB, cpuMillis: 500 });
+    expect(larger.state).toBe('resizing');
+    expect(larger.after).toMatchObject({ memoryBytes: 512 * MIB, resizeFailure: null });
+    const second = await limits();
+    expect(second).toMatchObject({ memory: 512 * MIB, cpu: 5e8, shared: 128 * MIB });
+    expect(second.id).not.toBe(first.id);
+    expect(await rows()).toEqual(before);
+
+    // The disk is what its server keeps for it: its container is left alone.
+    expect(await resize({ diskBytes: 2 ** 31 })).toMatchObject({
+      state: 'running',
+      after: { diskBytes: 2 ** 31 },
+    });
+    expect((await limits()).id).toBe(second.id);
+
+    // One that does not answer with its new limits comes back with those it had.
+    const actions = fixture.app.get(AgentActions);
+    const enqueue = actions.enqueue.bind(actions);
+    const spy = vi.spyOn(actions, 'enqueue').mockImplementation((input, now) => {
+      if (input.action.case === 'configureDatabase') {
+        spy.mockRestore();
+        input.action.value.database = 'absent';
+      }
+      return enqueue(input, now);
+    });
+    const undone = await resize({ memoryBytes: 300 * MIB });
+    expect(undone.after).toMatchObject({
+      memoryBytes: 512 * MIB,
+      resizeFailure: expect.stringMatching(/does not exist in its container/) as string,
+    });
+    expect(await limits()).toMatchObject({ memory: 512 * MIB, shared: 128 * MIB });
+    expect(await rows()).toEqual(before);
+  }, 600_000);
+
   describe('with an application that refers to it', () => {
     let application: string;
     let applicationId: string;

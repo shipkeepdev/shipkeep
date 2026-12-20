@@ -17,6 +17,7 @@ import type {
 import type { JoinTokenRecord } from '../domain/join-token';
 import type { NodeCertificateRecord, NodeFacts, NodeRecord, NodeStatus } from '../domain/node';
 import type { NodeCredential, NodeIdentity } from '../domain/node-identity';
+import type { HeldImage } from '../domain/node-images';
 import type { ReadoptionRequest } from '../domain/node-readoption';
 import type { NodeVolume } from '../domain/node-volumes';
 
@@ -346,6 +347,28 @@ export interface AgentActionStore {
   ): Promise<AgentActionEntry[]>;
 }
 export const AGENT_ACTION_STORE = Symbol('AgentActionStore');
+
+/**
+ * The images each node was asked to pull, until its agent answers that they are gone (ADR 0030,
+ * #217). Runs inside `runTenant`.
+ */
+export interface NodeImageStore {
+  /** The node is asked to pull it now: the answer of a removal asked for before changes nothing. */
+  pulled(organizationId: string, nodeId: string, reference: string, now: Date): Promise<void>;
+  /** The node is asked to remove it, by this action. */
+  removalAsked(
+    organizationId: string,
+    nodeId: string,
+    reference: string,
+    actionId: string,
+    now: Date,
+  ): Promise<void>;
+  /** Forgets the image this action asked to remove, unless it was pulled again since. */
+  gone(organizationId: string, nodeId: string, actionId: string): Promise<void>;
+  /** The images of these nodes, the longest there first. */
+  held(organizationId: string, nodeIds: readonly string[]): Promise<HeldImage[]>;
+}
+export const NODE_IMAGE_STORE = Symbol('NodeImageStore');
 
 export const JOIN_TOKEN_STORE = Symbol('JoinTokenStore');
 export const NODE_STORE = Symbol('NodeStore');

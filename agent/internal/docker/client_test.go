@@ -7,8 +7,10 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -293,6 +295,54 @@ func TestClientListsManagedNetworksAndRemovesThemByID(t *testing.T) {
 	}
 	if len(deleted) != 1 || deleted[0] != "/"+apiVersion+"/networks/"+id {
 		t.Fatalf("deleted %v", deleted)
+	}
+}
+
+// An image is removed by its repository and digest, never by force nor with its parents, and a
+// container is looked for by the image's full id, stopped ones included.
+func TestClientRemovesAnImageByDigestWithoutForce(t *testing.T) {
+	id, ref := "sha256:"+strings.Repeat("ab", 32), "registry.example.com:5000/acme/api@sha256:"+strings.Repeat("cd", 32)
+	var requests []string
+	status := http.StatusOK
+	client := fakeDaemon(t, func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.Path+" "+r.URL.Query().Encode())
+		w.WriteHeader(status)
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode([]ContainerSummary{{ID: "c1"}})
+		}
+	})
+	if used, err := client.ImageUsed(context.Background(), id); err != nil || !used {
+		t.Fatalf("used: %v, %v", used, err)
+	}
+	if err := client.RemoveImage(context.Background(), ref); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"GET /" + apiVersion + "/containers/json " + url.Values{"all": {"true"}, "limit": {"1"}, "filters": {`{"ancestor":["` + id + `"]}`}}.Encode(),
+		"DELETE /" + apiVersion + "/images/" + ref + " force=false&noprune=true",
+	}
+	if !slices.Equal(requests, want) {
+		t.Fatalf("requests %q, want %q", requests, want)
+	}
+	for code, expected := range map[int]error{http.StatusConflict: ErrConflict, http.StatusNotFound: ErrNotFound} {
+		status = code
+		if err := client.RemoveImage(context.Background(), ref); !errors.Is(err, expected) {
+			t.Fatalf("status %d: %v", code, err)
+		}
+	}
+	sent := len(requests)
+	for _, bad := range []string{"", "nginx", "nginx:latest", id, "nginx@" + id[:20], "nginx@" + id + "x", "a b@" + id, "a@b@" + id} {
+		if err := client.RemoveImage(context.Background(), bad); err == nil {
+			t.Fatalf("removed %q", bad)
+		}
+	}
+	for _, bad := range []string{"", "nginx", id[:20], id + `"]}`, strings.ToUpper(id)} {
+		if _, err := client.ImageUsed(context.Background(), bad); err == nil {
+			t.Fatalf("looked for the containers of %q", bad)
+		}
+	}
+	if len(requests) != sent {
+		t.Fatalf("a refused call reached Docker: %q", requests[sent:])
 	}
 }
 

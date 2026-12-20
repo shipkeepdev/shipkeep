@@ -60,6 +60,8 @@ shipkeep volume list
 shipkeep volume backup VOLUME_ID
 ```
 
+The **Overview** shows the volumes whose backups are late, in red: two of their due times have passed without a good one.
+
 ### What is not backed up
 
 - What the application writes outside its volumes.
@@ -73,7 +75,8 @@ An administrator of the environment can restore.
 
 1. Open the application's **Configuration** tab, then **Persistent storage**.
 2. Select **Restore** beside a backup.
-3. Type the name of the application, then select **Restore in place**.
+3. If the last good backup is too old, select **Back it up first** and wait until it has ended.
+4. Type the name of the application, then select **Restore in place**.
 
 The application goes on while the backup is brought back into a new volume. Shipkeep then deploys the application on it, and visitors see the maintenance page meanwhile. If that fails, the application starts again with the files it had.
 
@@ -105,7 +108,7 @@ What the application wrote after those backups stays on the previous server, on 
 
 Removing a volume from `shipkeep.yml`, or deleting the application, deletes no file. The volume becomes detached, and stays on its server. If the application names it again, it finds its files as they were.
 
-To delete the files, open the environment's page. **Volumes nothing uses** lists the detached volumes: select **Delete** and type the name of the volume. Nothing brings the files back, except a backup.
+To delete the files, open the environment's page. **Volumes nothing uses** lists the detached volumes: select **Delete**. Shipkeep says how old the last good backup is, and how many stay in the bucket. Select **Back it up first** to make a last one, then type the name of the volume. Nothing brings the files back, except a backup.
 
 ```sh
 shipkeep volume remove VOLUME_ID --confirm uploads

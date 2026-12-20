@@ -5054,6 +5054,42 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/application-volumes": {
+      "get": {
+        "operationId": "listApplicationVolumes",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationVolumeListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes": {
       "get": {
         "operationId": "listEnvironmentVolumes",
@@ -8796,6 +8832,82 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/resize": {
+      "post": {
+        "operationId": "resizeDatabase",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResizeDatabaseDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
@@ -13467,7 +13579,8 @@
               "stopStatefulWorkloads",
               "upgradeControlPlane",
               "configurePrivateNetwork",
-              "configureDatabase"
+              "configureDatabase",
+              "removeImage"
             ],
             "description": "The typed action (SPEC 3.3)."
           },
@@ -14548,6 +14661,26 @@
         "properties": {
           "items": {
             "description": "The fullest first, at most 200, or 1,000 of one server.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationVolumeDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when there are more than listed."
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ]
+      },
+      "ApplicationVolumeListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Those this account may read, the ones whose backups are late first, at most 200.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OrganizationVolumeDto"
@@ -16760,6 +16893,7 @@
               "restarting",
               "stopping",
               "updating",
+              "resizing",
               "rotating",
               "switching",
               "deleting",
@@ -16767,7 +16901,7 @@
               "stopped",
               "failed"
             ],
-            "description": "creating, restoring, starting, restarting, stopping, updating, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again."
+            "description": "creating, restoring, starting, restarting, stopping, updating, resizing, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again."
           },
           "failure": {
             "type": [
@@ -16793,6 +16927,13 @@
               "null"
             ],
             "description": "Why the last update was undone: the database runs the image it had before."
+          },
+          "resizeFailure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last resize was undone: the database has the size it had before."
           },
           "rotationImmediate": {
             "type": "boolean",
@@ -16886,6 +17027,7 @@
           "failure",
           "update",
           "updateFailure",
+          "resizeFailure",
           "rotationImmediate",
           "rotationFailure",
           "rotationProblem",
@@ -16976,6 +17118,7 @@
               "restarting",
               "stopping",
               "updating",
+              "resizing",
               "rotating",
               "switching",
               "deleting",
@@ -16983,7 +17126,7 @@
               "stopped",
               "failed"
             ],
-            "description": "creating, restoring, starting, restarting, stopping, updating, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again."
+            "description": "creating, restoring, starting, restarting, stopping, updating, resizing, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again."
           },
           "failure": {
             "type": [
@@ -17009,6 +17152,13 @@
               "null"
             ],
             "description": "Why the last update was undone: the database runs the image it had before."
+          },
+          "resizeFailure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last resize was undone: the database has the size it had before."
           },
           "rotationImmediate": {
             "type": "boolean",
@@ -17096,6 +17246,7 @@
           "failure",
           "update",
           "updateFailure",
+          "resizeFailure",
           "rotationImmediate",
           "rotationFailure",
           "rotationProblem",
@@ -17377,6 +17528,28 @@
         "required": [
           "confirmation"
         ]
+      },
+      "ResizeDatabaseDto": {
+        "type": "object",
+        "properties": {
+          "cpuMillis": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 256000
+          },
+          "memoryBytes": {
+            "type": "integer",
+            "minimum": 268435456,
+            "maximum": 1099511627776,
+            "description": "Each engine has its own least memory: `minMemoryBytes` of the engines offered. Its settings follow."
+          },
+          "diskBytes": {
+            "type": "integer",
+            "minimum": 1073741824,
+            "maximum": 1099511627776,
+            "description": "What its server keeps for its data, which nothing enforces: never less than the data takes."
+          }
+        }
       },
       "RotatePasswordDto": {
         "type": "object",

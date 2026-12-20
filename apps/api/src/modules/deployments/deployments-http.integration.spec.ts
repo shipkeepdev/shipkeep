@@ -175,15 +175,13 @@ describe('deployments over HTTP', () => {
         .expect(201)
     ).body as { id: string; configSha: string };
     const ledger = `${fixture.environment}/applications/${created.id}`;
+    // `deploy.keep_images` was one of them until servers removed old images (#217).
     await fixture
       .post(`${ledger}/config`, 'owner', {
         expectedConfigSha: created.configSha,
         config: { ...base, deploy: { keep_images: 5 } },
       })
-      .expect(400)
-      .expect((response) => {
-        expect(response.body).toMatchObject({ details: { field: '/deploy/keep_images' } });
-      });
+      .expect(200);
 
     // A configuration stored before the refusal existed is refused when deployed.
     const admin = new Client({ connectionString: fixture.databaseUrl });

@@ -386,6 +386,7 @@ model Node {
   actions               AgentAction[]
   allocations           Allocation[]
   unmatchedContainers   UnmatchedContainer[]
+  images                NodeImage[]
   organization          Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   environmentSubnets    EnvironmentSubnet[]
   volumes               Volume[]
@@ -975,6 +976,14 @@ model Database {
   previousImage            String?         @map("previous_image") @db.VarChar(512)
   /// Why the last update was undone, until the next one.
   updateFailure            String?         @map("update_failure") @db.VarChar(512)
+  /// Set while a resize is under way: the size it goes back to when the new container does not run.
+  previousCpuMillis        Int?            @map("previous_cpu_millis")
+  previousMemoryBytes      BigInt?         @map("previous_memory_bytes")
+  previousDiskBytes        BigInt?         @map("previous_disk_bytes")
+  /// Why the last resize was undone, until the next one.
+  resizeFailure            String?         @map("resize_failure") @db.VarChar(512)
+  /// The disk it was created with, once it has another: what an engine reads once follows that one.
+  createdDiskBytes         BigInt?         @map("created_disk_bytes")
   /// The rotation under way, or the last one, removes the old password before anything else.
   rotationCuts             Boolean         @default(false) @map("rotation_cuts")
   /// Why the last rotation did not finish, until the next one.
@@ -1119,6 +1128,25 @@ model UnmatchedContainer {
   @@id([nodeId, name])
   @@index([organizationId, nodeId])
   @@map("unmatched_containers")
+}
+
+/// An image a server was asked to pull, by the name and digest its Docker knows it under, until its
+/// agent answers that it is gone (ADR 0030, #217): the control plane asks for the removal of these
+/// alone. Row security.
+model NodeImage {
+  organizationId  String    @map("organization_id") @db.Uuid
+  nodeId          String    @map("node_id") @db.Uuid
+  reference       String    @db.VarChar(512)
+  /// When the server was last asked to pull it: from then on, what was asked before counts no more.
+  pulledAt        DateTime  @map("pulled_at") @db.Timestamptz(6)
+  /// The action that last asked for its removal, and when; null once it is pulled again.
+  removalActionId String?   @map("removal_action_id") @db.Uuid
+  removalAskedAt  DateTime? @map("removal_asked_at") @db.Timestamptz(6)
+  node            Node      @relation(fields: [organizationId, nodeId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([nodeId, reference])
+  @@index([organizationId, nodeId])
+  @@map("node_images")
 }
 
 /// What the agent last observed for an allocation; never changes the scheduler's reservation.

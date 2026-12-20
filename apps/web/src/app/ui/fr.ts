@@ -281,6 +281,14 @@ export const FR: Readonly<Record<string, string>> = {
   'The agent of its server is too old for this backup. Upgrade it on the Servers page, then try again.':
     "L'agent de son serveur est trop ancien pour cette sauvegarde. Mettez-le à jour depuis la page Serveurs, puis réessayez.",
   'The backup failed.': 'La sauvegarde a échoué.',
+  'Last good backup of {volume}: {age}.': 'Dernière sauvegarde réussie de {volume} : {age}.',
+  '{volume} was never backed up.': "{volume} n'a jamais été sauvegardé.",
+  'Back them up first': "Les sauvegarder d'abord",
+  'The last backup failed.': 'La dernière sauvegarde a échoué.',
+  'A backup is under way. The files can be deleted once it has ended.':
+    "Une sauvegarde est en cours. Les fichiers peuvent être supprimés une fois qu'elle est terminée.",
+  'Its files are deleted from {server} for good. Its last good backup is from {age}: what was written since is lost.':
+    'Ses fichiers sont supprimés de {server} pour de bon. Sa dernière sauvegarde réussie date de {age} : ce qui a été écrit depuis est perdu.',
   'The previous backup was still under way.': 'La sauvegarde précédente était encore en cours.',
   'The database was not running.': 'La base ne tournait pas.',
   'The server that holds the data of this database was removed.':
@@ -456,7 +464,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Only the first 200 databases are listed, by name.':
     'Seules les 200 premières bases sont listées, par nom.',
   'The databases could not be read': "Les bases n'ont pas pu être lues",
-  'No database yet': 'Aucune base pour le moment',
+  'The volumes could not be read': "Les volumes n'ont pas pu être lus",
+  'Nothing to back up yet': 'Rien à sauvegarder pour le moment',
   '{n} late': '{n} en retard',
   '{n} to schedule': '{n} à planifier',
   '{n} to come': '{n} à venir',
@@ -492,6 +501,9 @@ export const FR: Readonly<Record<string, string>> = {
   '{place} · not backed up': '{place} · non sauvegardée',
   'Other databases with a late backup: {n}': 'Autres bases avec une sauvegarde en retard : {n}',
   'The Databases page shows the age of each': "La page Bases de données donne l'âge de chacune",
+  'Other volumes with a late backup: {n}': 'Autres volumes avec une sauvegarde en retard : {n}',
+  'Each app shows the age of its own under Persistent storage':
+    "Chaque application donne l'âge des siennes dans Stockage persistant",
   'New database': 'Nouvelle base de données',
   'New environment name': 'Nom du nouvel environnement',
   'New owner': 'Nouveau propriétaire',
@@ -940,8 +952,29 @@ export const FR: Readonly<Record<string, string>> = {
   'This database could not be read.': "Cette base n'a pas pu être lue.",
   'This database does not exist in this environment, or you cannot see it.':
     "Cette base n'existe pas dans cet environnement, ou vous ne pouvez pas la voir.",
-  'This database holds {extra} more than its {size}. It keeps running, but {server} takes nothing new until some data is deleted.':
-    'Cette base dépasse de {extra} ses {size}. Elle continue de tourner, mais {server} ne prend plus rien de nouveau tant que des données ne sont pas supprimées.',
+  'This database holds {extra} more than its {size}. It keeps running, but {server} takes nothing new until it gets a larger disk or some data is deleted.':
+    "Cette base dépasse de {extra} ses {size}. Elle continue de tourner, mais {server} ne prend plus rien de nouveau tant que son disque n'est pas agrandi ou que des données ne sont pas supprimées.",
+  'changing its size': 'changement de taille',
+  'Change the size': 'Changer la taille',
+  'The last change of size was undone: the database has the one it had.':
+    "Le dernier changement de taille a été annulé : la base a celle qu'elle avait.",
+  'Linked apps lose their connection while it restarts. If it does not accept connections with this size within 10 minutes, it comes back as it is now.':
+    "Les apps liées perdent leur connexion pendant qu'elle redémarre. Si elle n'accepte pas de connexion avec cette taille en 10 minutes, elle revient comme elle est maintenant.",
+  'It does not run: it gets this size with its next start.':
+    'Elle ne tourne pas : elle prend cette taille à son prochain démarrage.',
+  'Nothing stops for this: the disk is what its server keeps for its data, not a limit.':
+    "Rien ne s'arrête pour cela : le disque est ce que son serveur garde pour ses données, pas une limite.",
+  'MongoDB keeps its latest changes, which a backup needs, in the room it was created with. For more of it, restore a backup into a new database with a larger disk.':
+    "MongoDB garde ses derniers changements, dont une sauvegarde a besoin, dans la place qu'elle avait à sa création. Pour en avoir plus, restaurez une sauvegarde dans une nouvelle base avec un disque plus grand.",
+  'Its server has no room for this size:': "Son serveur n'a pas la place pour cette taille :",
+  'The data of this database takes more than that: choose a larger disk.':
+    'Les données de cette base prennent plus que cela : choisissez un disque plus grand.',
+  'Its server has not measured its data yet. Try again in about ten minutes, or keep the disk it has.':
+    "Son serveur n'a pas encore mesuré ses données. Réessayez dans une dizaine de minutes, ou gardez le disque qu'elle a.",
+  'With its new limits, the database did not accept connections within 10 minutes.':
+    "Avec ses nouvelles limites, la base n'a pas accepté de connexion en 10 minutes.",
+  'The database did not come back with its previous limits either':
+    "La base n'est pas revenue non plus avec ses limites précédentes",
   'This database is stopped.': 'Cette base est arrêtée.',
   'This organization has reached its deployments for this hour. Rollbacks still work.':
     'Cette organisation a atteint ses déploiements pour cette heure. Les retours arrière fonctionnent toujours.',
@@ -2601,8 +2634,17 @@ export const FR: Readonly<Record<string, string>> = {
     'Seul un propriétaire peut supprimer l’organisation.',
   'Delete this organization?': 'Supprimer cette organisation ?',
   'The organization’s slug': 'Le slug de l’organisation',
-  'Its projects, applications, secrets, images, logs, metrics and audit log are erased with it. Type its slug to confirm:':
-    'Ses projets, applications, secrets, images, logs, métriques et journal d’audit sont effacés avec elle. Saisissez son slug pour confirmer :',
+  'Its projects, applications, secrets, images, logs, metrics and audit log are erased with it.':
+    'Ses projets, applications, secrets, images, logs, métriques et journal d’audit sont effacés avec elle.',
+  'Type its slug to confirm:': 'Saisissez son slug pour confirmer :',
+  'Reading its backup storages…': 'Lecture de ses stockages de sauvegarde…',
+  'Its backup storages could not be read. If it has one, the backups stay in its bucket, and once the organization is erased, only its recovery key opens them.':
+    'Ses stockages de sauvegarde n’ont pas pu être lus. Si elle en a un, les sauvegardes restent dans son bucket, et une fois l’organisation effacée, seule sa clé de récupération les ouvre.',
+  'Its backups stay in the buckets of these storages. Once the organization is erased, only the recovery key of each storage opens them:':
+    'Ses sauvegardes restent dans les buckets de ces stockages. Une fois l’organisation effacée, seule la clé de récupération de chaque stockage les ouvre :',
+  'Backup storages': 'Stockages de sauvegarde',
+  'Each key was shown once, when its storage was added. Without it, these backups are lost for good.':
+    'Chaque clé a été affichée une seule fois, à l’ajout de son stockage. Sans elle, ces sauvegardes sont perdues pour de bon.',
   'Remove its server first: its applications keep running on it.':
     'Retirez d’abord son serveur : ses applications continuent d’y tourner.',
   'Remove its {n} servers first: their applications keep running on them.':

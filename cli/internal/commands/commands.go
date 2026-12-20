@@ -50,6 +50,7 @@ var Commands = []Command{
 	{Name: "db stop", Args: "DATABASE", Summary: "Stop a database; its data and its address are kept"},
 	{Name: "db restart", Args: "DATABASE", Summary: "Restart a database"},
 	{Name: "db update", Args: "DATABASE", Summary: "Update a database to the newer image of its version; it restarts"},
+	{Name: "db resize", Args: "DATABASE", Summary: "Change the CPU, the memory or the disk of a database; another CPU or memory restarts it"},
 	{Name: "db rotate-password", Args: "DATABASE", Summary: "Change a database's password and deploy the applications that use it again"},
 	{Name: "db delete", Args: "DATABASE", Summary: "Delete a database with its data, given its name again with --confirm"},
 	{Name: "backup list", Summary: "Show the backups of an environment, of its databases and its volumes, deleted or not"},

@@ -5,6 +5,7 @@ import type { RegistryLogin } from '../../registries/domain/registry-credential'
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
 
 import type { Application, ApplicationTarget } from '../../apps/domain/application';
+import type { BackupStanding } from '../../backups/domain/backups-row';
 import type { AgentActionView } from '../../fleet/domain/agent-action';
 import type { NodeRecord } from '../../fleet/domain/node';
 import type { ReferencedDatabase } from '../domain/databases';
@@ -17,6 +18,7 @@ import type {
 } from '../domain/private-network-set';
 import type { EnvironmentOnServer } from '../domain/private-addresses';
 import type { RetainedRelease } from '../domain/retention';
+import type { ImageNeeds } from '../domain/server-images';
 import type { StepEvent } from '../domain/timeline';
 import type {
   NodeReplica,
@@ -251,6 +253,13 @@ export interface VolumeFilter {
   readonly usage?: 'high';
 }
 
+/** A volume by its name, with how its backups stand. */
+export interface VolumeBackups {
+  readonly id: string;
+  readonly name: string;
+  readonly backup: BackupStanding;
+}
+
 /** A volume whose removal is asked, and what tells whether its server can answer. */
 export interface RemovableVolume {
   readonly volume: OwnedVolume;
@@ -287,6 +296,10 @@ export interface VolumeStore {
     filter: VolumeFilter,
     limit: number,
   ): Promise<OwnedVolume[]>;
+  /** How the backups stand of each volume that an application of these environments mounts. */
+  backupsIn(environmentIds: readonly string[]): Promise<VolumeBackups[]>;
+  /** These volumes, in this order, with whose they are. */
+  owned(ids: readonly string[]): Promise<OwnedVolume[]>;
   create(
     application: Omit<PipelineApplication, 'name' | 'repository'>,
     volumes: readonly NewVolume[],
@@ -404,6 +417,23 @@ export interface RetentionStore {
       }
     | undefined
   >;
+}
+
+export const IMAGE_NEEDS_STORE = Symbol('ImageNeedsStore');
+/** Who needs which image on the servers (#217). Runs inside `runTenant`. */
+export interface ImageNeedsStore {
+  /**
+   * Every release with an image of the applications that ran one of these digests, and the
+   * organization's databases and restore tests, by server.
+   */
+  of(organizationId: string, digests: readonly string[]): Promise<ImageNeeds>;
+}
+
+export const SERVER_IMAGE_CLEANING = Symbol('ServerImageCleaning');
+/** The removal, later and apart, of the images that nothing needs on the servers (#217). */
+export interface ServerImageCleaning {
+  /** Queues a run for the organization, in the current transaction when there is one. */
+  ask(organizationId: string): Promise<void>;
 }
 
 export const ACTION_HISTORY = Symbol('ActionHistory');
