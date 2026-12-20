@@ -8175,6 +8175,63 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/database-engines": {
+      "get": {
+        "operationId": "listEngines",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}": {
       "get": {
         "operationId": "getDatabase",
@@ -11224,6 +11281,7 @@
               "database_denied",
               "copy_running",
               "dump_failed",
+              "dump_view_broken",
               "copy_interrupted",
               "storage_refused",
               "storage_full",
@@ -11234,6 +11292,7 @@
               "transfer_refused",
               "archive_too_large",
               "restore_failed",
+              "out_of_memory",
               "restore_denied",
               "restore_no_room",
               "database_not_empty",
@@ -11246,6 +11305,7 @@
               "archive_unsafe",
               "pause_failed",
               "pause_too_long",
+              "scratch_refused",
               "unknown",
               null
             ],
@@ -12070,6 +12130,7 @@
             "type": "string",
             "enum": [
               "dump_failed",
+              "dump_view_broken",
               "database_not_ready",
               "database_missing",
               "database_denied",
@@ -12150,6 +12211,107 @@
           "objectKey"
         ]
       },
+      "RestoreTestDto": {
+        "type": "object",
+        "properties": {
+          "backupId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "passed",
+              "failed",
+              "skipped"
+            ],
+            "description": "running. passed: the backup came back whole. failed: it would not, as things are. skipped: the test did not run, or not to its end, and says nothing of the backup."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "tables_differ",
+              "not_counted",
+              "restore_failed",
+              "restore_denied",
+              "archive_missing",
+              "archive_replaced",
+              "archive_damaged",
+              "storage_refused",
+              "storage_unreachable",
+              "storage_untrusted",
+              "storage_address_refused",
+              "no_cpu",
+              "no_memory",
+              "no_disk",
+              "server_unavailable",
+              "server_unreachable",
+              "server_removed",
+              "agent_outdated",
+              "image_not_pulled",
+              "engine_not_started",
+              "interrupted",
+              "out_of_memory",
+              "not_run",
+              null
+            ],
+            "description": "Why it failed or was skipped. Null otherwise."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The reason in words."
+          },
+          "expectedTables": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The tables recorded with the backup. Null when its server could not count them, as when they changed meanwhile: a test that passed compared nothing then."
+          },
+          "foundTables": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The tables of the restored data. Null until they are counted."
+          },
+          "clearing": {
+            "type": "boolean",
+            "description": "It ended, and what it made is still on the server, which keeps its room: it goes as soon as the server answers."
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "backupId",
+          "state",
+          "reason",
+          "message",
+          "expectedTables",
+          "foundTables",
+          "clearing",
+          "startedAt",
+          "endedAt"
+        ]
+      },
       "BackupDto": {
         "type": "object",
         "properties": {
@@ -12186,6 +12348,9 @@
             ],
             "enum": [
               "postgresql",
+              "mysql",
+              "mariadb",
+              "redis",
               null
             ]
           },
@@ -12304,6 +12469,17 @@
             ],
             "description": "SHA-256 of the archive as its server sent it, encrypted."
           },
+          "restoreTest": {
+            "description": "Its restore test. Null when it had none, as every backup of a volume.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RestoreTestDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -12339,6 +12515,7 @@
           "destination",
           "sizeBytes",
           "sha256",
+          "restoreTest",
           "createdAt",
           "endedAt"
         ]
@@ -12391,6 +12568,10 @@
             "maximum": 365,
             "default": 14,
             "description": "How many of its successful backups are kept, the latest ones."
+          },
+          "restoreTests": {
+            "type": "boolean",
+            "description": "Restores one of its good backups into a scratch database every week, on the same server, to see that it comes back. It reads the whole archive from the bucket, which some storages charge for. Left out, it stays as it is: off for a new schedule."
           }
         },
         "required": [
@@ -12994,6 +13175,7 @@
               "database_denied",
               "copy_running",
               "dump_failed",
+              "dump_view_broken",
               "copy_interrupted",
               "storage_refused",
               "storage_full",
@@ -13004,6 +13186,7 @@
               "transfer_refused",
               "archive_too_large",
               "restore_failed",
+              "out_of_memory",
               "restore_denied",
               "restore_no_room",
               "database_not_empty",
@@ -13016,6 +13199,7 @@
               "archive_unsafe",
               "pause_failed",
               "pause_too_long",
+              "scratch_refused",
               "unknown",
               null
             ]
@@ -13150,6 +13334,7 @@
               "database_denied",
               "copy_running",
               "dump_failed",
+              "dump_view_broken",
               "copy_interrupted",
               "storage_refused",
               "storage_full",
@@ -13160,6 +13345,7 @@
               "transfer_refused",
               "archive_too_large",
               "restore_failed",
+              "out_of_memory",
               "restore_denied",
               "restore_no_room",
               "database_not_empty",
@@ -13172,6 +13358,7 @@
               "archive_unsafe",
               "pause_failed",
               "pause_too_long",
+              "scratch_refused",
               "unknown",
               null
             ],
@@ -13727,7 +13914,7 @@
           "skipped"
         ]
       },
-      "DatabaseBackupsDto": {
+      "BackupStandingDto": {
         "type": "object",
         "properties": {
           "lastSucceededAt": {
@@ -13903,7 +14090,7 @@
             "description": "Its backups, and the schedule that volumes[].backup gives it. Null for the volume of a managed database, which shows its own.",
             "anyOf": [
               {
-                "$ref": "#/components/schemas/DatabaseBackupsDto"
+                "$ref": "#/components/schemas/BackupStandingDto"
               },
               {
                 "type": "null"
@@ -15912,6 +16099,107 @@
           "usage"
         ]
       },
+      "RestoreTestsDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Set with the schedule."
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "off",
+              "pending",
+              "current",
+              "late",
+              "failed"
+            ],
+            "description": "off. pending: none has passed lately, and none is late. current: one passed. late: two were due since the last one that passed, or since they were enabled, so nothing is proved any more. failed: the last one that ran to its end failed. late and failed are for someone to look at."
+          },
+          "lastPassedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the last one that passed ended, whatever came since."
+          },
+          "nextAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the backup that is tested next is due: the test starts once it has succeeded. Null while they are off."
+          },
+          "last": {
+            "description": "The last one, whatever it came to. Null when none was ever due.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RestoreTestDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "level",
+          "lastPassedAt",
+          "nextAt",
+          "last"
+        ]
+      },
+      "DatabaseBackupsDto": {
+        "type": "object",
+        "properties": {
+          "lastSucceededAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When its last backup that succeeded ended, whatever failed since. Null: never backed up."
+          },
+          "underway": {
+            "type": "boolean",
+            "description": "Its server may be copying it: a database is then neither stopped nor changed, and a volume is not deleted."
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "never",
+              "current",
+              "late",
+              "unscheduled"
+            ],
+            "description": "never: no good backup yet. current. late: two due times passed since the last good one, or since the schedule was set. unscheduled: a good backup, and no schedule."
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupScheduleDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restoreTests": {
+            "$ref": "#/components/schemas/RestoreTestsDto"
+          }
+        },
+        "required": [
+          "lastSucceededAt",
+          "underway",
+          "level",
+          "schedule",
+          "restoreTests"
+        ]
+      },
       "ApartApplicationDto": {
         "type": "object",
         "properties": {
@@ -16019,7 +16307,10 @@
           "engine": {
             "type": "string",
             "enum": [
-              "postgresql"
+              "postgresql",
+              "mysql",
+              "mariadb",
+              "redis"
             ]
           },
           "major": {
@@ -16034,6 +16325,13 @@
           },
           "memoryBytes": {
             "type": "integer"
+          },
+          "dataMemoryBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "What its data may fill of its memory, where the engine keeps all of it there: once it is full, writes are refused and reads go on."
           },
           "diskBytes": {
             "type": "integer"
@@ -16080,10 +16378,6 @@
               "null"
             ],
             "description": "Why the last update was undone: the database runs the image it had before."
-          },
-          "rotationImmediate": {
-            "type": "boolean",
-            "description": "The rotation under way, or the last one, was asked after a leak: it refuses the old password first. An ordinary one under way can still be replaced by such a one."
           },
           "rotationFailure": {
             "type": [
@@ -16163,12 +16457,12 @@
           "image",
           "cpuMillis",
           "memoryBytes",
+          "dataMemoryBytes",
           "diskBytes",
           "state",
           "failure",
           "update",
           "updateFailure",
-          "rotationImmediate",
           "rotationFailure",
           "rotationProblem",
           "address",
@@ -16218,7 +16512,10 @@
           "engine": {
             "type": "string",
             "enum": [
-              "postgresql"
+              "postgresql",
+              "mysql",
+              "mariadb",
+              "redis"
             ]
           },
           "major": {
@@ -16233,6 +16530,13 @@
           },
           "memoryBytes": {
             "type": "integer"
+          },
+          "dataMemoryBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "What its data may fill of its memory, where the engine keeps all of it there: once it is full, writes are refused and reads go on."
           },
           "diskBytes": {
             "type": "integer"
@@ -16279,10 +16583,6 @@
               "null"
             ],
             "description": "Why the last update was undone: the database runs the image it had before."
-          },
-          "rotationImmediate": {
-            "type": "boolean",
-            "description": "The rotation under way, or the last one, was asked after a leak: it refuses the old password first. An ordinary one under way can still be replaced by such a one."
           },
           "rotationFailure": {
             "type": [
@@ -16356,12 +16656,12 @@
           "image",
           "cpuMillis",
           "memoryBytes",
+          "dataMemoryBytes",
           "diskBytes",
           "state",
           "failure",
           "update",
           "updateFailure",
-          "rotationImmediate",
           "rotationFailure",
           "rotationProblem",
           "address",
@@ -16390,6 +16690,96 @@
           "items"
         ]
       },
+      "EngineVersionDto": {
+        "type": "object",
+        "properties": {
+          "major": {
+            "type": "string",
+            "description": "What a new database asks for. It never changes."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of its official image."
+          }
+        },
+        "required": [
+          "major",
+          "version"
+        ]
+      },
+      "EngineDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "postgresql",
+              "mysql",
+              "mariadb",
+              "redis"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string",
+            "description": "The license its users accept: Shipkeep redistributes no engine."
+          },
+          "port": {
+            "type": "integer"
+          },
+          "minMemoryBytes": {
+            "type": "integer",
+            "description": "The least memory a database of it takes."
+          },
+          "dataMemoryPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The part of its memory that its data may fill, in percent, for an engine that keeps all of it there: once it is full, writes are refused. Null for one whose disk is the limit."
+          },
+          "leastDiskPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The least disk such an engine takes, in percent of its memory. Null for the others."
+          },
+          "versions": {
+            "description": "Newest first: the first is the default.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EngineVersionDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "license",
+          "port",
+          "minMemoryBytes",
+          "dataMemoryPercent",
+          "leastDiskPercent",
+          "versions"
+        ]
+      },
+      "EngineListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EngineDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "CreateDatabaseDto": {
         "type": "object",
         "properties": {
@@ -16401,7 +16791,10 @@
           "engine": {
             "type": "string",
             "enum": [
-              "postgresql"
+              "postgresql",
+              "mysql",
+              "mariadb",
+              "redis"
             ]
           },
           "major": {
@@ -16410,7 +16803,12 @@
             "enum": [
               "18",
               "17",
-              "16"
+              "16",
+              "9.7",
+              "8.4",
+              "12.3",
+              "11.8",
+              "8.2"
             ]
           },
           "cpuMillis": {
@@ -16423,7 +16821,8 @@
             "type": "integer",
             "minimum": 268435456,
             "maximum": 1099511627776,
-            "default": 1073741824
+            "default": 1073741824,
+            "description": "Each engine has its own least memory: `minMemoryBytes` of the engines offered."
           },
           "diskBytes": {
             "type": "integer",
@@ -16457,7 +16856,12 @@
             "enum": [
               "18",
               "17",
-              "16"
+              "16",
+              "9.7",
+              "8.4",
+              "12.3",
+              "11.8",
+              "8.2"
             ]
           },
           "cpuMillis": {

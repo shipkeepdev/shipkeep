@@ -350,16 +350,27 @@ describe('the rotation of a database password with PostgreSQL', () => {
     for (const { password } of await logins()) expect(everything).not.toContain(password.expose());
   });
 
-  it('gives MySQL and MariaDB a second password for the same login', async () => {
-    for (const engine of ['mysql', 'mariadb']) {
+  it('gives MySQL, MariaDB and Redis a second password for the same login', async () => {
+    for (const engine of ['mysql', 'mariadb', 'redis']) {
       const created = await fixture
-        .post(`${fixture.environment}/databases`, 'owner', { name: `shop-${engine}`, engine })
+        .post(`${fixture.environment}/databases`, 'owner', {
+          name: `shop-${engine}`,
+          engine,
+          cpuMillis: 100,
+          memoryBytes: 2 ** 29,
+        })
         .expect(201);
       const { id, port } = created.body as { id: string; port: number };
-      expect(port).toBe(3306);
+      expect(port).toBe(engine === 'redis' ? 6379 : 3306);
       path = `${fixture.environment}/databases/${id}`;
       login = { ...login, databaseId: id };
-      expect(await agent()).toEqual({ outcome: 'done', sets: [['app']] });
+      const administrators = new Set<string>();
+      const seen = (action: Parameters<NonNullable<Parameters<typeof agent>[0]>>[0]) => {
+        if (action.case === 'configureDatabase')
+          administrators.add(action.value.administratorPassword);
+        return undefined;
+      };
+      expect(await agent(seen)).toEqual({ outcome: 'done', sets: [['app']] });
       const [old] = await logins();
 
       await rotate().expect(200);
@@ -367,6 +378,7 @@ describe('the rotation of a database password with PostgreSQL', () => {
       const watching = await agent((action) => {
         if (action.case === 'configureDatabase')
           passwords.push(action.value.logins.map(({ password }) => password));
+        seen(action);
         return undefined;
       });
       expect(watching).toEqual({ outcome: 'done', sets: [['app', 'app'], ['app']] });
@@ -377,8 +389,12 @@ describe('the rotation of a database password with PostgreSQL', () => {
         [now.password.expose()],
       ]);
       await rotate({ immediately: true }).expect(200);
-      expect(await agent()).toEqual({ outcome: 'done', sets: [['app']] });
+      expect(await agent(seen)).toEqual({ outcome: 'done', sets: [['app']] });
       expect((await logins())[0].password.expose()).not.toBe(now.password.expose());
+      // Every set carries the same administrator's password, which no rotation changes.
+      const [administrator, ...others] = administrators;
+      expect(others).toEqual([]);
+      expect(administrator).toMatch(engine === 'redis' ? /^[0-9A-Za-z]{43}$/ : /^$/);
     }
   });
 });
