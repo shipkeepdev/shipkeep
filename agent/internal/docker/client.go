@@ -212,6 +212,10 @@ type Image struct {
 		// volume unless the container mounts something there.
 		Volumes map[string]struct{} `json:"Volumes"`
 	} `json:"Config"`
+	RootFS struct {
+		// Layers are the SHA-256 of the image's layers, uncompressed.
+		Layers []string `json:"Layers"`
+	} `json:"RootFS"`
 }
 
 // Auth is registry authentication for one pull; the password never leaves this process except
