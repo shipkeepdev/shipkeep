@@ -1,7 +1,13 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
-import { ConflictError, InvalidInputError, NotFoundError, SYSTEM_ACTOR } from '@shipkeep/domain';
+import {
+  ConflictError,
+  InvalidInputError,
+  NotFoundError,
+  type Secret,
+  SYSTEM_ACTOR,
+} from '@shipkeep/domain';
 import type { ActionRequest } from '@shipkeep/proto-ts';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
@@ -140,7 +146,7 @@ export class RestoreTests {
     if (decision.kind === 'end') return this.end(test, backup, decision, now);
     const { step, key } = decision;
     if (step !== 'restore') {
-      const action = this.action(step, test, backup);
+      const action = await this.action(step, test, backup);
       if (!action) return this.end(test, backup, NOT_RUN, now);
       await this.ask(test, key, action, now);
       return WAIT;
@@ -148,7 +154,8 @@ export class RestoreTests {
     const archive = await this.restores.archive(organizationId, backupId).catch(refused);
     if (!archive) return this.end(test, backup, NOT_RUN, now);
     const deadline = new Date(now.getTime() + MAX_ACTION_LIFETIME_MS);
-    const actionId = await this.ask(test, key, restoreAction(test, archive), now, deadline);
+    const action = restoreAction(backup, test, archive, await this.login(backup));
+    const actionId = await this.ask(test, key, action, now, deadline);
     await this.tests.change(backupId, { actionId }, now);
     return WAIT;
   }
@@ -224,32 +231,51 @@ export class RestoreTests {
     return why && noRoom(why);
   }
 
-  private action(
+  private async action(
     step: Exclude<TestStep, 'restore'>,
     test: RestoreTest,
     backup: DatabaseBackup,
-  ): ActionRequest['action'] | undefined {
+  ): Promise<ActionRequest['action'] | undefined> {
     switch (step) {
       case 'probe':
         return eraseScratchAction(test);
-      // Its password opens nothing once the test is over, and is written nowhere else.
       case 'configure':
-        return configureAction(test, [
-          { name: ENGINE_LOGIN, password: newPassword(randomBytes(32)) },
-        ]);
+        return configureAction(backup, test, [await this.login(backup)]);
       default: {
         const image = engineImage(backup);
         if (image === undefined) return undefined;
-        const { environmentId, databaseName: name, major } = backup;
+        const { environmentId, databaseName: name, engine, major } = backup;
         const { cpuMillis, memoryBytes } = test;
         return databaseAction(step, {
-          database: { id: backup.id, environmentId, name, major, image, cpuMillis, memoryBytes },
+          database: {
+            id: backup.id,
+            environmentId,
+            name,
+            engine,
+            major,
+            image,
+            cpuMillis,
+            memoryBytes,
+          },
           place: { container: test.container, volume: test.volume, volumeMade: false },
           zone: '',
           scratch: true,
         });
       }
     }
+  }
+
+  /**
+   * The login of its scratch database, the same at each step: some engines restore under it. Its
+   * password comes from the bytes drawn for that backup, which it does not tell. It opens nothing
+   * once the test is over, and is written nowhere else.
+   */
+  private async login(backup: DatabaseBackup): Promise<{ name: string; password: Secret }> {
+    const drawn = await this.backups.secret(backup);
+    const bytes = createHmac('sha256', drawn.expose())
+      .update(`restore-test:login:${backup.id}`)
+      .digest();
+    return { name: ENGINE_LOGIN, password: newPassword(bytes) };
   }
 
   private async ask(

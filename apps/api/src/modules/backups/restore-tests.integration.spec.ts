@@ -9,6 +9,7 @@ import { enrollTestNode } from '../../testing/enroll-test-node';
 import { MemoryBackupStorage } from '../../testing/memory-backup-storage';
 import { MemoryServers } from '../../testing/memory-servers';
 import { tenantHttpFixture } from '../../testing/tenant-http';
+import { agentEngine } from '../data/application/database-actions';
 import { DatabaseRuns } from '../data/application/database-runs';
 import { NodeHellos } from '../fleet/application/node-hellos';
 import { AGENT_ACTION_STORE, type AgentActionStore } from '../fleet/application/ports';
@@ -292,6 +293,32 @@ describe('the restore tests of backups', () => {
       for (const secret of [password, 'AGE-SECRET-KEY', 'c'.repeat(64)])
         expect(text.includes(secret), step).toBe(false);
     }
+  });
+
+  it('restores MySQL under the very login it made, which no other test has', async () => {
+    const passwords = new Set<string>();
+    for (const [engine, major] of [
+      ['mysql', '8.4'],
+      ['mariadb', '11.8'],
+    ]) {
+      await begin();
+      const backup = await backedUp({ engine, major });
+      await play(backup);
+      expect(await tested(backup), engine).toMatchObject({ state: 'passed', foundTables: 12 });
+      const made = servers.asked.flatMap(({ action }) =>
+        action.case === 'configureDatabase' ? [action.value] : [],
+      );
+      const restored = servers.asked.flatMap(({ action }) =>
+        action.case === 'restoreDatabase' ? [action.value] : [],
+      );
+      expect([made.length, restored.length]).toEqual([1, 1]);
+      expect([made[0].engine, restored[0].engine]).toEqual(Array(2).fill(agentEngine(engine)));
+      const [{ name, password }] = made[0].logins;
+      expect(restored[0].login).toMatchObject({ name, password });
+      passwords.add(password);
+      untouched(engine);
+    }
+    expect(passwords.size).toBe(2);
   });
 
   it('leaves nothing, whatever step fails and however often its removal is refused', async () => {

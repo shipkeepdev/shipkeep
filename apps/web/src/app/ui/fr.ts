@@ -571,6 +571,7 @@ export const FR: Readonly<Record<string, string>> = {
   'See the volumes': 'Voir les volumes',
   'Servers enrolled in this organization. A removed server no longer counts.':
     'Serveurs enrôlés dans cette organisation. Un serveur retiré ne compte plus.',
+  Text: 'Texte',
   'The agent of its server is too old to run databases. Upgrade it on the Servers page, then try again.':
     "L'agent de son serveur est trop ancien pour faire tourner des bases. Mettez-le à jour sur la page Serveurs, puis réessayez.",
   'The command checks the installer and agent checksums. The agent checks the fingerprint, enrolls, then deletes the token.':
@@ -2443,6 +2444,7 @@ export const FR: Readonly<Record<string, string>> = {
   'database not found in its container': 'base de données absente de son conteneur',
   'backup or restore running': 'sauvegarde ou restauration en cours',
   'dump failed': 'échec de la copie de la base',
+  'a view of the database is broken': 'une vue de la base est cassée',
   'interrupted by a stop of the agent': 'interrompu par un arrêt de l’agent',
   'storage refused the backup': 'stockage : sauvegarde refusée',
   'no space in the bucket': 'plus de place dans le bucket',
@@ -3152,8 +3154,8 @@ export const FR: Readonly<Record<string, string>> = {
   'The provider wants the bucket in the host name (virtual-hosted style)':
     'Le fournisseur veut le bucket dans le nom d’hôte (style « virtual-hosted »)',
   'Test and save': 'Tester et enregistrer',
-  'The test writes a small object in the folder, reads it back and deletes it.':
-    'Le test écrit un petit objet dans le dossier, le relit et le supprime.',
+  'The test writes a small object in the folder, reads it back and deletes it. With a bucket that removes old backups itself, a key that may not delete leaves it there.':
+    'Le test écrit un petit objet dans le dossier, le relit et le supprime. Si le bucket supprime lui-même les anciennes sauvegardes, une clé sans droit de suppression l’y laisse.',
   'Access key ID': 'Identifiant de la clé d’accès',
   'Secret key': 'Clé secrète',
   'Leave both empty to keep the key stored. A new one is tested first.':

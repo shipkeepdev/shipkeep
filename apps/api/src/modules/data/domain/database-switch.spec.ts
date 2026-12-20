@@ -24,7 +24,7 @@ describe('a restore beside the database it will replace (ADR 0038, section 7)', 
     const asked: string[] = [];
     const all: Steps = {};
     for (;;) {
-      const decision = planBeside({ startedAt: AT, steps: outcomes(all) }, AT);
+      const decision = planBeside({ startedAt: AT, restoresWhole: true, steps: outcomes(all) }, AT);
       if (decision.kind !== 'ask') return { asked, decision };
       asked.push(decision.key);
       all[decision.key] = steps[decision.key] ?? {};

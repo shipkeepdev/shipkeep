@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
+import type { LeftBehind } from '../../deployments/domain/databases';
 import type { DatabasePlaces, LeavingContainer } from '../application/ports';
-import { type Database, DATABASE_PORT, type DatabasePlace, VOLUME_NAME } from '../domain/database';
+import { type Database, type DatabasePlace, VOLUME_NAME } from '../domain/database';
+import { engineRuntime } from '../domain/engine-runtime';
 
 /** Where the containers and the volumes of a database are, beside the place it is served from. */
 @Injectable()
@@ -27,7 +29,7 @@ export class PrismaDatabasePlaces implements DatabasePlaces {
         nodeId,
         replica: 0,
         container: place.container,
-        port: DATABASE_PORT,
+        port: engineRuntime(database.engine).port,
         cpuMillis: database.cpuMillis,
         memoryBytes: BigInt(database.memoryBytes),
         state: 'beside',
@@ -137,12 +139,16 @@ export class PrismaDatabasePlaces implements DatabasePlaces {
     });
   }
 
-  async leavingFrom(nodeId: string): Promise<string[]> {
-    const rows = await this.unitOfWork.client.allocation.findMany({
-      where: { nodeId, state: 'leaving', databaseId: { not: null } },
-      select: { databaseId: true },
-      distinct: ['databaseId'],
-    });
-    return rows.flatMap(({ databaseId }) => databaseId ?? []);
+  async waitingFor(nodeId: string): Promise<string[]> {
+    const away: readonly Pick<LeftBehind, 'reason'>[] = [{ reason: 'server_away' }];
+    const rows = await this.unitOfWork.client.$queryRaw<{ id: string }[]>`
+      SELECT a.database_id AS id FROM allocations a
+      WHERE a.node_id = ${nodeId}::uuid AND a.state = 'leaving' AND a.database_id IS NOT NULL
+      UNION
+      SELECT r.database_id FROM restores r
+      WHERE r.state = 'incomplete' AND r.applications @> ${JSON.stringify(away)}::jsonb
+        AND NOT EXISTS (SELECT 1 FROM restores later
+          WHERE later.database_id = r.database_id AND later.ordinal > r.ordinal)`;
+    return rows.map(({ id }) => id);
   }
 }
