@@ -42,6 +42,7 @@ import {
   AGENT_UPGRADE_STORE,
   CONTAINER_POOL,
   JOIN_TOKEN_STORE,
+  NODE_IMAGE_STORE,
   NODE_STORE,
   WIREGUARD_POOL,
   WIREGUARD_RANGES,
@@ -64,6 +65,7 @@ import { WireGuardMembership } from './application/wireguard-membership';
 import { MeshPeers } from './application/mesh-peers';
 import { NodeDisk } from './application/node-disk';
 import { NodeHellos } from './application/node-hellos';
+import { NodeImages } from './application/node-images';
 import { TransferSigning } from './application/transfer-signing';
 import { PrivateNetworkReports } from './application/private-network-reports';
 import { MeshPeersQueue } from './infrastructure/mesh-peers-queue';
@@ -77,6 +79,7 @@ import { AgentUpgradeQueue } from './infrastructure/agent-upgrade-queue';
 import { AgentUpgradeWorker } from './infrastructure/agent-upgrade-worker';
 import { GithubAgentReleases } from './infrastructure/github-agent-releases';
 import { PrismaAgentActionStore } from './infrastructure/prisma-agent-action.store';
+import { PrismaNodeImageStore } from './infrastructure/prisma-node-image.store';
 import { PrismaAgentUpgradeStore } from './infrastructure/prisma-agent-upgrade.store';
 import { AgentActions } from './application/agent-actions';
 import { NodeLiveness } from './application/node-liveness';
@@ -182,7 +185,9 @@ import { LegalModule } from '../legal/legal.module';
     TransferSigning,
     PrivateNetworkReports,
     { provide: AGENT_ACTION_STORE, useClass: PrismaAgentActionStore },
+    { provide: NODE_IMAGE_STORE, useClass: PrismaNodeImageStore },
     AgentActions,
+    NodeImages,
     { provide: AGENT_UPGRADE_STORE, useClass: PrismaAgentUpgradeStore },
     { provide: AGENT_RELEASES, useFactory: () => new GithubAgentReleases() },
     { provide: CONTROL_PLANE_VERSION, useValue: API_VERSION },
@@ -208,6 +213,8 @@ import { LegalModule } from '../legal/legal.module';
     AuthenticateNode,
     RenewNodeCertificate,
     AgentActions,
+    // What each server holds of old images, for the module that knows who needs which (#217).
+    NodeImages,
     AgentUpgradeWorker,
     MeshPeersQueue,
     NodeHellos,
