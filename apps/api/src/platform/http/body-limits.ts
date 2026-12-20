@@ -7,14 +7,15 @@ export const DEFAULT_BODY_LIMIT = '16kb';
 /**
  * Cap for the few documents that are legitimately larger: secret values (64 KiB before JSON
  * escaping) and application configurations (64 KiB canonical). Escaping can grow a value, so the
- * parser accepts more than the domain limits, which still apply.
+ * parser accepts more than the domain limits, which still apply. A restore in place names every
+ * application that cannot follow its database, however many they are.
  */
 export const LARGE_JSON_LIMIT = '256kb';
 
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const ENVIRONMENT = `${API_PREFIX}/organizations/${ID}/projects/${ID}/environments/${ID}`;
 const LARGE_JSON_ROUTES = new RegExp(
-  `^${ENVIRONMENT}/(?:secrets|applications|applications/${ID}/(?:config|repository-config/(?:preview|changes)))$`,
+  `^${ENVIRONMENT}/(?:secrets|applications|applications/${ID}/(?:config|repository-config/(?:preview|changes))|databases/${ID}/backups/${ID}/restore)$`,
 );
 const JSON_MEDIA_TYPE = /^application\/json\s*(?:;|$)/i;
 const WEBHOOK_ROUTES = new RegExp(`^${API_PREFIX}/webhooks/github/${ID}$`);

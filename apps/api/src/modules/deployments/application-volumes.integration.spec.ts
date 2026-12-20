@@ -56,7 +56,8 @@ describe('volumes of an application with PostgreSQL', () => {
   }
   /**
    * Deploys, with the servers succeeding at everything, and answers how it ended. With `gone`,
-   * they have no volume that must exist, as after their disk was replaced.
+   * they have no volume that must exist, as after their disk was replaced. Without `answered`,
+   * they do nothing yet.
    */
   async function deploy(
     id: string,
