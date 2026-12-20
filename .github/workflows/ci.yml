@@ -84,6 +84,19 @@ jobs:
       # From the published beta.3 to this commit, back, and on; then back from releases that fail.
       - run: bash deploy/control-plane/upgrade_real_test.sh shipkeep-control-plane:upgrade ${{ matrix.mode }}
 
+  restore:
+    # #848: the machines are Ubuntu 24.04 containers with systemd, which the installers set up as on
+    # a fresh server, the runner's own Docker and systemd untouched.
+    name: Control plane restored on a new machine (containers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build --quiet --file deploy/control-plane.Dockerfile --tag shipkeep-control-plane:restore .
+      # A backup, a certificate renewed after it, the machine lost, a restore on another, the
+      # server re-adopted, and the application answering throughout.
+      - run: bash deploy/control-plane/restore_real_test.sh shipkeep-control-plane:restore
+
   go:
     name: Go (lint, test)
     runs-on: ubuntu-latest

@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 
-import { Prisma, type Restore as Row } from '../../../platform/prisma/generated/client';
+import { Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { RestoreChange, RestoreStore } from '../application/ports';
-import { leftBehind, type Restore, RESTORE_STATES } from '../domain/restore';
+import { type Restore, storedRestore } from '../domain/restore';
 
 @Injectable()
 export class PrismaRestoreStore implements RestoreStore {
@@ -65,14 +65,5 @@ function columns<T extends Pick<RestoreChange, 'applications'>>({ applications, 
     ...(applications === undefined
       ? {}
       : { applications: applications === null ? Prisma.DbNull : (applications as object[]) }),
-  };
-}
-
-export function storedRestore({ ordinal: _order, ...row }: Row): Restore {
-  return {
-    ...row,
-    applications: leftBehind(row.applications),
-    // The column's CHECK holds the same list.
-    state: RESTORE_STATES.find((state) => state === row.state) ?? 'failed',
   };
 }

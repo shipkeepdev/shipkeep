@@ -18,9 +18,12 @@ import { required } from '../workspace/validators';
 
 import { FleetApi, type FleetNode, type NodeReadoption } from './fleet-api';
 
-/** What the server prints for its own certificate: the serial the list shows, `serial=…`. */
+/**
+ * What the server prints for its own certificate: the serial the list shows, `serial=…`. OpenSSL
+ * leaves out a serial's leading zero bytes, as in one serial in 128: the 32 digits come back here.
+ */
 const SERIAL_COMMAND =
-  'sudo python3 -c \'import json; print(json.load(open("/var/lib/shipkeep/credentials.json"))["certificate"])\' | openssl x509 -noout -serial | tr A-F a-f';
+  'sudo python3 -c \'import json; print(json.load(open("/var/lib/shipkeep/credentials.json"))["certificate"])\' | openssl x509 -noout -serial | python3 -c \'import sys; print("serial=" + sys.stdin.read().strip().split("=")[1].lower().zfill(32))\'';
 
 /**
  * Servers waiting to be re-adopted (#487, SPEC 3.1). After a restore from a backup older than a
