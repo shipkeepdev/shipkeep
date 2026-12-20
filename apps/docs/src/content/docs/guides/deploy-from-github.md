@@ -1,6 +1,8 @@
 ---
 title: Deploy from GitHub
 description: Connect the organization's GitHub App, build an application from its repository with a Dockerfile, Railpack or Nixpacks, and deploy each push to its branch.
+sidebar:
+  order: 1
 ---
 
 An application created from a GitHub repository takes its `shipkeep.yml` from that repository. Shipkeep builds its image from the repository, deploys each push to its branch, and writes a change made in the web UI back to the repository, as a pull request or a commit.
