@@ -5,6 +5,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { InstallCommand, installCommand } from './install-command';
 
 import { appRoutes } from '../app.routes';
+import { BACKUP, DATABASE } from '../data/database-view.spec-helpers';
 import { DEFAULT_VOLUME } from '../delivery/volume-view.spec-helpers';
 import { IDENTITY_FETCH } from '../identity/identity-api';
 import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
@@ -57,6 +58,7 @@ describe('servers page', () => {
   let requests: { method: string; path: string; body: unknown }[];
   let nodes: unknown[];
   let upgrades: unknown;
+  let routes: Partial<Record<string, () => Response | Promise<Response>>>;
   let volumes: () => Response;
   let removal: () => Response;
   /** While set, address saves wait for it, as a slow network would. */
@@ -72,7 +74,7 @@ describe('servers page', () => {
       nodes = [];
       return new Response(null, { status: 204 });
     };
-    const routes: Partial<Record<string, () => Response | Promise<Response>>> = {
+    routes = {
       [`GET ${BASE}/nodes`]: () => json({ items: nodes, nextCursor: null }),
       [`GET ${BASE}/agent-upgrades`]: () => json(upgrades),
       [`GET ${BASE}/node-readoptions`]: () => json({ items: [] }),
@@ -380,6 +382,7 @@ describe('servers page', () => {
       application: null,
       database: { id: 'd1', name: 'pg-orders' },
     };
+    const DATABASE_ROUTE = `GET ${BASE}/projects/p1/environments/e1/databases/d1`;
     const dialog = () => element().querySelector('[role="alertdialog"]');
     const words = () => (dialog()?.textContent ?? '').replace(/\s+/g, ' ');
     const action = () => dialog()?.querySelector<HTMLButtonElement>('button[type="submit"]');
@@ -395,6 +398,15 @@ describe('servers page', () => {
 
     it('lists what stays on its disk, and names each volume in the request', async () => {
       volumes = () => json({ items: [volume, data], truncated: false });
+      routes[DATABASE_ROUTE] = () =>
+        json({
+          ...DATABASE,
+          backup: { ...DATABASE.backup, lastSucceededAt: new Date(Date.now() - 3 * 3_600_000) },
+        });
+      routes[`${DATABASE_ROUTE}/backups`] = () =>
+        json({
+          items: [BACKUP, { ...BACKUP, id: 'b2' }, { ...BACKUP, id: 'b3', state: 'failed' }],
+        });
       await ask();
       expect(words()).toContain('stay on its disk, out of reach of Shipkeep');
       expect(
@@ -403,7 +415,12 @@ describe('servers page', () => {
         ),
       ).toEqual([
         ['shop-web · uploads · 3.4 GiB of 5 GiB', 'Lumen · production'],
-        ['pg-orders · data · 3.4 GiB of 5 GiB', 'Lumen · production'],
+        [
+          'pg-orders · data · 3.4 GiB of 5 GiB',
+          'Lumen · production',
+          'Last good backup: 3 h ago.',
+          '2 good backups stay in the bucket atelier-nord-backups.',
+        ],
       ]);
       fill('confirm-name', 'edge-1');
       await submit('#confirm-name');
@@ -411,6 +428,23 @@ describe('servers page', () => {
         { confirmation: 'confirmation-fixture', volumes: ['v1', 'v2'] },
       ]);
       expect(dialog()).toBeNull();
+    });
+
+    it('says in amber that a database has no backup, or that nobody knows', async () => {
+      volumes = () => json({ items: [data], truncated: false });
+      routes[DATABASE_ROUTE] = () => json(DATABASE);
+      routes[`${DATABASE_ROUTE}/backups`] = () => json({ items: [] });
+      await ask();
+      const warned = () => dialog()?.querySelector('li .text-amber')?.textContent;
+      expect(warned()).toContain('It is not backed up: its data is lost with the server.');
+      [...(dialog()?.querySelectorAll('button') ?? [])].at(-1)?.click();
+      await settle();
+      routes[DATABASE_ROUTE] = () => json({}, 503);
+      await ask();
+      expect(warned()).toContain('Its backups could not be read.');
+      // The data stays on the disk either way: the server can still be removed.
+      fill('confirm-name', 'edge-1');
+      expect(action()?.disabled).toBe(false);
     });
 
     it('shows the list again when it changed, and asks for the name again', async () => {

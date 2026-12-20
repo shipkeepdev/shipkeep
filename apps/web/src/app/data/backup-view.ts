@@ -215,6 +215,29 @@ export function planText(cron: string): Text {
   }
 }
 
+/** Whether a backup is the only good one of a list: what deleting it would leave without any. */
+export const isLastGood = (
+  backup: Pick<Backup, 'id' | 'state'>,
+  backups: readonly Pick<Backup, 'id' | 'state'>[],
+): boolean =>
+  backup.state === 'succeeded' &&
+  !backups.some(({ id, state }) => state === 'succeeded' && id !== backup.id);
+
+/** The most one answer lists (SPEC 10): past it, the number is not the whole of them. */
+const LISTED = 100;
+
+/** How many good backups stay in the bucket once their database is gone; null without any. */
+export function keptText(backups: readonly Pick<Backup, 'state' | 'destination'>[]): Text | null {
+  const good = backups.filter(({ state }) => state === 'succeeded');
+  if (!good.length) return null;
+  const values = { n: good.length, bucket: good[0].destination.bucket };
+  if (backups.length >= LISTED)
+    return { t: 'At least {n} good backups stay in the bucket {bucket}.', values };
+  return good.length === 1
+    ? { t: '{n} good backup stays in the bucket {bucket}.', values }
+    : { t: '{n} good backups stay in the bucket {bucket}.', values };
+}
+
 /** Where backups go: the bucket with the folder they share, and the host of the storage. */
 export function placeOf({
   endpoint,

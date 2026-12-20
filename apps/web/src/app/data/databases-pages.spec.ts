@@ -27,6 +27,8 @@ describe('the Databases pages (ADR 0038)', () => {
   let harness: RouterTestingHarness;
   let routes: Partial<Record<string, () => Response>>;
   let sent: string[];
+  /** Every address asked, with its query. */
+  let asked: string[];
   let copied: string[];
   let database: Database;
   /** What a POST that has no route of its own gets. */
@@ -34,6 +36,7 @@ describe('the Databases pages (ADR 0038)', () => {
 
   beforeEach(async () => {
     sent = [];
+    asked = [];
     copied = [];
     database = DATABASE;
     answer = undefined;
@@ -76,7 +79,9 @@ describe('the Databases pages (ADR 0038)', () => {
         {
           provide: IDENTITY_FETCH,
           useValue: (request: Request) => {
-            const call = `${request.method} ${new URL(request.url).pathname}`;
+            const { pathname, search } = new URL(request.url);
+            const call = `${request.method} ${pathname}`;
+            asked.push(`${pathname}${search}`);
             if (request.method === 'POST') sent.push(call);
             if (request.method === 'POST' && answer) return answer(request);
             return Promise.resolve(routes[call]?.() ?? json({}, 404));
@@ -534,6 +539,103 @@ describe('the Databases pages (ADR 0038)', () => {
       await press('Remove the schedule');
       expect(sent).toHaveLength(1);
       expect(text()).toContain('its last backup only gets older');
+    });
+
+    it('deletes one on the name of its database, and says what becomes of the archive', async () => {
+      routes[`GET ${E}/bindings`] = () => json({ items: [], nextCursor: null });
+      const left = {
+        ...good,
+        id: 'b2',
+        destination: { ...good.destination, retention: 'bucket' as const },
+      };
+      backups = [good, left];
+      const bodies: unknown[] = [];
+      answer = async (request) => {
+        bodies.push(await request.json());
+        if (request.url.endsWith('/confirmations')) return json({ id: 'c', token: 'tk' }, 201);
+        backups = [left];
+        return new Response(null, { status: 204 });
+      };
+      await open(`${detail}?section=backups`);
+      const dialog = () =>
+        element().querySelector('[role=alertdialog]')?.textContent.replace(/\s+/g, ' ') ?? '';
+      const type = (name: string) => {
+        const field = element().querySelector<HTMLInputElement>('#confirm-name');
+        if (!field) throw new Error('missing field');
+        field.value = name;
+        field.dispatchEvent(new Event('input'));
+        harness.fixture.detectChanges();
+      };
+      await press('Delete');
+      expect(dialog()).toContain('Its archive is deleted from the bucket atelier-nord-backups');
+      expect(dialog()).not.toContain('It is the last good backup');
+      type('pg-facture');
+      expect(button('Delete the backup')?.disabled).toBe(true);
+      type('pg-factures');
+      await press('Delete the backup');
+      expect(bodies).toEqual([
+        { action: 'backup.delete', target: good.id, name: 'pg-factures' },
+        { confirmation: 'tk' },
+      ]);
+      expect(sent.at(-1)).toBe(`POST ${E}/backups/${good.id}/remove`);
+      expect(dialog()).toBe('');
+      await press('Delete');
+      expect(dialog()).toContain('its archive stays in the bucket atelier-nord-backups');
+      expect(dialog()).toContain('It is the last good backup of this database');
+    });
+
+    it('keeps listing those of deleted databases, each database on its own', async () => {
+      const of = (folder: string, id: string) => ({
+        ...good,
+        id,
+        databaseId: null,
+        databaseName: 'pg-ancienne',
+        destination: { ...good.destination, objectKey: `databases/${folder}/x.dump.age` },
+      });
+      routes[`GET ${E}/backups`] = () =>
+        json({
+          items: [of('pg-ancienne-1', 'o1'), of('pg-ancienne-1', 'o2'), of('pg-ancienne-2', 'o3')],
+          truncated: true,
+        });
+      await open(`/orgs/${ORG}/databases`);
+      // Asked for apart: those of live databases would fill the list (the API's own test).
+      expect(asked).toContain(`${E}/backups?deleted=true`);
+      const section = () => element().querySelector('[aria-labelledby=orphans-title]');
+      const rows = [...(section()?.querySelectorAll('li') ?? [])].map((row) =>
+        row.textContent.replace(/\s+/g, ' '),
+      );
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toContain('PostgreSQL 18 · Client Lumen · production · 2 good backups');
+      expect(rows[1]).toContain('1 good backup');
+      expect(section()?.textContent).toContain(
+        'Only the 100 latest are listed for Client Lumen · production.',
+      );
+      await press('Show');
+      expect(section()?.querySelectorAll('ul ul li')).toHaveLength(2);
+      // Who does not administer the environment reads them, without a button that fails.
+      expect(button('Delete')).toBeUndefined();
+      routes[`GET ${E}/backups`] = () => json({}, 503);
+      await open(`/orgs/${ORG}/servers`);
+      await open(`/orgs/${ORG}/databases`);
+      expect(section()?.querySelector('[role=alert]')?.textContent).toContain('could not be read');
+    });
+
+    it('proposes a backup before a database is deleted, with what outlives it', async () => {
+      backups = [good, { ...good, id: 'b2' }];
+      routes[`POST ${B}`] = () => json({ ...good, id: 'b3', state: 'starting' }, 201);
+      await open(`${detail}?section=danger`);
+      await press('Delete');
+      expect(text()).toContain('Its last good backup is from 8 h ago: what was written since is');
+      expect(text()).toContain('2 good backups stay in the bucket atelier-nord-backups.');
+      expect(text()).not.toContain('keeps no copy');
+      await press('Back it up first');
+      expect(sent).toEqual([`POST ${B}`]);
+      expect(element().querySelector('h2')?.textContent).toBe('Backups');
+      database = { ...database, backup: DATABASE.backup };
+      await open(`/orgs/${ORG}/servers`);
+      await open(`${detail}?section=danger`);
+      await press('Delete');
+      expect(text()).toContain('Shipkeep keeps no copy of it');
     });
 
     it('says in red that a backup is late, why, and what its last due time met', async () => {

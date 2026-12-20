@@ -414,6 +414,7 @@
                   [actions]="s?.actions ?? []"
                   [underway]="s?.underway ?? false"
                   (asked)="refresh()"
+                  (backUp)="backUp()"
                   (forgotten)="leave()"
                 />
               }

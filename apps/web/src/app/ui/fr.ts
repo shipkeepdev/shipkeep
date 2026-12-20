@@ -157,6 +157,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Delete the database again, or start it': 'Supprimez la base à nouveau, ou démarrez-la',
   'Deletes its container and its volume, with all its data.':
     'Supprime son conteneur et son volume, avec toutes ses données.',
+  deleting: 'suppression en cours',
   'Deployments in the last hour': 'Déploiements de la dernière heure',
   'Deployments of this organization pull private images with the credentials stored for the registry of the image. A password is encrypted and never shown again: it can only be replaced.':
     "Les déploiements de cette organisation récupèrent les images privées avec les identifiants enregistrés pour le registre de l'image. Un mot de passe est chiffré et n'est plus jamais affiché : il peut seulement être remplacé.",
@@ -342,6 +343,47 @@ export const FR: Readonly<Record<string, string>> = {
   'The server that holds the data of this database was removed.':
     'Le serveur qui garde les données de cette base a été retiré.',
   'The organization has no backup storage.': "L'organisation n'a pas de stockage de sauvegarde.",
+  'Delete the backup of {at}': 'Supprimer la sauvegarde du {at}',
+  'Delete the backup': 'Supprimer la sauvegarde',
+  'This cannot be undone. Type the name of its database to confirm:':
+    'Action irréversible. Tapez le nom de sa base pour confirmer :',
+  'It is the last good backup of this database: nothing else could bring its data back.':
+    "C'est la dernière sauvegarde réussie de cette base : rien d'autre ne pourrait ramener ses données.",
+  'It holds nothing: only its line goes.': 'Elle ne contient rien : seule sa ligne disparaît.',
+  'Its archive is deleted from the bucket {bucket}: it can be restored no more.':
+    'Son archive est supprimée du bucket {bucket} : elle ne pourra plus être restaurée.',
+  'Only its line goes: its archive stays in the bucket {bucket}, where Shipkeep no longer reaches it.':
+    "Seule sa ligne disparaît : son archive reste dans le bucket {bucket}, où Shipkeep ne l'atteint plus.",
+  'Backups of deleted databases': 'Sauvegardes de bases supprimées',
+  'They stay in your bucket until you delete them, each on its own.':
+    "Elles restent dans votre bucket jusqu'à ce que vous les supprimiez, une par une.",
+  '{n} good backup': '{n} sauvegarde réussie',
+  '{n} good backups': '{n} sauvegardes réussies',
+  'the last one': 'la dernière',
+  Show: 'Afficher',
+  Hide: 'Masquer',
+  'being restored': 'restauration en cours',
+  'switching to the restored data': 'bascule en cours',
+  'This backup is under way: cancel it, then delete it once it has ended.':
+    'Cette sauvegarde est en cours : annulez-la, puis supprimez-la une fois terminée.',
+  'Its data on {server} is deleted for good. Its last good backup is from {age}: what was written since is lost.':
+    "Ses données sur {server} sont supprimées définitivement. Sa dernière sauvegarde réussie date d'{age} : ce qui a été écrit depuis est perdu.",
+  '{n} good backup stays in the bucket {bucket}.':
+    '{n} sauvegarde réussie reste dans le bucket {bucket}.',
+  '{n} good backups stay in the bucket {bucket}.':
+    '{n} sauvegardes réussies restent dans le bucket {bucket}.',
+  'At least {n} good backups stay in the bucket {bucket}.':
+    'Au moins {n} sauvegardes réussies restent dans le bucket {bucket}.',
+  'Back it up first': "La sauvegarder d'abord",
+  'Deletes its container and its volume, with all its data. Its backups stay.':
+    'Supprime son conteneur et son volume, avec toutes ses données. Ses sauvegardes restent.',
+  'It is not backed up: its data is lost with the server.':
+    "Elle n'est pas sauvegardée : ses données sont perdues avec le serveur.",
+  'Last good backup: {age}.': 'Dernière sauvegarde réussie : {age}.',
+  'Its backups could not be read.': "Ses sauvegardes n'ont pas pu être lues.",
+  'Keep the backup': 'Garder la sauvegarde',
+  'Only the 100 latest are listed for {place}. The older ones show once you delete some.':
+    'Seules les 100 dernières sont listées pour {place}. Les plus anciennes apparaissent quand vous en supprimez.',
   'New database': 'Nouvelle base de données',
   'New environment name': 'Nom du nouvel environnement',
   'New owner': 'Nouveau propriétaire',
@@ -1060,7 +1102,6 @@ export const FR: Readonly<Record<string, string>> = {
     "Les volumes de cet environnement n'ont pas pu être lus.",
   'on {server} · unused since {since}': 'sur {server} · inutilisé depuis le {since}',
   'server removed': 'serveur retiré',
-  deleting: 'suppression en cours',
   'not deleted': 'pas supprimé',
   'Volume name': 'Nom du volume',
   'Delete the files': 'Supprimer les fichiers',
