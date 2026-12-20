@@ -277,10 +277,20 @@ jobs:
             agent/go.sum
             lib/go.sum
       - name: Docker Engine 29, the oldest the installer takes
-        # From Docker's repository, which the runner's own Docker comes from.
+        # The runner holds its Docker at the version of its image: version 29 is asked for by name,
+        # from Docker's own repository, as an operator would install it.
         run: |
+          # Its own entry for that repository, under another key file, would conflict with this one.
+          grep -l download.docker.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f --
+          sudo install -d -m 0755 /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo tee /etc/apt/keyrings/docker-ci.asc >/dev/null
+          printf 'Types: deb\nURIs: https://download.docker.com/linux/ubuntu\nSuites: noble\nComponents: stable\nSigned-By: /etc/apt/keyrings/docker-ci.asc\n' |
+            sudo tee /etc/apt/sources.list.d/docker-ci.sources >/dev/null
           sudo apt-get update -qq
-          sudo apt-get install -y --only-upgrade docker-ce docker-ce-cli containerd.io
+          version=$(apt-cache madison docker-ce | awk '$3 ~ /^5:29\./ {print $3; exit}')
+          test -n "$version"
+          sudo apt-get install -y -qq --allow-downgrades --allow-change-held-packages \
+            "docker-ce=$version" "docker-ce-cli=$version" containerd.io docker-compose-plugin
           docker version --format 'Docker {{.Server.Version}}'
       - name: Install the builder, and build through it
         env:
