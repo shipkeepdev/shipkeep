@@ -207,7 +207,9 @@ type Volume struct {
 type Image struct {
 	ID          string   `json:"Id"`
 	RepoDigests []string `json:"RepoDigests"`
-	Config      struct {
+	// RepoTags are the names someone gave the image: the agent pulls by digest and never tags.
+	RepoTags []string `json:"RepoTags"`
+	Config   struct {
 		// Volumes are the paths the image declares with VOLUME: Docker gives each one an anonymous
 		// volume unless the container mounts something there.
 		Volumes map[string]struct{} `json:"Volumes"`
@@ -344,6 +346,40 @@ func (c *Client) Image(ctx context.Context, ref string) (Image, error) {
 		return Image{}, err
 	}
 	return image, nil
+}
+
+// imageID is an image's full id: filtering by it never matches a name or a prefix.
+var imageID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// ImageUsed says whether a container, running or not and whoever made it, comes from the image whose
+// full id is id, or from an image built on it.
+func (c *Client) ImageUsed(ctx context.Context, id string) (bool, error) {
+	if !imageID.MatchString(id) {
+		return false, errors.New("docker: an image's containers are found by its full id")
+	}
+	// One container is enough to know, and keeps the answer small.
+	query := url.Values{"all": {"true"}, "limit": {"1"}, "filters": {`{"ancestor":["` + id + `"]}`}}
+	var containers []ContainerSummary
+	if err := c.do(ctx, http.MethodGet, "/containers/json?"+query.Encode(), nil, &containers); err != nil {
+		return false, err
+	}
+	return len(containers) > 0, nil
+}
+
+// pinnedImage is a reference by digest: RemoveImage takes nothing else, so that neither a tag nor an
+// image id, under which an image goes whole with its other names, ever reaches DELETE.
+var pinnedImage = regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)
+
+// RemoveImage removes the image named ref, a repository and a digest, and the layers nothing else
+// uses. Never by force: ErrConflict when a container uses it, stopped or not, or when another image is
+// built on it. Never its parents either (noprune), which may be someone else's.
+func (c *Client) RemoveImage(ctx context.Context, ref string) error {
+	if !pinnedImage.MatchString(ref) {
+		return errors.New("docker: an image is removed by its repository and digest")
+	}
+	query := url.Values{"force": {"false"}, "noprune": {"true"}}
+	// Docker answers once the files are deleted, which a slow disk makes last: ctx bounds it.
+	return c.request(ctx, c.long, http.MethodDelete, "/images/"+url.PathEscape(ref)+"?"+query.Encode(), nil, nil)
 }
 
 // PullImage pulls repository@digest. The daemon streams JSON progress; an error object anywhere in

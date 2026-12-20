@@ -15,6 +15,7 @@ import {
   type ActionRequest,
   ActionRequestSchema,
   type ActionResult,
+  ActionResult_ImageRemovalResult_Outcome as ImageRemoval,
   ActionResultSchema,
   type ActionUpdate,
   OperationState,
@@ -32,7 +33,9 @@ import {
   isTerminalAction,
   MAX_ACTION_LIFETIME_MS,
 } from '../domain/agent-action';
+import { nodeImageRemoved } from '../domain/events';
 import { sanitizeFacts } from '../domain/node';
+import { pinnedByDigest } from '../domain/node-images';
 import type { NodeIdentity } from '../domain/node-identity';
 
 import { factsFromProto } from './node-facts';
@@ -41,7 +44,9 @@ import {
   type AgentActionStore,
   FLEET_TRANSACTION,
   type FleetTransaction,
+  NODE_IMAGE_STORE,
   NODE_STORE,
+  type NodeImageStore,
   type NodeStore,
 } from './ports';
 
@@ -106,6 +111,7 @@ export class AgentActions {
     @Inject(FLEET_TRANSACTION) private readonly transaction: FleetTransaction,
     private readonly events: DomainEventBus,
     private readonly suspensions: OrganizationSuspensions,
+    @Inject(NODE_IMAGE_STORE) private readonly images: NodeImageStore,
   ) {}
 
   /** Queues `action` for a node. The same idempotency key returns the existing action. */
@@ -196,6 +202,14 @@ export class AgentActions {
         if (!winner) throw new NotFoundError('resource');
         return { id: winner.id, created: false };
       }
+      // Whoever asks for the pull, the image is on the server from then on (#217).
+      if (input.action.case === 'pullImage' && pinnedByDigest(input.action.value.imageRef))
+        await this.images.pulled(
+          input.organizationId,
+          input.nodeId,
+          input.action.value.imageRef,
+          now,
+        );
       await this.events.publish([
         this.event('queued', record, input.actor, { idempotencyKey: record.idempotencyKey }),
       ]);
@@ -420,6 +434,8 @@ export class AgentActions {
           identity.nodeId,
           sanitizeFacts(factsFromProto(update.result.result.value)),
         );
+      if (changed?.state === 'succeeded' && update.result?.result.case === 'imageRemoval')
+        await this.imageAnswered(changed, update.result.result.value.outcome, now);
       if (changed && isTerminalAction(changed.state)) await this.forgetSecrets(changed);
       if (changed && isTerminalAction(changed.state))
         await this.events.publish([
@@ -436,6 +452,36 @@ export class AgentActions {
           ),
         ]);
     });
+  }
+
+  /**
+   * What an agent answered about an image (#217). One that is gone is forgotten, and audited when the
+   * agent removed it. One that something still uses, or that someone tagged, stays recorded, to be
+   * asked for again another day.
+   */
+  private async imageAnswered(
+    record: AgentActionRecord,
+    outcome: ImageRemoval,
+    now: Date,
+  ): Promise<void> {
+    const { action } = fromBinary(ActionRequestSchema, record.payload);
+    if (
+      action.case !== 'removeImage' ||
+      (outcome !== ImageRemoval.REMOVED && outcome !== ImageRemoval.ABSENT)
+    )
+      return;
+    const { id: actionId, organizationId, nodeId } = record;
+    await this.images.gone(organizationId, nodeId, actionId);
+    if (outcome === ImageRemoval.REMOVED)
+      await this.events.publish([
+        nodeImageRemoved({
+          organizationId,
+          nodeId,
+          image: action.value.imageRef,
+          actionId,
+          at: now,
+        }),
+      ]);
   }
 
   /**

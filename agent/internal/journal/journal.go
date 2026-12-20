@@ -62,6 +62,9 @@ type Outcome struct {
 	// Tables is how many a database had when it was copied, or has since a restore; nil when that is
 	// not known.
 	Tables *uint32 `json:",omitempty"`
+	// Answer is a short code for what an action found, when that is its result: what became of the
+	// image that a RemoveImage named. It has the form of a cause.
+	Answer string `json:",omitempty"`
 }
 
 // Operation is an immutable snapshot; Advance compares Revision before recording its successor.
@@ -308,6 +311,17 @@ func (s *Store) Unfinished(ctx context.Context) ([]Operation, error) {
 	return operations, nil
 }
 
+// PulledSince reports whether a pull of the image with this digest succeeded under an action that the
+// control plane asked for after action. Action ids are version 7 UUIDs: they sort by when they were
+// asked for, which need not be the order they ran in.
+func (s *Store) PulledSince(ctx context.Context, imageDigest, action string) (bool, error) {
+	var pulled bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM operations WHERE action_id>? AND kind='pull_image' AND state='succeeded' AND json_extract(result_json,'$.Digest')=?)`, action, imageDigest).Scan(&pulled); err != nil {
+		return false, fmt.Errorf("read later pulls: %w", err)
+	}
+	return pulled, nil
+}
+
 const columns = "action_id,idempotency_key,kind,payload_hash,state,step,completed,attempts,revision,result_json,last_error"
 
 func scan(row interface{ Scan(...any) error }) (Operation, error) {
@@ -330,7 +344,7 @@ func scan(row interface{ Scan(...any) error }) (Operation, error) {
 	return op, nil
 }
 func validOutcome(result Outcome) bool {
-	return (result.ResourceID == "" || identifier.MatchString(result.ResourceID)) && (result.Digest == "" || digest.MatchString(result.Digest))
+	return (result.ResourceID == "" || identifier.MatchString(result.ResourceID)) && (result.Digest == "" || digest.MatchString(result.Digest)) && (result.Answer == "" || validCause(result.Answer))
 }
 func allowed(from, to State) bool {
 	switch from {
