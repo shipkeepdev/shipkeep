@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shipkeepdev/shipkeep/lib/secret"
 )
 
 const fakeExec = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -46,6 +48,25 @@ func TestCreateExecSendsTheArgumentVector(t *testing.T) {
 	}
 	if _, err := client.CreateExec(context.Background(), "c", ExecConfig{}); err == nil {
 		t.Fatal("an empty argument vector was sent")
+	}
+}
+
+// The environment of an exec goes to Docker as it is, and nowhere a configuration is printed.
+func TestCreateExecSendsTheEnvironmentOfThatExecAlone(t *testing.T) {
+	var body map[string]any
+	client := fakeDaemon(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_ = json.NewEncoder(w).Encode(map[string]string{"Id": fakeExec})
+	})
+	config := ExecConfig{Argv: []string{"true"}, Env: []secret.String{secret.NewString("MYSQL_PWD=fake_password")}}
+	if _, err := client.CreateExec(context.Background(), "c", config); err != nil {
+		t.Fatal(err)
+	}
+	if env, _ := body["Env"].([]any); len(env) != 1 || env[0] != "MYSQL_PWD=fake_password" {
+		t.Fatalf("body = %v", body)
+	}
+	if text := fmt.Sprintf("%v %+v %#v", config, config, config); strings.Contains(text, "fake_password") {
+		t.Fatalf("printed as %s", text)
 	}
 }
 

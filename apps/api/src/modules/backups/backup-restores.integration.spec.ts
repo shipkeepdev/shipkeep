@@ -96,6 +96,7 @@ describe('the backup that a restore reads', () => {
       sizeBytes: 33 * MiB,
       sha256: 'b'.repeat(64),
       parts: 3,
+      tables: 12,
       createdAt: now,
       updatedAt: now,
       endedAt: now,

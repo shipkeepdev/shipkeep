@@ -12,6 +12,7 @@ import {
 import { assertCancellable, type Backup } from '../domain/backup';
 import type { BackupRetention } from '../domain/backup-target';
 import { backupRestoring } from '../domain/restore';
+import type { RestoreTest } from '../domain/restore-test';
 
 import { BackupAccess } from './backup-access';
 import { REMOVAL } from './backup-confirmation';
@@ -31,14 +32,22 @@ import {
   type BackupTargetStore,
   type BackupWaker,
   RESTORE_STORE,
+  RESTORE_TEST_STORE,
   type RestoreStore,
+  type RestoreTestStore,
 } from './ports';
 
 /** The backups one answer lists: the last ones. */
 const MAX_LISTED = 100;
 
-/** A backup as it is read, with who removes it: null once its target is gone. */
-export type BackupView = Backup & { readonly retention: BackupRetention | null };
+/**
+ * A backup as it is read, with who removes it: null once its target is gone. And its restore test,
+ * which no backup of a volume has.
+ */
+export type BackupView = Backup & {
+  readonly retention: BackupRetention | null;
+  readonly restoreTest: RestoreTest | null;
+};
 
 /**
  * Backups of managed databases and of volumes asked by a person (ADR 0038, section 6). Asking for one and giving
@@ -56,6 +65,7 @@ export class BackupCommands {
     @Inject(VOLUME_STORE) private readonly volumes: Pick<VolumeStore, 'find'>,
     @Inject(BACKUP_SCHEDULE_STORE) private readonly schedules: Pick<BackupScheduleStore, 'of'>,
     @Inject(RESTORE_STORE) private readonly restores: Pick<RestoreStore, 'reads'>,
+    @Inject(RESTORE_TEST_STORE) private readonly tests: Pick<RestoreTestStore, 'of'>,
     private readonly requests: BackupRequests,
     private readonly removals: BackupRemovals,
     private readonly confirmations: ConfirmationVerifier,
@@ -194,9 +204,11 @@ export class BackupCommands {
     const targets = new Map(
       (await this.targets.list(organizationId)).map(({ id, retention }) => [id, retention]),
     );
+    const tests = await this.tests.of(backups.map(({ id }) => id));
     return backups.map((backup) => ({
       ...backup,
       retention: targets.get(backup.targetId ?? '') ?? null,
+      restoreTest: tests.get(backup.id) ?? null,
     }));
   }
 }
