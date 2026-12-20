@@ -234,17 +234,17 @@ func restoreRequest(key string) *agentv1.ActionRequest {
 	}
 }
 
-func restoreDispatcher(store Executor, engine ExecEngine, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
+func restoreDispatcher(store Executor, engine DatabaseHost, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
 	return restoreDispatcherWithin(30*time.Second, store, engine, archiver, locks)
 }
 
 // restoreDispatcherWithin gives the end of a restore's session only that long.
-func restoreDispatcherWithin(closing time.Duration, store Executor, engine ExecEngine, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
+func restoreDispatcherWithin(closing time.Duration, store Executor, engine DatabaseHost, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
 	settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 20 * time.Millisecond, poll: time.Millisecond, ending: 20 * time.Millisecond, closing: closing, archiver: archiver, locks: locks}
 	return &Dispatcher{Journal: store, Epoch: func() uint64 { return 3 }, Handlers: map[string]Handler{"restore_database": settings.restoreHandler()}}
 }
 
-func restore(t *testing.T, engine ExecEngine, archiver Archiver, req *agentv1.ActionRequest) *agentv1.ActionUpdate {
+func restore(t *testing.T, engine DatabaseHost, archiver Archiver, req *agentv1.ActionRequest) *agentv1.ActionUpdate {
 	t.Helper()
 	out := &recorder{}
 	restoreDispatcher(open(t), engine, archiver, &intentlock.Locks{}).Handle(context.Background(), req, out.send)
@@ -566,7 +566,7 @@ func TestRestoreDatabaseRefusesMaliciousInput(t *testing.T) {
 	if update := restore(t, newRestoreEngine(restoreRun{}), &fakeLibrary{}, req); update.GetError() != errInvalid {
 		t.Errorf("an empty action: %v", update)
 	}
-	for _, engine := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, agentv1.DatabaseEngine_DATABASE_ENGINE_REDIS, 99} {
+	for _, engine := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, 99} {
 		req := restoreRequest("restore:engine")
 		req.GetRestoreDatabase().Engine = engine
 		if update := restore(t, newRestoreEngine(restoreRun{}), &fakeLibrary{}, req); update.GetError() != errUnsupported {

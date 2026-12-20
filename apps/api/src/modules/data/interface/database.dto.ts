@@ -35,7 +35,7 @@ import {
 } from '../domain/database';
 import { ROTATION_PROBLEMS, ROTATION_REASONS } from '../domain/database-rotation';
 import { ENGINES } from '../domain/engine-catalogue';
-import { engineRuntime } from '../domain/engine-runtime';
+import { dataMemoryBytes, engineRuntime, leastDiskPercent } from '../domain/engine-runtime';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const { cpuMillis, memoryBytes, diskBytes } = DATABASE_LIMITS;
@@ -58,6 +58,20 @@ export class EngineDto {
   @ApiProperty({ type: 'integer' }) port!: number;
   @ApiProperty({ type: 'integer', description: 'The least memory a database of it takes.' })
   minMemoryBytes!: number;
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description:
+      'The part of its memory that its data may fill, in percent, for an engine that keeps all of it there: once it is full, writes are refused. Null for one whose disk is the limit.',
+  })
+  dataMemoryPercent!: number | null;
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description:
+      'The least disk such an engine takes, in percent of its memory. Null for the others.',
+  })
+  leastDiskPercent!: number | null;
   @ApiProperty({ type: [EngineVersionDto], description: 'Newest first: the first is the default.' })
   versions!: EngineVersionDto[];
 }
@@ -68,12 +82,14 @@ export class EngineListDto {
 /** The catalogue, for whoever creates a database. */
 export function engineListDto(): EngineListDto {
   return {
-    items: ENGINES.map(({ id, name, license, minMemoryBytes, versions }) => ({
+    items: ENGINES.map(({ id, name, license, minMemoryBytes, dataMemoryPercent, versions }) => ({
       id,
       name,
       license,
       port: engineRuntime(id).port,
       minMemoryBytes,
+      dataMemoryPercent,
+      leastDiskPercent: leastDiskPercent(id) ?? null,
       versions: versions.map(({ major, image }) => ({
         major,
         version: imageVersion(image) ?? major,
@@ -331,6 +347,13 @@ export class DatabaseDto {
   @ApiProperty({ description: 'The official image it runs, by tag and digest.' }) image!: string;
   @ApiProperty({ type: 'integer' }) cpuMillis!: number;
   @ApiProperty({ type: 'integer' }) memoryBytes!: number;
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description:
+      'What its data may fill of its memory, where the engine keeps all of it there: once it is full, writes are refused and reads go on.',
+  })
+  dataMemoryBytes!: number | null;
   @ApiProperty({ type: 'integer' }) diskBytes!: number;
   @ApiProperty({
     enum: DATABASE_STATES,
@@ -356,6 +379,11 @@ export class DatabaseDto {
     description: 'Why the last update was undone: the database runs the image it had before.',
   })
   updateFailure!: string | null;
+  @ApiProperty({
+    description:
+      'The rotation under way, or the last one, was asked after a leak: it refuses the old password first. An ordinary one under way can still be replaced by such a one.',
+  })
+  rotationImmediate!: boolean;
   @ApiProperty({
     type: String,
     nullable: true,
@@ -418,11 +446,13 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
     image: database.image,
     cpuMillis: database.cpuMillis,
     memoryBytes: database.memoryBytes,
+    dataMemoryBytes: dataMemoryBytes(database.engine, database.memoryBytes) ?? null,
     diskBytes: database.diskBytes,
     state: database.state,
     failure: database.failure,
     update: image === null ? null : { version: imageVersion(image) ?? database.major, image },
     updateFailure: database.updateFailure,
+    rotationImmediate: database.rotationCuts,
     rotationFailure: database.rotationFailure,
     rotationProblem: database.rotationProblem && {
       ...database.rotationProblem,

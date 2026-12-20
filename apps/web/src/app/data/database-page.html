@@ -305,14 +305,19 @@
                           f.tag | t
                         }}</span>
                       }
-                      @if (f.action && can(f.action) && !changing()) {
+                      @if (f.action && (can(f.action) || canCut()) && !changing()) {
                         <button
                           type="button"
                           class="btn btn-xs -my-1 font-sans"
-                          [attr.aria-label]="'Change the password' | t"
+                          [attr.aria-label]="
+                            (canCut()
+                              ? 'It leaked: change the password at once'
+                              : 'Change the password'
+                            ) | t
+                          "
                           (click)="changing.set(true)"
                         >
-                          {{ 'Change' | t }}
+                          {{ (canCut() ? 'It leaked' : 'Change') | t }}
                         </button>
                       }
                     </div>
@@ -356,10 +361,12 @@
 
             @switch (section().k) {
               @case ('general') {
-                @if (changing() && can('rotate')) {
+                @if (changing() && (can('rotate') || canCut())) {
                   <sk-database-password
                     [environment]="environment()"
                     [databaseId]="d.id"
+                    [engine]="d.engine"
+                    [underway]="canCut()"
                     (changed)="rotated($event)"
                     (closed)="changing.set(false)"
                   />

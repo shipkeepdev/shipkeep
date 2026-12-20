@@ -279,7 +279,7 @@ Kubernetes-style size, for example 512Mi or 2Gi. A bare number is bytes. Zero is
 
 **Type:** object.
 
-> Refused for now: there is nowhere to send a backup yet. Copy what matters elsewhere yourself.
+> Backs the volume up on a schedule, encrypted, to the S3 storage of the organization. Refused while the organization has none: a backup that never runs must not look like one. Who may deploy never has a good backup removed this way: with a lower `keep` or another `schedule`, the backups made before stay until someone deletes them.
 
 ### `volumes[].backup.schedule`
 
@@ -287,13 +287,19 @@ Kubernetes-style size, for example 512Mi or 2Gi. A bare number is bytes. Zero is
 
 Five-field cron expression.
 
+> In UTC, such as `0 3 * * *` for every day at 03:00. At most every 15 minutes.
+
 ### `volumes[].backup.keep`
 
-**Type:** integer, from 1 to 365.
+**Type:** integer, from 1 to 365. **Default:** `14`.
+
+> How many backups of this schedule stay. The last good one is never removed.
 
 ### `volumes[].backup.pause`
 
-**Type:** boolean.
+**Type:** boolean. **Default:** `false`.
+
+> Freezes the application while its files are read, 15 minutes at most, so that they agree with each other. Set it for an SQLite database, for example. Without it, the files are read one by one while the application writes them.
 
 ## `databases`
 

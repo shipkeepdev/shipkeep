@@ -51,8 +51,8 @@ type AttachedExec interface {
 	Close() error
 }
 
-// DockerExec is the Docker client as an ExecEngine.
-func DockerExec(client *docker.Client) ExecEngine { return dockerExec{client} }
+// DockerExec is the Docker client as an ExecEngine, and as the host of databases.
+func DockerExec(client *docker.Client) DatabaseHost { return dockerExec{client} }
 
 type dockerExec struct{ *docker.Client }
 
