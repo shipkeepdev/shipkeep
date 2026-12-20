@@ -202,6 +202,23 @@ describe('the upload of a backup, as external operations', () => {
     expect(result).toEqual({ completed: true });
   });
 
+  it('waits an hour for the stray of a completed backup, and no longer', async () => {
+    const fixture = setup();
+    const uploadId = await started(fixture);
+    fixture.storage.write(uploadId, 16 * MiB, 5);
+    const completion = await fixture.begin('backup_upload_completion', sent(uploadId));
+    fixture.storage.fail('storage_unreachable', 'uploads');
+    await expect(fixture.run(completion)).rejects.toThrow(BackupStorageError);
+    const row = fixture.memory.rows.get(completion);
+    if (!row) throw new Error('no operation');
+    fixture.memory.rows.set(completion, {
+      ...row,
+      createdAt: new Date(Date.now() - COMPLETION_PATIENCE_MS),
+    });
+    // The archive is there, whole: that a storage does not list its uploads changes nothing to it.
+    expect((await fixture.run(completion)).result).toEqual({ completed: true });
+  });
+
   it('leaves nothing of an attempt: neither its uploads nor its archive', async () => {
     const fixture = setup();
     await started(fixture);

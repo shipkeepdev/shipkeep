@@ -4,6 +4,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -92,6 +93,8 @@ type ProblemError struct {
 	Status int
 	Code   string
 	Detail string
+	// Details is what the answer adds for a program to read, as JSON; nil when it adds nothing.
+	Details json.RawMessage
 }
 
 func (p *ProblemError) Error() string {
@@ -153,13 +156,13 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	response, err := c.http.Do(request)
 	if err != nil {
 		// A *url.Error names the address, never a header, so the token cannot appear here.
-		return fmt.Errorf("the control plane could not be reached: %w", err)
+		return fmt.Errorf("%w: %w", errUnreachable, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil {
-		return fmt.Errorf("read the answer: %w", err)
+		return fmt.Errorf("%w: its answer was cut short: %w", errUnreachable, err)
 	}
 	if len(data) > maxResponseBytes {
 		return errors.New("the answer from the control plane is too large")
@@ -176,11 +179,32 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	return nil
 }
 
+// errUnreachable is every failure before a whole answer came.
+var errUnreachable = errors.New("the control plane could not be reached")
+
+// Passes reports whether the same request may succeed in a moment: the control plane could not be
+// reached, its proxy had nothing behind it, or it asked to wait. Any other answer would be the same.
+func Passes(err error) bool {
+	var problem *ProblemError
+	if errors.As(err, &problem) {
+		switch problem.Status {
+		case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return true
+		default:
+			return false
+		}
+	}
+	// A certificate that is not trusted stays so.
+	var untrusted *tls.CertificateVerificationError
+	return errors.Is(err, errUnreachable) && !errors.As(err, &untrusted)
+}
+
 func problemFrom(status int, data []byte) *ProblemError {
 	var document struct {
-		Code   string `json:"code"`
-		Detail string `json:"detail"`
-		Title  string `json:"title"`
+		Code    string          `json:"code"`
+		Detail  string          `json:"detail"`
+		Title   string          `json:"title"`
+		Details json.RawMessage `json:"details"`
 	}
 	if json.Unmarshal(data, &document) != nil {
 		return &ProblemError{Status: status}
@@ -189,5 +213,5 @@ func problemFrom(status int, data []byte) *ProblemError {
 	if detail == "" {
 		detail = document.Title
 	}
-	return &ProblemError{Status: status, Code: document.Code, Detail: detail}
+	return &ProblemError{Status: status, Code: document.Code, Detail: detail, Details: document.Details}
 }
