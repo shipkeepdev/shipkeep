@@ -42,6 +42,7 @@ import { LogsPanel } from './logs-panel';
 import { TerminalPanel } from './terminal-panel';
 import { ApplicationDanger } from './application-danger';
 import { configSection } from './config-sections';
+import { volumeWarning } from './volume-view';
 import { ConfigurationEditor } from './configuration-editor';
 import { LiveEvents } from './live-events';
 import { MetricChart, sumSeries } from './metric-chart';
@@ -245,6 +246,22 @@ const IDLE_POLL_MS = 60_000;
             'This application keeps files in a volume, so each deployment stops it for a moment: visitors see a maintenance page until the new release is healthy. It then always runs on the same server.'
               | t
           }}</span>
+        </div>
+      }
+      @if (volumeWarnings(); as warnings) {
+        <div class="note note-warn flex-wrap items-center" role="status">
+          <sk-icon name="alert-triangle" class="text-amber" />
+          <div class="flex min-w-[200px] flex-1 flex-col gap-1.5">
+            @for (warning of warnings; track warning.values?.['name']) {
+              <span>{{ warning.t | t: warning.values }}</span>
+            }
+          </div>
+          <a
+            class="btn btn-xs"
+            [routerLink]="[]"
+            [queryParams]="{ tab: 'config', section: 'storage' }"
+            >{{ 'See the volumes' | t }}</a
+          >
         </div>
       }
       @if (runner.problem(); as problem) {
@@ -724,6 +741,7 @@ export class ApplicationPage {
         secrets: this.secrets(),
         domains: this.domains.items(),
         replicas: this.replicas.items(),
+        volumes: this.volumes.state() === 'ready' ? this.volumes.items() : null,
         now: this.drawnAt(),
       }) ?? { title: key, desc: '', blocks: [] }
     );
@@ -818,6 +836,11 @@ export class ApplicationPage {
   protected readonly volumes = new Collection<Volume>(() =>
     this.api.volumes(this.environment(), this.applicationId()),
   );
+  /** Its volumes from 80 % of their size (ADR 0038, section 9); null when there are none. */
+  protected readonly volumeWarnings = computed(() => {
+    const warnings = this.volumes.items().flatMap((volume) => volumeWarning(volume) ?? []);
+    return warnings.length ? warnings : null;
+  });
   /** It declares a volume and none exists yet: its next deployment is the first that stops it. */
   protected readonly firstVolume = computed(() => {
     const { volumes } = (this.application()?.config ?? {}) as { volumes?: readonly unknown[] };
