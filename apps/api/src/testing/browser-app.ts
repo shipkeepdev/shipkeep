@@ -86,6 +86,8 @@ export async function browserApp(
     cleanups.push(() => browser.close());
     const newContext = async (): Promise<BrowserContext> => {
       const context = await browser.newContext({
+        // A colour read halfway through its transition says nothing of a page's contrast.
+        reducedMotion: 'reduce',
         baseURL: origin,
         // Only this isolated self-signed HTTPS fixture; production TLS validation is unchanged.
         ignoreHTTPSErrors: true,

@@ -115,17 +115,23 @@ HTTP GET path; 2xx and 3xx are healthy.
 
 Go-style duration, for example 30s, 10m, 72h or 1m30s.
 
+> Between `1s` and `1m`, and at least the timeout.
+
 ### `run.healthcheck.timeout`
 
 **Type:** string, matches `^([0-9]+(ms|s|m|h))+$`, at most 32 characters. **Default:** `2s`.
 
 Go-style duration, for example 30s, 10m, 72h or 1m30s.
 
+> Between `100ms` and `1m`, and at most the interval.
+
 ### `run.healthcheck.start_period`
 
 **Type:** string, matches `^([0-9]+(ms|s|m|h))+$`, at most 32 characters. **Default:** `0s`.
 
 Go-style duration, for example 30s, 10m, 72h or 1m30s.
+
+> At most `10m`.
 
 ### `run.healthcheck.healthy_threshold`
 
