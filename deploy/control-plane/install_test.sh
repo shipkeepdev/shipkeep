@@ -739,6 +739,8 @@ resume_with() (
   # shellcheck disable=SC2329
   create_organization() { printf 'organization %s\n' "$organization_id" >>"$work/resume-calls"; return "$organization_status"; }
   # shellcheck disable=SC2329
+  enable_upgrades() { printf 'upgrades\n' >>"$work/resume-calls"; }
+  # shellcheck disable=SC2329
   this_server_installed() { return "$server_state"; }
   # shellcheck disable=SC2329
   add_this_server() { printf 'server %s\n' "$organization_id" >>"$work/resume-calls"; }
@@ -758,7 +760,7 @@ grep -q 'already exists: it is kept' "$work/resume-output" || die 'the existing 
 grep -qx account "$state/install-state" || die 'the kept account was not recorded'
 chosen=$(sed -n 's/^organization_id=//p' "$state/install-state")
 [[ $chosen =~ ^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] || die "no UUIDv7 organization id was chosen and recorded: $chosen"
-[[ $(<"$work/resume-calls") == "slice"$'\n'"compose up -d"$'\n'"account"$'\n'"organization $chosen"$'\n'"server $chosen" ]] || die "unexpected resumed steps: $(<"$work/resume-calls")"
+[[ $(<"$work/resume-calls") == "slice"$'\n'"compose up -d"$'\n'"upgrades"$'\n'"account"$'\n'"organization $chosen"$'\n'"server $chosen" ]] || die "unexpected resumed steps: $(<"$work/resume-calls")"
 [[ $(tail -n 3 "$state/install-state") == "organization_id=$chosen"$'\n'"organization_created"$'\n'"server" ]] || die 'the resumed steps were not recorded in order'
 grep -q 'Other people sign up by themselves' "$work/resume-output" || die 'a resumed installation that sends email said it sends none'
 grep -q 'Shipkeep is running at https://shipkeep.example.com' "$work/resume-output" || die 'the resumed run did not finish'
@@ -769,11 +771,11 @@ resume_with "$single_state" 1 1 0 >"$work/resume-output" 2>&1 && die 'a refused 
 # Stopped after the organization id was recorded: the same id is used again, so that the command
 # finds the organization the first run committed.
 resume_with "${single_state}account\norganization_id=$uuid\n" 0 1 0 >"$work/resume-output" 2>&1 || die "a resume with a recorded organization id failed: $(<"$work/resume-output")"
-[[ $(<"$work/resume-calls") == "slice"$'\n'"compose up -d"$'\n'"organization $uuid"$'\n'"server $uuid" ]] || die "the recorded organization id was not reused: $(<"$work/resume-calls")"
+[[ $(<"$work/resume-calls") == "slice"$'\n'"compose up -d"$'\n'"upgrades"$'\n'"organization $uuid"$'\n'"server $uuid" ]] || die "the recorded organization id was not reused: $(<"$work/resume-calls")"
 
 # The server installer finished before the run stopped: its installation is recorded, not repeated.
 resume_with "${single_state}account\norganization_id=$uuid\norganization_created\n" 0 0 0 >"$work/resume-output" 2>&1 || die "a resume over a finished server install failed: $(<"$work/resume-output")"
-[[ $(<"$work/resume-calls") == "slice"$'\n'"compose up -d" ]] || die "the server installer ran again: $(<"$work/resume-calls")"
+[[ $(<"$work/resume-calls") == "slice"$'\n'"compose up -d"$'\n'"upgrades" ]] || die "the server installer ran again: $(<"$work/resume-calls")"
 grep -qx server "$state/install-state" || die 'the finished server install was not recorded'
 # An installation that is not this one's stops the run, with what to do.
 resume_with "${single_state}account\norganization_id=$uuid\norganization_created\n" 0 2 0 >"$work/resume-output" 2>&1 && die 'an installation of another control plane was accepted'
@@ -793,14 +795,14 @@ resume_with "${single_state}account\n" 0 1 1 >"$work/resume-output" 2>&1 && die 
 separate_state='mode=separate\ndomain=shipkeep.example.com\nemail=owner@example.com\nemail_mode=none\n'
 resume_with "${separate_state}organization=Acme Corp\nstarted\naccount\n" 0 1 0 >"$work/resume-output" 2>&1 || die "a separate resume with an agent failed: $(<"$work/resume-output")"
 chosen=$(sed -n 's/^organization_id=//p' "$state/install-state")
-[[ $(<"$work/resume-calls") == "compose up -d"$'\n'"organization $chosen"$'\n'"server $chosen" ]] || die "unexpected separate steps: $(<"$work/resume-calls")"
+[[ $(<"$work/resume-calls") == "compose up -d"$'\n'"upgrades"$'\n'"organization $chosen"$'\n'"server $chosen" ]] || die "unexpected separate steps: $(<"$work/resume-calls")"
 grep -q 'This machine runs an agent of the organization Acme Corp' "$work/resume-output" || die 'the agent of a separate machine was not said'
 # Its unfinished agent is removed as the agent part, not as a server's.
 resume_with "${separate_state}organization=Acme Corp\nstarted\naccount\norganization_id=$uuid\norganization_created\n" 0 2 0 >"$work/resume-output" 2>&1 && die 'an unfinished agent of a separate machine was accepted'
 grep -q 'Remove its agent part' "$work/resume-output" || die "the separate machine was told to remove a server part: $(<"$work/resume-output")"
 # Without an agent (another system than Ubuntu 24.04), neither.
 resume_with "${separate_state}started\naccount\n" 0 1 0 >"$work/resume-output" 2>&1 || die "a separate resume without an agent failed: $(<"$work/resume-output")"
-[[ $(<"$work/resume-calls") == "compose up -d" ]] || die "a machine without an agent got one: $(<"$work/resume-calls")"
+[[ $(<"$work/resume-calls") == "compose up -d"$'\n'"upgrades" ]] || die "a machine without an agent got one: $(<"$work/resume-calls")"
 ! grep -q 'runs an agent' "$work/resume-output" || die 'an agent was said on a machine without one'
 ! grep -q 'watch.sh\|backup.sh' "$work/resume-output" || die 'a resumed run without a backup or a heartbeat set up their timers'
 # A resumed run writes the units of the backup and of the host check again (ADR 0037).
@@ -990,21 +992,28 @@ smtp_host=smtp.example.com smtp_port=465 smtp_from=shipkeep@example.com smtp_use
 # shellcheck disable=SC2034 # no backup to S3 and no heartbeat: none of their lines
 backup_bucket='' heartbeat_backup='' heartbeat_watch=''
 write_env "$work/settings/.env"
+# The bundle's compose.yml names the image of its release, so the settings do not (ADR 0028, section 3).
+! grep -q SHIPKEEP_IMAGE "$work/settings/.env" || die 'the settings name an image, which an upgrade would leave behind'
+release=$(bash deploy/control-plane/build-bundle.sh 1.2.3 "$reference" "$work/release")
+tar -xzf "$release" -C "$work/release" --strip-components 1
 # It never writes through something that is already there.
 refused write_env "$work/settings/.env" || die 'an existing settings file was overwritten'
 ln -s "$work/settings/elsewhere" "$work/settings/.env.new"
 refused write_env "$work/settings/.env.new" || die 'the settings were written through a link'
 [[ ! -e $work/settings/elsewhere ]] || die 'the settings followed a link'
-cp deploy/control-plane/compose.yml deploy/control-plane/Caddyfile deploy/control-plane/registry.yml "$work/settings/"
-docker compose --project-directory "$work/settings" config --quiet
-[[ $(grep -c '' "$work/settings/.env") == 10 ]] || die 'unexpected settings file'
+cp "$work/release/compose.yml" "$work/release/Caddyfile" "$work/release/registry.yml" "$work/settings/"
+docker compose --project-directory "$work/settings" config --format json >"$work/settings/config.json"
+grep -qF "\"image\": \"$reference\"" "$work/settings/config.json" || die 'the control plane does not run the image of the bundle'
+# Only upgrade.sh puts a control plane on hold.
+grep -qF '"SHIPKEEP_HOLD": ""' "$work/settings/config.json" || die 'the control plane starts on hold'
+[[ $(grep -c '' "$work/settings/.env") == 9 ]] || die 'unexpected settings file'
 # An installation without email (ADR 0020) leaves the mail settings empty: the compose file
 # accepts that, hands the control plane an empty host, and keeps the default port.
 mkdir "$work/no-email"
 # shellcheck disable=SC2034
 smtp_host='' smtp_port='' smtp_from='' smtp_user='' smtp_password=''
 write_env "$work/no-email/.env"
-cp deploy/control-plane/compose.yml deploy/control-plane/Caddyfile deploy/control-plane/registry.yml "$work/no-email/"
+cp "$work/release/compose.yml" "$work/release/Caddyfile" "$work/release/registry.yml" "$work/no-email/"
 docker compose --project-directory "$work/no-email" config --format json >"$work/no-email/config.json"
 grep -q '"SMTP_HOST": ""' "$work/no-email/config.json" || die 'an installation without email does not hand an empty SMTP host'
 grep -q '"SMTP_PORT": "465"' "$work/no-email/config.json" || die 'an installation without email lost the default SMTP port'
@@ -1042,7 +1051,7 @@ backup_bucket=shipkeep-backups backup_endpoint=https://s3.eu-central-003.backbla
 # shellcheck disable=SC2034
 heartbeat_backup='https://hc-ping.example.com/backup-4e5f' heartbeat_watch='https://status.example.com/api/push/Ab12?status=up&msg=OK&ping='
 write_env "$work/backups/.env"
-cp deploy/control-plane/compose.yml deploy/control-plane/Caddyfile deploy/control-plane/registry.yml "$work/backups/"
+cp "$work/release/compose.yml" "$work/release/Caddyfile" "$work/release/registry.yml" "$work/backups/"
 docker compose --project-directory "$work/backups" --profile backup config --format json >"$work/backups/config.json"
 for pair in SHIPKEEP_BACKUP_S3_BUCKET=shipkeep-backups SHIPKEEP_BACKUP_S3_PREFIX=shipkeep/ SHIPKEEP_BACKUP_S3_REGION=eu-central-003 \
   SHIPKEEP_BACKUP_S3_ENDPOINT=https://s3.eu-central-003.backblazeb2.com SHIPKEEP_BACKUP_S3_ACCESS_KEY_ID=003a1b2c3d4e5f60000000001 "SHIPKEEP_BACKUP_S3_SECRET_ACCESS_KEY=$secret"; do
@@ -1051,17 +1060,20 @@ done
 [[ $(grep -c -- "$secret" "$work/backups/config.json") == 1 ]] || die 'the secret access key reaches another container than the one that moves archives'
 grep -qxF 'SHIPKEEP_HEARTBEAT_WATCH_URL="https://status.example.com/api/push/Ab12?status=up&msg=OK&ping="' "$work/backups/.env" || die 'the heartbeat of the host check was not written'
 grep -qxF 'SHIPKEEP_HEARTBEAT_BACKUP_URL="https://hc-ping.example.com/backup-4e5f"' "$work/backups/.env" || die 'the heartbeat of the backup was not written'
-[[ $(grep -c '' "$work/backups/.env") == 18 ]] || die 'unexpected settings file with a backup and heartbeats'
+[[ $(grep -c '' "$work/backups/.env") == 17 ]] || die 'unexpected settings file with a backup and heartbeats'
 
 # The bundle holds the installer as it is in the repository, and the reference it was given.
 archive=$(bash deploy/control-plane/build-bundle.sh 1.2.3 "$reference" "$work/bundle")
 [[ $archive == "$work/bundle/shipkeep-control-plane_1.2.3.tar.gz" ]] || die 'unexpected archive name'
 tar -tzf "$archive" | sort >"$work/listing"
-printf 'shipkeep-control-plane/%s\n' '' .env.example Caddyfile LICENSE NOTICE backup.sh compose.single-machine.yml compose.yml image install.sh registry-gc.sh registry.yml watch.sh | cmp -s - "$work/listing" || die 'unexpected bundle content'
+printf 'shipkeep-control-plane/%s\n' '' .env.example Caddyfile LICENSE NOTICE backup.sh compose.single-machine.yml compose.yml image install.sh registry-gc.sh registry.yml upgrade.sh watch.sh | cmp -s - "$work/listing" || die 'unexpected bundle content'
 tar -xzf "$archive" -C "$work"
 cmp -s "$installer" "$work/shipkeep-control-plane/install.sh" || die 'the bundled installer differs'
 [[ -x $work/shipkeep-control-plane/install.sh ]] || die 'the bundled installer is not executable'
 [[ -x $work/shipkeep-control-plane/watch.sh ]] || die 'the bundled host check is not executable'
+[[ -x $work/shipkeep-control-plane/upgrade.sh ]] || die 'the bundled upgrade is not executable'
+grep -qxF "  image: $reference" "$work/shipkeep-control-plane/compose.yml" || die 'the bundled compose.yml does not name its image'
+! grep -v '^ *#' "$work/shipkeep-control-plane/compose.yml" | grep -q SHIPKEEP_IMAGE || die 'the bundled compose.yml still asks for an image'
 read_image "$work/shipkeep-control-plane/image"
 [[ $image == "$reference" ]] || die 'the bundle does not carry its image reference'
 bash deploy/control-plane/build-bundle.sh 1.2.3 "$reference" "$work/again" >/dev/null

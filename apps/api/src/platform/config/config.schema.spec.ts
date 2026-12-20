@@ -323,6 +323,17 @@ describe('parseConfig', () => {
     ).toThrow(/SHIPKEEP_DPA_URL: must use HTTPS/);
   });
 
+  it('is put on hold by one exact word, and by nothing else (ADR 0028)', () => {
+    expect(parseConfig(minimal).SHIPKEEP_HOLD).toBe(false);
+    // Compose passes it empty whenever no upgrade runs.
+    expect(parseConfig({ ...minimal, SHIPKEEP_HOLD: '' }).SHIPKEEP_HOLD).toBe(false);
+    expect(parseConfig({ ...minimal, SHIPKEEP_HOLD: 'upgrade' }).SHIPKEEP_HOLD).toBe(true);
+    for (const value of ['1', 'true', 'false', 'Upgrade', 'upgrade '])
+      expect(() => parseConfig({ ...minimal, SHIPKEEP_HOLD: value }), value).toThrow(
+        /SHIPKEEP_HOLD/,
+      );
+  });
+
   it('keeps the monitoring token secret, off when empty, and long enough (ADR 0037)', () => {
     expect(parseConfig(minimal).SHIPKEEP_MONITOR_TOKEN).toBeUndefined();
     // Compose passes it empty when .env does not set it.

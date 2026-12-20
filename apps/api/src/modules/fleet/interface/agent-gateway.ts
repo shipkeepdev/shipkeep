@@ -216,7 +216,11 @@ export class AgentGateway implements OnModuleDestroy {
   }
 
   private guard(): Interceptor {
+    // Being upgraded (ADR 0028, section 3): an agent gets no work and records nothing, and comes
+    // back by itself.
+    const held = this.config.get('SHIPKEEP_HOLD');
     return (next) => async (request) => {
+      if (held) throw new ConnectError('the control plane is being upgraded', Code.Unavailable);
       try {
         if (request.method.name !== 'Enroll') {
           const socket = request.contextValues.get(peer);

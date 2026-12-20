@@ -244,7 +244,7 @@ jobs:
           reference="${IMAGE}:${VERSION}@${DIGEST}"
           # Three backticks, written by code so that the script holds no literal fence.
           fence=$(printf '\140\140\140')
-          block=$(printf '## Control plane\n\nInstall it with %s, attached to this release: docs/INSTALL.md says how. It runs this image:\n\n%s\nSHIPKEEP_IMAGE=%s\n%s' "$(basename "$ARCHIVE")" "$fence" "$reference" "$fence")
+          block=$(printf '## Control plane\n\nInstall it with %s, attached to this release: docs/INSTALL.md says how. It runs this image:\n\n%s\n%s\n%s' "$(basename "$ARCHIVE")" "$fence" "$reference" "$fence")
           printf '%s\n' "$block" >> "$GITHUB_STEP_SUMMARY"
           {
             gh release view "$TAG" --json body --jq .body
