@@ -1,6 +1,7 @@
 import { type ShipkeepConfig, volumePath } from '@shipkeep/config-schema';
 import { ConflictError, type PlacementRejection, usageLevel } from '@shipkeep/domain';
 
+import { backupLevel } from '../../backups/domain/backup-schedule';
 import type { BackupStanding } from '../../backups/domain/backups-row';
 
 import { sizeBytes } from './container-plan';
@@ -173,6 +174,32 @@ export function fullest<
     .sort(
       (a, b) => share(b) - share(a) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
     );
+}
+
+/**
+ * The volumes by what their backups ask of a person: the late ones first, whatever the number, then
+ * the one whose last good backup is the oldest.
+ */
+export function lateFirst<
+  T extends { readonly id: string; readonly name: string; readonly backup: BackupStanding },
+>(volumes: readonly T[], now: Date): T[] {
+  return volumes
+    .map((volume) => {
+      const { lastSucceededAt, schedule } = volume.backup;
+      return {
+        volume,
+        late: backupLevel(lastSucceededAt, schedule, now) === 'late',
+        at: lastSucceededAt?.getTime() ?? 0,
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.late) - Number(a.late) ||
+        a.at - b.at ||
+        a.volume.name.localeCompare(b.volume.name) ||
+        a.volume.id.localeCompare(b.volume.id),
+    )
+    .map(({ volume }) => volume);
 }
 
 /**

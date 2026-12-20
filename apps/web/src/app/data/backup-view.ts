@@ -258,8 +258,10 @@ export const isLastGood = (
   backup.state === 'succeeded' &&
   !backups.some(({ id, state }) => state === 'succeeded' && id !== backup.id);
 
-/** How the backups of several databases stand together, for the Overview. */
-export function backupSummary(databases: readonly Pick<Database, 'backup'>[]): {
+/** How the backups of several databases and volumes stand together, for the Overview. */
+export function backupSummary(
+  backups: readonly Pick<Database['backup'], 'level' | 'lastSucceededAt' | 'schedule'>[],
+): {
   readonly good: number;
   readonly late: number;
   /** Nothing will back these up. */
@@ -268,18 +270,17 @@ export function backupSummary(databases: readonly Pick<Database, 'backup'>[]): {
   readonly awaited: number;
   readonly latest: string | null;
 } {
-  const of = (level: string) => databases.filter(({ backup }) => backup.level === level).length;
-  const latest = databases.reduce<string | null>(
-    (known, { backup: { lastSucceededAt: at } }) =>
+  const of = (level: string) => backups.filter((backup) => backup.level === level).length;
+  const latest = backups.reduce<string | null>(
+    (known, { lastSucceededAt: at }) =>
       at !== null && (known === null || Date.parse(at) > Date.parse(known)) ? at : known,
     null,
   );
   return {
     good: of('current'),
     late: of('late'),
-    unplanned: databases.filter(({ backup }) => backup.schedule === null).length,
-    awaited: databases.filter(({ backup }) => backup.level === 'never' && backup.schedule !== null)
-      .length,
+    unplanned: backups.filter(({ schedule }) => schedule === null).length,
+    awaited: backups.filter(({ level, schedule }) => level === 'never' && schedule !== null).length,
     latest,
   };
 }
@@ -287,7 +288,7 @@ export function backupSummary(databases: readonly Pick<Database, 'backup'>[]): {
 /** The most one answer lists (SPEC 10): past it, the number is not the whole of them. */
 const LISTED = 100;
 
-/** How many good backups stay in the bucket once their database is gone; null without any. */
+/** How many good backups stay in the bucket once what they copy is gone; null without any. */
 export function keptText(backups: readonly Pick<Backup, 'state' | 'destination'>[]): Text | null {
   const good = backups.filter(({ state }) => state === 'succeeded');
   if (!good.length) return null;
