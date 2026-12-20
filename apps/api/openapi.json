@@ -4294,10 +4294,146 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "apiToken": []
           }
         ],
         "tags": [
           "fleet"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes": {
+      "get": {
+        "operationId": "listEnvironmentVolumes",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationVolumeListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "volumes"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes/{volumeId}/remove": {
+      "post": {
+        "operationId": "removeVolume",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "volumeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveVolumeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeRemovalAskedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "volumes"
         ]
       }
     },
@@ -7754,6 +7890,82 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/delete": {
+      "post": {
+        "operationId": "deleteDatabase",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteDatabaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDeletionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/metrics": {
       "get": {
         "operationId": "applicationMetrics",
@@ -7817,6 +8029,87 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApplicationMetricsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "metrics"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/metrics": {
+      "get": {
+        "operationId": "databaseMetrics",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "range",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "1h",
+              "type": "string",
+              "enum": [
+                "1h",
+                "24h",
+                "7d",
+                "30d"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseMetricsDto"
                 }
               }
             }
@@ -7985,6 +8278,159 @@
           },
           {
             "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "text",
+            "required": false,
+            "in": "query",
+            "description": "Text the lines contain, matched with its case.",
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "name": "stream",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "stdout",
+                "stderr"
+              ]
+            }
+          },
+          {
+            "name": "instance",
+            "required": false,
+            "in": "query",
+            "description": "The replica, numbered from 0.",
+            "schema": {
+              "minimum": 0,
+              "maximum": 999,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "One hour ago by default. With its offset (`Z` or `±hh:mm`).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Now by default. With its offset (`Z` or `±hh:mm`).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "description": "`newest` first by default. A live view reads `oldest` first from its last line, and again at once while an answer is full, so that no line is skipped.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "newest",
+                "oldest"
+              ]
+            }
+          },
+          {
+            "name": "key",
+            "required": false,
+            "in": "query",
+            "description": "Reading forward from `from`: the key of the last line read at exactly `from`, as the last answer's `next` gave it (#666). The read goes on after it.",
+            "schema": {
+              "pattern": "^(?:0|[1-9]\\d{0,15})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 200,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "observability"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/logs": {
+      "get": {
+        "operationId": "databaseLogs",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
             "required": true,
             "in": "path",
             "schema": {
@@ -9910,6 +10356,7 @@
               "image_volume_undeclared",
               "egress_unguarded",
               "container_name_taken",
+              "volume_in_use",
               "volume_missing",
               "upgrade_dev_build",
               "upgrade_not_newer",
@@ -9933,6 +10380,12 @@
               "transfer_unsigned",
               "transfer_refused",
               "archive_too_large",
+              "restore_failed",
+              "restore_denied",
+              "database_not_empty",
+              "archive_missing",
+              "archive_replaced",
+              "archive_damaged",
               "unknown",
               null
             ],
@@ -10199,6 +10652,15 @@
             "type": "string",
             "maxLength": 2048,
             "description": "Confirmation token for `node.remove` on this node (SPEC 3.6)."
+          },
+          "volumes": {
+            "maxItems": 1000,
+            "description": "The ids of the volumes the server stores, all of them and no other: their data stays on its disk, out of reach. Left out, a server that stores one is not removed: 409 `node_holds_volumes` names them.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         },
         "required": [
@@ -10318,6 +10780,8 @@
               "node.remove",
               "node.container.remove",
               "application.delete",
+              "volume.remove",
+              "database.delete",
               "backup_target.delete",
               "organization.delete"
             ]
@@ -11356,6 +11820,7 @@
               "image_volume_undeclared",
               "egress_unguarded",
               "container_name_taken",
+              "volume_in_use",
               "volume_missing",
               "upgrade_dev_build",
               "upgrade_not_newer",
@@ -11379,6 +11844,12 @@
               "transfer_unsigned",
               "transfer_refused",
               "archive_too_large",
+              "restore_failed",
+              "restore_denied",
+              "database_not_empty",
+              "archive_missing",
+              "archive_replaced",
+              "archive_damaged",
               "unknown",
               null
             ]
@@ -11461,6 +11932,84 @@
           "truncated"
         ]
       },
+      "VolumeRemovalDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "failed"
+            ],
+            "description": "`requested` until the server answers; `failed` can be asked again."
+          },
+          "askedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "malformed_request",
+              "unsupported_action",
+              "stale_lease_epoch",
+              "invalid_input",
+              "idempotency_conflict",
+              "deadline_exceeded",
+              "action_failed",
+              "registry_denied",
+              "image_not_found",
+              "registry_unreachable",
+              "registry_untrusted",
+              "disk_full",
+              "image_volume_undeclared",
+              "egress_unguarded",
+              "container_name_taken",
+              "volume_in_use",
+              "volume_missing",
+              "upgrade_dev_build",
+              "upgrade_not_newer",
+              "upgrade_unit_outdated",
+              "upgrade_unverified",
+              "upgrade_unavailable",
+              "upgrade_in_progress",
+              "build_failed",
+              "build_timeout",
+              "builder_unavailable",
+              "database_not_ready",
+              "database_missing",
+              "copy_running",
+              "dump_failed",
+              "copy_interrupted",
+              "storage_refused",
+              "storage_full",
+              "storage_unreachable",
+              "storage_untrusted",
+              "storage_address_refused",
+              "transfer_unsigned",
+              "transfer_refused",
+              "archive_too_large",
+              "restore_failed",
+              "restore_denied",
+              "database_not_empty",
+              "archive_missing",
+              "archive_replaced",
+              "archive_damaged",
+              "unknown",
+              null
+            ],
+            "description": "Why it failed."
+          }
+        },
+        "required": [
+          "state",
+          "askedAt",
+          "reason"
+        ]
+      },
       "VolumeDto": {
         "type": "object",
         "properties": {
@@ -11518,6 +12067,21 @@
             ],
             "format": "date-time",
             "description": "Since when no release mounts it; null while the application uses it."
+          },
+          "serverRemoved": {
+            "type": "boolean",
+            "description": "Its server was removed: the data stays on its disk, out of reach. Removing the volume then only forgets it."
+          },
+          "removal": {
+            "description": "The removal of its data, once asked; the volume goes when it succeeds.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolumeRemovalDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -11529,7 +12093,9 @@
           "usedBytes",
           "measuredAt",
           "usage",
-          "detachedAt"
+          "detachedAt",
+          "serverRemoved",
+          "removal"
         ]
       },
       "VolumeListDto": {
@@ -11967,6 +12533,21 @@
             "format": "date-time",
             "description": "Since when no release mounts it; null while the application uses it."
           },
+          "serverRemoved": {
+            "type": "boolean",
+            "description": "Its server was removed: the data stays on its disk, out of reach. Removing the volume then only forgets it."
+          },
+          "removal": {
+            "description": "The removal of its data, once asked; the volume goes when it succeeds.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolumeRemovalDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "application": {
             "description": "The application that uses it; null for a database, or once it is deleted.",
             "anyOf": [
@@ -12006,6 +12587,8 @@
           "measuredAt",
           "usage",
           "detachedAt",
+          "serverRemoved",
+          "removal",
           "application",
           "database",
           "project",
@@ -12016,7 +12599,7 @@
         "type": "object",
         "properties": {
           "items": {
-            "description": "The fullest first, at most 200.",
+            "description": "The fullest first, at most 200, or 1,000 of one server.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OrganizationVolumeDto"
@@ -12030,6 +12613,35 @@
         "required": [
           "items",
           "truncated"
+        ]
+      },
+      "RemoveVolumeDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Confirmation token for `volume.remove` on this volume (SPEC 3.6)."
+          }
+        },
+        "required": [
+          "confirmation"
+        ]
+      },
+      "VolumeRemovalAskedDto": {
+        "type": "object",
+        "properties": {
+          "actionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The agent action that removes the data; null when its server was removed: only the record is gone, and the data stays on its disk."
+          }
+        },
+        "required": [
+          "actionId"
         ]
       },
       "OpenExecSessionDto": {
@@ -13791,6 +14403,62 @@
           "image"
         ]
       },
+      "RotationApplicationDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "deployment_failed",
+              "maintenance",
+              "quota",
+              "other"
+            ],
+            "description": "Why it still has the old password."
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ]
+      },
+      "RotationProblemDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "password_not_set",
+              "password_unknown",
+              "applications_left",
+              "applications_cut",
+              "old_password_kept"
+            ],
+            "description": "`password_not_set`: the current password works. `password_unknown`: after a leak, its server did not say whether the new one was set. `applications_left`: the old one works, since these applications use it. `applications_cut`: it does not, and they still use it. `old_password_kept`: no application uses it, and it was not removed."
+          },
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RotationApplicationDto"
+            }
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What its server answered, in the words of `failure`."
+          }
+        },
+        "required": [
+          "code",
+          "applications",
+          "detail"
+        ]
+      },
       "DatabaseServerDto": {
         "type": "object",
         "properties": {
@@ -13849,6 +14517,52 @@
           "state",
           "stopReason",
           "observedAt"
+        ]
+      },
+      "DatabaseVolumeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Where the engine keeps its data in the container."
+          },
+          "usedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "What it held at `measuredAt`; null before its server measured it."
+          },
+          "measuredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "usage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ok",
+              "high",
+              "over",
+              null
+            ],
+            "description": "`high` from 80 % of `diskBytes`, `over` past it."
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "usedBytes",
+          "measuredAt",
+          "usage"
         ]
       },
       "BackupSkippedDto": {
@@ -14009,11 +14723,12 @@
               "stopping",
               "updating",
               "rotating",
+              "deleting",
               "running",
               "stopped",
               "failed"
             ],
-            "description": "creating, starting, restarting, stopping, updating and rotating are under way; the database keeps running while it rotates. After failed, start tries again."
+            "description": "creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again."
           },
           "failure": {
             "type": [
@@ -14047,6 +14762,17 @@
             ],
             "description": "Why the last rotation of its password did not finish, with the applications concerned."
           },
+          "rotationProblem": {
+            "description": "What `rotationFailure` says, as a code and a list.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RotationProblemDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "address": {
             "type": "string",
             "description": "Its name on the private network of its environment, for life."
@@ -14059,6 +14785,9 @@
           },
           "container": {
             "$ref": "#/components/schemas/DatabaseContainerDto"
+          },
+          "volume": {
+            "$ref": "#/components/schemas/DatabaseVolumeDto"
           },
           "backup": {
             "$ref": "#/components/schemas/DatabaseBackupsDto"
@@ -14086,10 +14815,12 @@
           "update",
           "updateFailure",
           "rotationFailure",
+          "rotationProblem",
           "address",
           "port",
           "server",
           "container",
+          "volume",
           "backup",
           "createdAt",
           "updatedAt"
@@ -14171,6 +14902,31 @@
             "default": false
           }
         }
+      },
+      "DeleteDatabaseDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Confirmation token for `database.delete` on this database (SPEC 3.6)."
+          }
+        },
+        "required": [
+          "confirmation"
+        ]
+      },
+      "DatabaseDeletionDto": {
+        "type": "object",
+        "properties": {
+          "deletesData": {
+            "type": "boolean",
+            "description": "True: its server is asked to delete the data, and the database is `deleting` until it is gone. False: its server was removed from Shipkeep before, so only its records were deleted, and the data stays on that disk. Backups stay in both cases."
+          }
+        },
+        "required": [
+          "deletesData"
+        ]
       },
       "MetricPointDto": {
         "type": "object",
@@ -14276,6 +15032,58 @@
           "memory",
           "requests",
           "duration"
+        ]
+      },
+      "DatabaseMetricsDto": {
+        "type": "object",
+        "properties": {
+          "kept": {
+            "type": "boolean",
+            "description": "False when this installation keeps no metrics: every series is empty."
+          },
+          "range": {
+            "type": "string",
+            "enum": [
+              "1h",
+              "24h",
+              "7d",
+              "30d"
+            ]
+          },
+          "stepSeconds": {
+            "type": "number"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cpu": {
+            "description": "CPU in use, in cores.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MetricSeriesDto"
+            }
+          },
+          "memory": {
+            "description": "Memory in use, in bytes.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MetricSeriesDto"
+            }
+          }
+        },
+        "required": [
+          "kept",
+          "range",
+          "stepSeconds",
+          "from",
+          "to",
+          "cpu",
+          "memory"
         ]
       },
       "NodeMetricsDto": {
