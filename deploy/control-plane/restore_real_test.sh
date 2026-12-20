@@ -183,7 +183,8 @@ backup() {
 backup before
 # The agent renews its certificate by itself after 20 days. The same request, with its key and its
 # certificate while it is stopped, and the answer in its file as it writes it itself.
-serial() { on server cat /var/lib/shipkeep/credentials.json | jq -r .certificate | openssl x509 -noout -serial | tr 'A-F' 'a-f' | cut -d= -f2; }
+# The serial of its certificate, on 32 digits as the Servers page prints it: OpenSSL leaves out zeros.
+serial() { on server cat /var/lib/shipkeep/credentials.json | jq -r .certificate | openssl x509 -noout -serial | cut -d= -f2 | tr 'A-F' 'a-f' | xargs printf '%32s' | tr ' ' 0; }
 registered() { psql "$1" "SELECT string_agg(serial, ' ') FROM node_certificates WHERE node_id = '$server' AND revoked_at IS NULL"; }
 renew() {
   local field csr length
