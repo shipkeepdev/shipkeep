@@ -29,7 +29,7 @@ Today, user documentation lives in `docs/INSTALL.md` and the README:
 - The `shipkeep.yml` reference is generated from the JSON Schema by `tools/gen/config-reference.mjs`, as part of `pnpm gen`, and CI checks that it is current. The schema says what a field is; the generator adds what the control plane does with it today (defaults, and the fields it refuses until they are applied, SPEC 2.2), from two lists kept in step with the control plane.
 - The CLI reference will be generated from the CLI the same way.
 
-**Publishing is the maintainer's step.** The site builds to `apps/docs/dist`, which any static host serves. Where it is served, and under which domain (#202), is decided when it goes online. Until then the pages set no canonical address and no sitemap.
+**Publishing is a step of its own.** The site builds to `apps/docs/dist`, which any static host serves. Where it is served, and under which domain (#202), is decided when it goes online. Until then the pages set no canonical address and no sitemap.
 
 **Alternatives considered.**
 

@@ -190,14 +190,17 @@ describe('an application with a volume on a real server', () => {
         await delay(100);
       }
     })();
-    const failed = await deploy(config('three', 'exit 1'));
-    expect(failed.state).toBe('failed');
-    expect(failed.error).not.toContain('could not be put back');
-    // The code came back, the data did not go back (ADR 0038, section 1).
-    expect(await history()).toEqual(['one', 'two', 'three']);
-    expect(await running()).toEqual([['r2-0', 'running']]);
-    watching.abort();
-    await visitor;
+    try {
+      const failed = await deploy(config('three', 'exit 1'));
+      expect(failed.state).toBe('failed');
+      expect(failed.error).not.toContain('could not be put back');
+      // The code came back, the data did not go back (ADR 0038, section 1).
+      expect(await history()).toEqual(['one', 'two', 'three']);
+      expect(await running()).toEqual([['r2-0', 'running']]);
+    } finally {
+      watching.abort();
+      await visitor;
+    }
     expect([...seen].sort()).toEqual([200, 503]);
   }, 240_000);
 

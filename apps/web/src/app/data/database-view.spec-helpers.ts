@@ -79,3 +79,14 @@ export const BACKUP: Backup = {
   createdAt: '2026-12-19T02:00:00.000Z',
   endedAt: '2026-12-19T02:01:48.000Z',
 };
+
+/** A restore of that backup into a new database, under way, as the API answers it. */
+export const RESTORE: NonNullable<Database['restore']> = {
+  backupId: BACKUP.id,
+  inPlace: false,
+  state: 'restoring',
+  failure: null,
+  applications: [],
+  createdAt: '2026-12-19T10:00:00.000Z',
+  endedAt: null,
+};
