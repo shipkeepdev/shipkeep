@@ -270,7 +270,9 @@ func (x *SignTransferResponse) GetValidFor() *durationpb.Duration {
 	return nil
 }
 
-// One part of a copy and the URL that writes it, or reads it, and nothing else.
+// One part of a copy and the URL that writes it, or reads it, and nothing else. For a restore, part n
+// is the archive's range of `part_size_bytes` that starts at byte (n - 1) * `part_size_bytes`, cut at
+// the archive's end: the URL signs a GET with that `Range` header (`bytes=first-last`).
 type SignedPart struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Number uint32                 `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`

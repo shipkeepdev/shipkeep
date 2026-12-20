@@ -183,6 +183,11 @@ func (a *fakeArchiver) Upload(ctx context.Context, job transfer.Job, source tran
 	return transfer.Result{Size: int64(a.archive.Len()), SHA256: strings.Repeat("ab", 32), Parts: 2, Duration: 3 * time.Second}, nil
 }
 
+// Download is not this file's: restore_test.go has an archiver that gives one back.
+func (a *fakeArchiver) Download(context.Context, transfer.Restore, transfer.Sink) (transfer.Result, error) {
+	return transfer.Result{}, errors.New("a dump reads nothing back")
+}
+
 func dumpRequest(key string) *agentv1.ActionRequest {
 	return &agentv1.ActionRequest{
 		ActionId: testID, IdempotencyKey: key, LeaseEpoch: 3, DeadlineUnixMs: time.Now().Add(time.Minute).UnixMilli(),

@@ -1320,7 +1320,8 @@ type S3Target struct {
 	// `volume` or an engine and its major such as `postgresql-18`, and the digits are the 32 random
 	// bytes drawn for this backup. A restore refuses an archive that starts otherwise.
 	FirstLine string `protobuf:"bytes,8,opt,name=first_line,json=firstLine,proto3" json:"first_line,omitempty"`
-	// Size of every part but the last, for a backup: 16 to 64 whole MiB.
+	// Size of every part but the last: 16 to 64 whole MiB. A backup sends its archive in them, and a
+	// restore reads it back in ranges of that size, which need not be those it was sent in.
 	PartSizeBytes uint64 `protobuf:"varint,9,opt,name=part_size_bytes,json=partSizeBytes,proto3" json:"part_size_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2786,18 +2787,24 @@ func (x *DumpDatabase) GetDatabase() string {
 	return ""
 }
 
-// Engine-native restore of a managed database from S3. Overwriting an existing database is
-// destructive: the agent then requires a confirmation token whose action is `restore_database` and
-// whose target is `<container_id>/<database>` (ADR 0013). A database that does not exist yet needs
-// no token.
+// Engine-native restore of a backup into a managed database that exists and holds nothing (ADR 0038,
+// section 7). A database that holds anything is refused, whatever token comes with it: a restore in
+// place goes into a new volume beside the old one. The engine's own tool runs under the login of the
+// application, which then owns what comes back.
 type RestoreDatabase struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	Engine            DatabaseEngine         `protobuf:"varint,1,opt,name=engine,proto3,enum=shipkeep.agent.v1.DatabaseEngine" json:"engine,omitempty"`
-	ContainerId       string                 `protobuf:"bytes,2,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
-	S3Target          *S3Target              `protobuf:"bytes,3,opt,name=s3_target,json=s3Target,proto3" json:"s3_target,omitempty"`
-	Database          string                 `protobuf:"bytes,4,opt,name=database,proto3" json:"database,omitempty"`
-	ExpectedSha256    string                 `protobuf:"bytes,5,opt,name=expected_sha256,json=expectedSha256,proto3" json:"expected_sha256,omitempty"`
-	ConfirmationToken string                 `protobuf:"bytes,6,opt,name=confirmation_token,json=confirmationToken,proto3" json:"confirmation_token,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Engine      DatabaseEngine         `protobuf:"varint,1,opt,name=engine,proto3,enum=shipkeep.agent.v1.DatabaseEngine" json:"engine,omitempty"`
+	ContainerId string                 `protobuf:"bytes,2,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
+	// With the target's identity, and the first line of the backup to restore.
+	S3Target *S3Target `protobuf:"bytes,3,opt,name=s3_target,json=s3Target,proto3" json:"s3_target,omitempty"`
+	// Same grammar as in ConfigureDatabase, which made its logins before.
+	Database string `protobuf:"bytes,4,opt,name=database,proto3" json:"database,omitempty"`
+	// SHA-256 of the archive as it was sent, encrypted: 64 hexadecimal digits.
+	ExpectedSha256 string `protobuf:"bytes,5,opt,name=expected_sha256,json=expectedSha256,proto3" json:"expected_sha256,omitempty"`
+	// Read by nothing: the agent never overwrites (ADR 0038 replaces this part of ADR 0013).
+	ConfirmationToken string `protobuf:"bytes,6,opt,name=confirmation_token,json=confirmationToken,proto3" json:"confirmation_token,omitempty"`
+	// Size of the archive as it was sent, encrypted.
+	ExpectedSizeBytes uint64 `protobuf:"varint,7,opt,name=expected_size_bytes,json=expectedSizeBytes,proto3" json:"expected_size_bytes,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -2872,6 +2879,13 @@ func (x *RestoreDatabase) GetConfirmationToken() string {
 		return x.ConfirmationToken
 	}
 	return ""
+}
+
+func (x *RestoreDatabase) GetExpectedSizeBytes() uint64 {
+	if x != nil {
+		return x.ExpectedSizeBytes
+	}
+	return 0
 }
 
 // One login of a managed database (ADR 0038).
@@ -4536,14 +4550,15 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\x06engine\x18\x01 \x01(\x0e2!.shipkeep.agent.v1.DatabaseEngineR\x06engine\x12!\n" +
 	"\fcontainer_id\x18\x02 \x01(\tR\vcontainerId\x128\n" +
 	"\ts3_target\x18\x03 \x01(\v2\x1b.shipkeep.agent.v1.S3TargetR\bs3Target\x12\x1a\n" +
-	"\bdatabase\x18\x04 \x01(\tR\bdatabase\"\xa2\x02\n" +
+	"\bdatabase\x18\x04 \x01(\tR\bdatabase\"\xd2\x02\n" +
 	"\x0fRestoreDatabase\x129\n" +
 	"\x06engine\x18\x01 \x01(\x0e2!.shipkeep.agent.v1.DatabaseEngineR\x06engine\x12!\n" +
 	"\fcontainer_id\x18\x02 \x01(\tR\vcontainerId\x128\n" +
 	"\ts3_target\x18\x03 \x01(\v2\x1b.shipkeep.agent.v1.S3TargetR\bs3Target\x12\x1a\n" +
 	"\bdatabase\x18\x04 \x01(\tR\bdatabase\x12'\n" +
 	"\x0fexpected_sha256\x18\x05 \x01(\tR\x0eexpectedSha256\x122\n" +
-	"\x12confirmation_token\x18\x06 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\"D\n" +
+	"\x12confirmation_token\x18\x06 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\x12.\n" +
+	"\x13expected_size_bytes\x18\a \x01(\x04R\x11expectedSizeBytes\"D\n" +
 	"\rDatabaseLogin\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
 	"\bpassword\x18\x02 \x01(\tB\x03\x80\x01\x01R\bpassword\"\xc7\x01\n" +

@@ -12,7 +12,6 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/docker"
-	"github.com/shipkeepdev/shipkeep/agent/internal/intentlock"
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
 	"github.com/shipkeepdev/shipkeep/agent/internal/transfer"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
@@ -28,12 +27,15 @@ const (
 	dumpChunk = 32 << 10
 )
 
-// Archiver sends what a source writes to the bucket of a backup (transfer.Client).
+// Archiver sends what a source writes to the bucket of a backup, and gives it back to a sink
+// (transfer.Client).
 type Archiver interface {
 	Upload(ctx context.Context, job transfer.Job, source transfer.Source) (transfer.Result, error)
+	Download(ctx context.Context, restore transfer.Restore, sink transfer.Sink) (transfer.Result, error)
 }
 
-// WithBackups dumps databases to their backup target through archiver (ADR 0038, section 6).
+// WithBackups dumps databases to their backup target, and restores them from it, through archiver
+// (ADR 0038, sections 6 and 7).
 func WithBackups(archiver Archiver) Option {
 	return func(o *handlerOptions) { o.archiver = archiver }
 }
@@ -71,7 +73,7 @@ func dumpDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (journ
 			if idle {
 				return nil
 			}
-			return settings.endDump(ctx, ref, engine, id)
+			return settings.endCopy(ctx, ref, engine, postgresEndDump(id))
 		},
 	}}}, nil
 }
@@ -79,14 +81,7 @@ func dumpDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (journ
 // dump marks the database as being copied, asks whether it answers, then sends its dump. It calls
 // begins just before the dump does.
 func (s *databaseSettings) dump(ctx context.Context, ref, engine, database, id string, job transfer.Job, begins func()) (journal.Outcome, error) {
-	container, err := s.database(ctx, ref, engine)
-	if err != nil {
-		return journal.Outcome{}, err
-	}
-	done, err := s.locks.Copy(ctx, strings.TrimPrefix(container.Name, "/"))
-	if errors.Is(err, intentlock.ErrCopying) {
-		return journal.Outcome{}, causeError{cause: causeCopyRunning}
-	}
+	container, done, err := s.copied(ctx, ref, engine)
 	if err != nil {
 		return journal.Outcome{}, err
 	}
@@ -101,7 +96,12 @@ func (s *databaseSettings) dump(ctx context.Context, ref, engine, database, id s
 	if err != nil {
 		return journal.Outcome{}, fmt.Errorf("dump the database: %w", err)
 	}
-	return journal.Outcome{ResourceID: container.ID, Digest: "sha256:" + result.SHA256, Size: result.Size, Parts: result.Parts, Millis: result.Duration.Milliseconds()}, nil
+	return transferOutcome(container.ID, result), nil
+}
+
+// transferOutcome is what the journal keeps of a copy that went well.
+func transferOutcome(container string, result transfer.Result) journal.Outcome {
+	return journal.Outcome{ResourceID: container, Digest: "sha256:" + result.SHA256, Size: result.Size, Parts: result.Parts, Millis: result.Duration.Milliseconds()}
 }
 
 // stream copies what tool prints in the container to archive. It returns no error only when the tool
@@ -169,13 +169,13 @@ func (s *databaseSettings) exitCode(ctx context.Context, id string) (int, error)
 	}
 }
 
-// endDump ends what a dump that failed, or that the agent did not see end, left in the database. Docker
-// cannot stop an exec's process: without this, pg_dump would go on reading for nobody, and keep its
-// locks, which hold up the application's own schema changes. It returns no error only when the engine
-// said that none is left. One that does not answer, or keeps a session, is asked again: only other
-// copies of this server wait meanwhile. After ten minutes, a call that Docker never answered included, the
-// journal tries again when the action comes back.
-func (s *databaseSettings) endDump(ctx context.Context, ref, engine, id string) error {
+// endCopy ends, with script, what a copy that failed, or that the agent did not see end, left in the
+// database. Docker cannot stop an exec's process: without this, pg_dump would go on reading for
+// nobody, and keep its locks, which hold up the application's own schema changes. It returns no error
+// only when the engine said that no session is left. One that does not answer, or keeps a session, is
+// asked again: only other copies of this server wait meanwhile. After ten minutes, a call that Docker
+// never answered included, the journal tries again when the action comes back.
+func (s *databaseSettings) endCopy(ctx context.Context, ref, engine, script string) error {
 	ctx, cancel := context.WithTimeout(ctx, s.closing)
 	defer cancel()
 	for {
@@ -185,14 +185,14 @@ func (s *databaseSettings) endDump(ctx context.Context, ref, engine, id string) 
 		var caused causeError
 		switch {
 		case errors.Is(err, docker.ErrNotFound), errors.Is(err, errForeign), errors.Is(err, errNotDatabase), errors.As(err, &caused) && !paused:
-			return nil // gone or stopped, and the dump with it, or never dumped
+			return nil // gone or stopped, and the copy with it, or never copied
 		case err != nil && !paused:
 			return err
 		}
 		if err == nil {
 			var output string
 			var code int
-			if output, code, err = s.run(ctx, container.ID, postgresClient(), []byte(postgresEndDump(id))); err == nil {
+			if output, code, err = s.run(ctx, container.ID, postgresClient(), []byte(script)); err == nil {
 				err = postgresAnswer(output, code)
 			}
 		}
@@ -202,7 +202,7 @@ func (s *databaseSettings) endDump(ctx context.Context, ref, engine, id string) 
 		select {
 		case <-time.After(s.poll):
 		case <-ctx.Done():
-			return fmt.Errorf("end the dump: %w", errors.Join(err, ctx.Err()))
+			return fmt.Errorf("end the copy: %w", errors.Join(err, ctx.Err()))
 		}
 	}
 }
