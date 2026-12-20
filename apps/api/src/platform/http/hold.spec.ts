@@ -16,7 +16,7 @@ describe('a control plane on hold (ADR 0028, section 3)', () => {
     });
     application.use(holdRequests);
     application.use((incoming: Request, response: Response) => {
-      response.status(200).send(`reached ${incoming.path}`);
+      response.status(200).json({ reached: incoming.path });
     });
     await application.init();
     app = application.getHttpServer() as Server;
@@ -25,7 +25,7 @@ describe('a control plane on hold (ADR 0028, section 3)', () => {
 
   it('answers its health and its readiness, and nothing else', async () => {
     for (const path of ['/api/v1/health', '/api/v1/ready'])
-      await request(app).get(path).expect(200, `reached ${path}`);
+      await request(app).get(path).expect(200, { reached: path });
     await request(app).head('/api/v1/health').expect(200);
     for (const path of [
       '/',
