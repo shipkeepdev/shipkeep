@@ -744,6 +744,38 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/github-app/applications": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listRepositoryConnections"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/github-app/installations": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["checkGithubInstallation"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/github-app/manifests": {
         readonly parameters: {
             readonly query?: never;
@@ -1522,6 +1554,22 @@ export type paths = {
         readonly get?: never;
         readonly put?: never;
         readonly post: operations["previewRepositoryConfig"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/repository/connect": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["connectRepository"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -2858,6 +2906,10 @@ export type components = {
             /** Format: uuid */
             readonly userId: string;
         };
+        readonly CheckGithubInstallationDto: {
+            /** @description The `installation_id` GitHub sent the browser back with: GitHub is asked for it. */
+            readonly installationId: number;
+        };
         readonly ClonedEnvironmentDto: {
             /** @description The copied applications: not deployed, without domains. */
             readonly applications: readonly components["schemas"]["ApplicationDto"][];
@@ -2922,6 +2974,19 @@ export type components = {
             readonly id: string;
             /** @description Single-use EdDSA JWT (SPEC 3.6), valid five minutes. Shown once. */
             readonly token: string;
+        };
+        readonly ConnectedGithubAppDto: {
+            readonly appId: number;
+            /** Format: date-time */
+            readonly createdAt: string;
+            readonly name: string;
+            /** @description The GitHub account the App belongs to. */
+            readonly ownerLogin: string;
+            /** @description The App replaced: it still exists on GitHub, where its owner deletes it. */
+            readonly replaced: components["schemas"]["GithubAppDto"] | null;
+            readonly slug: string;
+            /** @description The App’s page on GitHub. */
+            readonly url: string;
         };
         readonly CreateApiTokenDto: {
             /**
@@ -3430,6 +3495,17 @@ export type components = {
         };
         readonly GithubAppStatusDto: {
             readonly app: components["schemas"]["GithubAppDto"] | null;
+        };
+        readonly GithubInstallationDto: {
+            /** @description The GitHub account the App is installed on. */
+            readonly accountLogin: string;
+            /** @enum {string} */
+            readonly accountType: "User" | "Organization";
+            readonly installationId: number;
+            /** @enum {string} */
+            readonly repositorySelection: "all" | "selected";
+            /** @description Whether GitHub suspends it: the App reaches nothing meanwhile. */
+            readonly suspended: boolean;
         };
         readonly GithubRepositoriesDto: {
             readonly repositories: readonly components["schemas"]["GithubRepositoryDto"][];
@@ -4224,6 +4300,28 @@ export type components = {
              */
             readonly writeMode: "commit" | "pull_request";
         };
+        readonly RepositoryConnectionDto: {
+            readonly branch: string;
+            /** @description False when its installation is gone: it keeps running, and is connected again to deploy from its repository. */
+            readonly connected: boolean;
+            /** Format: uuid */
+            readonly environmentId: string;
+            readonly environmentName: string;
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            /** Format: uuid */
+            readonly projectId: string;
+            readonly projectName: string;
+            /** @description `owner/name`. */
+            readonly repository: string;
+        };
+        readonly RepositoryConnectionListDto: {
+            /** @description At most 500, those to connect again first. */
+            readonly items: readonly components["schemas"]["RepositoryConnectionDto"][];
+            /** @description True when the list stopped at 500. */
+            readonly truncated: boolean;
+        };
         readonly RequestAccountConfirmationDto: {
             /** @enum {string} */
             readonly action: "account.delete";
@@ -4237,7 +4335,7 @@ export type components = {
         };
         readonly RequestConfirmationDto: {
             /** @enum {string} */
-            readonly action: "node.remove" | "node.container.remove" | "application.delete" | "volume.remove" | "database.delete" | "database.restore" | "backup.delete" | "volume_backup.delete" | "volume.restore" | "backup_target.delete" | "organization.delete";
+            readonly action: "node.remove" | "node.container.remove" | "application.delete" | "volume.remove" | "database.delete" | "database.restore" | "backup.delete" | "volume_backup.delete" | "volume.restore" | "backup_target.delete" | "github_app.replace" | "organization.delete";
             /** @description The resource's exact current name, typed by the user. */
             readonly name: string;
             readonly target: string;
@@ -4454,6 +4552,8 @@ export type components = {
             readonly version: string;
         };
         readonly StartGithubAppDto: {
+            /** @description Confirmation token for `github_app.replace` on the App in place (SPEC 3.6): the App GitHub creates then replaces it. Needed when the organization has an App. */
+            readonly confirmation?: string;
             /** @description The GitHub organization, when `owner` is `organization`. */
             readonly githubOrganization?: string;
             /**
@@ -5961,7 +6061,58 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["GithubAppDto"];
+                    readonly "application/json": components["schemas"]["ConnectedGithubAppDto"];
+                };
+            };
+        };
+    };
+    readonly listRepositoryConnections: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RepositoryConnectionListDto"];
+                };
+            };
+        };
+    };
+    readonly checkGithubInstallation: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Exact API origin. */
+                readonly Origin: string;
+                /** @description Session-bound CSRF proof. */
+                readonly "X-Shipkeep-CSRF": string;
+            };
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["CheckGithubInstallationDto"];
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["GithubInstallationDto"];
                 };
             };
         };
@@ -7442,6 +7593,35 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["RepositoryConfigPreviewDto"];
+                };
+            };
+        };
+    };
+    readonly connectRepository: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Exact API origin. */
+                readonly Origin: string;
+                /** @description Session-bound CSRF proof. */
+                readonly "X-Shipkeep-CSRF": string;
+            };
+            readonly path: {
+                readonly applicationId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ApplicationDto"];
                 };
             };
         };

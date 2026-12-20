@@ -5,8 +5,18 @@ import { ValueDecryptionError } from '../../../platform/crypto/envelope';
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import { Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { GithubAppFlow, GithubAppStore } from '../application/ports';
+import type { GithubAppFlow, GithubAppStore, StoredGithubApp } from '../application/ports';
 import type { CreatedGithubApp, GithubAppMetadata } from '../domain/github-app';
+
+import { githubAppLockKey } from './github-app-lock';
+
+const METADATA = {
+  appId: true,
+  slug: true,
+  name: true,
+  ownerLogin: true,
+  createdAt: true,
+} as const;
 
 /**
  * The App's secrets are encrypted with the organization's data key and bound to the App's
@@ -32,7 +42,7 @@ export class PrismaGithubAppStore implements GithubAppStore {
   async find(organizationId: string): Promise<GithubAppMetadata | undefined> {
     const row = await this.database.client.githubApp.findUnique({
       where: { organizationId },
-      select: { appId: true, slug: true, name: true, ownerLogin: true, createdAt: true },
+      select: METADATA,
     });
     return row ? { ...row, appId: Number(row.appId) } : undefined;
   }
@@ -42,6 +52,7 @@ export class PrismaGithubAppStore implements GithubAppStore {
       stateHash: new Uint8Array(flow.stateHash),
       userId: flow.userId,
       expiresAt: flow.expiresAt,
+      replacesAppId: flow.replacesAppId === null ? null : BigInt(flow.replacesAppId),
     };
     await this.database.client.githubAppFlow.upsert({
       where: { organizationId },
@@ -53,7 +64,12 @@ export class PrismaGithubAppStore implements GithubAppStore {
   async flow(organizationId: string): Promise<GithubAppFlow | undefined> {
     const row = await this.database.client.githubAppFlow.findUnique({ where: { organizationId } });
     return row
-      ? { stateHash: new Uint8Array(row.stateHash), userId: row.userId, expiresAt: row.expiresAt }
+      ? {
+          stateHash: new Uint8Array(row.stateHash),
+          userId: row.userId,
+          expiresAt: row.expiresAt,
+          replacesAppId: row.replacesAppId === null ? null : Number(row.replacesAppId),
+        }
       : undefined;
   }
 
@@ -98,16 +114,25 @@ export class PrismaGithubAppStore implements GithubAppStore {
     app: CreatedGithubApp,
     createdBy: string,
     now: Date,
-  ): Promise<GithubAppMetadata | undefined> {
-    // The flow ends with its App: a second completion of the same flow finds nothing to end.
-    const ended = await this.database.client.githubAppFlow.deleteMany({
-      where: {
-        organizationId,
-        stateHash: new Uint8Array(stateHash),
-        userId: createdBy,
-        expiresAt: { gt: now },
-      },
-    });
+  ): Promise<StoredGithubApp | undefined> {
+    // Nothing the previous App sent or was asked is recorded from here on (`holdApp`).
+    await this.database.client
+      .$queryRaw`SELECT pg_advisory_xact_lock(${githubAppLockKey(organizationId)})::text`;
+    const where = {
+      organizationId,
+      stateHash: new Uint8Array(stateHash),
+      userId: createdBy,
+      expiresAt: { gt: now },
+    };
+    const flow = await this.database.client.githubAppFlow.findFirst({ where });
+    if (!flow) return undefined;
+    const replaced =
+      flow.replacesAppId === null
+        ? null
+        : await this.remove(organizationId, flow.replacesAppId, now);
+    // Deleted after the App it replaces, which only this flow lets go. A second completion of the
+    // same flow finds nothing to end.
+    const ended = await this.database.client.githubAppFlow.deleteMany({ where });
     if (ended.count !== 1) return undefined;
     const [privateKeyEnc, webhookSecretEnc, clientSecretEnc] = await Promise.all([
       this.encrypt(organizationId, app.appId, 'private-key', app.privateKey),
@@ -136,11 +161,49 @@ export class PrismaGithubAppStore implements GithubAppStore {
       throw error;
     }
     return {
-      appId: app.appId,
-      slug: app.slug,
-      name: app.name,
-      ownerLogin: app.ownerLogin,
-      createdAt: now,
+      app: {
+        appId: app.appId,
+        slug: app.slug,
+        name: app.name,
+        ownerLogin: app.ownerLogin,
+        createdAt: now,
+      },
+      replaced,
+    };
+  }
+
+  /**
+   * Deletes the App a flow replaces, and marks its installations removed. The rows stay as
+   * tombstones, as for any installation removed, so applications still name theirs.
+   */
+  private async remove(
+    organizationId: string,
+    appId: bigint,
+    now: Date,
+  ): Promise<StoredGithubApp['replaced']> {
+    const app = await this.database.client.githubApp.findFirst({
+      where: { organizationId, appId },
+      select: METADATA,
+    });
+    if (!app) return null;
+    const deleted = await this.database.client.githubApp.deleteMany({
+      where: { organizationId, appId },
+    });
+    if (deleted.count !== 1) throw new Error('The GitHub App to replace could not be deleted.');
+    const active = { organizationId, deletedAt: null };
+    const installations = await this.database.client.githubInstallation.findMany({
+      where: active,
+      orderBy: { installationId: 'asc' },
+      select: { installationId: true },
+    });
+    await this.database.client.githubInstallation.updateMany({
+      where: active,
+      data: { deletedAt: now },
+    });
+    return {
+      ...app,
+      appId: Number(app.appId),
+      installations: installations.map((row) => Number(row.installationId)),
     };
   }
 

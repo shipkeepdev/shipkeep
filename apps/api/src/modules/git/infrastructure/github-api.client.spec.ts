@@ -55,6 +55,42 @@ describe('GitHub REST API as the App', () => {
     ).toThrow(ServiceUnavailableException);
   });
 
+  it('asks GitHub about an installation as the App, and takes its answer alone (#844)', async () => {
+    const now = new Date('2026-12-20T10:00:00Z');
+    const answer = (overrides: object = {}) => ({
+      id: 7,
+      app_id: 929292,
+      account: { login: 'acme-corp', type: 'Organization' },
+      repository_selection: 'all',
+      updated_at: '2026-12-20T09:00:00Z',
+      suspended_at: null,
+      ...overrides,
+    });
+    const ask = (reply: () => Response, id = 7) => {
+      const { client, calls } = github(reply);
+      return { calls, read: client.installation(new Secret('jwt'), 929292, id, now) };
+    };
+    const found = ask(() => json(200, answer()));
+    expect(await found.read).toMatchObject({ installationId: 7, repositorySelection: 'all' });
+    expect(found.calls[0]?.url).toBe('https://api.github.com/app/installations/7');
+    // Another App's installation is a 404, as one that never was.
+    expect(await ask(() => json(404, { message: 'Not Found' })).read).toBeUndefined();
+    // The key no longer signs for an App: replacing it is the way out, not trying again.
+    await expect(ask(() => json(401, { message: 'secret detail' })).read).rejects.toMatchObject({
+      code: 'github_app_refused',
+    });
+    for (const wrong of [answer({ app_id: 1 }), answer({ id: 8 }), [], 'text'])
+      await expect(ask(() => json(200, wrong as object)).read).rejects.toThrow(
+        'GitHub could not be reached',
+      );
+    // Never in a URL: an identifier that is not one.
+    for (const id of [0, -7, 1.5, Number.NaN, 2 ** 60]) {
+      const { calls, read } = ask(() => json(200, answer()), id);
+      expect(await read).toBeUndefined();
+      expect(calls).toEqual([]);
+    }
+  });
+
   it('asks for an installation token with the scope a call needs', async () => {
     const { client, calls } = github(() =>
       json(201, { token: token.expose(), expires_at: '2026-11-25T13:00:00Z' }),

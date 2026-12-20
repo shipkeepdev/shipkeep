@@ -504,6 +504,8 @@ model GithubAppFlow {
   stateHash      Bytes        @map("state_hash")
   userId         String       @map("user_id") @db.Uuid
   expiresAt      DateTime     @map("expires_at") @db.Timestamptz(6)
+  /// The App this flow replaces, confirmed by the owner who started it; null for a first App.
+  replacesAppId  BigInt?      @map("replaces_app_id")
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 

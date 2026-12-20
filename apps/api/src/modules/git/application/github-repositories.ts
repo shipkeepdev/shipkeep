@@ -45,6 +45,12 @@ export class GithubRepositories {
     private readonly access: TenantAccess,
   ) {}
 
+  /** The installations or their repositories changed: the next listing asks GitHub again. */
+  forget(organizationId: string): void {
+    for (const key of this.cache.keys())
+      if (key.startsWith(`${organizationId}:`)) this.cache.delete(key);
+  }
+
   async list(
     context: SecurityContext,
     organizationId: string,

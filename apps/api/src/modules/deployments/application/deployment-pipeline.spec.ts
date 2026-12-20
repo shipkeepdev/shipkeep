@@ -382,6 +382,8 @@ function world(
       writtenChange: () => Promise.reject(new Error('no repository')),
       buildAccess: () => Promise.reject(new Error('no repository')),
       revoke: () => Promise.reject(new Error('no repository')),
+      installations: () => Promise.resolve([]),
+      locate: () => Promise.reject(new Error('no repository')),
     },
     { issue: () => Promise.reject(new Error('no grant')) } as unknown as RegistryGrants,
     'cp.example.com',

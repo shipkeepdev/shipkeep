@@ -13,6 +13,7 @@ import { TenantAccessModule } from '../organizations/tenant-access.module';
 import { ApplicationCommands } from './application/application-commands';
 import { ConfigChangeOperation } from './application/config-change-operation';
 import { RepositoryConfigs } from './application/repository-configs';
+import { RepositoryConnections } from './application/repository-connections';
 import { ApplicationConfirmationTarget } from './application/application-confirmation-target';
 import { DomainCertificates } from './application/domain-certificates';
 import { EnvironmentClone } from './application/environment-clone';
@@ -45,6 +46,7 @@ import { ApplicationController } from './interface/application.controller';
   providers: [
     ApplicationCommands,
     RepositoryConfigs,
+    RepositoryConnections,
     ConfigChangeOperation,
     EnvironmentClone,
     ApplicationConfirmationTarget,

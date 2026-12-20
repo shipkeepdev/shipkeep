@@ -1,3 +1,4 @@
+import { ServiceUnavailableException } from '@nestjs/common';
 import { Secret } from '@shipkeep/domain';
 import { describe, expect, it } from 'vitest';
 
@@ -635,5 +636,75 @@ describe("a change of a Git application's file, written to its repository (#214)
       ).rejects.toThrow('lapse');
       expect([fallback.branches, fallback.pulls]).toEqual([[], []]);
     });
+  });
+});
+
+describe('finding the installation that reaches a repository now (#844)', () => {
+  /** Installations in place, and what GitHub says of repository 70 for each. */
+  function reached(answers: Record<number, 'reaches' | 'not included' | 'no answer'>) {
+    const revoked: string[] = [];
+    const scopes: TokenScope[] = [];
+    const ids = Object.keys(answers).map(Number);
+    const github = {
+      appJwt: () => new Secret('jwt'),
+      installationToken: (_jwt: Secret, id: number, scope: TokenScope) => {
+        scopes.push(scope);
+        if (answers[id] === 'no answer') return Promise.reject(new ServiceUnavailableException());
+        return Promise.resolve(
+          answers[id] === 'reaches'
+            ? { token: new Secret(`ghs_token_${String(id)}`), expiresAt: new Date() }
+            : undefined,
+        );
+      },
+      repository: (_token: Secret, installationId: number, id: number) =>
+        Promise.resolve({
+          installationId,
+          id,
+          fullName: 'acme-corp/renamed',
+          defaultBranch: 'main',
+          private: true,
+        }),
+      revoke: (token: Secret) => {
+        revoked.push(token.expose());
+        return Promise.resolve(true);
+      },
+    } as unknown as GithubApi;
+    const store = {
+      credentials: () => Promise.resolve({ appId: 1, privateKey: new Secret('key') }),
+      activeInstallations: () => Promise.resolve(ids),
+    } as unknown as GithubAppStore;
+    const transaction: GitTransaction = { runTenant: (_organization, work) => work() };
+    return { sources: new GithubSources(store, github, transaction), revoked, scopes };
+  }
+
+  it('asks each installation for that repository alone, and revokes the token it read with', async () => {
+    const { sources, revoked, scopes } = reached({ 7: 'not included', 8: 'reaches', 9: 'reaches' });
+    expect(await sources.locate('org', 70)).toEqual({
+      installationId: 8,
+      fullName: 'acme-corp/renamed',
+    });
+    expect(revoked).toEqual(['ghs_token_8']);
+    expect(scopes).toEqual(
+      Array(2).fill({
+        repositoryIds: [70],
+        permissions: { contents: 'read', metadata: 'read' },
+      }),
+    );
+  });
+
+  it('says that no installation reaches it, unless one did not answer', async () => {
+    await expect(reached({}).sources.locate('org', 70)).rejects.toMatchObject({
+      code: 'github_repository_unavailable',
+    });
+    await expect(reached({ 7: 'not included' }).sources.locate('org', 70)).rejects.toMatchObject({
+      code: 'github_repository_unavailable',
+    });
+    // GitHub's silence about one is not a refusal, and does not hide another that reaches it.
+    await expect(
+      reached({ 7: 'no answer', 8: 'not included' }).sources.locate('org', 70),
+    ).rejects.toThrow(ServiceUnavailableException);
+    expect(await reached({ 7: 'no answer', 8: 'reaches' }).sources.locate('org', 70)).toMatchObject(
+      { installationId: 8 },
+    );
   });
 });
