@@ -58,8 +58,11 @@ func startContainer(engine Engine, intents Intents, locks *intentlock.Locks, act
 			if err := engine.StartContainer(ctx, container.ID); err != nil {
 				return journal.Outcome{}, fmt.Errorf("start container: %w", err)
 			}
-			if err := setIntent(ctx, intents, container, true); err != nil {
-				return journal.Outcome{}, err
+			// The agent starts again what it noted as running: never the container of a restore test.
+			if !isScratch(container.Config.Labels) {
+				if err := setIntent(ctx, intents, container, true); err != nil {
+					return journal.Outcome{}, err
+				}
 			}
 			return journal.Outcome{ResourceID: container.ID}, nil
 		},

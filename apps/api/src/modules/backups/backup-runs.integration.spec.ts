@@ -156,6 +156,7 @@ describe('the runs of a backup with PostgreSQL', () => {
                       sizeBytes: BigInt(SENT.reduce((total, size) => total + size)),
                       sha256: SHA256,
                       parts: SENT.length,
+                      tables: 42,
                     },
                   },
                 },
@@ -219,12 +220,45 @@ describe('the runs of a backup with PostgreSQL', () => {
     });
     expect([...storage.archives]).toEqual([[target?.objectKey, 16 * MiB + 5]]);
     expect(storage.unfinished.size).toBe(0);
+    // What a restore test compares with, when a schedule asks for one: no schedule made this backup.
+    const { rows } = await admin.query('SELECT tables FROM backups WHERE id = $1', [id]);
+    expect(rows).toEqual([{ tables: '42' }]);
+    expect(await testsWaiting()).toEqual([]);
     expect(await audited(id)).toEqual([
       'database.backup_requested',
       'backup.upload_started',
       'backup.upload_completed',
       'database.backup_succeeded',
     ]);
+  });
+
+  const testsWaiting = async () =>
+    (
+      await admin.query<{ id: string }>(
+        `SELECT data->>'backupId' AS id FROM shipkeep_jobs.job
+         WHERE name = 'backup-run' AND state = 'created' AND data->>'test' = 'true'`,
+      )
+    ).rows.map(({ id }) => id);
+
+  it('has its restore test looked at when a schedule asked for it, with its success', async () => {
+    await fixture
+      .post(`${fixture.environment}/databases/${databaseId}/backup-schedule`, 'owner', {
+        cron: '0 3 * * *',
+        restoreTests: true,
+      })
+      .expect(204);
+    const id = await ask();
+    await admin.query(
+      'UPDATE backups SET scheduled = true, schedule_id = (SELECT id FROM backup_schedules) WHERE id = $1',
+      [id],
+    );
+    await run(id);
+    expect(await testsWaiting()).toEqual([]);
+    await serve();
+    expect(await run(id)).toBeUndefined();
+    expect(await testsWaiting()).toEqual([id]);
+    await admin.query('DELETE FROM backup_schedules');
+    await admin.query("DELETE FROM shipkeep_jobs.job WHERE data->>'test' = 'true'");
   });
 
   it('keeps its random bytes encrypted, and no secret or address in what it records', async () => {

@@ -206,8 +206,9 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
     expect(texts()[0]).toContain('"objectKey":"a/b"');
   });
 
-  it('and so does the key of a restore, which an expired one is not sent again for', async () => {
+  it('and so do the key and the password of a restore, and an expired one is not sent again', async () => {
     const identity = 'AGE-SECRET-KEY-PQ-1FAKE';
+    const password = 'fakePasswordOfLettersAndDigits0123456789abc';
     const line = `shipkeep-backup 1 ${ACTION} postgresql-18 ${'c'.repeat(64)}`;
     const restore = {
       ...record,
@@ -220,6 +221,7 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
             value: {
               containerId: 'sk-billing-db',
               database: 'app',
+              login: { name: 'app', password },
               s3Target: { objectKey: 'a/b', identity, firstLine: line },
             },
           },
@@ -235,6 +237,7 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
     expect(texts()).toHaveLength(2);
     for (const text of texts()) {
       expect(text).not.toContain(identity);
+      expect(text).not.toContain(password);
       expect(text).not.toContain('c'.repeat(64));
       expect(text).toContain('"objectKey":"a/b"');
     }

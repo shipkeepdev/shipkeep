@@ -269,6 +269,57 @@ describe('the rotation of a database password with PostgreSQL', () => {
     expect(await agent()).toEqual({ outcome: 'done', sets: [] });
   });
 
+  it('cuts during an ordinary rotation, once its server has done what that one asked', async () => {
+    const [{ name: leaked }] = await logins();
+    const given = leaked === 'app' ? 'app_2' : 'app';
+    await rotate().expect(200);
+    expect(await run()).toBe('wait');
+    const [{ password: never }] = await logins();
+    expect((await rotate({ immediately: true }).expect(200)).body).toMatchObject({
+      state: 'rotating',
+    });
+    // One leak, one cut: what comes after it did not leak.
+    for (const body of [{}, { immediately: true }])
+      expect((await rotate(body).expect(409)).body).toMatchObject({ code: 'database_busy' });
+
+    // The engine was asked to take both. Asked to cut meanwhile, it might do that one last.
+    expect(await run()).toBe('wait');
+    const identity = { organizationId: fixture.organizationId, nodeId, serial: '' };
+    expect(await fixture.app.get(AgentActions).deliverable(identity, new Set())).toHaveLength(1);
+    expect(await agent()).toEqual({ outcome: 'wait', sets: [[given, leaked], ['app_3']] });
+    const after = await logins();
+    expect(after).toMatchObject([{ name: 'app_3', retiredAt: null }]);
+    expect(after[0].password.expose()).not.toBe(never.expose());
+    const [deployment] = await asked();
+    await ends(deployment.application_id, deployment.id, deployment.release_id);
+    expect(await agent()).toEqual({ outcome: 'done', sets: [] });
+    expect(await read()).toMatchObject({ state: 'running', rotationFailure: null });
+  });
+
+  it('cuts after the applications were asked to take the new password, which leaked too', async () => {
+    await rotate().expect(200);
+    await agent();
+    expect(await logins()).toHaveLength(2);
+    const [first] = await asked();
+    const placed = new Date();
+    await rotate({ immediately: true }).expect(200);
+    // Both passwords go, and the deployment under way ends before another one starts.
+    expect(await agent()).toEqual({ outcome: 'wait', sets: [['app_2']] });
+    expect(await logins()).toHaveLength(1);
+    expect(await asked()).toEqual([first]);
+    // Its containers were made with the password of before the cut.
+    await ends(first.application_id, first.id, first.release_id);
+    await admin.query('UPDATE allocations SET created_at = $1 WHERE release_id = $2', [
+      placed,
+      first.release_id,
+    ]);
+    expect((await agent()).sets).toEqual([]);
+    const [again] = await asked();
+    expect(again.id).not.toBe(first.id);
+    await ends(again.application_id, again.id, again.release_id);
+    expect(await agent()).toEqual({ outcome: 'done', sets: [] });
+  });
+
   it('is audited without a password', async () => {
     const events = await auditLog().findMany({
       where: { targetId: login.databaseId, action: { contains: 'rotat' } },
@@ -284,9 +335,48 @@ describe('the rotation of a database password with PostgreSQL', () => {
         'rotated',
         'rotation_incomplete',
         'rotated',
-      ].flatMap((end) => ['database.rotate_requested', `database.${end}`]),
+      ]
+        .flatMap((end) => ['rotate_requested', end])
+        .concat(
+          // One cut each: both rotations it took the place of were asked, and it alone ended.
+          ['rotate_requested', 'rotate_requested', 'rotated'],
+          ['rotate_requested', 'rotate_requested', 'rotated'],
+        )
+        .map((action) => `database.${action}`),
     );
     const everything = JSON.stringify(await auditLog().findMany());
     for (const { password } of await logins()) expect(everything).not.toContain(password.expose());
+  });
+
+  it('gives MySQL and MariaDB a second password for the same login', async () => {
+    for (const engine of ['mysql', 'mariadb']) {
+      const created = await fixture
+        .post(`${fixture.environment}/databases`, 'owner', { name: `shop-${engine}`, engine })
+        .expect(201);
+      const { id, port } = created.body as { id: string; port: number };
+      expect(port).toBe(3306);
+      path = `${fixture.environment}/databases/${id}`;
+      login = { ...login, databaseId: id };
+      expect(await agent()).toEqual({ outcome: 'done', sets: [['app']] });
+      const [old] = await logins();
+
+      await rotate().expect(200);
+      const passwords: string[][] = [];
+      const watching = await agent((action) => {
+        if (action.case === 'configureDatabase')
+          passwords.push(action.value.logins.map(({ password }) => password));
+        return undefined;
+      });
+      expect(watching).toEqual({ outcome: 'done', sets: [['app', 'app'], ['app']] });
+      const [now] = await logins();
+      // The new one first, as the engine makes it the login's own, then the new one alone.
+      expect(passwords).toEqual([
+        [now.password.expose(), old.password.expose()],
+        [now.password.expose()],
+      ]);
+      await rotate({ immediately: true }).expect(200);
+      expect(await agent()).toEqual({ outcome: 'done', sets: [['app']] });
+      expect((await logins())[0].password.expose()).not.toBe(now.password.expose());
+    }
   });
 });
