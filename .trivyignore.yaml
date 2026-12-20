@@ -25,6 +25,13 @@ vulnerabilities:
       busybox httpd information disclosure in the Alpine base of the caddy image, which never runs
       busybox's httpd. Fixed in Alpine, not yet in the caddy image.
     expired_at: 2026-12-30
+  # busybox's shell, published on 2026-12-20. Caddy starts without a shell, and its service has no
+  # health check that would run one.
+  - id: CVE-2026-38754
+    statement: >-
+      Heap overflow in the word splitting of busybox's shell, in the Alpine base of the caddy image,
+      which runs only Caddy and never a shell. Fixed in Alpine, not yet in the caddy image.
+    expired_at: 2026-12-30
   # busybox's wget (FTP resume heap overflow, found 2026-12-18) in the Alpine base of the caddy and
   # registry images. No caddy or registry image published upstream has the fixed busybox yet:
   # registry:3.1.4, rebuilt on 2026-12-17, still carries 1.38.0-r9. Both containers run only their
@@ -57,6 +64,13 @@ vulnerabilities:
   # TLS handshake, its connection policies convert the client's SNI with idna.ToASCII when it is not
   # ASCII (asciiServerNameForMatch, caddytls), before any policy applies. The caddy scan fails on it
   # until a Caddy release carries x/net 0.64.0 and Go 1.26.12 or 1.27.5.
+  - id: CVE-2026-97050
+    paths:
+      - 'usr/bin/caddy'
+    statement: >-
+      Memory spent on error values while decoding crafted JSON (encoding/json). This Caddy decodes
+      its own configuration and the answers of its certificate authority, never a visitor's JSON.
+    expired_at: 2026-12-30
   - id: CVE-2026-97047
     paths:
       - 'usr/bin/caddy'
