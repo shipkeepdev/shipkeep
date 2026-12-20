@@ -38,6 +38,10 @@ const (
 // ErrNotFound reports a missing network, image or volume.
 var ErrNotFound = errors.New("docker resource not found")
 
+// ErrConflict reports a request the daemon refuses in the resource's present state, such as the
+// removal of a volume that a container mounts. The daemon's message stays here.
+var ErrConflict = errors.New("status 409")
+
 // Causes a failed pull can be given. The list is closed: what the agent reports about a failed
 // pull names one of them, or nothing (SPEC 3.4).
 const (
@@ -306,7 +310,8 @@ func (c *Client) CreateVolume(ctx context.Context, name string, labels map[strin
 	return c.do(ctx, http.MethodPost, "/volumes/create", body, &Volume{})
 }
 
-// RemoveVolume removes the volume named name. It fails if a container still uses it.
+// RemoveVolume removes the volume named name. ErrConflict when a container still uses it, stopped
+// or not: the daemon never takes a volume from a container.
 func (c *Client) RemoveVolume(ctx context.Context, name string) error {
 	return c.do(ctx, http.MethodDelete, "/volumes/"+url.PathEscape(name), nil, nil)
 }
@@ -435,6 +440,8 @@ func (c *Client) requestUpTo(ctx context.Context, limit int, client *http.Client
 	switch {
 	case response.StatusCode == http.StatusNotFound:
 		return ErrNotFound
+	case response.StatusCode == http.StatusConflict:
+		return fmt.Errorf("docker %s: %w", method, ErrConflict)
 	case response.StatusCode == http.StatusNotModified:
 		// Start of a running or stop of a stopped container: already in the wanted state.
 		return nil

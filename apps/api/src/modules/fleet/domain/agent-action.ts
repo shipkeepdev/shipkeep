@@ -119,6 +119,7 @@ export const ACTION_REASONS = [
   'image_volume_undeclared',
   'egress_unguarded',
   'container_name_taken',
+  'volume_in_use',
   'volume_missing',
   'upgrade_dev_build',
   'upgrade_not_newer',
@@ -131,6 +132,17 @@ export const ACTION_REASONS = [
   'builder_unavailable',
   'database_not_ready',
   'database_missing',
+  'copy_running',
+  'dump_failed',
+  'copy_interrupted',
+  'storage_refused',
+  'storage_full',
+  'storage_unreachable',
+  'storage_untrusted',
+  'storage_address_refused',
+  'transfer_unsigned',
+  'transfer_refused',
+  'archive_too_large',
   'unknown',
 ] as const;
 export type ActionReason = (typeof ACTION_REASONS)[number];
@@ -152,6 +164,7 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   'the image declares a volume the configuration does not mount': 'image_volume_undeclared',
   "the server's Docker does not go through its egress proxy": 'egress_unguarded',
   'a container with this name already exists on the server': 'container_name_taken',
+  'a container on the server still uses the volume': 'volume_in_use',
   'the volume is not on the server any more': 'volume_missing',
   // Why an UpgradeAgent was refused or failed (ADR 0028).
   'a development build of the agent is not upgraded': 'upgrade_dev_build',
@@ -170,6 +183,19 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   // Why a ConfigureDatabase failed (ADR 0038).
   'the database does not accept connections': 'database_not_ready',
   'the database does not exist in its container': 'database_missing',
+  // Why a stop or a removal was refused (ADR 0038).
+  'a backup or a restore of it is running': 'copy_running',
+  // Why a backup failed (ADR 0038, agent/internal/transfer).
+  "the database's dump failed": 'dump_failed',
+  'the agent stopped during the backup or the restore': 'copy_interrupted',
+  'the storage refused the backup': 'storage_refused',
+  'no space in the bucket': 'storage_full',
+  'the storage does not answer': 'storage_unreachable',
+  "the storage's certificate is not trusted by the server": 'storage_untrusted',
+  'the storage is not at an address this server may reach': 'storage_address_refused',
+  "the control plane gave no address for the backup's parts": 'transfer_unsigned',
+  "the control plane refused the backup's parts, or signed other ones": 'transfer_refused',
+  'the backup does not fit in the parts of one upload': 'archive_too_large',
 };
 /** The causes of a failed step: the only reasons an undone (compensated) action is given. */
 const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
@@ -181,6 +207,7 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'image_volume_undeclared',
   'egress_unguarded',
   'container_name_taken',
+  'volume_in_use',
   'volume_missing',
   'upgrade_dev_build',
   'upgrade_not_newer',
@@ -193,6 +220,17 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'builder_unavailable',
   'database_not_ready',
   'database_missing',
+  'copy_running',
+  'dump_failed',
+  'copy_interrupted',
+  'storage_refused',
+  'storage_full',
+  'storage_unreachable',
+  'storage_untrusted',
+  'storage_address_refused',
+  'transfer_unsigned',
+  'transfer_refused',
+  'archive_too_large',
 ]);
 
 /**

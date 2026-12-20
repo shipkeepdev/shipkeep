@@ -399,6 +399,9 @@ describe('external operations with PostgreSQL', () => {
     await expect(insert('shell_command', 'pending', null, false)).rejects.toThrow(/kind_check/);
     // A repository configuration change is one (#600).
     await insert('repository_config_change', 'pending', null, false);
+    // So are the changes of a backup in its bucket (#229).
+    for (const kind of ['backup_upload_start', 'backup_upload_completion', 'backup_removal'])
+      await insert(kind, 'pending', null, false);
     await expect(insert('registry_tag_deletion', 'done', null, false)).rejects.toThrow(
       /state_check/,
     );

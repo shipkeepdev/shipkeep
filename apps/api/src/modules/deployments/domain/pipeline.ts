@@ -50,6 +50,13 @@ export type StepState =
   | 'expired';
 
 /** What the pipeline observed for one of its agent actions. */
+/** An archive as its server sent it, encrypted: its size, its SHA-256 and its parts. */
+export interface SentArchive {
+  readonly sizeBytes: number;
+  readonly sha256: string;
+  readonly parts: number;
+}
+
 export interface StepOutcome {
   readonly state: StepState;
   readonly containerId?: string;
@@ -57,11 +64,15 @@ export interface StepOutcome {
   readonly exitCode?: number;
   /** The manifest a build pushed (ADR 0030). */
   readonly imageDigest?: string;
+  /** The archive a backup sent to its bucket (ADR 0038). */
+  readonly transfer?: SentArchive;
   /**
    * Why an unsuccessful action ended as it did, as a code. The text an agent sent never comes
    * this far: a deployment's failure message is built from the code.
    */
   readonly reason?: ActionReason | null;
+  /** When its action ended. */
+  readonly endedAt?: Date;
 }
 
 export interface PipelineContext {

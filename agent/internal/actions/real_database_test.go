@@ -42,6 +42,25 @@ func (a *realAgent) printed(update *agentv1.ActionUpdate) string {
 	return strings.Join(lines, "\n")
 }
 
+// createDatabase creates, and does not start, a managed PostgreSQL of major with the database `app`, as
+// the control plane will: an administrator's password that nobody knows. Its server logs all it can.
+func (a *realAgent) createDatabase(major, name, host string) string {
+	a.t.Helper()
+	version, volume := postgresImages[major], name+"-data"
+	a.forget([]string{name}, []string{volume})
+	a.prepare()
+	a.must("pull", &agentv1.ActionRequest{Action: &agentv1.ActionRequest_PullImage{PullImage: &agentv1.PullImage{ImageRef: version.image}}}, 5*time.Minute)
+	a.must("ensure volume", &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureVolume{EnsureVolume: &agentv1.EnsureVolume{Name: volume}}}, time.Minute)
+	return a.must("create", itCreate(&agentv1.ContainerSpec{
+		Name: name, ImageRef: version.image, Network: itNetwork, NetworkAliases: []string{host}, ShmBytes: 128 << 20,
+		DatabaseEngine: agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+		Env:            []*agentv1.EnvVar{{Name: "POSTGRES_PASSWORD_FILE", Value: "/proc/sys/kernel/random/uuid"}, {Name: "POSTGRES_DB", Value: "app"}},
+		Command:        []string{"postgres", "-c", "log_statement=all", "-c", "log_min_duration_statement=0"},
+		Mounts:         []*agentv1.Mount{{ContainerPath: version.data, Source: &agentv1.Mount_VolumeName{VolumeName: volume}}},
+		Resources:      &agentv1.Resources{CpuMillis: 1000, MemoryBytes: 512 << 20},
+	}), time.Minute).GetResult().GetContainerId()
+}
+
 // insideDatabase runs psql as the administrator inside the container, as a person does from the
 // terminal, and returns what it printed.
 func (a *realAgent) insideDatabase(ctx context.Context, container string, args ...string) string {
@@ -74,20 +93,9 @@ func TestRealPostgreSQLHasExactlyTheLoginsOfItsSet(t *testing.T) {
 			probe := newRealAgent(t, nil)
 			handler := DockerHandlers(probe.engine, acceptAll{}, probe.store, WithDatabases(DockerExec(probe.engine)))["configure_database"]
 			agent := newRealAgent(t, map[string]Handler{"configure_database": handler})
-			name, client, volume, host := "sk-it-pg"+major+"-r1-0", "sk-it-pg"+major+"-client", "sk-it-pg"+major+"-data", "it-pg"+major+".it.shop.internal"
-			agent.forget([]string{name, client}, []string{volume})
-			agent.prepare()
-			agent.must("pull", &agentv1.ActionRequest{Action: &agentv1.ActionRequest_PullImage{PullImage: &agentv1.PullImage{ImageRef: version.image}}}, 5*time.Minute)
-			agent.must("ensure volume", &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureVolume{EnsureVolume: &agentv1.EnsureVolume{Name: volume}}}, time.Minute)
-			id := agent.must("create", itCreate(&agentv1.ContainerSpec{
-				Name: name, ImageRef: version.image, Network: itNetwork, NetworkAliases: []string{host}, ShmBytes: 128 << 20,
-				DatabaseEngine: agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
-				// An administrator's password that nobody knows, and a server that logs all it can.
-				Env:       []*agentv1.EnvVar{{Name: "POSTGRES_PASSWORD_FILE", Value: "/proc/sys/kernel/random/uuid"}, {Name: "POSTGRES_DB", Value: "app"}},
-				Command:   []string{"postgres", "-c", "log_statement=all", "-c", "log_min_duration_statement=0"},
-				Mounts:    []*agentv1.Mount{{ContainerPath: version.data, Source: &agentv1.Mount_VolumeName{VolumeName: volume}}},
-				Resources: &agentv1.Resources{CpuMillis: 1000, MemoryBytes: 512 << 20},
-			}), time.Minute).GetResult().GetContainerId()
+			name, client, host, id := "sk-it-pg"+major+"-r1-0", "sk-it-pg"+major+"-client", "it-pg"+major+".it.shop.internal", ""
+			agent.forget([]string{client}, nil)
+			id = agent.createDatabase(major, name, host)
 			configure := func(database string, pairs ...string) *agentv1.ActionUpdate {
 				return agent.send(&agentv1.ActionRequest{Action: &agentv1.ActionRequest_ConfigureDatabase{ConfigureDatabase: &agentv1.ConfigureDatabase{
 					Engine: agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL, ContainerId: name, Database: database, Logins: logins(pairs...),
