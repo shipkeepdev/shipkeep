@@ -417,6 +417,12 @@ func TestMongoFindsItsKeyBeforeItStarts(t *testing.T) {
 	if !succeeded(update) || header == nil || header.Mode != 0o400 || header.Uid != 999 || header.Gid != 999 {
 		t.Fatalf("%v, written %+v", update, host.files)
 	}
+	// The shell of its image tells MongoDB who runs it, and logs what it is asked, unless told not to.
+	settings := update.GetResult().GetContainerId() + ":/etc/mongosh.conf"
+	if header := host.files[settings]; header == nil || header.Mode != 0o644 || header.Uid != 0 ||
+		string(host.data[settings]) != "mongosh:\n  enableTelemetry: false\n  disableLogging: true\n" {
+		t.Fatalf("the shell's settings: %+v, %q", header, host.data[settings])
+	}
 	first := host.data[place]
 	if raw, err := base64.StdEncoding.DecodeString(string(first)); err != nil || len(raw) != 756 || len(first) > 1024 {
 		t.Fatalf("a key of %d characters: %v", len(first), err)

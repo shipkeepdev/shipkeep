@@ -261,6 +261,7 @@ describe('backups of volumes in Chromium', () => {
       const dialog = page.getByRole('alertdialog');
       await readable(page);
       await dialog.getByRole('textbox', { name: 'Volume name' }).fill('uploads');
+      await dialog.locator('button[type=submit]:enabled').waitFor();
       await page.keyboard.press('Enter');
       await dialog.waitFor({ state: 'detached' });
       await expect.poll(() => history.getByRole('listitem').count()).toBe(1);
@@ -295,6 +296,7 @@ describe('backups of volumes in Chromium', () => {
       await panel.getByText('visitors see its maintenance page', { exact: false }).waitFor();
       await readable(page);
       await panel.getByRole('textbox', { name: /^Type this name to confirm/ }).fill('files');
+      await panel.locator('button[type=submit]:enabled').waitFor();
       await page.keyboard.press('Enter');
       await page.getByRole('heading', { name: 'Deployment #2', level: 1 }).waitFor();
       await page.goto(storage);
