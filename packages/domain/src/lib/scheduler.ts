@@ -27,6 +27,11 @@ export interface SchedulableNode {
   /** Ids of the volumes stored on the node. */
   readonly volumes: readonly string[];
   /**
+   * The workload would not reach a managed database it refers to from the node (ADR 0038): the
+   * database is on another one, and no private network joins them.
+   */
+  readonly databasesUnreachable?: boolean;
+  /**
    * Free disk the node last reported, in bytes (ADR 0022); undefined when it reported none, in
    * which case its disk is not checked.
    */
@@ -96,6 +101,7 @@ export type PlacementRejection =
   | 'ports'
   | 'volume'
   | 'volumes_split'
+  | 'databases'
   | 'addresses'
   | 'private_network';
 
@@ -113,6 +119,8 @@ export function describeRejection(code: PlacementRejection, nodeName: string): s
       return `${nodeName} holds none of the workload's volumes`;
     case 'volumes_split':
       return `${nodeName} holds only some of the workload's volumes, which must all be on one server`;
+    case 'databases':
+      return `${nodeName} does not reach the databases the workload refers to`;
     case 'cpu':
       return `${nodeName} does not have enough free CPU`;
     case 'memory':
@@ -234,6 +242,7 @@ function reject(
   const volumes = request.volumes ?? [];
   const stored = volumes.filter((volume) => node.volumes.includes(volume)).length;
   if (stored < volumes.length) return stored === 0 ? 'volume' : 'volumes_split';
+  if (node.databasesUnreachable === true) return 'databases';
   if (node.status !== 'ready') return 'not_ready';
   if (!request.architectures.includes(node.architecture)) return 'architecture';
   if (Object.entries(request.labels).some(([key, value]) => node.labels[key] !== value))

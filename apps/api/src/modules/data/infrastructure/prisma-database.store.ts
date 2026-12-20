@@ -87,6 +87,12 @@ export class PrismaDatabaseStore implements DatabaseStore {
     return this.read({ organizationId, projectId, environmentId }, MAX_LISTED);
   }
 
+  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]> {
+    const { organizationId, projectId, environmentId } = target;
+    const name = { in: [...names] };
+    return this.read({ organizationId, projectId, environmentId, name }, names.length);
+  }
+
   async move(
     database: Parameters<DatabaseStore['move']>[0],
     to: Parameters<DatabaseStore['move']>[1],

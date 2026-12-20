@@ -130,8 +130,9 @@ export function volumesNotThere(): ConflictError {
   );
 }
 
-/** What a server that holds the volumes lacks, in words; others keep their own explanation. */
-const LACKS: Partial<Record<PlacementRejection, string>> = {
+/** What the one server an application can run on lacks, in words; others keep their own. */
+export const LACKS: Partial<Record<PlacementRejection, string>> = {
+  volume: 'the volumes of the application are on another one',
   not_ready: 'it is not ready',
   cpu: 'not enough free CPU',
   memory: 'not enough free memory',

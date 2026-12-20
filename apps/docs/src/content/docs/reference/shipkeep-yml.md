@@ -289,7 +289,7 @@ Five-field cron expression.
 
 **Type:** list of object, at most 20 items.
 
-> Refused for now: managed databases are planned. An empty list is accepted.
+> Each entry gives the application the connection string of a managed database of its environment. The database must exist and run when you deploy. Unless the servers are joined by the private network, the application runs on the server of its databases.
 
 ### `databases[].ref`
 
@@ -301,7 +301,9 @@ Managed database in the same environment.
 
 **Type:** string, matches `^[A-Z_][A-Z0-9_]*$`, at most 256 characters. **Required.**
 
-Secret name that receives the connection string.
+Environment variable that receives the connection string of the database.
+
+> Shipkeep sets this variable, so the name must not be in `env` or `secrets` too. Its value is hidden in the logs, like a secret.
 
 ## `previews`
 

@@ -51,6 +51,7 @@ const FRENCH: readonly (readonly [RegExp, (match: RegExpExecArray) => string | n
     () =>
       'doit être 1 avec des volumes : deux conteneurs qui écrivent dans les mêmes fichiers les corrompraient',
   ],
+  [/^is already declared in (env|secrets|databases)$/, (m) => `est déjà une variable de ${m[1]}`],
   [
     /^must be at most the interval, (\w+) by default$/,
     (m) => `doit être au plus l'intervalle, ${m[1]} par défaut`,

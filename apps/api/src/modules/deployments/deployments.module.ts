@@ -6,6 +6,7 @@ import { AgentActions } from '../fleet/application/agent-actions';
 import { FleetModule } from '../fleet/fleet.module';
 import { AppsModule } from '../apps/apps.module';
 import { GitModule } from '../git/git.module';
+import { ConnectionsModule } from '../data/connections.module';
 import { ConfirmationsModule } from '../confirmations/confirmations.module';
 import { IdentityModule } from '../identity/identity.module';
 import { OperationsModule } from '../operations/operations.module';
@@ -80,6 +81,8 @@ import { LegalModule } from '../legal/legal.module';
     ConfirmationsModule,
     RegistriesModule,
     OperationsModule,
+    // The databases a configuration refers to (ADR 0038).
+    ConnectionsModule,
   ],
   controllers: [DeploymentController, NodeReplicasController, ExecSessionController],
   providers: [
