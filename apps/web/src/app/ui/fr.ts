@@ -2492,8 +2492,17 @@ export const FR: Readonly<Record<string, string>> = {
     'Seul un propriétaire peut supprimer l’organisation.',
   'Delete this organization?': 'Supprimer cette organisation ?',
   'The organization’s slug': 'Le slug de l’organisation',
-  'Its projects, applications, secrets, images, logs, metrics and audit log are erased with it. Type its slug to confirm:':
-    'Ses projets, applications, secrets, images, logs, métriques et journal d’audit sont effacés avec elle. Saisissez son slug pour confirmer :',
+  'Its projects, applications, secrets, images, logs, metrics and audit log are erased with it.':
+    'Ses projets, applications, secrets, images, logs, métriques et journal d’audit sont effacés avec elle.',
+  'Type its slug to confirm:': 'Saisissez son slug pour confirmer :',
+  'Reading its backup storages…': 'Lecture de ses stockages de sauvegarde…',
+  'Its backup storages could not be read. If it has one, the backups stay in its bucket, and once the organization is erased, only its recovery key opens them.':
+    'Ses stockages de sauvegarde n’ont pas pu être lus. Si elle en a un, les sauvegardes restent dans son bucket, et une fois l’organisation effacée, seule sa clé de récupération les ouvre.',
+  'Its backups stay in the buckets of these storages. Once the organization is erased, only the recovery key of each storage opens them:':
+    'Ses sauvegardes restent dans les buckets de ces stockages. Une fois l’organisation effacée, seule la clé de récupération de chaque stockage les ouvre :',
+  'Backup storages': 'Stockages de sauvegarde',
+  'Each key was shown once, when its storage was added. Without it, these backups are lost for good.':
+    'Chaque clé a été affichée une seule fois, à l’ajout de son stockage. Sans elle, ces sauvegardes sont perdues pour de bon.',
   'Remove its server first: its applications keep running on it.':
     'Retirez d’abord son serveur : ses applications continuent d’y tourner.',
   'Remove its {n} servers first: their applications keep running on them.':
