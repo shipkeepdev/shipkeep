@@ -155,7 +155,10 @@ function purpose(id: string): string {
   return `backup:${id}:secret`;
 }
 
-/** The backups of an organization, an environment or one database, that nobody removed. */
+/**
+ * The backups of an organization, an environment, one database or (null) deleted ones, that nobody
+ * removed.
+ */
 function within(scope: BackupScope): Prisma.BackupWhereInput {
   const { organizationId, projectId, environmentId, databaseId } = scope;
   return {

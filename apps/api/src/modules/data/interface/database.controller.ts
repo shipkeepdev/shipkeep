@@ -13,8 +13,10 @@ import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
 import { RequireTenant } from '../../identity/interface/route-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
+import { OrganizationPathDto } from '../../organizations/interface/resource.dto';
 import { DatabaseCommands } from '../application/database-commands';
 import { DatabaseDeletion } from '../application/database-deletion';
+import { OrganizationDatabases } from '../application/organization-databases';
 import type { DatabaseOperation, DatabaseTarget } from '../domain/database';
 
 import {
@@ -25,6 +27,8 @@ import {
   DatabaseEnvironmentPathDto,
   DatabaseListDto,
   DatabasePathDto,
+  organizationDatabaseDto,
+  OrganizationDatabaseListDto,
   DeleteDatabaseDto,
   RotatePasswordDto,
 } from './database.dto';
@@ -42,7 +46,23 @@ export class DatabaseController {
   constructor(
     private readonly databases: DatabaseCommands,
     private readonly deletion: DatabaseDeletion,
+    private readonly organization: OrganizationDatabases,
   ) {}
+
+  /** Of every environment this account may read. For a session alone: a token is for fewer. */
+  @Get(':organizationId/databases')
+  @RequireTenant('organization.read', 'organization')
+  @ApiOkResponse({ type: OrganizationDatabaseListDto })
+  async listOrganizationDatabases(
+    @Req() request: IdentityRequest,
+    @Param() path: OrganizationPathDto,
+  ): Promise<OrganizationDatabaseListDto> {
+    const { items, truncated } = await this.organization.list(
+      resourceContext(request),
+      path.organizationId,
+    );
+    return { items: items.map(organizationDatabaseDto), truncated };
+  }
 
   @Get(DATABASES)
   @RequireTenant('environment.read', 'environment')

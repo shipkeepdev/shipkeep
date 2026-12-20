@@ -18,7 +18,9 @@ var referencePage = filepath.Join("..", "..", "..", "apps", "docs", "src", "cont
 // Values that let a command reach its flags: a positional argument is checked before them.
 var referenceArgs = map[string]string{
 	"NAME":      "NAME",
+	"DATABASE":  "orders-db",
 	"SERVER_ID": "0190f5a8-7b1c-7e2d-8f3a-0123456789ab",
+	"VOLUME_ID": "0190f5a8-7b1c-7e2d-8f3a-0123456789ab",
 }
 
 const referenceIntro = `---
@@ -36,6 +38,7 @@ tableOfContents:
 - ` + "`login`" + ` saves the address and the token in a file only you can read. ` + "`SHIPKEEP_URL`" + ` and ` + "`SHIPKEEP_TOKEN`" + ` replace the saved login, for automation.
 - Commands that reach an environment take ` + "`--org`, `--project` and `--env`" + `, or ` + "`SHIPKEEP_ORG`, `SHIPKEEP_PROJECT` and `SHIPKEEP_ENV`" + `. Each is an identifier: the environment's page in the web UI shows the three under **Use from the CLI**, with a line that exports them.
 - ` + "`deploy`" + ` sends the local ` + "`shipkeep.yml`" + `, so it serves applications that run an image. An application created from a GitHub repository takes its configuration from the repository, and a push to its branch deploys it. In a protected environment, or while the application is in maintenance even in an unprotected one, the push is held: leaving maintenance serves the same release again, and the pushed commit waits for **Deploy** in the web UI. The CLI follows such an application with ` + "`status`" + ` and returns to an earlier release with ` + "`rollback --app`" + `.
+- The ` + "`db`" + ` commands create and run an environment's managed databases. None shows a password: the API never gives one, and an application receives it in the variable its ` + "`shipkeep.yml`" + ` names.
 - A flag takes one or two dashes. A misplaced flag or an extra argument is refused, never ignored.
 - The exit status is 0 on success, 1 when the command failed, and 2 when it was not understood.
 `

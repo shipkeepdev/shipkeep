@@ -263,6 +263,19 @@ export function applicationQueries(
   };
 }
 
+/** Queries of a managed database's charts (ADR 0038): CPU in cores, memory in bytes. */
+export function databaseQueries(
+  organizationId: string,
+  databaseId: string,
+  range: Range,
+): Readonly<Record<'cpu' | 'memory', string>> {
+  const where = filter({ organization_id: organizationId, database_id: databaseId });
+  return {
+    cpu: `sum(rate(shipkeep_container_cpu_seconds_total{${where}}[${window(range)}]))`,
+    memory: `sum(shipkeep_container_memory_used_bytes{${where}})`,
+  };
+}
+
 /** Queries of a server's charts: CPU in cores, memory and disk in bytes, network in bytes per second. */
 export function nodeQueries(
   organizationId: string,

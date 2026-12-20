@@ -274,12 +274,13 @@
                   <div class="flex items-start gap-2.5">
                     <input
                       id="terms"
+                      class="check"
                       type="checkbox"
                       formControlName="terms"
                       [attr.aria-invalid]="!!store.errorFor('terms')"
                       aria-describedby="terms-error"
                     />
-                    <label for="terms" class="pt-0.5 text-[12.5px] leading-normal text-[#C9C9CC]">{{
+                    <label for="terms" class="check-label">{{
                       'I accept the terms of service, version {version}.'
                         | t: { version: terms.version }
                     }}</label>

@@ -160,7 +160,8 @@ export class DatabaseCommands {
         nodeId: server.id,
       });
       await this.waker.wake(organizationId, id);
-      return view({ database, place, observed: null }, zone);
+      const volume = { usedBytes: null, measuredAt: null };
+      return view({ database, place, observed: null, volume }, zone);
     });
   }
 
@@ -316,7 +317,7 @@ export class DatabaseCommands {
 }
 
 /** The environment keeps the names of its zone while it holds a database. */
-function view(
+export function view(
   stored: StoredDatabase,
   zone: string | undefined,
   backup: DatabaseBackups = { lastSucceededAt: null, underway: false, schedule: null },
