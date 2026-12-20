@@ -17,7 +17,7 @@ Docker keeps each managed container's output in `json-file` files, at most three
 
 ## Decision
 
-The maintainer chose a dedicated stream through the control plane.
+Logs take a stream of their own, through the control plane.
 
 ### The stream
 

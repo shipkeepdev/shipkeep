@@ -209,6 +209,7 @@ export type RestoreChange = Partial<
     | 'previousVolumeId'
     | 'resumes'
     | 'previousStopped'
+    | 'servedAt'
     | 'endedAt'
   >
 >;

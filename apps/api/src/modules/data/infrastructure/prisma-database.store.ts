@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ConflictError, Secret } from '@shipkeep/domain';
 
-import { Prisma, type Volume } from '../../../platform/prisma/generated/client';
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
+import { Prisma, type Volume } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import {
   OBSERVED_STATES,
@@ -34,7 +34,7 @@ const ROW = {
   },
 } as const;
 type Row = Prisma.DatabaseGetPayload<{ include: typeof ROW }>;
-type AttachedVolume = Pick<Volume, 'id' | 'dockerName' | 'madeAt' | 'usedBytes' | 'measuredAt'>;
+type AttachedVolume = Pick<Volume, 'dockerName' | 'usedBytes' | 'measuredAt' | 'madeAt'>;
 
 @Injectable()
 export class PrismaDatabaseStore implements DatabaseStore {
@@ -103,6 +103,12 @@ export class PrismaDatabaseStore implements DatabaseStore {
     return this.read({ organizationId, projectId, environmentId }, MAX_LISTED);
   }
 
+  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]> {
+    const { organizationId, projectId, environmentId } = target;
+    const name = { in: [...names] };
+    return this.read({ organizationId, projectId, environmentId, name }, names.length);
+  }
+
   async lock(id: string): Promise<void> {
     await this.unitOfWork.client.$queryRaw`
       SELECT id FROM databases WHERE id = ${id}::uuid FOR UPDATE`;
@@ -125,12 +131,6 @@ export class PrismaDatabaseStore implements DatabaseStore {
       FROM unnest(${[...ids]}::uuid[]) AS d(id)
         LEFT JOIN backup_schedules s ON s.database_id = d.id`;
     return new Map(rows.map((row) => [row.id, backupsOf(row)]));
-  }
-
-  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]> {
-    const { organizationId, projectId, environmentId } = target;
-    const name = { in: [...names] };
-    return this.read({ organizationId, projectId, environmentId, name }, names.length);
   }
 
   async move(
@@ -279,9 +279,9 @@ export class PrismaDatabaseStore implements DatabaseStore {
         id: true,
         databaseId: true,
         dockerName: true,
-        madeAt: true,
         usedBytes: true,
         measuredAt: true,
+        madeAt: true,
       },
     });
     const attached = new Map(volumes.map((volume) => [volume.databaseId, volume]));
@@ -327,7 +327,7 @@ function purpose({ id }: Database): string {
 /** Nothing while a database lacks its place: both are written with it, and go with it. */
 function stored(
   row: Row,
-  volume: AttachedVolume | undefined,
+  volume: (AttachedVolume & Pick<Volume, 'id'>) | undefined,
   restore: Restore | null,
   formerServers: StoredDatabase['formerServers'],
 ): StoredDatabase[] {

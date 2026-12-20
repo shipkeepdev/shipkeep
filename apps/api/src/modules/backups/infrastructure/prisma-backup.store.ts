@@ -4,7 +4,7 @@ import { Secret } from '@shipkeep/domain';
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import type { Backup as Row, Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { BackupChange, BackupScope, BackupStore } from '../application/ports';
+import type { BackupChange, BackupPlace, BackupScope, BackupStore } from '../application/ports';
 import { type Backup, BACKUP_STATES, backupFailure } from '../domain/backup';
 
 /** A read of a backup never takes its random bytes: only `secret` does. */
@@ -161,7 +161,7 @@ function purpose(id: string): string {
  * The backups of an organization, an environment, one database or (null) deleted ones, that nobody
  * removed.
  */
-function within(scope: BackupScope): Prisma.BackupWhereInput {
+function within(scope: BackupScope | BackupPlace): Prisma.BackupWhereInput {
   const { organizationId, projectId, environmentId, databaseId } = scope;
   return {
     organizationId,

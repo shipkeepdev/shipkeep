@@ -19,7 +19,7 @@ import {
   placementRequest,
   schedulableNodes,
 } from '../domain/placement';
-import { onNetwork, type ServerNetwork } from '../domain/private-addresses';
+import { onNetwork, type ServerNetwork, withAddressesTaken } from '../domain/private-addresses';
 import { namedVolumes, volumesRefusal } from '../domain/volumes';
 
 import type { ApplicationVolumes } from './application-volumes';
@@ -39,6 +39,14 @@ export interface Servers {
   readonly now: Date;
 }
 
+/** A database that is about to move, as it will be. */
+export interface MovedDatabase {
+  readonly database: ReferencedDatabase;
+  readonly routed: boolean;
+  /** The private addresses that the applications which follow it first take, by server id. */
+  readonly addresses: ReadonlyMap<string, number>;
+}
+
 /** A server for each replica, or why there is none. */
 export type ReleasePlacement =
   | {
@@ -54,8 +62,8 @@ export type ReleasePlacement =
 
 /**
  * Where the replicas of a release go (SPEC 6): for its deployment, and to tell beforehand whether
- * an application can follow a database that is about to move. `moved` is then that database as it
- * will be. In the caller's transaction, which holds the placement lock.
+ * an application can follow a database that is about to move. In the caller's transaction, which
+ * holds the placement lock.
  */
 export async function placeRelease(
   { networks: workloads, volumes, databases: stored }: PlacementSources,
@@ -63,11 +71,14 @@ export async function placeRelease(
   config: ShipkeepConfig,
   replicas: number,
   { nodes, load, now }: Servers,
-  moved?: { readonly database: ReferencedDatabase; readonly routed: boolean },
+  moved?: MovedDatabase,
 ): Promise<ReleasePlacement> {
   // Where the environment's replicas run on its routed network, each takes one of its
   // addresses there, and a server that cannot serve that network takes none (ADR 0034).
-  const networks = await workloads.choose(application, nodes);
+  const networks = withAddressesTaken(
+    await workloads.choose(application, nodes),
+    moved?.addresses ?? new Map(),
+  );
   const byName = new Map(nodes.map((node) => [node.name, node]));
   // Without the private network, the databases it refers to decide the server (ADR 0038).
   const databases = (await stored.of(application, config)).map((database) =>
