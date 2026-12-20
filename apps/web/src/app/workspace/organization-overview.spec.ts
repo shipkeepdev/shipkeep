@@ -8,6 +8,7 @@ import {
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { appRoutes } from '../app.routes';
+import { DEFAULT_VOLUME } from '../delivery/volume-view.spec-helpers';
 import { IDENTITY_FETCH } from '../identity/identity-api';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
@@ -222,6 +223,48 @@ describe('organization overview', () => {
     expect(element().querySelector('.next-step')).toBeNull();
     expect(stat('Servers ready')).toMatch(/1\s*\/\s*2/);
     expect(section('alerts-title')).toContain('edge-2 down');
+  });
+
+  it('warns about full volumes and disks (ADR 0038)', async () => {
+    const GIB = 2 ** 30;
+    const disk = (name: string, status: string, free: number) => ({
+      ...node(name, status),
+      facts: { disk_bytes: 100 * GIB, disk_free_bytes: free * GIB },
+    });
+    routes[`GET ${O}/nodes`] = () =>
+      page([
+        disk('edge-1', 'ready', 14),
+        disk('edge-2', 'ready', 60),
+        disk('edge-3', 'removed', 1),
+      ]);
+    const volume = (name: string, used: number) => ({
+      ...DEFAULT_VOLUME,
+      id: name,
+      name,
+      usedBytes: used * GIB,
+      usage: used > 5 ? 'over' : 'high',
+      application: { id: APP, name: 'storefront' },
+      database: null,
+      project: { id: PROJECT, name: 'Billing' },
+      environment: { id: ENV, name: 'production' },
+    });
+    const items = [
+      volume('uploads', 6),
+      ...[1, 2, 3, 4, 5, 6].map((n) => volume(`v${String(n)}`, 4.2)),
+    ];
+    routes[`GET ${O}/volumes`] = () => json({ items, truncated: false });
+    await open();
+    const alerts = section('alerts-title');
+    expect(alerts).toContain('storefront · uploads: volume past its size');
+    expect(alerts).toContain('6 GiB of 5 GiB · edge-1 takes nothing new');
+    expect(alerts).toContain('storefront · v1: volume 84 % full');
+    // Five are named, the others counted.
+    expect(alerts).not.toContain('storefront · v5');
+    expect(alerts).toContain('2 more volumes from 80 % of their size');
+    expect(alerts).toContain('edge-1: disk 86 % full');
+    expect(alerts).toContain('14 GiB left of 100 GiB');
+    expect(alerts).not.toContain('edge-2: disk');
+    expect(alerts).not.toContain('edge-3: disk');
   });
 
   it('says what this account may not see instead of showing it empty', async () => {
