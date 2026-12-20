@@ -108,6 +108,25 @@ function volumeIssues(config: ShipkeepConfig): ConfigIssue[] {
 }
 
 /**
+ * A variable has one source (ADR 0038): `env`, `secrets` or a database's connection string. Two of
+ * one name would leave it to the container to choose.
+ */
+function variableIssues(config: ShipkeepConfig): ConfigIssue[] {
+  const declared = new Map(Object.keys(config.env ?? {}).map((name) => [name, 'env']));
+  const issues: ConfigIssue[] = [];
+  const declare = (name: string, source: string, path: string) => {
+    const first = declared.get(name);
+    if (first) issues.push({ path, message: `is already declared in ${first}` });
+    else declared.set(name, source);
+  };
+  for (const [index, name] of (config.secrets ?? []).entries())
+    declare(name, 'secrets', `/secrets/${String(index)}`);
+  for (const [index, { env }] of (config.databases ?? []).entries())
+    declare(env, 'databases', `/databases/${String(index)}/env`);
+  return issues;
+}
+
+/**
  * Problems the schema cannot express: values that are well formed and that the control plane
  * could never deploy, alone or together. Refusing them when a configuration is saved is better
  * than failing every deployment of it later.
@@ -136,7 +155,7 @@ export function valueIssues(config: ShipkeepConfig): ConfigIssue[] {
       path: '/scale/replicas',
       message: 'must be 1 with volumes: two containers writing the same files would corrupt them',
     });
-  issues.push(...volumeIssues(config));
+  issues.push(...volumeIssues(config), ...variableIssues(config));
   // Every duration the deployment pipeline reads. A value it cannot count would fail there.
   const check = config.run?.healthcheck;
   const durations: readonly (readonly [string, string | undefined])[] = [
@@ -149,5 +168,46 @@ export function valueIssues(config: ShipkeepConfig): ConfigIssue[] {
   for (const [path, value] of durations)
     if (value !== undefined && !Number.isSafeInteger(durationInMs(value)))
       issues.push({ path, message: 'is too long to be counted' });
+  if (check) issues.push(...healthCheckIssues(check));
   return issues;
+}
+
+/** What the agent takes of each time of a health check, in milliseconds and in words (SPEC 3.3). */
+const HEALTH_CHECK_RANGES = [
+  ['interval', 1_000, 60_000, 'must be between 1s and 1m'],
+  ['timeout', 100, 60_000, 'must be between 100ms and 1m'],
+  ['start_period', 0, 600_000, 'must be between 0s and 10m'],
+] as const;
+
+/**
+ * A health check that the agent would refuse at every deployment: a time outside its range, or a
+ * probe that could still wait for its answer when the next one is due. It probes every 5 s and waits
+ * 2 s unless told otherwise.
+ */
+function healthCheckIssues(
+  check: NonNullable<NonNullable<ShipkeepConfig['run']>['healthcheck']>,
+): ConfigIssue[] {
+  const outside = HEALTH_CHECK_RANGES.flatMap(([field, min, max, message]) => {
+    const ms = durationInMs(check[field] ?? '1s');
+    // One too long to be counted is said already.
+    return !Number.isSafeInteger(ms) || (ms >= min && ms <= max)
+      ? []
+      : [{ path: `/run/healthcheck/${field}`, message }];
+  });
+  if (outside.length) return outside;
+  const interval = durationInMs(check.interval ?? '5s');
+  const timeout = durationInMs(check.timeout ?? '2s');
+  if (!Number.isSafeInteger(interval) || !Number.isSafeInteger(timeout) || timeout <= interval)
+    return [];
+  return [
+    check.timeout === undefined
+      ? {
+          path: '/run/healthcheck/interval',
+          message: 'must be at least the timeout, 2s by default',
+        }
+      : {
+          path: '/run/healthcheck/timeout',
+          message: 'must be at most the interval, 5s by default',
+        },
+  ];
 }

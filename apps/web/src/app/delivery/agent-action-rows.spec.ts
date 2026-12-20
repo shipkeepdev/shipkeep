@@ -158,11 +158,19 @@ describe('agent action rows', () => {
       transfer_refused: 'backup no longer expected',
       archive_too_large: 'backup too large',
       restore_failed: 'restore failed',
+      out_of_memory: 'database out of memory',
       restore_denied: 'backup needs the administrator',
       database_not_empty: 'database not empty',
       archive_missing: 'archive not in the bucket',
       archive_replaced: 'not the archive of this backup',
       archive_damaged: 'archive cut short or changed',
+      volume_changed: 'volume changed during the backup',
+      volume_unsupported: 'volume holds a device',
+      volume_not_empty: 'volume not empty',
+      archive_unsafe: 'unsafe archive',
+      pause_failed: 'container not paused',
+      pause_too_long: 'pause too long',
+      scratch_refused: 'not a scratch volume',
     } as const;
     for (const [reason, label] of Object.entries(labels)) {
       const row = agentActionRow({
@@ -242,6 +250,23 @@ describe('agent action rows', () => {
         'The server did not create the container: another container already has its name. After a restore from an older backup, it is likely the container of a deployment that the backup does not know, and each such deployment makes one more attempt fail: deploy again until one succeeds. That container then shows as untracked on the page of its server, where it can be removed once you have checked that it is no longer needed.'
       ],
     ).toMatch(/^Le serveur n'a pas créé le conteneur : /);
+  });
+
+  it('says in French too that a volume and its data are gone', () => {
+    const row = agentActionRow({
+      ...base,
+      kind: 'ensureVolume',
+      state: 'compensated',
+      outcome: 'compensated',
+      reason: 'volume_missing',
+    });
+    expect(row.reason).toBe('volume no longer on the server');
+    expect(FR['volume no longer on the server']).toBeTruthy();
+    expect(
+      FR[
+        'The server no longer has a volume of this application that it made before: its disk was replaced, or the volume was removed there. Nothing was stopped and nothing was started, since the application would start without its data. Restore the disk of that server, or give the volume another name in the configuration to start with it empty.'
+      ],
+    ).toMatch(/^Le serveur n'a plus un volume de cette application/);
   });
 
   it('reports a probe or a release task that ran but did not pass', () => {

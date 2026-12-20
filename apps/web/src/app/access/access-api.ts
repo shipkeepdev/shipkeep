@@ -171,6 +171,16 @@ export class AccessApi extends WorkspaceApi {
           }),
     );
   }
+  /**
+   * Whether this person administers an environment: those who may delete its databases and their
+   * backups are those who manage its members, and only they read who has a role in it (SPEC 7).
+   */
+  administers(scope: BindingScope): Promise<boolean> {
+    return this.bindings(scope).then(
+      () => true,
+      () => false,
+    );
+  }
   async assignBinding(
     scope: BindingScope,
     body: Schema<'AssignBindingDto'>,

@@ -31,6 +31,8 @@ interface Item {
   readonly ready?: boolean;
   /** The form it opens on the environment's Resources tab, by its title's id. */
   readonly form?: string;
+  /** Or the page that creates it, under the organization's. */
+  readonly page?: 'databases';
 }
 
 const APPS: readonly Item[] = [
@@ -100,7 +102,8 @@ const DATABASES: readonly Item[] = (
       logo: 'postgresql',
       name: 'PostgreSQL',
       desc: 'Relational, SQL standard and extensible.',
-      badge: 'PITR backups',
+      ready: true,
+      page: 'databases',
     },
     { logo: 'mysql', name: 'MySQL', desc: 'Relational database for the web and everyday use.' },
     { logo: 'mariadb', name: 'MariaDB', desc: 'Drop-in MySQL replacement.' },
@@ -110,7 +113,12 @@ const DATABASES: readonly Item[] = (
     { logo: 'clickhouse', name: 'ClickHouse', desc: 'Columnar, real-time analytics.' },
     { logo: 'sqlite', name: 'SQLite', desc: 'A single file, on a volume.', badge: 'Experimental' },
   ] satisfies Omit<Item, 'sub' | 'cta'>[]
-).map((item) => ({ ...item, sub: 'Managed database · encrypted backups', cta: 'Create' }));
+).map((item) => ({
+  ...item,
+  // What a database that can be created has today; backups come with M5.2.
+  sub: 'ready' in item ? 'Managed database' : 'Managed database · encrypted backups',
+  cta: 'Create',
+}));
 const SERVICES: readonly Item[] = (
   [
     ['n8n', 'n8n', 'Workflow automation.'],
@@ -289,7 +297,9 @@ const SERVICES: readonly Item[] = (
                   <button
                     type="button"
                     class="btn btn-sm btn-primary"
-                    (click)="r.ready ? openForm(r.form) : notice.notYet(r.name)"
+                    (click)="
+                      r.page ? openPage(r.page) : r.ready ? openForm(r.form) : notice.notYet(r.name)
+                    "
                   >
                     {{ r.cta | t }}<sk-icon name="arrow-right" />
                   </button>
@@ -421,6 +431,14 @@ export class NewResourcePage {
   protected choose(key: string): void {
     const [project, environment] = key.split('/');
     void this.router.navigate([], { queryParams: { project, environment }, replaceUrl: true });
+  }
+
+  /** A database has a page of its own, for the environment chosen here. */
+  protected openPage(page: 'databases'): void {
+    const [project, environment] = this.targetKey().split('/');
+    void this.router.navigate(['/orgs', this.organizationId(), page, 'new'], {
+      queryParams: project && environment ? { project, environment } : {},
+    });
   }
 
   /**

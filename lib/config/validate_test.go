@@ -100,7 +100,7 @@ func TestLoadDecodesTypedConfig(t *testing.T) {
 	if cfg.Build == nil || cfg.Build.Type != "dockerfile" {
 		t.Fatalf("Build = %+v", cfg.Build)
 	}
-	if len(cfg.Secrets) != 2 || cfg.Secrets[0] != "DATABASE_URL" {
+	if len(cfg.Secrets) != 2 || cfg.Secrets[0] != "SESSION_KEY" {
 		t.Fatalf("Secrets = %v", cfg.Secrets)
 	}
 }

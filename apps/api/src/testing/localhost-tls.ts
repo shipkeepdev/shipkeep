@@ -2,8 +2,11 @@ import { webcrypto } from 'node:crypto';
 
 import * as x509 from '@peculiar/x509';
 
-/** Ephemeral loopback certificate and in-memory key for isolated HTTPS/SMTP tests. */
-export async function localhostTls(): Promise<{ key: string; cert: string }> {
+/**
+ * Ephemeral certificate and in-memory key for isolated HTTPS/SMTP tests, for `localhost` and, when
+ * a container or an agent reaches the test from elsewhere, for one of this machine's addresses.
+ */
+export async function localhostTls(address?: string): Promise<{ key: string; cert: string }> {
   const crypto = webcrypto as unknown as Parameters<typeof x509.cryptoProvider.set>[0];
   const keys = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
     'sign',
@@ -16,7 +19,12 @@ export async function localhostTls(): Promise<{ key: string; cert: string }> {
       signingAlgorithm: { name: 'ECDSA', hash: 'SHA-256' },
       notBefore: new Date(Date.now() - 60000),
       notAfter: new Date(Date.now() + 3600000),
-      extensions: [new x509.SubjectAlternativeNameExtension([{ type: 'dns', value: 'localhost' }])],
+      extensions: [
+        new x509.SubjectAlternativeNameExtension([
+          { type: 'dns', value: 'localhost' },
+          ...(address ? [{ type: 'ip' as const, value: address }] : []),
+        ]),
+      ],
     },
     crypto,
   );

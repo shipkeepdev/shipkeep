@@ -33,6 +33,8 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   image_volume_undeclared: 'image volume not declared',
   egress_unguarded: 'egress proxy missing',
   container_name_taken: 'container name already in use',
+  volume_in_use: 'volume used by a container',
+  volume_missing: 'volume no longer on the server',
   upgrade_dev_build: 'development build, not upgraded',
   upgrade_not_newer: 'already on this version or a later one',
   upgrade_unit_outdated: 'service predates upgrades',
@@ -56,13 +58,25 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   transfer_refused: 'backup no longer expected',
   archive_too_large: 'backup too large',
   restore_failed: 'restore failed',
+  out_of_memory: 'database out of memory',
   restore_denied: 'backup needs the administrator',
   database_not_empty: 'database not empty',
   archive_missing: 'archive not in the bucket',
   archive_replaced: 'not the archive of this backup',
   archive_damaged: 'archive cut short or changed',
+  volume_changed: 'volume changed during the backup',
+  volume_unsupported: 'volume holds a device',
+  volume_not_empty: 'volume not empty',
+  archive_unsafe: 'unsafe archive',
+  pause_failed: 'container not paused',
+  pause_too_long: 'pause too long',
+  scratch_refused: 'not a scratch volume',
   unknown: 'unknown error',
 };
+
+/** Why an agent refused or failed an action, in a few words; null when it gave no known reason. */
+export const reasonText = (reason: AgentAction['reason']): string | null =>
+  reason ? REASONS[reason] : null;
 
 /** `startContainer` → `StartContainer`, the name in the closed action list (SPEC 3.3). */
 export function actionName(kind: string): string {
@@ -85,7 +99,7 @@ export function agentActionRow(action: AgentAction): AgentActionRow {
     server: action.nodeName,
     result,
     values,
-    reason: action.reason ? REASONS[action.reason] : null,
+    reason: reasonText(action.reason),
     deploymentId: action.deploymentId,
   };
 }

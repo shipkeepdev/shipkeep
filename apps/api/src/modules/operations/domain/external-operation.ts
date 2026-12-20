@@ -8,7 +8,11 @@ export type OperationKind =
   // The steps of an organization's purge outside PostgreSQL (ADR 0037, section 8).
   | 'organization_registry_purge'
   | 'organization_metrics_purge'
-  | 'organization_logs_purge';
+  | 'organization_logs_purge'
+  // The upload of a backup's archive to its bucket (ADR 0038, section 6).
+  | 'backup_upload_start'
+  | 'backup_upload_completion'
+  | 'backup_removal';
 
 /**
  * Where an operation stands:

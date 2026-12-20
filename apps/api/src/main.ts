@@ -15,6 +15,8 @@ import { isDomainError } from '@shipkeep/domain';
 import { AppModule } from './app.module';
 import { createApp } from './bootstrap';
 import { AgentGateway } from './modules/fleet/interface/agent-gateway';
+import { BackupScheduleWorker } from './modules/backups/infrastructure/backup-schedule-worker';
+import { BackupWorker } from './modules/backups/infrastructure/backup-worker';
 import { DatabaseWorker } from './modules/data/infrastructure/database-worker';
 import { DeploymentWorker } from './modules/deployments/infrastructure/deployment-worker';
 import { ImageRetentionWorker } from './modules/deployments/infrastructure/image-retention-worker';
@@ -66,6 +68,8 @@ async function main(): Promise<void> {
     await app.get(AgentGateway).start();
     await app.get(DeploymentWorker).start();
     await app.get(DatabaseWorker).start();
+    await app.get(BackupWorker).start();
+    await app.get(BackupScheduleWorker).start();
     await app.get(PushWorker).start();
     await app.get(ImageRetentionWorker).start();
     await app.get(ExternalOperationsWorker).start();

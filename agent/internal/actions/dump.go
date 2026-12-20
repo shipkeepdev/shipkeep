@@ -85,7 +85,8 @@ func (s *databaseSettings) dump(ctx context.Context, ref string, engine database
 		return journal.Outcome{}, err
 	}
 	defer done()
-	if _, err := s.ask(ctx, ref, engine, func(ctx context.Context, client databaseClient) error { return engine.dumpable(ctx, client, database) }); err != nil {
+	before, err := s.tables(ctx, ref, engine, database)
+	if err != nil {
 		return journal.Outcome{}, err
 	}
 	result, err := s.archiver.Upload(ctx, job, func(ctx context.Context, archive io.Writer) error {
@@ -95,7 +96,22 @@ func (s *databaseSettings) dump(ctx context.Context, ref string, engine database
 	if err != nil {
 		return journal.Outcome{}, fmt.Errorf("dump the database: %w", err)
 	}
-	return transferOutcome(container.ID, result), nil
+	outcome := transferOutcome(container.ID, result)
+	// The dump is one snapshot, taken between the two counts: when they agree, so does it. The archive is
+	// sent: whatever happens now, it is a good one.
+	if after, err := s.tables(ctx, ref, engine, database); err == nil && after == before {
+		outcome.Tables = &after
+	}
+	return outcome, nil
+}
+
+// tables asks whether the database answers, and counts its tables.
+func (s *databaseSettings) tables(ctx context.Context, ref string, engine databaseEngine, database string) (count uint32, err error) {
+	_, err = s.ask(ctx, ref, engine, func(ctx context.Context, client databaseClient) (err error) {
+		count, err = engine.tables(ctx, client, database)
+		return err
+	})
+	return count, err
 }
 
 // transferOutcome is what the journal keeps of a copy that went well.
@@ -213,6 +229,6 @@ func transferResult(outcome journal.Outcome) *agentv1.ActionResult {
 		return nil
 	}
 	return &agentv1.ActionResult{Result: &agentv1.ActionResult_Transfer{Transfer: &agentv1.ActionResult_TransferResult{
-		SizeBytes: uint64(outcome.Size), Sha256: sum, Parts: outcome.Parts, Duration: durationpb.New(time.Duration(outcome.Millis) * time.Millisecond),
+		SizeBytes: uint64(outcome.Size), Sha256: sum, Parts: outcome.Parts, Tables: outcome.Tables, Duration: durationpb.New(time.Duration(outcome.Millis) * time.Millisecond),
 	}}}
 }

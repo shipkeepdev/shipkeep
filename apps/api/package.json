@@ -127,6 +127,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "3.1164.0",
     "@aws-sdk/lib-storage": "3.1164.0",
+    "@aws-sdk/s3-request-presigner": "3.1164.0",
     "@bufbuild/protobuf": "2.16.0",
     "@connectrpc/connect": "^2.3.0",
     "@connectrpc/connect-node": "^2.3.0",
@@ -145,6 +146,7 @@
     "argon2": "0.44.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "cron-parser": "5.10.2",
     "emailjs": "5.0.4",
     "helmet": "^8.3.0",
     "nestjs-pino": "^5.3.1",
