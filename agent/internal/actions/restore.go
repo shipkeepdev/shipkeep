@@ -21,6 +21,8 @@ const (
 	// causeRestoreDenied: the backup holds what only the engine's administrator may create, such as an
 	// extension PostgreSQL does not trust, and a restore never runs as the administrator.
 	causeRestoreDenied = "restore_denied"
+	// causeRestoreNoRoom: the server's disk does not hold the backup and what the database writes of it.
+	causeRestoreNoRoom = "restore_no_room"
 	// causeDatabaseNotEmpty: a restore never writes over anything.
 	causeDatabaseNotEmpty = "database_not_empty"
 	// causeOutOfMemory: the kernel killed the engine, or one of its processes, at its container's limit.
@@ -38,7 +40,7 @@ func (s *databaseSettings) restoreHandler() Handler {
 func restoreDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (journal.Plan, error) {
 	action := req.GetRestoreDatabase()
 	ref, database, id := action.GetContainerId(), action.GetDatabase(), req.GetActionId()
-	engine, err := knownEngine(action.GetEngine())
+	engine, err := knownEngine(action.GetEngine(), action.GetAdministratorPassword())
 	if err != nil {
 		return journal.Plan{}, err
 	}
@@ -50,11 +52,12 @@ func restoreDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (jo
 		}
 		login = &valid
 	}
-	backup, err := transfer.NewRestore(id, action.GetS3Target(), action.GetExpectedSizeBytes(), action.GetExpectedSha256())
+	archive, err := transfer.NewRestore(id, action.GetS3Target(), action.GetExpectedSizeBytes(), action.GetExpectedSha256())
 	if err != nil || !containerRef.MatchString(ref) || !validDatabase(engine, database) || !engine.restoresUnder(login) ||
-		!strings.HasPrefix(backup.Subject(), engine.name()+"-") {
+		!strings.HasPrefix(archive.Subject(), engine.name()+"-") {
 		return journal.Plan{}, errInput
 	}
+	backup := databaseRestore{database: database, login: login, action: id, size: action.GetExpectedSizeBytes()}
 	// idle: this process ran the step, and never got to the tool. One that stopped tells the next nothing.
 	idle := false
 	return journal.Plan{Version: "restore-database-v1", Lane: journal.CopyLane, Steps: []journal.Step{{
@@ -64,14 +67,14 @@ func restoreDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (jo
 		Interrupted: causeCopyInterrupted,
 		Apply: func(ctx context.Context) (journal.Outcome, error) {
 			idle = true
-			return settings.restore(ctx, ref, engine, database, login, id, backup, func() { idle = false })
+			return settings.restore(ctx, ref, engine, backup, archive, func() { idle = false })
 		},
 		Compensate: func(ctx context.Context) error {
 			if idle {
 				return nil
 			}
-			return settings.endCopy(ctx, ref, engine, func(ctx context.Context, client databaseClient) error {
-				return engine.endRestore(ctx, client, database, login, id)
+			return settings.endCopy(ctx, ref, engine, engine.leaves(), func(ctx context.Context, client databaseClient) error {
+				return engine.endRestore(ctx, client, backup)
 			})
 		},
 	}}}, nil
@@ -79,7 +82,7 @@ func restoreDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (jo
 
 // restore marks the database as being copied, asks whether it is ready and empty, then gives it the
 // backup. It calls begins just before the engine's tool does.
-func (s *databaseSettings) restore(ctx context.Context, ref string, engine databaseEngine, database string, login *databaseLogin, id string, backup transfer.Restore, begins func()) (journal.Outcome, error) {
+func (s *databaseSettings) restore(ctx context.Context, ref string, engine databaseEngine, backup databaseRestore, from transfer.Restore, begins func()) (journal.Outcome, error) {
 	container, done, err := s.copied(ctx, ref, engine)
 	if err != nil {
 		return journal.Outcome{}, err
@@ -87,15 +90,19 @@ func (s *databaseSettings) restore(ctx context.Context, ref string, engine datab
 	defer done()
 	var tool docker.ExecConfig
 	if _, err := s.ask(ctx, ref, engine, func(ctx context.Context, client databaseClient) (err error) {
-		tool, err = engine.restore(ctx, client, database, login, id)
+		tool, err = engine.restore(ctx, client, backup)
 		return err
 	}); err != nil {
 		return journal.Outcome{}, err
 	}
-	result, err := s.archiver.Download(ctx, backup, func(ctx context.Context, archive io.ReadCloser) error {
+	result, err := s.archiver.Download(ctx, from, func(ctx context.Context, archive io.ReadCloser) error {
 		begins()
 		return s.feed(ctx, container.ID, tool, engine.restoreCause, archive)
 	})
+	if err == nil {
+		// Only now is every byte known to be the backup's.
+		err = engine.load(ctx, databaseClient{settings: s, container: container.ID, config: engine.client()}, backup)
+	}
 	if err != nil {
 		var caused causeError
 		if errors.As(err, &caused) && caused.cause == causeRestoreFailed && s.outOfMemory(ctx, container) {
@@ -105,7 +112,7 @@ func (s *databaseSettings) restore(ctx context.Context, ref string, engine datab
 	}
 	outcome := transferOutcome(container.ID, result)
 	// Everything is back. A count that fails takes nothing from that.
-	if tables, err := s.tables(ctx, ref, engine, database); err == nil {
+	if tables, err := s.tables(ctx, ref, engine, backup.database); err == nil {
 		outcome.Tables = &tables
 	}
 	return outcome, nil
