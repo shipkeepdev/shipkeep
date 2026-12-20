@@ -36,6 +36,7 @@ import { DatabaseBackups } from './database-backups';
 import { DatabaseDanger } from './database-danger';
 import { DatabaseMetricsPanel } from './database-metrics';
 import { DatabasePassword } from './database-password';
+import { DatabaseResize } from './database-resize';
 import {
   configLines,
   connectionUrl,
@@ -97,6 +98,7 @@ interface Field {
     DatabaseDanger,
     DatabaseMetricsPanel,
     DatabasePassword,
+    DatabaseResize,
     Icon,
     LocalDate,
     LogsPanel,
@@ -202,12 +204,17 @@ export class DatabasePage {
     return database && formerServers(database);
   });
   /**
-   * What did not hold while the database still runs: an update undone, a password not wholly
-   * changed. Not beside a failure, which would contradict them.
+   * What did not hold while the database still runs: an update or a change of size undone, a
+   * password not wholly changed. Not beside a failure, which would contradict them.
    */
   protected readonly undone = computed(() => {
     const database = this.database();
     const why = database?.state === 'failed' ? null : database?.updateFailure;
+    return why ? this.sentences(why) : null;
+  });
+  protected readonly notResized = computed(() => {
+    const database = this.database();
+    const why = database?.state === 'failed' ? null : database?.resizeFailure;
     return why ? this.sentences(why) : null;
   });
   protected readonly rotation = computed(() => {
@@ -296,6 +303,8 @@ export class DatabasePage {
   protected readonly updating = signal(false);
   /** The choice of how to change the password is open. */
   protected readonly changing = signal(false);
+  /** The choice of another size is open. */
+  protected readonly resizing = signal(false);
   protected readonly noStorage = NO_STORAGE;
   /** How many backups were asked for from here: the section reads its list again. */
   protected readonly backedUp = signal(0);
@@ -313,6 +322,7 @@ export class DatabasePage {
         this.refusal.set(null);
         this.updating.set(false);
         this.changing.set(false);
+        this.resizing.set(false);
         this.runner.reset();
         void this.refresh();
         void this.around();
@@ -398,6 +408,17 @@ export class DatabasePage {
   protected rotated(database: Database): void {
     this.changing.set(false);
     if (database.id === this.databaseId()) this.database.set(database);
+  }
+
+  /** Its size is being changed, or is changed already. */
+  protected resized(database: Database): void {
+    this.resizing.set(false);
+    if (database.id === this.databaseId()) this.database.set(database);
+  }
+
+  protected chooseSize(): void {
+    this.resizing.set(true);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { section: 'limits' } });
   }
 
   protected choosePassword(): void {

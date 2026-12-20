@@ -37,13 +37,17 @@ const STATES: ReadonlyMap<string, DatabaseStateView> = new Map([
   ['restarting', underway('restarting')],
   ['stopping', underway('stopping')],
   ['updating', underway('updating')],
+  ['resizing', underway('changing its size')],
   ['rotating', underway('changing its password')],
   ['deleting', underway('deleting')],
   ['restoring', underway('being restored')],
   ['switching', underway('switching to the restored data')],
-  ['running', settled('live', GREEN, 'restart', 'stop', 'update', 'rotate', 'delete', 'backup')],
-  ['stopped', settled('stopped', GREY, 'start', 'delete')],
-  ['failed', settled('failed', RED, 'start', 'stop', 'delete')],
+  [
+    'running',
+    settled('live', GREEN, 'restart', 'stop', 'update', 'resize', 'rotate', 'delete', 'backup'),
+  ],
+  ['stopped', settled('stopped', GREY, 'start', 'resize', 'delete')],
+  ['failed', settled('failed', RED, 'start', 'stop', 'resize', 'delete')],
 ]);
 
 /** The page of a database. */
@@ -103,6 +107,8 @@ const ENGINES: ReadonlyMap<
     readonly keepsConnections?: true;
     /** It changes no password while a backup reads it. */
     readonly waitsForBackups?: true;
+    /** It makes the room of its latest changes once, from the disk it is created with. */
+    readonly keepsFirstDisk?: true;
     /** Its backups come back in the version that made them alone. */
     readonly restoresSameMajor?: true;
     /** What its license asks, where that is not an open source one. */
@@ -166,6 +172,7 @@ const ENGINES: ReadonlyMap<
       database: 'app',
       options: '?directConnection=true',
       waitsForBackups: true,
+      keepsFirstDisk: true,
       restoresSameMajor: true,
       license:
         'The license of MongoDB (SSPL) is not an open source one. It asks nothing of apps that keep their data there, but does of whoever offers MongoDB itself to others as a service.',
@@ -178,6 +185,8 @@ export const keepsConnections = (engine: string): boolean =>
   ENGINES.get(engine)?.keepsConnections === true;
 export const waitsForBackups = (engine: string): boolean =>
   ENGINES.get(engine)?.waitsForBackups === true;
+export const keepsFirstDisk = (engine: string): boolean =>
+  ENGINES.get(engine)?.keepsFirstDisk === true;
 export const restoresSameMajor = (engine: string): boolean =>
   ENGINES.get(engine)?.restoresSameMajor === true;
 export const licenseNote = (engine: string): string | null => ENGINES.get(engine)?.license ?? null;
@@ -275,6 +284,7 @@ export function failureParts(failure: string): readonly string[] {
 const NO_RETURN = [
   'The previous version did not come back either',
   'The database as it was did not come back either',
+  'The database did not come back with its previous limits either',
 ];
 /** A failed deletion: what is left, the step with its reason, and what to do. */
 const DELETION =
@@ -334,6 +344,14 @@ const REFUSED: ReadonlyMap<string, string> = new Map([
     'The agent of its server is too old to run databases. Upgrade it on the Servers page, then try again.',
   ],
   ['copy_running', 'A copy of this database is under way. Try again once it has ended.'],
+  [
+    'database_larger_than_disk',
+    'The data of this database takes more than that: choose a larger disk.',
+  ],
+  [
+    'database_not_measured',
+    'Its server has not measured its data yet. Try again in about ten minutes, or keep the disk it has.',
+  ],
   ['database_not_running', 'This database does not run: start it, then back it up.'],
   ['backup_target_missing', NO_STORAGE],
   ['backup_completing', 'This backup is almost done: it ends in a moment.'],
@@ -520,7 +538,7 @@ export function databaseWarning({ volume, diskBytes, server }: Database): Text |
   if (usedBytes === null) return null;
   if (usage === 'over')
     return {
-      t: 'This database holds {extra} more than its {size}. It keeps running, but {server} takes nothing new until some data is deleted.',
+      t: 'This database holds {extra} more than its {size}. It keeps running, but {server} takes nothing new until it gets a larger disk or some data is deleted.',
       values: {
         extra: size(Math.max(MIB, usedBytes - diskBytes)),
         size: size(diskBytes),

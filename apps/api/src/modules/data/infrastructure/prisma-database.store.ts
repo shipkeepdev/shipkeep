@@ -19,6 +19,7 @@ import {
   type Database,
   DATABASE_STATES,
   type DatabasePlace,
+  type DatabaseSize,
   type DatabaseState,
   type DatabaseTarget,
   VOLUME_NAME,
@@ -53,8 +54,15 @@ export class PrismaDatabaseStore implements DatabaseStore {
 
   async create(database: Database, place: DatabasePlace, administrator?: Secret): Promise<void> {
     const { client } = this.unitOfWork;
-    // A new database has had no rotation.
-    const { memoryBytes, diskBytes, rotationProblem: _, ...columns } = database;
+    // A new database has had neither a resize nor a rotation.
+    const {
+      memoryBytes,
+      diskBytes,
+      previousSize: _size,
+      createdDiskBytes: _disk,
+      rotationProblem: _problem,
+      ...columns
+    } = database;
     const { organizationId, projectId, environmentId, createdAt, updatedAt } = database;
     const insertion = client.database.createMany({
       data: {
@@ -202,6 +210,12 @@ export class PrismaDatabaseStore implements DatabaseStore {
         image: to.image,
         previousImage: to.previousImage,
         updateFailure: to.updateFailure,
+        ...(to.size ? sizeColumns(to.size) : {}),
+        ...(to.previousSize === undefined ? {} : previousColumns(to.previousSize)),
+        resizeFailure: to.resizeFailure,
+        ...(to.createdDiskBytes === undefined
+          ? {}
+          : { createdDiskBytes: BigInt(to.createdDiskBytes) }),
         rotationCuts: to.rotationCuts,
         rotationFailure: to.rotationFailure,
         rotationProblem:
@@ -213,6 +227,19 @@ export class PrismaDatabaseStore implements DatabaseStore {
       },
     });
     return moved.count === 1;
+  }
+
+  async reserve(databaseId: string, size: DatabaseSize, now: Date): Promise<void> {
+    const { allocation, volume } = this.unitOfWork.client;
+    const { diskBytes, ...limits } = sizeColumns(size);
+    await allocation.updateMany({
+      where: { databaseId, state: 'placed' },
+      data: { ...limits, updatedAt: now },
+    });
+    await volume.updateMany({
+      where: { databaseId, detachedAt: null },
+      data: { sizeBytes: diskBytes, updatedAt: now },
+    });
   }
 
   async administrator(database: Owned): Promise<Secret | undefined> {
@@ -371,6 +398,18 @@ export class PrismaDatabaseStore implements DatabaseStore {
   }
 }
 
+function sizeColumns({ cpuMillis, memoryBytes, diskBytes }: DatabaseSize) {
+  return { cpuMillis, memoryBytes: BigInt(memoryBytes), diskBytes: BigInt(diskBytes) };
+}
+function previousColumns(size: DatabaseSize | null) {
+  const columns = size && sizeColumns(size);
+  return {
+    previousCpuMillis: columns?.cpuMillis ?? null,
+    previousMemoryBytes: columns?.memoryBytes ?? null,
+    previousDiskBytes: columns?.diskBytes ?? null,
+  };
+}
+
 /** What is kept encrypted with a database: each value opens for its own use and its own row alone. */
 type Owned = Pick<Database, 'id' | 'environmentId'>;
 type Purpose = 'administrator' | 'deletion';
@@ -395,6 +434,10 @@ function stored(
     // Neither leaves this store but by the method that is named for it.
     removalConfirmationEnc: _confirmation,
     administratorPasswordEnc: _administrator,
+    previousCpuMillis,
+    previousMemoryBytes,
+    previousDiskBytes,
+    createdDiskBytes,
     ...columns
   } = row;
   const [allocation] = allocations as (Row['allocations'][number] | undefined)[];
@@ -408,6 +451,16 @@ function stored(
         rotationProblem: rotationProblem(row.rotationProblem),
         memoryBytes: Number(memoryBytes),
         diskBytes: Number(diskBytes),
+        createdDiskBytes: createdDiskBytes === null ? null : Number(createdDiskBytes),
+        // The table sets the three together.
+        previousSize:
+          previousCpuMillis === null
+            ? null
+            : {
+                cpuMillis: previousCpuMillis,
+                memoryBytes: Number(previousMemoryBytes),
+                diskBytes: Number(previousDiskBytes),
+              },
       },
       place: {
         allocationId: allocation.id,

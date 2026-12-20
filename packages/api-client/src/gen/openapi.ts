@@ -1960,6 +1960,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/resize": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["resizeDatabase"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/restart": {
         readonly parameters: {
             readonly query?: never;
@@ -3188,6 +3204,8 @@ export type components = {
             readonly memoryBytes: number;
             readonly name: string;
             readonly port: number;
+            /** @description Why the last resize was undone: the database has the size it had before. */
+            readonly resizeFailure: string | null;
             /** @description The last restore of the database, null when none was ever asked. */
             readonly restore: components["schemas"]["DatabaseRestoreDto"] | null;
             /** @description Why the last rotation of its password did not finish, with the applications concerned. */
@@ -3200,10 +3218,10 @@ export type components = {
             readonly rotationWaits: boolean;
             readonly server: components["schemas"]["DatabaseServerDto"];
             /**
-             * @description creating, restoring, starting, restarting, stopping, updating, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again.
+             * @description creating, restoring, starting, restarting, stopping, updating, resizing, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again.
              * @enum {string}
              */
-            readonly state: "creating" | "restoring" | "starting" | "restarting" | "stopping" | "updating" | "rotating" | "switching" | "deleting" | "running" | "stopped" | "failed";
+            readonly state: "creating" | "restoring" | "starting" | "restarting" | "stopping" | "updating" | "resizing" | "rotating" | "switching" | "deleting" | "running" | "stopped" | "failed";
             /** @description The newer image of its version, to apply with update. Null when it runs it. */
             readonly update: components["schemas"]["DatabaseUpdateDto"] | null;
             /** Format: date-time */
@@ -3896,6 +3914,8 @@ export type components = {
             readonly name: string;
             readonly port: number;
             readonly project: components["schemas"]["NamedRefDto"];
+            /** @description Why the last resize was undone: the database has the size it had before. */
+            readonly resizeFailure: string | null;
             /** @description The last restore of the database, null when none was ever asked. */
             readonly restore: components["schemas"]["DatabaseRestoreDto"] | null;
             /** @description Why the last rotation of its password did not finish, with the applications concerned. */
@@ -3908,10 +3928,10 @@ export type components = {
             readonly rotationWaits: boolean;
             readonly server: components["schemas"]["DatabaseServerDto"];
             /**
-             * @description creating, restoring, starting, restarting, stopping, updating, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again.
+             * @description creating, restoring, starting, restarting, stopping, updating, resizing, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again.
              * @enum {string}
              */
-            readonly state: "creating" | "restoring" | "starting" | "restarting" | "stopping" | "updating" | "rotating" | "switching" | "deleting" | "running" | "stopped" | "failed";
+            readonly state: "creating" | "restoring" | "starting" | "restarting" | "stopping" | "updating" | "resizing" | "rotating" | "switching" | "deleting" | "running" | "stopped" | "failed";
             /** @description The newer image of its version, to apply with update. Null when it runs it. */
             readonly update: components["schemas"]["DatabaseUpdateDto"] | null;
             /** Format: date-time */
@@ -4366,6 +4386,13 @@ export type components = {
             /** Format: password */
             readonly password: string;
             readonly token: string;
+        };
+        readonly ResizeDatabaseDto: {
+            readonly cpuMillis?: number;
+            /** @description What its server keeps for its data, which nothing enforces: never less than the data takes. */
+            readonly diskBytes?: number;
+            /** @description Each engine has its own least memory: `minMemoryBytes` of the engines offered. Its settings follow. */
+            readonly memoryBytes?: number;
         };
         readonly RestoreBackupDto: {
             /**
@@ -8375,6 +8402,34 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["DatabaseMetricsDto"];
+                };
+            };
+        };
+    };
+    readonly resizeDatabase: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly databaseId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ResizeDatabaseDto"];
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DatabaseDto"];
                 };
             };
         };

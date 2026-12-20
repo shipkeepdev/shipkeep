@@ -316,6 +316,31 @@ shipkeep db update DATABASE [flags]
       how long to follow the operation (default 15m0s)
 ```
 
+## `shipkeep db resize`
+
+Change the CPU, the memory or the disk of a database; another CPU or memory restarts it.
+
+```text
+shipkeep db resize DATABASE [flags]
+
+  --cpu string
+      CPU limit, such as 500m or 2; by default as it is
+  --disk string
+      what its server keeps for its data, such as 20Gi; by default as it is
+  --env string
+      environment ID
+  --memory string
+      memory limit, such as 512Mi or 4Gi; by default as it is
+  --no-wait
+      return once the operation is asked for
+  --org string
+      organization ID
+  --project string
+      project ID
+  --timeout duration
+      how long to follow the operation (default 15m0s)
+```
+
 ## `shipkeep db rotate-password`
 
 Change a database's password and deploy the applications that use it again.

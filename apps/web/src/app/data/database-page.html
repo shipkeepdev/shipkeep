@@ -213,6 +213,19 @@
             }
           </div>
         }
+        @if (notResized(); as why) {
+          <div class="note note-warn flex-wrap items-center" role="status">
+            <span class="min-w-[200px] flex-1 max-sm:basis-full"
+              >{{ 'The last change of size was undone: the database has the one it had.' | t }}
+              {{ why }}</span
+            >
+            @if (can('resize') && section().k !== 'limits') {
+              <button type="button" class="btn btn-xs" (click)="chooseSize()">
+                {{ 'Change the size' | t }}
+              </button>
+            }
+          </div>
+        }
         @if (rotation(); as r) {
           <div class="note note-warn flex-wrap items-center" role="status">
             <div class="flex min-w-[200px] flex-1 max-sm:basis-full flex-col gap-1">
@@ -263,9 +276,14 @@
           </div>
         }
         @if (warning(); as w) {
-          <div class="note note-warn items-center" role="status">
+          <div class="note note-warn flex-wrap items-center" role="status">
             <sk-icon name="alert-triangle" class="text-amber" />
-            <span class="min-w-0 flex-1">{{ w.t | t: w.values }}</span>
+            <span class="min-w-[200px] flex-1">{{ w.t | t: w.values }}</span>
+            @if (can('resize') && section().k !== 'limits' && !notResized()) {
+              <button type="button" class="btn btn-xs" (click)="chooseSize()">
+                {{ 'Change the size' | t }}
+              </button>
+            }
           </div>
         }
 
@@ -294,7 +312,14 @@
           </nav>
 
           <div class="flex min-w-0 flex-col gap-4">
-            <h2 class="sec-title pb-1">{{ section().label | t }}</h2>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h2 class="sec-title pb-1">{{ section().label | t }}</h2>
+              @if (section().k === 'limits' && can('resize') && !resizing()) {
+                <button type="button" class="btn btn-sm" (click)="resizing.set(true)">
+                  {{ 'Change the size' | t }}
+                </button>
+              }
+            </div>
             @if (fields().length) {
               <div class="card px-5 py-1.5">
                 @for (f of fields(); track f.label) {
@@ -382,6 +407,16 @@
                     [backingUp]="d.backup.underway"
                     (changed)="rotated($event)"
                     (closed)="changing.set(false)"
+                  />
+                }
+              }
+              @case ('limits') {
+                @if (resizing() && can('resize')) {
+                  <sk-database-resize
+                    [environment]="environment()"
+                    [database]="d"
+                    (changed)="resized($event)"
+                    (closed)="resizing.set(false)"
                   />
                 }
               }

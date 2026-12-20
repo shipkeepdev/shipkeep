@@ -19,15 +19,24 @@ describe('what a database can do in each state (ADR 0038)', () => {
   const actions = (state: string) => databaseState({ ...DATABASE, state }).actions;
 
   it('offers what the control plane accepts, and nothing while an operation is under way', () => {
-    expect(actions('running')).toEqual(['restart', 'stop', 'update', 'rotate', 'delete', 'backup']);
-    expect(actions('stopped')).toEqual(['start', 'delete']);
-    expect(actions('failed')).toEqual(['start', 'stop', 'delete']);
+    expect(actions('running')).toEqual([
+      'restart',
+      'stop',
+      'update',
+      'resize',
+      'rotate',
+      'delete',
+      'backup',
+    ]);
+    expect(actions('stopped')).toEqual(['start', 'resize', 'delete']);
+    expect(actions('failed')).toEqual(['start', 'stop', 'resize', 'delete']);
     for (const state of [
       'creating',
       'starting',
       'restarting',
       'stopping',
       'updating',
+      'resizing',
       'rotating',
       'restoring',
       'switching',
@@ -222,6 +231,17 @@ describe('what went wrong', () => {
         [
           ['The restored database did not accept connections within 10 minutes.'],
           ['The database as it was did not come back either', 'The container was not started'],
+        ],
+        true,
+      ],
+      [
+        'With its new limits, the database did not accept connections within 10 minutes. The database did not come back with its previous limits either: The container was not started.',
+        [
+          ['With its new limits, the database did not accept connections within 10 minutes.'],
+          [
+            'The database did not come back with its previous limits either',
+            'The container was not started',
+          ],
         ],
         true,
       ],

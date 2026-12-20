@@ -355,6 +355,81 @@ describe('managed databases in Chromium', () => {
     }
   });
 
+  // ADR 0038, sections 2 and 9: its server takes nothing new until the size is raised.
+  it('gives one that is past its size a larger disk, then more memory, from the keyboard', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    const enter = async (name: string) => {
+      await page.getByRole('button', { name, exact: true }).focus();
+      await page.keyboard.press('Enter');
+    };
+    const field = (name: string) => page.getByLabel(name, { exact: true });
+    try {
+      await createAccount(page, fixture.messages, 'resizes-databases@example.com');
+      const place = await organization(page, 'atelier-resizes');
+      const { organizationId, projectId, environmentId } = place;
+      const id = await add(place, 'pg-factures');
+      const change = (data: object) =>
+        database().runTenant(organizationId, () =>
+          database().client.database.update({ where: { id }, data }),
+        );
+      await database().runTenant(organizationId, () =>
+        database().client.volume.updateMany({
+          where: { databaseId: id },
+          data: { usedBytes: BigInt(12 * GIB) },
+        }),
+      );
+      await page.goto(
+        `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}/databases/${id}`,
+      );
+      await page.getByText('takes nothing new until it gets a larger disk').waitFor();
+      await readable(page);
+      await enter('Change the size');
+      await page.waitForURL('**/databases/*?section=limits');
+      const form = page.getByRole('form', { name: 'Change the size', exact: true });
+      await form.getByText('From 12 to 1024', { exact: true }).waitFor();
+      await readable(page);
+      // More than its server has.
+      await field('Disk (GiB)').fill('500');
+      await form.getByText('Nothing stops for this', { exact: false }).waitFor();
+      await form.locator('button[type=submit]:enabled').waitFor();
+      await page.keyboard.press('Enter');
+      const alert = form.getByRole('alert');
+      await alert.getByText('edge-1', { exact: true }).waitFor();
+      await alert.getByText('not enough free disk space', { exact: false }).waitFor();
+      await readable(page);
+      await field('Disk (GiB)').fill('20');
+      await page.keyboard.press('Enter');
+      await form.waitFor({ state: 'detached' });
+      await page.getByText('20 GiB', { exact: true }).waitFor();
+      await page.getByRole('status').getByText('live', { exact: true }).waitFor();
+      expect(await page.getByText('takes nothing new until').count()).toBe(0);
+      await readable(page);
+
+      await enter('Change the size');
+      await field('Memory (GiB)').fill('4');
+      await form.getByText('Linked apps lose their connection', { exact: false }).waitFor();
+      await readable(page);
+      await page.keyboard.press('Enter');
+      await page.getByRole('status').getByText('changing its size', { exact: true }).waitFor();
+      await page.getByText('4 GiB', { exact: true }).waitFor();
+      await readable(page);
+      // Its server found that it does not run so, which no agent does here.
+      await change({
+        state: 'running',
+        memoryBytes: BigInt(GIB),
+        previousCpuMillis: null,
+        previousMemoryBytes: null,
+        previousDiskBytes: null,
+        resizeFailure: 'The container was not started: no space left on the server.',
+      });
+      await page.getByText('The last change of size was undone', { exact: false }).waitFor();
+      await readable(page);
+    } finally {
+      await context.close();
+    }
+  });
+
   it('backs one up on demand and on a schedule, once there is a storage', async () => {
     const context = await fixture.newContext();
     const page = await context.newPage();
