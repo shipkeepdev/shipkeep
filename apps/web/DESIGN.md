@@ -58,7 +58,7 @@ The dashboard uses the red accent (`rose`, `coral`). The sign-in pages and the l
 
 - Frame: `dashboard/dashboard-layout.*` (sidebar with counts, projects and profile; top bar with breadcrumb, language switch and agent count; drawer under 1024 px; Cmd+K palette). `shell/public-frame.ts` for pages without an organization.
 - Generic screens: a screen is data (`dashboard/screen-model.ts`) drawn by `screen-view.ts` and `block-view.ts`: stats, fields, tables, cards, code, steps, notes and danger zones, with sections in a side menu or tabs.
-- Classes for repeated parts in `styles.css`: `.card`, `.btn` (`-primary`, `-sm`, `-danger`), `.pill`, `.dot`, `.seg`, `.tabbar`, `.sidenav-item`, `.field-row`, `.note`, `.alert`, `.code-box`.
+- Classes for repeated parts in `styles.css`: `.card`, `.btn` (`-primary`, `-sm`, `-danger`), `.pill`, `.dot`, `.seg`, `.tabbar`, `.sidenav-item`, `.field-row`, `.check` with `.check-label`, `.note`, `.alert`, `.code-box`.
 - Open tabs and sections live in the URL (`?tab=`, `?section=`), so reload and shared links keep them.
 - Content that scrolls inside its block, such as a table on a phone, carries `skScrollRegion` (`ui/scroll-region.ts`) with its name: the keyboard reaches it while it scrolls, and it is no tab stop while it fits.
 - Tables are grids; a row that opens something uses a stretched link on its name cell, so the link's name stays short.
