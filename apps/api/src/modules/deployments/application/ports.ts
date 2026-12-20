@@ -297,6 +297,7 @@ export interface VolumeStore {
   /** Forgets a removal that failed: the volume is used again. */
   attach(ids: readonly string[], now: Date): Promise<void>;
   resize(id: string, sizeBytes: number, now: Date): Promise<void>;
+  rename(id: string, name: string, now: Date): Promise<void>;
   detach(ids: readonly string[], now: Date): Promise<void>;
   /** Run under `runTenant(organizationId)`: a volume, whatever uses it. */
   find(organizationId: string, id: string): Promise<OwnedVolume | undefined>;
