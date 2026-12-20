@@ -107,10 +107,10 @@ Shipkeep Cloud (ADR 0037) runs one control plane for many organizations. Its ope
 **Mitigations:**
 
 - **No web role above organizations.** Operator actions run only as commands on the host, and are audited in the affected organizations' logs with the actor `operator`. There is no impersonation and no support access to customer data through the product; adding either needs an ADR.
-- **Host access.** SSH keys only, from known addresses, held by the maintainer alone at first. A second factor on the provider's console. Automatic security updates. Only ports 80, 443 and 7443 are open to everyone. The key-encryption key and the backup keys are readable by root and the control plane's container only.
+- **Host access.** SSH keys only, from known addresses, held by as few people as possible. A second factor on the provider's console. Automatic security updates. Only ports 80, 443 and 7443 are open to everyone. The key-encryption key and the backup keys are readable by root and the control plane's container only.
 - **Backups.** Archives are encrypted to a key kept off the host (ADR 0026), so the backup provider reads nothing.
 - **Customer controls.** Removing a server revokes its certificate, and stopping the agent cuts all control at once.
-- **Disclosure.** The privacy policy and the DPA name the hosting partner and the backup provider as sub-processors.
+- **Disclosure.** The privacy policy and the DPA name the host and the backup provider as sub-processors.
 
 **Residual risks:**
 
