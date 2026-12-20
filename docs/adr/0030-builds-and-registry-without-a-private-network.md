@@ -6,6 +6,7 @@
 - Amended: 2026-11-27, Railpack reads a copy of the repository (issue #215)
 - Amended: 2026-11-27, builds have a filesystem of their own (issue #548)
 - Amended: 2026-12-20, servers remove the images nothing needs (issue #217)
+- Amended: 2026-12-20, a rollback to an image the registry no longer holds is refused before it starts (issue #729)
 
 ## Context
 
@@ -90,7 +91,7 @@ The build's output goes through the log stream of ADR 0029, under the deployment
 - Builds use the application server's CPU, memory and disk, within the build limits. Their disk is taken from the server once, at installation: a fifth of it, between 10 and 100 GiB, unless the operator gives another size or a disk of their own.
 - The control plane's name must resolve to a public address that reaches its own machine from every server, so on one machine it must reach itself through that address. Behind a NAT that does not loop back, Git deployments do not work in this version: the egress proxy and the build rule refuse private addresses, and an exception would open the private network to every pull. `docs/INSTALL.md` will say so.
 - The registry holds every built image a rollback can reach. Its volume grows with the applications, about six images each.
-- A server holds about five images for each application, and one or two for each managed database. A rollback to an older release pulls its image again: it takes longer, and fails when the registry no longer has the image.
+- A server holds about five images for each application, and one or two for each managed database. A rollback to an older release pulls its image again: it takes longer, and is refused before it starts when the registry no longer has the image (#729), even if a server still has it.
 - An image that a server had before Shipkeep asked for it, pulled by digest and without a tag, cannot be told from one that Shipkeep pulled. It goes like one once nothing needs it.
 - A server that cannot reach the control plane cannot pull a new image. Running workloads keep running, as they do with any other registry (CLAUDE.md rule 10).
 - A Railpack build keeps a copy of the repository while it runs, outside BuildKit's own cache bounds but on the builds' filesystem.

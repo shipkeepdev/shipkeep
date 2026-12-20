@@ -36,7 +36,7 @@ description: Organizations, projects, environments, servers, applications, relea
   - `backup`, beside its name, copies it to an S3 storage of yours on a schedule. A backup can be restored in place or on another server, which is how such an application moves. See [Keep files](/guides/application-volumes/).
 - **Rollback**: deploys an earlier release that succeeded, the same way, with its image and its configuration. It builds nothing and does not run the release command again.
   - For an application from GitHub, the installation's registry keeps the images of the six releases most recently deployed with success, and of any release a deployment still runs. A daily job removes the others.
-  - A rollback to a release whose image was removed is not refused up front: it fails when a server has to pull the image and does not hold it already, and the release that serves keeps serving.
+  - A rollback to a release whose image was removed is refused before it starts, and says so: the next deployment builds a new image. It is refused even when a server still holds the image. After a restore of the control plane on a new machine, no built image remains until then.
 - **Stop**: removes the application's routes and replicas and frees their room on the servers. The releases and the history stay, and deploying starts it again.
 - **Maintenance**: visitors get a maintenance page served by Caddy, while the replicas keep running. Deploying is refused until maintenance is left, and a push to GitHub deploys nothing meanwhile: leaving maintenance serves the same release again, so deploy the pushed commit afterwards.
 

@@ -8,6 +8,8 @@ import {
   isFinished,
 } from '@shipkeep/domain';
 
+import { type ImageReference, parseImageReference } from './image-reference';
+
 /** An immutable snapshot of an application's configuration and image (SPEC 1, 4). */
 export interface Release {
   readonly id: string;
@@ -187,6 +189,39 @@ export function rollbackDraft(source: Release): ReleaseDraft {
     plan: { build: false, release: false, ...strategy(source.config) },
     secrets: [...new Set(source.config.secrets ?? [])].sort(),
   };
+}
+
+/**
+ * Where the installation's registry holds a release's image (ADR 0030): in the application's own
+ * `repository` there, under the registry's name `registry`, at the digest the release pinned. A
+ * rollback runs that digest, so the registry must still hold it (#729). Undefined for an image
+ * anywhere else, an image application's, which its own registry serves, and for a release that
+ * never resolved its image.
+ */
+export function imageInRegistry(
+  release: Pick<Release, 'image' | 'imageDigest'>,
+  registry: string,
+  repository: string,
+): { readonly repository: string; readonly digest: string } | undefined {
+  if (!release.imageDigest) return undefined;
+  let image: ImageReference;
+  try {
+    image = parseImageReference(release.image);
+  } catch {
+    return undefined;
+  }
+  return image.registry === registry && image.repository === repository
+    ? { repository, digest: release.imageDigest }
+    : undefined;
+}
+
+/** A rollback to a release whose image the installation's registry no longer holds (#729). */
+export function releaseImageGone(number: number): ConflictError {
+  return new ConflictError(
+    'release_image_gone',
+    "The registry no longer holds this release's image, so it cannot be rolled back to. The next deployment builds a new one.",
+    { release: number },
+  );
 }
 
 /** Only a version that actually ran, and is not the one serving now, can be rolled back to. */
