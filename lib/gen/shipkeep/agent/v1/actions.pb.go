@@ -3646,13 +3646,16 @@ func (x *StopStatefulWorkloads) GetEpoch() uint64 {
 	return 0
 }
 
-// Upgrade the control plane containers. Accepted only by the agent of the control-plane node.
+// Upgrade the control plane. Accepted only by the agent of its machine, which downloads the bundle of the
+// version from GitHub, checks its signature, and hands it to the machine's own upgrade service (ADR 0028).
+// The control plane is stopped meanwhile: the action is delivered again once it is back.
 type UpgradeControlPlane struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Version string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
-	// Image references pinned by digest, keyed by component (api, postgres, registry, victorialogs, victoriametrics).
-	ImageRefs     map[string]string `protobuf:"bytes,2,rep,name=image_refs,json=imageRefs,proto3" json:"image_refs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	CosignBundle  *CosignBundle     `protobuf:"bytes,3,opt,name=cosign_bundle,json=cosignBundle,proto3" json:"cosign_bundle,omitempty"`
+	// Always empty: the signed bundle names its images, by digest. An agent refuses any.
+	ImageRefs map[string]string `protobuf:"bytes,2,rep,name=image_refs,json=imageRefs,proto3" json:"image_refs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Of `shipkeep-control-plane_<version>.tar.gz`.
+	CosignBundle  *CosignBundle `protobuf:"bytes,3,opt,name=cosign_bundle,json=cosignBundle,proto3" json:"cosign_bundle,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

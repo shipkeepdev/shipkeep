@@ -22,19 +22,29 @@ export class PrismaOrganizationDeletionStore implements OrganizationDeletionStor
 
   async lock(organizationId: string): Promise<OrganizationDeletionState | null> {
     const rows = await this.database.client.$queryRaw<
-      { slug: string; deletion_requested_at: Date | null; purge_at: Date | null }[]
-    >`SELECT slug, deletion_requested_at, purge_at FROM organizations
+      {
+        slug: string;
+        deletion_requested_at: Date | null;
+        purge_at: Date | null;
+        purge_started_at: Date | null;
+      }[]
+    >`SELECT slug, deletion_requested_at, purge_at, purge_started_at FROM organizations
       WHERE id = ${organizationId}::uuid FOR UPDATE`;
     const row = rows.at(0);
     return row
-      ? { slug: row.slug, deletionRequestedAt: row.deletion_requested_at, purgeAt: row.purge_at }
+      ? {
+          slug: row.slug,
+          deletionRequestedAt: row.deletion_requested_at,
+          purgeAt: row.purge_at,
+          purgeStartedAt: row.purge_started_at,
+        }
       : null;
   }
 
   state(organizationId: string): Promise<OrganizationDeletionState | null> {
     return this.database.client.organization.findFirst({
       where: { id: organizationId },
-      select: { slug: true, deletionRequestedAt: true, purgeAt: true },
+      select: { slug: true, deletionRequestedAt: true, purgeAt: true, purgeStartedAt: true },
     });
   }
 
@@ -70,6 +80,13 @@ export class PrismaOrganizationDeletionStore implements OrganizationDeletionStor
     await this.database.client.organization.update({
       where: { id: organizationId },
       data: { deletionRequestedAt: null, purgeAt: null, updatedAt: now },
+    });
+  }
+
+  async markPurgeStarted(organizationId: string, now: Date): Promise<void> {
+    await this.database.client.organization.update({
+      where: { id: organizationId },
+      data: { purgeStartedAt: now, updatedAt: now },
     });
   }
 }

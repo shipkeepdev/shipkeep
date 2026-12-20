@@ -1,10 +1,12 @@
-import { effect, inject, Injectable, signal, untracked } from '@angular/core';
+import { computed, effect, inject, Injectable, signal, untracked } from '@angular/core';
 
 import { SessionStore } from '../identity/session-store';
 
 import { type BackupTargetCreated } from './backup-targets-api';
 
 interface Waiting {
+  /** Who asked for it: nobody else ever reads it. */
+  readonly account: string | undefined;
   readonly organizationId: string;
   readonly created: BackupTargetCreated;
 }
@@ -18,7 +20,9 @@ interface Waiting {
 export class RecoveryKeys {
   private readonly session = inject(SessionStore);
   private readonly waiting = signal<readonly Waiting[]>([]);
-  #account: string | undefined;
+  /** The last account known: it stays the one on screen while its session cannot be read. */
+  private readonly last = signal<string | undefined>(undefined);
+  private readonly account = computed(() => this.session.profile()?.userId ?? this.last());
 
   constructor() {
     effect(() => {
@@ -26,8 +30,9 @@ export class RecoveryKeys {
       const left = this.session.state() === 'anonymous';
       untracked(() => {
         // Not while the session cannot be read: the same person is most likely still there.
-        if (left || (account && this.#account && account !== this.#account)) this.waiting.set([]);
-        if (account) this.#account = account;
+        const last = this.last();
+        if (left || (account && last && account !== last)) this.waiting.set([]);
+        if (account) this.last.set(account);
       });
     });
   }
@@ -35,11 +40,19 @@ export class RecoveryKeys {
   /** Those of an organization, the first one given first. */
   of(organizationId: string): readonly BackupTargetCreated[] {
     return this.waiting()
-      .filter((key) => key.organizationId === organizationId)
+      .filter((key) => key.organizationId === organizationId && key.account === this.account())
       .map(({ created }) => created);
   }
-  keep(organizationId: string, created: BackupTargetCreated): void {
-    this.waiting.update((keys) => [...keys, { organizationId, created }]);
+  /**
+   * What keeps the key of a storage that is asked for now, whenever it comes: for the account on
+   * screen as it is asked, and not at all once that one has left (#863).
+   */
+  receiver(organizationId: string): (created: BackupTargetCreated) => void {
+    const account = this.account();
+    return (created) => {
+      if (this.session.state() === 'anonymous' || this.account() !== account) return;
+      this.waiting.update((keys) => [...keys, { account, organizationId, created }]);
+    };
   }
   /** The person saved it, or its storage was deleted: nothing needs it any more. */
   forget(targetId: string): void {
