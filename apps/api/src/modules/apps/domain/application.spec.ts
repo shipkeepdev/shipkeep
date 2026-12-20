@@ -130,6 +130,7 @@ describe('applicationConfig', () => {
       [{ previews: { enabled: true } }, '/previews'],
       [{ previews: { ttl: '72h' } }, '/previews'],
       [{ deploy: { keep_images: 5 } }, '/deploy/keep_images'],
+      [{ scale: { placement: { labels: { region: 'eu' } } } }, '/scale/placement/labels'],
     ];
     for (const [fields, pointer] of refusals) {
       const error = rejection(image(fields));

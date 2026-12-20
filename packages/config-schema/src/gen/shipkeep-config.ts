@@ -2,10 +2,6 @@
 /* eslint-disable */
 
 /**
- * Path relative to the repository root. No parent directory segments.
- */
-export type RelativePath = string;
-/**
  * Container image reference. Tags are resolved to digests by the control plane when it creates a release.
  */
 export type ImageRef = string;
@@ -37,7 +33,7 @@ export type ResourceName = string;
  */
 export type Hostname = string;
 /**
- * @maxItems 50
+ * @maxItems 32
  */
 export type Domains = Hostname[];
 /**
@@ -84,6 +80,10 @@ export type Databases = {
    */
   env: string;
 }[];
+/**
+ * Path relative to the repository root. No parent directory segments.
+ */
+export type RelativePath = string;
 
 /**
  * Configuration of one Shipkeep application, stored as shipkeep.yml at the root of its repository (SPEC section 2). Unknown keys are errors. Secrets are referenced by name only.
@@ -116,9 +116,12 @@ export interface Build {
    * How the image is produced.
    */
   type: 'dockerfile' | 'railpack' | 'nixpacks' | 'image';
-  context?: RelativePath;
   /**
-   * Path relative to the repository root. No parent directory segments.
+   * Directory of the repository the image is built from, its root by default. At most 255 characters, in parts of letters, digits and . _ @ + -, none of which starts with a dot. No parent directory segments.
+   */
+  context?: string;
+  /**
+   * Path of the Dockerfile inside build.context, with the same characters as build.context. No parent directory segments.
    */
   dockerfile?: string;
   /**
@@ -147,7 +150,7 @@ export interface Run {
 }
 export interface Healthcheck {
   /**
-   * HTTP GET path; 2xx and 3xx are healthy.
+   * HTTP GET path; 2xx and 3xx are healthy. No space, # or backslash.
    */
   path: string;
   interval?: Duration;
@@ -161,7 +164,10 @@ export interface Healthcheck {
  */
 export interface Release {
   command: Command;
-  timeout?: Duration;
+  /**
+   * Go-style duration, for example 30s, 10m, 72h or 1m30s.
+   */
+  timeout?: string;
 }
 /**
  * Limits of each container. cpu and memory are also what placement reserves on the node; disk bounds what the container writes to its own filesystem (its writable layer), measured by the agent, which stops a container above it (ADR 0022). A limit left out is 1 CPU, 512Mi of memory, or 1Gi of disk.
@@ -199,7 +205,7 @@ export interface Scale {
 export interface Env {
   /**
    * This interface was referenced by `Env`'s JSON-Schema definition
-   * via the `patternProperty` "^[A-Z_][A-Z0-9_]*$".
+   * via the `patternProperty` "^[A-Z_][A-Z0-9_]{0,127}$".
    */
   [k: string]: string | undefined;
 }

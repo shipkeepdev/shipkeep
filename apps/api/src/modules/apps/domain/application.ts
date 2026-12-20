@@ -85,6 +85,12 @@ const UNAPPLIED: readonly {
     why: 'servers do not remove old images yet.',
     present: (config) => config.deploy?.keep_images !== undefined,
   },
+  {
+    field: '/scale/placement/labels',
+    what: 'scale.placement.labels',
+    why: 'servers have no labels yet. Name the servers in scale.placement.nodes instead.',
+    present: (config) => Object.keys(config.scale?.placement?.labels ?? {}).length > 0,
+  },
 ];
 
 /** Refuses a configuration that uses a field no deployment applies yet (`UNAPPLIED`). */
