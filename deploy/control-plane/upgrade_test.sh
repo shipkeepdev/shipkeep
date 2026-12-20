@@ -32,6 +32,8 @@ id=0190f5a8-7b1c-7e2d-8f3a-0000000000c1
 install -d "$work/bin"
 cat >"$work/bin/docker" <<'FAKE'
 #!/usr/bin/env bash
+# Run as root by a script that writes for root alone: the test reads these files as another user.
+umask 022
 # The stand-in: $FAKE/databases holds one file per database, $FAKE/image the control plane that runs.
 all="$*"
 printf '%s%s\n' "${SHIPKEEP_HOLD:+[hold] }" "${all//"$FAKE_DIR"/DIR}" >>"$FAKE/calls"
