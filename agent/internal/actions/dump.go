@@ -21,6 +21,9 @@ const (
 	// causeDumpFailed: the engine's tool did not end well. Its own words name tables and statements,
 	// and are dropped.
 	causeDumpFailed = "dump_failed"
+	// causeDumpViewBroken: MySQL and MariaDB dump nothing of a database that has a view of something
+	// that is gone. Which view it is stays in the engine: the user asks it there.
+	causeDumpViewBroken = "dump_view_broken"
 	// causeCopyInterrupted: the agent stopped during the copy, which nothing can take up again.
 	causeCopyInterrupted = "copy_interrupted"
 	// dumpChunk is how much of a dump is read at a time.

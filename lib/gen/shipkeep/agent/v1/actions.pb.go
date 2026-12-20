@@ -1013,7 +1013,7 @@ type ContainerSpec struct {
 	ShmBytes uint64 `protobuf:"varint,23,opt,name=shm_bytes,json=shmBytes,proto3" json:"shm_bytes,omitempty"`
 	// The engine of a managed database (ADR 0038), unspecified for any other container. The agent
 	// records it as the label `sk.database`, and runs an engine's own client in no container without
-	// it. PostgreSQL only for now; refused for a release task.
+	// it. PostgreSQL, MySQL and MariaDB for now; refused for a release task.
 	DatabaseEngine DatabaseEngine `protobuf:"varint,24,opt,name=database_engine,json=databaseEngine,proto3,enum=shipkeep.agent.v1.DatabaseEngine" json:"database_engine,omitempty"`
 	// A container for a restore test (ADR 0038, section 7). It has no network at all, so nothing but the
 	// agent reaches it, and Docker does not start it again. It mounts scratch volumes alone, and no other
@@ -2852,8 +2852,12 @@ type RestoreDatabase struct {
 	ConfirmationToken string `protobuf:"bytes,6,opt,name=confirmation_token,json=confirmationToken,proto3" json:"confirmation_token,omitempty"`
 	// Size of the archive as it was sent, encrypted.
 	ExpectedSizeBytes uint64 `protobuf:"varint,7,opt,name=expected_size_bytes,json=expectedSizeBytes,proto3" json:"expected_size_bytes,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// MySQL and MariaDB only, and required there: the login of the application, as ConfigureDatabase
+	// made it. The restore runs under it, and these engines let no one else in without its password.
+	// Refused for PostgreSQL, whose agent finds a login that needs none inside the container.
+	Login         *DatabaseLogin `protobuf:"bytes,8,opt,name=login,proto3" json:"login,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RestoreDatabase) Reset() {
@@ -2935,11 +2939,19 @@ func (x *RestoreDatabase) GetExpectedSizeBytes() uint64 {
 	return 0
 }
 
+func (x *RestoreDatabase) GetLogin() *DatabaseLogin {
+	if x != nil {
+		return x.Login
+	}
+	return nil
+}
+
 // One login of a managed database (ADR 0038).
 type DatabaseLogin struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// `^[a-z][a-z0-9_]{0,30}$`, and no name the engine or the agent keeps: for PostgreSQL, `postgres`,
-	// `public`, `none`, `pg_...` and `<database>_owner`.
+	// `public`, `none`, `pg_...` and `<database>_owner`; for MySQL and MariaDB, `root`, `mysql`,
+	// `mariadb`, `healthcheck`, `event_scheduler`, `public`, `none`, `current_...` and `shipkeep_...`.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// 43 ASCII letters and digits: 32 random bytes in base 62. Nothing in it needs escaping.
 	Password      string `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
@@ -2996,15 +3008,22 @@ func (x *DatabaseLogin) GetPassword() string {
 // of the engine but its administrator is closed, and its sessions end. Repeating it changes nothing.
 type ConfigureDatabase struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The engine the container was created with (`ContainerSpec.database_engine`). PostgreSQL only
-	// for now.
+	// The engine the container was created with (`ContainerSpec.database_engine`). PostgreSQL, MySQL
+	// and MariaDB for now.
 	Engine      DatabaseEngine `protobuf:"varint,1,opt,name=engine,proto3,enum=shipkeep.agent.v1.DatabaseEngine" json:"engine,omitempty"`
 	ContainerId string         `protobuf:"bytes,2,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
 	// The database the logins own, which exists already: `^[a-z][a-z0-9_]{0,30}$`, and not one of the
 	// engine's own.
 	Database string `protobuf:"bytes,3,opt,name=database,proto3" json:"database,omitempty"`
-	// The whole set, never a difference: 1 login, or 2 while a password is rotated, with distinct
-	// names.
+	// The whole set, never a difference: 1 login, or 2 while a password is rotated.
+	//
+	// PostgreSQL: two logins have distinct names. MySQL and MariaDB: they have one name and two
+	// passwords, and are then one login that accepts both, the first being its new one. The other form
+	// is refused for each engine.
+	//
+	// MySQL and MariaDB do not say which password opened a session. The open sessions of a login whose
+	// password changes stay when one of its passwords was accepted before, and end when none was: a
+	// leaked password is replaced by a single new one.
 	Logins        []*DatabaseLogin `protobuf:"bytes,4,rep,name=logins,proto3" json:"logins,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4611,7 +4630,7 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\x06engine\x18\x01 \x01(\x0e2!.shipkeep.agent.v1.DatabaseEngineR\x06engine\x12!\n" +
 	"\fcontainer_id\x18\x02 \x01(\tR\vcontainerId\x128\n" +
 	"\ts3_target\x18\x03 \x01(\v2\x1b.shipkeep.agent.v1.S3TargetR\bs3Target\x12\x1a\n" +
-	"\bdatabase\x18\x04 \x01(\tR\bdatabase\"\xd2\x02\n" +
+	"\bdatabase\x18\x04 \x01(\tR\bdatabase\"\x8a\x03\n" +
 	"\x0fRestoreDatabase\x129\n" +
 	"\x06engine\x18\x01 \x01(\x0e2!.shipkeep.agent.v1.DatabaseEngineR\x06engine\x12!\n" +
 	"\fcontainer_id\x18\x02 \x01(\tR\vcontainerId\x128\n" +
@@ -4619,7 +4638,8 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\bdatabase\x18\x04 \x01(\tR\bdatabase\x12'\n" +
 	"\x0fexpected_sha256\x18\x05 \x01(\tR\x0eexpectedSha256\x122\n" +
 	"\x12confirmation_token\x18\x06 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\x12.\n" +
-	"\x13expected_size_bytes\x18\a \x01(\x04R\x11expectedSizeBytes\"D\n" +
+	"\x13expected_size_bytes\x18\a \x01(\x04R\x11expectedSizeBytes\x126\n" +
+	"\x05login\x18\b \x01(\v2 .shipkeep.agent.v1.DatabaseLoginR\x05login\"D\n" +
 	"\rDatabaseLogin\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
 	"\bpassword\x18\x02 \x01(\tB\x03\x80\x01\x01R\bpassword\"\xc7\x01\n" +
@@ -4881,29 +4901,30 @@ var file_shipkeep_agent_v1_actions_proto_depIdxs = []int32{
 	16, // 42: shipkeep.agent.v1.DumpDatabase.s3_target:type_name -> shipkeep.agent.v1.S3Target
 	1,  // 43: shipkeep.agent.v1.RestoreDatabase.engine:type_name -> shipkeep.agent.v1.DatabaseEngine
 	16, // 44: shipkeep.agent.v1.RestoreDatabase.s3_target:type_name -> shipkeep.agent.v1.S3Target
-	1,  // 45: shipkeep.agent.v1.ConfigureDatabase.engine:type_name -> shipkeep.agent.v1.DatabaseEngine
-	39, // 46: shipkeep.agent.v1.ConfigureDatabase.logins:type_name -> shipkeep.agent.v1.DatabaseLogin
-	19, // 47: shipkeep.agent.v1.ConfigurePeers.peers:type_name -> shipkeep.agent.v1.WireGuardPeer
-	43, // 48: shipkeep.agent.v1.PrivateEnvironment.names:type_name -> shipkeep.agent.v1.InternalName
-	44, // 49: shipkeep.agent.v1.PrivateEnvironment.upstreams:type_name -> shipkeep.agent.v1.PrivateUpstream
-	42, // 50: shipkeep.agent.v1.ConfigurePrivateNetwork.environments:type_name -> shipkeep.agent.v1.PrivateEnvironment
-	20, // 51: shipkeep.agent.v1.UpgradeAgent.cosign_bundle:type_name -> shipkeep.agent.v1.CosignBundle
-	58, // 52: shipkeep.agent.v1.UpgradeControlPlane.image_refs:type_name -> shipkeep.agent.v1.UpgradeControlPlane.ImageRefsEntry
-	20, // 53: shipkeep.agent.v1.UpgradeControlPlane.cosign_bundle:type_name -> shipkeep.agent.v1.CosignBundle
-	4,  // 54: shipkeep.agent.v1.NodeFacts.role:type_name -> shipkeep.agent.v1.NodeRole
-	59, // 55: shipkeep.agent.v1.ActionResult.build_image:type_name -> shipkeep.agent.v1.ActionResult.BuildImageResult
-	51, // 56: shipkeep.agent.v1.ActionResult.health_check:type_name -> shipkeep.agent.v1.HealthCheckResult
-	60, // 57: shipkeep.agent.v1.ActionResult.release_task:type_name -> shipkeep.agent.v1.ActionResult.ReleaseTaskResult
-	61, // 58: shipkeep.agent.v1.ActionResult.transfer:type_name -> shipkeep.agent.v1.ActionResult.TransferResult
-	50, // 59: shipkeep.agent.v1.ActionResult.facts:type_name -> shipkeep.agent.v1.NodeFacts
-	62, // 60: shipkeep.agent.v1.BuildImage.Limits.timeout:type_name -> google.protobuf.Duration
-	62, // 61: shipkeep.agent.v1.ActionResult.BuildImageResult.duration:type_name -> google.protobuf.Duration
-	62, // 62: shipkeep.agent.v1.ActionResult.TransferResult.duration:type_name -> google.protobuf.Duration
-	63, // [63:63] is the sub-list for method output_type
-	63, // [63:63] is the sub-list for method input_type
-	63, // [63:63] is the sub-list for extension type_name
-	63, // [63:63] is the sub-list for extension extendee
-	0,  // [0:63] is the sub-list for field type_name
+	39, // 45: shipkeep.agent.v1.RestoreDatabase.login:type_name -> shipkeep.agent.v1.DatabaseLogin
+	1,  // 46: shipkeep.agent.v1.ConfigureDatabase.engine:type_name -> shipkeep.agent.v1.DatabaseEngine
+	39, // 47: shipkeep.agent.v1.ConfigureDatabase.logins:type_name -> shipkeep.agent.v1.DatabaseLogin
+	19, // 48: shipkeep.agent.v1.ConfigurePeers.peers:type_name -> shipkeep.agent.v1.WireGuardPeer
+	43, // 49: shipkeep.agent.v1.PrivateEnvironment.names:type_name -> shipkeep.agent.v1.InternalName
+	44, // 50: shipkeep.agent.v1.PrivateEnvironment.upstreams:type_name -> shipkeep.agent.v1.PrivateUpstream
+	42, // 51: shipkeep.agent.v1.ConfigurePrivateNetwork.environments:type_name -> shipkeep.agent.v1.PrivateEnvironment
+	20, // 52: shipkeep.agent.v1.UpgradeAgent.cosign_bundle:type_name -> shipkeep.agent.v1.CosignBundle
+	58, // 53: shipkeep.agent.v1.UpgradeControlPlane.image_refs:type_name -> shipkeep.agent.v1.UpgradeControlPlane.ImageRefsEntry
+	20, // 54: shipkeep.agent.v1.UpgradeControlPlane.cosign_bundle:type_name -> shipkeep.agent.v1.CosignBundle
+	4,  // 55: shipkeep.agent.v1.NodeFacts.role:type_name -> shipkeep.agent.v1.NodeRole
+	59, // 56: shipkeep.agent.v1.ActionResult.build_image:type_name -> shipkeep.agent.v1.ActionResult.BuildImageResult
+	51, // 57: shipkeep.agent.v1.ActionResult.health_check:type_name -> shipkeep.agent.v1.HealthCheckResult
+	60, // 58: shipkeep.agent.v1.ActionResult.release_task:type_name -> shipkeep.agent.v1.ActionResult.ReleaseTaskResult
+	61, // 59: shipkeep.agent.v1.ActionResult.transfer:type_name -> shipkeep.agent.v1.ActionResult.TransferResult
+	50, // 60: shipkeep.agent.v1.ActionResult.facts:type_name -> shipkeep.agent.v1.NodeFacts
+	62, // 61: shipkeep.agent.v1.BuildImage.Limits.timeout:type_name -> google.protobuf.Duration
+	62, // 62: shipkeep.agent.v1.ActionResult.BuildImageResult.duration:type_name -> google.protobuf.Duration
+	62, // 63: shipkeep.agent.v1.ActionResult.TransferResult.duration:type_name -> google.protobuf.Duration
+	64, // [64:64] is the sub-list for method output_type
+	64, // [64:64] is the sub-list for method input_type
+	64, // [64:64] is the sub-list for extension type_name
+	64, // [64:64] is the sub-list for extension extendee
+	0,  // [0:64] is the sub-list for field type_name
 }
 
 func init() { file_shipkeep_agent_v1_actions_proto_init() }

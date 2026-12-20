@@ -2270,6 +2270,7 @@ export const FR: Readonly<Record<string, string>> = {
   'database not found in its container': 'base de données absente de son conteneur',
   'backup or restore running': 'sauvegarde ou restauration en cours',
   'dump failed': 'échec de la copie de la base',
+  'a view of the database is broken': 'une vue de la base est cassée',
   'interrupted by a stop of the agent': 'interrompu par un arrêt de l’agent',
   'storage refused the backup': 'stockage : sauvegarde refusée',
   'no space in the bucket': 'plus de place dans le bucket',

@@ -42,8 +42,16 @@ func restoreDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (jo
 	if err != nil {
 		return journal.Plan{}, err
 	}
+	var login *databaseLogin
+	if action.GetLogin() != nil {
+		valid, err := validLogin(engine, action.GetLogin())
+		if err != nil {
+			return journal.Plan{}, err
+		}
+		login = &valid
+	}
 	backup, err := transfer.NewRestore(id, action.GetS3Target(), action.GetExpectedSizeBytes(), action.GetExpectedSha256())
-	if err != nil || !containerRef.MatchString(ref) || !validDatabase(engine, database) ||
+	if err != nil || !containerRef.MatchString(ref) || !validDatabase(engine, database) || !engine.restoresUnder(login) ||
 		!strings.HasPrefix(backup.Subject(), engine.name()+"-") {
 		return journal.Plan{}, errInput
 	}
@@ -56,14 +64,14 @@ func restoreDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (jo
 		Interrupted: causeCopyInterrupted,
 		Apply: func(ctx context.Context) (journal.Outcome, error) {
 			idle = true
-			return settings.restore(ctx, ref, engine, database, id, backup, func() { idle = false })
+			return settings.restore(ctx, ref, engine, database, login, id, backup, func() { idle = false })
 		},
 		Compensate: func(ctx context.Context) error {
 			if idle {
 				return nil
 			}
 			return settings.endCopy(ctx, ref, engine, func(ctx context.Context, client databaseClient) error {
-				return engine.endRestore(ctx, client, database, id)
+				return engine.endRestore(ctx, client, database, login, id)
 			})
 		},
 	}}}, nil
@@ -71,7 +79,7 @@ func restoreDatabase(settings *databaseSettings, req *agentv1.ActionRequest) (jo
 
 // restore marks the database as being copied, asks whether it is ready and empty, then gives it the
 // backup. It calls begins just before the engine's tool does.
-func (s *databaseSettings) restore(ctx context.Context, ref string, engine databaseEngine, database, id string, backup transfer.Restore, begins func()) (journal.Outcome, error) {
+func (s *databaseSettings) restore(ctx context.Context, ref string, engine databaseEngine, database string, login *databaseLogin, id string, backup transfer.Restore, begins func()) (journal.Outcome, error) {
 	container, done, err := s.copied(ctx, ref, engine)
 	if err != nil {
 		return journal.Outcome{}, err
@@ -79,7 +87,7 @@ func (s *databaseSettings) restore(ctx context.Context, ref string, engine datab
 	defer done()
 	var tool docker.ExecConfig
 	if _, err := s.ask(ctx, ref, engine, func(ctx context.Context, client databaseClient) (err error) {
-		tool, err = engine.restore(ctx, client, database, id)
+		tool, err = engine.restore(ctx, client, database, login, id)
 		return err
 	}); err != nil {
 		return journal.Outcome{}, err

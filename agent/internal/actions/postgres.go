@@ -60,7 +60,10 @@ func (postgresEngine) endDump(ctx context.Context, client databaseClient, action
 	return postgresAsk(ctx, client, []byte(postgresEndDump(action)))
 }
 
-func (postgresEngine) restore(ctx context.Context, client databaseClient, database, action string) (docker.ExecConfig, error) {
+// restoresUnder refuses a login: the agent finds one, and needs no password of it.
+func (postgresEngine) restoresUnder(login *databaseLogin) bool { return login == nil }
+
+func (postgresEngine) restore(ctx context.Context, client databaseClient, database string, _ *databaseLogin, action string) (docker.ExecConfig, error) {
 	output, code, err := client.run(ctx, []byte(postgresEmpty(database)))
 	if err != nil {
 		return docker.ExecConfig{}, err
@@ -72,7 +75,7 @@ func (postgresEngine) restore(ctx context.Context, client databaseClient, databa
 	return postgresRestore(database, login, action), nil
 }
 
-func (postgresEngine) endRestore(ctx context.Context, client databaseClient, database, action string) error {
+func (postgresEngine) endRestore(ctx context.Context, client databaseClient, database string, _ *databaseLogin, action string) error {
 	return postgresAsk(ctx, client, []byte(postgresEndRestore(database, action)))
 }
 

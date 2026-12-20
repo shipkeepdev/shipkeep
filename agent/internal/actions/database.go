@@ -175,9 +175,9 @@ func (s *databaseSettings) database(ctx context.Context, ref string, engine data
 }
 
 // run runs a client in the container with input on its standard input, and returns what it printed
-// on its standard output and its exit code. What it printed as errors is counted and dropped: no
+// on its standard output, at most limit, and its exit code. What it printed as errors is counted and dropped: no
 // error of the agent repeats a client's words.
-func (s *databaseSettings) run(ctx context.Context, container string, client docker.ExecConfig, input []byte) (string, int, error) {
+func (s *databaseSettings) run(ctx context.Context, container string, client docker.ExecConfig, input []byte, limit int) (string, int, error) {
 	instance, err := s.engine.CreateExec(ctx, container, client)
 	if err != nil {
 		return "", 0, fmt.Errorf("create the database client: %w", err)
@@ -192,14 +192,14 @@ func (s *databaseSettings) run(ctx context.Context, container string, client doc
 	_ = attached.CloseStdin()
 	var output strings.Builder
 	for read := 0; ; {
-		kind, data, err := attached.Next(maxDatabaseOutput)
+		kind, data, err := attached.Next(min(limit, dumpChunk))
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
 			return "", 0, fmt.Errorf("read the database client: %w", errors.Join(err, ctx.Err()))
 		}
-		if read += len(data); read > maxDatabaseOutput {
+		if read += len(data); read > limit {
 			return "", 0, errors.New("the database client printed too much")
 		}
 		if kind == docker.Stdout {
