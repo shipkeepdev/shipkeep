@@ -1,12 +1,14 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 
 import { type EnvironmentRef } from '../delivery/delivery-api';
+import { type Text } from '../delivery/deployment-view';
 import { IdentityRequestError } from '../identity/identity-api';
 import { MutationRunner } from '../identity/mutation-runner';
 import { I18n, T } from '../ui/i18n';
 import { ConfirmByName } from '../workspace/confirm-by-name';
 
 import { type Database, type DatabaseAction, DatabaseApi } from './database-api';
+import { ago, keptText } from './backup-view';
 import { refusalOf } from './database-view';
 
 /**
@@ -78,7 +80,9 @@ import { refusalOf } from './database-view';
             {{
               (underway()
                 ? 'An operation is under way.'
-                : 'Deletes its container and its volume, with all its data.'
+                : database().backup.lastSucceededAt
+                  ? 'Deletes its container and its volume, with all its data. Its backups stay.'
+                  : 'Deletes its container and its volume, with all its data.'
               ) | t
             }}
           </div>
@@ -107,12 +111,39 @@ import { refusalOf } from './database-view';
         (confirmed)="remove($event)"
         (cancelled)="deleting.set(false)"
       >
-        <p>
-          {{
-            'Its data on {server} is deleted for good: Shipkeep keeps no copy of it.'
-              | t: { server: database().server.name }
-          }}
-        </p>
+        @if (database().backup.lastSucceededAt; as at) {
+          @let age = ago(at);
+          <p>
+            {{
+              'Its data on {server} is deleted for good. Its last good backup is from {age}: what was written since is lost.'
+                | t: { server: database().server.name, age: (age.t | t: age.values) }
+            }}
+          </p>
+          @if (kept(); as text) {
+            <p class="my-2">{{ text.t | t: text.values }}</p>
+          }
+          @if (can('backup') && !database().backup.underway) {
+            <p class="my-2.5">
+              <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="backUp.emit()">
+                {{ 'Back it up first' | t }}
+              </button>
+            </p>
+          }
+        } @else {
+          <p>
+            {{
+              'Its data on {server} is deleted for good: Shipkeep keeps no copy of it.'
+                | t: { server: database().server.name }
+            }}
+          </p>
+          @if (can('backup') && !database().backup.underway) {
+            <p class="my-2.5">
+              <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="backUp.emit()">
+                {{ 'Back it up first' | t }}
+              </button>
+            </p>
+          }
+        }
       </sk-confirm-by-name>
     }
   `,
@@ -130,6 +161,11 @@ export class DatabaseDanger {
   readonly asked = output();
   /** Its records are gone already: its server had been removed. */
   readonly forgotten = output();
+  /** A backup is wanted before anything is deleted. */
+  readonly backUp = output();
+  protected readonly ago = ago;
+  /** How many good backups outlive it, once they are read. */
+  protected readonly kept = signal<Text | null>(null);
   protected readonly stopping = signal(false);
   protected readonly deleting = signal(false);
   protected readonly refusal = signal<string | null>(null);
@@ -147,6 +183,14 @@ export class DatabaseDanger {
     this.refusal.set(null);
     this.stopping.set(question === 'stop');
     this.deleting.set(question === 'delete');
+    if (question === 'delete') void this.count();
+  }
+
+  private async count(): Promise<void> {
+    const { id } = this.database();
+    this.kept.set(null);
+    const backups = await this.api.backups(this.environment(), id).catch(() => null);
+    if (backups && id === this.database().id) this.kept.set(keptText(backups));
   }
 
   protected async stop(): Promise<void> {

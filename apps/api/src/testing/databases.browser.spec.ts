@@ -357,6 +357,82 @@ describe('managed databases in Chromium', () => {
     }
   });
 
+  it('deletes backups, also those that a deleted database left, on its name', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'deletes-backups@example.com');
+      const place = await organization(page, 'atelier-deletes');
+      const { nodeId: _, ...scope } = place;
+      const id = await add(place, 'pg-factures');
+      const now = new Date();
+      await database().runTenant(scope.organizationId, () =>
+        database().client.backup.createMany({
+          data: [
+            { databaseId: id, databaseName: 'pg-factures' },
+            { databaseId: null, databaseName: 'pg-ancienne' },
+          ].map((of) => ({
+            id: uuidv7(),
+            ...scope,
+            ...of,
+            engine: 'postgresql',
+            major: '18',
+            endpoint: 'https://s3.example.com',
+            bucket: 'atelier-nord-backups',
+            objectKey: `databases/${of.databaseName}-1/x.dump.age`,
+            state: 'succeeded',
+            attempt: 1,
+            uploadId: 'upload-fixture',
+            secretEnc: Buffer.from('fake'),
+            partSizeBytes: 16 * 2 ** 20,
+            sizeBytes: BigInt(2 * GIB),
+            sha256: 'a'.repeat(64),
+            parts: 128,
+            createdAt: now,
+            updatedAt: now,
+            endedAt: now,
+          })),
+        }),
+      );
+      const erase = async (name: string) => {
+        const opener = page.getByRole('button', { name: /^Delete the backup of / }).first();
+        const dialog = page.getByRole('alertdialog');
+        await opener.focus();
+        // Given up, the keyboard is back where it was.
+        await page.keyboard.press('Enter');
+        await dialog.waitFor();
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+        expect(
+          await page.evaluate<string>("document.activeElement.getAttribute('aria-label')"),
+        ).toMatch(/^Delete the backup of /);
+        await page.keyboard.press('Enter');
+        // Their storage was removed since: the archive stays where it is.
+        await dialog.getByText('its archive stays in the bucket atelier-nord-backups').waitFor();
+        await readable(page);
+        await dialog.getByRole('textbox', { name: 'Database name' }).fill(name);
+        await dialog.locator('button[type=submit]:enabled').waitFor();
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({ state: 'detached' });
+      };
+      await page.goto(
+        `/orgs/${scope.organizationId}/projects/${scope.projectId}/environments/${scope.environmentId}/databases/${id}?section=backups`,
+      );
+      await erase('pg-factures');
+      await page.getByText('No backup yet.', { exact: true }).waitFor();
+
+      await page.goto(`/orgs/${scope.organizationId}/databases`);
+      const orphans = page.getByRole('region', { name: 'Backups of deleted databases' });
+      await orphans.getByRole('button', { name: 'Backups of pg-ancienne', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await readable(page);
+      await erase('pg-ancienne');
+      await orphans.waitFor({ state: 'detached' });
+    } finally {
+      await context.close();
+    }
+  });
+
   it('creates one from New resource, after a refusal that names its server', async () => {
     const context = await fixture.newContext();
     const page = await context.newPage();

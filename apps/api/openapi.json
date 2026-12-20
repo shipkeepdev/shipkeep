@@ -2987,6 +2987,18 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "name": "deleted",
+            "required": false,
+            "in": "query",
+            "description": "Only those of deleted databases, which the backups of live ones would otherwise push out of the list.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
           }
         ],
         "responses": {
@@ -11530,10 +11542,15 @@
             "items": {
               "$ref": "#/components/schemas/BackupDto"
             }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when there are older ones."
           }
         },
         "required": [
-          "items"
+          "items",
+          "truncated"
         ]
       },
       "RemoveBackupDto": {

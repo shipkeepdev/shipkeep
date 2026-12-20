@@ -2482,6 +2482,8 @@ export type components = {
         readonly BackupListDto: {
             /** @description The last 100, the latest first. A removed one is not listed. */
             readonly items: readonly components["schemas"]["BackupDto"][];
+            /** @description True when there are older ones. */
+            readonly truncated: boolean;
         };
         readonly BackupScheduleDto: {
             /** @description Five fields, in UTC: minute, hour, day of the month, month, day of the week. */
@@ -6981,7 +6983,10 @@ export interface operations {
     };
     readonly listEnvironmentBackups: {
         readonly parameters: {
-            readonly query?: never;
+            readonly query?: {
+                /** @description Only those of deleted databases, which the backups of live ones would otherwise push out of the list. */
+                readonly deleted?: "true";
+            };
             readonly header?: never;
             readonly path: {
                 readonly environmentId: string;

@@ -56,10 +56,7 @@ export class DatabaseBackups {
   protected readonly refusal = signal<string | null>(null);
   protected readonly noStorage = NO_STORAGE;
   protected readonly shortDate = shortDate;
-  /**
-   * Whether this person may change a schedule, null until it is known. Those who may are those who
-   * administer the environment, and only they read who has a role in it.
-   */
+  /** Whether this person may change a schedule and delete a backup, null until it is known. */
   protected readonly administers = signal<boolean | null>(null);
 
   protected readonly schedule = computed(() => this.database().backup.schedule);
@@ -122,14 +119,9 @@ export class DatabaseBackups {
         this.backups.set(null);
         this.administers.set(null);
         this.ask('none');
-        void this.access.bindings(environment).then(
-          () => {
-            if (environment === this.environment()) this.administers.set(true);
-          },
-          () => {
-            if (environment === this.environment()) this.administers.set(false);
-          },
-        );
+        void this.access.administers(environment).then((administers) => {
+          if (environment === this.environment()) this.administers.set(administers);
+        });
       });
     });
     effect(() => {
@@ -168,6 +160,11 @@ export class DatabaseBackups {
     this.refusal.set(null);
     this.editing.set(question === 'edit');
     this.removing.set(question === 'remove');
+  }
+
+  protected deleted(): void {
+    this.changed.emit();
+    void this.load();
   }
 
   protected save(body: { cron: string; keep: number }): Promise<void> {

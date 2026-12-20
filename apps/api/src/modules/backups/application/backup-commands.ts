@@ -20,6 +20,7 @@ import {
   BACKUP_STORE,
   BACKUP_TARGET_STORE,
   BACKUP_WAKER,
+  type BackupPlace,
   type BackupStore,
   type BackupTargetStore,
   type BackupWaker,
@@ -90,16 +91,24 @@ export class BackupCommands {
     );
   }
 
-  /** Those of a database, or of a whole environment, where the ones of deleted databases are. */
+  /**
+   * Those of a database, of a whole environment, or of its deleted databases alone (null), the
+   * latest first. `truncated` says that there are older ones.
+   */
   list(
     context: SecurityContext,
-    path: BackedUpEnvironment & Partial<BackedUpDatabase>,
-  ): Promise<BackupView[]> {
-    return this.access.run(context, 'environment.read', path, async () => {
-      const { databaseId } = path;
-      if (databaseId !== undefined && !(await this.databases.find(path, databaseId)))
+    path: BackupPlace,
+  ): Promise<{ items: BackupView[]; truncated: boolean }> {
+    const { organizationId, projectId, environmentId, databaseId } = path;
+    const environment = { organizationId, projectId, environmentId };
+    return this.access.run(context, 'environment.read', environment, async () => {
+      if (typeof databaseId === 'string' && !(await this.databases.find(environment, databaseId)))
         throw new NotFoundError('database');
-      return this.views(path.organizationId, await this.store.list(path, MAX_LISTED));
+      const found = await this.store.list(path, MAX_LISTED + 1);
+      return {
+        items: await this.views(organizationId, found.slice(0, MAX_LISTED)),
+        truncated: found.length > MAX_LISTED,
+      };
     });
   }
 
