@@ -16,6 +16,7 @@ const exports: EnvironmentVolume = {
   detachedAt: '2026-12-18T10:00:00Z',
   application: null,
   database: null,
+  restore: null,
   project: { id: 'p1', name: 'Lumen' },
   environment: { id: 'e1', name: 'production' },
 };
