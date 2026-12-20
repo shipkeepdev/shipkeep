@@ -100,6 +100,8 @@ function world(
     ofApplication: () => Promise.resolve(volumes),
     rename: () => Promise.reject(new Error('nothing is restored here')),
     ofOrganization: unused,
+    backupsIn: unused,
+    owned: unused,
     create: (_application, created) => {
       volumes = [
         ...volumes,
