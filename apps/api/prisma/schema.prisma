@@ -770,6 +770,10 @@ model Backup {
   databaseName   String       @map("database_name") @db.VarChar(40)
   engine         String       @db.VarChar(16)
   major          String       @db.VarChar(8)
+  /// What the database had, which a restore gives the new one unless told otherwise.
+  cpuMillis      Int          @map("cpu_millis")
+  memoryBytes    BigInt       @map("memory_bytes")
+  diskBytes      BigInt       @map("disk_bytes")
   targetId       String?      @map("target_id") @db.Uuid
   endpoint       String       @db.VarChar(512)
   bucket         String       @db.VarChar(63)

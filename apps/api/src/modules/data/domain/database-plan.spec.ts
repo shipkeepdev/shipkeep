@@ -191,6 +191,64 @@ describe('the steps of a database (ADR 0038)', () => {
     expect(planDatabase(context('stopping', {}, waiting), AT)).toMatchObject({ step: 'stop' });
   });
 
+  describe('of a restore into a new database', () => {
+    const made = Object.fromEntries(RUN.map((step) => [step, {}]));
+    const restoring = (restore: Partial<StepOutcome>, extra: Partial<DatabaseContext> = {}) =>
+      context('restoring', { ...made, restore }, extra);
+
+    it('are those of a creation, then the restore, once the login is set', () => {
+      expect(run('restoring')).toEqual([...RUN, 'restore']);
+    });
+
+    it('keep the volume when the server says that nothing of the backup is in it', () => {
+      // A restore is one transaction: one that was refused, or cut, changed nothing.
+      for (const reason of [
+        'archive_missing',
+        'archive_damaged',
+        'restore_failed',
+        'storage_refused',
+        'transfer_unsigned',
+      ] as const)
+        expect(planDatabase(restoring({ state: 'failed', reason }), AT)).toEqual({
+          kind: 'settle',
+          failure: expect.stringMatching(/^The backup was not restored: /) as string,
+        });
+      const refused = { state: 'failed', reason: 'disk_full' } as const;
+      expect(
+        planDatabase(context('restoring', { network: {}, pull: refused }), AT),
+      ).not.toHaveProperty('soiled');
+    });
+
+    it('leave the volume behind when part of the backup may be in it', () => {
+      for (const outcome of [
+        { state: 'failed', reason: 'copy_interrupted' },
+        { state: 'failed', reason: 'database_not_empty' },
+        // Another restore of it goes on.
+        { state: 'failed', reason: 'copy_running' },
+        { state: 'failed', reason: null },
+        { state: 'expired' },
+      ] as const)
+        expect(planDatabase(restoring(outcome), AT)).toMatchObject({
+          kind: 'settle',
+          failure: expect.any(String) as string,
+          soiled: true,
+        });
+    });
+
+    it('end when the server has been away for an hour, and not before', () => {
+      const at = (minutes: number) => new Date(AT.getTime() + minutes * 60_000);
+      const away = (serverSeenAt: Date | null) => restoring({ state: 'running' }, { serverSeenAt });
+      expect(planDatabase(away(at(100)), at(159))).toEqual({ kind: 'wait' });
+      expect(planDatabase(away(at(100)), at(160))).toEqual({
+        kind: 'settle',
+        failure: expect.stringMatching(/stopped answering/) as string,
+        soiled: true,
+      });
+      // Counted from the operation when the server was last seen before it.
+      expect(planDatabase(away(null), at(59))).toEqual({ kind: 'wait' });
+    });
+  });
+
   it.each([
     ['pull', { state: 'failed', reason: 'registry_unreachable' }, /could not reach the registry/],
     ['pull', { state: 'failed', reason: 'disk_full' }, /its disk is full/],

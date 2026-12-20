@@ -175,7 +175,8 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 
 ### 7. Restores
 
-- **Into a new database or volume,** in any environment of the organization where the person may create one, on the same server or another. No confirmation: nothing is replaced.
+- **Into a new database or volume,** in any environment of the organization, on the same server or another. No confirmation: nothing is replaced.
+  - The person needs the right to create one there, and the same right (`deploy.run`) in the environment the backup comes from. A right to read that environment is not enough: a developer who only reads production could otherwise restore its data where they may open it. (Corrected while row 20 was built: this text named the first right alone.)
 - **In place** never writes over the data. Shipkeep:
   1. asks for the name typed (`database.restore`, `volume.restore`, under the permission of a deletion), and offers a backup first;
   2. restores into a new volume, beside the running database or application, and checks it;
