@@ -21,7 +21,7 @@ function setup(
   const steps: string[] = [];
   const state =
     options.state === undefined
-      ? { slug: 'acme', deletionRequestedAt: null, purgeAt: null }
+      ? { slug: 'acme', deletionRequestedAt: null, purgeAt: null, purgeStartedAt: null }
       : options.state;
   const store: OrganizationDeletionStore = {
     tenant: (id, work) => {
@@ -50,6 +50,10 @@ function setup(
     },
     cancelDeletion: () => {
       steps.push('cancelled');
+      return Promise.resolve();
+    },
+    markPurgeStarted: (_id, now) => {
+      steps.push(`purge-started:${now.toISOString()}`);
       return Promise.resolve();
     },
   };
@@ -138,7 +142,12 @@ describe('OrganizationDeletion.request', () => {
     await expect(request(setup({ state: null }).deletion)).rejects.toMatchObject({
       kind: 'not_found',
     });
-    const deleting = { slug: 'acme', deletionRequestedAt: NOW, purgeAt: new Date('2026-12-25') };
+    const deleting = {
+      slug: 'acme',
+      deletionRequestedAt: NOW,
+      purgeAt: new Date('2026-12-25'),
+      purgeStartedAt: null,
+    };
     await expect(request(setup({ state: deleting }).deletion)).rejects.toMatchObject({
       code: 'organization_deleting',
     });
@@ -155,12 +164,12 @@ describe('OrganizationDeletion.request', () => {
 
 describe('OrganizationDeletion.cancel', () => {
   const cancel = (deletion: OrganizationDeletion) =>
-    deletion.cancel(context, ORG, new Secret('password'), {}, NOW);
+    deletion.cancel(context, ORG, new Secret('password'), {}, () => NOW);
 
   it('cancels a deletion before its purge is due, audited', async () => {
     const purgeAt = new Date('2026-12-25T20:00:00Z');
     const { deletion, steps, events } = setup({
-      state: { slug: 'acme', deletionRequestedAt: NOW, purgeAt },
+      state: { slug: 'acme', deletionRequestedAt: NOW, purgeAt, purgeStartedAt: null },
     });
     await cancel(deletion);
     expect(steps).toContain('cancelled');
@@ -174,10 +183,63 @@ describe('OrganizationDeletion.cancel', () => {
       code: 'organization_not_deleting',
     });
     const { deletion, steps } = setup({
-      state: { slug: 'acme', deletionRequestedAt: NOW, purgeAt: NOW },
+      state: { slug: 'acme', deletionRequestedAt: NOW, purgeAt: NOW, purgeStartedAt: null },
     });
     await expect(cancel(deletion)).rejects.toMatchObject({ code: 'organization_purge_started' });
     expect(steps).not.toContain('cancelled');
+  });
+
+  // #864: the password or the lock may take until after the purge is due.
+  it('reads the time once the organization is locked, and refuses one whose purge began', async () => {
+    const purgeAt = new Date('2026-12-25T20:00:00Z');
+    const state = { slug: 'acme', deletionRequestedAt: NOW, purgeAt, purgeStartedAt: null };
+    const late = setup({ state });
+    const clock = () => new Date(purgeAt.getTime() + (late.steps.includes('lock') ? 100 : -100));
+    await expect(
+      late.deletion.cancel(context, ORG, new Secret('password'), {}, clock),
+    ).rejects.toMatchObject({ code: 'organization_purge_started' });
+    // A clock set back does not give a purge that began back to its owners.
+    const begun = setup({ state: { ...state, purgeStartedAt: purgeAt } });
+    await expect(cancel(begun.deletion)).rejects.toMatchObject({
+      code: 'organization_purge_started',
+    });
+    for (const { steps, events } of [late, begun]) {
+      expect(steps).not.toContain('cancelled');
+      expect(events).toEqual([]);
+    }
+  });
+});
+
+describe('OrganizationDeletion.startPurge', () => {
+  const DUE = new Date('2026-12-25T20:00:00Z');
+  const state = { slug: 'acme', deletionRequestedAt: NOW, purgeAt: DUE, purgeStartedAt: null };
+
+  it('claims the deletion it was given once, under the lock, audited', async () => {
+    const { deletion, steps, events } = setup({ state });
+    await expect(deletion.startPurge(ORG, NOW, () => DUE)).resolves.toBe(true);
+    expect(steps).toEqual([`tenant:${ORG}`, 'lock', `purge-started:${DUE.toISOString()}`]);
+    expect(events.map((event) => [event.type, event.actor.kind])).toEqual([
+      ['organization.purge_started', 'system'],
+    ]);
+    const again = setup({ state: { ...state, purgeStartedAt: DUE } });
+    await expect(again.deletion.startPurge(ORG, NOW, () => DUE)).resolves.toBe(true);
+    expect(again.steps).toEqual([`tenant:${ORG}`, 'lock']);
+    expect(again.events).toEqual([]);
+  });
+
+  it('claims nothing that was cancelled, asked again, is not due, or is gone', async () => {
+    const before = new Date(DUE.getTime() - 1);
+    for (const [given, clock] of [
+      [{ ...state, deletionRequestedAt: null, purgeAt: null }, DUE],
+      [{ ...state, deletionRequestedAt: before }, DUE],
+      [state, before],
+      [null, DUE],
+    ] as const) {
+      const { deletion, steps, events } = setup({ state: given });
+      await expect(deletion.startPurge(ORG, NOW, () => clock)).resolves.toBe(false);
+      expect(steps).toEqual([`tenant:${ORG}`, 'lock']);
+      expect(events).toEqual([]);
+    }
   });
 });
 

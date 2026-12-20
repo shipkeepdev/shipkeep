@@ -86,22 +86,23 @@ func DockerHandlers(engine Engine, confirmations Confirmer, intents Intents, opt
 type Option func(*handlerOptions)
 
 type handlerOptions struct {
-	egressUnchecked bool
-	reservedHosts   []string
-	workloads       Workloads
-	routeBook       *RouteBook
-	upgrader        *Upgrader
-	exec            *execSettings
-	databases       *databaseSettings
-	archiver        Archiver
-	volumes         VolumeEngine
-	builds          *buildSettings
-	tasks           *taskOutput
-	mesh            Mesh
-	privateNetwork  PrivateNetwork
-	controlPlane    bool
-	locks           *intentlock.Locks
-	pulls           Pulls
+	egressUnchecked      bool
+	reservedHosts        []string
+	workloads            Workloads
+	routeBook            *RouteBook
+	upgrader             *Upgrader
+	controlPlaneUpgrader *ControlPlaneUpgrader
+	exec                 *execSettings
+	databases            *databaseSettings
+	archiver             Archiver
+	volumes              VolumeEngine
+	builds               *buildSettings
+	tasks                *taskOutput
+	mesh                 Mesh
+	privateNetwork       PrivateNetwork
+	controlPlane         bool
+	locks                *intentlock.Locks
+	pulls                Pulls
 }
 
 // Workloads places application containers on the machine that hosts the control plane (ADR 0021):
@@ -143,8 +144,14 @@ func WithUpgrader(u Upgrader) Option {
 	return func(o *handlerOptions) { o.upgrader = &u }
 }
 
+// WithControlPlaneUpgrader lets the agent of the control plane's machine hand it a verified release
+// (ADR 0028, section 3). Without it, UpgradeControlPlane is refused as unsupported.
+func WithControlPlaneUpgrader(u ControlPlaneUpgrader) Option {
+	return func(o *handlerOptions) { o.controlPlaneUpgrader = &u }
+}
+
 // ControlPlaneOnly keeps the actions of a machine that runs the control plane alone (ADR 0028):
-// it reports its facts and upgrades itself, and refuses every action on workloads or routes, as
+// it reports its facts, upgrades itself and the control plane, and refuses every action on workloads or routes, as
 // actions this agent does not support.
 func ControlPlaneOnly() Option {
 	return func(o *handlerOptions) { o.controlPlane = true }

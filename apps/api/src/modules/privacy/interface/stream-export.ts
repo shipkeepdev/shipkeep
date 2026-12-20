@@ -25,7 +25,8 @@ export async function streamExport(
         started = true;
       }
       if (response.destroyed) return;
-      if (!response.write(piece)) await once(response, 'drain');
+      // Leaving the loop ends the reading too: the source closes what it holds.
+      if (!response.write(piece) && !(await drained(response))) return;
     }
   } catch (error: unknown) {
     if (!started) throw error;
@@ -37,4 +38,26 @@ export async function streamExport(
     response.setHeader('Content-Type', `${contentType}; charset=utf-8`);
   }
   response.end();
+}
+
+/**
+ * Waits until the client took what was written: false when it left instead, since a connection that
+ * closes never drains (#865).
+ */
+async function drained(response: Response): Promise<boolean> {
+  if (response.destroyed) return false;
+  const left = new AbortController();
+  const leave = () => {
+    left.abort();
+  };
+  response.once('close', leave);
+  try {
+    await once(response, 'drain', { signal: left.signal });
+    return true;
+  } catch (error: unknown) {
+    if (!left.signal.aborted) throw error;
+    return false;
+  } finally {
+    response.off('close', leave);
+  }
 }

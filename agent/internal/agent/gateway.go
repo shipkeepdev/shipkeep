@@ -147,6 +147,12 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 			StateDir: a.cfg.Paths.StateDir, UnitFile: actions.UnitFile,
 			Client: upgrade.Client(), Verify: upgrade.Verify, Restart: restart.request,
 		}),
+		// And hands a verified release to the control plane's machine, when it is this one.
+		actions.WithControlPlaneUpgrader(actions.ControlPlaneUpgrader{
+			Here:     a.cfg.Node.Role == config.RoleControlPlane || a.cfg.Node.Role == config.RoleControlPlaneOnly,
+			Requests: actions.ControlPlaneRequests, Answers: actions.ControlPlaneAnswers,
+			Client: upgrade.Client(), Verify: upgrade.Verify,
+		}),
 	}
 	if host := a.cfg.ControlPlane.Route.Host; host != "" {
 		// No application may take the control plane's name (ADR 0021).
