@@ -164,10 +164,18 @@ describe('a managed database on a real server', () => {
     expect(refused.out).toMatch(/password authentication failed/);
   }, 240_000);
 
-  it('shows its password nowhere on the server, and publishes no port', async () => {
+  it('shows its password nowhere on the server, nor in its log, and publishes no port', async () => {
     const { id } = await container();
     const inspected = await server.docker.getContainer(id).inspect();
-    for (const text of [JSON.stringify(inspected), server.log()])
+    // What PostgreSQL wrote while the agent made the login and gave it its password.
+    let lines = '';
+    await until('its log is in the control plane', async () => {
+      const read = await fixture.get(`${path}/logs?limit=500`, 'owner').expect(200);
+      lines = JSON.stringify(read.body);
+      return lines.includes('password authentication failed');
+    });
+    expect(lines).toContain('ready to accept connections');
+    for (const text of [JSON.stringify(inspected), server.log(), lines])
       expect(text).not.toContain(password);
     expect(inspected.HostConfig.PortBindings ?? {}).toEqual({});
   });
