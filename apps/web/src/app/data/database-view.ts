@@ -97,8 +97,16 @@ const ENGINES: ReadonlyMap<
     readonly scheme: string;
     /** The database in that address: the one it holds for applications, or its number. */
     readonly database: string;
+    /** What that address ends with, for drivers that must be told more. */
+    readonly options?: string;
     /** It does not say which password opened a connection: no ordinary change ends one. */
     readonly keepsConnections?: true;
+    /** It changes no password while a backup reads it. */
+    readonly waitsForBackups?: true;
+    /** Its backups come back in the version that made them alone. */
+    readonly restoresSameMajor?: true;
+    /** What its license asks, where that is not an open source one. */
+    readonly license?: string;
     /** A name someone could give one. */
     readonly example: string;
     /** The variable applications usually read its address from, where it is not DATABASE_URL. */
@@ -149,9 +157,30 @@ const ENGINES: ReadonlyMap<
       variable: 'REDIS_URL',
     },
   ],
+  [
+    'mongodb',
+    {
+      name: 'MongoDB',
+      logo: 'mongodb',
+      scheme: 'mongodb',
+      database: 'app',
+      options: '?directConnection=true',
+      waitsForBackups: true,
+      restoresSameMajor: true,
+      license:
+        'The license of MongoDB (SSPL) is not an open source one. It asks nothing of apps that keep their data there, but does of whoever offers MongoDB itself to others as a service.',
+      example: 'mongo-catalogue',
+      variable: 'MONGODB_URI',
+    },
+  ],
 ]);
 export const keepsConnections = (engine: string): boolean =>
   ENGINES.get(engine)?.keepsConnections === true;
+export const waitsForBackups = (engine: string): boolean =>
+  ENGINES.get(engine)?.waitsForBackups === true;
+export const restoresSameMajor = (engine: string): boolean =>
+  ENGINES.get(engine)?.restoresSameMajor === true;
+export const licenseNote = (engine: string): string | null => ENGINES.get(engine)?.license ?? null;
 export const engineLogo = (engine: string): BrandName | null => ENGINES.get(engine)?.logo ?? null;
 export const exampleName = (engine: string): string => ENGINES.get(engine)?.example ?? 'main-db';
 /** The login and the database the engine holds for applications. */
@@ -180,8 +209,8 @@ export function connectionUrl({
   address,
   port,
 }: Pick<Database, 'engine' | 'address' | 'port'>): string {
-  const scheme = ENGINES.get(engine)?.scheme ?? engine;
-  return `${scheme}://${LOGIN}:•••@${address}:${String(port)}/${engineDatabase(engine)}`;
+  const { scheme = engine, options = '' } = ENGINES.get(engine) ?? {};
+  return `${scheme}://${LOGIN}:•••@${address}:${String(port)}/${engineDatabase(engine)}${options}`;
 }
 
 /** What an application adds to its shipkeep.yml to receive the connection string. */
@@ -326,6 +355,7 @@ const REFUSED: ReadonlyMap<string, string> = new Map([
     'backup_major_newer',
     'This backup comes from a later version of the engine: choose that version, or a later one.',
   ],
+  ['backup_major_differs', 'A backup of this engine only comes back in the version that made it.'],
   [
     'database_unrestored',
     'This database does not hold the backup it was created from yet: start it, which restores that one again.',
@@ -449,6 +479,8 @@ const REASONS: Readonly<Record<RefusalReason, string>> = {
   volume_over_size: 'one of its volumes has grown past its size: it takes nothing new',
   addresses: 'it has no private address left for this environment',
   private_network: "it cannot serve this environment's private network now",
+  processor: 'its processor lacks AVX, or ARMv8.2-A, which this engine needs',
+  kernel: 'this engine does not start on its kernel: start the server on another one',
   agent_too_old: 'its agent is too old to run databases',
   // Nothing a database asks for.
   labels: CANNOT,

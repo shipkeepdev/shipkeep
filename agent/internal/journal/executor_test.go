@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -603,4 +604,82 @@ func TestACopysResultIsReplayed(t *testing.T) {
 			t.Fatalf("%+v, %v", op.Result, err)
 		}
 	}
+}
+
+// An operation that nobody wants any more is undone at once, with a context that still works, and its
+// step failed for no reason of its own. A process that stops leaves it for the next one, as before.
+func TestAnOperationThatIsGivenUpIsUndone(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	var did []string
+	plan := func(key string, during func()) (Request, Plan) {
+		asked := request()
+		asked.ID, asked.Key = asked.ID[:len(asked.ID)-1]+key, "given-up-"+key
+		did = nil
+		return asked, Plan{Version: "v1", Lane: CopyLane, Steps: []Step{
+			{Name: "first", RetrySafe: true, Apply: func(context.Context) (Outcome, error) { did = append(did, "first"); return Outcome{}, nil }, Compensate: func(context.Context) error { did = append(did, "undo first"); return nil }},
+			{Name: "copy", Interrupted: "copy_interrupted", Apply: func(ctx context.Context) (Outcome, error) {
+				did = append(did, "copy")
+				during()
+				<-ctx.Done()
+				return Outcome{}, causedError{"copy_failed"}
+			}, Compensate: func(ctx context.Context) error { did = append(did, "undo copy"); return ctx.Err() }},
+		}}
+	}
+	undone := []string{"first", "copy", "undo copy", "undo first"}
+
+	givenUp := make(chan struct{})
+	asked, operation := plan("2", func() { close(givenUp) })
+	operation.GivenUp = givenUp
+	op, err := store.Execute(t.Context(), asked, operation, nil)
+	if !errors.Is(err, ErrOperationFailed) || op.State != Compensated || op.Cause != "" || !slices.Equal(did, undone) {
+		t.Fatalf("given up: %v for %q after %v, %v", op.State, op.Cause, did, err)
+	}
+
+	// The process stops first: the operation stays, also when it is given up meanwhile.
+	ctx, crash := context.WithCancel(t.Context())
+	givenUp = make(chan struct{})
+	asked, operation = plan("3", crash)
+	operation.GivenUp = givenUp
+	if op, err = store.Execute(ctx, asked, operation, nil); err == nil || op.State != Running || !slices.Equal(did, undone[:2]) {
+		t.Fatalf("stopped: %v after %v, %v", op.State, did, err)
+	}
+	// Given up while it waits for its turn, it is undone in that turn, and does nothing else before.
+	close(givenUp)
+	did = nil
+	release := hold(t, store, CopyLane)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		op, err = store.Execute(t.Context(), asked, operation, nil)
+	}()
+	select {
+	case <-ended:
+		t.Fatal("undone beside another copy")
+	case <-time.After(50 * time.Millisecond):
+	}
+	// One that never began has nothing to undo, and waits for nobody.
+	never, waits := plan("4", func() {})
+	waits.GivenUp = givenUp
+	if op, err := store.Execute(t.Context(), never, waits, nil); err == nil || op.ID != "" {
+		t.Fatalf("given up before it began: %v, %v", op.State, err)
+	}
+	if _, err := store.Existing(t.Context(), never); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	release()
+	<-ended
+	if !errors.Is(err, ErrOperationFailed) || op.State != Compensated || !slices.Equal(did, []string{"undo copy", "undo first"}) {
+		t.Fatalf("given up after a stop: %v after %v, %v", op.State, did, err)
+	}
+}
+
+// hold takes the only place of a lane until the returned function is called.
+func hold(t *testing.T, store *Store, lane Lane) func() {
+	t.Helper()
+	store.gates[lane] <- struct{}{}
+	return func() { <-store.gates[lane] }
 }

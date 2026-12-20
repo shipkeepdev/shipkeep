@@ -15,7 +15,7 @@ description: Organizations, projects, environments, servers, applications, relea
 
   Compose applications are planned.
 
-- **Database**: a PostgreSQL, MySQL or MariaDB server inside an environment, which Shipkeep creates, backs up and restores. It runs on one server, with its data in a volume. Applications name it under `databases` in their `shipkeep.yml`, and receive its connection string. See [Databases](/guides/databases/).
+- **Database**: a PostgreSQL, MySQL, MariaDB, Redis or MongoDB server inside an environment, which Shipkeep creates, backs up and restores. It runs on one server, with its data in a volume. Applications name it under `databases` in their `shipkeep.yml`, and receive its connection string. See [Databases](/guides/databases/).
 
 ## From a configuration to running containers
 

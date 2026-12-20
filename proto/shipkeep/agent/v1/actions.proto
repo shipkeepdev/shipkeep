@@ -178,7 +178,8 @@ message ContainerSpec {
   DatabaseEngine database_engine = 24;
   // A container for a restore test (ADR 0038, section 7). It has no network at all, so nothing but the
   // agent reaches it, and Docker does not start it again. It mounts scratch volumes alone, and no other
-  // container mounts one: what a scratch volume holds never came from an application.
+  // container mounts one: what a scratch volume holds never came from an application. Beside them it may
+  // mount a tmpfs.
   bool scratch = 25;
 }
 
@@ -496,8 +497,8 @@ message RestoreDatabase {
   uint64 expected_size_bytes = 7;
   // MySQL and MariaDB only, and required there: the login of the application, as ConfigureDatabase
   // made it. The restore runs under it, and these engines let no one else in without its password.
-  // Refused for PostgreSQL, whose agent finds a login that needs none inside the container, and for
-  // Redis, where only the administrator loads a backup.
+  // Refused for PostgreSQL, whose agent finds a login that needs none inside the container, for Redis,
+  // where only the administrator loads a backup, and for MongoDB, whose agent makes a login for it.
   DatabaseLogin login = 8;
   // As in ConfigureDatabase, which gave it to the engine.
   string administrator_password = 9 [debug_redact = true];
@@ -508,7 +509,8 @@ message DatabaseLogin {
   // `^[a-z][a-z0-9_]{0,30}$`, and no name the engine or the agent keeps: for PostgreSQL, `postgres`,
   // `public`, `none`, `pg_...` and `<database>_owner`; for MySQL and MariaDB, `root`, `mysql`,
   // `mariadb`, `healthcheck`, `event_scheduler`, `public`, `none`, `current_...` and `shipkeep_...`;
-  // for Redis, `default`, `shipkeep` and `shipkeep_...`.
+  // for Redis, `default`, `shipkeep` and `shipkeep_...`; for MongoDB, `admin`, `config`, `local`,
+  // `test` and `shipkeep...`.
   string name = 1;
   // 43 ASCII letters and digits: 32 random bytes in base 62. Nothing in it needs escaping.
   string password = 2 [debug_redact = true];
@@ -518,27 +520,28 @@ message DatabaseLogin {
 // own client does it as an exec in the database's container, with fixed arguments. Any other login
 // of the engine but its administrator is closed, and its sessions end. Repeating it changes nothing.
 message ConfigureDatabase {
-  // The engine the container was created with (`ContainerSpec.database_engine`). PostgreSQL, MySQL,
-  // MariaDB and Redis for now.
+  // The engine the container was created with (`ContainerSpec.database_engine`).
   DatabaseEngine engine = 1;
   string container_id = 2;
   // The database the logins own, which exists already: `^[a-z][a-z0-9_]{0,30}$`, and not one of the
   // engine's own. Redis numbers its databases, and its login has them all: the name only has to match.
+  // MongoDB makes a database when something is first written there.
   string database = 3;
   // The whole set, never a difference: 1 login, or 2 while a password is rotated.
   //
-  // PostgreSQL: two logins have distinct names. MySQL, MariaDB and Redis: they have one name and two
-  // passwords, and are then one login that accepts both, the first being its new one. The other form
-  // is refused for each engine.
+  // PostgreSQL and MongoDB: two logins have distinct names. MySQL, MariaDB and Redis: they have one
+  // name and two passwords, and are then one login that accepts both, the first being its new one. The
+  // other form is refused for each engine.
   //
-  // None of the three says which password opened a session. The open sessions of a login whose
+  // None of these three says which password opened a session. The open sessions of a login whose
   // password changes stay when one of its passwords was accepted before, and end when none was: a
   // leaked password is replaced by a single new one.
   repeated DatabaseLogin logins = 4;
   // Redis only, and required there: the password of the engine's administrator, `shipkeep`, with the
   // grammar of a login's. Redis cannot keep a login to the inside of its container, so this one has a
   // password, which no application gets. The first ConfigureDatabase of a new database sets it. Refused
-  // for PostgreSQL, MySQL and MariaDB, whose administrator is let in from inside alone.
+  // for the others, whose administrator is let in from inside alone. MongoDB's has a password too, which
+  // is drawn in the container and kept on the volume: nobody gives it one.
   string administrator_password = 5 [debug_redact = true];
 }
 
@@ -667,6 +670,13 @@ message NodeFacts {
   // CIDR with its host part at zero, none inside another, in address order; at most 64, the lowest
   // kept. Empty from an agent that predates them.
   repeated string private_prefixes = 17;
+  // The kernel.org version that Ubuntu built its kernel from, such as `7.0.14` for
+  // `7.0.0-38-generic`: kernel_version keeps the first number of a series for as long as it lasts.
+  // Empty on any other system, and from an agent that predates it.
+  string kernel_upstream_version = 18;
+  // What the processor has, among what a database engine can need (ADR 0038): `avx` on amd64,
+  // `armv8.2-a` on arm64. Empty without it, and from an agent that predates it.
+  repeated string cpu_features = 19;
 }
 
 // What a machine is for (ADR 0028). The installer sets it in the agent's local configuration;

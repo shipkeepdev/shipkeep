@@ -364,6 +364,42 @@ describe('the Databases pages (ADR 0038)', () => {
       expect(text()).toContain('Les connexions déjà ouvertes');
     });
 
+    it('says that a change waits for the end of a backup of MongoDB, or cancels it after a leak', async () => {
+      const mongodb = { ...DATABASE, engine: 'mongodb' as const, major: '9.0', port: 27017 };
+      const backup = { ...DATABASE.backup, underway: true };
+      database = { ...mongodb, backup };
+      await open(detail);
+      await press('Change');
+      expect(text()).toContain('the change begins once it has ended');
+      expect(text()).toContain('The backup under way is cancelled first');
+      // Then it waits, and says so.
+      database = { ...mongodb, backup, state: 'rotating', rotationWaits: true };
+      await open(`/orgs/${ORG}/databases`);
+      await open(detail);
+      expect(text()).toContain('waits for the end of the backup under way');
+      await press('It leaked');
+      expect(text()).toContain('The backup is cancelled instead');
+      database = {
+        ...mongodb,
+        backup,
+        state: 'rotating',
+        rotationWaits: true,
+        rotationImmediate: true,
+      };
+      await open(`/orgs/${ORG}/databases`);
+      await open(detail);
+      expect(text()).toContain('until its server has stopped it');
+      // Nothing of it without a backup, nor for another engine.
+      for (const other of [mongodb, { ...DATABASE, backup }]) {
+        database = other;
+        await open(`/orgs/${ORG}/databases`);
+        await open(detail);
+        await press('Change');
+        expect(text()).toContain('until each of them has been deployed again');
+        expect(text()).not.toContain('backup under way');
+      }
+    });
+
     it('names the apps that still have the old one, with a way to finish', async () => {
       TestBed.inject(I18n).use('fr');
       database = {
@@ -1116,6 +1152,26 @@ describe('the Databases pages (ADR 0038)', () => {
       expect(text()).not.toContain('keeps its data in memory');
     });
 
+    it('names the license of MongoDB, and takes no disk smaller than it needs', async () => {
+      const disk = () => element().querySelector<HTMLInputElement>('#database-diskGib');
+      await open(`/orgs/${ORG}/databases/new?engine=mongodb`);
+      expect(text()).toContain('SSPL-1.0');
+      expect(text()).toContain('is not an open source one');
+      expect(text()).toContain('From 1 to 1024');
+      expect(text()).toContain('From 5 to 1024');
+      expect(disk()?.value).toBe('10');
+      type('diskGib', '4');
+      type('name', 'catalogue');
+      await press('Create the database');
+      expect(sent).toEqual([]);
+      expect(disk()?.getAttribute('aria-invalid')).toBe('true');
+      // The other licenses need no word more, and the disk of the others starts lower.
+      await open(`/orgs/${ORG}/databases`);
+      await open(`/orgs/${ORG}/databases/new?engine=postgresql`);
+      expect(text()).not.toContain('open source');
+      expect(text()).not.toContain('From 5 to 1024');
+    });
+
     it('creates nothing while the engines are not read, and reads them again when asked', async () => {
       const engines = routes[`GET ${E}/database-engines`];
       routes[`GET ${E}/database-engines`] = () => json({}, 503);
@@ -1125,7 +1181,7 @@ describe('the Databases pages (ADR 0038)', () => {
       if (engines) routes[`GET ${E}/database-engines`] = engines;
       await press('Try again');
       expect(alert()).toBe('');
-      expect(element().querySelectorAll('input[name=database-engine]')).toHaveLength(4);
+      expect(element().querySelectorAll('input[name=database-engine]')).toHaveLength(5);
       // One that is not offered is not chosen.
       expect(
         element().querySelector<HTMLInputElement>('#database-engine-postgresql')?.checked,
@@ -1139,6 +1195,7 @@ describe('the Databases pages (ADR 0038)', () => {
         ['MySQL', 'mysql'],
         ['MariaDB', 'mariadb'],
         ['Redis', 'redis'],
+        ['MongoDB', 'mongodb'],
         ['PostgreSQL', 'postgresql'],
       ]) {
         await open(`/orgs/${ORG}/new`);
@@ -1179,11 +1236,15 @@ describe('the Databases pages (ADR 0038)', () => {
       refuse('database_not_placed', [
         { name: 'srv-par-1', reason: 'memory' },
         { name: 'srv-fra-1', reason: 'agent_too_old' },
+        { name: 'srv-fra-2', reason: 'processor' },
+        { name: 'srv-fra-3', reason: 'kernel' },
       ]);
       await press('Créer la base');
       expect(alert()).toContain('Aucun serveur ne peut faire tourner cette base :');
       expect(alert()).toMatch(/srv-par-1\s*pas assez de mémoire libre/);
       expect(alert()).toMatch(/srv-fra-1\s*son agent est trop ancien/);
+      expect(alert()).toMatch(/srv-fra-2\s*son processeur n'a pas AVX/);
+      expect(alert()).toMatch(/srv-fra-3\s*ce moteur ne démarre pas sur son noyau/);
       expect(element().querySelector('form [role=alert] a')?.getAttribute('href')).toBe(
         `/orgs/${ORG}/servers`,
       );

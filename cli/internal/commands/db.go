@@ -37,9 +37,12 @@ type database struct {
 	// What did not hold while the database went on running.
 	UpdateFailure   *string `json:"updateFailure"`
 	RotationFailure *string `json:"rotationFailure"`
-	Address         string  `json:"address"`
-	Port            int     `json:"port"`
-	Server          struct {
+	// RotationWaits: its engine changes no password while a backup reads it.
+	RotationWaits     bool   `json:"rotationWaits"`
+	RotationImmediate bool   `json:"rotationImmediate"`
+	Address           string `json:"address"`
+	Port              int    `json:"port"`
+	Server            struct {
 		Name string `json:"name"`
 	} `json:"server"`
 	Volume struct {
@@ -142,6 +145,7 @@ func (a *App) dbEngines(ctx context.Context, args []string) error {
 			ID             string `json:"id"`
 			License        string `json:"license"`
 			MinMemoryBytes int64  `json:"minMemoryBytes"`
+			MinDiskBytes   int64  `json:"minDiskBytes"`
 			// DataMemoryPercent is set for an engine that keeps its data in memory.
 			DataMemoryPercent *int64 `json:"dataMemoryPercent"`
 			Versions          []struct {
@@ -153,7 +157,7 @@ func (a *App) dbEngines(ctx context.Context, args []string) error {
 		return err
 	}
 	table := tabwriter.NewWriter(a.Out, 0, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(table, "ENGINE\tVERSIONS\tLEAST MEMORY\tDATA IN MEMORY\tLICENSE")
+	_, _ = fmt.Fprintln(table, "ENGINE\tVERSIONS\tLEAST MEMORY\tLEAST DISK\tDATA IN MEMORY\tLICENSE")
 	for _, item := range answer.Items {
 		versions := make([]string, 0, len(item.Versions))
 		for _, version := range item.Versions {
@@ -163,8 +167,8 @@ func (a *App) dbEngines(ctx context.Context, args []string) error {
 		if item.DataMemoryPercent != nil {
 			data = fmt.Sprintf("%d %% of it", *item.DataMemoryPercent)
 		}
-		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n",
-			client.Clean(item.ID), strings.Join(versions, ", "), binarySize(item.MinMemoryBytes), data, client.Clean(item.License))
+		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n",
+			client.Clean(item.ID), strings.Join(versions, ", "), binarySize(item.MinMemoryBytes), binarySize(item.MinDiskBytes), data, client.Clean(item.License))
 	}
 	if err := table.Flush(); err != nil {
 		return fmt.Errorf("write the table: %w", err)
@@ -175,7 +179,7 @@ func (a *App) dbEngines(ctx context.Context, args []string) error {
 func (a *App) dbCreate(ctx context.Context, name string, args []string) error {
 	set := a.flags("db create")
 	where := a.targetFlags(set)
-	engine := set.String("engine", "postgresql", "postgresql, mysql, mariadb or redis: shipkeep db engines shows what is offered")
+	engine := set.String("engine", "postgresql", "postgresql, mysql, mariadb, redis or mongodb: shipkeep db engines shows what is offered")
 	describe := describedBy(set, "the newest one offered", "1", "1Gi", "10Gi, or more for a large Redis", "Shipkeep chooses the server")
 	noWait, timeout := a.dbWaitFlags(set)
 	if err := parse(set, args); err != nil {
@@ -325,6 +329,9 @@ func (a *App) dbOperate(ctx context.Context, operation, name string, args []stri
 	var asked database
 	if err := api.Do(ctx, "POST", path+"/databases/"+found.ID+"/"+operation, body, &asked); err != nil {
 		return err
+	}
+	if waits := asked.waiting(); waits != "" {
+		_, _ = fmt.Fprintln(a.Out, waits)
 	}
 	ended, err := a.followDatabase(ctx, api, path, asked, *noWait, *timeout)
 	if err != nil || *noWait {
@@ -487,20 +494,41 @@ func (d *database) scheme() string {
 	return client.Clean(d.Engine)
 }
 
-// database is the one in that URL: Redis numbers its databases.
+// database ends that URL: Redis numbers its databases, and the drivers of MongoDB would otherwise look
+// for it at an address that it has inside its container alone.
 func (d *database) database() string {
-	if d.Engine == "redis" {
+	switch d.Engine {
+	case "redis":
 		return "0"
+	case "mongodb":
+		return "app?directConnection=true"
+	default:
+		return "app"
 	}
-	return "app"
 }
 
 // variable is the one applications usually read that URL from: one often has a Redis beside its database.
 func (d *database) variable() string {
-	if d.Engine == "redis" {
+	switch d.Engine {
+	case "redis":
 		return "REDIS_URL"
+	case "mongodb":
+		return "MONGODB_URI"
+	default:
+		return "DATABASE_URL"
 	}
-	return "DATABASE_URL"
+}
+
+// waiting says what a change of its password waits for; nothing when it does not.
+func (d *database) waiting() string {
+	switch {
+	case !d.RotationWaits:
+		return ""
+	case d.RotationImmediate:
+		return "The backup under way is being cancelled: the old password works until its server has stopped it, 15 minutes at most."
+	default:
+		return "The change waits for the end of the backup under way."
+	}
 }
 
 // memory says what the data may fill of it, where it stays there.

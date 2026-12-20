@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
@@ -35,6 +37,30 @@ func TestFactsDescribeTheHostWithoutCommands(t *testing.T) {
 	result := FactsHandler(t.TempDir(), nil, Reservation{}).Result
 	if result == nil || result(journalOutcome()).GetFacts().GetOs() != runtime.GOOS {
 		t.Fatal("collect_facts result missing")
+	}
+}
+
+// What decides whether a server runs an engine (ADR 0038, section 2), read without a command.
+func TestFactsReportWhatEnginesNeed(t *testing.T) {
+	for text, want := range map[string]string{
+		"Ubuntu 7.0.0-38.38-generic 7.0.14\n":               "7.0.14",
+		"Ubuntu 6.8.0-51.52-generic 6.8.12\n":               "6.8.12",
+		"Ubuntu 7.0.0-1020.20~24.04.1-azure 7.0.14-azure\n": "7.0.14",
+		"": "", "Debian 7.0.0-1-amd64 7.0.14": "", "Ubuntu 7.0.14": "", "Ubuntu 7.0.0-38 7.0": "", "Ubuntu 7.0.0-38 7.0.14.1": "",
+		"Ubuntu 7.0.0-38 7.0.14 and more": "", "Ubuntu 7.0.0-38 99999.0.1": "", "Ubuntu 7.0.0-38 7.0.14\nUbuntu 1.0.0-1 1.0.1\n": "",
+	} {
+		if got := upstreamVersion(text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+	info, err := os.ReadFile("/proc/cpuinfo")
+	if err != nil {
+		t.Skip(err)
+	}
+	want := map[string][2]string{"amd64": {" avx ", "avx"}, "arm64": {" asimddp ", "armv8.2-a"}}[runtime.GOARCH]
+	facts := Facts(context.Background(), t.TempDir(), versions{}, Reservation{}).GetCpuFeatures()
+	if has := strings.Contains(strings.ReplaceAll(string(info), "\n", " \n"), want[0]); has != slices.Contains(facts, want[1]) {
+		t.Errorf("the kernel says%s: %v, the facts %v", want[0], has, facts)
 	}
 }
 

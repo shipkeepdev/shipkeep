@@ -253,9 +253,28 @@ describe('the level of a line of a database (ADR 0038)', () => {
       '2026-12-19 16:06:11 0 [Debug] mariadbd: not a level',
       '7:M 19 Dec 2026 19:59:29.249 ! not one of Redis',
       '# a title an application wrote',
+      '{"level":"info","msg":"an application wrote this"}',
+      '{"t":{"$date":"2026-12-20T00:10:11.123+00:00"},"s":"I",  "c":"NETWORK",  "id":22943,"ctx":"lis',
+      '{"t":{"$date":"2026-12-20T00:10:11.123+00:00"},"s":"X","c":"NETWORK","msg":"no level of it"}',
       `${at}nothing known: 3`,
       `${'2026-'.repeat(4000)}LOG: x`,
     ])
       expect(leveled(line)).toEqual({ level: null, tone: 'plain', text: line });
+  });
+
+  it('reads what MongoDB writes as JSON', () => {
+    const line = (rest: string) => `{"t":{"$date":"2026-12-20T00:10:11.123+00:00"},${rest}}`;
+    expect(
+      leveled(
+        line(
+          '"s":"W",  "c":"CONTROL",  "id":22120,   "ctx":"initandlisten","msg":"Access control is off","attr":{"n":1},"tags":["startupWarnings"]',
+        ),
+      ),
+    ).toEqual({ level: 'WARNING', tone: 'warn', text: 'CONTROL: Access control is off {"n":1}' });
+    expect(
+      ['I', 'E', 'F', 'D2'].map(
+        (s) => leveled(line(`"s":"${s}","c":"REPL","id":1,"ctx":"x","msg":"said"`)).level,
+      ),
+    ).toEqual(['INFO', 'ERROR', 'FATAL', 'DEBUG']);
   });
 });

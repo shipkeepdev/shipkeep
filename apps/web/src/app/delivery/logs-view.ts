@@ -57,6 +57,14 @@ const REDIS_LEVELS: Readonly<Record<string, string>> = {
   '*': 'NOTICE',
   '#': 'WARNING',
 };
+/** MongoDB's, whose lines are JSON: `D` has a number after it. */
+const MONGODB_LEVELS: Readonly<Record<string, string>> = {
+  D: 'DEBUG',
+  I: 'INFO',
+  W: 'WARNING',
+  E: 'ERROR',
+  F: 'FATAL',
+};
 const TONES: Readonly<Record<string, LeveledLine['tone']>> = {
   WARNING: 'warn',
   ERROR: 'bad',
@@ -64,8 +72,27 @@ const TONES: Readonly<Record<string, LeveledLine['tone']>> = {
   PANIC: 'bad',
 };
 
+/** A line of MongoDB: the part of it that speaks, what it says, and its details as they are written. */
+function ofMongodb(line: string): LeveledLine | null {
+  if (!line.startsWith('{"t":{"$date":')) return null;
+  let said: unknown;
+  try {
+    said = JSON.parse(line);
+  } catch {
+    // Cut short, for example.
+    return null;
+  }
+  const { s, c, msg, attr } = said as Readonly<Record<string, unknown>>;
+  const level = typeof s === 'string' ? MONGODB_LEVELS[s.slice(0, 1)] : undefined;
+  if (!level || typeof c !== 'string' || typeof msg !== 'string') return null;
+  const details = attr === undefined ? '' : ` ${JSON.stringify(attr)}`;
+  return { level, tone: TONES[level] ?? 'plain', text: `${c}: ${msg}${details}` };
+}
+
 /** Reads the level of a line. Engines write every level to stderr, which says nothing. */
 export function leveled(line: string): LeveledLine {
+  const mongodb = ofMongodb(line);
+  if (mongodb) return mongodb;
   const found = LEVELS.map((pattern) => pattern.exec(line)).find((match) => match !== null);
   const said = found?.[1] ?? '';
   const level = REDIS_LEVELS[said] ?? said.toUpperCase();

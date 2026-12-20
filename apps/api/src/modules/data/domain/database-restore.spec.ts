@@ -66,6 +66,21 @@ describe('the database a backup is restored into (ADR 0038, section 7)', () => {
     expect(restore('15', '16')).toBe('accepted');
   });
 
+  it('has the very version of the backup for MongoDB, whose own tool supports no other', () => {
+    const mongodb = { ...backup, engine: 'mongodb', memoryBytes: GiB, diskBytes: 5 * GiB };
+    const restore = (from: string, major?: string) =>
+      code(() =>
+        databaseToRestore(
+          { ...mongodb, major: from },
+          { name: 'catalogue-copy', ...(major === undefined ? {} : { major }) },
+        ),
+      );
+    expect(restore('8.0')).toBe('accepted');
+    expect(restore('8.0', '8.0')).toBe('accepted');
+    expect(restore('8.0', '9.0')).toBe('backup_major_differs');
+    expect(restore('9.0', '8.0')).toBe('backup_major_newer');
+  });
+
   it('names a volume it sets aside by its date, and twice on one day apart', () => {
     const at = new Date('2026-12-19T23:59:00Z');
     expect(setAside('data', at, 3)).toBe('data-20261219-3');
