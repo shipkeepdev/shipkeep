@@ -42,6 +42,7 @@ type database struct {
 	Volume struct {
 		UsedBytes *int64 `json:"usedBytes"`
 	} `json:"volume"`
+	Backup databaseBackups `json:"backup"`
 }
 
 // What the API accepts, checked first: these values are sent, and the name is printed in lines to
@@ -49,6 +50,8 @@ type database struct {
 var (
 	databaseName  = regexp.MustCompile(`^[a-z][a-z0-9-]{1,38}[a-z0-9]$`)
 	engineVersion = regexp.MustCompile(`^[0-9]{1,4}$`)
+
+	errDatabaseName = errors.New("a database name has 3 to 40 lowercase letters, digits and hyphens, and starts with a letter")
 )
 
 // db handles the managed databases of an environment. None of its commands can show a password: no
@@ -68,7 +71,7 @@ func (a *App) db(ctx context.Context, args []string) error {
 		}
 		name := rest[0]
 		if !databaseName.MatchString(name) {
-			return errors.New("a database name has 3 to 40 lowercase letters, digits and hyphens, and starts with a letter")
+			return errDatabaseName
 		}
 		switch command {
 		case "create":
@@ -100,10 +103,10 @@ func (a *App) dbList(ctx context.Context, args []string) error {
 		return err
 	}
 	table := tabwriter.NewWriter(a.Out, 0, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(table, "DATABASE\tENGINE\tSTATE\tDISK\tSERVER")
+	_, _ = fmt.Fprintln(table, "DATABASE\tENGINE\tSTATE\tDISK\tSERVER\tLAST BACKUP")
 	for _, item := range items {
-		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", client.Clean(item.Name), item.engine(),
-			client.Clean(item.State), item.disk(), client.Clean(item.Server.Name))
+		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", client.Clean(item.Name), item.engine(),
+			client.Clean(item.State), item.disk(), client.Clean(item.Server.Name), item.Backup.last())
 	}
 	if err := table.Flush(); err != nil {
 		return fmt.Errorf("write the table: %w", err)
@@ -198,6 +201,7 @@ func (a *App) dbShow(ctx context.Context, name string, args []string) error {
 	_, _ = fmt.Fprintf(table, "Server\t%s\nCPU\t%dm\nMemory\t%s\nDisk\t%s\nAddress\t%s\nURL\t%s\n",
 		client.Clean(found.Server.Name), found.CPUMillis, binarySize(found.MemoryBytes), found.disk(),
 		address, fmt.Sprintf("%s://app:***@%s:%d/app", client.Clean(found.Engine), address, found.Port))
+	_, _ = fmt.Fprintf(table, "Last backup\t%s\nBackup schedule\t%s\n", found.Backup.last(), found.Backup.plan())
 	if err := table.Flush(); err != nil {
 		return fmt.Errorf("write the table: %w", err)
 	}
@@ -265,7 +269,7 @@ func (a *App) dbDelete(ctx context.Context, name string, args []string) error {
 		return err
 	}
 	if *confirm != name {
-		return fmt.Errorf("this deletes the database with all its data: give its name again, with --confirm %s", name)
+		return fmt.Errorf("this deletes the database with all its data, and only its backups stay: give its name again, with --confirm %s", name)
 	}
 	api, path, err := a.reach(where)
 	if err != nil {
