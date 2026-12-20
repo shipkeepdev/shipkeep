@@ -117,6 +117,8 @@ export class IdentityModule implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
+    // On hold, nothing leaves: what is queued is sent once, by the release that opens (ADR 0028).
+    if (this.config.get('SHIPKEEP_HOLD')) return;
     if (shouldDeliverMail(this.config.get('SMTP_HOST'), this.http)) await this.worker.start();
   }
 }

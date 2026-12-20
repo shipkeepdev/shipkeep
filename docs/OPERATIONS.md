@@ -96,7 +96,7 @@ The nightly backup and its bucket are in [Back up and restore](INSTALL.md#back-u
 - **The bucket** is at another provider than the host, in a region that the privacy policy allows. Both providers are sub-processors, named in the privacy policy and the DPA.
 - **Its lifecycle** keeps no archive more than 30 days after it was made, copies kept by versioning included: deleted data must leave the archives within 30 days (ADR 0037, section 3).
 - **Its access key** reaches the prefix only. A second key, which can only list and read, serves the drill.
-- **The identity** is kept in two offline copies, away from the host and from each other. Losing both loses every backup.
+- **The identity** is kept in two offline copies, away from the host and from each other. Losing both loses every backup. If it starts with `AGE-SECRET-KEY-1`, it is of the kind made up to `v0.1.0-beta.3`: replace it ([Back up and restore](INSTALL.md#back-up-and-restore)), and keep the earlier one until the last archive made with it is gone.
 - **Each nightly run is recorded** by the control plane (`backup.sh create --s3 --record`, [Nightly backups](INSTALL.md#nightly-backups)): a purge waits for a backup that began after its request, and a success marks its own run only. The heartbeat comes only when the backup and its record both worked.
 
 **The drills:**

@@ -233,7 +233,7 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   'the new version did not start, or its migrations failed; the previous version runs again':
     'control_plane_migration_failed',
   'the new version did not answer; the previous version runs again': 'control_plane_check_failed',
-  'the new version did not start normally; the previous version runs again':
+  'the new version was checked, then did not open: see journalctl -u shipkeep-upgrade on the server':
     'control_plane_start_failed',
   'the upgrade was cut short; the previous version runs again': 'control_plane_interrupted',
   'the upgrade failed, and going back did not finish: see journalctl -u shipkeep-upgrade on the server':

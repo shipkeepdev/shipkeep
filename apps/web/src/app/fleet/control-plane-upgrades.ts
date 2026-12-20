@@ -206,7 +206,7 @@ const JOURNAL_COMMAND = 'sudo journalctl -u shipkeep-upgrade';
           </p>
           <p class="my-2">
             {{
-              'If {version} does not work, Shipkeep goes back to {running} by itself, with everything it has now.'
+              'Shipkeep checks {version} before anyone uses it. If it does not work, {running} comes back by itself, with everything it has now.'
                 | t: { version, running: v.running }
             }}
           </p>

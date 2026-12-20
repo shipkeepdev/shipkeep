@@ -14,12 +14,6 @@ import type {
 import type { ControlPlaneUpgradeAction } from '../domain/control-plane-upgrade';
 
 const UNFINISHED = ['queued', 'pending', 'running', 'compensating'];
-/**
- * How long an action that expired is still delivered, so that an agent which holds it unfinished
- * in its journal undoes it and says how it ended (issue #484). Agents never start an action past its
- * deadline.
- */
-const RECOVERY_WINDOW_MS = 24 * 3600_000;
 /** What an agent answers for an overdue action its journal never recorded: nothing ran. */
 const NEVER_RAN = 'action deadline exceeded';
 
@@ -193,14 +187,15 @@ export class PrismaAgentActionStore implements AgentActionStore {
         nodeId,
         OR: [
           { state: { in: UNFINISHED }, deadline: { gt: now } },
-          // Expired, and the agent has not said how it ended: delivered for recovery only. Setting
-          // a database's logins has nothing to undo, nor has a restore, and their secrets are gone
-          // by then.
+          // Expired, and the agent has not said how it ended: delivered for recovery only, since an
+          // agent never starts an action past its deadline (issue #484). However long its server was
+          // away: one that the agent holds unfinished in its journal stays so until it comes again
+          // (#850), and every answer ends it here. Setting a database's logins has nothing to undo,
+          // nor has a restore, and their secrets are gone by then.
           {
             state: 'expired',
             error: null,
             kind: { notIn: ['configureDatabase', 'restoreDatabase', 'restoreVolume'] },
-            deadline: { gt: new Date(now.getTime() - RECOVERY_WINDOW_MS) },
           },
         ],
       },

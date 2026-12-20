@@ -2,11 +2,14 @@ package config
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // What the control plane can deploy (SPEC 2.2). The agent refuses a container above 256 CPUs or
@@ -22,6 +25,16 @@ const (
 	maxDiskBytes   = 1 << 40
 	minVolumeBytes = 64 << 20
 	maxVolumeBytes = 16 << 40
+	// What the agent takes of a container, a build and a probe (SPEC 3.3), texts in bytes.
+	maxVariables      = 256
+	maxArgumentBytes  = 4096
+	maxEnvValueBytes  = 32 << 10
+	maxBuildArgBytes  = 4096
+	maxBuildPathBytes = 255
+	maxMountBytes     = 1024
+	maxProbeBytes     = 2048
+	minReleaseMs      = 1_000
+	maxReleaseMs      = 3_600_000
 	// maxCountable is the largest whole number of milliseconds the control plane counts exactly
 	// (JavaScript's Number.MAX_SAFE_INTEGER).
 	maxCountable = 1<<53 - 1
@@ -38,6 +51,10 @@ var (
 		"Ki": 1 << 10, "Mi": 1 << 20, "Gi": 1 << 30, "Ti": 1 << 40,
 	}
 	durationUnits = map[string]float64{"ms": 1, "s": 1e3, "m": 6e4, "h": 3.6e6}
+	// buildPathPart is a part of a path inside the repository, as the agent takes it (ADR 0030).
+	buildPathPart = regexp.MustCompile(`^[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*$`)
+	// topLevel is the last label of a domain the agent routes.
+	topLevel = regexp.MustCompile(`\.[a-z]{2,63}$`)
 )
 
 // The readers below use float64 on purpose: the control plane reads the same text with
@@ -155,7 +172,81 @@ func valueIssues(document any) []Issue {
 			issues = append(issues, Issue{Path: pointer, Message: "is too long to be counted"})
 		}
 	}
-	return append(issues, healthCheckIssues(document)...)
+	issues = append(issues, healthCheckIssues(document)...)
+	return append(issues, textIssues(document)...)
+}
+
+// textIssues refuses the texts that the agent would refuse at every deployment (SPEC 3.3). The
+// schema counts characters, and the agent counts bytes.
+func textIssues(document any) []Issue {
+	var issues []Issue
+	say := func(path, message string) { issues = append(issues, Issue{Path: path, Message: message}) }
+	for _, field := range []string{"context", "dockerfile"} {
+		if written, ok := text(document, "build", field); ok && !buildPath(written) {
+			say("/build/"+field, "must be at most 255 characters, in parts of letters, digits and . _ @ + -, none of which starts with a dot")
+		}
+	}
+	args, _ := at(document, "build", "args").(map[string]any)
+	for _, name := range slices.Sorted(maps.Keys(args)) {
+		value, _ := args[name].(string)
+		if !fits(value, maxBuildArgBytes) {
+			say("/build/args/"+name, "must be at most 4096 bytes, without a NUL")
+		}
+	}
+	for _, field := range []string{"run", "release"} {
+		command, _ := at(document, field, "command").([]any)
+		for index, argument := range command {
+			if value, _ := argument.(string); !fits(value, maxArgumentBytes) {
+				say("/"+field+"/command/"+strconv.Itoa(index), "must be at most 4096 bytes, without a NUL")
+			}
+		}
+	}
+	env, _ := at(document, "env").(map[string]any)
+	for _, name := range slices.Sorted(maps.Keys(env)) {
+		if value, _ := env[name].(string); !fits(value, maxEnvValueBytes) {
+			say("/env/"+name, "must be at most 32768 bytes, without a NUL")
+		}
+	}
+	secrets, _ := at(document, "secrets").([]any)
+	databases, _ := at(document, "databases").([]any)
+	if len(env)+len(secrets)+len(databases) > maxVariables {
+		say("", "has more than 256 variables in env, secrets and databases together")
+	}
+	if probe, ok := text(document, "run", "healthcheck", "path"); ok &&
+		(strings.HasPrefix(probe, "//") || strings.ContainsAny(probe, " #\\") || !printable(probe, maxProbeBytes)) {
+		say("/run/healthcheck/path", "must be at most 2048 bytes, start with one slash, and have no space, # or backslash")
+	}
+	if written, ok := text(document, "release", "timeout"); ok {
+		if ms := durationInMs(written); ms <= maxCountable && (ms < minReleaseMs || ms > maxReleaseMs) {
+			say("/release/timeout", "must be between 1s and 1h")
+		}
+	}
+	domains, _ := at(document, "domains").([]any)
+	for index, domain := range domains {
+		if name, _ := domain.(string); !topLevel.MatchString(name) {
+			say("/domains/"+strconv.Itoa(index), "must end with letters only, as in example.com")
+		}
+	}
+	return issues
+}
+
+// buildPath reports whether the agent takes a path inside the repository, once the control plane
+// has dropped its empty and `.` parts.
+func buildPath(written string) bool {
+	for part := range strings.SplitSeq(written, "/") {
+		if part != "" && part != "." && !buildPathPart.MatchString(part) {
+			return false
+		}
+	}
+	return len(written) <= maxBuildPathBytes
+}
+
+func fits(value string, limit int) bool {
+	return len(value) <= limit && !strings.ContainsRune(value, 0)
+}
+
+func printable(value string, limit int) bool {
+	return len(value) <= limit && !strings.ContainsFunc(value, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
 // healthCheckRanges are what the agent takes of each time of a health check, in milliseconds and in
@@ -220,9 +311,12 @@ func volumeIssues(document any) []Issue {
 		if names[name] {
 			issues = append(issues, Issue{Path: at + "/name", Message: "is already the name of another volume"})
 		}
-		if unmountable.MatchString(target) {
+		switch {
+		case unmountable.MatchString(target):
 			issues = append(issues, Issue{Path: at + "/path", Message: "must be outside /proc, /sys, /dev, /etc, /run and /var/run"})
-		} else if paths[target] {
+		case !printable(target, maxMountBytes):
+			issues = append(issues, Issue{Path: at + "/path", Message: "must be at most 1024 bytes of visible characters"})
+		case paths[target]:
 			issues = append(issues, Issue{Path: at + "/path", Message: "is already mounted"})
 		}
 		if size, ok := text(volume, "size"); ok {

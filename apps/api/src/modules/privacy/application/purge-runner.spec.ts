@@ -1,6 +1,7 @@
 import type { ExternalOperations } from '../../operations/application/external-operations';
 import type { PurgeOutcome } from '../domain/privacy';
 
+import type { OrganizationDeletion } from './organization-deletion';
 import type { PurgeStore } from './ports';
 import { PurgeRunner } from './purge-runner';
 
@@ -15,6 +16,8 @@ function runner(
     failing?: readonly string[];
     /** Steps whose operation ends unverified, by kind. */
     unverified?: readonly string[];
+    /** Organizations whose deletion was cancelled after the run listed them. */
+    cancelled?: readonly string[];
   } = {},
 ) {
   const asked: { now?: Date; limit?: number; purged: string[]; steps: string[] } = {
@@ -60,7 +63,13 @@ function runner(
             state: options.unverified?.includes(kind) ? 'unverified' : 'completed',
           }),
   } as unknown as ExternalOperations;
-  return { purges: new PurgeRunner(store, operations), asked, keys };
+  const deletions = {
+    startPurge: (id: string, requestedAt: Date) => {
+      expect(requestedAt).toEqual(REQUESTED);
+      return Promise.resolve(!options.cancelled?.includes(id));
+    },
+  } as unknown as OrganizationDeletion;
+  return { purges: new PurgeRunner(store, deletions, operations), asked, keys };
 }
 
 const steps = (organization: string, upTo = 3) =>
@@ -115,6 +124,19 @@ describe('PurgeRunner', () => {
     const again = runner({}, { organizations: { o: { purged: true } } });
     await again.purges.run(() => NOW);
     expect(again.keys).toEqual(keys);
+  });
+
+  // #864: the images, the metrics and the logs of an organization its owner kept.
+  it('touches nothing of an organization whose deletion was cancelled meanwhile', async () => {
+    const { purges, asked } = runner(
+      {},
+      { organizations: { kept: { purged: true }, o: { purged: true } }, cancelled: ['kept'] },
+    );
+    await expect(purges.run(() => NOW)).resolves.toMatchObject({
+      organizations: { purged: 1, waiting: 0, failed: 0 },
+    });
+    expect(asked.steps).toEqual(steps('o'));
+    expect(asked.purged).toEqual(['organization:o']);
   });
 
   it('leaves PostgreSQL alone while a step outside it has not completed', async () => {

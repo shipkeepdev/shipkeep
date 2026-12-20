@@ -71,13 +71,14 @@ export function offeredRelease(
 // ---------------------------------------------------------------------------------------------
 
 /**
- * How long the machine has to answer. Its service is stopped after 2 hours (`TimeoutStartSec` of
- * shipkeep-upgrade.service), which holds the download of the images, the copy of the database, 30
- * minutes of migrations and 10 to answer, or the way back. The agent takes up to 10 minutes before
- * it, to download the bundle. A shorter deadline would end the action while the service still works,
- * and lose why it went back; the 20 minutes left are for an agent that restarts meanwhile.
+ * How long the machine has to answer. Its service is stopped after 4 hours (`TimeoutStartSec` of
+ * shipkeep-upgrade.service), which holds a backup it waits for, the download of the images, the copy
+ * of the database, 30 minutes of migrations and 10 to answer, or the way back. The agent takes up to
+ * 10 minutes before it, to download the bundle. A shorter deadline would end the action while the
+ * service still works, and lose why it went back; the 20 minutes left are for an agent that restarts
+ * meanwhile. Nothing else of the server waits for it (ADR 0028, section 3).
  */
-export const CONTROL_PLANE_UPGRADE_MS = 150 * 60_000;
+export const CONTROL_PLANE_UPGRADE_MS = 270 * 60_000;
 
 /** The idempotency key of an upgrade, which says which version was asked for. */
 export function controlPlaneUpgradeKey(version: ReleaseVersion, id: string): string {
@@ -145,6 +146,8 @@ const ENDS: Readonly<Partial<Record<ActionReason, ControlPlaneUpgradeState>>> = 
   control_plane_copy_failed: 'rolled_back',
   control_plane_migration_failed: 'rolled_back',
   control_plane_check_failed: 'rolled_back',
+  // It did not open once checked, and nothing goes back by itself then: the version of before that
+  // runs, for this to be read, is one somebody put back on the machine (`--go-back`).
   control_plane_start_failed: 'rolled_back',
   control_plane_interrupted: 'rolled_back',
   control_plane_failed: 'failed',

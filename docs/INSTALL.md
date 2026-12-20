@@ -87,7 +87,7 @@ For [nightly backups](#nightly-backups) to an S3-compatible storage, add `--back
 
 The installer only automates these steps. They need Docker Engine and the Compose plugin.
 
-1. Pick a release on the [releases page](https://github.com/shipkeepdev/shipkeep/releases). Get its bundle and check it, as in steps 1 and 2 above. Copy `compose.yml`, `Caddyfile`, `registry.yml` and `.env.example`, and the scripts you want (`backup.sh`, `registry-gc.sh`, `watch.sh`, `upgrade.sh`), into one directory, for example `/opt/shipkeep`. The bundle's `compose.yml` names the image of its release, by tag **and digest**. The one in the repository does not: it needs `SHIPKEEP_IMAGE` in `.env`.
+1. Pick a release on the [releases page](https://github.com/shipkeepdev/shipkeep/releases). Get its bundle and check it, as in steps 1 and 2 above. Copy `compose.yml`, `compose.single-machine.yml`, `Caddyfile`, `registry.yml`, `.env.example` and the scripts (`backup.sh`, `registry-gc.sh`, `watch.sh`) into one directory, for example `/opt/shipkeep`. The bundle's `compose.yml` names the image of its release, by tag **and digest**. The one in the repository does not: it needs `SHIPKEEP_IMAGE` in `.env`.
 2. Copy `.env.example` to `.env` and fill it in. Keep the file private: `chmod 600 .env`.
    - You can check that the image was built by this repository's release workflow, with the reference in the `image` file of the bundle:
 
@@ -274,6 +274,8 @@ sudo ./backup.sh keygen backup-identity.txt
 
 Copy `backup-identity.txt` to a password manager or another place that is not this server, then delete it here. Whoever holds it can read every backup and every secret in it, and a restore needs it. The server keeps only what making backups needs, in the `keys` volume: the public key they are encrypted to, and a key derived from the identity that authenticates each archive. A restore refuses an archive it does not authenticate, so someone who knows the public key and can replace an archive where you keep it still cannot have it restored. Running `keygen` again replaces that pair for the backups that follow; earlier archives open with the identity they were made for.
 
+The key pair is age's hybrid kind, which a future quantum computer cannot open either (identities that start with `AGE-SECRET-KEY-PQ-1`). Up to `v0.1.0-beta.3`, `keygen` made an earlier kind (`AGE-SECRET-KEY-1`). Such a server keeps backing up, and each backup says to replace the key: run `sudo ./backup.sh keygen backup-identity-2.txt`, copy that file off this server like the first one, and keep the first identity for as long as you keep the archives made with it. To open an archive by hand, the `age` tool must be 1.3 or later.
+
 Create a backup, then copy it off this server:
 
 ```sh
@@ -445,11 +447,13 @@ Store the output in a password manager or another place that is not this server.
 sudo bash shipkeep-control-plane/upgrade.sh --dir /opt/shipkeep
 ```
 
-It downloads the images while the installation keeps running. Then it closes the web interface, copies the database, and starts the new release apart from everyone, to check it. A release that works is opened; the whole takes a minute or two. **When something fails, it puts the database and the files back and starts the release you had.** Applications keep running throughout. Servers reconnect by themselves.
+It sets up a service, `shipkeep-upgrade`, which does the work while the command shows its progress: closing the terminal stops nothing. The service downloads the images while the installation keeps running. Then it closes the web interface, copies the database, and starts the new release apart from everyone, to check it. A release that works is opened; the whole takes a minute or two. **When the check fails, it puts the database and the files back and starts the release you had.** Applications keep running throughout. Servers reconnect by themselves.
 
-- **If it stops halfway,** because the machine lost power or the command was killed, a service finishes it a minute after the next boot: a release that was checked is opened, any other is undone. To do it at once, run the same command again.
-- **The copy of the database** stays 7 days in PostgreSQL, as `shipkeep_before_upgrade_<time>`, and the files of before in `/opt/shipkeep/upgrades`. The disk needs room for that copy, and the script checks it first.
-- **A file you changed** in the installation directory is replaced by the one of the release. The script names it, and yours is in `/opt/shipkeep/upgrades/<time>`. `.env` is never changed.
+- **If it stops halfway,** because the machine lost power, the service finishes it a minute after the next boot: a release that was checked is opened, any other is undone. To do it at once: `sudo systemctl start shipkeep-upgrade`.
+- **Once the new release is open, nothing is taken back by itself,** since people use it. If you want the release of before after all, you have 7 days for `sudo /usr/local/libexec/shipkeep-upgrade --go-back`. It puts back that release **with its data of that time**, and asks you to type `go back`. What was written since is set aside for 7 days, in the database `shipkeep_failed_upgrade_<time>`.
+- **The copy of the database** stays 7 days in PostgreSQL, as `shipkeep_before_upgrade_<time>`, and the files of before in `/opt/shipkeep/upgrades`. The disk needs room for that copy, and the service checks it first.
+- **A file you changed** in the installation directory is replaced by the one of the release. The service names it, and yours is in `/opt/shipkeep/upgrades/<time>`. On an installation that comes from a beta, it cannot tell which files you changed: look there if you changed one. `.env` is never changed.
+- **A backup under way** is waited for, up to an hour; a backup started during an upgrade waits for its end.
 - **It is not a backup.** The copy is on the same disk. Keep your [backups](#back-up-and-restore).
 - **On a separate control plane machine or on [one machine for everything](#one-machine-for-everything),** the command is the same.
 
@@ -548,7 +552,7 @@ A server's agent can replace itself with a signed release (ADR 0028). After a co
 - **`migrate` or `database-role` exited with an error:** `docker compose logs migrate database-role`. A changed `POSTGRES_APP_PASSWORD` is the usual cause: an existing login keeps its password, so put the original value back.
 - **`control-plane` keeps restarting:** `docker compose logs control-plane`. The first line names every invalid or missing setting.
 - **No certificate:** the DNS name must point at this machine and ports 80 and 443 must be reachable from the internet. `docker compose logs caddy` shows the reason, or `sudo journalctl -u shipkeep-caddy` on [one machine for everything](#one-machine-for-everything). The installer exits with an error when the certificate has not arrived after two minutes; the control plane is running all the same, and Caddy keeps trying, so nothing has to be run again.
-- **Starting over, on a machine you can afford to lose:** `docker compose down --volumes` in the installation directory (`-f compose.yml -f compose.single-machine.yml` on [one machine](#one-machine-for-everything)), then remove that directory. This deletes the database and the key-encryption key, and with them everything Shipkeep stored. See [Starting over](#starting-over) for the server part of one machine.
+- **Starting over, on a machine you can afford to lose:** `docker compose down --volumes` in the installation directory (`-f compose.yml -f compose.single-machine.yml` on [one machine](#one-machine-for-everything)), then remove that directory. This deletes the database and the key-encryption key, and with them everything Shipkeep stored. See [Starting over](#starting-over) for the services it set up, and for the server part of one machine.
 
 ### Starting over
 
@@ -600,14 +604,15 @@ if systemctl is-active --quiet nftables; then systemctl restart nftables; fi
 ```sh
 dir=/opt/shipkeep
 # Stop the timers first, a run in progress included: the registry's collection brings the registry back.
-systemctl disable --now shipkeep-registry-gc.timer shipkeep-backup.timer shipkeep-watch.timer 2>/dev/null || true
-systemctl stop shipkeep-registry-gc.service shipkeep-backup.service shipkeep-watch.service 2>/dev/null || true
+systemctl disable --now shipkeep-registry-gc.timer shipkeep-backup.timer shipkeep-watch.timer shipkeep-upgrade.timer shipkeep-upgrade.path 2>/dev/null || true
+systemctl stop shipkeep-registry-gc.service shipkeep-backup.service shipkeep-watch.service shipkeep-upgrade.service 2>/dev/null || true
 (cd "$dir" && docker compose -f compose.yml -f compose.single-machine.yml down --volumes)
 # ... the server part above (on a separate machine: -f compose.yml only, then the agent part) ...
 rm -f /etc/systemd/system/shipkeep-controlplane.slice /etc/systemd/system/shipkeep-registry-gc.service /etc/systemd/system/shipkeep-registry-gc.timer \
-  /etc/systemd/system/shipkeep-backup.service /etc/systemd/system/shipkeep-backup.timer /etc/systemd/system/shipkeep-watch.service /etc/systemd/system/shipkeep-watch.timer
+  /etc/systemd/system/shipkeep-backup.service /etc/systemd/system/shipkeep-backup.timer /etc/systemd/system/shipkeep-watch.service /etc/systemd/system/shipkeep-watch.timer \
+  /etc/systemd/system/shipkeep-upgrade.service /etc/systemd/system/shipkeep-upgrade.timer /etc/systemd/system/shipkeep-upgrade.path
 systemctl daemon-reload
-rm -rf -- "$dir"
+rm -rf -- "$dir" /usr/local/libexec/shipkeep-upgrade /var/lib/shipkeep-upgrade
 ```
 
 Docker stays installed. The installer then runs again as on a new machine.

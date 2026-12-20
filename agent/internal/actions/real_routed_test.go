@@ -9,7 +9,9 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -51,6 +53,41 @@ func (a *realAgent) dockerCall(ctx context.Context, method, path string, out any
 		return nil
 	}
 	return json.NewDecoder(response.Body).Decode(out)
+}
+
+// commandsIn returns the command lines that ran in a container since then, as Docker's events show them
+// to whoever may read them. Looking at its processes instead misses the ones that last an instant.
+func (a *realAgent) commandsIn(ctx context.Context, container string, since time.Time) string {
+	a.t.Helper()
+	filters, err := json.Marshal(map[string][]string{"container": {container}, "event": {"exec_create"}})
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	stamp := func(at time.Time) string { return fmt.Sprintf("%d.%09d", at.Unix(), at.Nanosecond()) }
+	query := url.Values{"since": {stamp(since)}, "until": {stamp(time.Now())}, "filters": {string(filters)}}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/events?"+query.Encode(), nil)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	client := http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", a.socket)
+	}}}
+	response, err := client.Do(request)
+	if err != nil {
+		a.t.Fatalf("Docker's events: %v", err)
+	}
+	defer response.Body.Close() //nolint:errcheck // read-only body
+	// One JSON value for each event, until the moment asked for.
+	var lines strings.Builder
+	for decoder := json.NewDecoder(response.Body); ; {
+		var event struct{ Action string }
+		if err := decoder.Decode(&event); errors.Is(err, io.EOF) {
+			return lines.String()
+		} else if err != nil {
+			a.t.Fatalf("Docker's events: %v", err)
+		}
+		lines.WriteString(strings.TrimPrefix(event.Action, "exec_create: ") + "\n")
+	}
 }
 
 func TestRealDockerRunsARoutedContainer(t *testing.T) {

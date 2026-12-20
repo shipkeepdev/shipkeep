@@ -156,11 +156,13 @@ export interface CancelledDeployment {
   readonly releaseId: string;
 }
 
-/** Where an organization's deletion stands: both null when it is not being deleted. */
+/** Where an organization's deletion stands: all null when it is not being deleted. */
 export interface OrganizationDeletionState {
   readonly slug: string;
   readonly deletionRequestedAt: Date | null;
   readonly purgeAt: Date | null;
+  /** When its purge began: nobody cancels it from then on. */
+  readonly purgeStartedAt: Date | null;
 }
 
 export const ORGANIZATION_DELETION_STORE = Symbol('OrganizationDeletionStore');
@@ -180,6 +182,8 @@ export interface OrganizationDeletionStore {
   /** In its scope: `deleting` until `purgeAt`, asked at `requestedAt` (`requestTime`). */
   markDeleting(organizationId: string, purgeAt: Date, requestedAt: Date): Promise<void>;
   cancelDeletion(organizationId: string, now: Date): Promise<void>;
+  /** In its scope, on the locked organization: its purge began. */
+  markPurgeStarted(organizationId: string, now: Date): Promise<void>;
 }
 
 export const BACKUP_RECORD_STORE = Symbol('BackupRecordStore');

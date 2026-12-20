@@ -448,6 +448,60 @@ func TestRecoverUndoesWithoutAnyForwardEffect(t *testing.T) {
 	}
 }
 
+// The agent stops in the middle of a step that cannot be repeated, its server stays away past the
+// action's deadline, and the journal is opened again: the step in progress is undone with the ones
+// before it, and none runs again (#850).
+func TestRecoverUndoesWhatAStoppedAgentLeftInItsJournal(t *testing.T) {
+	for _, retrySafe := range []bool{false, true} {
+		t.Run(fmt.Sprintf("retry-safe-%t", retrySafe), func(t *testing.T) {
+			dir := t.TempDir()
+			store, err := Open(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var applied, undone []string
+			step := func(name string, stop bool) Step {
+				return Step{
+					Name: name, RetrySafe: retrySafe,
+					Apply: func(context.Context) (Outcome, error) {
+						applied = append(applied, name)
+						if stop {
+							return Outcome{}, store.Close()
+						}
+						return Outcome{}, nil
+					},
+					Compensate: func(context.Context) error {
+						undone = append(undone, name)
+						return nil
+					},
+				}
+			}
+			plan := Plan{Version: "v1", Steps: []Step{step("network", false), step("create", true), step("start", false)}}
+			if _, err := store.Execute(t.Context(), request(), plan, nil); err == nil {
+				t.Fatal("the stopped agent recorded the end of its step")
+			}
+			if store, err = Open(t.Context(), dir); err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close() //nolint:errcheck // test cleanup
+			if left, err := store.Unfinished(t.Context()); err != nil || len(left) != 1 || left[0].Step != "create" {
+				t.Fatalf("the journal holds %+v, %v", left, err)
+			}
+			applied = nil
+			op, err := store.Recover(t.Context(), request(), plan, nil)
+			if !errors.Is(err, ErrOperationFailed) || op.State != Compensated {
+				t.Fatalf("recovery ended in %v: %v", op.State, err)
+			}
+			if len(applied) != 0 || fmt.Sprint(undone) != "[create network]" {
+				t.Fatalf("recovery applied %v and undid %v", applied, undone)
+			}
+			if left, err := store.Unfinished(t.Context()); err != nil || len(left) != 0 {
+				t.Fatalf("still unfinished: %+v, %v", left, err)
+			}
+		})
+	}
+}
+
 func TestRecoverCancelsAnOperationThatNeverStarted(t *testing.T) {
 	store, err := Open(t.Context(), t.TempDir())
 	if err != nil {
@@ -476,7 +530,7 @@ func TestLanesRunSideBySideAndEachOneAtATime(t *testing.T) {
 	for _, long := range []struct {
 		lane Lane
 		kind string
-	}{{BuildLane, "build_image"}, {CopyLane, "dump_database"}} {
+	}{{BuildLane, "build_image"}, {CopyLane, "dump_database"}, {HandoverLane, "upgrade_control_plane"}} {
 		t.Run(long.kind, func(t *testing.T) { lanesRunSideBySide(t, long.lane, long.kind) })
 	}
 }

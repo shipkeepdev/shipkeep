@@ -1959,7 +1959,7 @@ export const FR: Readonly<Record<string, string>> = {
   'database not copied': 'base non copiée',
   'migration failed, put back': 'échec de la migration, retour en arrière',
   'new version silent, put back': 'nouvelle version muette, retour en arrière',
-  'new version did not start, put back': 'nouvelle version non démarrée, retour en arrière',
+  'new version did not open': "la nouvelle version ne s'est pas ouverte",
   'cut short, put back': 'interrompue, retour en arrière',
   'not put back': 'retour en arrière impossible',
   'unknown answer of the server': 'réponse inconnue du serveur',
@@ -2317,8 +2317,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Type the name of this server to confirm:': 'Saisissez le nom de ce serveur pour confirmer :',
   'The interface closes for a minute or two. Applications keep running, and this page comes back by itself.':
     "L'interface se ferme une minute ou deux. Les applications continuent de tourner, et cette page revient d'elle-même.",
-  'If {version} does not work, Shipkeep goes back to {running} by itself, with everything it has now.':
-    "Si {version} ne fonctionne pas, Shipkeep revient de lui-même à {running}, avec tout ce qu'il a maintenant.",
+  'Shipkeep checks {version} before anyone uses it. If it does not work, {running} comes back by itself, with everything it has now.':
+    "Shipkeep vérifie {version} avant que quelqu'un l'utilise. Si elle ne fonctionne pas, {running} revient d'elle-même, avec tout ce qu'elle a maintenant.",
   'Upgrading Shipkeep to {version}. The interface closes for a minute or two, and this page comes back by itself. Applications keep running.':
     "Shipkeep passe à {version}. L'interface se ferme une minute ou deux, et cette page revient d'elle-même. Les applications continuent de tourner.",
   'The interface is closed while the server starts Shipkeep {version}. Keep this page open: it comes back by itself. Applications keep running.':

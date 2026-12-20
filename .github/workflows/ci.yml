@@ -67,18 +67,22 @@ jobs:
       - run: bash deploy/control-plane/install_test.sh
       # backup.sh create with Docker replaced: the names of file archives (#580).
       - run: bash deploy/control-plane/backup_test.sh
-      # upgrade.sh with Docker replaced: every failure and every power cut goes back (ADR 0028).
+      # upgrade.sh with Docker and systemd replaced: every failure, and every power cut (ADR 0028).
       - run: bash deploy/control-plane/upgrade_test.sh
 
   upgrade:
-    name: Control plane upgrade (containers)
+    name: Control plane upgrade (containers, ${{ matrix.mode }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [separate, single-machine]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker build --quiet --file deploy/control-plane.Dockerfile --tag shipkeep-control-plane:upgrade .
-      # One release after another on the real image and PostgreSQL, and back from those that fail.
-      - run: bash deploy/control-plane/upgrade_real_test.sh shipkeep-control-plane:upgrade
+      # From the published beta.3 to this commit, back, and on; then back from releases that fail.
+      - run: bash deploy/control-plane/upgrade_real_test.sh shipkeep-control-plane:upgrade ${{ matrix.mode }}
 
   go:
     name: Go (lint, test)
