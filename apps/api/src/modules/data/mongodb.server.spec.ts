@@ -271,8 +271,9 @@ describe.skipIf(refusesThisKernel())('MongoDB on a real server', () => {
     for (const text of [JSON.stringify(inspected), world.server.log()])
       expect(text).not.toContain(password.expose());
     expect(inspected.HostConfig.PortBindings ?? {}).toEqual({});
-    // One volume, and no anonymous one beside it.
-    expect(inspected.Mounts.map(({ Type, Destination }) => [Type, Destination])).toEqual([
+    // One volume. The other that the image declares is in memory, not an anonymous one.
+    expect(inspected.Mounts.map(({ Type, Destination }) => [Type, Destination]).sort()).toEqual([
+      ['tmpfs', '/data/configdb'],
       ['volume', '/data/db'],
     ]);
   });

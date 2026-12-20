@@ -302,14 +302,6 @@ jobs:
         with:
           go-version-file: agent/go.mod
       - run: pnpm install --frozen-lockfile
-      # Each database keeps volumes beside its own as it is restored, and placement wants their room on
-      # the disk, beside the official images. These tools come with the runner, and nothing here uses them.
-      - name: Room for the volumes and the images
-        if: startsWith(matrix.part, 'real server')
-        run: |
-          df -h /
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
-          df -h /
       # ADR 0038: on its own, since nx hides the lines of a task that succeeds. They say what an
       # application's files, a database and its backups went through, with the agent of this commit,
       # Docker and Caddy.
