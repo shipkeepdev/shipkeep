@@ -68,6 +68,11 @@ export interface RotationContext {
   readonly startedAt: Date;
   /** After a leak: the old password goes first, and the applications lose their connections. */
   readonly cuts: boolean;
+  /**
+   * The server still works for the rotation this one took the place of. It may make the engine accept
+   * the old password again, and the order of two actions is the server's: this one waits for it.
+   */
+  readonly replaces: boolean;
   readonly logins: {
     /** A new one that no container gets yet: the engine may not know it. */
     readonly pending: boolean;
@@ -106,6 +111,7 @@ const RETIRE = 'retire:';
  */
 export function planRotation(context: RotationContext, now: Date): RotationDecision {
   const { cuts, logins, users, steps, startedAt } = context;
+  if (context.replaces) return { kind: 'wait' };
   const set = walk({ steps, startedAt }, ['configure'], '', now);
   if (set.kind === 'wait') return set;
   if (set.kind === 'ask') return { kind: 'ask', key: set.key, logins: cuts ? 'newest' : 'all' };

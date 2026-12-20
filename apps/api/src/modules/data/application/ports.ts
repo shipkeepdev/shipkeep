@@ -74,6 +74,8 @@ export interface DatabaseStore {
   find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined>;
   byId(id: string): Promise<StoredDatabase | undefined>;
   list(target: DatabaseTarget): Promise<StoredDatabase[]>;
+  /** Those of the environment with these names, however many it has. */
+  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]>;
   /** Those of several environments, by name; at most `limit`. */
   ofEnvironments(environmentIds: readonly string[], limit: number): Promise<StoredDatabase[]>;
   /** Keeps its state as it is read from now on, until the transaction ends. */
@@ -85,8 +87,6 @@ export interface DatabaseStore {
   copying(id: string): Promise<boolean>;
   /** Those of each of these databases. */
   backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>>;
-  /** Those of the environment with these names, however many it has. */
-  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]>;
   /**
    * Moves the database from the state and operation it was read in; false when another change came
    * first. A new operation has its own number and time.
@@ -164,8 +164,11 @@ export interface DatabasePlaces {
   leaving(databaseId: string): Promise<LeavingContainer[]>;
   /** It is gone, or its server was removed and is asked nothing. */
   left(allocationId: string, now: Date): Promise<void>;
-  /** The databases with a container to end on that server. */
-  leavingFrom(nodeId: string): Promise<string[]>;
+  /**
+   * The databases that may wait for that server: those with a container to end there, and those
+   * whose last restore left applications on a server that did not answer, whichever it was.
+   */
+  waitingFor(nodeId: string): Promise<string[]>;
 }
 
 export interface LoginTarget {
@@ -202,6 +205,16 @@ export interface DatabaseLoginStore {
   forget(target: LoginTarget, which: 'pending' | 'retired'): Promise<void>;
   /** Every login the engine accepts, newest first. */
   list(target: LoginTarget): Promise<DatabaseLogin[]>;
+}
+
+/** The login containers are given now: there is one for as long as the database exists. */
+export async function loginInUse(
+  logins: DatabaseLoginStore,
+  database: Pick<Database, 'id' | 'organizationId' | 'environmentId'>,
+): Promise<DatabaseLogin> {
+  const login = (await logins.list({ ...database, databaseId: database.id })).find(inUse);
+  if (!login) throw new Error('a database has no login in use');
+  return login;
 }
 
 export const DATABASE_WAKER = Symbol('DatabaseWaker');

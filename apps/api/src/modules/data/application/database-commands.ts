@@ -135,7 +135,8 @@ export class DatabaseCommands {
   /**
    * Replaces the password of a database, and deploys the applications that use it again
    * (`planRotation`). One that did not finish goes on from where it stopped, without another
-   * password. `immediately`, after a leak: every password there is stops working first.
+   * password. `immediately`, after a leak: every password there is stops working first. It also takes
+   * the place of an ordinary rotation under way, which would leave the leaked one for a while.
    */
   rotate(
     context: SecurityContext,
@@ -150,7 +151,8 @@ export class DatabaseCommands {
       const stored = await this.found(target, id);
       const { database, place } = stored;
       if (beingReplaced(stored)) throw databaseBusy(database.state);
-      const state = ask(database.state, 'rotate');
+      const cuts = immediately && database.state === 'rotating' && !database.rotationCuts;
+      const state = cuts ? 'rotating' : ask(database.state, 'rotate');
       if (place.nodeRemoved) throw SERVER_REMOVED();
       await this.assertAgent(target.organizationId, place.nodeId);
       const next = {
@@ -163,10 +165,15 @@ export class DatabaseCommands {
       };
       if (!(await this.store.move(database, next, now))) ask(state, 'rotate');
       const logins = await this.logins.list({ ...target, databaseId: id });
+      // The engine may know the one that was never given: it goes with the others.
+      if (cuts) await this.logins.forget({ ...target, databaseId: id }, 'pending');
       if (immediately || logins.every(({ retiredAt }) => retiredAt === null))
         await this.logins.add(
           { ...target, databaseId: id },
-          nextLogin(logins.map(({ name }) => name)),
+          nextLogin(
+            database.engine,
+            logins.map(({ name }) => name),
+          ),
           newPassword(randomBytes(32)),
           now,
           true,

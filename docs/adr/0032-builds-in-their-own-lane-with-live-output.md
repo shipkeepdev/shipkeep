@@ -14,8 +14,6 @@ ADR 0030 runs a build on the server where the application's first replica goes, 
 
 ## Decision
 
-The maintainer chose both on 2026-11-27.
-
 ### A lane for builds
 
 - A `BuildImage` action is journaled like any other: `pending` before anything runs, its steps recorded, resumable after a restart. It runs outside the server-wide executor gate, behind a gate of its own, so a server runs at most one build and, beside it, its other actions one at a time.

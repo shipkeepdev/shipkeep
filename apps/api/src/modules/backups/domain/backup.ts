@@ -20,6 +20,8 @@ export type BackupState = (typeof BACKUP_STATES)[number];
 /** Why an attempt failed, in fixed words: nothing a server or a storage said is ever repeated. */
 const FAILURES = {
   dump_failed: "The database's dump failed. Its logs may say why.",
+  dump_view_broken:
+    'A view of the database refers to something that no longer exists, so the engine dumps nothing. Remove it or repair it, then back the database up.',
   database_not_ready: 'The database did not accept connections.',
   database_missing: 'The database does not exist in its container.',
   database_stopped: 'The database no longer runs: start it, then back it up.',

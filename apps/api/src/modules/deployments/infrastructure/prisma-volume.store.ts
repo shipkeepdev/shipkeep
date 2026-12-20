@@ -88,7 +88,8 @@ export class PrismaVolumeStore implements VolumeStore {
       const application = applications.find(({ id }) => id === row.applicationId) ?? null;
       const database = databases.find(({ id }) => id === row.databaseId) ?? null;
       const backup = backups.get(id) ?? null;
-      const restore = restores.get(id) ?? null;
+      // Asked for the detached ones, and the answer names the volumes on their other side too.
+      const restore = (row.detachedAt && restores.get(id)) ?? null;
       return [
         { ...storedVolume(row), application, database, project, environment, backup, restore },
       ];
