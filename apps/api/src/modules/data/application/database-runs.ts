@@ -9,6 +9,7 @@ import {
 import type { ActionRequest } from '@shipkeep/proto-ts';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { BackupCancellations } from '../../backups/application/backup-cancellations';
 import { BackupRestores } from '../../backups/application/backup-restores';
 import { RESTORE_STORE, type RestoreStore } from '../../backups/application/ports';
 import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
@@ -30,6 +31,7 @@ import { CONFIRMATION_PASSED, type DeletionStep, planDeletion } from '../domain/
 import { planDatabase, underway } from '../domain/database-plan';
 import { planRotation, type RotationProblem } from '../domain/database-rotation';
 import { engineRuntime } from '../domain/engine-runtime';
+import { unfitFor } from '../domain/image-requirements';
 
 import {
   configureAction,
@@ -105,6 +107,7 @@ export class DatabaseRuns {
     private readonly events: DomainEventBus,
     private readonly applications: DatabaseApplications,
     private readonly backups: BackupRestores,
+    private readonly copies: BackupCancellations,
     private readonly inPlace: DatabaseInPlace,
     @Inject(RESTORE_STORE) private readonly restores: RestoreStore,
   ) {}
@@ -182,6 +185,7 @@ export class DatabaseRuns {
         startedAt: database.operationAt,
         serverSeenAt: await this.seenAt(database, place),
         routed,
+        unfit: await this.unfit(database, place),
         steps: answered,
       },
       now,
@@ -210,6 +214,15 @@ export class DatabaseRuns {
         return 'wait';
       }
     }
+  }
+
+  /** Why its server cannot run it, by what that server last reported of itself. */
+  private async unfit(database: Database, place: DatabasePlace) {
+    const nodes = await this.pipeline.nodes(database.organizationId);
+    const found = unfitFor(database, nodes.find(({ id }) => id === place.nodeId)?.facts ?? {});
+    if (!found) return undefined;
+    const why = `The server ${place.nodeName} ${found.why}.`;
+    return { why, sure: found.image === database.image };
   }
 
   /** When a server that restores a backup was last heard of: only then does it matter. */
@@ -313,6 +326,9 @@ export class DatabaseRuns {
         old: logins.some(({ retiredAt }) => retiredAt !== null),
       },
       steps,
+      copy: engineRuntime(database.engine).configuresAlone
+        ? await this.store.lastCopy(database.id)
+        : undefined,
     };
     const refused = new Map<string, RedeployRefusal>();
     for (;;) {
@@ -320,6 +336,9 @@ export class DatabaseRuns {
       const decision = planRotation({ ...context, users, refused }, now);
       switch (decision.kind) {
         case 'wait':
+          return 'wait';
+        case 'give_up_copy':
+          await this.copies.giveUpOf(target, SYSTEM_ACTOR, now);
           return 'wait';
         case 'deploy':
           // One refused now is not asked again in this round: it is in the next, if others end.

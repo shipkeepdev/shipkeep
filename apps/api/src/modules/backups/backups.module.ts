@@ -16,6 +16,7 @@ import { OperationsModule } from '../operations/operations.module';
 import { TenantAccessModule } from '../organizations/tenant-access.module';
 
 import { BackupAccess } from './application/backup-access';
+import { BackupCancellations } from './application/backup-cancellations';
 import { BackupCommands } from './application/backup-commands';
 import { BackupConfirmation } from './application/backup-confirmation';
 import { BackupRemovals } from './application/backup-removals';
@@ -134,6 +135,7 @@ const COMPLETION_MS = 5 * 60_000;
     BackupRequests,
     BackupRemovals,
     BackupConfirmation,
+    BackupCancellations,
     BackupCommands,
     VolumeSchedules,
     BackupSchedules,
@@ -144,6 +146,13 @@ const COMPLETION_MS = 5 * 60_000;
     { provide: BACKUP_KEY_GENERATOR, useValue: generateBackupKeys },
     { provide: BACKUP_TRANSACTION, useExisting: PrismaUnitOfWork },
   ],
-  exports: [BackupWorker, BackupScheduleWorker, BACKUP_STORE, RESTORE_STORE, BackupRestores],
+  exports: [
+    BackupWorker,
+    BackupScheduleWorker,
+    BACKUP_STORE,
+    RESTORE_STORE,
+    BackupRestores,
+    BackupCancellations,
+  ],
 })
 export class BackupsModule {}

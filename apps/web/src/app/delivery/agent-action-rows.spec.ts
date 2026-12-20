@@ -150,6 +150,8 @@ describe('agent action rows', () => {
     const labels = {
       dump_failed: 'dump failed',
       dump_view_broken: 'a view of the database is broken',
+      dump_collection_renamed: 'collection renamed during the backup',
+      dump_outlived_changes: 'backup too long for the database',
       copy_interrupted: 'interrupted by a stop of the agent',
       storage_refused: 'storage refused the backup',
       storage_full: 'no space in the bucket',

@@ -251,6 +251,17 @@
             }
           </div>
         }
+        @if (d.rotationWaits) {
+          <div class="note items-center" role="status">
+            <sk-icon name="clock" class="text-mute" />
+            <span class="min-w-0 flex-1">{{
+              (d.rotationImmediate
+                ? 'The backup under way is being cancelled. The old password works until its server has stopped it, 15 minutes at most.'
+                : 'The change of the password waits for the end of the backup under way.'
+              ) | t
+            }}</span>
+          </div>
+        }
         @if (warning(); as w) {
           <div class="note note-warn items-center" role="status">
             <sk-icon name="alert-triangle" class="text-amber" />
@@ -297,7 +308,8 @@
                     <div class="field-box font-mono" [attr.title]="f.value">
                       <!-- Cut where there is a pointer to read the whole of it, else wrapped. -->
                       <span
-                        class="min-w-0 flex-1 truncate max-sm:wrap-anywhere max-sm:whitespace-normal"
+                        class="min-w-0 flex-1 max-sm:wrap-anywhere max-sm:whitespace-normal"
+                        [class]="f.whole ? 'wrap-anywhere' : 'truncate'"
                         >{{ f.value }}</span
                       >
                       @if (f.tag) {
@@ -367,6 +379,7 @@
                     [databaseId]="d.id"
                     [engine]="d.engine"
                     [underway]="canCut()"
+                    [backingUp]="d.backup.underway"
                     (changed)="rotated($event)"
                     (closed)="changing.set(false)"
                   />

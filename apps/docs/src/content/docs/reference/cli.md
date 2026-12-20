@@ -206,7 +206,7 @@ shipkeep db create DATABASE [flags]
   --disk string
       what its server keeps for its data, such as 20Gi; by default 10Gi, or more for a large Redis
   --engine string
-      postgresql, mysql, mariadb or redis: shipkeep db engines shows what is offered (default "postgresql")
+      postgresql, mysql, mariadb, redis or mongodb: shipkeep db engines shows what is offered (default "postgresql")
   --env string
       environment ID
   --memory string

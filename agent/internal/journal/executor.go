@@ -38,6 +38,10 @@ type Plan struct {
 	// Lane is the executor gate the operation waits for (ADR 0032). Operations of one lane run one
 	// at a time; two lanes run side by side, so a lane's steps must touch nothing another lane's do.
 	Lane Lane
+	// GivenUp, when set, is closed once nobody wants the operation any more: the step that runs is
+	// stopped, and what was done is undone at once. The end of the context is another thing: the
+	// process stops, or the time is up, and the operation is left for the next call.
+	GivenUp <-chan struct{}
 }
 
 // Lane groups operations that must not run at the same time.
@@ -83,14 +87,35 @@ func (s *Store) execute(ctx context.Context, request Request, plan Plan, notify 
 		}
 		names[step.Name] = true
 	}
-	gate := s.gates[plan.Lane]
-	select {
-	case gate <- struct{}{}:
-		defer func() { <-gate }()
-	case <-ctx.Done():
-		return Operation{}, fmt.Errorf("wait for executor: %w", ctx.Err())
-	}
 	request.PayloadHash = planHash(request.PayloadHash, plan)
+	gate, givenUp := s.gates[plan.Lane], plan.GivenUp
+	for waiting := true; waiting; {
+		select {
+		case gate <- struct{}{}:
+			waiting = false
+		case <-ctx.Done():
+			return Operation{}, fmt.Errorf("wait for executor: %w", ctx.Err())
+		case <-givenUp:
+			// One that never began leaves without its turn. One that a stopped process began is undone in
+			// its turn, and goes no further.
+			if _, err := s.Existing(ctx, request); errors.Is(err, ErrNotFound) {
+				return Operation{}, fmt.Errorf("given up before it began: %w", err)
+			}
+			givenUp, recovery = nil, true
+		}
+	}
+	defer func() { <-gate }()
+	working, stop := context.WithCancel(ctx)
+	defer stop()
+	if givenUp != nil {
+		go func() {
+			select {
+			case <-givenUp:
+				stop()
+			case <-working.Done():
+			}
+		}()
+	}
 	begin := s.Begin
 	if recovery {
 		begin = s.Existing
@@ -190,14 +215,17 @@ func (s *Store) execute(ctx context.Context, request Request, plan Plan, notify 
 				_ = advance(cleared)
 				return op, err
 			}
-			result, applyErr := step.Apply(ctx)
+			result, applyErr := step.Apply(working)
 			if applyErr != nil && ctx.Err() != nil {
 				return op, interrupted()
 			}
 			if applyErr != nil {
 				next = op
 				next.State = Compensating
-				next.Cause = causeOf(applyErr)
+				// A step that was stopped did not fail, whatever it says of itself.
+				if working.Err() == nil {
+					next.Cause = causeOf(applyErr)
+				}
 				next.Completed = index + 1
 				if err := checkpoint(next); err != nil {
 					return op, err

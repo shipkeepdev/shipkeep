@@ -111,7 +111,7 @@ If the lost server comes back, its applications may write to the old database fo
 
 ## Test the backups every week
 
-A backup is proved by a restore. With restore tests on, Shipkeep takes one backup a week, restores it into a scratch database, counts its tables, then deletes that database. The test runs on the database's own server, without a network, with 1 GiB of memory at most.
+A backup is proved by a restore. With restore tests on, Shipkeep takes one backup a week, restores it into a scratch database, counts its tables (the keys of Redis, the collections of MongoDB), then deletes that database. The test runs on the database's own server, without a network, with 1 GiB of memory at most, or all that a Redis has.
 
 It is off by default, since the whole backup is read from the bucket each time, and some storages charge for that.
 

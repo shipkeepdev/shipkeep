@@ -1,6 +1,6 @@
 ---
 title: Restore by hand
-description: Open a backup without Shipkeep, with the recovery key and the age program, then restore a PostgreSQL, MySQL or MariaDB database, or the files of a volume.
+description: Open a backup without Shipkeep, with the recovery key and the age program, then restore a PostgreSQL, MySQL, MariaDB, Redis or MongoDB database, or the files of a volume.
 sidebar:
   order: 5
 ---
@@ -131,7 +131,92 @@ docker exec restored sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -uapp app -e 
 
 The login is `app`, and its password is `MYSQL_PASSWORD` in `restored.env`.
 
-## 5. The files of a volume
+## 5. Redis
+
+Redis only loads a backup when it starts without its append-only file. Start it that way first, with the backup in its volume. This needs about as much memory as the database had.
+
+```sh
+docker volume create restored-data
+docker run --rm -i -v restored-data:/data redis:8.2 sh -c 'cat > /data/dump.rdb' < backup.data
+docker run -d --name loading -v restored-data:/data redis:8.2 redis-server --appendonly no --save ''
+until docker exec loading redis-cli ping | grep -q PONG; do sleep 1; done
+```
+
+Then have it write that file, wait until it has, and stop it:
+
+```sh
+docker exec loading redis-cli config set appendonly yes
+until docker exec loading redis-cli info persistence | grep -q 'aof_rewrite_in_progress:0'; do sleep 1; done
+docker exec loading redis-cli info persistence | grep aof_last_bgrewrite_status
+docker stop loading && docker rm loading
+```
+
+The line before the last must say `ok`. Do not go on otherwise: Redis would start empty, without a word.
+
+A backup of Redis holds no login. Make one, then start the server that your application will use:
+
+```sh
+echo "REDIS_PASSWORD=$(openssl rand -hex 16)" > restored.env
+docker run --rm --env-file restored.env -v restored-data:/data redis:8.2 sh -c 'umask 077; printf "user default off\nuser app on >%s ~* &* +@all\n" "$REDIS_PASSWORD" > /data/users.acl; chown redis /data/users.acl; rm /data/dump.rdb'
+docker run -d --name restored -v restored-data:/data redis:8.2 redis-server --appendonly yes --save '' --aclfile /data/users.acl
+```
+
+Wait until it has read everything, then look at what came back:
+
+```sh
+until docker exec --env-file restored.env restored sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" exec redis-cli --user app ping' | grep -q PONG; do sleep 1; done
+docker exec --env-file restored.env restored sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" exec redis-cli --user app info keyspace'
+```
+
+The login is `app`, and its password is `REDIS_PASSWORD` in `restored.env`.
+
+## 6. MongoDB
+
+MongoDB needs a processor with AVX, and the versions below do not start on Linux 6.19.0 to 7.0.13. If the container stops at once, `docker logs restored` says so: use another machine.
+
+Start a server of the same version, `mongo:9.0` or `mongo:8.0`: MongoDB supports no other. It is a replica set of one member, as it was, so that transactions work:
+
+```sh
+cat > restored.env <<EOF
+MONGO_INITDB_ROOT_USERNAME=root
+MONGO_INITDB_ROOT_PASSWORD=$(openssl rand -hex 16)
+APP_PASSWORD=$(openssl rand -hex 16)
+EOF
+docker run --rm -v restored-data:/data/db mongo:9.0 bash -c 'umask 077; openssl rand -base64 756 > /data/db/restored.key; chown mongodb /data/db/restored.key'
+docker run -d --name restored --env-file restored.env -v restored-data:/data/db mongo:9.0 --replSet restored --keyFile /data/db/restored.key
+until docker exec restored mongosh --quiet --nodb --eval '
+  const root = "mongodb://root:" + process.env.MONGO_INITDB_ROOT_PASSWORD + "@127.0.0.1/?directConnection=true";
+  const set = { _id: "restored", members: [{ _id: 0, host: "127.0.0.1:27017" }] };
+  const admin = new Mongo(root).getDB("admin");
+  admin.runCommand({ replSetInitiate: set });
+  while (!admin.hello().isWritablePrimary) sleep(500);
+' 2> /dev/null; do sleep 2; done
+```
+
+Restore into it:
+
+```sh
+docker exec -i restored sh -c 'umask 077; echo "password: $MONGO_INITDB_ROOT_PASSWORD" > /dev/shm/root.yaml; exec mongorestore --config /dev/shm/root.yaml --username root --authenticationDatabase admin --archive --oplogReplay --stopOnError --bypassDocumentValidation' < backup.data
+```
+
+Keep these options. `--oplogReplay` applies what was written while the backup was made: without it, the data is of no single moment. `--bypassDocumentValidation` lets in the documents that were there before the rules of their collection.
+
+A line with `Failed:` means that the restore stopped there, and that the data is not whole. Otherwise the last line says how many documents came back. Make the login, and look at them:
+
+```sh
+docker exec restored mongosh --quiet --nodb --eval '
+  const root = "mongodb://root:" + process.env.MONGO_INITDB_ROOT_PASSWORD + "@127.0.0.1/?directConnection=true";
+  const app = new Mongo(root).getDB("app");
+  require("fs").unlinkSync("/dev/shm/root.yaml");
+  app.createUser({ user: "app", pwd: process.env.APP_PASSWORD, roles: ["readWrite", "dbAdmin"] });
+  for (const name of app.getCollectionNames().filter((name) => !name.startsWith("system.")))
+    print(name, app.getCollection(name).countDocuments());
+'
+```
+
+The login is `app`, and its password is `APP_PASSWORD` in `restored.env`. The address of your application must end with `/app?directConnection=true`, as before.
+
+## 7. The files of a volume
 
 The backup is a `tar` archive. List it, then unpack it into a new Docker volume:
 
@@ -144,11 +229,11 @@ Use GNU `tar` as root, as here. It keeps the owner, the rights and the date of e
 
 Give that volume to the application's container, at the path its `shipkeep.yml` says.
 
-## 6. Connect your application
+## 8. Connect your application
 
-The container of a restored database opens no port. Put your application's container on the same Docker network, or add `-p 127.0.0.1:5432:5432` to its `docker run` (3306 for MySQL and MariaDB). The login and the database are both called `app`, as before. Only the password changed.
+The container of a restored database opens no port. Put your application's container on the same Docker network, or add `-p 127.0.0.1:5432:5432` to its `docker run` (3306 for MySQL and MariaDB, 6379 for Redis, 27017 for MongoDB). The login and the database are both called `app`, as before, but for Redis, whose databases have numbers. Only the password changed.
 
-## 7. Clean up
+## 9. Clean up
 
 Once the application works, save the passwords of `restored.env` in a safe place. Then delete the files in clear and the keys you copied here:
 
