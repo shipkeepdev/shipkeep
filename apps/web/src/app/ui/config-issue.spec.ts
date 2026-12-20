@@ -28,6 +28,14 @@ describe('configuration messages in French (#273)', () => {
         'must be 1 with volumes: two containers writing the same files would corrupt them',
         'doit être 1 avec des volumes : deux conteneurs qui écrivent dans les mêmes fichiers les corrompraient',
       ],
+      [
+        'must be at most the interval, 5s by default',
+        "doit être au plus l'intervalle, 5s par défaut",
+      ],
+      [
+        'must be at least the timeout, 2s by default',
+        "doit être au moins le délai d'attente, 2s par défaut",
+      ],
       ['document exceeds 65536 bytes', 'le document dépasse 65536 octets'],
     ];
     for (const [english, french] of cases) expect(frenchIssue(english)).toBe(french);

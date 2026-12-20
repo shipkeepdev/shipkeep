@@ -632,6 +632,36 @@ func TestEnsureVolumeKeepsDataAndLabelsItsOwn(t *testing.T) {
 	}
 }
 
+// The control plane asks for a volume it knows the server made: one that is gone took its data
+// with it, and an empty one in its place would look like a good start (ADR 0038, section 1).
+func TestEnsureVolumeThatMustExistMakesNothing(t *testing.T) {
+	ensure := func(name string) *agentv1.ActionRequest {
+		return &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureVolume{EnsureVolume: &agentv1.EnsureVolume{Name: name, MustExist: true}}}
+	}
+	engine := newFakeEngine()
+	update := run(t, engine, ensure("sk-data"))
+	if update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED || update.GetError() != "the volume is not on the server any more" {
+		t.Fatalf("state %v, error %q", update.GetState(), update.GetError())
+	}
+	if len(engine.volumes) != 0 {
+		t.Fatalf("made a volume: %v", engine.volumes)
+	}
+	engine.volumes["sk-data"] = docker.Volume{Name: "sk-data", Labels: map[string]string{docker.ManagedLabel: "true"}}
+	if !succeeded(run(t, engine, ensure("sk-data"))) {
+		t.Fatal("refused the volume that is there")
+	}
+	// Not ours is not the same as gone, and an error of Docker says nothing of the data.
+	engine.volumes["sk-other"] = docker.Volume{Name: "sk-other"}
+	if update := run(t, engine, ensure("sk-other")); succeeded(update) || update.GetError() != errFailed {
+		t.Fatalf("unmanaged volume: %v, %q", update.GetState(), update.GetError())
+	}
+	for _, name := range []string{"", "data", "../etc", "sk-a/../../b", "sk-a\x00b", "sk-" + strings.Repeat("a", 61)} {
+		if _, err := ensureVolume(engine, &agentv1.EnsureVolume{Name: name, MustExist: true}); !errors.Is(err, errInput) {
+			t.Fatalf("%q accepted: %v", name, err)
+		}
+	}
+}
+
 func FuzzResourceAndImageValidation(f *testing.F) {
 	for _, seed := range []string{"sk-app", "sk-../x", "registry/app@" + digest, "app:latest", "\x00", strings.Repeat("sk-", 40)} {
 		f.Add(seed)

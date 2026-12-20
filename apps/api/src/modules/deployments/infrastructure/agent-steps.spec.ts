@@ -320,6 +320,7 @@ describe('agent compatibility vectors', () => {
     expect(recreated.find((action) => action.case === 'ensureVolume')?.value).toMatchObject({
       name: volume,
       labels: { 'shipkeep.volume': 'uploads' },
+      mustExist: true,
     });
     for (const action of recreated)
       if (action.case === 'createContainer' || action.case === 'runReleaseTask')
