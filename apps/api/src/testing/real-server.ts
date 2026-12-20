@@ -54,6 +54,8 @@ export async function realServer(input: {
   readonly fingerprint: string;
   readonly joinToken: string;
   readonly network: string;
+  /** An address of this machine where backups go, and the certificate to trust there. */
+  readonly storage?: { readonly address: string; readonly ca: string };
 }): Promise<RealServer> {
   const runtime = await getContainerRuntimeClient();
   const docker = runtime.container.dockerode;
@@ -117,14 +119,18 @@ export async function realServer(input: {
         `node: { name: "${input.name}" }`,
         `docker: { host: "${host}" }`,
         `caddy: { admin_socket: "${join(run, 'admin.sock')}" }`,
+        ...(input.storage ? [`backup: { private_networks: ["${input.storage.address}/32"] }`] : []),
         '',
       ].join('\n'),
     );
+    const authority = join(directory, 'storage-ca.pem');
+    if (input.storage) await writeFile(authority, input.storage.ca);
     // --dev: this machine's Docker has no egress proxy (ADR 0023), and the state stays here.
     const start = (): ChildProcess => {
       const started = spawn(binary, ['--dev', '--config', config], {
         cwd: directory,
         stdio: ['ignore', 'ignore', 'pipe'],
+        ...(input.storage ? { env: { ...process.env, SSL_CERT_FILE: authority } } : {}),
       });
       started.stderr.on('data', (data: Buffer) => {
         output = (output + data.toString()).slice(-65_536);
