@@ -952,8 +952,29 @@ export const FR: Readonly<Record<string, string>> = {
   'This database could not be read.': "Cette base n'a pas pu être lue.",
   'This database does not exist in this environment, or you cannot see it.':
     "Cette base n'existe pas dans cet environnement, ou vous ne pouvez pas la voir.",
-  'This database holds {extra} more than its {size}. It keeps running, but {server} takes nothing new until some data is deleted.':
-    'Cette base dépasse de {extra} ses {size}. Elle continue de tourner, mais {server} ne prend plus rien de nouveau tant que des données ne sont pas supprimées.',
+  'This database holds {extra} more than its {size}. It keeps running, but {server} takes nothing new until it gets a larger disk or some data is deleted.':
+    "Cette base dépasse de {extra} ses {size}. Elle continue de tourner, mais {server} ne prend plus rien de nouveau tant que son disque n'est pas agrandi ou que des données ne sont pas supprimées.",
+  'changing its size': 'changement de taille',
+  'Change the size': 'Changer la taille',
+  'The last change of size was undone: the database has the one it had.':
+    "Le dernier changement de taille a été annulé : la base a celle qu'elle avait.",
+  'Linked apps lose their connection while it restarts. If it does not accept connections with this size within 10 minutes, it comes back as it is now.':
+    "Les apps liées perdent leur connexion pendant qu'elle redémarre. Si elle n'accepte pas de connexion avec cette taille en 10 minutes, elle revient comme elle est maintenant.",
+  'It does not run: it gets this size with its next start.':
+    'Elle ne tourne pas : elle prend cette taille à son prochain démarrage.',
+  'Nothing stops for this: the disk is what its server keeps for its data, not a limit.':
+    "Rien ne s'arrête pour cela : le disque est ce que son serveur garde pour ses données, pas une limite.",
+  'MongoDB keeps its latest changes, which a backup needs, in the room it was created with. For more of it, restore a backup into a new database with a larger disk.':
+    "MongoDB garde ses derniers changements, dont une sauvegarde a besoin, dans la place qu'elle avait à sa création. Pour en avoir plus, restaurez une sauvegarde dans une nouvelle base avec un disque plus grand.",
+  'Its server has no room for this size:': "Son serveur n'a pas la place pour cette taille :",
+  'The data of this database takes more than that: choose a larger disk.':
+    'Les données de cette base prennent plus que cela : choisissez un disque plus grand.',
+  'Its server has not measured its data yet. Try again in about ten minutes, or keep the disk it has.':
+    "Son serveur n'a pas encore mesuré ses données. Réessayez dans une dizaine de minutes, ou gardez le disque qu'elle a.",
+  'With its new limits, the database did not accept connections within 10 minutes.':
+    "Avec ses nouvelles limites, la base n'a pas accepté de connexion en 10 minutes.",
+  'The database did not come back with its previous limits either':
+    "La base n'est pas revenue non plus avec ses limites précédentes",
   'This database is stopped.': 'Cette base est arrêtée.',
   'This organization has reached its deployments for this hour. Rollbacks still work.':
     'Cette organisation a atteint ses déploiements pour cette heure. Les retours arrière fonctionnent toujours.',

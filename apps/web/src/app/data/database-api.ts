@@ -25,7 +25,9 @@ export type Backup = Schema<'BackupDto'> & {
 };
 export type DatabaseOperation = 'start' | 'stop' | 'restart' | 'update';
 /** What a person can ask of a database. */
-export type DatabaseAction = DatabaseOperation | 'rotate' | 'delete' | 'backup';
+export type DatabaseAction = DatabaseOperation | 'resize' | 'rotate' | 'delete' | 'backup';
+/** What changes of a database's size; what is left out stays. */
+export type DatabaseSizeChange = Schema<'ResizeDatabaseDto'>;
 
 const DATABASE =
   '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}';
@@ -104,6 +106,22 @@ export class DatabaseApi extends WorkspaceApi {
       case 'update':
         return this.required(() => this.client.POST(`${DATABASE}/update`, params));
     }
+  }
+  /**
+   * Gives it another size on its server. Another CPU or memory restarts one that runs; another disk
+   * stops nothing.
+   */
+  resize(
+    environment: EnvironmentRef,
+    databaseId: string,
+    body: DatabaseSizeChange,
+  ): Promise<Database> {
+    return this.required(() =>
+      this.client.POST(`${DATABASE}/resize`, {
+        body,
+        params: { path: { ...environment, databaseId } },
+      }),
+    );
   }
   /**
    * Gives it a new password and deploys the apps that use it again. `immediately`, after a leak,
