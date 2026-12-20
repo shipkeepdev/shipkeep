@@ -1,6 +1,6 @@
 # Installing Shipkeep
 
-> **Status: a prerelease, exercised in a test lab, not yet on a public server.** Installing the control plane alone or on a single machine, adding servers, deploying an application, upgrading from the release before, and the private network between two servers have run with the published artifacts of [`v0.1.0-beta.3`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.3), in containers that stand for machines (see [What has been tested](#what-has-been-tested)). Backing up and restoring ran with earlier prereleases. Neither a real server, a public certificate nor a real mail provider has been tried. Use it on servers you can afford to lose, and please [report](https://github.com/shipkeepdev/shipkeep/issues) where it breaks.
+> **Status: a prerelease.** A control plane installed with [`v0.1.0-beta.3`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.3) runs on a real server with a public certificate, and upgraded there to [`v0.1.0-beta.4`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.4) with this page's [Upgrade](#upgrade). Installing on a single machine, adding servers, deploying an application and the private network between two servers ran with the published artifacts of `v0.1.0-beta.3`, in containers that stand for machines (see [What has been tested](#what-has-been-tested)). Applications on a real server, a real mail provider and the backups of databases to a real bucket have not been tried yet. Use it on servers you can afford to lose, and please [report](https://github.com/shipkeepdev/shipkeep/issues) where it breaks.
 
 A Shipkeep installation has two kinds of machines:
 
@@ -48,6 +48,12 @@ Each release since `v0.1.0-alpha.2` carries a bundle, `shipkeep-control-plane_<v
      --certificate-identity "https://github.com/shipkeepdev/shipkeep/.github/workflows/release.yml@refs/tags/v${VERSION}" \
      --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
    tar -xzf "$BUNDLE"
+   ```
+
+   If cosign stops on `tuf-repo-cdn.sigstore.dev` with `http status code: 403`, it could not read Sigstore's current trusted root: Google refuses the IPv6 addresses of some hosting providers. Give it the trusted root the release's own agents check upgrades with, then run the command above again with `--trusted-root trusted_root.json` after `--bundle "$BUNDLE.sigstore.json"`:
+
+   ```sh
+   curl -fsSLo trusted_root.json "https://raw.githubusercontent.com/shipkeepdev/shipkeep/v${VERSION}/agent/internal/upgrade/trusted_root.json"
    ```
 
    `Verified OK`, then nothing else, means the bundle is unpacked. Any error means it is not: a modified file, a signature for another version or from another workflow, or a missing signature. Do not go on. What this proves: the file is the one that this repository's release workflow signed when it ran for the tag `v<version>`. It relies on GitHub for this page and the SHA-256 of cosign, and on Sigstore for the signature.
@@ -619,6 +625,11 @@ Docker stays installed. The installer then runs again as on a new machine.
 
 ## What has been tested
 
+With the published artifacts of `v0.1.0-beta.4`, on 20 December 2026:
+
+- The upgrade from `v0.1.0-beta.3` on a real server: a control plane on its own, on an Ubuntu 24.04 virtual server (4 CPUs, 8 GB), installed with `v0.1.0-beta.3` that morning with a public certificate. Following [Upgrade](#upgrade): the bundle's signature checked on the server, with the trusted root of step 2 since Sigstore's CDN refused the server's IPv6, and refused under the identity of `v0.1.0-beta.3`; a backup with the `backup.sh` in place; then `upgrade.sh`. It downloaded the images in 19 seconds, then the web interface was closed for 19 seconds. It came back on `0.1.0-beta.4` with its certificate, the server's agent connected again within 25 seconds, and the copy of the database and the files of before were kept.
+- In CI, on real containers with systemd, the upgrade from the published bundle of `v0.1.0-beta.3`, on a control plane alone and on a single machine: by hand, then back to `v0.1.0-beta.3` on request, then forward again; one asked through the agent's request; a release whose migration fails and one that never answers, each followed by the release of before with all its data; an older release refused; and the service killed while the new release was on hold, as by a power cut, then finished by its next run.
+
 With the published artifacts of `v0.1.0-beta.3`, on 19 December 2026, in Ubuntu 24.04 containers with systemd (amd64):
 
 - The bundle's signature checks out against the release workflow of the tag, and is refused under another version's identity. The image is public, and its tag names the digest written in the bundle.
@@ -702,9 +713,8 @@ The control plane installer, on 15 November 2026, from a bundle built with `depl
 
 Not tested yet:
 
-- The installer ending with a publicly trusted certificate.
-- A real server or virtual machine, its reboot, and a firewall. The server of the test was a privileged container.
-- A public DNS name: Caddy obtaining certificates from Let's Encrypt, for the control plane and for an application domain. Applications were checked over HTTP on the server.
+- Servers for applications on real machines, their reboot and their firewall. The servers of the test were privileged containers. (A control plane alone ran on a real server, with a public certificate, from `v0.1.0-beta.3`.)
+- Caddy obtaining a certificate from Let's Encrypt for an application domain. Applications were checked over HTTP on the server.
 - A real SMTP provider.
 - Deploying from GitHub against github.com itself: the GitHub App and its webhooks were tested against a stand-in for GitHub's API.
 - arm64 at run time, an agent upgrade from a release before `v0.1.0-alpha.8` (servers installed with `v0.1.0-alpha.4` to `v0.1.0-alpha.7`), removing a server, and the released CLI against an installation.
