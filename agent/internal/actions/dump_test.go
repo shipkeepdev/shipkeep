@@ -59,7 +59,7 @@ type dumpRun struct {
 }
 
 func newDumpEngine(dump dumpRun) *dumpEngine {
-	return &dumpEngine{fakeDatabase: databaseEngine(ready), dump: dump, asked: ready}
+	return &dumpEngine{fakeDatabase: fakeEngineOf(ready), dump: dump, asked: ready}
 }
 
 func (e *dumpEngine) note(event string) {
