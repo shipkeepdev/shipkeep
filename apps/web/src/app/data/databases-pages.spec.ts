@@ -522,6 +522,173 @@ describe('the Databases pages (ADR 0038)', () => {
     });
   });
 
+  describe('its size (#814)', () => {
+    const GIB = 2 ** 30;
+    const field = (name: string) => {
+      const found = element().querySelector<HTMLInputElement>(`[id$="-${name}"]`);
+      if (!found) throw new Error(`no field ${name}`);
+      return found;
+    };
+    const write = async (name: string, value: string) => {
+      field(name).value = value;
+      field(name).dispatchEvent(new Event('input'));
+      await settle();
+    };
+    const form = () => element().querySelector('sk-database-resize');
+    const words = () => (form()?.textContent ?? '').replace(/\s+/g, ' ');
+    const submit = () => form()?.querySelector<HTMLButtonElement>('button[type=submit]');
+    const again = async (url: string) => {
+      await open(`/orgs/${ORG}/databases`);
+      await open(url);
+    };
+    let bodies: unknown[];
+    beforeEach(() => {
+      bodies = [];
+      answer = async (request) => {
+        const body = (await request.json()) as Partial<Database>;
+        bodies.push(body);
+        database = {
+          ...database,
+          ...body,
+          state: body.cpuMillis || body.memoryBytes ? 'resizing' : database.state,
+        };
+        return json(database);
+      };
+    });
+
+    it('asks for what changes alone, and says first what the apps go through', async () => {
+      await open(`${detail}?section=limits`);
+      expect(form()).toBeNull();
+      await press('Change the size');
+      expect([field('cores').value, field('memoryGib').value, field('diskGib').value]).toEqual([
+        '1',
+        '1',
+        '10',
+      ]);
+      expect(submit()?.disabled).toBe(true);
+      await write('memoryGib', '4');
+      expect(words()).toContain('Linked apps lose their connection while it restarts.');
+      expect(submit()?.disabled).toBe(false);
+      submit()?.click();
+      await settle();
+      expect(sent).toEqual([`POST ${E}/databases/${DATABASE.id}/resize`]);
+      expect(bodies).toEqual([{ memoryBytes: 4 * GIB }]);
+      expect(form()).toBeNull();
+      expect(text()).toContain('changing its size');
+      expect(text()).toContain('4 GiB');
+      expect(element().textContent).not.toContain('Change the size');
+    });
+
+    it('stops nothing for the disk, which its data bounds', async () => {
+      await open(`${detail}?section=limits`);
+      await press('Change the size');
+      // Its data takes 4.6 GiB.
+      expect(words()).toContain('From 5 to 1024');
+      await write('diskGib', '4');
+      field('diskGib').dispatchEvent(new Event('blur'));
+      await settle();
+      expect(field('diskGib').getAttribute('aria-invalid')).toBe('true');
+      expect(submit()?.disabled).toBe(true);
+      await write('diskGib', '20');
+      expect(words()).toContain('Nothing stops for this');
+      expect(words()).not.toContain('lose their connection');
+      submit()?.click();
+      await settle();
+      expect(bodies).toEqual([{ diskBytes: 20 * GIB }]);
+      expect(text()).toContain('live');
+      expect(text()).toContain('20 GiB');
+    });
+
+    it('gives Redis the disk that its memory calls for', async () => {
+      database = {
+        ...DATABASE,
+        engine: 'redis',
+        major: '8.2',
+        dataMemoryBytes: 354334802,
+        volume: { ...DATABASE.volume, usedBytes: GIB },
+      };
+      await open(`${detail}?section=limits`);
+      await press('Change the size');
+      await write('memoryGib', '16');
+      expect(field('diskGib').value).toBe('22');
+      expect(words()).toContain('5.3 GiB of this is for it');
+      submit()?.click();
+      await settle();
+      expect(bodies).toEqual([{ memoryBytes: 16 * GIB, diskBytes: 22 * GIB }]);
+    });
+
+    it('says what another disk does not give MongoDB, and when one that is stopped has it', async () => {
+      database = { ...DATABASE, engine: 'mongodb', major: '9.0', state: 'stopped' };
+      await open(`${detail}?section=limits`);
+      await press('Change the size');
+      await write('diskGib', '40');
+      expect(words()).toContain('in the room it was created with');
+      await write('cores', '2');
+      expect(words()).toContain('it gets this size with its next start');
+    });
+
+    it('says in French that its server has no room, and can be asked again', async () => {
+      TestBed.inject(I18n).use('fr');
+      const servers = [{ name: 'srv-par-1', reason: 'memory' }];
+      answer = () =>
+        Promise.resolve(
+          json(
+            { status: 409, code: 'database_not_placed', detail: 'secret', details: { servers } },
+            409,
+          ),
+        );
+      await open(`${detail}?section=limits`);
+      await press('Changer la taille');
+      await write('memoryGib', '64');
+      submit()?.click();
+      await settle();
+      const alert = () => form()?.querySelector('[role=alert]')?.textContent ?? '';
+      expect(alert()).toContain("Son serveur n'a pas la place pour cette taille");
+      expect(alert()).toContain('srv-par-1');
+      expect(alert()).not.toContain('secret');
+      expect(submit()?.disabled).toBe(false);
+      answer = () => Promise.resolve(json({ status: 409, code: 'database_larger_than_disk' }, 409));
+      submit()?.click();
+      await settle();
+      expect(alert()).toContain('choisissez un disque plus grand');
+    });
+
+    it('leads there when its disk is full, or when the last change was undone', async () => {
+      const usage = { usedBytes: 12 * GIB, usage: 'over' } as const;
+      database = { ...DATABASE, volume: { ...DATABASE.volume, ...usage } };
+      await open(detail);
+      expect(text()).toContain('takes nothing new until it gets a larger disk');
+      await press('Change the size');
+      expect(form()).not.toBeNull();
+      expect(words()).toContain('From 12 to 1024');
+      // What it has already is no obstacle to another memory.
+      await write('memoryGib', '2');
+      expect(submit()?.disabled).toBe(false);
+      await press('Cancel');
+      expect(form()).toBeNull();
+
+      database = {
+        ...DATABASE,
+        resizeFailure:
+          'With its new limits, the database did not accept connections within 10 minutes.',
+      };
+      await again(detail);
+      expect(text()).toContain('The last change of size was undone');
+      expect(text()).toContain('did not accept connections within 10 minutes');
+    });
+
+    it('asks nothing while the engines are not read', async () => {
+      routes[`GET ${E}/database-engines`] = () => json({}, 503);
+      await open(`${detail}?section=limits`);
+      await press('Change the size');
+      expect(words()).toContain('The engines could not be read.');
+      expect(submit()?.disabled).toBe(true);
+      routes[`GET ${E}/database-engines`] = () => json({ items: ENGINES });
+      await press('Try again');
+      expect(field('memoryGib').value).toBe('1');
+    });
+  });
+
   it('shows a state it does not know by its name, with nothing to press', async () => {
     database = { ...DATABASE, state: 'hibernating' as Database['state'] };
     await open(`${detail}?section=danger`);

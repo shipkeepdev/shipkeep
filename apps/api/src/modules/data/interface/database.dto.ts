@@ -223,6 +223,41 @@ export class RestoreInPlaceDto {
   leavingBehind?: string[];
 }
 
+const asItIs = ({ min, max }: { min: number; max: number }) => ({
+  type: 'integer' as const,
+  minimum: min,
+  maximum: max,
+});
+/** At least one of the three; what is left out stays as it is. */
+export class ResizeDatabaseDto {
+  @ApiPropertyOptional(asItIs(cpuMillis))
+  @IsOptional()
+  @IsInt()
+  @Min(cpuMillis.min)
+  @Max(cpuMillis.max)
+  cpuMillis?: number;
+  @ApiPropertyOptional({
+    ...asItIs(memoryBytes),
+    description:
+      'Each engine has its own least memory: `minMemoryBytes` of the engines offered. Its settings follow.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(memoryBytes.min)
+  @Max(memoryBytes.max)
+  memoryBytes?: number;
+  @ApiPropertyOptional({
+    ...asItIs(diskBytes),
+    description:
+      'What its server keeps for its data, which nothing enforces: never less than the data takes.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(diskBytes.min)
+  @Max(diskBytes.max)
+  diskBytes?: number;
+}
+
 export class RotatePasswordDto {
   @ApiPropertyOptional({
     description:
@@ -363,7 +398,7 @@ export class DatabaseDto {
   @ApiProperty({
     enum: DATABASE_STATES,
     description:
-      'creating, restoring, starting, restarting, stopping, updating, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again.',
+      'creating, restoring, starting, restarting, stopping, updating, resizing, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again.',
   })
   state!: string;
   @ApiProperty({
@@ -384,6 +419,12 @@ export class DatabaseDto {
     description: 'Why the last update was undone: the database runs the image it had before.',
   })
   updateFailure!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Why the last resize was undone: the database has the size it had before.',
+  })
+  resizeFailure!: string | null;
   @ApiProperty({
     description:
       'The rotation under way, or the last one, was asked after a leak: it refuses the old password first. An ordinary one under way can still be replaced by such a one.',
@@ -462,6 +503,7 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
     failure: database.failure,
     update: image === null ? null : { version: imageVersion(image) ?? database.major, image },
     updateFailure: database.updateFailure,
+    resizeFailure: database.resizeFailure,
     rotationImmediate: database.rotationCuts,
     rotationFailure: database.rotationFailure,
     rotationProblem: database.rotationProblem && {

@@ -55,6 +55,7 @@ export interface RedeployRefusal {
 const STATES: Partial<Record<DatabaseState, string>> = {
   creating: 'being created',
   updating: 'being updated',
+  resizing: 'being resized',
   deleting: 'being deleted',
 };
 

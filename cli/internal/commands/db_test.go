@@ -50,7 +50,7 @@ func dbServer(t *testing.T, states []map[string]any) *harness {
 			answer(w, status, aDatabase(map[string]string{
 				base + "/databases": "creating", dbPath + "/start": "starting",
 				dbPath + "/stop": "stopping", dbPath + "/restart": "restarting",
-				dbPath + "/update": "updating", dbPath + "/rotate-password": "rotating",
+				dbPath + "/update": "updating", dbPath + "/resize": "resizing", dbPath + "/rotate-password": "rotating",
 			}[r.URL.Path], nil))
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
@@ -241,6 +241,9 @@ func TestDatabaseCommandsRefuseBadInputBeforeAnyRequest(t *testing.T) {
 		"endless CPU":        dbArgs("create orders-db", "--cpu", strings.Repeat("9", 400)),
 		"server name":        dbArgs("create orders-db", "--server", "edge-1/../.."),
 		"version of a path":  dbArgs("create orders-db", "--version", "../18"),
+		"no size at all":     dbArgs("resize orders-db"),
+		"size of a word":     dbArgs("resize orders-db", "--cpu", "2", "--disk", "20Gi; reboot"),
+		"size of nothing":    dbArgs("resize orders-db", "--memory", "0"),
 	} {
 		h := newHarness(t, func(http.ResponseWriter, *http.Request) {})
 		if code := h.run(args...); code != 1 {
@@ -309,6 +312,64 @@ func TestAnUpdateSaysWhichVersionAndWhenItWasUndone(t *testing.T) {
 	})
 	if code := restarted.run(dbArgs("restart orders-db")...); code != 0 {
 		t.Fatalf("exit %d: %s", code, restarted.err.String())
+	}
+}
+
+func TestADatabaseIsResizedWithWhatIsGivenAlone(t *testing.T) {
+	t.Parallel()
+	with := func(state string, fields map[string]any) map[string]any {
+		answered := aDatabase(state, nil)
+		for key, value := range fields {
+			answered[key] = value
+		}
+		return answered
+	}
+	larger := map[string]any{"cpuMillis": 2000, "memoryBytes": 4 << 30}
+	h := dbServer(t, []map[string]any{with("resizing", larger), with("running", larger)})
+	if code := h.run(dbArgs("resize orders-db", "--cpu", "2", "--memory", "4Gi")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	if body := h.bodies["POST "+dbPath+"/resize"]; body != `{"cpuMillis":2000,"memoryBytes":4294967296}` {
+		t.Fatalf("body = %s", body)
+	}
+	want := "Database orders-db: resizing\nDatabase orders-db: running\nDatabase orders-db: 2000m of CPU, 4Gi of memory and 10Gi of disk\n"
+	if h.out.String() != want {
+		t.Fatalf("printed %q", h.out.String())
+	}
+
+	undone := dbServer(t, []map[string]any{
+		with("running", map[string]any{"resizeFailure": "The container was not started.\x1b[2J"}),
+	})
+	if code := undone.run(dbArgs("resize orders-db", "--memory", "512Mi")...); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	if text := undone.err.String(); !strings.Contains(text, "the resize was undone, and the database has its previous size: The container was not started.") ||
+		strings.ContainsRune(text, 0x1b) {
+		t.Fatalf("stderr = %q", text)
+	}
+}
+
+// Nothing is under way then: neither the disk of one that runs nor the size of one that does not.
+func TestAResizeThatStopsNothingIsNotFollowed(t *testing.T) {
+	t.Parallel()
+	failure := "The container was not started."
+	for state, want := range map[string]string{
+		"running": "Database orders-db: 1500m of CPU, 1Gi of memory and 10Gi of disk\n",
+		"failed":  "Database orders-db: 1500m of CPU, 1Gi of memory and 10Gi of disk, from its next start on\n",
+	} {
+		h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == base+"/databases":
+				answer(w, http.StatusOK, map[string]any{"items": []any{aDatabase(state, nil)}})
+			case r.Method == http.MethodPost && r.URL.Path == dbPath+"/resize":
+				answer(w, http.StatusOK, aDatabase(state, &failure))
+			default:
+				t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			}
+		})
+		if code := h.run(dbArgs("resize orders-db", "--disk", "10Gi")...); code != 0 || h.out.String() != want {
+			t.Errorf("%s: exit %d, printed %q, %s", state, code, h.out.String(), h.err.String())
+		}
 	}
 }
 
@@ -430,6 +491,7 @@ func TestShowingADatabaseNamesItsUpdateAndWhatDidNotHold(t *testing.T) {
 	shown := aDatabase("running", nil)
 	shown["update"] = map[string]any{"version": "18.8", "image": "postgres:18.8-trixie@sha256:def"}
 	shown["updateFailure"] = "The container was not started."
+	shown["resizeFailure"] = "The server did not answer in time."
 	shown["rotationFailure"] = "The previous password still works, since these applications use it: web."
 	h := newHarness(t, func(w http.ResponseWriter, _ *http.Request) {
 		answer(w, http.StatusOK, map[string]any{"items": []any{shown}})
@@ -437,7 +499,7 @@ func TestShowingADatabaseNamesItsUpdateAndWhatDidNotHold(t *testing.T) {
 	if code := h.run(dbArgs("show orders-db")...); code != 0 {
 		t.Fatalf("exit %d: %s", code, h.err.String())
 	}
-	for _, want := range []string{"18.8, with shipkeep db update orders-db", "Last update", "Last password change", "use it: web"} {
+	for _, want := range []string{"18.8, with shipkeep db update orders-db", "Last update", "Last resize", "did not answer in time", "Last password change", "use it: web"} {
 		if !strings.Contains(h.out.String(), want) {
 			t.Fatalf("%q is missing from %q", want, h.out.String())
 		}
