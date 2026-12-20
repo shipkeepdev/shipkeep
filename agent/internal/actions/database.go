@@ -102,6 +102,14 @@ func configureDatabase(settings *databaseSettings, action *agentv1.ConfigureData
 		// It sets a state, whatever it finds: an agent that stopped in the middle repeats it.
 		RetrySafe: true,
 		Apply: func(ctx context.Context) (journal.Outcome, error) {
+			if lending, lends := engine.(lendingEngine); lends && lending.configuresAlone() {
+				// No copy starts meanwhile either.
+				_, done, err := settings.copied(ctx, ref, engine)
+				if err != nil {
+					return journal.Outcome{}, err
+				}
+				defer done()
+			}
 			return settings.ask(ctx, ref, engine, func(ctx context.Context, client databaseClient) error {
 				return engine.configure(ctx, client, database, logins)
 			})

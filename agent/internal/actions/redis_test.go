@@ -55,6 +55,9 @@ type fakeRedis struct {
 	archives []string
 	// blind is a Docker that reads no file.
 	blind bool
+	// scripts are those of MongoDB's shell, and scripted what each kind prints before its last word.
+	scripts  []string
+	scripted map[string]string
 }
 
 // untouched are the logins of a Redis that was never configured: anybody inside is in.
@@ -161,6 +164,10 @@ func (f *fakeRedis) answer(argv []string, input string) psqlRun {
 	if argv[0] == "redis-cli" {
 		said = "redis-cli " + strings.Join(argv[10:], " ") + ": " + strings.ReplaceAll(strings.TrimSuffix(input, "\n"), "\n", "; ")
 	}
+	if argv[0] == "mongosh" {
+		f.scripts = append(f.scripts, input)
+		said = mongoSaid(input)
+	}
 	f.said = append(f.said, said)
 	for key := range f.after {
 		if strings.Contains(said, key) {
@@ -177,6 +184,10 @@ func (f *fakeRedis) answer(argv []string, input string) psqlRun {
 	switch argv[0] {
 	case "redis-cli":
 		return psqlRun{stdout: f.reply(input)}
+	case "mongosh":
+		return psqlRun{stdout: f.scripted[said] + "done\n"}
+	case "mongorestore":
+		f.files["restored"] = input
 	case "install":
 		f.files[argv[len(argv)-1]] = input
 	case "mv":
@@ -262,7 +273,7 @@ func (p *fakeProgram) Write(data []byte) (int, error) {
 
 func (p *fakeProgram) CloseStdin() error {
 	p.once.Do(func() {
-		if slices.Contains(p.argv, "--rdb") {
+		if slices.Contains(p.argv, "--rdb") || p.argv[0] == "mongodump" {
 			dump := p.redis.dump
 			p.redis.answer(p.argv, "")
 			p.run = psqlRun{stdout: string(slices.Concat(dump.chunks...)), stderr: dump.stderr, code: dump.code}

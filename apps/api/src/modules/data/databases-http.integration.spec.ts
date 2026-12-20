@@ -61,7 +61,9 @@ describe('databases over HTTP with PostgreSQL', () => {
       details: { servers: [{ name: 'edge-1', reason: 'memory' }] },
     });
     for (const [body, status] of [
-      [{ name: 'orders-db', engine: 'mongodb' }, 400],
+      [{ name: 'orders-db', engine: 'cassandra' }, 400],
+      // MongoDB needs a disk for its oplog too.
+      [{ name: 'orders-db', engine: 'mongodb', diskBytes: 2 ** 30 }, 400],
       [{ name: 'orders-db', major: '12' }, 400],
       [{ name: 'orders-db', engine: 'mysql', major: '18' }, 400],
       // MySQL runs with 512 MiB at least, where the others take 256.
@@ -83,7 +85,13 @@ describe('databases over HTTP with PostgreSQL', () => {
     const { items } = body as {
       items: { id: string; versions: { major: string; version: string }[] }[];
     };
-    expect(items.map(({ id }) => id)).toEqual(['postgresql', 'mysql', 'mariadb', 'redis']);
+    expect(items.map(({ id }) => id)).toEqual([
+      'postgresql',
+      'mysql',
+      'mariadb',
+      'redis',
+      'mongodb',
+    ]);
     expect(items[1]).toMatchObject({
       name: 'MySQL',
       license: 'GPL-2.0',
@@ -96,6 +104,7 @@ describe('databases over HTTP with PostgreSQL', () => {
     expect(items[3]).toMatchObject({
       license: 'AGPL-3.0',
       port: 6379,
+      minDiskBytes: 2 ** 30,
       dataMemoryPercent: 33,
       leastDiskPercent: 132,
     });
@@ -176,6 +185,29 @@ describe('databases over HTTP with PostgreSQL', () => {
     const { rows } = await admin.query('SELECT name, size_bytes, detached_at FROM volumes');
     expect(rows).toEqual([{ name: 'data', size_bytes: String(10 * 2 ** 30), detached_at: null }]);
     await fixture.post(`${fixture.environment}/settings`, 'owner', { name: 'renamed' }).expect(409);
+  });
+
+  it('refuses MongoDB a server on which it would not start, and says why', async () => {
+    const refused = async () => {
+      const { body } = await create({ name: 'docs-db', engine: 'mongodb' }).expect(409);
+      const { code, details } = body as { code: string; details: { servers: unknown } };
+      expect(code).toBe('database_not_placed');
+      return details.servers;
+    };
+    const facts = (reported: object) =>
+      admin.query('UPDATE nodes SET facts = facts || $1::jsonb', [reported]);
+    const named = (reason: string) => [{ name: expect.any(String) as string, reason }];
+    expect(await refused()).toEqual(named('processor'));
+    await facts({ cpu_features: 'avx', kernel_version: '7.0.11-76070011-generic' });
+    expect(await refused()).toEqual(named('kernel'));
+    await facts({ kernel_version: '7.0.0-38-generic', kernel_upstream_version: '7.0.14' });
+    const created = (await create({ name: 'docs-db', engine: 'mongodb' }).expect(201))
+      .body as DatabaseBody;
+    expect(created).toMatchObject({ major: '9.0', port: 27017, diskBytes: 10 * 2 ** 30 });
+    await settle(created.id, 'deleting');
+    await fixture.database.runTenant(fixture.organizationId, () =>
+      fixture.app.get<DatabaseStore>(DATABASE_STORE).delete(created.id, new Date()),
+    );
   });
 
   it('draws a password for the administrator of Redis, which nothing shows', async () => {

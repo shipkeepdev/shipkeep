@@ -29,7 +29,7 @@ import {
   requestOf,
 } from './database-form';
 import { DatabaseRefusal } from './database-refusal';
-import { databaseLink, engineLogo, SIZES } from './database-view';
+import { databaseLink, engineLogo, licenseNote, SIZES } from './database-view';
 
 /** Creates a managed database in an environment (ADR 0038). */
 @Component({
@@ -62,6 +62,7 @@ export class DatabaseCreatePage {
   protected readonly minMemoryGib = computed(
     () => (this.engine()?.minMemoryBytes ?? SIZES.memoryGib.min * 2 ** 30) / 2 ** 30,
   );
+  protected readonly license = computed(() => licenseNote(this.engine()?.id ?? ''));
   protected readonly logo = engineLogo;
 
   constructor() {

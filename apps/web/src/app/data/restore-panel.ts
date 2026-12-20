@@ -37,7 +37,13 @@ import {
   sizesOf,
 } from './database-form';
 import { DatabaseRefusal } from './database-refusal';
-import { coresText, databaseLink, earlierVersion, refusalOf } from './database-view';
+import {
+  coresText,
+  databaseLink,
+  earlierVersion,
+  refusalOf,
+  restoresSameMajor,
+} from './database-view';
 import { RestoreInPlace } from './restore-in-place';
 
 type Mode = 'new' | 'place';
@@ -200,9 +206,10 @@ export class RestorePanel {
 
   protected readonly at = computed(() => shortDate(this.backup()?.createdAt ?? ''));
   protected readonly name = computed(() => this.value().name ?? '');
-  /** Its own major, or a later one: an archive does not go back. */
+  /** Its own major, or a later one, unless its engine takes none: an archive does not go back. */
   protected readonly versions = computed(() => {
-    const own = this.backup()?.major ?? '';
+    const { major: own = '', engine = '' } = this.backup() ?? {};
+    if (restoresSameMajor(engine)) return [own];
     const later = this.engine()
       ?.versions.map(({ major }) => major)
       .filter((major) => !earlierVersion(major, own));

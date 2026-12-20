@@ -34,6 +34,7 @@ import {
 } from '../domain/database';
 import { placeDatabase } from '../domain/database-placement';
 import { engineRuntime } from '../domain/engine-runtime';
+import { unfitFor } from '../domain/image-requirements';
 
 import {
   DATABASE_LOGINS,
@@ -155,7 +156,9 @@ export class DatabaseCreation {
    * already. `give` then gives the container recorded there its address, if it has one.
    */
   async choose(
-    database: DatabaseTarget & Parameters<typeof placeDatabase>[0],
+    database: DatabaseTarget &
+      Parameters<typeof placeDatabase>[0] &
+      Pick<Database, 'engine' | 'major'>,
     serverId: string | undefined,
     now: Date,
   ): Promise<{ server: NodeView; give: (allocationId: string) => Promise<void> }> {
@@ -173,6 +176,7 @@ export class DatabaseCreation {
         schedulableNodes(nodes, load, now).map((node) => ({
           ...onNetwork(node, networks.get(byName.get(node.name)?.id ?? '')),
           runsDatabases: runsDatabases(byName.get(node.name)?.facts['agent_version']),
+          unfit: unfitFor(database, byName.get(node.name)?.facts ?? {}),
         })),
         given?.name,
       ),

@@ -94,8 +94,8 @@ func TestEnginesAreTheOnesTheControlPlaneOffers(t *testing.T) {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		}
 		answer(w, http.StatusOK, map[string]any{"items": []any{
-			map[string]any{"id": "mysql", "name": "MySQL", "license": "GPL-2.0", "minMemoryBytes": 512 << 20, "versions": []any{map[string]any{"major": "9.7"}, map[string]any{"major": "8.4"}}},
-			map[string]any{"id": "redis", "name": "Redis", "license": "AGPL-3.0", "minMemoryBytes": 512 << 20, "dataMemoryPercent": 33, "versions": []any{map[string]any{"major": "8.2"}}},
+			map[string]any{"id": "mysql", "name": "MySQL", "license": "GPL-2.0", "minMemoryBytes": 512 << 20, "minDiskBytes": 1 << 30, "versions": []any{map[string]any{"major": "9.7"}, map[string]any{"major": "8.4"}}},
+			map[string]any{"id": "redis", "name": "Redis", "license": "AGPL-3.0", "minMemoryBytes": 512 << 20, "minDiskBytes": 1 << 30, "dataMemoryPercent": 33, "versions": []any{map[string]any{"major": "8.2"}}},
 			map[string]any{"id": "later\x1b[31m", "license": "MIT", "minMemoryBytes": 256 << 20, "versions": []any{}},
 		}})
 	})
@@ -103,8 +103,8 @@ func TestEnginesAreTheOnesTheControlPlaneOffers(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, h.err.String())
 	}
 	lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")
-	if len(lines) != 4 || strings.Join(strings.Fields(lines[1]), " ") != "mysql 9.7, 8.4 512Mi - GPL-2.0" ||
-		strings.Join(strings.Fields(lines[2]), " ") != "redis 8.2 512Mi 33 % of it AGPL-3.0" || strings.Contains(lines[3], "\x1b") {
+	if len(lines) != 4 || strings.Join(strings.Fields(lines[1]), " ") != "mysql 9.7, 8.4 512Mi 1Gi - GPL-2.0" ||
+		strings.Join(strings.Fields(lines[2]), " ") != "redis 8.2 512Mi 1Gi 33 % of it AGPL-3.0" || strings.Contains(lines[3], "\x1b") {
 		t.Fatalf("engines = %q", h.out.String())
 	}
 }
@@ -127,6 +127,7 @@ func TestADatabaseOfAnotherEngine(t *testing.T) {
 	for engine, want := range map[string]string{
 		"mysql": "mysql/app DATABASE_URL", "mariadb": "mysql/app DATABASE_URL",
 		"postgresql": "postgresql/app DATABASE_URL", "redis": "redis/0 REDIS_URL",
+		"mongodb": "mongodb/app?directConnection=true MONGODB_URI",
 	} {
 		one := &database{Engine: engine}
 		if got := one.scheme() + "/" + one.database() + " " + one.variable(); got != want {
@@ -313,6 +314,16 @@ func TestAPasswordIsChangedAndNeverShown(t *testing.T) {
 		}
 		if sent := h.bodies["POST "+dbPath+"/rotate-password"]; sent != body {
 			t.Fatalf("%q sent %s", flag, sent)
+		}
+	}
+	// MongoDB changes none while a backup reads it: the wait is said, or what is done about it.
+	for want, one := range map[string]*database{
+		"":                                     {},
+		"waits for the end of the backup":      {RotationWaits: true},
+		"is being cancelled: the old password": {RotationWaits: true, RotationImmediate: true},
+	} {
+		if said := one.waiting(); !strings.Contains(said, want) || (want == "") != (said == "") {
+			t.Errorf("waiting = %q, want %q", said, want)
 		}
 	}
 	left := aDatabase("running", nil)

@@ -1,6 +1,6 @@
 ---
 title: Databases
-description: Create a PostgreSQL, MySQL or MariaDB database, connect your application to it, then update it, change its password or delete it.
+description: Create a PostgreSQL, MySQL, MariaDB, Redis or MongoDB database, connect your application to it, then update it, change its password or delete it.
 sidebar:
   order: 2
 ---
@@ -11,11 +11,15 @@ Shipkeep runs databases on your servers, next to your applications. Each one is 
 This came after `v0.1.0-beta.3`. It is tested with real engines, a real Docker and an S3 storage, in continuous integration. It has not run on a real server with a real provider yet.
 :::
 
-| Engine     | Versions   | Least memory |
-| ---------- | ---------- | ------------ |
-| PostgreSQL | 18, 17, 16 | 256 MiB      |
-| MySQL      | 9.7, 8.4   | 512 MiB      |
-| MariaDB    | 12.3, 11.8 | 256 MiB      |
+| Engine     | Versions   | Least memory | Least disk |
+| ---------- | ---------- | ------------ | ---------- |
+| PostgreSQL | 18, 17, 16 | 256 MiB      | 1 GiB      |
+| MySQL      | 9.7, 8.4   | 512 MiB      | 1 GiB      |
+| MariaDB    | 12.3, 11.8 | 256 MiB      | 1 GiB      |
+| Redis      | 8.2        | 512 MiB      | 1 GiB      |
+| MongoDB    | 9.0, 8.0   | 1 GiB        | 5 GiB      |
+
+[Redis](#redis) and [MongoDB](#mongodb) have a few things of their own, at the end of this page.
 
 :::caution[One server holds the data]
 A database runs on one server, without a replica. If that server is lost, you lose what was written since the last backup. Set a backup schedule on the first day.
@@ -58,6 +62,8 @@ Deploy. The application finds the whole connection string in that variable:
 ```text
 postgresql://app:…@orders-db.production.shop.internal:5432/app
 mysql://app:…@shop-db.production.shop.internal:3306/app
+redis://app:…@sessions.production.shop.internal:6379/0
+mongodb://app:…@catalogue.production.shop.internal:27017/app?directConnection=true
 ```
 
 MariaDB uses `mysql://` too. The **Connection** section of the database's page has the address, the lines to copy and the applications that use it.
@@ -92,7 +98,7 @@ When a newer minor version exists, the database's page says so. Select **Update*
 
 With the CLI: `shipkeep db update orders-db`.
 
-A new major version, such as PostgreSQL 17 to 18, is another database: restore a backup into a new one with that version, then change `ref` in `shipkeep.yml`.
+A new major version, such as PostgreSQL 17 to 18, is another database: restore a backup into a new one with that version, then change `ref` in `shipkeep.yml`. [MongoDB](#mongodb) is the exception.
 
 ## Change the password
 
@@ -101,7 +107,7 @@ Open **General**, then **Change** beside the password. There are two ways:
 - **Without cutting the linked apps.** The old password works until each application has been deployed again with the new one. Shipkeep deploys them for you.
 - **It leaked.** The old password is refused at once. The applications are without the database until they have been deployed again, which starts right after.
 
-With MySQL and MariaDB, the first way leaves the connections that are already open. After a leak, always choose the second.
+With MySQL, MariaDB and Redis, the first way leaves the connections that are already open. After a leak, always choose the second.
 
 With the CLI: `shipkeep db rotate-password orders-db`, with `--immediately` after a leak.
 
@@ -114,3 +120,25 @@ First remove the database from the `shipkeep.yml` of the applications that use i
 Then open **Danger zone** and select **Delete**. The dialog proposes a last backup, then asks for the name of the database. Its data is deleted from the server, and nothing brings it back. Its backups stay in your storage, and you can restore them from the bottom of the **Databases** page.
 
 With the CLI: `shipkeep db delete orders-db --confirm orders-db`.
+
+## Redis
+
+**Its data stays in memory.** A third of the memory you give it is for the data. The rest serves while it copies that data to the disk or to a backup. When that third is full, Redis refuses writes and still reads: Shipkeep never lets it drop data. So for 1 GiB of data, give it a little more than 3 GiB of memory. Its disk must be about a third larger than its memory: the form says how much.
+
+**What it writes survives a restart.** Redis writes each change to its disk. After a crash, at most the last second is lost.
+
+Name `REDIS_URL` in `shipkeep.yml`, the usual name. The address ends with `/0`, since Redis numbers its databases.
+
+## MongoDB
+
+**It does not run on every server.** It needs a processor with AVX, or ARMv8.2-A on ARM. The current versions do not start on Linux 6.19.0 to 7.0.13, either. Shipkeep reads both on your servers, and says so in the form.
+
+**It is a replica set of one member,** so transactions and change streams work. Keep the end of the address, `?directConnection=true`: without it, the client looks for the database at an address that only its container has. Name `MONGODB_URI` in `shipkeep.yml`.
+
+**Its backups depend on how much you write.** A backup must end before MongoDB forgets the changes made since it began. MongoDB keeps about a tenth of the disk of them. With the default of 10 GiB, an application that writes 1 MB each second leaves 18 minutes for a backup. When that is too short, the backup fails and says so: make it when less is written, or use a database with a larger disk.
+
+**A backup and a change of the password wait for each other.** After a leak, choose **It leaked**: Shipkeep cancels the backup first.
+
+**Its major version cannot be changed yet.** MongoDB supports the restore of a backup into the same version alone, so Shipkeep offers no other. Choose 9.0 for a new application. 8.0 is supported until October 2029.
+
+**Its license is not an open source one.** The SSPL asks nothing of an application that keeps its data in MongoDB. It does of whoever offers MongoDB itself to others as a service.
