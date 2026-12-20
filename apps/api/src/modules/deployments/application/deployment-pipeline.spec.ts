@@ -99,6 +99,7 @@ function world(
           serverName: nodes.find((node) => node.id === v.nodeId)?.name ?? '',
           serverRemoved: false,
           detachedAt: null,
+          madeAt: null,
         })),
       ];
       return Promise.resolve();
@@ -109,6 +110,10 @@ function world(
       return Promise.resolve();
     },
     detach: (ids, at) => mark(ids, at),
+    made: (ids, at) => {
+      volumes = volumes.map((v) => (ids.includes(v.id) ? { ...v, madeAt: at } : v));
+      return Promise.resolve();
+    },
   };
   /** Addresses given by allocation id (ADR 0034), and whether their server's set names them. */
   const given = new Map<string, { nodeId: string; index: number; host: number }>();
@@ -1495,6 +1500,7 @@ describe('DeploymentPipeline', () => {
       serverName: 'edge-2',
       serverRemoved: false,
       detachedAt: null,
+      madeAt: NOW,
       ...overrides,
     });
     const files = (options: Parameters<typeof world>[0] = {}, ...names: string[]) =>
@@ -1527,9 +1533,13 @@ describe('DeploymentPipeline', () => {
           dockerName: 'sk-vol-0123456789ab-uploads',
           nodeId: NODE,
           detachedAt: null,
+          madeAt: NOW,
         },
       ]);
-      expect(changes(w)).toEqual([['volume.created', 'uploads', NODE]]);
+      expect(changes(w)).toEqual([
+        ['volume.created', 'uploads', NODE],
+        ['volume.made', 'uploads', NODE],
+      ]);
       const kinds = [...w.queued.values()].map((action) => action.kind);
       expect(kinds.indexOf('ensureVolume')).toBeGreaterThan(-1);
       expect(kinds.indexOf('ensureVolume')).toBeLessThan(kinds.indexOf('createContainer'));
@@ -1574,6 +1584,15 @@ describe('DeploymentPipeline', () => {
       expect(changes(w)).toEqual([
         ['volume.created', 'logs', OTHER],
         ['volume.attached', 'uploads', OTHER],
+        ['volume.made', 'logs', OTHER],
+      ]);
+      // The server may create the one it never made, and not the one that holds data.
+      const ensured = [...w.queued.values()].flatMap(({ action }) =>
+        action.case === 'ensureVolume' ? [[action.value.name, action.value.mustExist]] : [],
+      );
+      expect(ensured).toEqual([
+        ['sk-vol-0123456789ab-uploads', true],
+        ['sk-vol-0123456789ab-logs', false],
       ]);
     });
 

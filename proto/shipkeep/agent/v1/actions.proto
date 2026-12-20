@@ -379,6 +379,9 @@ message EnsureVolume {
   // `^sk-[a-z0-9-]{1,60}$`
   string name = 1;
   map<string, string> labels = 2;
+  // The server already made this volume: when it is gone, create nothing and fail, since an empty
+  // one would stand in for lost data (ADR 0038). An agent that does not know the field creates it.
+  bool must_exist = 3;
 }
 
 // Remove a Shipkeep-managed named volume. Destructive: needs a confirmation token.
