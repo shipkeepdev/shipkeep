@@ -10,6 +10,7 @@ import {
   failureSentences,
   linkedApplications,
   newerVersion,
+  refusalOf,
   rotationView,
 } from './database-view';
 import { DATABASE } from './database-view.spec-helpers';
@@ -109,6 +110,30 @@ describe('what went wrong', () => {
         ],
       ],
       ["The database's login was not set.", ["The database's login was not set"]],
+      ...[
+        'the database does not accept connections',
+        'a backup or a restore of it is running',
+        'the agent stopped during the backup or the restore',
+        'the storage refused the backup',
+        'the storage does not answer',
+        "the storage's certificate is not trusted by the server",
+        'the storage is not at an address this server may reach',
+        "the control plane gave no address for the backup's parts",
+        "the control plane refused the backup's parts, or signed other ones",
+        "the database's restore failed",
+        "the backup holds what only the engine's administrator may create",
+        'the database already holds something',
+        'the archive is not in the bucket',
+        "the archive in the bucket is not this backup's",
+        'the archive is cut short, or was changed',
+        'no space left on the server',
+      ].map(
+        (reason) =>
+          [
+            `The backup was not restored: ${reason}.`,
+            ['The backup was not restored', reason],
+          ] as const,
+      ),
     ] as const) {
       expect(failureParts(failure)).toEqual(parts);
       for (const part of parts) expect(FR[part], part).toBeTruthy();
@@ -119,6 +144,23 @@ describe('what went wrong', () => {
       'The container was not created: another container already has its name on the server.';
     expect(failureParts(whole)).toEqual([whole]);
     expect(FR[whole]).toBeTruthy();
+  });
+
+  it('says in French why a restore was refused, or stopped with its server', () => {
+    for (const code of [
+      'backup_not_succeeded',
+      'backup_target_removed',
+      'backup_target_unreadable',
+      'backup_major_newer',
+      'backup_restoring',
+    ]) {
+      const text = refusalOf(code);
+      expect(text && FR[text], code).toBeTruthy();
+    }
+    const lost =
+      'The server stopped answering while it restored the backup. Try again once it is back: the restore begins again, in another volume.';
+    expect(failureSentences(lost)).toEqual({ sentences: [[lost]], kept: true });
+    expect(FR[lost]).toBeTruthy();
   });
 
   it('reads a failed deletion and an update that did not come back, sentence by sentence', () => {
