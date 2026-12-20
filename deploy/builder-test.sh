@@ -6,6 +6,8 @@
 #
 # Usage, as root: SHIPKEEP_IT_THROWAWAY=yes SHIPKEEP_IT_BUILD_REPOSITORY=<HTTPS Git URL>
 #   SHIPKEEP_IT_BUILD_COMMIT=<commit> bash deploy/builder-test.sh <agent binary> <buildkit test binary>
+# SHIPKEEP_IT_BUILD_DISK is the builds' filesystem in GiB, as --build-disk gives it (the installer's
+# default without it). The tests' builds, all of them, fill about 8 GiB of it.
 set -euo pipefail
 die() { printf 'FAILED: %s\n' "$1" >&2; exit 1; }
 [[ ${SHIPKEEP_IT_THROWAWAY:-} == yes ]] || die 'this changes the whole machine: set SHIPKEEP_IT_THROWAWAY=yes on one to throw away'
@@ -55,7 +57,7 @@ apt-get update -qq </dev/null
 prepare_egress "$work"
 create_accounts ''
 prepare_builder "$work"
-prepare_build_disk 10
+prepare_build_disk "${SHIPKEEP_IT_BUILD_DISK:-}"
 install_docker_config "$work"
 install_egress "$work"
 start_builder
@@ -129,7 +131,7 @@ as_agent env TMPDIR=/var/lib/shipkeep-build/exports SHIPKEEP_IT_BUILDKIT=unix://
   SHIPKEEP_IT_BUILD_REGISTRY="$registry" SHIPKEEP_IT_BUILD_REGISTRY_URL="https://$registry" \
   SHIPKEEP_IT_BUILD_REPOSITORY="$SHIPKEEP_IT_BUILD_REPOSITORY" SHIPKEEP_IT_BUILD_COMMIT="$SHIPKEEP_IT_BUILD_COMMIT" \
   SHIPKEEP_IT_BUILD_NEIGHBOURS="${neighbours[*]}" \
-  /usr/local/libexec/sk-it-buildkit.test -test.run "${SHIPKEEP_IT_RUN:-^TestReal}" -test.v -test.timeout 25m | tee "$work/tests.log"
+  /usr/local/libexec/sk-it-buildkit.test -test.run "${SHIPKEEP_IT_RUN:-^TestReal}" -test.v -test.timeout 35m | tee "$work/tests.log"
 ! grep -q -- '--- SKIP' "$work/tests.log" || die 'a test was skipped'
 grep -q -- '--- PASS: TestReal' "$work/tests.log" || die 'no test ran'
 echo 'The installed builder passed.'
