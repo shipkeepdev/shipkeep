@@ -23,9 +23,11 @@ import { BackupRestores } from './application/backup-restores';
 import { BackupRuns } from './application/backup-runs';
 import { BackupSchedules } from './application/backup-schedules';
 import { BackupSigner } from './application/backup-signer';
+import { BackupSources } from './application/backup-sources';
 import { BackupTargetCommands } from './application/backup-target-commands';
 import { BackupTargetConfirmation } from './application/backup-target-confirmation';
 import { BackupUploads } from './application/backup-uploads';
+import { VolumeSchedules } from './application/volume-schedules';
 import {
   BACKUP_ACTIONS,
   BACKUP_KEY_GENERATOR,
@@ -52,6 +54,7 @@ import { S3BackupStorage } from './infrastructure/s3-backup-storage';
 import { S3TargetTester } from './infrastructure/s3-target-tester';
 import { BackupController } from './interface/backup.controller';
 import { BackupTargetController } from './interface/backup-target.controller';
+import { VolumeBackupController } from './interface/volume-backup.controller';
 
 /** Connections to storages; the tests give one that trusts the storage under test. */
 export const BACKUP_HTTPS = Symbol('BackupHttps');
@@ -60,7 +63,7 @@ export type BackupHttps = (timeoutMs?: number) => GuardedHttps;
 const COMPLETION_MS = 5 * 60_000;
 
 /**
- * Backups of managed databases (ADR 0038, section 6): their targets, how each one is made, and how
+ * Backups of managed databases and of volumes (ADR 0038, section 6): their targets, how each one is made, and how
  * one is read back. What a restore does with it belongs to the module that owns the data.
  */
 @Module({
@@ -69,12 +72,13 @@ const COMPLETION_MS = 5 * 60_000;
     TenantAccessModule,
     ConfirmationsModule,
     OperationsModule,
+    // A backup copies a stored database, or a volume that a deployment made.
     ConnectionsModule,
     DeploymentsModule,
     FleetModule,
     JobsModule,
   ],
-  controllers: [BackupTargetController, BackupController],
+  controllers: [BackupTargetController, BackupController, VolumeBackupController],
   providers: [
     BackupTargetCommands,
     BackupTargetConfirmation,
@@ -110,10 +114,12 @@ const COMPLETION_MS = 5 * 60_000;
     BackupScheduleQueue,
     { provide: BACKUP_SCHEDULER, useExisting: BackupScheduleQueue },
     BackupAccess,
+    BackupSources,
     BackupRequests,
     BackupRemovals,
     BackupConfirmation,
     BackupCommands,
+    VolumeSchedules,
     BackupSchedules,
     BackupScheduleWorker,
     BackupSigner,

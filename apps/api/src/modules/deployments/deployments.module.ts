@@ -140,6 +140,8 @@ import { LegalModule } from '../legal/legal.module';
     IMAGE_RESOLVER,
     // The deletion of a database asks it before it removes the volume (ADR 0038, section 8).
     VOLUME_COPIES,
+    // Backups copy applications' volumes (ADR 0038, section 6).
+    VOLUME_STORE,
     // Managed databases are placed, addressed and run like replicas (ADR 0038).
     PIPELINE_STORE,
     PRIVATE_ADDRESS_STORE,

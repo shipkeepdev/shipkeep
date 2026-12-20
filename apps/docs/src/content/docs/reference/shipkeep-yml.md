@@ -291,6 +291,10 @@ Five-field cron expression.
 
 **Type:** integer, from 1 to 365.
 
+### `volumes[].backup.pause`
+
+**Type:** boolean.
+
 ## `databases`
 
 **Type:** list of object, at most 20 items.

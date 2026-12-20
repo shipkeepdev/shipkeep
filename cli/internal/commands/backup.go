@@ -15,12 +15,17 @@ import (
 // to follow it stops nothing.
 const backupWait = 6 * time.Hour
 
+// backup is one of a database, or of a volume of an application: Subject says which, and the names of
+// the other are empty.
 type backup struct {
-	ID           string `json:"id"`
-	DatabaseName string `json:"databaseName"`
-	State        string `json:"state"`
-	Scheduled    bool   `json:"scheduled"`
-	Failure      *struct {
+	ID              string `json:"id"`
+	Subject         string `json:"subject"`
+	DatabaseName    string `json:"databaseName"`
+	ApplicationName string `json:"applicationName"`
+	VolumeName      string `json:"volumeName"`
+	State           string `json:"state"`
+	Scheduled       bool   `json:"scheduled"`
+	Failure         *struct {
 		Message string `json:"message"`
 	} `json:"failure"`
 	RetryAt     *string `json:"retryAt"`
@@ -78,6 +83,20 @@ func (b databaseBackups) plan() string {
 	return fmt.Sprintf("%s (UTC), %s, next one %s", client.Clean(b.Schedule.Cron), kept, moment(b.Schedule.NextRunAt))
 }
 
+func (b backup) ofVolume() bool { return b.Subject == "volume" }
+
+// origin is what it copied: its kind, its name, which is the one --confirm takes, and its application.
+func (b backup) origin() (kind, name, application string) {
+	if !b.ofVolume() {
+		return "database", client.Clean(b.DatabaseName), "-"
+	}
+	application = "-" // deleted before this backup was made
+	if b.ApplicationName != "" {
+		application = client.Clean(b.ApplicationName)
+	}
+	return "volume", client.Clean(b.VolumeName), application
+}
+
 func (b backup) state() string {
 	state := client.Clean(b.State)
 	if b.Failure == nil || b.State == "succeeded" || b.State == "cancelled" {
@@ -106,7 +125,8 @@ func moment(value string) string {
 	return at.UTC().Format("2006-01-02 15:04 UTC")
 }
 
-// backup handles the backups of an environment's databases, those of deleted ones included.
+// backup handles the backups of an environment: it lists and removes those of databases and of volumes,
+// deleted or not, and makes and plans those of databases.
 func (a *App) backup(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return a.showUsage()
@@ -179,14 +199,15 @@ func (a *App) backupList(ctx context.Context, args []string) error {
 		return err
 	}
 	table := tabwriter.NewWriter(a.Out, 0, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(table, "DATABASE\tASKED\tBY\tSIZE\tID\tSTATE")
+	_, _ = fmt.Fprintln(table, "KIND\tNAME\tAPPLICATION\tASKED\tBY\tSIZE\tID\tSTATE")
 	for _, item := range backups.Items {
 		by := "hand"
 		if item.Scheduled {
 			by = "schedule"
 		}
-		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", client.Clean(item.DatabaseName), moment(item.CreatedAt),
-			by, item.size(), client.Clean(item.ID), item.state())
+		kind, name, application := item.origin()
+		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", kind, name, application,
+			moment(item.CreatedAt), by, item.size(), client.Clean(item.ID), item.state())
 	}
 	if err := table.Flush(); err != nil {
 		return fmt.Errorf("write the table: %w", err)
@@ -323,72 +344,72 @@ func (a *App) backupSchedule(ctx context.Context, name string, args []string) er
 	return nil
 }
 
-// backupRemove deletes a backup, given the name of its database: the control plane checks it, and
-// answers a confirmation for this backup alone.
+// backupRemove deletes a backup, given the name of its database or of its volume: the control plane
+// checks it, and answers a confirmation for this backup alone.
 func (a *App) backupRemove(ctx context.Context, id string, args []string) error {
 	set := a.flags("backup remove")
 	where := a.targetFlags(set)
-	confirm := set.String("confirm", "", "the exact name of its database; the backup cannot be brought back")
+	confirm := set.String("confirm", "", "the exact name of its database, or of its volume; the backup cannot be brought back")
 	if err := parse(set, args); err != nil {
 		return err
 	}
 	if *confirm == "" {
-		return errors.New("--confirm is required: give the exact name of its database")
+		return errors.New("--confirm is required: give the exact name of its database, or of its volume")
 	}
 	api, path, err := a.reach(where)
 	if err != nil {
 		return err
 	}
-	token, err := confirmation(ctx, api, *where.organization, "backup.delete", id, *confirm)
+	// Read first: the two kinds are removed apart, and once it is gone, nothing says what became of its
+	// archive.
+	found, err := findBackup(ctx, api, path, id)
 	if err != nil {
 		return err
 	}
-	// Read first: once it is gone, nothing says what became of its archive.
-	archive, err := archiveOf(ctx, api, path, id)
+	action, source := "backup.delete", path+"/backups/"
+	if found != nil && found.ofVolume() {
+		action, source = "volume_backup.delete", path+"/volume-backups/"
+	}
+	token, err := confirmation(ctx, api, *where.organization, action, id, *confirm)
 	if err != nil {
 		return err
 	}
-	removal := map[string]string{"confirmation": token}
-	if err := api.Do(ctx, "POST", path+"/backups/"+id+"/remove", removal, nil); err != nil {
+	if err := api.Do(ctx, "POST", source+id+"/remove", map[string]string{"confirmation": token}, nil); err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(a.Out, "Backup of %s removed. %s\n", client.Clean(*confirm), archive)
+	_, _ = fmt.Fprintf(a.Out, "Backup of %s removed. %s\n", client.Clean(*confirm), archiveOf(found))
 	return nil
 }
 
-// archiveOf says what becomes of the archive of a backup once it is removed: Shipkeep deletes it only
-// where it is the one that removes archives.
-func archiveOf(ctx context.Context, api *client.Client, path, id string) (string, error) {
-	found, err := findBackup(ctx, api, path, id)
-	if err != nil {
-		return "", err
-	}
-	switch {
-	case found == nil:
-		// Too old for either list, so nothing here knows which.
-		return "Its archive goes too, unless the bucket is the one that removes old backups.", nil
-	case found.State != "succeeded":
-		return "It held nothing.", nil
-	case found.Destination.Retention != nil && *found.Destination.Retention == "shipkeep":
-		return "Its archive is deleted from the bucket " + client.Clean(found.Destination.Bucket) + ".", nil
-	default:
-		return "Its archive stays in the bucket " + client.Clean(found.Destination.Bucket) + ".", nil
-	}
-}
-
-// findBackup looks for a backup among the latest of the environment, then among those that deleted
-// databases left; nil when it is older than both lists go.
+// findBackup reads a backup in the lists of its environment; nil when it is too old for all of them.
 func findBackup(ctx context.Context, api *client.Client, path, id string) (*backup, error) {
-	for _, source := range []string{"/backups", "/backups?deleted=true"} {
+	for _, source := range []string{"/backups", "/backups?deleted=true", "/backups?deleted=true&subject=volume"} {
 		var backups backupList
 		if err := api.Do(ctx, "GET", path+source, nil, &backups); err != nil {
 			return nil, err
 		}
-		for index := range backups.Items {
-			if backups.Items[index].ID == id {
-				return &backups.Items[index], nil
+		for _, item := range backups.Items {
+			if item.ID == id {
+				return &item, nil
 			}
 		}
 	}
-	return nil, nil //nolint:nilnil // Not an error: the caller says what it means.
+	return nil, nil //nolint:nilnil // it may exist all the same, so it is no error
+}
+
+// archiveOf says what becomes of the archive of a backup once it is removed: Shipkeep deletes it only
+// where it is the one that removes archives.
+func archiveOf(removed *backup) string {
+	if removed == nil {
+		return "Its archive goes too, unless the bucket is the one that removes old backups."
+	}
+	retention := removed.Destination.Retention
+	switch {
+	case removed.State != "succeeded":
+		return "It held nothing."
+	case retention != nil && *retention == "shipkeep":
+		return "Its archive is deleted from the bucket " + client.Clean(removed.Destination.Bucket) + "."
+	default:
+		return "Its archive stays in the bucket " + client.Clean(removed.Destination.Bucket) + "."
+	}
 }

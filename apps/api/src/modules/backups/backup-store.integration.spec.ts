@@ -15,7 +15,7 @@ import {
   type BackupStore,
   type BackupTargetStore,
 } from './application/ports';
-import { type Backup, BACKUP_STATES } from './domain/backup';
+import { type Backup, BACKUP_STATES, type DatabaseBackup, ofDatabase } from './domain/backup';
 
 const MiB = 2 ** 20;
 
@@ -100,16 +100,19 @@ describe('the store of backups with PostgreSQL', () => {
   });
 
   /** Records a backup, asked `minutes` ago. */
-  async function recorded(changes: Partial<Backup> = {}, minutes = 0): Promise<Backup> {
+  async function recorded(changes: Partial<DatabaseBackup> = {}, minutes = 0): Promise<Backup> {
     const at = new Date(Date.now() - minutes * 60_000);
-    const backup: Backup = {
+    const backup: DatabaseBackup = {
       ...path(),
       id: uuidv7(),
-      databaseName: 'orders-db',
-      engine: 'postgresql',
-      major: '18',
-      cpuMillis: 1000,
-      memoryBytes: 2 ** 30,
+      ...ofDatabase({
+        databaseId: databaseId,
+        databaseName: 'orders-db',
+        engine: 'postgresql',
+        major: '18',
+        cpuMillis: 1000,
+        memoryBytes: 2 ** 30,
+      }),
       diskBytes: 10 * 2 ** 30,
       targetId,
       endpoint: 'https://s3.example.com',
@@ -139,7 +142,7 @@ describe('the store of backups with PostgreSQL', () => {
     await store((each) => each.insert(backup, secret));
     return backup;
   }
-  const succeeded = (sizeBytes: number): Partial<Backup> => ({
+  const succeeded = (sizeBytes: number): Partial<DatabaseBackup> => ({
     state: 'succeeded',
     uploadId: 'upload-1',
     sizeBytes,
@@ -155,16 +158,16 @@ describe('the store of backups with PostgreSQL', () => {
       { state: 'failed', failure: 'dump_failed', endedAt: new Date() },
       5,
     );
-    expect(await store((each) => each.underway(databaseId))).toBe(false);
+    expect(await store((each) => each.underway({ databaseId }))).toBe(false);
     const last = await recorded({ actionId: uuidv7(), uploadId: 'u2', state: 'copying' });
     expect(await store((each) => each.list(path(), 10))).toEqual([last, failed, first]);
     expect(await store((each) => each.list(path(), 1))).toEqual([last]);
     expect(await store((each) => each.find(path(), first.id))).toEqual(first);
     expect(await store((each) => each.lock(failed.id))).toEqual(failed);
-    expect(await store((each) => each.underway(databaseId))).toBe(true);
+    expect(await store((each) => each.underway({ databaseId }))).toBe(true);
     await expect(recorded()).rejects.toThrow();
     // The last archive, whatever failed since.
-    expect(await store((each) => each.lastSize(databaseId))).toBe(large);
+    expect(await store((each) => each.lastSize({ databaseId }))).toBe(large);
     expect(await store((each) => each.byAction(last.actionId ?? ''))).toEqual(last);
     const at = new Date();
     await store((each) =>
@@ -329,7 +332,7 @@ describe('the store of backups with PostgreSQL', () => {
     expect(rows[0].text).not.toContain(await secret(first));
     const foreign = fixture.foreignId;
     expect(await store((each) => each.lock(first.id), foreign)).toBeUndefined();
-    expect(await store((each) => each.underway(databaseId), foreign)).toBe(false);
+    expect(await store((each) => each.underway({ databaseId }), foreign)).toBe(false);
     await store((each) => each.change(second.id, { attempt: 9 }, new Date()), foreign);
     expect(await store((each) => each.find(path(), second.id))).toEqual(second);
     // Those of another backup do not decrypt in its place.

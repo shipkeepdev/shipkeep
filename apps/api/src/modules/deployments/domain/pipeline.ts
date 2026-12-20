@@ -119,6 +119,11 @@ export interface PipelineContext {
   readonly servingHealth: HealthPlan | null;
   /** The release's volumes, on the server of its one replica (ADR 0038). */
   readonly volumes: readonly ReleaseVolume[];
+  /**
+   * A backup keeps the replicas that serve paused while it reads a volume, 15 minutes at most: their
+   * server refuses to stop them, and they answer nobody (ADR 0038, section 6).
+   */
+  readonly paused?: boolean;
   /** Outcomes of this deployment's agent actions, by idempotency key. */
   readonly steps: ReadonlyMap<string, StepOutcome>;
 }
@@ -309,6 +314,7 @@ function stopPrevious(context: PipelineContext): Progress | PipelineDecision {
   if (prepared.status !== 'done') return prepared;
   const stored = ensureVolumes(context);
   if (!('status' in stored) || stored.status !== 'done') return stored;
+  if (context.paused) return { status: 'pending', steps: [] };
   const routed = context.previousHosts.length ? byNode(context.serving).keys() : [];
   const pages = all(
     [...routed].map((nodeId) =>
@@ -754,6 +760,8 @@ function maintenanceRoutes(context: PipelineContext): Progress {
 }
 
 function drain(context: PipelineContext): Progress {
+  // The replicas of a stop: a deployment that replaces them waited before it stopped them.
+  if (context.paused && context.deployment.plan.stop) return { status: 'pending', steps: [] };
   const serving = new Set(
     domains(context.release.config).length ? context.allocations.map((a) => a.nodeId) : [],
   );
