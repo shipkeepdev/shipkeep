@@ -62,6 +62,20 @@ func sizeInBytes(text string) float64 {
 	return number(match[1]) * sizeUnits[match[2]]
 }
 
+// CPUMillis reads a CPU amount as shipkeep.yml writes it ("0.5", "500m"), in whole millicores.
+func CPUMillis(text string) (int64, bool) { return amount(cpuMillicores(text)) }
+
+// SizeBytes reads a size as shipkeep.yml writes it ("512Mi", "2G"), in bytes.
+func SizeBytes(text string) (int64, bool) { return amount(sizeInBytes(text)) }
+
+// amount is a positive whole number that both sides count exactly.
+func amount(value float64) (int64, bool) {
+	if math.IsNaN(value) || value < 1 || value > maxCountable || value != math.Trunc(value) {
+		return 0, false
+	}
+	return int64(value), true
+}
+
 // durationInMs reads a Go-style duration ("30s", "1m30s", "500ms"); NaN when it is not one.
 func durationInMs(text string) float64 {
 	if !durationPattern.MatchString(text) {
@@ -107,6 +121,7 @@ func valueIssues(document any) []Issue {
 		issues = append(issues, Issue{Path: "/scale/replicas", Message: "must be 1 with volumes: two containers writing the same files would corrupt them"})
 	}
 	issues = append(issues, volumeIssues(document)...)
+	issues = append(issues, variableIssues(document)...)
 	// Every duration the deployment pipeline reads. A value it cannot count would fail there.
 	for _, path := range [][]string{
 		{"run", "healthcheck", "interval"},
@@ -127,7 +142,47 @@ func valueIssues(document any) []Issue {
 			issues = append(issues, Issue{Path: pointer, Message: "is too long to be counted"})
 		}
 	}
-	return issues
+	return append(issues, healthCheckIssues(document)...)
+}
+
+// healthCheckRanges are what the agent takes of each time of a health check, in milliseconds and in
+// words (SPEC 3.3).
+var healthCheckRanges = []struct {
+	field, message string
+	min, max       float64
+}{
+	{"interval", "must be between 1s and 1m", 1_000, 60_000},
+	{"timeout", "must be between 100ms and 1m", 100, 60_000},
+	{"start_period", "must be between 0s and 10m", 0, 600_000},
+}
+
+// healthCheckIssues refuses what the agent would refuse at every deployment: a time outside its
+// range, or a probe that could still wait for its answer when the next one is due. It probes every
+// 5 s and waits 2 s unless told otherwise.
+func healthCheckIssues(document any) []Issue {
+	var outside []Issue
+	times := map[string]float64{"interval": 5_000, "timeout": 2_000}
+	for _, limits := range healthCheckRanges {
+		written, ok := text(document, "run", "healthcheck", limits.field)
+		if !ok {
+			continue
+		}
+		ms := durationInMs(written)
+		times[limits.field] = ms
+		// One too long to be counted is said already.
+		if ms <= maxCountable && (ms < limits.min || ms > limits.max) {
+			outside = append(outside, Issue{Path: "/run/healthcheck/" + limits.field, Message: limits.message})
+		}
+	}
+	_, written := text(document, "run", "healthcheck", "timeout")
+	switch interval, timeout := times["interval"], times["timeout"]; {
+	case len(outside) > 0 || timeout > maxCountable || timeout <= interval:
+		return outside
+	case written:
+		return []Issue{{Path: "/run/healthcheck/timeout", Message: "must be at most the interval, 5s by default"}}
+	default:
+		return []Issue{{Path: "/run/healthcheck/interval", Message: "must be at least the timeout, 2s by default"}}
+	}
 }
 
 // unmountable is what the agent refuses as a place to mount a volume (SPEC 3.3), once cleaned.
@@ -163,6 +218,35 @@ func volumeIssues(document any) []Issue {
 			}
 		}
 		names[name], paths[target] = true, true
+	}
+	return issues
+}
+
+// variableIssues checks that a variable has one source (ADR 0038): env, secrets or a database's
+// connection string. Two of one name would leave it to the container to choose.
+func variableIssues(document any) []Issue {
+	var issues []Issue
+	declared := map[string]string{}
+	declare := func(name, source, path string) {
+		if first, twice := declared[name]; twice {
+			issues = append(issues, Issue{Path: path, Message: "is already declared in " + first})
+			return
+		}
+		declared[name] = source
+	}
+	env, _ := at(document, "env").(map[string]any)
+	for name := range env {
+		declare(name, "env", "")
+	}
+	secrets, _ := at(document, "secrets").([]any)
+	for index, secret := range secrets {
+		name, _ := secret.(string)
+		declare(name, "secrets", "/secrets/"+strconv.Itoa(index))
+	}
+	databases, _ := at(document, "databases").([]any)
+	for index, database := range databases {
+		name, _ := text(database, "env")
+		declare(name, "databases", "/databases/"+strconv.Itoa(index)+"/env")
 	}
 	return issues
 }

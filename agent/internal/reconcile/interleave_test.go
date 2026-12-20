@@ -30,6 +30,11 @@ type budgetEngine struct {
 	paused    bool
 }
 
+func (*budgetEngine) PausedContainers(context.Context) ([]docker.ContainerSummary, error) {
+	return nil, nil
+}
+func (*budgetEngine) UnpauseContainer(context.Context, string) error { return nil }
+
 func (e *budgetEngine) Container(ctx context.Context, ref string) (docker.Container, error) {
 	e.mu.Lock()
 	pause := e.pause != nil && !e.paused

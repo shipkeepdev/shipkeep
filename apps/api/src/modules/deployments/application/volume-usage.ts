@@ -15,6 +15,7 @@ export interface MeasuredVolume {
   readonly projectId: string;
   readonly environmentId: string;
   readonly applicationId: string | null;
+  readonly databaseId: string | null;
   readonly name: string;
   readonly dockerName: string;
   readonly sizeBytes: number;
@@ -121,6 +122,7 @@ export class VolumeUsage implements OnModuleInit {
             projectId: volume.projectId,
             environmentId: volume.environmentId,
             applicationId: volume.applicationId,
+            databaseId: volume.databaseId,
             nodeId,
             name: volume.name,
             from,

@@ -80,7 +80,47 @@ describe('valueIssues', () => {
       '/release/timeout',
       '/deploy/drain_timeout',
     ]);
-    expect(issues({ run: { port: 80, healthcheck: { path: '/', interval: '720h' } } })).toEqual([]);
+    expect(issues({ deploy: { drain_timeout: '720h' } })).toEqual([]);
+  });
+
+  it('refuses a health check outside what the agent takes', () => {
+    const check = (timing: { interval?: string; timeout?: string; start_period?: string }) =>
+      issues({ run: { port: 80, healthcheck: { path: '/', ...timing } } });
+    for (const [field, values, message] of [
+      ['interval', ['0s', '999ms', '61s', '720h'], 'must be between 1s and 1m'],
+      ['timeout', ['0s', '99ms', '61s'], 'must be between 100ms and 1m'],
+      ['start_period', ['601s', '1h'], 'must be between 0s and 10m'],
+    ] as const)
+      for (const value of values)
+        // One explanation for one value, whatever the default beside it.
+        expect(check({ [field]: value }), `${field} ${value}`).toEqual([
+          { path: `/run/healthcheck/${field}`, message },
+        ]);
+    for (const timing of [
+      { interval: '1s', timeout: '100ms', start_period: '0s' },
+      { interval: '1m', timeout: '1m', start_period: '10m' },
+    ])
+      expect(check(timing)).toEqual([]);
+  });
+
+  it('refuses a health check that waits longer than its interval, defaults included', () => {
+    const check = (timing: { interval?: string; timeout?: string }) =>
+      issues({ run: { port: 80, healthcheck: { path: '/', ...timing } } });
+    const tooLong = [
+      { path: '/run/healthcheck/timeout', message: 'must be at most the interval, 5s by default' },
+    ];
+    expect(check({ timeout: '5001ms' })).toEqual(tooLong);
+    expect(check({ interval: '10s', timeout: '1m' })).toEqual(tooLong);
+    expect(check({ interval: '1s' })).toEqual([
+      { path: '/run/healthcheck/interval', message: 'must be at least the timeout, 2s by default' },
+    ]);
+    for (const timing of [
+      {},
+      { timeout: '5s' },
+      { interval: '2s' },
+      { interval: '1m', timeout: '60s' },
+    ])
+      expect(check(timing)).toEqual([]);
   });
 
   it('refuses a second replica beside volumes, saying why', () => {
@@ -159,6 +199,26 @@ describe('valueIssues', () => {
         message: 'must be between 64Mi and 16Ti',
       })),
     );
+  });
+
+  it('refuses a variable declared twice, in env, secrets or databases (ADR 0038)', () => {
+    const database = (env: string) => ({ ref: 'orders-db', env });
+    expect(
+      issues({
+        env: { LOG_LEVEL: 'info', TOKEN: 'x' },
+        secrets: ['TOKEN', 'API_KEY'],
+        databases: [database('LOG_LEVEL'), database('API_KEY'), database('URL'), database('URL')],
+      }),
+    ).toEqual([
+      { path: '/secrets/0', message: 'is already declared in env' },
+      { path: '/databases/0/env', message: 'is already declared in env' },
+      { path: '/databases/1/env', message: 'is already declared in secrets' },
+      { path: '/databases/3/env', message: 'is already declared in databases' },
+    ]);
+    // One database may have two names.
+    expect(
+      issues({ env: { A: '1' }, secrets: ['B'], databases: [database('C'), database('D')] }),
+    ).toEqual([]);
   });
 
   it('is part of the validation every consumer runs', () => {

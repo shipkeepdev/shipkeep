@@ -242,6 +242,124 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
       createdAt: iso(row.createdAt),
       updatedAt: iso(row.updatedAt),
     })),
+  backup_schedule: async (client, organizationId, after, limit) =>
+    (
+      await client.backupSchedule.findMany({
+        where: { organizationId, ...after },
+        select: {
+          id: true,
+          databaseId: true,
+          volumeId: true,
+          cron: true,
+          keep: true,
+          pause: true,
+          restoreTestsSince: true,
+          lastRunAt: true,
+          createdAt: true,
+          setAt: true,
+        },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map((row) => ({
+      ...row,
+      restoreTestsSince: iso(row.restoreTestsSince),
+      lastRunAt: iso(row.lastRunAt),
+      createdAt: iso(row.createdAt),
+      setAt: iso(row.setAt),
+    })),
+  // Each archive's place, which the recovery key opens there: never the random bytes it starts with.
+  backup: async (client, organizationId, after, limit) =>
+    (
+      await client.backup.findMany({
+        where: { organizationId, ...after },
+        select: {
+          id: true,
+          projectId: true,
+          environmentId: true,
+          subject: true,
+          databaseId: true,
+          databaseName: true,
+          engine: true,
+          major: true,
+          applicationId: true,
+          applicationName: true,
+          volumeId: true,
+          volumeName: true,
+          pause: true,
+          targetId: true,
+          endpoint: true,
+          bucket: true,
+          objectKey: true,
+          state: true,
+          failure: true,
+          scheduled: true,
+          sizeBytes: true,
+          sha256: true,
+          createdAt: true,
+          endedAt: true,
+          deletedAt: true,
+        },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map((row) => ({
+      ...row,
+      sizeBytes: row.sizeBytes?.toString() ?? null,
+      createdAt: iso(row.createdAt),
+      endedAt: iso(row.endedAt),
+      deletedAt: iso(row.deletedAt),
+    })),
+  restore: async (client, organizationId, after, limit) =>
+    (
+      await client.restore.findMany({
+        where: { organizationId, ...after },
+        select: {
+          id: true,
+          projectId: true,
+          environmentId: true,
+          backupId: true,
+          applicationId: true,
+          deploymentId: true,
+          databaseId: true,
+          volumeId: true,
+          inPlace: true,
+          state: true,
+          failure: true,
+          createdAt: true,
+          endedAt: true,
+        },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map((row) => ({ ...row, createdAt: iso(row.createdAt), endedAt: iso(row.endedAt) })),
+  // Of a backup, which has one at most: its id is that backup's.
+  restore_test: async (client, organizationId, after, limit) =>
+    (
+      await client.restoreTest.findMany({
+        where: { organizationId, ...(after.id ? { backupId: after.id } : {}) },
+        select: {
+          backupId: true,
+          databaseId: true,
+          nodeId: true,
+          state: true,
+          reason: true,
+          expectedTables: true,
+          foundTables: true,
+          createdAt: true,
+          endedAt: true,
+        },
+        orderBy: { backupId: 'asc' },
+        take: limit,
+      })
+    ).map(({ backupId, ...row }) => ({
+      id: backupId,
+      ...row,
+      expectedTables: row.expectedTables === null ? null : Number(row.expectedTables),
+      foundTables: row.foundTables === null ? null : Number(row.foundTables),
+      createdAt: iso(row.createdAt),
+      endedAt: iso(row.endedAt),
+    })),
   // Its identity on GitHub, never its private key, webhook secret or client secret (ADR 0031).
   github_app: async (client, organizationId, after) =>
     after.id
@@ -353,6 +471,7 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
           usedBytes: true,
           measuredAt: true,
           detachedAt: true,
+          madeAt: true,
           createdAt: true,
           updatedAt: true,
         },

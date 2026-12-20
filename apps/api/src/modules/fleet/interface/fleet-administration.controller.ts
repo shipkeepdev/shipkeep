@@ -190,6 +190,7 @@ export class FleetAdministrationController {
       path.organizationId,
       path.nodeId,
       new Secret(body.confirmation),
+      body.volumes,
     );
   }
 

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { MetricsTargets } from '../application/ports';
+import type { EnvironmentTarget, MetricsTargets } from '../application/ports';
 import type { ActionOutput, ActionTarget } from '../domain/logs';
 import type { ContainerTarget, HostTarget } from '../domain/metrics';
 
@@ -129,6 +129,15 @@ export class PrismaMetricsTargets implements MetricsTargets {
       select: { startedAt: true },
     });
     return row?.startedAt;
+  }
+
+  async databaseExists(target: EnvironmentTarget, databaseId: string): Promise<boolean> {
+    const { organizationId, projectId, environmentId } = target;
+    const database = await this.database.client.database.findFirst({
+      where: { organizationId, projectId, environmentId, id: databaseId },
+      select: { id: true },
+    });
+    return database !== null;
   }
 
   async nodeExists(organizationId: string, nodeId: string): Promise<boolean> {

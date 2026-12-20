@@ -55,6 +55,8 @@ describe('summarizeAction', () => {
       'no space left on the server': 'disk_full',
       "the server's Docker does not go through its egress proxy": 'egress_unguarded',
       'a container with this name already exists on the server': 'container_name_taken',
+      'a container on the server still uses the volume': 'volume_in_use',
+      'the volume is not on the server any more': 'volume_missing',
       // UpgradeAgent (ADR 0028)
       'a development build of the agent is not upgraded': 'upgrade_dev_build',
       'the agent already runs this version or a later one': 'upgrade_not_newer',
@@ -85,11 +87,20 @@ describe('summarizeAction', () => {
       "the control plane refused the backup's parts, or signed other ones": 'transfer_refused',
       'the backup does not fit in the parts of one upload': 'archive_too_large',
       "the database's restore failed": 'restore_failed',
+      'the database ran out of memory': 'out_of_memory',
       "the backup holds what only the engine's administrator may create": 'restore_denied',
       'the database already holds something': 'database_not_empty',
       'the archive is not in the bucket': 'archive_missing',
       "the archive in the bucket is not this backup's": 'archive_replaced',
       'the archive is cut short, or was changed': 'archive_damaged',
+      'the volume changed while it was backed up': 'volume_changed',
+      'the volume holds something no backup keeps, such as a device': 'volume_unsupported',
+      'the volume already holds something': 'volume_not_empty',
+      'the backup holds something no volume may': 'archive_unsafe',
+      'the container could not be paused': 'pause_failed',
+      'the backup took longer than a container may stay paused': 'pause_too_long',
+      'a scratch volume is for restore tests alone, and no other goes without a confirmation':
+        'scratch_refused',
     } as const;
     for (const [error, reason] of Object.entries(causes)) {
       // A failed step is usually undone, so its action ends compensated.

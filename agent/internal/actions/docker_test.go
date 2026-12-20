@@ -40,6 +40,8 @@ type fakeEngine struct {
 	exitCode          int
 	hang              bool
 	auth              *docker.Auth
+	// removeVolumeErr makes every removal of a volume fail with this error.
+	removeVolumeErr error
 	// pullErr makes every pull fail with this error.
 	pullErr error
 	// proxies are what the daemon reports; the egress proxy by default (ADR 0023).
@@ -189,6 +191,9 @@ func (f *fakeEngine) CreateVolume(_ context.Context, name string, labels map[str
 func (f *fakeEngine) RemoveVolume(_ context.Context, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.removeVolumeErr != nil {
+		return f.removeVolumeErr
+	}
 	delete(f.volumes, name)
 	f.removed = append(f.removed, name)
 	return nil
@@ -592,7 +597,7 @@ func TestDockerHandlersRejectMaliciousInput(t *testing.T) {
 		namespace := &agentv1.RegistryCredentials{Server: server, Username: "u", Password: "p", ExpiresAt: timestamppb.New(time.Now().Add(time.Minute))}
 		cases["docker hub image with credentials for "+server] = &agentv1.ActionRequest{Action: &agentv1.ActionRequest_PullImage{PullImage: &agentv1.PullImage{ImageRef: "acme/app@" + digest, RegistryCredentials: namespace}}}
 	}
-	for name, token := range map[string]string{"empty": "", "garbage": "not-a-token", "bad shape": "a.b.c"} {
+	for name, token := range map[string]string{"garbage": "not-a-token", "bad shape": "a.b.c"} {
 		cases["remove volume token "+name] = &agentv1.ActionRequest{Action: &agentv1.ActionRequest_RemoveVolume{RemoveVolume: &agentv1.RemoveVolume{Name: "sk-data", ConfirmationToken: token}}}
 	}
 	cases["remove volume traversal"] = &agentv1.ActionRequest{Action: &agentv1.ActionRequest_RemoveVolume{RemoveVolume: &agentv1.RemoveVolume{Name: "sk-../etc", ConfirmationToken: wellformed}}}
@@ -629,6 +634,36 @@ func TestEnsureVolumeKeepsDataAndLabelsItsOwn(t *testing.T) {
 	engine.volumes["sk-other"] = docker.Volume{Name: "sk-other"}
 	if succeeded(run(t, engine, &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureVolume{EnsureVolume: &agentv1.EnsureVolume{Name: "sk-other"}}})) {
 		t.Fatal("adopted an unmanaged volume")
+	}
+}
+
+// The control plane asks for a volume it knows the server made: one that is gone took its data
+// with it, and an empty one in its place would look like a good start (ADR 0038, section 1).
+func TestEnsureVolumeThatMustExistMakesNothing(t *testing.T) {
+	ensure := func(name string) *agentv1.ActionRequest {
+		return &agentv1.ActionRequest{Action: &agentv1.ActionRequest_EnsureVolume{EnsureVolume: &agentv1.EnsureVolume{Name: name, MustExist: true}}}
+	}
+	engine := newFakeEngine()
+	update := run(t, engine, ensure("sk-data"))
+	if update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED || update.GetError() != "the volume is not on the server any more" {
+		t.Fatalf("state %v, error %q", update.GetState(), update.GetError())
+	}
+	if len(engine.volumes) != 0 {
+		t.Fatalf("made a volume: %v", engine.volumes)
+	}
+	engine.volumes["sk-data"] = docker.Volume{Name: "sk-data", Labels: map[string]string{docker.ManagedLabel: "true"}}
+	if !succeeded(run(t, engine, ensure("sk-data"))) {
+		t.Fatal("refused the volume that is there")
+	}
+	// Not ours is not the same as gone, and an error of Docker says nothing of the data.
+	engine.volumes["sk-other"] = docker.Volume{Name: "sk-other"}
+	if update := run(t, engine, ensure("sk-other")); succeeded(update) || update.GetError() != errFailed {
+		t.Fatalf("unmanaged volume: %v, %q", update.GetState(), update.GetError())
+	}
+	for _, name := range []string{"", "data", "../etc", "sk-a/../../b", "sk-a\x00b", "sk-" + strings.Repeat("a", 61)} {
+		if _, err := ensureVolume(engine, &agentv1.EnsureVolume{Name: name, MustExist: true}); !errors.Is(err, errInput) {
+			t.Fatalf("%q accepted: %v", name, err)
+		}
 	}
 }
 
@@ -675,6 +710,22 @@ func TestRemoveVolumeNeedsConfirmationAndManagedVolume(t *testing.T) {
 	}
 	if !succeeded(remove(engine, confirmer{}, "sk-data")) || len(engine.removed) != 1 {
 		t.Fatal("confirmed removal failed")
+	}
+	// Already gone: what was asked is done.
+	if !succeeded(remove(engine, confirmer{}, "sk-data")) {
+		t.Fatal("a volume that is gone failed its removal")
+	}
+	// A container mounts it, one that copies it included: the daemon refuses, and the cause says so.
+	used := newFakeEngine()
+	used.volumes["sk-data"] = docker.Volume{Name: "sk-data", Labels: map[string]string{docker.ManagedLabel: "true"}}
+	for err, text := range map[error]string{
+		fmt.Errorf("docker DELETE: %w", docker.ErrConflict):     "a container on the server still uses the volume",
+		errors.New("docker DELETE: status 500 /var/lib/docker"): errFailed,
+	} {
+		used.removeVolumeErr = err
+		if update := remove(used, confirmer{}, "sk-data"); succeeded(update) || update.GetError() != text {
+			t.Fatalf("%v: %v, %q", err, update.GetState(), update.GetError())
+		}
 	}
 	foreign := newFakeEngine()
 	foreign.volumes["sk-data"] = docker.Volume{Name: "sk-data"}

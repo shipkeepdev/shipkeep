@@ -513,6 +513,9 @@ export const shipkeepSchema = {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 365
+              },
+              "pause": {
+                "type": "boolean"
               }
             }
           }
@@ -535,7 +538,7 @@ export const shipkeepSchema = {
             "$ref": "#/$defs/resourceName"
           },
           "env": {
-            "description": "Secret name that receives the connection string.",
+            "description": "Environment variable that receives the connection string of the database.",
             "$ref": "#/$defs/envName"
           }
         }

@@ -13,7 +13,8 @@ import { MutationRunner } from '../identity/mutation-runner';
 import { I18n, T } from '../ui/i18n';
 import { ConfirmByName } from '../workspace/confirm-by-name';
 
-import { type Application, DeliveryApi, type EnvironmentRef } from './delivery-api';
+import { type Application, DeliveryApi, type EnvironmentRef, type Volume } from './delivery-api';
+import { volumeUse } from './volume-view';
 
 /**
  * The actions of an application's danger zone (issue #256): maintenance, stopping it and deleting
@@ -166,7 +167,25 @@ import { type Application, DeliveryApi, type EnvironmentRef } from './delivery-a
         [blocked]="!!runner.cooldown()"
         (confirmed)="remove($event)"
         (cancelled)="ask(deleting, false)"
-      />
+      >
+        @if (volumes().length) {
+          <p>
+            {{
+              "Its files are kept: these volumes stay on their servers, and nothing uses them any more. Delete them from the environment's page once you no longer need them."
+                | t
+            }}
+          </p>
+          <ul class="my-2 flex flex-col gap-1">
+            @for (volume of volumes(); track volume.id) {
+              <li class="font-mono text-[12.5px] wrap-anywhere text-fg2">
+                @let use = held(volume);
+                {{ volume.name }} · {{ volume.nodeName }} ·
+                <span class="inline-block">{{ use.t | t: use.values }}</span>
+              </li>
+            }
+          </ul>
+        }
+      </sk-confirm-by-name>
     }
   `,
 })
@@ -192,6 +211,9 @@ export class ApplicationDanger {
   readonly maintenance = input(false);
   /** True when the application has a domain, so a route to show the page on. */
   readonly domain = input(false);
+  /** Its volumes, detached ones included: they outlive it (ADR 0038). */
+  readonly volumes = input<readonly Volume[]>([]);
+  protected readonly held = volumeUse;
   /** Entering or leaving maintenance was queued: the page reloads the deployments. */
   readonly maintenanceChanged = output();
   protected readonly entering = signal(false);
