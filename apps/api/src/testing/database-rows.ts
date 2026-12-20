@@ -55,6 +55,62 @@ export function databaseRow(
   };
 }
 
+/** A backup of that database that succeeded, to a target since removed. */
+export function backupRow(
+  database: DatabaseRow,
+  overrides: Readonly<Record<string, unknown>> = {},
+): DatabaseRow {
+  const now = new Date();
+  return {
+    id: uuidv7(),
+    organization_id: database.organization_id,
+    project_id: database['project_id'],
+    environment_id: database['environment_id'],
+    database_id: database.id,
+    database_name: database['name'],
+    engine: 'postgresql',
+    major: '18',
+    cpu_millis: 1000,
+    memory_bytes: 2 ** 30,
+    disk_bytes: 10 * 2 ** 30,
+    endpoint: 'https://s3.example.com',
+    bucket: 'acme-backups',
+    object_key: 'shipkeep/databases/billing-db/archive.dump.age',
+    state: 'succeeded',
+    attempt: 1,
+    upload_id: 'upload-1',
+    secret_enc: Buffer.from('fake ciphertext of a backup'),
+    part_size_bytes: 16 * 2 ** 20,
+    size_bytes: 5,
+    sha256: 'b'.repeat(64),
+    parts: 1,
+    created_at: now,
+    updated_at: now,
+    ended_at: now,
+    ...overrides,
+  };
+}
+
+/** That database's schedule, every day at 03:00. */
+export function backupScheduleRow(
+  database: DatabaseRow,
+  overrides: Readonly<Record<string, unknown>> = {},
+): DatabaseRow {
+  const now = new Date();
+  return {
+    id: uuidv7(),
+    organization_id: database.organization_id,
+    project_id: database['project_id'],
+    environment_id: database['environment_id'],
+    database_id: database.id,
+    cron: '0 3 * * *',
+    keep: 14,
+    created_at: now,
+    set_at: now,
+    ...overrides,
+  };
+}
+
 /** The placed allocation of a database's container on a node. */
 export function databaseAllocationRow(
   database: DatabaseRow,
@@ -73,6 +129,29 @@ export function databaseAllocationRow(
     cpu_millis: 1000,
     memory_bytes: 2 ** 30,
     state: 'placed',
+    created_at: now,
+    updated_at: now,
+    ...overrides,
+  };
+}
+
+/** A restore of that backup into a database, whose data comes now. */
+export function restoreRow(
+  backup: DatabaseRow,
+  database: DatabaseRow,
+  overrides: Readonly<Record<string, unknown>> = {},
+): DatabaseRow {
+  const now = new Date();
+  return {
+    id: uuidv7(),
+    organization_id: database.organization_id,
+    project_id: database['project_id'],
+    environment_id: database['environment_id'],
+    backup_id: backup.id,
+    database_id: database.id,
+    volume_name: 'data',
+    in_place: false,
+    state: 'restoring',
     created_at: now,
     updated_at: now,
     ...overrides,

@@ -35,6 +35,9 @@ const NOTES = {
     "Passed to the build. Railpack reads them as build secrets; Nixpacks also sets them in the image's environment, where the running container sees them. Names starting with `BUILDKIT_` are refused: they are BuildKit's own settings.",
   'run.healthcheck':
     'Each replica is probed on `run.port` until it is healthy. A replica that is not healthy before the deadline (the start period plus 2 minutes, at most 30 minutes) fails the deployment, and the previous release keeps serving.',
+  'run.healthcheck.interval': 'Between `1s` and `1m`, and at least the timeout.',
+  'run.healthcheck.timeout': 'Between `100ms` and `1m`, and at most the interval.',
+  'run.healthcheck.start_period': 'At most `10m`.',
   'run.healthcheck.unhealthy_threshold': 'Accepted, not applied yet.',
   release:
     'Runs once per release, on the server of the first replica, before that replica starts. A non-zero exit fails the deployment. A rollback does not run it again.',
@@ -55,7 +58,10 @@ const NOTES = {
     'What the volume is expected to hold, between `64Mi` and `16Ti`. The server keeps that room for it: a deployment is refused where it is not free. Nothing stops a volume from growing past its size, so Shipkeep measures it about every ten minutes and warns from 80 %. Past its size, the application keeps running, and its server takes no new application until you raise the size, with a deployment, or remove files.',
   'volumes[].backup':
     'Refused for now: there is nowhere to send a backup yet. Copy what matters elsewhere yourself.',
-  databases: 'Refused for now: managed databases are planned. An empty list is accepted.',
+  databases:
+    'Each entry gives the application the connection string of a managed database of its environment. The database must exist and run when you deploy. Unless the servers are joined by the private network, the application runs on the server of its databases.',
+  'databases[].env':
+    'Shipkeep sets this variable, so the name must not be in `env` or `secrets` too. Its value is hidden in the logs, like a secret.',
   previews: 'Refused for now, unless `enabled: false`: preview environments are planned.',
   'deploy.strategy':
     'With `rolling`, the default, the new replicas start, the traffic switches, then the previous ones stop. With `recreate`, the previous ones stop first, so two releases never run together: visitors see a maintenance page from then until the new release is healthy. The image is built and pulled before anything stops. When the deployment fails or is cancelled before the switch, the previous release starts again. An application with `volumes` always uses `recreate`, and an explicit `rolling` is refused: two releases would write the same files.',

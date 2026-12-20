@@ -251,6 +251,22 @@ export class WorkspaceApi {
     return this.required(() => this.client.GET('/api/v1/account/organization-allowance'));
   }
 
+  /** Every environment this account reads, with its project: what lists cross the organization by. */
+  async places(
+    organizationId: string,
+  ): Promise<readonly { readonly project: Project; readonly environment: Environment }[]> {
+    const projects = await this.projects(organizationId);
+    const perProject = await Promise.all(
+      projects.map(async (project) =>
+        (await this.environments(organizationId, project.id)).map((environment) => ({
+          project,
+          environment,
+        })),
+      ),
+    );
+    return perProject.flat();
+  }
+
   /** Headers the generated types require; the browser request filter sets the real values. */
   protected mutation(key: string): {
     header: { Origin: string; 'X-Shipkeep-CSRF': string; 'Idempotency-Key': string };

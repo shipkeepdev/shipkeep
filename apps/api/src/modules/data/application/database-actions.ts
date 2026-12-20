@@ -12,11 +12,14 @@ import {
   PortMapping_Protocol,
   PullImageSchema,
   RemoveContainerSchema,
+  RemoveVolumeSchema,
   RestartPolicy_Mode,
+  RestoreDatabaseSchema,
   StartContainerSchema,
   StopContainerSchema,
 } from '@shipkeep/proto-ts';
 
+import type { RestoredArchive } from '../../backups/application/backup-restores';
 import {
   environmentNetwork,
   routedEnvironmentNetwork,
@@ -44,6 +47,8 @@ export interface PlacedDatabase {
   /** Its environment's zone: `<database>.<zone>` is its address for its whole life. */
   readonly zone: string;
   readonly routed?: Allocation['routed'];
+  /** It fills a volume beside the container that serves, and nobody is to find it. */
+  readonly beside?: true;
 }
 
 /**
@@ -52,8 +57,8 @@ export interface PlacedDatabase {
  * travel in `ConfigureDatabase` alone.
  */
 export function databaseAction(
-  step: DatabaseStep,
-  { database, place, zone, routed }: PlacedDatabase,
+  step: Exclude<DatabaseStep, 'restore'>,
+  { database, place, zone, routed, beside }: PlacedDatabase,
   logins: readonly { readonly name: string; readonly password: Secret }[] = [],
 ): ActionRequest['action'] {
   const { container } = place;
@@ -62,7 +67,6 @@ export function databaseAction(
   const network = routed
     ? routedEnvironmentNetwork(database.environmentId)
     : environmentNetwork(database.environmentId);
-  const stopTimeout = create(DurationSchema, { seconds: STOP_SECONDS });
   const labels = { 'shipkeep.database': database.id };
   switch (step) {
     case 'network':
@@ -75,18 +79,16 @@ export function databaseAction(
     case 'volume':
       return {
         case: 'ensureVolume',
-        value: create(EnsureVolumeSchema, { name: place.volume, labels }),
+        value: create(EnsureVolumeSchema, {
+          name: place.volume,
+          labels,
+          mustExist: place.volumeMade,
+        }),
       };
     case 'stop':
-      return {
-        case: 'stopContainer',
-        value: create(StopContainerSchema, { containerId: container, stopTimeout }),
-      };
+      return stopAction(place);
     case 'remove':
-      return {
-        case: 'removeContainer',
-        value: create(RemoveContainerSchema, { containerId: container }),
-      };
+      return removeAction(place);
     case 'create':
       return {
         case: 'createContainer',
@@ -121,11 +123,11 @@ export function databaseAction(
             // Docker. Both answer to the address, and to the name alone, as for an application.
             ...(routed
               ? { ipv4Address: routed.address, dnsSearch: zone }
-              : { networkAliases: [`${database.name}.${zone}`, database.name] }),
+              : { networkAliases: beside ? [] : [`${database.name}.${zone}`, database.name] }),
             // After a crash or a reboot it comes back without the control plane, unless it was
             // stopped: a stop outlives both.
             restartPolicy: { mode: RestartPolicy_Mode.ALWAYS },
-            stopTimeout,
+            stopTimeout: stopTimeout(),
           }),
         }),
       };
@@ -135,14 +137,73 @@ export function databaseAction(
         value: create(StartContainerSchema, { containerId: container }),
       };
     case 'configure':
-      return {
-        case: 'configureDatabase',
-        value: create(ConfigureDatabaseSchema, {
-          engine: DatabaseEngine.POSTGRESQL,
-          containerId: container,
-          database: ENGINE_DATABASE,
-          logins: logins.map(({ name, password }) => ({ name, password: password.expose() })),
-        }),
-      };
+      return configureAction(place, logins);
   }
+}
+
+function stopTimeout() {
+  return create(DurationSchema, { seconds: STOP_SECONDS });
+}
+
+/** Stops its container in its own time. */
+export function stopAction({
+  container,
+}: Pick<DatabasePlace, 'container'>): ActionRequest['action'] {
+  return {
+    case: 'stopContainer',
+    value: create(StopContainerSchema, { containerId: container, stopTimeout: stopTimeout() }),
+  };
+}
+
+/** Removes its container, never its volume. */
+export function removeAction({
+  container,
+}: Pick<DatabasePlace, 'container'>): ActionRequest['action'] {
+  return {
+    case: 'removeContainer',
+    value: create(RemoveContainerSchema, { containerId: container }),
+  };
+}
+
+/** Removes its volume with the data, on the confirmation signed for that volume. */
+export function eraseAction(
+  { volume }: Pick<DatabasePlace, 'volume'>,
+  confirmation: Secret,
+): ActionRequest['action'] {
+  return {
+    case: 'removeVolume',
+    value: create(RemoveVolumeSchema, { name: volume, confirmationToken: confirmation.expose() }),
+  };
+}
+
+/** Makes the logins of the engine exactly these. */
+export function configureAction(
+  { container }: Pick<DatabasePlace, 'container'>,
+  logins: readonly { readonly name: string; readonly password: Secret }[],
+): ActionRequest['action'] {
+  return {
+    case: 'configureDatabase',
+    value: create(ConfigureDatabaseSchema, {
+      engine: DatabaseEngine.POSTGRESQL,
+      containerId: container,
+      database: ENGINE_DATABASE,
+      logins: logins.map(({ name, password }) => ({ name, password: password.expose() })),
+    }),
+  };
+}
+
+/** Fills the database with the backup in that archive, under the application's login. */
+export function restoreAction(
+  { container }: Pick<DatabasePlace, 'container'>,
+  archive: RestoredArchive,
+): ActionRequest['action'] {
+  return {
+    case: 'restoreDatabase',
+    value: create(RestoreDatabaseSchema, {
+      engine: DatabaseEngine.POSTGRESQL,
+      containerId: container,
+      database: ENGINE_DATABASE,
+      ...archive,
+    }),
+  };
 }

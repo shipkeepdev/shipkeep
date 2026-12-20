@@ -1,15 +1,20 @@
 import { Injectable } from '@nestjs/common';
-import { ConflictError } from '@shipkeep/domain';
-import { v7 as uuidv7 } from 'uuid';
+import { ConflictError, Secret } from '@shipkeep/domain';
 
-import { Prisma } from '../../../platform/prisma/generated/client';
+import { EnvelopeService } from '../../../platform/crypto/envelope.service';
+import { Prisma, type Volume } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import {
   OBSERVED_STATES,
   type ObservedState,
   stopReason,
 } from '../../deployments/domain/observations';
-import type { DatabaseStore, StoredDatabase } from '../application/ports';
+import { COPYING } from '../../backups/domain/backup';
+import { storedReason } from '../../backups/domain/backup-schedule';
+import { BACKUP_RETENTIONS } from '../../backups/domain/backup-target';
+import type { Restore } from '../../backups/domain/restore';
+import { storedRestore } from '../../backups/infrastructure/prisma-restore.store';
+import type { DatabaseBackups, DatabaseStore, StoredDatabase } from '../application/ports';
 import {
   type Database,
   DATABASE_PORT,
@@ -19,6 +24,7 @@ import {
   type DatabaseTarget,
   VOLUME_NAME,
 } from '../domain/database';
+import { rotationProblem } from '../domain/database-rotation';
 
 const MAX_LISTED = 200;
 const ROW = {
@@ -28,14 +34,19 @@ const ROW = {
   },
 } as const;
 type Row = Prisma.DatabaseGetPayload<{ include: typeof ROW }>;
+type AttachedVolume = Pick<Volume, 'dockerName' | 'usedBytes' | 'measuredAt' | 'madeAt'>;
 
 @Injectable()
 export class PrismaDatabaseStore implements DatabaseStore {
-  constructor(private readonly unitOfWork: PrismaUnitOfWork) {}
+  constructor(
+    private readonly unitOfWork: PrismaUnitOfWork,
+    private readonly envelope: EnvelopeService,
+  ) {}
 
   async create(database: Database, place: DatabasePlace): Promise<void> {
     const { client } = this.unitOfWork;
-    const { memoryBytes, diskBytes, ...columns } = database;
+    // A new database has had no rotation.
+    const { memoryBytes, diskBytes, rotationProblem: _, ...columns } = database;
     const { organizationId, projectId, environmentId, createdAt, updatedAt } = database;
     const insertion = client.database.createMany({
       data: { ...columns, memoryBytes: BigInt(memoryBytes), diskBytes: BigInt(diskBytes) },
@@ -59,7 +70,7 @@ export class PrismaDatabaseStore implements DatabaseStore {
     });
     await client.volume.createMany({
       data: {
-        id: uuidv7(),
+        id: place.volumeId,
         organizationId,
         projectId,
         environmentId,
@@ -75,16 +86,51 @@ export class PrismaDatabaseStore implements DatabaseStore {
   }
 
   async find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined> {
-    return (await this.read({ ...target, id }, 1)).at(0);
+    const { organizationId, projectId, environmentId } = target;
+    return (await this.read({ organizationId, projectId, environmentId, id }, 1)).at(0);
   }
 
   async byId(id: string): Promise<StoredDatabase | undefined> {
     return (await this.read({ id }, 1)).at(0);
   }
 
+  ofEnvironments(environmentIds: readonly string[], limit: number): Promise<StoredDatabase[]> {
+    return this.read({ environmentId: { in: [...environmentIds] } }, limit);
+  }
+
   list(target: DatabaseTarget): Promise<StoredDatabase[]> {
     const { organizationId, projectId, environmentId } = target;
     return this.read({ organizationId, projectId, environmentId }, MAX_LISTED);
+  }
+
+  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]> {
+    const { organizationId, projectId, environmentId } = target;
+    const name = { in: [...names] };
+    return this.read({ organizationId, projectId, environmentId, name }, names.length);
+  }
+
+  async lock(id: string): Promise<void> {
+    await this.unitOfWork.client.$queryRaw`
+      SELECT id FROM databases WHERE id = ${id}::uuid FOR UPDATE`;
+  }
+
+  async copying(id: string): Promise<boolean> {
+    return (await this.backups([id])).get(id)?.underway === true;
+  }
+
+  async backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>> {
+    // One look in a partial index for each, however many backups succeeded or failed.
+    const rows = await this.unitOfWork.client.$queryRaw<BackupsRow[]>`
+      SELECT d.id, s.cron, s.keep, s.set_at AS "setAt", s.skipped_at AS "skippedAt",
+        s.skip_reason AS "skipReason",
+        (SELECT t.retention FROM backup_targets t WHERE t.is_default) AS retention,
+        (SELECT b.ended_at FROM backups b WHERE b.database_id = d.id AND b.state = 'succeeded'
+          AND b.deleted_at IS NULL ORDER BY b.ordinal DESC LIMIT 1) AS "lastSucceededAt",
+        EXISTS (SELECT 1 FROM backups b WHERE b.database_id = d.id AND b.ended_at IS NULL
+          AND b.state = ANY(${[...COPYING]}::text[])) AS underway
+      FROM unnest(${[...ids]}::uuid[]) AS d(id)
+        LEFT JOIN backup_schedules s ON s.database_id = d.id`;
+    return new Map(rows.map((row) => [row.id, backupsOf(row)]));
   }
 
   async move(
@@ -97,6 +143,15 @@ export class PrismaDatabaseStore implements DatabaseStore {
       data: {
         state: to.state,
         failure: to.failure,
+        image: to.image,
+        previousImage: to.previousImage,
+        updateFailure: to.updateFailure,
+        rotationCuts: to.rotationCuts,
+        rotationFailure: to.rotationFailure,
+        rotationProblem:
+          to.rotationProblem === null ? Prisma.DbNull : (to.rotationProblem as object | undefined),
+        // Of the deletion that just ended, if any.
+        removalConfirmationEnc: null,
         updatedAt: now,
         ...(to.operation === undefined ? {} : { operation: to.operation, operationAt: now }),
       },
@@ -104,26 +159,179 @@ export class PrismaDatabaseStore implements DatabaseStore {
     return moved.count === 1;
   }
 
+  async keepConfirmation(database: Database, token: Secret): Promise<void> {
+    const removalConfirmationEnc = new Uint8Array(
+      await this.envelope.encryptFor(
+        scope(database),
+        purpose(database),
+        Buffer.from(token.expose(), 'utf8'),
+      ),
+    );
+    await this.unitOfWork.client.database.updateMany({
+      where: { id: database.id, state: 'deleting' },
+      data: { removalConfirmationEnc },
+    });
+  }
+
+  async confirmation(database: Database): Promise<Secret | undefined> {
+    const row = await this.unitOfWork.client.database.findFirst({
+      where: { id: database.id },
+      select: { removalConfirmationEnc: true },
+    });
+    if (!row?.removalConfirmationEnc) return undefined;
+    const token = await this.envelope.decryptFor(
+      scope(database),
+      purpose(database),
+      Buffer.from(row.removalConfirmationEnc),
+    );
+    return new Secret(token.toString('utf8'));
+  }
+
+  async delete(id: string, now: Date): Promise<void> {
+    const { volume, database } = this.unitOfWork.client;
+    const ran = await volume.findMany({
+      where: { databaseId: id, detachedAt: null },
+      select: { id: true },
+    });
+    const where = { id: { in: ran.map((one) => one.id) } };
+    // The row of a volume in use never goes (policy volumes_delete_detached).
+    await volume.updateMany({ where, data: { detachedAt: now, updatedAt: now } });
+    await volume.deleteMany({ where });
+    await database.deleteMany({ where: { id } });
+  }
+
+  async volumeMade(databaseId: string, now: Date): Promise<string | undefined> {
+    const { volume } = this.unitOfWork.client;
+    const made = await volume.findFirst({
+      where: { databaseId, detachedAt: null, madeAt: null },
+      select: { id: true },
+    });
+    if (!made) return undefined;
+    const { count } = await volume.updateMany({
+      where: { id: made.id, madeAt: null },
+      data: { madeAt: now, updatedAt: now },
+    });
+    return count ? made.id : undefined;
+  }
+
+  async replaceVolume(
+    { id: databaseId }: Parameters<DatabaseStore['replaceVolume']>[0],
+    aside: string,
+    { id, dockerName }: Parameters<DatabaseStore['replaceVolume']>[2],
+    now: Date,
+  ): Promise<void> {
+    const { volume } = this.unitOfWork.client;
+    const current = await volume.findFirstOrThrow({ where: { databaseId, detachedAt: null } });
+    await volume.updateMany({
+      where: { id: current.id },
+      data: { name: aside, detachedAt: now, updatedAt: now },
+    });
+    const { organizationId, projectId, environmentId, nodeId, name, sizeBytes } = current;
+    const place = { organizationId, projectId, environmentId, databaseId, nodeId };
+    await volume.createMany({
+      data: { id, ...place, name, dockerName, sizeBytes, createdAt: now, updatedAt: now },
+    });
+  }
+
+  /** Where what a restore replaced may still run: any other container on its way out serves nobody. */
+  private async formerServers(
+    ids: readonly string[],
+  ): Promise<Map<string, StoredDatabase['formerServers'][number][]>> {
+    const rows = await this.unitOfWork.client.$queryRaw<
+      { databaseId: string; id: string; name: string }[]
+    >`
+      SELECT a.database_id AS "databaseId", n.id, n.name FROM allocations a
+        JOIN nodes n ON n.id = a.node_id
+      WHERE a.database_id = ANY(${[...ids]}::uuid[]) AND a.state = 'leaving'
+        AND EXISTS (SELECT 1 FROM restores r
+          WHERE r.previous_allocation_id = a.id AND NOT r.previous_stopped)
+      ORDER BY a.created_at`;
+    const servers = new Map<string, { id: string; name: string }[]>();
+    for (const { databaseId, ...server } of rows)
+      servers.set(databaseId, [...(servers.get(databaseId) ?? []), server]);
+    return servers;
+  }
+
+  /** The last restore of each of these databases. */
+  private async restores(ids: readonly string[]): Promise<Map<string, Restore>> {
+    const { client } = this.unitOfWork;
+    if (!ids.length) return new Map();
+    const last = await client.$queryRaw<{ id: string }[]>`
+      SELECT DISTINCT ON (database_id) id FROM restores WHERE database_id = ANY(${[...ids]}::uuid[])
+      ORDER BY database_id, ordinal DESC`;
+    if (!last.length) return new Map();
+    const rows = await client.restore.findMany({ where: { id: { in: last.map(({ id }) => id) } } });
+    return new Map(rows.map((row) => [row.databaseId, storedRestore(row)]));
+  }
+
   private async read(where: Prisma.DatabaseWhereInput, take: number): Promise<StoredDatabase[]> {
     const { client } = this.unitOfWork;
     const rows = await client.database.findMany({
       where,
       include: ROW,
-      orderBy: { name: 'asc' },
+      // Two environments may each have one of the same name.
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take,
     });
     const volumes = await client.volume.findMany({
       where: { databaseId: { in: rows.map((row) => row.id) }, detachedAt: null },
-      select: { databaseId: true, dockerName: true },
+      select: {
+        id: true,
+        databaseId: true,
+        dockerName: true,
+        usedBytes: true,
+        measuredAt: true,
+        madeAt: true,
+      },
     });
-    const attached = new Map(volumes.map((volume) => [volume.databaseId, volume.dockerName]));
-    return rows.flatMap((row) => stored(row, attached.get(row.id)));
+    const attached = new Map(volumes.map((volume) => [volume.databaseId, volume]));
+    const ids = rows.map((row) => row.id);
+    const restores = await this.restores(ids);
+    const former = await this.formerServers(ids);
+    return rows.flatMap((row) => {
+      const formerServers = former.get(row.id) ?? [];
+      return stored(row, attached.get(row.id), restores.get(row.id) ?? null, formerServers);
+    });
   }
 }
 
+interface BackupsRow extends Pick<DatabaseBackups, 'lastSucceededAt' | 'underway'> {
+  readonly id: string;
+  readonly cron: string | null;
+  readonly keep: number | null;
+  readonly setAt: Date | null;
+  readonly skippedAt: Date | null;
+  readonly skipReason: string | null;
+  readonly retention: string | null;
+}
+function backupsOf({ lastSucceededAt, underway, ...row }: BackupsRow): DatabaseBackups {
+  const { cron, keep, setAt, skippedAt } = row;
+  if (cron === null || keep === null || setAt === null)
+    return { lastSucceededAt, underway, schedule: null };
+  const skipReason = storedReason(row.skipReason) ?? null;
+  const retention = BACKUP_RETENTIONS.find((known) => known === row.retention) ?? null;
+  return {
+    lastSucceededAt,
+    underway,
+    schedule: { cron, keep, setAt, skippedAt, skipReason, retention },
+  };
+}
+
+function scope({ environmentId }: Database): string {
+  return `environment:${environmentId}`;
+}
+function purpose({ id }: Database): string {
+  return `database-deletion:${id}`;
+}
+
 /** Nothing while a database lacks its place: both are written with it, and go with it. */
-function stored(row: Row, volume: string | undefined): StoredDatabase[] {
-  const { allocations, memoryBytes, diskBytes, ...columns } = row;
+function stored(
+  row: Row,
+  volume: (AttachedVolume & Pick<Volume, 'id'>) | undefined,
+  restore: Restore | null,
+  formerServers: StoredDatabase['formerServers'],
+): StoredDatabase[] {
+  const { allocations, memoryBytes, diskBytes, removalConfirmationEnc: _, ...columns } = row;
   const [allocation] = allocations as (Row['allocations'][number] | undefined)[];
   if (!allocation || volume === undefined) return [];
   const { observation, node } = allocation;
@@ -132,6 +340,7 @@ function stored(row: Row, volume: string | undefined): StoredDatabase[] {
       database: {
         ...columns,
         state: databaseState(row.state),
+        rotationProblem: rotationProblem(row.rotationProblem),
         memoryBytes: Number(memoryBytes),
         diskBytes: Number(diskBytes),
       },
@@ -141,7 +350,13 @@ function stored(row: Row, volume: string | undefined): StoredDatabase[] {
         nodeName: node.name,
         nodeRemoved: node.status === 'removed',
         container: allocation.container,
-        volume,
+        volumeId: volume.id,
+        volume: volume.dockerName,
+        volumeMade: volume.madeAt !== null,
+      },
+      volume: {
+        usedBytes: volume.usedBytes === null ? null : Number(volume.usedBytes),
+        measuredAt: volume.measuredAt,
       },
       observed: observation
         ? {
@@ -150,6 +365,8 @@ function stored(row: Row, volume: string | undefined): StoredDatabase[] {
             observedAt: observation.observedAt,
           }
         : null,
+      restore,
+      formerServers,
     },
   ];
 }

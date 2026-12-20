@@ -3,12 +3,14 @@ import { type IconName } from '../shell/icons';
 
 import { agentActionRow, timestamp } from './agent-action-rows';
 import { type Deployment, type DeploymentTimeline } from './delivery-api';
+import { deploymentError } from './deployment-error';
 import { deploymentKind, type DeploymentKind } from './deployment-kind';
+import { type TextValues } from '../ui/i18n';
 
 /** English source text and its values, translated by the page. */
 export interface Text {
   readonly t: string;
-  readonly values?: Readonly<Record<string, string | number>>;
+  readonly values?: TextValues;
 }
 
 /** How long the deployment stayed in one step of its pipeline. */
@@ -113,7 +115,9 @@ export function deploymentView(
           key: `s${String(index)}`,
           order: index,
           at: step.at,
-          parts: step.reason ? [{ t: ending.label }, { t: step.reason }] : [{ t: ending.label }],
+          parts: step.reason
+            ? [{ t: ending.label }, deploymentError(step.reason)]
+            : [{ t: ending.label }],
           color: ending.color,
         };
       return {

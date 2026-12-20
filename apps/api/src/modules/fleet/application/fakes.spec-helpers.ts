@@ -125,6 +125,9 @@ export class MemoryNodeStore implements NodeStore {
     this.nodes[index] = { ...node, status: 'removed' };
     return Promise.resolve(true);
   }
+  volumes(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
   setPrivateNetworkReport(
     organizationId: string,
     id: string,

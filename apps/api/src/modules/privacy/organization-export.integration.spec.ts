@@ -3,7 +3,13 @@ import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
 import { auditLog } from '../../testing/audit-log';
-import { databaseRow, insertRow } from '../../testing/database-rows';
+import {
+  backupRow,
+  backupScheduleRow,
+  databaseRow,
+  insertRow,
+  restoreRow,
+} from '../../testing/database-rows';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import { IssueJoinToken } from '../fleet/application/issue-join-token';
@@ -155,7 +161,14 @@ describe('organization export against PostgreSQL', () => {
       name: 'app',
       password_enc: Buffer.from(DATABASE_CIPHERTEXT),
       created_at: new Date(),
+      given_from: new Date(),
     });
+    // A backup of it, whose archive is in the organization's own bucket.
+    const schedule = backupScheduleRow(database);
+    await insertRow(admin, 'backup_schedules', schedule);
+    const backup = backupRow(database, { scheduled: true, schedule_id: schedule.id });
+    await insertRow(admin, 'backups', backup);
+    await insertRow(admin, 'restores', restoreRow(backup, database));
     // The DPA its owner accepted for it (#711).
     await admin.query(
       `INSERT INTO legal_acceptances (id, user_id, organization_id, document, version, accepted_at)
@@ -186,6 +199,8 @@ describe('organization export against PostgreSQL', () => {
        UNION ALL SELECT encode(password_enc, 'hex') FROM registry_credentials
        UNION ALL SELECT encode(credentials_enc, 'base64') FROM backup_targets
        UNION ALL SELECT encode(identity_enc, 'base64') FROM backup_targets
+       UNION ALL SELECT encode(secret_enc, 'base64') FROM backups
+       UNION ALL SELECT encode(secret_enc, 'hex') FROM backups
        UNION ALL SELECT encode(password_enc, 'base64') FROM database_logins
        UNION ALL SELECT encode(password_enc, 'hex') FROM database_logins`,
     );
@@ -309,6 +324,7 @@ describe('organization export against PostgreSQL', () => {
         usedBytes: null,
         measuredAt: null,
         detachedAt: null,
+        madeAt: null,
       }),
       expect.objectContaining({
         applicationId: null,
@@ -333,6 +349,46 @@ describe('organization export against PostgreSQL', () => {
       'name',
       'retiredAt',
       'type',
+    ]);
+    expect(byType('backup_schedule')).toEqual([
+      expect.objectContaining({
+        databaseId: byType('database')[0]?.['id'],
+        cron: '0 3 * * *',
+        keep: 14,
+      }),
+    ]);
+    expect(byType('backup')).toEqual([
+      {
+        type: 'backup',
+        id: expect.any(String) as string,
+        projectId: fixture.projectId,
+        environmentId: fixture.environmentId,
+        databaseId: byType('database')[0]?.['id'],
+        databaseName: 'billing-db',
+        engine: 'postgresql',
+        major: '18',
+        targetId: null,
+        endpoint: 'https://s3.example.com',
+        bucket: 'acme-backups',
+        objectKey: 'shipkeep/databases/billing-db/archive.dump.age',
+        state: 'succeeded',
+        failure: null,
+        scheduled: true,
+        sizeBytes: '5',
+        sha256: 'b'.repeat(64),
+        createdAt: expect.any(String) as string,
+        endedAt: expect.any(String) as string,
+        deletedAt: null,
+      },
+    ]);
+    expect(byType('restore')).toEqual([
+      expect.objectContaining({
+        backupId: byType('backup')[0]?.['id'],
+        databaseId: byType('database')[0]?.['id'],
+        inPlace: false,
+        state: 'restoring',
+        failure: null,
+      }),
     ]);
     expect(byType('audit_event').map((event) => event['action'])).toEqual(
       expect.arrayContaining(['organization.created', 'secret.set', 'organization.exported']),

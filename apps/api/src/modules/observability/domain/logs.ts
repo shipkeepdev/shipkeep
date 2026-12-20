@@ -266,9 +266,11 @@ function timeFilter(
   return `_time:[${at}, ${to}] (_time:(${at}, ${to}] or (_time:[${at}, ${at}] line_key:>${key}))`;
 }
 
-export interface LogSearch {
+/** Whose lines are read: an application's, or a managed database's (ADR 0038), never both. */
+export type LogOwner = { readonly applicationId: string } | { readonly databaseId: string };
+
+export type LogSearch = LogOwner & {
   readonly organizationId: string;
-  readonly applicationId: string;
   /** Text the lines contain, matched as a case-sensitive substring; empty for every line. */
   readonly text: string;
   readonly stream?: 'stdout' | 'stderr' | undefined;
@@ -288,18 +290,20 @@ export interface LogSearch {
    * read goes on after it (#666). Ignored newest first.
    */
   readonly key?: string | undefined;
-}
+};
 
 /**
  * The LogsQL query of a search: filters on labels the control plane wrote, from identifiers it
  * validated, and the person's text as one quoted substring, which cannot add a filter or a pipe.
  */
 export function logsQuery(search: LogSearch): string {
-  if (!UUID.test(search.organizationId) || !UUID.test(search.applicationId))
+  const [label, owner] =
+    'databaseId' in search ? ['db', search.databaseId] : ['app', search.applicationId];
+  if (!UUID.test(search.organizationId) || !UUID.test(owner))
     throw new Error('invalid log search scope');
   const forward = search.order === 'oldest';
   const parts = [
-    `{org="${search.organizationId}",app="${search.applicationId}"}`,
+    `{org="${search.organizationId}",${label}="${owner}"}`,
     timeFilter(
       exactTime(search.fromExact) ?? search.from.toISOString(),
       search.to.toISOString(),
