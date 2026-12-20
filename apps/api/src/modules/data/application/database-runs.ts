@@ -205,7 +205,10 @@ export class DatabaseRuns {
             : [];
         const image = (decision.previous && database.previousImage) || database.image;
         const placed = { database: { ...database, image }, place, zone, routed };
-        await this.ask(stored, decision.key, databaseAction(step, placed, logins), now);
+        const administrator =
+          step === 'configure' ? await this.store.administrator(database) : undefined;
+        const action = databaseAction(step, placed, logins, administrator);
+        await this.ask(stored, decision.key, action, now);
         return 'wait';
       }
     }
@@ -246,7 +249,8 @@ export class DatabaseRuns {
       return this.settle(stored, `The backup was not restored. ${archive.message}`, now);
     const deadline = new Date(now.getTime() + MAX_ACTION_LIFETIME_MS);
     const login = await loginInUse(this.logins, database);
-    const action = restoreAction(database, place, archive, login);
+    const administrator = await this.store.administrator(database);
+    const action = restoreAction(database, place, archive, login, administrator);
     const actionId = await this.ask(stored, key, action, now, deadline);
     await this.restores.change(restore.id, { actionId }, now);
     return 'wait';
@@ -341,7 +345,9 @@ export class DatabaseRuns {
             newest: logins.slice(0, 1),
             current: logins.filter(inUse),
           }[decision.logins];
-          await this.ask(stored, decision.key, configureAction(database, stored.place, set), now);
+          const administrator = await this.store.administrator(database);
+          const action = configureAction(database, stored.place, set, administrator);
+          await this.ask(stored, decision.key, action, now);
           return 'wait';
         }
         case 'give':

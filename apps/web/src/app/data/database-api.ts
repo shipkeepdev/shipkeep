@@ -3,16 +3,25 @@ import { Injectable } from '@angular/core';
 import { type EnvironmentRef, type MetricsRange } from '../delivery/delivery-api';
 import { type Schema, WorkspaceApi } from '../workspace/workspace-api';
 
+import { type Place } from './database-form';
+
 export type Database = Schema<'DatabaseDto'>;
 /** A database with its project and its environment, as a list across them gives it. */
 export type PlacedDatabase = Schema<'OrganizationDatabaseDto'>;
 export type DatabaseMetrics = Schema<'DatabaseMetricsDto'>;
 export type NewDatabase = Schema<'CreateDatabaseDto'>;
+/** An engine a database can be created with, as the control plane offers it. */
+export type Engine = Schema<'EngineDto'>;
+/** A backup of a database, or of a volume of an application: `subject` says which. */
+export type AnyBackup = Schema<'BackupDto'>;
 /** A backup of a database: one of a volume has no engine, nor a database's name. */
 export type Backup = Schema<'BackupDto'> & {
   readonly databaseName: string;
   readonly engine: string;
   readonly major: string;
+  readonly cpuMillis: number;
+  readonly memoryBytes: number;
+  readonly diskBytes: number;
 };
 export type DatabaseOperation = 'start' | 'stop' | 'restart' | 'update';
 /** What a person can ask of a database. */
@@ -22,7 +31,7 @@ const DATABASE =
   '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}';
 
 function ofDatabase(backup: Schema<'BackupDto'>): backup is Backup {
-  return backup.databaseName !== null && backup.engine !== null && backup.major !== null;
+  return backup.subject === 'database';
 }
 
 /** Managed databases of an environment (ADR 0038). No route gives a password. */
@@ -35,6 +44,13 @@ export class DatabaseApi extends WorkspaceApi {
         params: { path: { organizationId } },
       }),
     );
+  }
+  /** The environments a database can go in, by project. */
+  async databasePlaces(organizationId: string): Promise<readonly Place[]> {
+    return (await this.places(organizationId)).map(({ project, environment }) => ({
+      key: `${project.id}/${environment.id}`,
+      label: `${project.name} · ${environment.name}`,
+    }));
   }
   async databases(environment: EnvironmentRef): Promise<readonly Database[]> {
     return (
@@ -50,6 +66,17 @@ export class DatabaseApi extends WorkspaceApi {
     return this.required(() =>
       this.client.GET(DATABASE, { params: { path: { ...environment, databaseId } } }),
     );
+  }
+  /** The engines offered there, each with its versions, newest first, and its least memory. */
+  async engines(environment: EnvironmentRef): Promise<readonly Engine[]> {
+    return (
+      await this.required(() =>
+        this.client.GET(
+          '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/database-engines',
+          { params: { path: environment } },
+        ),
+      )
+    ).items;
   }
   /** Records the database and chooses its server, which creates it after the answer. */
   create(environment: EnvironmentRef, body: NewDatabase): Promise<Database> {
@@ -165,6 +192,50 @@ export class DatabaseApi extends WorkspaceApi {
         '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/backups/{backupId}/remove',
         { body: { confirmation: token }, params: { path: { ...environment, backupId } } },
       ),
+    );
+  }
+  /**
+   * Restores it into a new database, as the one backed up unless `body` says otherwise (ADR 0038,
+   * section 7). Its server fills it after the answer.
+   */
+  restore(
+    environment: EnvironmentRef,
+    backupId: string,
+    body: Schema<'RestoreBackupDto'>,
+  ): Promise<Database> {
+    return this.required(() =>
+      this.client.POST(
+        '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/backups/{backupId}/restore',
+        { body, params: { path: { ...environment, backupId } } },
+      ),
+    );
+  }
+  /**
+   * Restores one of its own backups in place of a database, once the control plane accepted its name
+   * (ADR 0038, section 7). `leavingBehind` is every application that cannot follow it to `serverId`.
+   */
+  async restoreInPlace(
+    environment: EnvironmentRef,
+    databaseId: string,
+    backupId: string,
+    name: string,
+    choice: Omit<Schema<'RestoreInPlaceDto'>, 'confirmation'>,
+  ): Promise<Database> {
+    const { organizationId } = environment;
+    const { token } = await this.required(() =>
+      this.client.POST('/api/v1/organizations/{organizationId}/confirmations', {
+        body: { action: 'database.restore', target: databaseId, name },
+        params: {
+          path: { organizationId },
+          header: { Origin: this.origin, 'X-Shipkeep-CSRF': '' },
+        },
+      }),
+    );
+    return this.required(() =>
+      this.client.POST(`${DATABASE}/backups/{backupId}/restore`, {
+        body: { confirmation: token, ...choice },
+        params: { path: { ...environment, databaseId, backupId } },
+      }),
     );
   }
   async cancelBackup(

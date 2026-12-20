@@ -2665,7 +2665,7 @@ export type components = {
             /** Format: date-time */
             readonly endedAt: string | null;
             /** @enum {string|null} */
-            readonly engine: "postgresql" | "mysql" | "mariadb" | null;
+            readonly engine: "postgresql" | "mysql" | "mariadb" | "redis" | null;
             /** @description Why the last attempt that failed did. Null when none failed, and once the backup succeeded; a cancelled one keeps it. */
             readonly failure: components["schemas"]["BackupFailureDto"] | null;
             /** Format: uuid */
@@ -2986,12 +2986,12 @@ export type components = {
              */
             readonly diskBytes: number;
             /** @enum {string} */
-            readonly engine: "postgresql" | "mysql" | "mariadb";
+            readonly engine: "postgresql" | "mysql" | "mariadb" | "redis";
             /**
              * @description The major version, the newest one by default. It never changes.
              * @enum {string}
              */
-            readonly major?: "18" | "17" | "16" | "9.7" | "8.4" | "12.3" | "11.8";
+            readonly major?: "18" | "17" | "16" | "9.7" | "8.4" | "12.3" | "11.8" | "8.2";
             /**
              * @description Each engine has its own least memory: `minMemoryBytes` of the engines offered.
              * @default 1073741824
@@ -3084,9 +3084,11 @@ export type components = {
             readonly cpuMillis: number;
             /** Format: date-time */
             readonly createdAt: string;
+            /** @description What its data may fill of its memory, where the engine keeps all of it there: once it is full, writes are refused and reads go on. */
+            readonly dataMemoryBytes: number | null;
             readonly diskBytes: number;
             /** @enum {string} */
-            readonly engine: "postgresql" | "mysql" | "mariadb";
+            readonly engine: "postgresql" | "mysql" | "mariadb" | "redis";
             /** @description Why the last operation failed, when the state is failed. */
             readonly failure: string | null;
             /** @description Servers that may still run this database as it was before a restore in place, since they do not answer: applications there may still write to it. Its container is stopped there as soon as they are back. */
@@ -3103,6 +3105,8 @@ export type components = {
             readonly restore: components["schemas"]["DatabaseRestoreDto"] | null;
             /** @description Why the last rotation of its password did not finish, with the applications concerned. */
             readonly rotationFailure: string | null;
+            /** @description The rotation under way, or the last one, was asked after a leak: it refuses the old password first. An ordinary one under way can still be replaced by such a one. */
+            readonly rotationImmediate: boolean;
             /** @description What `rotationFailure` says, as a code and a list. */
             readonly rotationProblem: components["schemas"]["RotationProblemDto"] | null;
             readonly server: components["schemas"]["DatabaseServerDto"];
@@ -3317,8 +3321,12 @@ export type components = {
             readonly totp: string;
         };
         readonly EngineDto: {
+            /** @description The part of its memory that its data may fill, in percent, for an engine that keeps all of it there: once it is full, writes are refused. Null for one whose disk is the limit. */
+            readonly dataMemoryPercent: number | null;
             /** @enum {string} */
-            readonly id: "postgresql" | "mysql" | "mariadb";
+            readonly id: "postgresql" | "mysql" | "mariadb" | "redis";
+            /** @description The least disk such an engine takes, in percent of its memory. Null for the others. */
+            readonly leastDiskPercent: number | null;
             /** @description The license its users accept: Shipkeep redistributes no engine. */
             readonly license: string;
             /** @description The least memory a database of it takes. */
@@ -3767,9 +3775,11 @@ export type components = {
             readonly cpuMillis: number;
             /** Format: date-time */
             readonly createdAt: string;
+            /** @description What its data may fill of its memory, where the engine keeps all of it there: once it is full, writes are refused and reads go on. */
+            readonly dataMemoryBytes: number | null;
             readonly diskBytes: number;
             /** @enum {string} */
-            readonly engine: "postgresql" | "mysql" | "mariadb";
+            readonly engine: "postgresql" | "mysql" | "mariadb" | "redis";
             readonly environment: components["schemas"]["NamedRefDto"];
             /** @description Why the last operation failed, when the state is failed. */
             readonly failure: string | null;
@@ -3788,6 +3798,8 @@ export type components = {
             readonly restore: components["schemas"]["DatabaseRestoreDto"] | null;
             /** @description Why the last rotation of its password did not finish, with the applications concerned. */
             readonly rotationFailure: string | null;
+            /** @description The rotation under way, or the last one, was asked after a leak: it refuses the old password first. An ordinary one under way can still be replaced by such a one. */
+            readonly rotationImmediate: boolean;
             /** @description What `rotationFailure` says, as a code and a list. */
             readonly rotationProblem: components["schemas"]["RotationProblemDto"] | null;
             readonly server: components["schemas"]["DatabaseServerDto"];
@@ -4249,7 +4261,7 @@ export type components = {
              * @description The backup's major version when left out, or a later one. It never changes.
              * @enum {string}
              */
-            readonly major?: "18" | "17" | "16" | "9.7" | "8.4" | "12.3" | "11.8";
+            readonly major?: "18" | "17" | "16" | "9.7" | "8.4" | "12.3" | "11.8" | "8.2";
             /**
              * @description What the backed up database had, when left out.
              * @default 1073741824

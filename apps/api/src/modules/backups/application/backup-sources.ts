@@ -28,7 +28,7 @@ export interface BackupSource {
   /** A deployment is replacing what `pause` would freeze: the two never meet (ADR 0038). */
   readonly deploying: boolean;
   /** What its server is asked, with where the archive goes. */
-  action(s3Target: MessageInitShape<typeof S3TargetSchema>): ActionRequest['action'];
+  action(s3Target: MessageInitShape<typeof S3TargetSchema>): Promise<ActionRequest['action']>;
 }
 
 /**
@@ -58,12 +58,14 @@ export class BackupSources {
           nodeId: stored.place.nodeId,
           running: acceptsConnections(stored.database.state) && !stored.place.nodeRemoved,
           deploying: false,
-          action: (s3Target) => ({
+          action: async (s3Target) => ({
             case: 'dumpDatabase',
             value: create(DumpDatabaseSchema, {
               engine: agentEngine(stored.database.engine),
               containerId: stored.place.container,
               database: ENGINE_DATABASE,
+              administratorPassword:
+                (await this.databases.administrator(stored.database))?.expose() ?? '',
               s3Target,
             }),
           }),
@@ -78,14 +80,15 @@ export class BackupSources {
         nodeId: volume.nodeId,
         running: copiable(volume, now),
         deploying: backup.pause && (await this.deploying(volume)),
-        action: (s3Target) => ({
-          case: 'backupVolume',
-          value: create(BackupVolumeSchema, {
-            volume: volume.dockerName,
-            pause: backup.pause,
-            s3Target,
+        action: (s3Target) =>
+          Promise.resolve({
+            case: 'backupVolume',
+            value: create(BackupVolumeSchema, {
+              volume: volume.dockerName,
+              pause: backup.pause,
+              s3Target,
+            }),
           }),
-        }),
       }
     );
   }

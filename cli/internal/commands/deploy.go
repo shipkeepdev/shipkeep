@@ -12,10 +12,7 @@ import (
 	"github.com/shipkeepdev/shipkeep/lib/config"
 )
 
-const (
-	defaultPollEvery = 2 * time.Second
-	defaultWait      = 15 * time.Minute
-)
+const defaultWait = 15 * time.Minute
 
 type queuedDeployment struct {
 	Deployment deployment `json:"deployment"`
@@ -217,25 +214,11 @@ func (a *App) follow(
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	every := a.PollEvery
-	if every <= 0 {
-		every = defaultPollEvery
-	}
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
+	reads := a.watch(api, base+"/deployments/"+started.ID, "deployment "+started.ID+": it keeps running on the server, and shipkeep status shows it")
 	last := started
 	for !finished(last.State) {
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("stopped following deployment %s while %s: it keeps running on the server",
-				started.ID, client.Clean(last.State))
-		case <-ticker.C:
-		}
 		var next deployment
-		if err := api.Do(ctx, "GET", base+"/deployments/"+started.ID, nil, &next); err != nil {
-			if ctx.Err() != nil {
-				continue // The loop reports why following stopped.
-			}
+		if err := reads.next(ctx, &next); err != nil {
 			return err
 		}
 		if next.State != last.State {

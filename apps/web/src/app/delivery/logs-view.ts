@@ -41,9 +41,22 @@ export interface LeveledLine {
   readonly tone: 'plain' | 'warn' | 'bad';
   readonly text: string;
 }
-/** PostgreSQL's prefix, its own time and process, then the level or the part of a message. */
-const LEVEL =
-  /^(?:\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d{1,6})? \S{1,10} \[\d{1,10}\] )?(DEBUG[1-5]?|INFO|NOTICE|LOG|WARNING|ERROR|FATAL|PANIC|DETAIL|HINT|QUERY|CONTEXT|LOCATION|STATEMENT): +/;
+/**
+ * What an engine writes before a message: its own time and process, then the level or the part of a
+ * message. PostgreSQL's, then MySQL's and MariaDB's, whose images write alike, then Redis's, which is
+ * one character.
+ */
+const LEVELS = [
+  /^(?:\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d{1,6})? \S{1,10} \[\d{1,10}\] )?(DEBUG[1-5]?|INFO|NOTICE|LOG|WARNING|ERROR|FATAL|PANIC|DETAIL|HINT|QUERY|CONTEXT|LOCATION|STATEMENT): +/,
+  /^\d{4}-\d\d-\d\d[T ] ?\d{1,2}:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)? (?:\d{1,20} )?\[(System|Note|Warning|Error)\] +/i,
+  /^\d{1,10}:[A-Z] \d{1,2} [A-Z][a-z]{2} \d{4} \d\d:\d\d:\d\d\.\d{3} ([.*#-]) +/,
+] as const;
+const REDIS_LEVELS: Readonly<Record<string, string>> = {
+  '.': 'DEBUG',
+  '-': 'VERBOSE',
+  '*': 'NOTICE',
+  '#': 'WARNING',
+};
 const TONES: Readonly<Record<string, LeveledLine['tone']>> = {
   WARNING: 'warn',
   ERROR: 'bad',
@@ -51,10 +64,11 @@ const TONES: Readonly<Record<string, LeveledLine['tone']>> = {
   PANIC: 'bad',
 };
 
-/** Reads the level of a line. PostgreSQL writes every level to stderr, which says nothing. */
+/** Reads the level of a line. Engines write every level to stderr, which says nothing. */
 export function leveled(line: string): LeveledLine {
-  const found = LEVEL.exec(line);
-  const level = found?.[1];
+  const found = LEVELS.map((pattern) => pattern.exec(line)).find((match) => match !== null);
+  const said = found?.[1] ?? '';
+  const level = REDIS_LEVELS[said] ?? said.toUpperCase();
   if (!found || !level) return { level: null, tone: 'plain', text: line };
   return { level, tone: TONES[level] ?? 'plain', text: line.slice(found[0].length) };
 }

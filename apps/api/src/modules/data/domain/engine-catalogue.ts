@@ -6,10 +6,10 @@ import type { ImageRequirements } from './image-requirements';
  * Shipkeep redistributes none of them, so ADR 0014 does not apply to their licenses.
  *
  * Renovate updates the images (the regex manager of renovate.json reads this file), never to another
- * major; for MySQL and MariaDB, whose majors have two numbers, only the third one moves. `tools/ci/check-database-images.mjs` checks that each digest exists for amd64 and arm64. An
+ * major; for MySQL, MariaDB and Redis, whose majors have two numbers, only the third one moves. `tools/ci/check-database-images.mjs` checks that each digest exists for amd64 and arm64. An
  * engine is added with its own pull request, once its logins, dumps and restores are.
  */
-export type EngineId = 'postgresql' | 'mysql' | 'mariadb';
+export type EngineId = 'postgresql' | 'mysql' | 'mariadb' | 'redis';
 
 export interface DatabaseEngine {
   readonly id: EngineId;
@@ -18,6 +18,11 @@ export interface DatabaseEngine {
   readonly license: string;
   /** The least memory it runs with, where the form, the API and the CLI read it. */
   readonly minMemoryBytes: number;
+  /**
+   * The part of its memory that its data may fill, in percent, for an engine that keeps all of it
+   * there. Null for one whose disk is the limit.
+   */
+  readonly dataMemoryPercent: number | null;
   /** Newest first. */
   readonly versions: readonly {
     readonly major: string;
@@ -40,6 +45,7 @@ export const ENGINES: readonly DatabaseEngine[] = [
     name: 'PostgreSQL',
     license: 'PostgreSQL License',
     minMemoryBytes: 256 * MiB,
+    dataMemoryPercent: null,
     versions: [
       {
         major: '18',
@@ -63,6 +69,7 @@ export const ENGINES: readonly DatabaseEngine[] = [
     name: 'MySQL',
     license: 'GPL-2.0',
     minMemoryBytes: 512 * MiB,
+    dataMemoryPercent: null,
     // The long-term releases, each supported for eight years.
     versions: [
       {
@@ -82,6 +89,7 @@ export const ENGINES: readonly DatabaseEngine[] = [
     name: 'MariaDB',
     license: 'GPL-2.0',
     minMemoryBytes: 256 * MiB,
+    dataMemoryPercent: null,
     // The long-term releases.
     versions: [
       {
@@ -93,6 +101,23 @@ export const ENGINES: readonly DatabaseEngine[] = [
         major: '11.8',
         image:
           'mariadb:11.8.10-noble@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8',
+      },
+    ],
+  },
+  {
+    id: 'redis',
+    name: 'Redis',
+    // At the user's choice with RSALv2 and SSPLv1: the one that is open source (ADR 0038, section 2).
+    license: 'AGPL-3.0',
+    minMemoryBytes: 512 * MiB,
+    // Measured (SPEC 5.4): a dump and the rewrite of its append-only file copy what is written
+    // meanwhile, up to everything. With a third, Redis came through both every time from 512 MiB on.
+    dataMemoryPercent: 33,
+    versions: [
+      {
+        major: '8.2',
+        image:
+          'redis:8.2.13-bookworm@sha256:af882a19a8c1a631440473ac3442aa399d0c3440a8f2634e74f3e8926d8038a8',
       },
     ],
   },

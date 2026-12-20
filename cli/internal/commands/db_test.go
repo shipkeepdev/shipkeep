@@ -87,6 +87,63 @@ func TestDatabasesAreListedAndShown(t *testing.T) {
 	}
 }
 
+func TestEnginesAreTheOnesTheControlPlaneOffers(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != base+"/database-engines" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		answer(w, http.StatusOK, map[string]any{"items": []any{
+			map[string]any{"id": "mysql", "name": "MySQL", "license": "GPL-2.0", "minMemoryBytes": 512 << 20, "versions": []any{map[string]any{"major": "9.7"}, map[string]any{"major": "8.4"}}},
+			map[string]any{"id": "redis", "name": "Redis", "license": "AGPL-3.0", "minMemoryBytes": 512 << 20, "dataMemoryPercent": 33, "versions": []any{map[string]any{"major": "8.2"}}},
+			map[string]any{"id": "later\x1b[31m", "license": "MIT", "minMemoryBytes": 256 << 20, "versions": []any{}},
+		}})
+	})
+	if code := h.run(dbArgs("engines")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")
+	if len(lines) != 4 || strings.Join(strings.Fields(lines[1]), " ") != "mysql 9.7, 8.4 512Mi - GPL-2.0" ||
+		strings.Join(strings.Fields(lines[2]), " ") != "redis 8.2 512Mi 33 % of it AGPL-3.0" || strings.Contains(lines[3], "\x1b") {
+		t.Fatalf("engines = %q", h.out.String())
+	}
+}
+
+func TestADatabaseOfAnotherEngine(t *testing.T) {
+	t.Parallel()
+	h := dbServer(t, nil)
+	if code := h.run(dbArgs("create shop-db", "--engine", "mariadb", "--version", "11.8", "--no-wait")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	if body := h.bodies["POST "+base+"/databases"]; body != `{"engine":"mariadb","major":"11.8","name":"shop-db"}` {
+		t.Fatalf("body = %s", body)
+	}
+	for _, refused := range [][]string{{"--engine", "my sql"}, {"--engine", ""}, {"--engine", "../x"}, {"--engine", "mysql", "--version", "8.4.13"}, {"--version", "8."}} {
+		if code := h.run(dbArgs("create shop-db", refused...)...); code == 0 {
+			t.Errorf("%v was sent", refused)
+		}
+	}
+	// Each is reached with the scheme its drivers read, from the variable applications usually name.
+	for engine, want := range map[string]string{
+		"mysql": "mysql/app DATABASE_URL", "mariadb": "mysql/app DATABASE_URL",
+		"postgresql": "postgresql/app DATABASE_URL", "redis": "redis/0 REDIS_URL",
+	} {
+		one := &database{Engine: engine}
+		if got := one.scheme() + "/" + one.database() + " " + one.variable(); got != want {
+			t.Errorf("%s: %s", engine, got)
+		}
+	}
+	data := int64(177 << 20)
+	for want, one := range map[string]*database{
+		"1Gi": {MemoryBytes: 1 << 30},
+		"512Mi, 177Mi of it for data: once that is full, it refuses writes and still reads": {MemoryBytes: 512 << 20, DataMemoryBytes: &data},
+	} {
+		if got := one.memory(); got != want {
+			t.Errorf("memory = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestADatabaseIsCreatedWithTheSizesOfShipkeepYml(t *testing.T) {
 	t.Parallel()
 	h := dbServer(t, []map[string]any{aDatabase("creating", nil), aDatabase("running", nil)})

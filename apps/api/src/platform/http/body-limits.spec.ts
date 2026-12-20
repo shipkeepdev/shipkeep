@@ -10,13 +10,14 @@ function request(url: string, method = 'POST', contentType = 'application/json')
 }
 
 describe('acceptsLargeJson', () => {
-  it('accepts JSON posts to secrets and application writes only', () => {
+  it('accepts JSON posts to secrets, application writes and restores in place only', () => {
     for (const path of [
       `${ENVIRONMENT}/secrets`,
       `${ENVIRONMENT}/applications`,
       `${ENVIRONMENT}/applications/${ID}/config`,
       `${ENVIRONMENT}/applications/${ID}/repository-config/preview`,
       `${ENVIRONMENT}/applications/${ID}/repository-config/changes`,
+      `${ENVIRONMENT}/databases/${ID}/backups/${ID}/restore`,
       `${ENVIRONMENT}/secrets?x=1`,
     ])
       expect(acceptsLargeJson(request(path))).toBe(true);
@@ -34,6 +35,8 @@ describe('acceptsLargeJson', () => {
       request(`${ENVIRONMENT}/secrets`, 'POST', 'application/jsonp'),
       request(`${ENVIRONMENT}/secrets/TOKEN/remove`),
       request(`${ENVIRONMENT}/settings`),
+      request(`${ENVIRONMENT}/databases/${ID}/backups`),
+      request(`${ENVIRONMENT}/databases/${ID}/backups/${ID}/restore/x`),
       request(`${ENVIRONMENT}/applications/${ID}/repository-config`),
       request(`${ENVIRONMENT}/applications/${ID}/repository-config/preview/x`),
       request('/api/v1/auth/register'),

@@ -1,5 +1,10 @@
 import { create } from '@bufbuild/protobuf';
-import { type ActionRequest, ActionUpdateSchema, OperationState } from '@shipkeep/proto-ts';
+import {
+  type ActionRequest,
+  ActionUpdateSchema,
+  DatabaseEngine,
+  OperationState,
+} from '@shipkeep/proto-ts';
 import { Client } from 'pg';
 
 import { auditLog } from '../../testing/audit-log';
@@ -263,6 +268,55 @@ describe('the runs of a backup with PostgreSQL', () => {
     expect(await testsWaiting()).toEqual([id]);
     await admin.query('DELETE FROM backup_schedules');
     await admin.query("DELETE FROM shipkeep_jobs.job WHERE data->>'test' = 'true'");
+  });
+
+  it('gives the server of Redis the password of its administrator, until the copy ended', async () => {
+    const facts = {
+      architecture: 'amd64',
+      cpu_count: 4,
+      memory_bytes: 2 ** 33,
+      disk_free_bytes: 2 ** 37,
+      agent_version: '0.1.0',
+    };
+    await admin.query('UPDATE nodes SET facts = facts || $1::jsonb', [JSON.stringify(facts)]);
+    const made = await fixture
+      .post(`${fixture.environment}/databases`, 'owner', {
+        name: 'cache-db',
+        engine: 'redis',
+        cpuMillis: 100,
+        memoryBytes: 2 ** 29,
+      })
+      .expect(201);
+    const { id: cache } = made.body as { id: string };
+    await admin.query("UPDATE agent_actions SET state = 'failed' WHERE completed_at IS NULL");
+    await admin.query("UPDATE databases SET state = 'running'");
+    const of = async (database: string) => {
+      const asked = await fixture
+        .post(`${fixture.environment}/databases/${database}/backups`, 'owner', {})
+        .expect(201);
+      const { id } = asked.body as { id: string };
+      await run(id);
+      const [dump] = await serve();
+      const { rows } = await admin.query<{ key: string }>(
+        `SELECT a.idempotency_key AS key FROM agent_actions a
+         JOIN backups b ON b.action_id = a.id WHERE b.id = $1`,
+        [id],
+      );
+      const kept = await tenant(() =>
+        fixture.app
+          .get<AgentActionStore>(AGENT_ACTION_STORE, { strict: false })
+          .findByKey(fixture.organizationId, nodeId, rows[0].key),
+      );
+      await run(id);
+      return { dump, kept: Buffer.from(kept?.payload ?? []).toString('latin1') };
+    };
+    const { dump, kept } = await of(cache);
+    expect(dump.engine).toBe(DatabaseEngine.REDIS);
+    expect(dump.administratorPassword).toMatch(/^[0-9A-Za-z]{43}$/);
+    expect(kept).toContain('cache-db');
+    expect(kept).not.toContain(dump.administratorPassword);
+    expect((await of(databaseId)).dump.administratorPassword).toBe('');
+    await admin.query("UPDATE databases SET state = 'stopped' WHERE id = $1", [cache]);
   });
 
   it('keeps its random bytes encrypted, and no secret or address in what it records', async () => {

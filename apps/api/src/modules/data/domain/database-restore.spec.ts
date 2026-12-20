@@ -1,6 +1,6 @@
 import type { Backup } from '../../backups/domain/backup';
 
-import { databaseToRestore, setAside } from './database-restore';
+import { databaseToRestore, restoreRoomBytes, setAside } from './database-restore';
 
 const GiB = 2 ** 30;
 const backup = {
@@ -9,6 +9,7 @@ const backup = {
   cpuMillis: 2000,
   memoryBytes: 2 * GiB,
   diskBytes: 20 * GiB,
+  sizeBytes: 30 * GiB,
 } satisfies Partial<Backup>;
 const code = (work: () => unknown) => {
   try {
@@ -23,7 +24,11 @@ describe('the database a backup is restored into (ADR 0038, section 7)', () => {
   it('is as the backed up one was, but for what the person chose', () => {
     expect(databaseToRestore(backup, { name: 'orders-copy' })).toEqual({
       name: 'orders-copy',
-      ...backup,
+      engine: 'postgresql',
+      major: '17',
+      cpuMillis: 2000,
+      memoryBytes: 2 * GiB,
+      diskBytes: 20 * GiB,
       image: expect.stringMatching(/^postgres:17\./) as string,
     });
     expect(
@@ -32,6 +37,17 @@ describe('the database a backup is restored into (ADR 0038, section 7)', () => {
     expect(code(() => databaseToRestore(backup, { name: 'orders-copy', diskBytes: 1 }))).toBe(
       'invalid_database_size',
     );
+  });
+
+  it('has the disk for a backup of Redis twice, which its server checks again', () => {
+    const redis = { ...backup, engine: 'redis', major: '8.2', sizeBytes: 2 * GiB };
+    const least = 4 * GiB + 64 * 2 ** 20;
+    expect(restoreRoomBytes('redis', 2 * GiB)).toBe(least);
+    expect(restoreRoomBytes('mysql', 2 * GiB)).toBe(0);
+    const on = (diskBytes: number) =>
+      code(() => databaseToRestore(redis, { name: 'cache-copy', diskBytes }));
+    expect(on(least)).toBe('accepted');
+    expect(on(least - 1)).toBe('invalid_database_size');
   });
 
   it('never has an older version than the backup', () => {

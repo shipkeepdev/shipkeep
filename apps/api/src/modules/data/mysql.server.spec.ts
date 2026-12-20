@@ -144,6 +144,8 @@ describe('MySQL and MariaDB on a real server', () => {
         name,
         engine,
         major,
+        // Two engines with a copy each, and a restore beside one: CI's machines have four.
+        cpuMillis: 500,
         memoryBytes,
         diskBytes: 2 ** 30,
       });
