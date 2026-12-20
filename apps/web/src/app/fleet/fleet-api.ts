@@ -151,10 +151,16 @@ export class FleetApi extends WorkspaceApi {
       )
     ).token;
   }
-  async removeNode(organizationId: string, nodeId: string, confirmation: string): Promise<void> {
+  /** `volumes` names each volume the server stores, or it is refused (ADR 0038, section 8). */
+  async removeNode(
+    organizationId: string,
+    nodeId: string,
+    confirmation: string,
+    volumes: readonly string[],
+  ): Promise<void> {
     await this.execute(() =>
       this.client.POST('/api/v1/organizations/{organizationId}/nodes/{nodeId}/remove', {
-        body: { confirmation },
+        body: { confirmation, volumes: [...volumes] },
         params: { path: { organizationId, nodeId }, header: this.browser() },
       }),
     );

@@ -23,6 +23,7 @@ import {
   nodeLoads,
   type NodeView,
   type ReplacingRelease,
+  unrecordedVolumes,
   withVolumes,
 } from '../domain/placement';
 import type { Release } from '../domain/release';
@@ -153,6 +154,7 @@ export class PrismaPipelineStore implements PipelineStore {
         state: true,
         result: true,
         error: true,
+        completedAt: true,
         node: { select: { status: true } },
       },
       take: MAX_STEPS,
@@ -373,6 +375,7 @@ export class PrismaPipelineStore implements PipelineStore {
         releaseId: true,
         cpuMillis: true,
         memoryBytes: true,
+        release: { select: { config: true } },
       },
     });
     const volumes = await this.database.client.volume.findMany({
@@ -382,19 +385,32 @@ export class PrismaPipelineStore implements PipelineStore {
         sizeBytes: true,
         usedBytes: true,
         applicationId: true,
+        name: true,
         detachedAt: true,
       },
     });
+    const unrecorded = unrecordedVolumes(
+      rows.map(({ nodeId, applicationId, release }) => ({
+        nodeId,
+        applicationId,
+        config: release ? (release.config as unknown as ShipkeepConfig) : null,
+      })),
+      volumes,
+      replacing?.applicationId,
+    );
     return withVolumes(
       nodeLoads(
         rows.map((row) => ({ ...row, memoryBytes: Number(row.memoryBytes) })),
         replacing,
       ),
-      volumes.map(({ sizeBytes, usedBytes, ...volume }) => ({
-        ...volume,
-        sizeBytes: Number(sizeBytes),
-        usedBytes: usedBytes === null ? null : Number(usedBytes),
-      })),
+      [
+        ...volumes.map(({ sizeBytes, usedBytes, ...volume }) => ({
+          ...volume,
+          sizeBytes: Number(sizeBytes),
+          usedBytes: usedBytes === null ? null : Number(usedBytes),
+        })),
+        ...unrecorded,
+      ],
     );
   }
 }
@@ -410,6 +426,7 @@ export function outcome(row: {
   state: string;
   result: unknown;
   error: string | null;
+  completedAt?: Date | null;
 }): StepOutcome {
   const state = STEP_STATES.find((candidate) => candidate === row.state) ?? 'failed';
   const result =
@@ -430,6 +447,7 @@ export function outcome(row: {
     state,
     // A code, never the text: an action that did not end well has a reason, the others none.
     reason: UNSUCCESSFUL.has(state) ? actionReason(row.error) : null,
+    ...(row.completedAt ? { endedAt: row.completedAt } : {}),
     ...(typeof result['containerId'] === 'string' ? { containerId: result['containerId'] } : {}),
     ...(health ? { healthy: health['healthy'] === true } : {}),
     ...(task ? { exitCode: typeof task['exitCode'] === 'number' ? task['exitCode'] : 0 } : {}),
@@ -437,7 +455,23 @@ export function outcome(row: {
     ...(typeof digest === 'string' && /^sha256:[0-9a-f]{64}$/.test(digest)
       ? { imageDigest: digest }
       : {}),
+    ...sentArchive(nested('transfer')),
   };
+}
+
+/** Only one that can be: a backup is completed with these numbers, or not at all. */
+function sentArchive(
+  transfer: Record<string, unknown> | undefined,
+): { transfer: NonNullable<StepOutcome['transfer']> } | undefined {
+  if (!transfer) return undefined;
+  const { sizeBytes, sha256, parts } = transfer;
+  // 64-bit integers are text in the JSON form of a message.
+  const size = typeof sizeBytes === 'string' && /^[1-9][0-9]{0,15}$/.test(sizeBytes);
+  if (!size || !Number.isSafeInteger(Number(sizeBytes))) return undefined;
+  if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) return undefined;
+  if (typeof parts !== 'number' || !Number.isInteger(parts) || parts < 1 || parts > 10_000)
+    return undefined;
+  return { transfer: { sizeBytes: Number(sizeBytes), sha256, parts } };
 }
 
 function record<T>(value: unknown, keep: (entry: unknown) => T | undefined): Record<string, T> {

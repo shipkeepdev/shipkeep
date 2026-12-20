@@ -18,6 +18,14 @@ export interface StoredDatabase {
   readonly volume: { readonly usedBytes: number | null; readonly measuredAt: Date | null };
 }
 
+/** What a database's backups come to (ADR 0038, section 6). */
+export interface DatabaseBackups {
+  /** When its last backup that succeeded ended; null when none ever did. */
+  readonly lastSucceededAt: Date | null;
+  /** Its server may be copying it: what `copying` answers. */
+  readonly underway: boolean;
+}
+
 export interface DatabaseTransaction {
   runTenant<T>(organizationId: string, work: () => Promise<T>): Promise<T>;
 }
@@ -36,6 +44,15 @@ export interface DatabaseStore {
   list(target: DatabaseTarget): Promise<StoredDatabase[]>;
   /** Those of the environment with these names, however many it has. */
   named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]>;
+  /** Keeps its state as it is read from now on, until the transaction ends. */
+  lock(id: string): Promise<void>;
+  /**
+   * Whether its server may be copying it for a backup: it is then neither stopped nor changed. With
+   * `lock` first, no backup starts in between.
+   */
+  copying(id: string): Promise<boolean>;
+  /** Those of each of these databases. */
+  backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>>;
   /**
    * Moves the database from the state and operation it was read in; false when another change came
    * first. A new operation has its own number and time.
@@ -46,9 +63,17 @@ export interface DatabaseStore {
       readonly state: DatabaseState;
       readonly failure: string | null;
       readonly operation?: number;
+      /** Left out, they stay as they are. */
+      readonly image?: string;
+      readonly previousImage?: string | null;
+      readonly updateFailure?: string | null;
+      readonly rotationCuts?: boolean;
+      readonly rotationFailure?: string | null;
     },
     now: Date,
   ): Promise<boolean>;
+  /** Records that its server has the volume it runs on; its id the first time, then nothing. */
+  volumeMade(databaseId: string, now: Date): Promise<string | undefined>;
 }
 
 export interface LoginTarget {
@@ -60,12 +85,29 @@ export interface LoginTarget {
 export interface DatabaseLogin {
   readonly name: string;
   readonly password: Secret;
+  /** Since when containers are given it; null while the engine may not know it yet. */
+  readonly givenFrom: Date | null;
   /** Since when a rotation replaced it; null for the one in use. */
   readonly retiredAt: Date | null;
 }
+/** The login containers are given now. */
+export function inUse({ givenFrom, retiredAt }: DatabaseLogin): boolean {
+  return givenFrom !== null && retiredAt === null;
+}
 export const DATABASE_LOGINS = Symbol('DatabaseLogins');
 export interface DatabaseLoginStore {
-  add(target: LoginTarget, name: string, password: Secret, now?: Date): Promise<void>;
+  /** `pending`: kept until `give`, once the engine accepts it. */
+  add(
+    target: LoginTarget,
+    name: string,
+    password: Secret,
+    now?: Date,
+    pending?: boolean,
+  ): Promise<void>;
+  /** Containers get the pending login from now on; the one they got is retired. */
+  give(target: LoginTarget, now: Date): Promise<void>;
+  /** Deletes the login that was never given, or those the engine no longer accepts. */
+  forget(target: LoginTarget, which: 'pending' | 'retired'): Promise<void>;
   /** Every login the engine accepts, newest first. */
   list(target: LoginTarget): Promise<DatabaseLogin[]>;
 }

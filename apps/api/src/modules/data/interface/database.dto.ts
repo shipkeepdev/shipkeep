@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { USAGE_LEVELS, type UsageLevel, usageLevel } from '@shipkeep/domain';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -21,6 +22,8 @@ import {
   DATABASE_PORT,
   DATABASE_STATES,
   dataPath,
+  imageVersion,
+  newerImage,
   VOLUME_NAME,
 } from '../domain/database';
 import { ENGINES } from '../domain/engine-catalogue';
@@ -87,6 +90,17 @@ export class CreateDatabaseDto {
   serverId?: string;
 }
 
+export class RotatePasswordDto {
+  @ApiPropertyOptional({
+    description:
+      'After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after.',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  immediately?: boolean;
+}
+
 export class DatabaseServerDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
@@ -102,6 +116,24 @@ export class DatabaseContainerDto {
   state!: string | null;
   @ApiProperty({ type: String, nullable: true }) stopReason!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) observedAt!: string | null;
+}
+export class DatabaseBackupsDto {
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'When its last backup that succeeded ended, whatever failed since. Null: never backed up.',
+  })
+  lastSucceededAt!: string | null;
+  @ApiProperty({
+    description: 'Its server may be copying it: it is then neither stopped nor changed.',
+  })
+  underway!: boolean;
+}
+export class DatabaseUpdateDto {
+  @ApiProperty({ description: 'The minor version it brings.' }) version!: string;
+  @ApiProperty({ description: 'The official image, by tag and digest.' }) image!: string;
 }
 export class DatabaseVolumeDto {
   @ApiProperty() name!: string;
@@ -133,7 +165,7 @@ export class DatabaseDto {
   @ApiProperty({
     enum: DATABASE_STATES,
     description:
-      'creating, starting, restarting and stopping are under way. After failed, start tries again.',
+      'creating, starting, restarting, stopping, updating and rotating are under way; the database keeps running while it rotates. After failed, start tries again.',
   })
   state!: string;
   @ApiProperty({
@@ -142,12 +174,32 @@ export class DatabaseDto {
     description: 'Why the last operation failed, when the state is failed.',
   })
   failure!: string | null;
+  @ApiProperty({
+    type: DatabaseUpdateDto,
+    nullable: true,
+    description: 'The newer image of its version, to apply with update. Null when it runs it.',
+  })
+  update!: DatabaseUpdateDto | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Why the last update was undone: the database runs the image it had before.',
+  })
+  updateFailure!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'Why the last rotation of its password did not finish, with the applications concerned.',
+  })
+  rotationFailure!: string | null;
   @ApiProperty({ description: 'Its name on the private network of its environment, for life.' })
   address!: string;
   @ApiProperty({ type: 'integer' }) port!: number;
   @ApiProperty({ type: DatabaseServerDto }) server!: DatabaseServerDto;
   @ApiProperty({ type: DatabaseContainerDto }) container!: DatabaseContainerDto;
   @ApiProperty({ type: DatabaseVolumeDto }) volume!: DatabaseVolumeDto;
+  @ApiProperty({ type: DatabaseBackupsDto }) backup!: DatabaseBackupsDto;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
@@ -156,7 +208,8 @@ export class DatabaseListDto {
 }
 
 export function databaseDto(view: DatabaseView): DatabaseDto {
-  const { database, place, observed, address, volume } = view;
+  const { database, place, observed, address, volume, backup } = view;
+  const image = newerImage(database);
   return {
     id: database.id,
     name: database.name,
@@ -168,6 +221,9 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
     diskBytes: database.diskBytes,
     state: database.state,
     failure: database.failure,
+    update: image === null ? null : { version: imageVersion(image) ?? database.major, image },
+    updateFailure: database.updateFailure,
+    rotationFailure: database.rotationFailure,
     address,
     port: DATABASE_PORT,
     server: { id: place.nodeId, name: place.nodeName },
@@ -183,6 +239,10 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
       usedBytes: volume.usedBytes,
       measuredAt: volume.measuredAt?.toISOString() ?? null,
       usage: volume.usedBytes === null ? null : usageLevel(volume.usedBytes, database.diskBytes),
+    },
+    backup: {
+      lastSucceededAt: backup.lastSucceededAt?.toISOString() ?? null,
+      underway: backup.underway,
     },
     createdAt: database.createdAt.toISOString(),
     updatedAt: database.updatedAt.toISOString(),

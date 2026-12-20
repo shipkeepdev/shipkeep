@@ -83,6 +83,8 @@ export class ConfirmByName implements AfterViewInit, OnDestroy {
   readonly busy = input(false);
   /** The server asked to wait: the action is unavailable, but nothing is running. */
   readonly blocked = input(false);
+  /** Raised when what the action would do has changed: the name is asked for again. */
+  readonly revision = input(0);
   readonly confirmed = output<string>();
   readonly cancelled = output();
   protected readonly typed = signal('');
@@ -94,6 +96,7 @@ export class ConfirmByName implements AfterViewInit, OnDestroy {
     effect(() => {
       this.resourceName();
       this.typed.set('');
+      if (this.revision()) this.field().nativeElement.focus();
     });
   }
 
