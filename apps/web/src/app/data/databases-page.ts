@@ -31,6 +31,12 @@ interface Row {
   readonly link: readonly string[];
 }
 
+interface Answer {
+  readonly rows: readonly Row[];
+  /** There are more databases than one answer lists. */
+  readonly truncated: boolean;
+}
+
 /** How often the list is read again while an operation is under way. */
 const UNDERWAY_MS = 3_000;
 
@@ -157,9 +163,12 @@ export class DatabasesPage {
   private readonly shell = inject(ShellContext);
   protected readonly organizationId = computed(() => this.shell.organizationId() ?? '');
   protected readonly create = computed(() => ['/orgs', this.organizationId(), 'databases', 'new']);
-  protected readonly list = new Collection<Row>(() => this.read());
+  /** One answer, so that its rows and what it says of them always come from the same one. */
+  protected readonly list = new Collection<Answer>(async () => [await this.read()]);
+  private readonly answer = computed(() => this.list.items().at(0));
+  protected readonly truncated = computed(() => this.answer()?.truncated ?? false);
   protected readonly rows = computed(() =>
-    this.list.items().map((row) => {
+    (this.answer()?.rows ?? []).map((row) => {
       const { engine, major, volume, diskBytes } = row.database;
       return {
         ...row,
@@ -176,7 +185,6 @@ export class DatabasesPage {
       };
     }),
   );
-  protected readonly truncated = signal(false);
   private readonly wanted = signal<string | null>(null);
   /** The database whose backups show below: the one chosen, or the first. */
   protected readonly chosen = computed(() => {
@@ -205,11 +213,10 @@ export class DatabasesPage {
     this.wanted.set(database.id);
   }
 
-  private async read(): Promise<readonly Row[]> {
+  private async read(): Promise<Answer> {
     const organizationId = this.organizationId();
     const { items, truncated } = await this.api.everyDatabase(organizationId);
-    this.truncated.set(truncated);
-    return items.map((database) => {
+    const rows = items.map((database) => {
       const { project } = database;
       const environment = {
         organizationId,
@@ -223,5 +230,6 @@ export class DatabasesPage {
         link: databaseLink(environment, database.id),
       };
     });
+    return { rows, truncated };
   }
 }
