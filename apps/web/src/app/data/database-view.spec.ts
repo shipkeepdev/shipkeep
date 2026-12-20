@@ -78,11 +78,16 @@ describe('how applications reach a database', () => {
     expect(connectionUrl({ ...DATABASE, engine: 'redis', port: 6379 })).toBe(
       'redis://app:•••@pg-factures.production.lumen.internal:6379/0',
     );
+    // Its drivers would look for the set at an address that it has inside its container alone.
+    expect(connectionUrl({ ...DATABASE, engine: 'mongodb', port: 27017 })).toBe(
+      'mongodb://app:•••@pg-factures.production.lumen.internal:27017/app?directConnection=true',
+    );
     expect(configLines(DATABASE)).toBe('databases:\n  - ref: pg-factures\n    env: DATABASE_URL\n');
     // An application often has one beside its database: each gets its own variable.
     expect(configLines({ engine: 'redis', name: 'sessions' })).toBe(
       'databases:\n  - ref: sessions\n    env: REDIS_URL\n',
     );
+    expect(configLines({ engine: 'mongodb', name: 'catalogue' })).toContain('env: MONGODB_URI');
   });
 
   it('finds the applications whose configuration refers to it, with their variables', () => {

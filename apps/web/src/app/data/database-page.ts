@@ -84,6 +84,8 @@ interface Field {
   readonly value: string;
   readonly tag?: string;
   readonly action?: 'rotate';
+  /** Never cut, however long. */
+  readonly whole?: true;
 }
 
 /** 13 Database: one managed database (ADR 0038). */
@@ -255,7 +257,8 @@ export class DatabasePage {
         ];
       case 'connection':
         return [
-          { label: 'Internal URL', value: connectionUrl(database) },
+          // Its end matters, such as what the drivers of MongoDB must be told.
+          { label: 'Internal URL', value: connectionUrl(database), whole: true },
           { label: 'Address', value: database.address },
           { label: 'Port', value: String(database.port) },
           {

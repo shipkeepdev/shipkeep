@@ -400,7 +400,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M5.1g** The Databases pages and the CLI.
   - [x] **M5.1h** MariaDB and MySQL, with their dumps and restores (**action**).
   - [x] **M5.1i** Redis, the same (**action**).
-  - [ ] **M5.1j** MongoDB, the same (**action**).
+  - [x] **M5.1j** MongoDB, the same (**action**).
   - Acceptance: each engine created, connected from an app, restarted without data loss.
 - [ ] **M5.2 Backup targets and backups** (C + A + W, #229). Depends: M5.1d; M5.2a and M5.2b depend on nothing.
   - S3 targets tested on save; DB dumps and volume backups with client-side encryption; schedules and retention.

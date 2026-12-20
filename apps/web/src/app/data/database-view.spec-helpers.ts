@@ -76,6 +76,10 @@ export const ENGINES: readonly Engine[] = [
     dataMemoryPercent: 33,
     leastDiskPercent: 132,
   },
+  {
+    ...engine('mongodb', 'MongoDB', 'SSPL-1.0', 27017, 2 ** 30, '9.0', '8.0'),
+    minDiskBytes: 5 * 2 ** 30,
+  },
 ];
 
 /** A backup that succeeded last night, as the API answers it. */
