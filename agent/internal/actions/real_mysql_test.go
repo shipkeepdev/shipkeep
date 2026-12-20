@@ -11,7 +11,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -305,23 +304,13 @@ func TestRealMySQLAndMariaDBHaveExactlyTheLoginOfTheirSet(t *testing.T) {
 			// This one runs a statement that MySQL 9.7 cannot show in its own tables of sessions.
 			second := hold(dbPassword2, "SELECT LENGTH(_binary '\xffO\x13\x94\xe8"+strings.Repeat("\xff\xfe", 100_000)+"'), SLEEP(100);")
 			const leaked = "FakePasswordNew3333333333333333333333333333"
-			processes := make(chan string, 1)
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 			defer cancel()
-			go func() {
-				var seen string
-				for ctx.Err() == nil && !strings.Contains(seen, "--skip-column-names") {
-					var top struct{ Processes [][]string }
-					_ = agent.dockerCall(ctx, http.MethodGet, "/containers/"+id+"/top?"+url.Values{"ps_args": {"-eo pid,args"}}.Encode(), &top)
-					for _, process := range top.Processes {
-						seen += strings.Join(process, " ") + "\n"
-					}
-				}
-				processes <- seen
-			}()
+			asked := time.Now()
 			if update := configure("app", leaked); !succeeded(update) {
 				t.Fatalf("another password: %v", update)
 			}
+			commands := agent.commandsIn(ctx, id, asked)
 			for what, ended := range map[string]<-chan string{"a session from before the rotation": session, "a session of the leaked password": second, "another account's session": intruder} {
 				select {
 				case <-ended:
@@ -350,7 +339,7 @@ func TestRealMySQLAndMariaDBHaveExactlyTheLoginOfTheirSet(t *testing.T) {
 			}
 
 			// No password in what Docker shows or the server logged, whatever it logs.
-			shown := map[string]string{"arguments": <-processes}
+			shown := map[string]string{"arguments": commands}
 			var inspected json.RawMessage
 			if err := agent.dockerCall(ctx, http.MethodGet, "/containers/"+id+"/json", &inspected); err != nil {
 				t.Fatal(err)
