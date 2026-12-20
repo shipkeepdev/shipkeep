@@ -229,4 +229,18 @@ describe('Redis on a real server', () => {
       expect(text).not.toContain(password.expose());
     expect(inspected.HostConfig.PortBindings ?? {}).toEqual({});
   });
+
+  it('is given more memory, with the part that its data may fill, and keeps all it holds', async () => {
+    const before = await digest(database);
+    const size = { memoryBytes: 2 * MEMORY, diskBytes: 2 ** 31 };
+    await world.fixture.post(`${path(database)}/resize`, 'owner', size).expect(200);
+    const limit = dataMemoryBytes('redis', 2 * MEMORY);
+    expect(await becomes(database, 'running')).toMatchObject({
+      dataMemoryBytes: limit,
+      resizeFailure: null,
+    });
+    expect(await ask(database, ['INFO', 'memory'])).toContain(`maxmemory:${String(limit)}`);
+    expect(await digest(database)).toBe(before);
+    expect(await ask(database, ['SET', 'taken', '2'])).toBe('OK');
+  }, 400_000);
 });

@@ -33,9 +33,9 @@ export const RUN: readonly DatabaseStep[] = (Object.keys(STEPS) as DatabaseStep[
 );
 /** A new database that is to hold a backup takes it last, once its login can write there. */
 const RESTORE: readonly DatabaseStep[] = [...RUN, 'restore'];
-/** From the first step that stops something: what brings back the image an update replaced. */
+/** From the first step that stops something: what brings back what an update or a resize replaced. */
 export const REPLACE = RUN.slice(RUN.indexOf('stop'));
-/** The keys of those steps, which run with the image the database had before its update. */
+/** The keys of those steps, which run with the image and the limits the database had before. */
 const BACK = 'back:';
 
 /** How long an engine that starts, or recovers from a crash, has to accept connections. */
@@ -87,14 +87,14 @@ export type DatabaseDecision =
       readonly kind: 'ask';
       readonly step: DatabaseStep;
       readonly key: string;
-      /** With the image it ran before its update. */
+      /** As it was before its update, or its resize. */
       readonly previous?: true;
     }
   /** The operation ended: well, or with what went wrong. */
   | {
       readonly kind: 'settle';
       readonly failure: string | null;
-      /** Why an update did not hold: the database runs the image it had. */
+      /** Why an update or a resize did not hold: the database runs as it did before. */
       readonly undone?: string;
       /** Its volume may hold part of a backup: no other try starts on it. */
       readonly soiled?: true;
@@ -114,16 +114,18 @@ export function underway({ state }: StepOutcome): boolean {
 /**
  * The next thing a database's operation needs, as a pure function of what was observed: it resumes
  * after any restart. A step that fails ends the operation and undoes nothing: the next start or stop
- * begins again from whatever is on the server. An update alone is undone (ADR 0038, section 2): the
- * previous image runs again on the same volume, which every minor of a major reads.
+ * begins again from whatever is on the server. An update and a resize alone are undone (ADR 0038,
+ * section 2): the previous image, which every minor of a major can follow on one volume, or the
+ * previous limits run again.
  */
 export function planDatabase(context: DatabaseContext, now: Date): DatabaseDecision {
   const { state } = context;
   if (!isUnderway(state)) return { kind: 'done' };
+  const replaced = REPLACED[state];
   if (state !== 'stopping' && context.unfit?.sure && context.steps.size === 0) {
     const { why } = context.unfit;
-    // Nothing of an update was done: the database is as it was.
-    return state === 'updating'
+    // Nothing of it was done: the database is as it was.
+    return replaced
       ? { kind: 'settle', failure: null, undone: why }
       : { kind: 'settle', failure: why };
   }
@@ -131,7 +133,7 @@ export function planDatabase(context: DatabaseContext, now: Date): DatabaseDecis
   const forward = walk(context, state === 'stopping' ? ['stop'] : RUN, '', now);
   if (forward.kind !== 'ended') return forward;
   const { step, failure } = forward;
-  if (state !== 'updating' || step === null || failure === null) return { kind: 'settle', failure };
+  if (!replaced || step === null || failure === null) return { kind: 'settle', failure };
   if (!REPLACE.includes(step)) return { kind: 'settle', failure: null, undone: failure };
   const back = walk(context, REPLACE, BACK, now);
   if (back.kind === 'ask') return { ...back, previous: true };
@@ -140,11 +142,11 @@ export function planDatabase(context: DatabaseContext, now: Date): DatabaseDecis
     ? {
         kind: 'settle',
         failure: null,
-        undone: failure === NOT_READY ? NEWER_NOT_READY : failure,
+        undone: failure === NOT_READY ? replaced.notReady : failure,
       }
     : {
         kind: 'settle',
-        failure: `${failure} The previous version did not come back either: ${back.failure}`,
+        failure: `${failure} ${replaced.neither}: ${back.failure}`,
       };
 }
 
@@ -231,8 +233,22 @@ const round = (key: string): number => Number(/:r([0-9]+)$/.exec(key)?.[1] ?? 1)
 const SERVER_LOST =
   'The server stopped answering while it restored the backup. Try again once it is back: the restore begins again, in another volume.';
 const DID_NOT_ANSWER = 'The database did not accept connections within 10 minutes.';
-/** Of an update undone: the database runs again, and there is nothing to start. */
-const NEWER_NOT_READY = 'The newer version did not accept connections within 10 minutes.';
+/**
+ * The operations that are undone. `notReady` is said once the database runs again, so there is
+ * nothing to start; `neither`, when it does not run as it was either.
+ */
+const REPLACED: Partial<
+  Record<DatabaseState, { readonly notReady: string; readonly neither: string }>
+> = {
+  updating: {
+    notReady: 'The newer version did not accept connections within 10 minutes.',
+    neither: 'The previous version did not come back either',
+  },
+  resizing: {
+    notReady: 'With its new limits, the database did not accept connections within 10 minutes.',
+    neither: 'The database did not come back with its previous limits either',
+  },
+};
 export const NOT_READY =
   'The database did not accept connections within 10 minutes. It may still be recovering from a crash, or its data directory may be damaged: check its logs, then start it again.';
 

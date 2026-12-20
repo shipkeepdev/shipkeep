@@ -19,12 +19,19 @@ import {
   type Database,
   type DatabaseOperation,
   type DatabaseRequest,
+  type DatabaseSize,
   type DatabaseTarget,
+  isUnderway,
+  largerSize,
   newDatabase,
   newerImage,
   newPassword,
   nextLogin,
+  resizedTo,
   runsDatabases,
+  sameLimits,
+  sameSize,
+  sizeOf,
 } from '../domain/database';
 
 import { DatabaseCreation } from './database-creation';
@@ -98,7 +105,7 @@ export class DatabaseCommands {
     context: SecurityContext,
     target: DatabaseTarget,
     id: string,
-    operation: Exclude<DatabaseOperation, 'rotate' | 'delete'>,
+    operation: Exclude<DatabaseOperation, 'resize' | 'rotate' | 'delete'>,
     now = new Date(),
   ): Promise<DatabaseView> {
     return this.scoped(context, 'deploy.run', target, async () => {
@@ -128,6 +135,69 @@ export class DatabaseCommands {
         ...again,
       });
       await this.waker.wake(target.organizationId, id);
+      return this.found(target, id);
+    });
+  }
+
+  /**
+   * Gives a database another size, on its server (#814). Refused before anything stops when that
+   * server has no room for it. Other limits take another container, which its server makes after this
+   * answers, or with the next start of a database that does not run. The size of the disk is what
+   * the server keeps for it: it changes at once, and nothing stops for it. The size it has already
+   * changes nothing.
+   */
+  resize(
+    context: SecurityContext,
+    target: DatabaseTarget,
+    id: string,
+    change: Partial<DatabaseSize>,
+    now = new Date(),
+  ): Promise<DatabaseView> {
+    return this.scoped(context, 'deploy.run', target, async () => {
+      // One placement at a time per organization (SPEC 6): nothing else takes that room meanwhile.
+      await this.pipeline.lockPlacement(target.organizationId);
+      await this.store.lock(id);
+      const stored = await this.found(target, id);
+      const { database, place, volume } = stored;
+      if (beingReplaced(stored) || isUnderway(database.state)) throw databaseBusy(database.state);
+      if (place.nodeRemoved) throw SERVER_REMOVED();
+      const size = resizedTo(database, volume.usedBytes, change);
+      if (sameSize(database, size)) return stored;
+      const again = database.state === 'running' && !sameLimits(database, size);
+      if (again) {
+        if (await this.store.copying(id)) throw copyRunning();
+        await this.assertAgent(target.organizationId, place.nodeId);
+      }
+      await this.creation.assertRoom(stored, size, now);
+      // What the engine read once, with its first start, stays as it was.
+      const keeps = place.volumeMade && database.createdDiskBytes === null;
+      const next = {
+        size,
+        resizeFailure: null,
+        ...(keeps && size.diskBytes !== database.diskBytes
+          ? { createdDiskBytes: database.diskBytes }
+          : {}),
+        ...(again
+          ? {
+              state: ask(database.state, 'resize'),
+              failure: null,
+              operation: database.operation + 1,
+              previousSize: sizeOf(database),
+            }
+          : { state: database.state, failure: database.failure }),
+      };
+      if (!(await this.store.move(database, next, now))) throw databaseBusy();
+      // It may go back: until it has ended, nothing else takes the room of either.
+      await this.store.reserve(id, again ? largerSize(database, size) : size, now);
+      const { cpuMillis, memoryBytes, diskBytes } = database;
+      await this.publish(again ? 'resize_requested' : 'resized', context, database, now, {
+        from: database.state,
+        fromCpuMillis: cpuMillis,
+        fromMemoryBytes: memoryBytes,
+        fromDiskBytes: diskBytes,
+        ...size,
+      });
+      if (again) await this.waker.wake(target.organizationId, id);
       return this.found(target, id);
     });
   }
@@ -232,11 +302,11 @@ export class DatabaseCommands {
   }
 
   private publish(
-    what: `${DatabaseOperation | 'restore'}_requested`,
+    what: `${DatabaseOperation | 'restore'}_requested` | 'resized',
     context: SecurityContext,
     database: Database,
     now: Date,
-    payload: Record<string, string>,
+    payload: Readonly<Record<string, string | number>>,
   ): Promise<void> {
     return this.events.publish([
       createEvent({

@@ -36,6 +36,7 @@ import {
   RestoreBackupDto,
   RestoreInPlaceDto,
   DeleteDatabaseDto,
+  ResizeDatabaseDto,
   RotatePasswordDto,
 } from './database.dto';
 
@@ -218,6 +219,30 @@ export class DatabaseController {
   }
 
   /**
+   * Gives the database another size, on its server. Another CPU or memory makes its container again,
+   * on the same volume: its connections are cut, and it comes back as it was when it does not run so.
+   * Another disk changes what its server keeps for it, and nothing stops.
+   */
+  @Post(`${DATABASE}/resize`)
+  @HttpCode(200)
+  @RequireTenant('deploy.run', 'environment')
+  @AllowApiToken('deploy.run')
+  @ApiOkResponse({ type: DatabaseDto })
+  async resizeDatabase(
+    @Req() request: IdentityRequest,
+    @Param() path: DatabasePathDto,
+    @Body() { cpuMillis, memoryBytes, diskBytes }: ResizeDatabaseDto,
+  ): Promise<DatabaseDto> {
+    return databaseDto(
+      await this.databases.resize(resourceContext(request), target(path), path.databaseId, {
+        ...(cpuMillis === undefined ? {} : { cpuMillis }),
+        ...(memoryBytes === undefined ? {} : { memoryBytes }),
+        ...(diskBytes === undefined ? {} : { diskBytes }),
+      }),
+    );
+  }
+
+  /**
    * Gives the database a new password and deploys the applications that use it again. The old one
    * works until none of them has it, unless `immediately` is set.
    */
@@ -268,7 +293,7 @@ export class DatabaseController {
   private async operate(
     request: IdentityRequest,
     path: DatabasePathDto,
-    operation: Exclude<DatabaseOperation, 'rotate' | 'delete'>,
+    operation: Exclude<DatabaseOperation, 'resize' | 'rotate' | 'delete'>,
   ): Promise<DatabaseDto> {
     return databaseDto(
       await this.databases.operate(
