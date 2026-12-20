@@ -120,7 +120,7 @@ export class PrismaDatabaseStore implements DatabaseStore {
         s.skip_reason AS "skipReason",
         (SELECT t.retention FROM backup_targets t WHERE t.is_default) AS retention,
         (SELECT b.ended_at FROM backups b WHERE b.database_id = d.id AND b.state = 'succeeded'
-          ORDER BY b.ended_at DESC LIMIT 1) AS "lastSucceededAt",
+          AND b.deleted_at IS NULL ORDER BY b.ordinal DESC LIMIT 1) AS "lastSucceededAt",
         EXISTS (SELECT 1 FROM backups b WHERE b.database_id = d.id AND b.ended_at IS NULL
           AND b.state = ANY(${[...COPYING]}::text[])) AS underway
       FROM unnest(${[...ids]}::uuid[]) AS d(id)

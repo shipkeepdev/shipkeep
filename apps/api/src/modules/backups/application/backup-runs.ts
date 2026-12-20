@@ -14,6 +14,7 @@ import { type Backup, dumpKey, firstLine } from '../domain/backup';
 import { type BackupDecision, planBackup } from '../domain/backup-plan';
 import { archiveKey, PART_SIZE } from '../domain/backup-upload';
 
+import { BackupRemovals } from './backup-removals';
 import { backupEvent } from './backup-requests';
 import {
   BACKUP_ACTIONS,
@@ -55,6 +56,7 @@ export class BackupRuns {
     @Inject(BACKUP_ACTIONS) private readonly actions: BackupActions,
     @Inject(DATABASE_STORE) private readonly databases: DatabaseStore,
     @Inject(PIPELINE_STORE) private readonly pipeline: PipelineStore,
+    private readonly removals: BackupRemovals,
     private readonly operations: ExternalOperations,
     private readonly events: DomainEventBus,
   ) {}
@@ -86,7 +88,12 @@ export class BackupRuns {
 
   private async round(backupId: string, now: Date): Promise<Round> {
     const backup = await this.store.lock(backupId);
-    if (!backup || backup.endedAt) return { next: 'done' };
+    if (!backup) return { next: 'done' };
+    if (backup.endedAt) {
+      // Removed since: what its archive needs, which recovery also looks after.
+      const { deletedAt, operationId } = backup;
+      return { next: 'done', ...(deletedAt && operationId ? { operation: operationId } : {}) };
+    }
     // Its state does not change between here and the next attempt, which it must be running for.
     if (backup.state === 'waiting' && backup.databaseId)
       await this.databases.lock(backup.databaseId);
@@ -289,6 +296,8 @@ export class BackupRuns {
         ? { objectKey: backup.objectKey, sizeBytes: backup.sizeBytes, sha256: backup.sha256 }
         : {}),
     });
+    if (state === 'succeeded' && backup.scheduleId)
+      await this.removals.retain(backup.scheduleId, now);
     return { next: 'done', ...operation };
   }
 

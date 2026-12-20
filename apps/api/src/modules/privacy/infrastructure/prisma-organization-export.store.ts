@@ -288,6 +288,7 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
           sha256: true,
           createdAt: true,
           endedAt: true,
+          deletedAt: true,
         },
         orderBy: { id: 'asc' },
         take: limit,
@@ -297,6 +298,7 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
       sizeBytes: row.sizeBytes?.toString() ?? null,
       createdAt: iso(row.createdAt),
       endedAt: iso(row.endedAt),
+      deletedAt: iso(row.deletedAt),
     })),
   // Its identity on GitHub, never its private key, webhook secret or client secret (ADR 0031).
   github_app: async (client, organizationId, after) =>
