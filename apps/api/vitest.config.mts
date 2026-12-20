@@ -22,6 +22,7 @@ export default defineConfig(() => ({
     globals: true,
     environment: 'node',
     include: ['src/**/*.spec.ts'],
+    globalSetup: ['src/test-temp.ts'],
     setupFiles: ['src/test-setup.ts'],
     // These have their own configs (vitest.integration, vitest.browser and vitest.server).
     exclude: [
