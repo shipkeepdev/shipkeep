@@ -6,7 +6,7 @@ import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { CatalogBounds, CatalogStore } from '../application/catalog-store';
 import type { OrganizationRecord } from '../application/organization-store';
 
-import { organizationSuspension } from './prisma-organization-suspension.store';
+import { organizationSuspension } from '../domain/organization-suspension';
 import type {
   EnvironmentRecord,
   EnvironmentTarget,

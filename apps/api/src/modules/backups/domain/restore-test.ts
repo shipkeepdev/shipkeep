@@ -354,3 +354,39 @@ function reasonOf(step: TestStep, { state, reason }: StepOutcome): RestoreTestRe
   return known && stateOf(known) === 'failed' ? known : 'not_run';
 }
 const TOO_OLD: ReadonlySet<ActionReason> = new Set(['invalid_input', 'unsupported_action']);
+
+/** A restore test as its table stores it: its state, its reason and its sizes, as written. */
+export type StoredRestoreTest = Omit<
+  RestoreTest,
+  'state' | 'reason' | 'memoryBytes' | 'diskBytes' | 'expectedTables' | 'foundTables'
+> & {
+  readonly state: string;
+  readonly reason: string | null;
+  readonly memoryBytes: bigint | number;
+  readonly diskBytes: bigint | number;
+  readonly expectedTables: bigint | number | null;
+  readonly foundTables: bigint | number | null;
+  readonly ordinal?: unknown;
+};
+
+/** A stored restore test. A state the schema would refuse reads as skipped. */
+export function storedRestoreTest({ ordinal: _order, ...row }: StoredRestoreTest): RestoreTest {
+  return {
+    ...row,
+    // The column's CHECK holds the same list.
+    state: RESTORE_TEST_STATES.find((state) => state === row.state) ?? 'skipped',
+    reason: storedTestReason(row.reason),
+    memoryBytes: Number(row.memoryBytes),
+    diskBytes: Number(row.diskBytes),
+    expectedTables: row.expectedTables === null ? null : Number(row.expectedTables),
+    foundTables: row.foundTables === null ? null : Number(row.foundTables),
+  };
+}
+
+/** The last test of a database, from its stored row and the time its backup was asked. */
+export function lastTest({
+  backup,
+  ...row
+}: StoredRestoreTest & { readonly backup: { readonly createdAt: Date } }): RestoreTest & LastTest {
+  return { ...storedRestoreTest(row), backupAt: backup.createdAt };
+}

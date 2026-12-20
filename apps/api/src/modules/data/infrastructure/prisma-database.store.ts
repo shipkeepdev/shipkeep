@@ -11,9 +11,8 @@ import {
 } from '../../deployments/domain/observations';
 import { COPYING } from '../../backups/domain/backup';
 import { type BackupsRow, backupsOf } from '../../backups/domain/backups-row';
-import type { Restore } from '../../backups/domain/restore';
-import { storedRestore } from '../../backups/infrastructure/prisma-restore.store';
-import { LAST, lastTest } from '../../backups/infrastructure/prisma-restore-test.store';
+import { type Restore, storedRestore } from '../../backups/domain/restore';
+import { lastTest } from '../../backups/domain/restore-test';
 import type { DatabaseBackups, DatabaseStore, StoredDatabase } from '../application/ports';
 import {
   type Database,
@@ -173,7 +172,8 @@ export class PrismaDatabaseStore implements DatabaseStore {
     const tests = tested.length
       ? await this.unitOfWork.client.restoreTest.findMany({
           where: { backupId: { in: tested } },
-          include: LAST,
+          // When the backup each was made with was asked (`lastTest`).
+          include: { backup: { select: { createdAt: true } } },
         })
       : [];
     const last = new Map(tests.map((test) => [test.backupId, lastTest(test)]));
