@@ -324,7 +324,7 @@ describe('organization deletion against PostgreSQL', () => {
     const id = fixture.organizationId;
     const deletion = fixture.app.get(OrganizationDeletion);
     registry.repositoriesHeld.set(`${id}/kept`, new Set(['1']));
-    const listed = (await state()).deletion_requested_at;
+    const listed = (await state())?.deletion_requested_at;
     if (!listed) throw new Error('the organization is not being deleted');
     const { rows: purgeTimes } = await admin.query<{ purge_at: string }>(
       'SELECT purge_at::text FROM organizations WHERE id = $1',

@@ -142,7 +142,12 @@ describe('OrganizationDeletion.request', () => {
     await expect(request(setup({ state: null }).deletion)).rejects.toMatchObject({
       kind: 'not_found',
     });
-    const deleting = { slug: 'acme', deletionRequestedAt: NOW, purgeAt: new Date('2026-12-25') };
+    const deleting = {
+      slug: 'acme',
+      deletionRequestedAt: NOW,
+      purgeAt: new Date('2026-12-25'),
+      purgeStartedAt: null,
+    };
     await expect(request(setup({ state: deleting }).deletion)).rejects.toMatchObject({
       code: 'organization_deleting',
     });
