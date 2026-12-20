@@ -187,7 +187,10 @@ func TestRealPostgreSQLDumpRestoresElsewhere(t *testing.T) {
 					t.Error(err)
 				}
 			}
-			if update := dump(source); update.GetError() != "the storage refused the backup" || sessions() != "0" {
+			// This storage says it takes the part, then closes the connection on it: the agent does not
+			// always get to read why.
+			update := dump(source)
+			if why := update.GetError(); why != "the storage refused the backup" && why != "the storage does not answer" || sessions() != "0" {
 				t.Fatalf("an aborted upload: %v, %s sessions left", update, sessions())
 			}
 
@@ -211,7 +214,7 @@ func TestRealPostgreSQLDumpRestoresElsewhere(t *testing.T) {
 				}
 				shown["arguments"] = fmt.Sprint(top.Processes)
 			}
-			update := dump(source)
+			update = dump(source)
 			result := update.GetResult().GetTransfer()
 			if !succeeded(update) || result.GetParts() < 3 || sessions() != "0" {
 				t.Fatalf("update = %v", update)

@@ -192,4 +192,40 @@ describe('managed databases in Chromium', () => {
       await context.close();
     }
   });
+
+  it('creates one from New resource, after a refusal that names its server', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'creates-databases@example.com');
+      const place = await organization(page, 'atelier-creates');
+      await page.goto(`/orgs/${place.organizationId}/new`);
+      const card = page.getByText('Relational, SQL standard and extensible.').locator('..');
+      await card.getByRole('button', { name: 'Create' }).click();
+      await page.getByRole('heading', { name: 'New database', level: 1 }).waitFor();
+      await page.getByLabel('Name', { exact: true }).fill('pg-factures');
+      // More than the server has: 8 GiB.
+      await page.getByLabel('Memory (GiB)', { exact: true }).fill('64');
+      await readable(page);
+      const create = page.getByRole('button', { name: 'Create the database', exact: true });
+      await create.click();
+      const alert = page.getByRole('alert');
+      await alert.getByText('edge-1', { exact: true }).waitFor();
+      await alert.getByText('not enough free memory', { exact: true }).waitFor();
+      await readable(page);
+
+      await page.getByLabel('Memory (GiB)', { exact: true }).fill('1');
+      await create.focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('heading', { name: 'pg-factures', level: 1 }).waitFor();
+      await page.getByRole('status').getByText('creating', { exact: true }).waitFor();
+      // Its name is taken from now on.
+      await page.goto(`/orgs/${place.organizationId}/databases/new`);
+      await page.getByLabel('Name', { exact: true }).fill('pg-factures');
+      await create.click();
+      await alert.getByText('already has this name').waitFor();
+    } finally {
+      await context.close();
+    }
+  });
 });

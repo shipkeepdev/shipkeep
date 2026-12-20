@@ -104,11 +104,17 @@ export const FR: Readonly<Record<string, string>> = {
   '3 resources': '3 ressources',
   '3 s ago': 'il y a 3 s',
   '3 servers': '3 serveurs',
+  '3 to 40 lowercase letters, digits and hyphens, starting with a letter. It is part of its address, for life.':
+    'De 3 à 40 minuscules, chiffres et tirets, en commençant par une lettre. Il fait partie de son adresse, pour toujours.',
   '3. Start shipkeep-agent. It checks the fingerprint, enrolls, then deletes the token.':
     "3. Démarrez shipkeep-agent. Il vérifie l'empreinte, s'inscrit, puis supprime le jeton.",
+  'A database lives in an environment: create a project and an environment first.':
+    "Une base vit dans un environnement : créez d'abord un projet et un environnement.",
   'action deadline exceeded': "l'action n'a pas fini à temps",
   'action failed': "l'action a échoué",
   'action not supported by this agent': 'son agent ne connaît pas cette action',
+  'An application or a database of this environment already has this name. Choose another one.':
+    'Une application ou une base de cet environnement porte déjà ce nom. Choisissez-en un autre.',
   'An operation is under way.': 'Une opération est en cours.',
   'Another operation of this database is under way. Try again once it has ended.':
     'Une autre opération de cette base est en cours. Réessayez quand elle sera terminée.',
@@ -124,6 +130,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Choose where images come from': "Choisir d'où viennent les images",
   'Another admin becomes an owner, and you become an admin.':
     'Un autre admin devient propriétaire, et vous devenez admin.',
+  'Chosen automatically': 'Choisi automatiquement',
   closed: 'fermé',
   Connection: 'Connexion',
   'Copied.': 'Copié.',
@@ -140,14 +147,25 @@ export const FR: Readonly<Record<string, string>> = {
   'Find a page, project, environment, application, server or member':
     'Trouver une page, un projet, un environnement, une application, un serveur ou un membre',
   'Four steps. {done} of 4 done.': 'Quatre étapes. {done} sur 4 faites.',
+  'From {min} to {max}': 'De {min} à {max}',
   'From a shipkeep.yml with an image, in an environment of a project.':
     "Depuis un shipkeep.yml avec une image, dans un environnement d'un projet.",
   GiB: 'Gio',
   'Images built for your applications, kept in the registry of the control plane. At the limit, deployments that build wait until image retention frees space; rollbacks still work.':
     'Images construites pour vos applications, gardées dans le registre du plan de contrôle. À la limite, les déploiements qui construisent attendent que la rétention des images libère de la place ; les retours arrière fonctionnent toujours.',
   "In the application's shipkeep.yml": "Dans le shipkeep.yml de l'application",
+  'it cannot run this database': 'il ne peut pas faire tourner cette base',
+  "it cannot serve this environment's private network now":
+    "il ne peut pas servir le réseau privé de cet environnement pour l'instant",
   'It does not run: start it from the top of the page.':
     'Elle ne tourne pas : démarrez-la en haut de la page.',
+  'it has no private address left for this environment':
+    "il n'a plus d'adresse privée pour cet environnement",
+  'it is not ready: its agent does not answer': "il n'est pas prêt : son agent ne répond pas",
+  'It keeps the data, and the database stays on it.':
+    'Il garde les données, et la base reste dessus.',
+  'It runs on one of your servers, and only its environment reaches it.':
+    'Elle tourne sur un de vos serveurs, et seul son environnement la joint.',
   'Its administrator creates accounts and resets passwords, on the server that runs Shipkeep.':
     'Son administrateur crée les comptes et réinitialise les mots de passe, sur le serveur qui exécute Shipkeep.',
   'Keep them': 'Les garder',
@@ -161,12 +179,16 @@ export const FR: Readonly<Record<string, string>> = {
   'Logs today': 'Logs du jour',
   'Lowercase letters, digits and hyphens, starting with a letter.':
     'Lettres minuscules, chiffres et tirets, en commençant par une lettre.',
+  'Managed database': 'Base gérée',
+  'Managed database · official image': 'Base gérée · image officielle',
   'Managed databases on your servers, reached only from their own environment.':
     'Bases gérées sur vos serveurs, joignables seulement depuis leur environnement.',
   'Measured {time}': 'Mesuré le {time}',
+  'Memory (GiB)': 'Mémoire (Gio)',
   MiB: 'Mio',
   'Never shown: each application that refers to this database receives it.':
     'Jamais affiché : chaque application qui utilise cette base le reçoit.',
+  'New database': 'Nouvelle base de données',
   'New environment name': 'Nom du nouvel environnement',
   'New owner': 'Nouveau propriétaire',
   'No account, or a lost password? Ask the administrator of this installation.':
@@ -183,6 +205,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Install command': "Commande d'installation",
   'Copy the command': 'Copier la commande',
   'Command copied.': 'Commande copiée.',
+  'one of its volumes has grown past its size: it takes nothing new':
+    'un de ses volumes a dépassé sa taille : il ne prend plus rien de nouveau',
   'Only an owner can hand over ownership.': 'Seul un propriétaire peut transférer la propriété.',
   'Only owners and administrators of the organization manage registry credentials.':
     "Seuls les propriétaires et les administrateurs de l'organisation gèrent les identifiants de registre.",
@@ -214,6 +238,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Searching…': 'Recherche…',
   secret: 'secret',
   'See its logs': 'Voir ses logs',
+  'See the servers': 'Voir les serveurs',
   'See the volumes': 'Voir les volumes',
   'Servers enrolled in this organization. A removed server no longer counts.':
     'Serveurs enrôlés dans cette organisation. Un serveur retiré ne compte plus.',
@@ -244,6 +269,8 @@ export const FR: Readonly<Record<string, string>> = {
   'The last operation of this database failed: start it.':
     'La dernière opération de cette base a échoué : démarrez-la.',
   'The members could not be read. Try again.': "Les membres n'ont pas pu être lus. Réessayez.",
+  "The name of this environment, or its project's slug, cannot be part of an address: each starts with a letter and has at most 40 lowercase letters, digits and hyphens. Rename it, then create the database.":
+    "Le nom de cet environnement, ou le slug de son projet, ne peut pas faire partie d'une adresse : chacun commence par une lettre et a au plus 40 minuscules, chiffres et tirets. Renommez-le, puis créez la base.",
   'The next deployment that must pull a private image from this registry will fail. Containers that already run are not affected.':
     'Le prochain déploiement qui devra récupérer une image privée de ce registre échouera. Les conteneurs déjà en marche ne sont pas touchés.',
   'The one-command installer needs HTTPS and a production build. Set this server up by hand:':
@@ -565,6 +592,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Copy setup key': 'Copier la clé de configuration',
   'Could not copy. Select the text and copy it manually.':
     'Copie impossible. Sélectionnez le texte et copiez-le à la main.',
+  'CPU (cores)': 'CPU (cœurs)',
   Create: 'Créer',
   'Create API token': "Créer le jeton d'API",
   'Create a join token': "Créer un jeton d'adhésion",
@@ -581,6 +609,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Create project': 'Créer le projet',
   'Create projects': 'Créer des projets',
   'Create {name}-restore': 'Créer {name}-restore',
+  'Create the database': 'Créer la base',
   Created: 'Créée',
   'created at the next deployment': 'créé au prochain déploiement',
   'Created by': 'Créé par',
@@ -592,6 +621,7 @@ export const FR: Readonly<Record<string, string>> = {
   Critical: 'Critiques',
   'Current password': 'Mot de passe actuel',
   detached: 'détaché',
+  'Disk (GiB)': 'Disque (Gio)',
   DNS: 'DNS',
   'Daily 02:00 · 30 d retention': 'Quotidienne 02:00 · rétention 30 j',
   'Danger zone': 'Zone de danger',
@@ -945,6 +975,8 @@ export const FR: Readonly<Record<string, string>> = {
   'It is stopped. Starting it deploys again the version it ran before the stop.':
     "Elle est arrêtée. La démarrer redéploie la version qu'elle exécutait avant l'arrêt.",
   'It has no running replica.': "Elle n'a aucune réplique en marche.",
+  'its agent is too old to run databases':
+    'son agent est trop ancien pour faire tourner des bases : mettez-le à jour',
   'Its certificates are revoked and its agent is disconnected.':
     'Ses certificats sont révoqués et son agent est déconnecté.',
   'The volumes it stores have changed since you opened this. Read the list again, then type its name.':
@@ -960,6 +992,9 @@ export const FR: Readonly<Record<string, string>> = {
     'Ses certificats sont révoqués et son agent est déconnecté. Ses instances sans état sont replacées ailleurs. Action irréversible : tapez',
   'Its instances are rescheduled, then it leaves the fleet.':
     'Ses instances sont replacées puis il quitte la flotte.',
+  'Its password is made for it and never shown: the applications that refer to it receive it.':
+    "Son mot de passe est créé pour elle et jamais affiché : les applications qui l'utilisent le reçoivent.",
+  'its processor is neither amd64 nor arm64': "son processeur n'est ni amd64 ni arm64",
   'Its releases, deployments and domains are deleted with it. The audit log is kept.':
     "Ses versions, ses déploiements et ses domaines sont supprimés avec elle. Le journal d'audit est conservé.",
   'Its routes and replicas are removed, and their room on the servers is freed. Releases and history are kept; deploying starts it again.':
@@ -1101,9 +1136,12 @@ export const FR: Readonly<Record<string, string>> = {
   'No resources for “{q}”.': 'Aucune ressource pour « {q} ».',
   'No role is selected.': 'Aucun rôle sélectionné.',
   'No secrets yet.': 'Aucun secret.',
+  'No server can run this database:': 'Aucun serveur ne peut faire tourner cette base :',
   'No server connected yet': 'Aucun serveur connecté',
   'No server connected yet. Deployments cannot run until one is.':
     'Aucun serveur connecté. Les déploiements ne peuvent pas tourner sans lui.',
+  'No server runs databases yet: add one first.':
+    "Aucun serveur ne fait encore tourner de bases : ajoutez-en un d'abord.",
   'No server yet. Add one below.': 'Aucun serveur. Ajoutez-en un ci-dessous.',
   'no space left on the server': "il n'y a plus de place sur le serveur",
   'No token is selected.': 'Aucun jeton sélectionné.',
@@ -1116,6 +1154,10 @@ export const FR: Readonly<Record<string, string>> = {
     'Pas encore disponible : cette partie de Shipkeep est en construction.',
   'Not deployed yet.': 'Pas encore déployée.',
   'Not enabled': 'Non activé',
+  'not enough free CPU': 'pas assez de CPU libre',
+  'not enough free disk space, beside what its volumes may still take':
+    'pas assez de disque libre, en plus de ce que ses volumes peuvent encore prendre',
+  'not enough free memory': 'pas assez de mémoire libre',
   'nothing any more': 'plus rien',
   'Nothing has been recorded in this organization yet.':
     "Rien n'a encore été enregistré dans cette organisation.",

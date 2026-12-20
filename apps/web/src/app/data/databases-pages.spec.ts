@@ -29,11 +29,14 @@ describe('the Databases pages (ADR 0038)', () => {
   let sent: string[];
   let copied: string[];
   let database: Database;
+  /** What a POST that has no route of its own gets. */
+  let answer: ((request: Request) => Promise<Response>) | undefined;
 
   beforeEach(async () => {
     sent = [];
     copied = [];
     database = DATABASE;
+    answer = undefined;
     routes = {
       [`GET ${O}`]: () => json({ id: ORG, name: 'Atelier Nord', slug: 'atelier-nord', ...stamp }),
       [`GET ${O}/projects`]: () =>
@@ -75,6 +78,7 @@ describe('the Databases pages (ADR 0038)', () => {
           useValue: (request: Request) => {
             const call = `${request.method} ${new URL(request.url).pathname}`;
             if (request.method === 'POST') sent.push(call);
+            if (request.method === 'POST' && answer) return answer(request);
             return Promise.resolve(routes[call]?.() ?? json({}, 404));
           },
         },
@@ -231,5 +235,107 @@ describe('the Databases pages (ADR 0038)', () => {
     routes[`GET ${E}/databases/${DATABASE.id}`] = () => json({}, 404);
     await open(detail);
     expect(element().querySelector('h1')?.textContent).toContain('Database not found');
+  });
+
+  describe('creating one', () => {
+    const type = (id: string, value: string) => {
+      const field = element().querySelector<HTMLInputElement | HTMLSelectElement>(
+        `#database-${id}`,
+      );
+      if (!field) throw new Error(`no field ${id}`);
+      field.value = value;
+      field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input'));
+      field.dispatchEvent(new Event('blur'));
+    };
+    const alert = () =>
+      element().querySelector('form [role=alert]')?.textContent.replace(/\s+/g, ' ') ?? '';
+
+    it('sends what was chosen, and opens the page of the new database', async () => {
+      let body: unknown;
+      answer = (request) =>
+        request.json().then((value: unknown) => {
+          body = value;
+          return json({ ...DATABASE, state: 'creating' }, 201);
+        });
+      await open(`/orgs/${ORG}/databases/new?project=${PROJECT}&environment=${ENV}`);
+      // What the control plane takes when nothing is said.
+      for (const [id, value] of [
+        ['version', '18'],
+        ['server', ''],
+        ['cores', '1'],
+        ['memoryGib', '1'],
+        ['diskGib', '10'],
+      ])
+        expect(element().querySelector<HTMLInputElement>(`#database-${id}`)?.value).toBe(value);
+      type('name', 'pg-factures');
+      type('version', '17');
+      type('cores', '0.5');
+      type('memoryGib', '2');
+      await press('Create the database');
+      expect(sent).toEqual([`POST ${E}/databases`]);
+      expect(body).toEqual({
+        name: 'pg-factures',
+        engine: 'postgresql',
+        major: '17',
+        cpuMillis: 500,
+        memoryBytes: 2 * 2 ** 30,
+        diskBytes: 10 * 2 ** 30,
+      });
+      expect(element().querySelector('h1')?.textContent).toBe('pg-factures');
+    });
+
+    it('sends nothing the control plane would refuse, and says what it accepts', async () => {
+      await open(`/orgs/${ORG}/databases/new`);
+      type('name', 'Factures');
+      type('memoryGib', '0.1');
+      await press('Create the database');
+      expect(sent).toEqual([]);
+      for (const id of ['name', 'memoryGib'])
+        expect(element().querySelector(`#database-${id}`)?.getAttribute('aria-invalid')).toBe(
+          'true',
+        );
+    });
+
+    it('gives each server’s reason, then can be tried again at once', async () => {
+      const refuse = (code: string, servers: unknown) => {
+        answer = () =>
+          Promise.resolve(json({ code, detail: 'secret words', details: { servers } }, 409));
+      };
+      TestBed.inject(I18n).use('fr');
+      await open(`/orgs/${ORG}/databases/new`);
+      expect(text()).toContain('Mémoire (Gio)');
+      expect(text()).not.toContain('GiB');
+      type('name', 'pg-factures');
+      refuse('database_not_placed', [
+        { name: 'srv-par-1', reason: 'memory' },
+        { name: 'srv-fra-1', reason: 'agent_too_old' },
+      ]);
+      await press('Créer la base');
+      expect(alert()).toContain('Aucun serveur ne peut faire tourner cette base :');
+      expect(alert()).toMatch(/srv-par-1\s*pas assez de mémoire libre/);
+      expect(alert()).toMatch(/srv-fra-1\s*son agent est trop ancien/);
+      expect(element().querySelector('form [role=alert] a')?.getAttribute('href')).toBe(
+        `/orgs/${ORG}/servers`,
+      );
+      refuse('database_not_placed', []);
+      await press('Créer la base');
+      expect(alert()).toContain("ajoutez-en un d'abord");
+      // A reason this version does not know is not repeated.
+      refuse('database_not_placed', [{ name: 'srv-par-1', reason: '<b>full</b>' }]);
+      await press('Créer la base');
+      expect(alert()).not.toContain('full');
+      refuse('database_name_taken', undefined);
+      await press('Créer la base');
+      expect(alert()).toContain('porte déjà ce nom');
+      expect(alert()).not.toContain('secret words');
+      expect(sent).toHaveLength(4);
+    });
+
+    it('asks for an environment when there is none', async () => {
+      routes[`GET ${O}/projects`] = () => page([]);
+      await open(`/orgs/${ORG}/databases/new`);
+      expect(text()).toContain('create a project and an environment first');
+      expect(element().querySelector('form')).toBeNull();
+    });
   });
 });
