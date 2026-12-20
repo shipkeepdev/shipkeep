@@ -349,7 +349,8 @@ describe('a backup restored into a new database', () => {
     const backup = await backedUp();
     // Its target is not the default any more.
     await admin.query('UPDATE backup_targets SET is_default = false');
-    const other = await server(`edge-${uuidv7().slice(-6)}`);
+    // After `edge-1` by name, which breaks the tie between equal servers: the others stay there.
+    const other = await server(`other-${uuidv7().slice(-6)}`);
     const body = { environmentId: staging.id, serverId: other, major: '18', diskBytes: 30 * GiB };
     const database = await restored(backup, body);
     expect(database).toMatchObject({

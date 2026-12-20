@@ -68,8 +68,18 @@ export class VolumeSchedules implements OnModuleInit {
     const deployment = await this.deployments.byId(target.id);
     const release = deployment && (await this.pipeline.release(deployment.releaseId));
     if (!release) return;
+    await this.reconcile(organizationId, applicationId, release.config, now);
+  }
+
+  /** Each volume the application runs on gets the schedule `config` gives it, and a detached one none. */
+  async reconcile(
+    organizationId: string,
+    applicationId: string,
+    config: ShipkeepConfig,
+    now: Date,
+  ): Promise<void> {
     for (const { id, name, detachedAt } of await this.volumes.ofApplication(applicationId)) {
-      const wanted = detachedAt ? undefined : this.wanted(release.config, name, now);
+      const wanted = detachedAt ? undefined : this.wanted(config, name, now);
       await this.follow(organizationId, id, wanted, now);
     }
   }

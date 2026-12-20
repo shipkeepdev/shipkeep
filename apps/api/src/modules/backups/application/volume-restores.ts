@@ -69,6 +69,7 @@ import {
   type RestoreChange,
   type RestoreStore,
 } from './ports';
+import { VolumeSchedules } from './volume-schedules';
 
 /** The path of an application, as the API names it. */
 export interface RestoredApplication extends BackedUpEnvironment {
@@ -97,6 +98,7 @@ export class VolumeRestores implements RestoringVolumes, OnModuleInit {
     private readonly backups: BackupRestores,
     private readonly confirmations: ConfirmationVerifier,
     private readonly access: BackupAccess,
+    private readonly schedules: VolumeSchedules,
     private readonly events: DomainEventBus,
   ) {}
 
@@ -323,12 +325,17 @@ export class VolumeRestores implements RestoringVolumes, OnModuleInit {
     return this.store.change(restoreId, { actionId }, now);
   }
 
-  /** Every volume holds its backup: audited as `volume.restore_filled`, one for each. */
+  /** Every volume holds its backup. */
   async restored(deploymentId: string, now: Date): Promise<void> {
     const filled = (await this.store.ofDeployment(deploymentId)).filter(
       ({ endedAt, state }) => !endedAt && state === 'restoring',
     );
     await this.move(deploymentId, () => ({ state: 'switching' }), now);
+    await this.filled(deploymentId, filled, now);
+  }
+
+  /** Those whose server wrote the whole backup, audited as `volume.restore_filled`, one for each. */
+  private async filled(deploymentId: string, filled: readonly Restore[], now: Date): Promise<void> {
     await this.events.publish(
       filled.flatMap((restore) =>
         restore.volumeId
@@ -388,6 +395,17 @@ export class VolumeRestores implements RestoringVolumes, OnModuleInit {
       await this.keep(target.id, left, now);
       return;
     }
+    // Some may have been filled before another one failed: that is written down too.
+    const prefix = `d:${target.id}:data:`;
+    const steps = await this.pipeline.stepsUnder(prefix);
+    await this.filled(
+      target.id,
+      left.filter(
+        ({ state, volumeName }) =>
+          state === 'restoring' && steps.get(`${prefix}${volumeName}`)?.state === 'succeeded',
+      ),
+      now,
+    );
     const failure = deploymentFailed(type === 'deployment.cancelled');
     for (const { id, actionId } of left)
       await this.store.change(
@@ -422,8 +440,10 @@ export class VolumeRestores implements RestoringVolumes, OnModuleInit {
       now,
     );
     await this.succeeded(deploymentId, previous, now);
-    // As once draining succeeded: nothing mounts the previous one any more.
+    // As once draining succeeded: nothing mounts the previous one any more, and the one that serves is
+    // backed up as its configuration says.
     await this.applicationVolumes.detach(owner, release.config, SYSTEM_ACTOR, now);
+    await this.schedules.reconcile(organizationId, applicationId, release.config, now);
   }
 
   private publish(

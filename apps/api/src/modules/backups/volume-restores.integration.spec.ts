@@ -58,6 +58,8 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
   let here: string;
   let there: string;
   let count = 0;
+  /** The time of each pass of a deployment: a test that depends on the day sets it. */
+  let clock = () => new Date();
 
   beforeAll(async () => {
     fixture = await tenantHttpFixture([
@@ -86,6 +88,7 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
     await (fixture as typeof fixture | undefined)?.close();
   });
   beforeEach(async () => {
+    clock = () => new Date();
     await fixture.prisma.identityThrottle.deleteMany();
   });
 
@@ -210,10 +213,11 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
     });
   }
   const pass = (deploymentId: string) =>
-    fixture.app.get(DeploymentPipeline).run(fixture.organizationId, deploymentId);
+    fixture.app.get(DeploymentPipeline).run(fixture.organizationId, deploymentId, clock);
   /**
    * The servers do what they are asked, until nothing is left or `until` says to stop before an
-   * action. `refuse` makes one fail with an error.
+   * action. `refuse` makes one fail with an error, by its step, or by its
+   * whole key when several have the same step.
    */
   async function serve(
     deploymentId: string,
@@ -238,7 +242,7 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
           if (options.until === step) return { log, seen };
           log.push(step);
           worked = true;
-          const error = options.refuse?.[step];
+          const error = options.refuse?.[key] ?? options.refuse?.[step];
           await actions.record(
             identity,
             create(ActionUpdateSchema, {
@@ -331,7 +335,9 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
       'SELECT r.number FROM releases r JOIN deployments d ON d.release_id = r.id WHERE d.id = $1',
       [asked.deployment.id],
     );
-    const taken = `data-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${String(numbered[0]?.number)}`;
+    const at = new Date();
+    clock = () => at;
+    const taken = `data-${at.toISOString().slice(0, 10).replaceAll('-', '')}-${String(numbered[0]?.number)}`;
     await admin.query(
       `INSERT INTO volumes SELECT (json_populate_record(NULL::volumes, (to_json(v)::jsonb ||
          jsonb_build_object('id', $2::text, 'name', $3::text, 'docker_name', 'sk-test-taken',
@@ -584,6 +590,29 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
     ).toEqual(['data', 'cache'].map((name) => named(before, name).docker_name));
   });
 
+  it('writes down each volume that got its data, even when another one fails', async () => {
+    const app = await application();
+    const before = await volumes(app.id);
+    const given = {
+      data: await backedUp(app, named(before, 'data')),
+      cache: await backedUp(app, named(before, 'cache')),
+    };
+    const { deployment, restores: made } = (await ask(app, given)).body as Asked;
+    await serve(deployment.id, {
+      refuse: { 'data:cache': 'the archive is cut short, or was changed' },
+    });
+    expect((await restores(app.path)).map(({ state }) => state)).toEqual(['failed', 'failed']);
+    const filled = await auditLog().findMany({
+      where: {
+        action: 'volume.restore_filled',
+        targetId: { in: made.map(({ volumeId }) => volumeId ?? '') },
+      },
+    });
+    expect(filled.map(({ targetId: id }) => id)).toEqual([
+      made.find(({ volumeName }) => volumeName === 'data')?.volumeId,
+    ]);
+  });
+
   it('keeps the restored data once its release serves, however the deployment ends then', async () => {
     for (const end of ['cancelled', 'failed'] as const) {
       const app = await application();
@@ -611,6 +640,10 @@ describe('the restore of an application’s volumes with PostgreSQL', () => {
       ).toMatchObject({
         detached: true,
       });
+      // What the application runs on is backed up, and what it no longer mounts is not.
+      const { rows } = await admin.query('SELECT volume_id FROM backup_schedules');
+      expect(rows, end).toContainEqual({ volume_id: made[0].volumeId });
+      expect(rows, end).not.toContainEqual({ volume_id: named(before, 'data').id });
       // The next deployment runs on the restored data.
       const queued = await fixture.post(`${app.path}/deployments`, 'owner', {}).expect(201);
       const { seen } = await serve((queued.body as Asked).deployment.id);
