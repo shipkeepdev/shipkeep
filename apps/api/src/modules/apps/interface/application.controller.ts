@@ -12,10 +12,12 @@ import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { DurableIdempotency } from '../../identity/interface/durable-idempotency';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
 import { AllowWhileSuspended, RequireTenant } from '../../identity/interface/route-access';
+import { SessionHeaders } from '../../identity/interface/session-headers';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { ApplicationCommands } from '../application/application-commands';
 import { ApplicationReplayInterceptor } from './application-replay.interceptor';
 import { RepositoryConfigs } from '../application/repository-configs';
+import { RepositoryConnections } from '../application/repository-connections';
 import { EnvironmentClone } from '../application/environment-clone';
 import type { ApplicationTarget } from '../domain/application';
 
@@ -30,9 +32,11 @@ import {
   CreateApplicationDto,
   CreateGithubApplicationDto,
   DomainListDto,
+  OrganizationPathDto,
   RepositoryConfigChangeDto,
   RepositoryConfigDto,
   RepositoryConfigPreviewDto,
+  RepositoryConnectionListDto,
   UpdateApplicationConfigDto,
   WrittenConfigChangeDto,
 } from './application.dto';
@@ -51,6 +55,7 @@ export class ApplicationController {
     private readonly applications: ApplicationCommands,
     private readonly environments: EnvironmentClone,
     private readonly repositoryConfigs: RepositoryConfigs,
+    private readonly connections: RepositoryConnections,
   ) {}
   /**
    * A new environment with the same settings and a copy of each application's configuration, not
@@ -122,6 +127,52 @@ export class ApplicationController {
         branch: body.branch,
         configPath: body.configPath ?? 'shipkeep.yml',
       }),
+    );
+  }
+
+  /**
+   * The organization's Git applications and whether its GitHub App still reaches each (#844). For
+   * owners, who connect and replace the App: it names applications of every environment.
+   */
+  @Get(':organizationId/github-app/applications')
+  @RequireTenant('integration.manage', 'organization')
+  @ApiOkResponse({ type: RepositoryConnectionListDto })
+  async listRepositoryConnections(
+    @Req() request: IdentityRequest,
+    @Param() path: OrganizationPathDto,
+  ): Promise<RepositoryConnectionListDto> {
+    const { items, truncated } = await this.connections.list(
+      resourceContext(request),
+      path.organizationId,
+    );
+    return {
+      items: items.map((item) => ({
+        id: item.id,
+        name: item.name,
+        projectId: item.projectId,
+        projectName: item.projectName,
+        environmentId: item.environmentId,
+        environmentName: item.environmentName,
+        repository: item.repository,
+        branch: item.branch,
+        connected: item.connected,
+      })),
+      truncated,
+    };
+  }
+
+  /** Connects a Git application to the installation that reaches its repository now (#844). */
+  @Post(`${APPLICATIONS}/:applicationId/repository/connect`)
+  @HttpCode(200)
+  @RequireTenant('deploy.run', 'environment')
+  @SessionHeaders()
+  @ApiOkResponse({ type: ApplicationDto })
+  async connectRepository(
+    @Req() request: IdentityRequest,
+    @Param() path: ApplicationPathDto,
+  ): Promise<ApplicationDto> {
+    return applicationDto(
+      await this.connections.reconnect(resourceContext(request), target(path), path.applicationId),
     );
   }
 

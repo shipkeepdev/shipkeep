@@ -2,12 +2,15 @@ import { Module } from '@nestjs/common';
 
 import { JobsModule } from '../../platform/jobs/jobs.module';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
+import { ConfirmationsModule } from '../confirmations/confirmations.module';
 import { IdentityModule } from '../identity/identity.module';
 import { LegalModule } from '../legal/legal.module';
 import { REPOSITORY_SOURCE } from '../apps/application/ports';
 import { TenantAccessModule } from '../organizations/tenant-access.module';
 
 import { GithubAppCommands } from './application/github-app-commands';
+import { GithubAppConfirmationTarget } from './application/github-app-confirmation-target';
+import { GithubInstallations } from './application/github-installations';
 import { GithubRepositories } from './application/github-repositories';
 import { GithubSources } from './application/github-sources';
 import { GithubWebhooks } from './application/github-webhooks';
@@ -32,10 +35,12 @@ import { GithubWebhookController } from './interface/github-webhook.controller';
  * a Git application's configuration from its repository.
  */
 @Module({
-  imports: [IdentityModule, TenantAccessModule, JobsModule, LegalModule],
+  imports: [IdentityModule, TenantAccessModule, JobsModule, LegalModule, ConfirmationsModule],
   controllers: [GithubAppController, GithubWebhookController],
   providers: [
     GithubAppCommands,
+    GithubAppConfirmationTarget,
+    GithubInstallations,
     GithubRepositories,
     GithubSources,
     { provide: REPOSITORY_SOURCE, useExisting: GithubSources },

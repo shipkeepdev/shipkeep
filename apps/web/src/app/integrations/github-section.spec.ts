@@ -1,11 +1,17 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 
 import { IdentityRequestError } from '../identity/identity-api';
 import { ShellContext } from '../shell/shell-context';
 import { I18n } from '../ui/i18n';
 
-import { type GithubApp, GithubApi, type GithubRepositories } from './github-api';
+import {
+  type GithubApp,
+  GithubApi,
+  type GithubRepositories,
+  type RepositoryConnection,
+} from './github-api';
 import { GithubSection } from './github-section';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
@@ -31,9 +37,22 @@ const listing: GithubRepositories = {
   unreachable: [],
 };
 
+const billing: RepositoryConnection = {
+  id: '0190f5a8-7b1c-7e2d-8f3a-0000000000b1',
+  name: 'billing',
+  projectId: '0190f5a8-7b1c-7e2d-8f3a-0000000000b2',
+  projectName: 'Shop',
+  environmentId: '0190f5a8-7b1c-7e2d-8f3a-0000000000b3',
+  environmentName: 'production',
+  repository: 'acme-corp/billing',
+  branch: 'main',
+  connected: true,
+};
+
 function setup(options: {
   app?: GithubApp | null;
   role?: string;
+  connections?: RepositoryConnection[];
   repositories?: () => Promise<GithubRepositories>;
 }) {
   const api = {
@@ -45,10 +64,24 @@ function setup(options: {
         manifest: '{"name":"Shipkeep acme a1b2c3"}',
       }),
     ),
+    startReplacement: vi.fn(
+      (_organizationId: string, _app: GithubApp, _name: string, _where: unknown) =>
+        Promise.resolve({
+          url: 'https://github.com/settings/apps/new?state=def',
+          manifest: '{"name":"Shipkeep acme d4e5f6"}',
+        }),
+    ),
+    connections: vi.fn(() =>
+      Promise.resolve({ items: options.connections ?? [], truncated: false }),
+    ),
+    connectApplication: vi.fn((_organizationId: string, _application: RepositoryConnection) =>
+      Promise.resolve({}),
+    ),
   };
   TestBed.configureTestingModule({
     imports: [GithubSection],
     providers: [
+      provideRouter([]),
       { provide: GithubApi, useValue: api },
       { provide: ShellContext, useValue: { role: signal(options.role ?? 'owner') } },
     ],
@@ -170,5 +203,99 @@ describe('the Git sources of the integrations page', () => {
     page.button('Try again')?.click();
     await page.settle();
     expect(page.text()).toContain('acme-corp/billing');
+  });
+
+  describe('replacing the App (#844)', () => {
+    const type = (page: ReturnType<typeof setup>, name: string) => {
+      const field = page.root().querySelector<HTMLInputElement>('#confirm-name');
+      if (!field) throw new Error('no name to type');
+      field.value = name;
+      field.dispatchEvent(new Event('input'));
+    };
+
+    it('says what happens to the applications, and posts the manifest once the name is typed', async () => {
+      const submitted: HTMLFormElement[] = [];
+      vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(function (
+        this: HTMLFormElement,
+      ) {
+        submitted.push(this);
+      });
+      const page = setup({ app, connections: [billing] });
+      await page.settle();
+      page.button('Replace')?.click();
+      await page.settle();
+      expect(page.text()).toContain('Your applications keep running');
+      expect(page.text()).toContain('connect them again here: billing');
+      expect(page.text()).toContain('delete it there afterwards');
+      type(page, 'Shipkeep acme');
+      await page.settle();
+      expect(page.button('Replace it on GitHub')?.disabled).toBe(true);
+      type(page, app.name);
+      await page.settle();
+      page.button('Replace it on GitHub')?.click();
+      await page.settle();
+      expect(page.api.startReplacement).toHaveBeenCalledWith(ORG, app, app.name, { owner: 'user' });
+      expect(submitted.map((form) => form.action)).toEqual([
+        'https://github.com/settings/apps/new?state=def',
+      ]);
+    });
+
+    it('keeps the App when the owner turns back, and says why a replacement was refused', async () => {
+      const page = setup({ app });
+      page.api.startReplacement.mockRejectedValueOnce(
+        new IdentityRequestError(400, 0, { code: 'confirmation_rejected' }),
+      );
+      await page.settle();
+      page.button('Replace')?.click();
+      await page.settle();
+      expect(page.text()).toContain('No application is deployed from a repository.');
+      type(page, app.name);
+      await page.settle();
+      page.button('Replace it on GitHub')?.click();
+      await page.settle();
+      expect(page.text()).toContain('The App changed meanwhile.');
+      page.button('Keep it')?.click();
+      await page.settle();
+      expect(page.root().querySelector('#confirm-name')).toBeNull();
+    });
+
+    it('is offered to owners only, with what only they may read', async () => {
+      const page = setup({ app, role: 'admin' });
+      await page.settle();
+      expect(page.button('Replace')).toBeUndefined();
+      expect(page.api.connections).not.toHaveBeenCalled();
+    });
+
+    it('lists the applications to connect again, and connects one', async () => {
+      const site = { ...billing, id: billing.id.replace(/b1$/, 'c1'), name: 'site' };
+      const page = setup({
+        app,
+        connections: [
+          { ...billing, connected: false },
+          { ...site, connected: false },
+          { ...billing, id: billing.id.replace(/b1$/, 'd1'), name: 'docs' },
+        ],
+      });
+      await page.settle();
+      expect(page.text()).toContain('Applications to connect again');
+      expect(page.text()).not.toContain('docs');
+      const again = (name: string) =>
+        page.root().querySelector<HTMLButtonElement>(`button[aria-label="Connect ${name} again"]`);
+      again('billing')?.click();
+      await page.settle();
+      expect(page.api.connectApplication).toHaveBeenCalledWith(ORG, {
+        ...billing,
+        connected: false,
+      });
+      expect(again('billing')).toBeNull();
+      expect(page.text()).toContain('Connected again');
+      page.api.connectApplication.mockRejectedValueOnce(
+        new IdentityRequestError(400, 0, { code: 'github_repository_unavailable' }),
+      );
+      again('site')?.click();
+      await page.settle();
+      expect(page.text()).toContain('The GitHub App does not reach this repository');
+      expect(again('site')?.disabled).toBe(false);
+    });
   });
 });

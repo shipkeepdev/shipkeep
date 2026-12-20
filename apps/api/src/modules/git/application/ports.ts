@@ -10,13 +10,28 @@ import type {
   WrittenCommit,
 } from '../domain/github-api';
 import type { CreatedGithubApp, GithubAppMetadata } from '../domain/github-app';
-import type { DeliveryHeaders, InstallationChange, PushEvent } from '../domain/github-webhook';
+import type {
+  DeliveryHeaders,
+  InstallationChange,
+  InstallationRead,
+  PushEvent,
+  RecordedInstallation,
+} from '../domain/github-webhook';
 
 /** A manifest flow under way: the hashed state GitHub brings back, and who started it. */
 export interface GithubAppFlow {
   readonly stateHash: Uint8Array;
   readonly userId: string;
   readonly expiresAt: Date;
+  /** The App it replaces, whose name the owner typed; null for a first App. */
+  readonly replacesAppId: number | null;
+}
+
+/** The App a flow stored, and what it replaced. */
+export interface StoredGithubApp {
+  readonly app: GithubAppMetadata;
+  /** The App replaced, whose credentials are gone, and its installations in place until then. */
+  readonly replaced: (GithubAppMetadata & { readonly installations: readonly number[] }) | null;
 }
 
 export const GITHUB_APP_STORE = Symbol('GithubAppStore');
@@ -33,7 +48,9 @@ export interface GithubAppStore {
   activeInstallations(organizationId: string): Promise<number[]>;
   /**
    * Stores the App and ends its flow, if that flow is still the one whose state hashes to
-   * `stateHash`; false otherwise. The store encrypts the App's secrets.
+   * `stateHash`; undefined otherwise. The store encrypts the App's secrets. A flow that replaces
+   * an App deletes it first, its encrypted credentials with it, and marks its installations
+   * removed: GitHub gives the new App installations of its own.
    */
   create(
     organizationId: string,
@@ -41,7 +58,7 @@ export interface GithubAppStore {
     app: CreatedGithubApp,
     createdBy: string,
     now: Date,
-  ): Promise<GithubAppMetadata | undefined>;
+  ): Promise<StoredGithubApp | undefined>;
 }
 
 export const GITHUB_WEBHOOK_STORE = Symbol('GithubWebhookStore');
@@ -59,6 +76,19 @@ export interface GithubWebhookStore {
     bodySha256: Uint8Array,
     now: Date,
   ): Promise<boolean>;
+  /**
+   * The identifier of the organization's App, which stays its App until the transaction ends: a
+   * replacement waits. What an App sent or was asked is then never recorded under another (#844).
+   */
+  holdApp(organizationId: string): Promise<number | undefined>;
+  /**
+   * What is recorded of an installation, under the lock `applyInstallation` takes, until the
+   * transaction ends.
+   */
+  lockInstallation(
+    organizationId: string,
+    installationId: number,
+  ): Promise<RecordedInstallation | undefined>;
   /**
    * Applies an installation change under a lock per installation, inside the delivery's
    * transaction, recording an installation it did not know; a removal leaves a tombstone, even of
@@ -85,6 +115,16 @@ export const GITHUB_API = Symbol('GithubApi');
 /** GitHub's REST API, as the organization's App (ADR 0031). */
 export interface GithubApi {
   appJwt(appId: number, privateKey: Secret, now: Date): Secret;
+  /**
+   * An installation as GitHub describes it to the App the JWT is for (#844); undefined when it is
+   * not one of that App's.
+   */
+  installation(
+    jwt: Secret,
+    appId: number,
+    installationId: number,
+    now: Date,
+  ): Promise<InstallationRead | undefined>;
   /**
    * A token for an installation, scoped to what a call needs. Undefined when GitHub refuses the
    * repositories asked for: they are not, or no longer, in the installation.
