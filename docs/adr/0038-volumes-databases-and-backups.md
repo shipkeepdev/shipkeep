@@ -145,7 +145,7 @@ MySQL, MongoDB and a real S3 storage were not tried then. Their pull requests st
 
 ### 6. Backups
 
-**Where.** A _backup target_ is an S3-compatible bucket of the user's, set on the organization by its administrators. An environment uses the organization's default target or another one.
+**Where.** A _backup target_ is an S3-compatible bucket of the user's, set on the organization by its administrators. An environment uses the organization's default target or another one. (For now, every backup goes to the default one: choosing another per environment is #855.)
 
 - Saving it writes, reads back and deletes a small object, with one multipart upload, and names the permission that is missing.
 - HTTPS only, at a public address, checked by the control plane before it connects and by the agent before it dials. A storage on a private network needs the operator's setting and one in that agent's local configuration.

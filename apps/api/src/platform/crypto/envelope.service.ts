@@ -84,7 +84,7 @@ export class EnvelopeService implements OnModuleInit {
     }
     if (stored.kekVersion !== KEK_VERSION) {
       throw new Error(
-        `data key for ${scope} is wrapped with KEK version ${String(stored.kekVersion)}, expected ${String(KEK_VERSION)}; run the KEK rotation command`,
+        `data key for ${scope} is wrapped with KEK version ${String(stored.kekVersion)}, which this release does not know (it knows ${String(KEK_VERSION)})`,
       );
     }
     const dek = new Secret(unwrapDataKey(kek, stored.wrappedKey, scope, stored.kekVersion));
