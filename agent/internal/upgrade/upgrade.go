@@ -148,6 +148,11 @@ func ArchiveURL(version Version, arch string) (string, error) {
 	return releases + "v" + version.text + "/" + name, nil
 }
 
+// ControlPlaneBundleURL is where the control plane's bundle of a release is published.
+func ControlPlaneBundleURL(version Version) string {
+	return releases + "v" + version.text + "/shipkeep-control-plane_" + version.text + ".tar.gz"
+}
+
 // SignerIdentity is the certificate identity a release's signature must carry: the release
 // workflow, run for that version's tag.
 func SignerIdentity(version Version) string {

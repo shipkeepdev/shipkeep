@@ -629,11 +629,14 @@ message StopStatefulWorkloads {
   uint64 epoch = 1;
 }
 
-// Upgrade the control plane containers. Accepted only by the agent of the control-plane node.
+// Upgrade the control plane. Accepted only by the agent of its machine, which downloads the bundle of the
+// version from GitHub, checks its signature, and hands it to the machine's own upgrade service (ADR 0028).
+// The control plane is stopped meanwhile: the action is delivered again once it is back.
 message UpgradeControlPlane {
   string version = 1;
-  // Image references pinned by digest, keyed by component (api, postgres, registry, victorialogs, victoriametrics).
+  // Always empty: the signed bundle names its images, by digest. An agent refuses any.
   map<string, string> image_refs = 2;
+  // Of `shipkeep-control-plane_<version>.tar.gz`.
   CosignBundle cosign_bundle = 3;
 }
 
