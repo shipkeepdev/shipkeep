@@ -10506,6 +10506,12 @@
               "transfer_unsigned",
               "transfer_refused",
               "archive_too_large",
+              "restore_failed",
+              "restore_denied",
+              "database_not_empty",
+              "archive_missing",
+              "archive_replaced",
+              "archive_damaged",
               "unknown",
               null
             ],
@@ -11991,6 +11997,12 @@
               "transfer_unsigned",
               "transfer_refused",
               "archive_too_large",
+              "restore_failed",
+              "restore_denied",
+              "database_not_empty",
+              "archive_missing",
+              "archive_replaced",
+              "archive_damaged",
               "unknown",
               null
             ]
@@ -12133,6 +12145,12 @@
               "transfer_unsigned",
               "transfer_refused",
               "archive_too_large",
+              "restore_failed",
+              "restore_denied",
+              "database_not_empty",
+              "archive_missing",
+              "archive_replaced",
+              "archive_damaged",
               "unknown",
               null
             ],
@@ -12734,7 +12752,7 @@
         "type": "object",
         "properties": {
           "items": {
-            "description": "The fullest first, at most 200.",
+            "description": "The fullest first, at most 200, or 1,000 of one server.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OrganizationVolumeDto"
