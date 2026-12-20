@@ -9,7 +9,7 @@ import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
 import { I18n } from '../ui/i18n';
 
 import { type Database } from './database-api';
-import { BACKUP, DATABASE } from './database-view.spec-helpers';
+import { BACKUP, DATABASE, RESTORE } from './database-view.spec-helpers';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const PROJECT = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
@@ -458,8 +458,90 @@ describe('the Databases pages (ADR 0038)', () => {
       expect(text()).toContain('Only the first 200 databases are listed, by name.');
       expect(text()).toContain('no schedule');
       expect(element().querySelector('ul[aria-label="Backups"]')).toBeNull();
-      // Restoring does not exist yet: nothing promises it.
-      expect(text()).not.toContain('Restore');
+    });
+
+    it('restores the one chosen in the list, in the panel beside it', async () => {
+      const failed = { ...good, id: 'b4', state: 'failed', sizeBytes: null } as const;
+      const gone = { ...good, id: 'b5', destination: { ...good.destination, targetId: null } };
+      const other = { ...database, id: DATABASE.id.replace(/1$/, '2'), name: 'zz-archives' };
+      backups = [good, failed, gone];
+      routes[`GET ${O}/databases`] = () =>
+        json({ items: [placed(database), placed(other)], truncated: false });
+      routes[`GET ${E}/databases/${other.id}/backups`] = () => json({ items: [] });
+      await open(`/orgs/${ORG}/databases`);
+      const panel = () =>
+        element().querySelector('[aria-labelledby=restore-title]')?.textContent ?? '';
+      expect(panel()).toContain('Choose a backup');
+      // One that failed holds nothing, and nobody can read a storage that was removed.
+      const lines = [...element().querySelectorAll('ul[aria-label="Backups"] li')];
+      expect(lines.map((line) => line.textContent.includes('Restore'))).toEqual([
+        true,
+        false,
+        false,
+      ]);
+      await press('Restore');
+      expect(panel()).toContain('Backup of');
+      expect(button('Create pg-factures-restore')).toBeDefined();
+      // Given up and chosen again at once, before the page is drawn in between.
+      button('Cancel')?.click();
+      button('Restore')?.click();
+      await settle();
+      expect(button('Create pg-factures-restore')).toBeDefined();
+      element()
+        .querySelector<HTMLButtonElement>('button[aria-label="Backups of zz-archives"]')
+        ?.click();
+      await settle();
+      expect(panel()).toContain('Choose a backup');
+    });
+
+    it('restores one under its line, and opens the new database while it is filled', async () => {
+      const restored = {
+        ...database,
+        id: DATABASE.id.replace(/1$/, '9'),
+        name: 'pg-factures-restore',
+        state: 'restoring',
+        restore: RESTORE,
+      } as const;
+      routes[`GET ${E}/databases/${restored.id}`] = () => json(restored);
+      routes[`GET ${E}/bindings`] = () => json({ items: [], nextCursor: null });
+      routes[`POST ${E}/backups/${good.id}/restore`] = () => json(restored, 201);
+      await open(`${detail}?section=backups`);
+      const line = () => element().querySelector('ul[aria-label="Backups"] li');
+      // The destructive one steps back: an icon, after the one people come for.
+      expect(
+        [...(line()?.querySelectorAll('button') ?? [])].map((one) => one.textContent.trim()),
+      ).toEqual(['Restore', 'Delete']);
+      await press('Restore');
+      expect(line()?.querySelector('[aria-labelledby=restore-title]')).not.toBeNull();
+      await press('Delete');
+      expect(line()?.querySelector('[aria-labelledby=restore-title]')).toBeNull();
+      await press('Keep the backup');
+      await press('Restore');
+      await press('Create pg-factures-restore');
+      expect(sent).toEqual([`POST ${E}/backups/${good.id}/restore`]);
+      expect(element().querySelector('h1')?.textContent).toBe('pg-factures-restore');
+      expect(text()).toContain('being restored');
+      expect(text()).toContain('It is being filled with its backup');
+      expect(button('Restart')).toBeUndefined();
+    });
+
+    it('says in French that a restore failed, and what starting the database does', async () => {
+      TestBed.inject(I18n).use('fr');
+      database = {
+        ...database,
+        state: 'failed',
+        failure: 'The archive is not in the bucket.',
+        restore: {
+          ...RESTORE,
+          state: 'failed',
+          failure: 'The archive is not in the bucket.',
+          endedAt: hours(0.5),
+        },
+      };
+      await open(detail);
+      expect(alert()).toContain('La démarrer restaure sa sauvegarde de nouveau, depuis le début.');
+      expect(alert()).not.toContain('ses données');
+      expect(button('Démarrer')).toBeDefined();
     });
 
     it('makes one now, follows it and can give it up', async () => {
@@ -625,6 +707,13 @@ describe('the Databases pages (ADR 0038)', () => {
       expect(section()?.querySelectorAll('ul ul li')).toHaveLength(2);
       // Who does not administer the environment reads them, without a button that fails.
       expect(button('Delete')).toBeUndefined();
+      const restore = [...(section()?.querySelectorAll('button') ?? [])].find(
+        (one) => one.textContent.trim() === 'Restore',
+      );
+      restore?.click();
+      await settle();
+      expect(section()?.textContent).toContain('is created with its data');
+      expect(button('Create pg-ancienne-restore')).toBeDefined();
       routes[`GET ${E}/backups`] = () => json({}, 503);
       await open(`/orgs/${ORG}/servers`);
       await open(`/orgs/${ORG}/databases`);
