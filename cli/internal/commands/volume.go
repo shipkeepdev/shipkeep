@@ -191,23 +191,10 @@ func (a *App) volumeRemove(ctx context.Context, id string, args []string) error 
 func (a *App) followRemoval(ctx context.Context, api *client.Client, path, id, name string, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	every := a.PollEvery
-	if every <= 0 {
-		every = defaultPollEvery
-	}
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
+	reads := a.watch(api, path+"/volumes", "the deletion of volume "+name+": it goes on, and shipkeep volume list shows it")
 	for {
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("stopped waiting for the deletion of volume %s: it goes on, and shipkeep volume list shows it", name)
-		case <-ticker.C:
-		}
 		var volumes volumeList
-		if err := api.Do(ctx, "GET", path+"/volumes", nil, &volumes); err != nil {
-			if ctx.Err() != nil {
-				continue // The loop reports why waiting stopped.
-			}
+		if err := reads.next(ctx, &volumes); err != nil {
 			return err
 		}
 		var found *volume
