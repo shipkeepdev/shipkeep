@@ -35,11 +35,11 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON volumes TO shipkeep_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON backup_targets TO shipkeep_runtime;
 -- A backup is recorded and moves from state to state. Deleting one comes with retention (M5.2e).
 GRANT SELECT,INSERT,UPDATE ON backups TO shipkeep_runtime;
--- A managed database (ADR 0038), deleted like a volume by its own confirmed command (M5.1f), whose
--- grant comes with it. A login's password is never rewritten: a rotation adds a login, retires the
--- previous one and deletes it once the engine refuses it. The policy database_logins_delete_unused
--- keeps the one in use.
-GRANT SELECT,INSERT,UPDATE ON databases TO shipkeep_runtime;
+-- A managed database (ADR 0038), deleted like a volume by its own confirmed command: the policy
+-- databases_delete_confirmed keeps the others. A login's password is never rewritten: a rotation
+-- adds a login, retires the previous one and deletes it once the engine refuses it. The policy
+-- database_logins_delete_unused keeps the one in use.
+GRANT SELECT,INSERT,UPDATE,DELETE ON databases TO shipkeep_runtime;
 GRANT SELECT,INSERT,DELETE ON database_logins TO shipkeep_runtime;
 GRANT UPDATE (given_from, retired_at) ON database_logins TO shipkeep_runtime;
 -- A node's unknown certificate is refreshed in place, and goes once an administrator registers it.

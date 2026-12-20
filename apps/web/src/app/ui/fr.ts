@@ -1339,6 +1339,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Remove role of {email}': 'Retirer le rôle de {email}',
   'Remove server': 'Retirer le serveur',
   'Remove servers': 'Retirer des serveurs',
+  'Delete databases and their data': 'Supprimer des bases de données et leurs données',
   'Delete volumes and their data': 'Supprimer des volumes et leurs données',
   'Remove the server': 'Retirer le serveur',
   'Remove {email}': 'Retirer {email}',

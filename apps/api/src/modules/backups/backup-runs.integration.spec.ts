@@ -163,6 +163,7 @@ describe('the runs of a backup with PostgreSQL', () => {
       updateFailure: null,
       rotationCuts: false,
       rotationFailure: null,
+      rotationProblem: null,
       createdAt: at,
       updatedAt: at,
     };

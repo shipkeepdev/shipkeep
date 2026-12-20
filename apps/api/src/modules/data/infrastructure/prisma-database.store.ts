@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { ConflictError } from '@shipkeep/domain';
+import { ConflictError, Secret } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
 
+import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import { Prisma, type Volume } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import {
@@ -20,6 +21,7 @@ import {
   type DatabaseTarget,
   VOLUME_NAME,
 } from '../domain/database';
+import { rotationProblem } from '../domain/database-rotation';
 
 const MAX_LISTED = 200;
 const ROW = {
@@ -33,11 +35,15 @@ type AttachedVolume = Pick<Volume, 'dockerName' | 'usedBytes' | 'measuredAt' | '
 
 @Injectable()
 export class PrismaDatabaseStore implements DatabaseStore {
-  constructor(private readonly unitOfWork: PrismaUnitOfWork) {}
+  constructor(
+    private readonly unitOfWork: PrismaUnitOfWork,
+    private readonly envelope: EnvelopeService,
+  ) {}
 
   async create(database: Database, place: DatabasePlace): Promise<void> {
     const { client } = this.unitOfWork;
-    const { memoryBytes, diskBytes, ...columns } = database;
+    // A new database has had no rotation.
+    const { memoryBytes, diskBytes, rotationProblem: _, ...columns } = database;
     const { organizationId, projectId, environmentId, createdAt, updatedAt } = database;
     const insertion = client.database.createMany({
       data: { ...columns, memoryBytes: BigInt(memoryBytes), diskBytes: BigInt(diskBytes) },
@@ -132,11 +138,56 @@ export class PrismaDatabaseStore implements DatabaseStore {
         updateFailure: to.updateFailure,
         rotationCuts: to.rotationCuts,
         rotationFailure: to.rotationFailure,
+        rotationProblem:
+          to.rotationProblem === null ? Prisma.DbNull : (to.rotationProblem as object | undefined),
+        // Of the deletion that just ended, if any.
+        removalConfirmationEnc: null,
         updatedAt: now,
         ...(to.operation === undefined ? {} : { operation: to.operation, operationAt: now }),
       },
     });
     return moved.count === 1;
+  }
+
+  async keepConfirmation(database: Database, token: Secret): Promise<void> {
+    const removalConfirmationEnc = new Uint8Array(
+      await this.envelope.encryptFor(
+        scope(database),
+        purpose(database),
+        Buffer.from(token.expose(), 'utf8'),
+      ),
+    );
+    await this.unitOfWork.client.database.updateMany({
+      where: { id: database.id, state: 'deleting' },
+      data: { removalConfirmationEnc },
+    });
+  }
+
+  async confirmation(database: Database): Promise<Secret | undefined> {
+    const row = await this.unitOfWork.client.database.findFirst({
+      where: { id: database.id },
+      select: { removalConfirmationEnc: true },
+    });
+    if (!row?.removalConfirmationEnc) return undefined;
+    const token = await this.envelope.decryptFor(
+      scope(database),
+      purpose(database),
+      Buffer.from(row.removalConfirmationEnc),
+    );
+    return new Secret(token.toString('utf8'));
+  }
+
+  async delete(id: string, now: Date): Promise<void> {
+    const { volume, database } = this.unitOfWork.client;
+    const ran = await volume.findMany({
+      where: { databaseId: id, detachedAt: null },
+      select: { id: true },
+    });
+    const where = { id: { in: ran.map((one) => one.id) } };
+    // The row of a volume in use never goes (policy volumes_delete_detached).
+    await volume.updateMany({ where, data: { detachedAt: now, updatedAt: now } });
+    await volume.deleteMany({ where });
+    await database.deleteMany({ where: { id } });
   }
 
   async volumeMade(databaseId: string, now: Date): Promise<string | undefined> {
@@ -176,9 +227,16 @@ export class PrismaDatabaseStore implements DatabaseStore {
   }
 }
 
+function scope({ environmentId }: Database): string {
+  return `environment:${environmentId}`;
+}
+function purpose({ id }: Database): string {
+  return `database-deletion:${id}`;
+}
+
 /** Nothing while a database lacks its place: both are written with it, and go with it. */
 function stored(row: Row, volume: AttachedVolume | undefined): StoredDatabase[] {
-  const { allocations, memoryBytes, diskBytes, ...columns } = row;
+  const { allocations, memoryBytes, diskBytes, removalConfirmationEnc: _, ...columns } = row;
   const [allocation] = allocations as (Row['allocations'][number] | undefined)[];
   if (!allocation || volume === undefined) return [];
   const { observation, node } = allocation;
@@ -187,6 +245,7 @@ function stored(row: Row, volume: AttachedVolume | undefined): StoredDatabase[] 
       database: {
         ...columns,
         state: databaseState(row.state),
+        rotationProblem: rotationProblem(row.rotationProblem),
         memoryBytes: Number(memoryBytes),
         diskBytes: Number(diskBytes),
       },

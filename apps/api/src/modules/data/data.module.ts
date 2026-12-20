@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { JobsModule } from '../../platform/jobs/jobs.module';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
+import { ConfirmationsModule } from '../confirmations/confirmations.module';
 import { DeploymentsModule } from '../deployments/deployments.module';
 import { AgentActions } from '../fleet/application/agent-actions';
 import { FleetModule } from '../fleet/fleet.module';
@@ -10,6 +11,7 @@ import { TenantAccessModule } from '../organizations/tenant-access.module';
 
 import { ConnectionsModule } from './connections.module';
 import { DatabaseCommands } from './application/database-commands';
+import { DatabaseDeletion } from './application/database-deletion';
 import { DatabaseRuns } from './application/database-runs';
 import { DATABASE_ACTIONS, DATABASE_TRANSACTION, DATABASE_WAKER } from './application/ports';
 import { DatabaseQueue } from './infrastructure/database-queue';
@@ -22,6 +24,7 @@ import { DatabaseController } from './interface/database.controller';
     IdentityModule,
     TenantAccessModule,
     ConnectionsModule,
+    ConfirmationsModule,
     DeploymentsModule,
     FleetModule,
     JobsModule,
@@ -29,6 +32,7 @@ import { DatabaseController } from './interface/database.controller';
   controllers: [DatabaseController],
   providers: [
     DatabaseCommands,
+    DatabaseDeletion,
     { provide: DATABASE_TRANSACTION, useExisting: PrismaUnitOfWork },
     { provide: DATABASE_ACTIONS, useExisting: AgentActions },
     DatabaseQueue,
