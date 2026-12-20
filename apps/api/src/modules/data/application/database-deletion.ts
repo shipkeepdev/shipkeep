@@ -11,12 +11,7 @@ import type {
 } from '../../confirmations/application/ports';
 import type { ConfirmationRequest } from '../../confirmations/domain/confirmation-token';
 import { DatabaseApplications } from '../../deployments/application/database-applications';
-import {
-  PIPELINE_STORE,
-  type PipelineStore,
-  VOLUME_COPIES,
-  type VolumeCopies,
-} from '../../deployments/application/ports';
+import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
 import { observedStatus } from '../../fleet/domain/node';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import {
@@ -50,7 +45,6 @@ export class DatabaseDeletion implements ConfirmationTargetResolver, OnModuleIni
     @Inject(DATABASE_TRANSACTION) private readonly transaction: DatabaseTransaction,
     @Inject(DATABASE_WAKER) private readonly waker: DatabaseWaker,
     @Inject(PIPELINE_STORE) private readonly pipeline: PipelineStore,
-    @Inject(VOLUME_COPIES) private readonly copies: VolumeCopies,
     private readonly applications: DatabaseApplications,
     private readonly accounts: AccountMutationAuthority,
     private readonly access: TenantAccess,
@@ -108,9 +102,7 @@ export class DatabaseDeletion implements ConfirmationTargetResolver, OnModuleIni
           );
           assertDeletable({
             applications: await this.applications.using(database),
-            copying:
-              (await this.store.copying(id)) ||
-              (await this.copies.copying(organizationId, place.nodeId, place.volume, now)),
+            copying: await this.store.copying(id),
             server: place.nodeRemoved
               ? undefined
               : {

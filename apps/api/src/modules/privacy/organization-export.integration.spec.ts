@@ -3,7 +3,13 @@ import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
 import { auditLog } from '../../testing/audit-log';
-import { backupRow, backupScheduleRow, databaseRow, insertRow } from '../../testing/database-rows';
+import {
+  backupRow,
+  backupScheduleRow,
+  databaseRow,
+  insertRow,
+  restoreRow,
+} from '../../testing/database-rows';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import { IssueJoinToken } from '../fleet/application/issue-join-token';
@@ -160,11 +166,9 @@ describe('organization export against PostgreSQL', () => {
     // A backup of it, whose archive is in the organization's own bucket.
     const schedule = backupScheduleRow(database);
     await insertRow(admin, 'backup_schedules', schedule);
-    await insertRow(
-      admin,
-      'backups',
-      backupRow(database, { scheduled: true, schedule_id: schedule.id }),
-    );
+    const backup = backupRow(database, { scheduled: true, schedule_id: schedule.id });
+    await insertRow(admin, 'backups', backup);
+    await insertRow(admin, 'restores', restoreRow(backup, database));
     // The DPA its owner accepted for it (#711).
     await admin.query(
       `INSERT INTO legal_acceptances (id, user_id, organization_id, document, version, accepted_at)
@@ -376,6 +380,15 @@ describe('organization export against PostgreSQL', () => {
         endedAt: expect.any(String) as string,
         deletedAt: null,
       },
+    ]);
+    expect(byType('restore')).toEqual([
+      expect.objectContaining({
+        backupId: byType('backup')[0]?.['id'],
+        databaseId: byType('database')[0]?.['id'],
+        inPlace: false,
+        state: 'restoring',
+        failure: null,
+      }),
     ]);
     expect(byType('audit_event').map((event) => event['action'])).toEqual(
       expect.arrayContaining(['organization.created', 'secret.set', 'organization.exported']),
