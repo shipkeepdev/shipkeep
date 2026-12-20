@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { ActionKind } from '@shipkeep/proto-ts';
 
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import type { AgentAction, Prisma } from '../../../platform/prisma/generated/client';
@@ -99,6 +100,19 @@ export class PrismaAgentActionStore implements AgentActionStore {
     return row !== null;
   }
 
+  async unfinishedKind(
+    organizationId: string,
+    nodeId: string,
+    id: string,
+    now: Date,
+  ): Promise<string | undefined> {
+    const found = await this.database.client.agentAction.findFirst({
+      where: { organizationId, nodeId, id, state: { in: UNFINISHED }, deadline: { gt: now } },
+      select: { kind: true },
+    });
+    return found?.kind;
+  }
+
   async hasUnfinished(
     organizationId: string,
     nodeId: string,
@@ -118,6 +132,24 @@ export class PrismaAgentActionStore implements AgentActionStore {
     return found !== null;
   }
 
+  async unfinished(
+    organizationId: string,
+    nodeId: string,
+    kinds: readonly ActionKind[],
+    now: Date,
+  ): Promise<AgentActionRecord[]> {
+    const rows = await this.database.client.agentAction.findMany({
+      where: {
+        organizationId,
+        nodeId,
+        kind: { in: [...kinds] },
+        state: { in: UNFINISHED },
+        deadline: { gt: now },
+      },
+    });
+    return Promise.all(rows.map((row) => this.record(row)));
+  }
+
   async deliverable(
     organizationId: string,
     nodeId: string,
@@ -129,10 +161,12 @@ export class PrismaAgentActionStore implements AgentActionStore {
         nodeId,
         OR: [
           { state: { in: UNFINISHED }, deadline: { gt: now } },
-          // Expired, and the agent has not said how it ended: delivered for recovery only.
+          // Expired, and the agent has not said how it ended: delivered for recovery only. Setting
+          // a database's logins has nothing to undo, and its passwords are gone by then.
           {
             state: 'expired',
             error: null,
+            kind: { not: 'configureDatabase' },
             deadline: { gt: new Date(now.getTime() - RECOVERY_WINDOW_MS) },
           },
         ],

@@ -23,8 +23,9 @@ const DURATION_UNITS: ReadonlyMap<string, number> = new Map([
 /**
  * What the control plane can deploy (SPEC 2.2). The agent refuses a container above 256 CPUs or
  * 1 TiB, and Docker refuses a memory limit below 6 MiB. A disk budget is between 64 MiB and 1 TiB
- * (ADR 0022). `lib/config` holds the same numbers for
- * the Go validator; the shared fixtures keep the two in step.
+ * (ADR 0022), and the size a volume is declared with between 64 MiB and 16 TiB, what an ext4 disk
+ * holds (ADR 0038). `lib/config` holds the same numbers for the Go validator; the shared fixtures
+ * keep the two in step.
  */
 export const RESOURCE_RANGE = {
   maxCpuMillis: 256_000,
@@ -32,6 +33,8 @@ export const RESOURCE_RANGE = {
   maxMemoryBytes: 2 ** 40,
   minDiskBytes: 64 * 2 ** 20,
   maxDiskBytes: 2 ** 40,
+  minVolumeBytes: 64 * 2 ** 20,
+  maxVolumeBytes: 16 * 2 ** 40,
 } as const;
 
 /** `0.5` or `500m` as millicores, which may be a fraction; NaN when it is not a CPU amount. */
@@ -92,9 +95,34 @@ function volumeIssues(config: ShipkeepConfig): ConfigIssue[] {
         message: 'must be outside /proc, /sys, /dev, /etc, /run and /var/run',
       });
     else if (paths.has(path)) issues.push({ path: `${at}/path`, message: 'is already mounted' });
+    const size = volume.size === undefined ? undefined : sizeInBytes(volume.size);
+    if (
+      size !== undefined &&
+      !(size >= RESOURCE_RANGE.minVolumeBytes && size <= RESOURCE_RANGE.maxVolumeBytes)
+    )
+      issues.push({ path: `${at}/size`, message: 'must be between 64Mi and 16Ti' });
     names.add(volume.name);
     paths.add(path);
   }
+  return issues;
+}
+
+/**
+ * A variable has one source (ADR 0038): `env`, `secrets` or a database's connection string. Two of
+ * one name would leave it to the container to choose.
+ */
+function variableIssues(config: ShipkeepConfig): ConfigIssue[] {
+  const declared = new Map(Object.keys(config.env ?? {}).map((name) => [name, 'env']));
+  const issues: ConfigIssue[] = [];
+  const declare = (name: string, source: string, path: string) => {
+    const first = declared.get(name);
+    if (first) issues.push({ path, message: `is already declared in ${first}` });
+    else declared.set(name, source);
+  };
+  for (const [index, name] of (config.secrets ?? []).entries())
+    declare(name, 'secrets', `/secrets/${String(index)}`);
+  for (const [index, { env }] of (config.databases ?? []).entries())
+    declare(env, 'databases', `/databases/${String(index)}/env`);
   return issues;
 }
 
@@ -127,7 +155,7 @@ export function valueIssues(config: ShipkeepConfig): ConfigIssue[] {
       path: '/scale/replicas',
       message: 'must be 1 with volumes: two containers writing the same files would corrupt them',
     });
-  issues.push(...volumeIssues(config));
+  issues.push(...volumeIssues(config), ...variableIssues(config));
   // Every duration the deployment pipeline reads. A value it cannot count would fail there.
   const check = config.run?.healthcheck;
   const durations: readonly (readonly [string, string | undefined])[] = [

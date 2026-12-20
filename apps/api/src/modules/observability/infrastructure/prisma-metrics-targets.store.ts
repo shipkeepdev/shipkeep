@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { MetricsTargets } from '../application/ports';
+import type { EnvironmentTarget, MetricsTargets } from '../application/ports';
 import type { ActionOutput, ActionTarget } from '../domain/logs';
 import type { ContainerTarget, HostTarget } from '../domain/metrics';
 
@@ -30,6 +30,7 @@ export class PrismaMetricsTargets implements MetricsTargets {
         container: true,
         replica: true,
         application: { select: { id: true, projectId: true, environmentId: true } },
+        database: { select: { id: true, projectId: true, environmentId: true } },
       },
     });
     // A domain counts only when its application is placed on this node: a node never reports
@@ -49,20 +50,20 @@ export class PrismaMetricsTargets implements MetricsTargets {
         })
       : [];
     return {
-      // A database's container has no application to label its series and lines with (ADR 0038).
-      containers: placed.flatMap(({ application, ...row }) =>
-        application
-          ? [
-              {
-                container: row.container,
-                replica: row.replica,
-                applicationId: application.id,
-                projectId: application.projectId,
-                environmentId: application.environmentId,
-              },
-            ]
-          : [],
-      ),
+      containers: placed.flatMap(({ application, database, container, replica }) => {
+        const owner = application ?? database;
+        if (!owner) return [];
+        const { id, projectId, environmentId } = owner;
+        return [
+          {
+            container,
+            replica,
+            projectId,
+            environmentId,
+            ...(application ? { applicationId: id } : { databaseId: id }),
+          },
+        ];
+      }),
       hosts: domains.map((row) => ({
         hostname: row.hostname,
         applicationId: row.applicationId,
@@ -128,6 +129,15 @@ export class PrismaMetricsTargets implements MetricsTargets {
       select: { startedAt: true },
     });
     return row?.startedAt;
+  }
+
+  async databaseExists(target: EnvironmentTarget, databaseId: string): Promise<boolean> {
+    const { organizationId, projectId, environmentId } = target;
+    const database = await this.database.client.database.findFirst({
+      where: { organizationId, projectId, environmentId, id: databaseId },
+      select: { id: true },
+    });
+    return database !== null;
   }
 
   async nodeExists(organizationId: string, nodeId: string): Promise<boolean> {

@@ -21,7 +21,7 @@ export const PRIVATE_NETWORK_SETS_QUEUE = 'private-network-sets';
 
 /**
  * What can change the private network sets (ADR 0034): an environment's /27 or a container's
- * address given, a replica that starts, stops or goes, a deployment that moves an application to
+ * address given, a replica or a database that starts, stops or goes, a deployment that moves an application to
  * new replicas, a server that joins or leaves the mesh or whose agent can now take sets, and a
  * server that holds a version above the organization's. A server that reports a new version may
  * free what was released: the sets a run sends change that version, but the run it queues finds
@@ -33,6 +33,7 @@ export const PRIVATE_NETWORK_CHANGES = new Set([
   'container_address.assigned',
   'allocation.observed',
   'application.deleted',
+  'database.deleted',
   'deployment.advanced',
   'deployment.failed',
   'deployment.cancelled',

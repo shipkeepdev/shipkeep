@@ -64,6 +64,8 @@ const WHILE_SUSPENDED: ReadonlySet<ActionKind> = new Set<ActionKind>([
   'configurePeers',
   'configurePrivateNetwork',
 ]);
+/** The actions that read or write a whole volume, which is not removed meanwhile. */
+const COPIES: readonly ActionKind[] = ['backupVolume', 'restoreVolume'];
 /** Largest history page; callers may ask for one more row to learn whether another page exists. */
 export const MAX_HISTORY_PAGE = 100;
 /** Most actions one deployment's timeline lists; callers may ask for one more. */
@@ -111,6 +113,11 @@ export class AgentActions {
        * ADR 0028): `node_busy` otherwise. Every admission locks the node, so the check holds.
        */
       exclusive?: boolean;
+      /**
+       * A step of an operation already under way, such as a database's: like a deployment's, it
+       * goes on while the organization is suspended.
+       */
+      underway?: boolean;
     },
     now = new Date(),
   ): Promise<{ id: string; created: boolean }> {
@@ -127,7 +134,7 @@ export class AgentActions {
     )
       throw new InvalidInputError('invalid_agent_action', 'Invalid agent action request.');
     return this.transaction.runTenant(input.organizationId, async () => {
-      if (!input.origin && !WHILE_SUSPENDED.has(kind))
+      if (!input.origin && !input.underway && !WHILE_SUSPENDED.has(kind))
         await this.suspensions.assertNotSuspended(input.organizationId);
       // One admission at a time per node: an exclusive one sees every action admitted before it.
       if (!(await this.nodes.lockForAdmission(input.organizationId, input.nodeId)))
@@ -182,6 +189,26 @@ export class AgentActions {
         this.event('queued', record, input.actor, { idempotencyKey: record.idempotencyKey }),
       ]);
       return { id: record.id, created: true };
+    });
+  }
+
+  /**
+   * Whether the node copies this volume now, to a bucket or from one. Runs inside the caller's
+   * `runTenant`, with the volume's row locked: what asks for a copy locks it too.
+   */
+  async copying(
+    organizationId: string,
+    nodeId: string,
+    volume: string,
+    now: Date,
+  ): Promise<boolean> {
+    const copies = await this.store.unfinished(organizationId, nodeId, COPIES, now);
+    return copies.some(({ payload }) => {
+      const { action } = fromBinary(ActionRequestSchema, payload);
+      return (
+        (action.case === 'backupVolume' || action.case === 'restoreVolume') &&
+        action.value.volume === volume
+      );
     });
   }
 
@@ -275,6 +302,27 @@ export class AgentActions {
     return entries.map(actionView);
   }
 
+  /**
+   * Ends the node's actions past their deadline: no agent starts one any more. Every stream of the
+   * node does it first; whoever waits for an action does too, since a server that is away opens
+   * none. Runs inside the caller's `runTenant`.
+   */
+  async expireOverdue(organizationId: string, nodeId: string, now: Date): Promise<void> {
+    const expired = await this.store.expire(organizationId, nodeId, now);
+    for (const record of expired) await this.forgetSecrets(record);
+    if (expired.length)
+      await this.events.publish(
+        expired.map((record) =>
+          this.event(
+            'expired',
+            record,
+            { kind: 'system' },
+            { idempotencyKey: record.idempotencyKey },
+          ),
+        ),
+      );
+  }
+
   /** Unfinished actions of the node not yet sent on this stream; overdue ones expire first. */
   async deliverable(
     identity: NodeIdentity,
@@ -282,18 +330,7 @@ export class AgentActions {
     now = new Date(),
   ): Promise<ActionRequest[]> {
     return this.transaction.runTenant(identity.organizationId, async () => {
-      const expired = await this.store.expire(identity.organizationId, identity.nodeId, now);
-      if (expired.length)
-        await this.events.publish(
-          expired.map((record) =>
-            this.event(
-              'expired',
-              record,
-              { kind: 'system' },
-              { idempotencyKey: record.idempotencyKey },
-            ),
-          ),
-        );
+      await this.expireOverdue(identity.organizationId, identity.nodeId, now);
       const records = await this.store.deliverable(identity.organizationId, identity.nodeId, now);
       return records
         .filter((record) => !sent.has(record.id))
@@ -337,6 +374,7 @@ export class AgentActions {
           identity.nodeId,
           sanitizeFacts(factsFromProto(update.result.result.value)),
         );
+      if (changed && isTerminalAction(changed.state)) await this.forgetSecrets(changed);
       if (changed && isTerminalAction(changed.state))
         await this.events.publish([
           this.event(
@@ -352,6 +390,31 @@ export class AgentActions {
           ),
         ]);
     });
+  }
+
+  /**
+   * Takes the passwords out of a `ConfigureDatabase` that has ended, and the random bytes out of a
+   * `DumpDatabase`, in the transaction that ends it (ADR 0038, sections 4 and 6): the queue keeps
+   * its history, encrypted, and no secret with it. An expired `ConfigureDatabase` is not sent
+   * again, since it has nothing to undo (`deliverable`); an expired dump is, as it was.
+   */
+  private async forgetSecrets(record: AgentActionRecord): Promise<void> {
+    if (record.kind !== 'configureDatabase' && record.kind !== 'dumpDatabase') return;
+    const request = fromBinary(ActionRequestSchema, record.payload);
+    if (request.action.case === 'configureDatabase')
+      for (const login of request.action.value.logins) login.password = '';
+    else if (
+      request.action.case === 'dumpDatabase' &&
+      request.action.value.s3Target &&
+      record.state !== 'expired'
+    )
+      request.action.value.s3Target.firstLine = '';
+    else return;
+    await this.store.replacePayload(
+      record.organizationId,
+      record.id,
+      toBinary(ActionRequestSchema, request),
+    );
   }
 
   private event(

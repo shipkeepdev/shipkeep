@@ -1,5 +1,6 @@
 import {
   applicationQueries,
+  databaseQueries,
   organizationQueries,
   organizationTotals,
   exposition,
@@ -88,6 +89,32 @@ describe('validMeasures', () => {
 });
 
 describe('samples', () => {
+  it("labels a managed database's series with the database (ADR 0038)", () => {
+    const [sample] = samples(
+      { node: undefined, containers: [container], hosts: [] },
+      { organizationId: 'o1', nodeId: 'n1' },
+      [
+        {
+          container: container.name,
+          replica: 0,
+          projectId: PROJECT,
+          environmentId: ENV,
+          databaseId: 'd1',
+        },
+      ],
+      [],
+    );
+    expect(sample.labels).toEqual({
+      organization_id: 'o1',
+      node_id: 'n1',
+      project_id: PROJECT,
+      environment_id: ENV,
+      database_id: 'd1',
+      replica: '0',
+      container: container.name,
+    });
+  });
+
   it('labels every sample from the node and the targets the control plane found', () => {
     const out = samples(
       measures(),
@@ -141,6 +168,15 @@ describe('queries', () => {
       `sum(rate(shipkeep_container_cpu_seconds_total{organization_id="${ORG}",application_id="${APP}"}[120s]))`,
     );
     expect(nodeQueries(ORG, NODE, '7d').cpu).toContain('[1800s]');
+  });
+
+  it('filter on a managed database alone for its charts', () => {
+    const where = `{organization_id="${ORG}",database_id="${APP}"}`;
+    expect(databaseQueries(ORG, APP, '1h')).toEqual({
+      cpu: `sum(rate(shipkeep_container_cpu_seconds_total${where}[120s]))`,
+      memory: `sum(shipkeep_container_memory_used_bytes${where})`,
+    });
+    expect(() => databaseQueries(ORG, 'x"} or {', '1h')).toThrow();
   });
 
   it('cover the whole organization, or only the environments given', () => {

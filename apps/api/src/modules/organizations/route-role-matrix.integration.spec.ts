@@ -1,8 +1,10 @@
 import { ModulesContainer, Reflector } from '@nestjs/core';
 import { allowsTenantAction } from '@shipkeep/domain';
+import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
 import { auditLog } from '../../testing/audit-log';
+import { backupRow, databaseRow, insertRow } from '../../testing/database-rows';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { routeInventory, type RouteRow } from '../../testing/route-inventory';
 import { tenantHttpFixture } from '../../testing/tenant-http';
@@ -21,13 +23,38 @@ describe('registered tenant routes for every role', () => {
   let fixture: Awaited<ReturnType<typeof tenantHttpFixture>>;
   let applicationId: string;
   let deploymentId: string;
+  let databaseId: string;
+  let backupId: string;
   // A real server: its GET routes (metrics) answer 200 only for a server of the organization.
   let nodeId: string;
   const tokenId = uuidv7();
 
   beforeAll(async () => {
     fixture = await tenantHttpFixture();
-    nodeId = await enrollTestNode(fixture, { facts: { hostname: 'edge-matrix.example.com' } });
+    nodeId = await enrollTestNode(fixture, {
+      facts: {
+        hostname: 'edge-matrix.example.com',
+        architecture: 'amd64',
+        cpu_count: 4,
+        memory_bytes: 8 * 2 ** 30,
+      },
+    });
+    const database = await fixture
+      .post(`${fixture.environment}/databases`, 'owner', {
+        name: 'matrix-db',
+        engine: 'postgresql',
+      })
+      .expect(201);
+    databaseId = (database.body as { id: string }).id;
+    const admin = new Client({ connectionString: fixture.databaseUrl });
+    await admin.connect();
+    try {
+      const backup = backupRow(databaseRow(fixture, { id: databaseId, name: 'matrix-db' }));
+      await insertRow(admin, 'backups', backup);
+      backupId = backup.id;
+    } finally {
+      await admin.end();
+    }
     const application = await fixture
       .post(`${fixture.environment}/applications`, 'owner', {
         config: {
@@ -57,10 +84,15 @@ describe('registered tenant routes for every role', () => {
       .replace(':environmentId', fixture.environmentId)
       .replace(':membershipId', fixture.actors.member.membershipId)
       .replace(':nodeId', nodeId)
+      .replace(':volumeId', nodeId)
       .replace(':applicationId', route.method === 'POST' ? 'invalid' : applicationId)
+      .replace(':databaseId', route.method === 'POST' ? 'invalid' : databaseId)
+      .replace(':backupId', backupId)
       .replace(':deploymentId', route.method === 'POST' ? 'invalid' : deploymentId)
       // Removing registry credentials accepts no body either: an invalid id stops it at validation.
       .replace(':registryId', 'invalid')
+      // Nor does making a backup target the default.
+      .replace(':targetId', 'invalid')
       .replace(':name', 'INVALID-NAME')
       .replace(':id', tokenId);
     expect(path, route.path).not.toContain(':');

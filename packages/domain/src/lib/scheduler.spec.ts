@@ -40,10 +40,15 @@ describe('describeRejection', () => {
     ['not_allowed', 'is outside the allowed node list'],
     ['volume', "holds none of the workload's volumes"],
     ['volumes_split', "holds only some of the workload's volumes, which must all be on one server"],
+    ['databases', 'does not reach the databases the workload refers to'],
     ['cpu', 'does not have enough free CPU'],
     ['memory', 'does not have enough free memory'],
     ['surge', 'cannot fit both releases alongside the control plane reservation'],
     ['disk', 'does not have enough disk space for the replica and the required margin'],
+    [
+      'volume_over_size',
+      'holds a volume that has grown past its size, and takes nothing new until that size is raised or the volume reduced',
+    ],
     ['ports', 'already uses a required host port'],
     [
       'addresses',
@@ -376,6 +381,22 @@ describe('volumes (ADR 0038)', () => {
   });
 });
 
+describe('the databases a workload refers to (ADR 0038)', () => {
+  it('keep it where it reaches them, whatever else the other servers offer', () => {
+    const far = node('far', { databasesUnreachable: true });
+    const near = node('near', { reserved: { cpuMillis: 3000, memoryBytes: 6 * GiB } });
+    expect(placeReplica(request, [far, near])).toEqual({ placed: true, node: 'near' });
+    // The reason that matters about a server that is out of reach is that one, once its volumes
+    // would be there.
+    expect(
+      placeReplica({ ...request, volumes: ['data'] }, [
+        node('far', { databasesUnreachable: true, status: 'down', volumes: ['data'] }),
+        near,
+      ]),
+    ).toEqual({ placed: false, rejections: { far: 'databases', near: 'volume' } });
+  });
+});
+
 describe('disk budgets (ADR 0022)', () => {
   const withDisk = { ...request, diskBytes: GiB };
 
@@ -424,6 +445,81 @@ describe('disk budgets (ADR 0022)', () => {
       expect(() => placeReplica(withDisk, [node('a', { diskFreeBytes })])).toThrow(
         'Invalid scheduling state for node a.',
       );
+  });
+});
+
+describe('volumes on a node (ADR 0038, section 9)', () => {
+  // 20 GiB free, of which its volumes may still write 12: 8 are left, 6 above the margin.
+  const held = (overrides: Partial<SchedulableNode> = {}) =>
+    node('a', { diskFreeBytes: 20 * GiB, diskReservedBytes: 12 * GiB, ...overrides });
+  const place = (changes: Partial<PlacementRequest>, on = held()) => {
+    const decision = placeReplica({ ...request, diskBytes: GiB, ...changes }, [on]);
+    return decision.placed ? 'placed' : decision.rejections['a'];
+  };
+
+  it('keeps for each volume what it has not used yet', () => {
+    expect(place({ diskBytes: 6 * GiB })).toBe('placed');
+    expect(place({ diskBytes: 6 * GiB + 1 })).toBe('disk');
+    // A volume it brings needs its whole size, beside its own budget.
+    expect(place({ volumeBytes: 5 * GiB })).toBe('placed');
+    expect(place({ volumeBytes: 5 * GiB + 1 })).toBe('disk');
+    // A database asks for its volume alone.
+    expect(place({ diskBytes: undefined, volumeBytes: 6 * GiB + 1 })).toBe('disk');
+    // A server that reported no free disk is not checked, as before.
+    expect(place({ volumeBytes: 2 ** 44 }, held({ diskFreeBytes: undefined }))).toBe('placed');
+  });
+
+  it('never promises the same room twice in one placement', () => {
+    const placed = placeReplicas(
+      { ...request, diskBytes: GiB, volumeBytes: 2 * GiB, spread: 'none' },
+      3,
+      [held()],
+    );
+    expect(placed).toEqual({ nodes: ['a', 'a'], unplaced: 1, rejections: { a: 'disk' } });
+  });
+
+  it('counts what was promised to others for each replica of a new workload, not the first alone', () => {
+    // 5 GiB free, 2 promised: one budget of 1 leaves the margin, and nothing more.
+    const free = { diskFreeBytes: 5 * GiB, diskReservedBytes: 2 * GiB };
+    const two = (on: Partial<SchedulableNode>) =>
+      placeReplicas({ ...request, diskBytes: GiB, spread: 'none' }, 2, [held({ ...free, ...on })]);
+    expect(two({})).toEqual({ nodes: ['a'], unplaced: 1, rejections: { a: 'disk' } });
+    // One that ran there before replaces itself, all of it.
+    expect(two({ apps: ['api'] })).toEqual({ nodes: ['a', 'a'], unplaced: 0 });
+  });
+
+  it('lets a workload that is there already be replaced, whatever was promised to others', () => {
+    // 4 GiB are free, all promised: a new workload waits, a new release of one that is there does not.
+    const full = { diskFreeBytes: 4 * GiB, diskReservedBytes: 4 * GiB };
+    expect(place({}, held(full))).toBe('disk');
+    expect(place({}, held({ ...full, apps: ['api'] }))).toBe('placed');
+    expect(place({ volumes: ['v1'] }, held({ ...full, volumes: ['v1'] }))).toBe('placed');
+    // It still needs room that is really free, and asks like any other for a larger volume.
+    expect(place({ diskBytes: 2 * GiB + 1 }, held({ ...full, apps: ['api'] }))).toBe('disk');
+    expect(place({ volumes: ['v1'], volumeBytes: 1 }, held({ ...full, volumes: ['v1'] }))).toBe(
+      'disk',
+    );
+  });
+
+  it('takes nothing new beside a volume past its size, and stops nothing that is there', () => {
+    const over = held({ volumeOverSize: true });
+    expect(place({}, over)).toBe('volume_over_size');
+    expect(place({}, { ...over, apps: ['api'] })).toBe('placed');
+    expect(place({ volumes: ['v1'] }, { ...over, volumes: ['v1'] })).toBe('placed');
+    // Another volume is something new, whoever brings it. A larger size for its own is not.
+    const there = { ...over, apps: ['api'], volumes: ['v1'] };
+    const more = { volumes: ['v1'], volumeBytes: GiB };
+    expect(place({ ...more, newVolumes: true }, there)).toBe('volume_over_size');
+    expect(place(more, there)).toBe('placed');
+  });
+
+  it('refuses amounts that are not whole bytes', () => {
+    for (const amount of [-1, 1.5, Number.NaN]) {
+      expect(() => place({ volumeBytes: amount })).toThrow('Invalid placement request.');
+      expect(() => place({}, held({ diskReservedBytes: amount }))).toThrow(
+        'Invalid scheduling state for node a.',
+      );
+    }
   });
 });
 

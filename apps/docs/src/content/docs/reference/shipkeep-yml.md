@@ -267,6 +267,14 @@ Absolute path inside the container. No parent directory segments; not under /pro
 
 > Where the volume is mounted, in the release command too. When the volume is empty, Docker copies there what the image holds at this path, with its owner.
 
+### `volumes[].size`
+
+**Type:** string, matches `^[0-9]+(Ki|Mi|Gi|Ti|K|M|G|T)?$`, at most 32 characters. **Default:** `5Gi`.
+
+Kubernetes-style size, for example 512Mi or 2Gi. A bare number is bytes. Zero is not a size.
+
+> What the volume is expected to hold, between `64Mi` and `16Ti`. The server keeps that room for it: a deployment is refused where it is not free. Nothing stops a volume from growing past its size, so Shipkeep measures it about every ten minutes and warns from 80 %. Past its size, the application keeps running, and its server takes no new application until you raise the size, with a deployment, or remove files.
+
 ### `volumes[].backup`
 
 **Type:** object.
@@ -287,7 +295,7 @@ Five-field cron expression.
 
 **Type:** list of object, at most 20 items.
 
-> Refused for now: managed databases are planned. An empty list is accepted.
+> Each entry gives the application the connection string of a managed database of its environment. The database must exist and run when you deploy. Unless the servers are joined by the private network, the application runs on the server of its databases.
 
 ### `databases[].ref`
 
@@ -299,7 +307,9 @@ Managed database in the same environment.
 
 **Type:** string, matches `^[A-Z_][A-Z0-9_]*$`, at most 256 characters. **Required.**
 
-Secret name that receives the connection string.
+Environment variable that receives the connection string of the database.
+
+> Shipkeep sets this variable, so the name must not be in `env` or `secrets` too. Its value is hidden in the logs, like a secret.
 
 ## `previews`
 

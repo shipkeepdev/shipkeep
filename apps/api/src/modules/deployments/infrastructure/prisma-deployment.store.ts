@@ -5,7 +5,7 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { Application } from '../../apps/domain/application';
-import type { DeploymentStore, Leftovers } from '../application/ports';
+import type { ApplicationOfDatabase, DeploymentStore, Leftovers } from '../application/ports';
 import {
   builtImage,
   DEPLOYMENT_TRIGGERS,
@@ -153,7 +153,11 @@ export class PrismaDeploymentStore implements DeploymentStore {
     return inserted.count === 1 ? release : undefined;
   }
 
-  async copyRelease(source: Release, actorId: string, now: Date): Promise<Release | undefined> {
+  async copyRelease(
+    source: Release,
+    actorId: string | null,
+    now: Date,
+  ): Promise<Release | undefined> {
     const last = await this.database.client.release.aggregate({
       where: { applicationId: source.applicationId },
       _max: { number: true },
@@ -187,6 +191,53 @@ export class PrismaDeploymentStore implements DeploymentStore {
     });
     // After a stop nothing serves, whatever ran before it.
     return row && !row.planStop ? deployment(row) : undefined;
+  }
+
+  async usingDatabase(environmentId: string, database: string): Promise<ApplicationOfDatabase[]> {
+    const reference = JSON.stringify({ databases: [{ ref: database }] });
+    const rows = await this.database.client.$queryRaw<
+      {
+        id: string;
+        name: string;
+        replicas_since: Date | null;
+        deploying: boolean;
+        rotated_at: Date | null;
+        rotated: string | null;
+        error: string | null;
+      }[]
+    >`
+      SELECT app.id, app.name, placed.since AS replicas_since, busy.id IS NOT NULL AS deploying,
+        last.started_at AS rotated_at, last.state AS rotated, last.error
+      FROM applications app
+      LEFT JOIN LATERAL (
+        SELECT min(a.created_at) AS since FROM allocations a
+        JOIN releases r ON r.organization_id = a.organization_id AND r.id = a.release_id
+        WHERE a.application_id = app.id AND a.state = 'placed' AND r.config @> ${reference}::jsonb
+      ) placed ON true
+      LEFT JOIN LATERAL (
+        SELECT d.id, r.config @> ${reference}::jsonb AS refers FROM deployments d
+        JOIN releases r ON r.organization_id = d.organization_id AND r.id = d.release_id
+        WHERE d.application_id = app.id AND (d.state <> ALL(${FINISHED}) OR d.restoring)
+        LIMIT 1
+      ) busy ON true
+      LEFT JOIN LATERAL (
+        SELECT d.started_at, d.state, d.error FROM deployments d
+        WHERE d.application_id = app.id AND d.trigger = 'rotation'
+        ORDER BY d.started_at DESC, d.id DESC LIMIT 1
+      ) last ON true
+      WHERE app.environment_id = ${environmentId}::uuid
+        AND (placed.since IS NOT NULL OR busy.refers)
+      ORDER BY app.name`;
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      replicasSince: row.replicas_since,
+      deploying: row.deploying,
+      rotation: row.rotated_at && {
+        startedAt: row.rotated_at,
+        error: row.rotated === 'succeeded' ? null : (row.error ?? 'Its deployment did not end.'),
+      },
+    }));
   }
 
   async succeededOf(

@@ -2374,9 +2374,9 @@
         ]
       }
     },
-    "/api/v1/organizations/{organizationId}/github-app/repositories": {
+    "/api/v1/organizations/{organizationId}/backup-targets": {
       "get": {
-        "operationId": "listGithubRepositories",
+        "operationId": "listBackupTargets",
         "parameters": [
           {
             "name": "organizationId",
@@ -2394,7 +2394,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GithubRepositoriesDto"
+                  "$ref": "#/components/schemas/BackupTargetsListDto"
                 }
               }
             }
@@ -2409,50 +2409,11 @@
           }
         ],
         "tags": [
-          "git"
-        ]
-      }
-    },
-    "/api/v1/organizations/{organizationId}/github-app": {
-      "get": {
-        "operationId": "getGithubApp",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GithubAppStatusDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "apiToken": []
-          }
-        ],
-        "tags": [
-          "git"
+          "backups"
         ]
       },
       "post": {
-        "operationId": "completeGithubApp",
+        "operationId": "createBackupTarget",
         "parameters": [
           {
             "name": "organizationId",
@@ -2487,7 +2448,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CompleteGithubAppDto"
+                "$ref": "#/components/schemas/CreateBackupTargetDto"
               }
             }
           }
@@ -2498,7 +2459,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GithubAppDto"
+                  "$ref": "#/components/schemas/BackupTargetCreatedDto"
                 }
               }
             }
@@ -2510,16 +2471,25 @@
           }
         ],
         "tags": [
-          "git"
+          "backups"
         ]
       }
     },
-    "/api/v1/organizations/{organizationId}/github-app/manifests": {
+    "/api/v1/organizations/{organizationId}/backup-targets/{targetId}/settings": {
       "post": {
-        "operationId": "startGithubApp",
+        "operationId": "updateBackupTarget",
         "parameters": [
           {
             "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetId",
             "required": true,
             "in": "path",
             "schema": {
@@ -2551,18 +2521,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StartGithubAppDto"
+                "$ref": "#/components/schemas/UpdateBackupTargetDto"
               }
             }
           }
         },
         "responses": {
-          "201": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GithubAppCreationDto"
+                  "$ref": "#/components/schemas/BackupTargetDto"
                 }
               }
             }
@@ -2574,13 +2544,13 @@
           }
         ],
         "tags": [
-          "git"
+          "backups"
         ]
       }
     },
-    "/api/v1/webhooks/github/{organizationId}": {
+    "/api/v1/organizations/{organizationId}/backup-targets/{targetId}/default": {
       "post": {
-        "operationId": "receiveGithubWebhook",
+        "operationId": "setDefaultBackupTarget",
         "parameters": [
           {
             "name": "organizationId",
@@ -2590,21 +2560,126 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "name": "targetId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact API origin.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "description": "Session-bound CSRF proof.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupTargetDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/backup-targets/{targetId}/remove": {
+      "post": {
+        "operationId": "removeBackupTarget",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact API origin.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "description": "Session-bound CSRF proof.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveBackupTargetDto"
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
-            "description": "Accepted, or already received."
+            "description": ""
           }
         },
+        "security": [
+          {
+            "session": []
+          }
+        ],
         "tags": [
-          "git"
+          "backups"
         ]
       }
     },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/secrets": {
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/backups": {
       "get": {
-        "operationId": "listSecrets",
+        "operationId": "listBackups",
         "parameters": [
           {
             "name": "organizationId",
@@ -2626,6 +2701,15 @@
           },
           {
             "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
             "required": true,
             "in": "path",
             "schema": {
@@ -2640,7 +2724,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SecretListDto"
+                  "$ref": "#/components/schemas/BackupListDto"
                 }
               }
             }
@@ -2655,11 +2739,11 @@
           }
         ],
         "tags": [
-          "secrets"
+          "backups"
         ]
       },
       "post": {
-        "operationId": "setSecret",
+        "operationId": "createBackup",
         "parameters": [
           {
             "name": "organizationId",
@@ -2681,6 +2765,850 @@
           },
           {
             "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/backups/{backupId}": {
+      "get": {
+        "operationId": "getBackup",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "backupId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/backups/{backupId}/cancel": {
+      "post": {
+        "operationId": "cancelBackup",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "backupId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments": {
+      "post": {
+        "operationId": "deploy",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuedDeploymentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ]
+      },
+      "get": {
+        "operationId": "listDeployments",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}": {
+      "get": {
+        "operationId": "getDeployment",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "deploymentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/timeline": {
+      "get": {
+        "operationId": "getDeploymentTimeline",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "deploymentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentTimelineDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/cancel": {
+      "post": {
+        "operationId": "cancelDeployment",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "deploymentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/stop": {
+      "post": {
+        "operationId": "stop",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/maintenance/enter": {
+      "post": {
+        "operationId": "enterMaintenance",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/maintenance/leave": {
+      "post": {
+        "operationId": "leaveMaintenance",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/volumes": {
+      "get": {
+        "operationId": "listVolumes",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/delete": {
+      "post": {
+        "operationId": "deleteApplication",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
             "required": true,
             "in": "path",
             "schema": {
@@ -2694,77 +3622,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SetSecretDto"
+                "$ref": "#/components/schemas/DeleteApplicationDto"
               }
             }
           }
         },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecretDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "secrets"
-        ]
-      }
-    },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/secrets/{name}/remove": {
-      "post": {
-        "operationId": "removeSecret",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "environmentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "name",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "pattern": "^[A-Z_][A-Z0-9_]{0,127}$",
-              "type": "string"
-            }
-          }
-        ],
         "responses": {
           "204": {
             "description": ""
@@ -2779,7 +3641,738 @@
           }
         ],
         "tags": [
-          "secrets"
+          "deployments"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/rollback": {
+      "post": {
+        "operationId": "rollback",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "deploymentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuedDeploymentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/replicas": {
+      "get": {
+        "operationId": "listReplicas",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplicaListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/agent-actions": {
+      "get": {
+        "operationId": "listAgentActions",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Exclusive: the last id of the previous page.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentActionPageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/releases": {
+      "get": {
+        "operationId": "listReleases",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/nodes/{nodeId}/replicas": {
+      "get": {
+        "operationId": "listNodeReplicas",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeReplicaListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/nodes/{nodeId}/untracked-containers": {
+      "get": {
+        "operationId": "listUntrackedContainers",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UntrackedContainerListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/nodes/{nodeId}/untracked-containers/{name}/remove": {
+      "post": {
+        "operationId": "removeUntrackedContainer",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "description": "The container name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveUntrackedContainerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UntrackedRemovalDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/volumes": {
+      "get": {
+        "operationId": "listOrganizationVolumes",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "required": false,
+            "in": "query",
+            "description": "Only those this server stores.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "usage",
+            "required": false,
+            "in": "query",
+            "description": "Only those to warn about: from 80 % of their size or past it, mounted, on a server that was not removed.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "high"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationVolumeListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes": {
+      "get": {
+        "operationId": "listEnvironmentVolumes",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationVolumeListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "volumes"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes/{volumeId}/remove": {
+      "post": {
+        "operationId": "removeVolume",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "volumeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveVolumeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeRemovalAskedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "volumes"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/exec-sessions": {
+      "post": {
+        "operationId": "open",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenExecSessionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecSessionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "deployments"
         ]
       }
     },
@@ -5226,9 +6819,9 @@
         ]
       }
     },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments": {
-      "post": {
-        "operationId": "deploy",
+    "/api/v1/organizations/{organizationId}/github-app/repositories": {
+      "get": {
+        "operationId": "listGithubRepositories",
         "parameters": [
           {
             "name": "organizationId",
@@ -5238,27 +6831,39 @@
               "format": "uuid",
               "type": "string"
             }
-          },
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubRepositoriesDto"
+                }
+              }
             }
+          }
+        },
+        "security": [
+          {
+            "session": []
           },
           {
-            "name": "environmentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
+            "apiToken": []
+          }
+        ],
+        "tags": [
+          "git"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/github-app": {
+      "get": {
+        "operationId": "getGithubApp",
+        "parameters": [
           {
-            "name": "applicationId",
+            "name": "organizationId",
             "required": true,
             "in": "path",
             "schema": {
@@ -5268,12 +6873,12 @@
           }
         ],
         "responses": {
-          "201": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QueuedDeploymentDto"
+                  "$ref": "#/components/schemas/GithubAppStatusDto"
                 }
               }
             }
@@ -5281,234 +6886,18 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
-          "deployments"
+          "git"
         ]
       },
-      "get": {
-        "operationId": "listDeployments",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "environmentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "applicationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeploymentListDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "deployments"
-        ]
-      }
-    },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}": {
-      "get": {
-        "operationId": "getDeployment",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "environmentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "applicationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "deploymentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeploymentDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "deployments"
-        ]
-      }
-    },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/timeline": {
-      "get": {
-        "operationId": "getDeploymentTimeline",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "environmentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "applicationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "deploymentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeploymentTimelineDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "deployments"
-        ]
-      }
-    },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/cancel": {
       "post": {
-        "operationId": "cancelDeployment",
+        "operationId": "completeGithubApp",
         "parameters": [
           {
             "name": "organizationId",
@@ -5520,115 +6909,41 @@
             }
           },
           {
-            "name": "projectId",
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact API origin.",
             "required": true,
-            "in": "path",
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
           },
           {
-            "name": "environmentId",
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "description": "Session-bound CSRF proof.",
             "required": true,
-            "in": "path",
             "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "applicationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "deploymentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
               "type": "string"
             }
           }
         ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeploymentDto"
-                }
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteGithubAppDto"
               }
             }
           }
         },
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "deployments"
-        ]
-      }
-    },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/stop": {
-      "post": {
-        "operationId": "stop",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "environmentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "applicationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
         "responses": {
           "201": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeploymentDto"
+                  "$ref": "#/components/schemas/GithubAppDto"
                 }
               }
             }
@@ -5636,20 +6951,17 @@
         },
         "security": [
           {
-            "apiToken": []
-          },
-          {
             "session": []
           }
         ],
         "tags": [
-          "deployments"
+          "git"
         ]
       }
     },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/maintenance/enter": {
+    "/api/v1/organizations/{organizationId}/github-app/manifests": {
       "post": {
-        "operationId": "enterMaintenance",
+        "operationId": "startGithubApp",
         "parameters": [
           {
             "name": "organizationId",
@@ -5661,25 +6973,62 @@
             }
           },
           {
-            "name": "projectId",
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact API origin.",
             "required": true,
-            "in": "path",
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
           },
           {
-            "name": "environmentId",
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "description": "Session-bound CSRF proof.",
             "required": true,
-            "in": "path",
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
-          },
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartGithubAppDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubAppCreationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
           {
-            "name": "applicationId",
+            "session": []
+          }
+        ],
+        "tags": [
+          "git"
+        ]
+      }
+    },
+    "/api/v1/webhooks/github/{organizationId}": {
+      "post": {
+        "operationId": "receiveGithubWebhook",
+        "parameters": [
+          {
+            "name": "organizationId",
             "required": true,
             "in": "path",
             "schema": {
@@ -5689,33 +7038,18 @@
           }
         ],
         "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeploymentDto"
-                }
-              }
-            }
+          "204": {
+            "description": "Accepted, or already received."
           }
         },
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "session": []
-          }
-        ],
         "tags": [
-          "deployments"
+          "git"
         ]
       }
     },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/maintenance/leave": {
-      "post": {
-        "operationId": "leaveMaintenance",
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/secrets": {
+      "get": {
+        "operationId": "listSecrets",
         "parameters": [
           {
             "name": "organizationId",
@@ -5737,15 +7071,6 @@
           },
           {
             "name": "environmentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "applicationId",
             "required": true,
             "in": "path",
             "schema": {
@@ -5755,12 +7080,12 @@
           }
         ],
         "responses": {
-          "201": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeploymentDto"
+                  "$ref": "#/components/schemas/SecretListDto"
                 }
               }
             }
@@ -5775,13 +7100,11 @@
           }
         ],
         "tags": [
-          "deployments"
+          "secrets"
         ]
-      }
-    },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/delete": {
+      },
       "post": {
-        "operationId": "deleteApplication",
+        "operationId": "setSecret",
         "parameters": [
           {
             "name": "organizationId",
@@ -5803,15 +7126,6 @@
           },
           {
             "name": "environmentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "applicationId",
             "required": true,
             "in": "path",
             "schema": {
@@ -5825,11 +7139,77 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DeleteApplicationDto"
+                "$ref": "#/components/schemas/SetSecretDto"
               }
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "secrets"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/secrets/{name}/remove": {
+      "post": {
+        "operationId": "removeSecret",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "pattern": "^[A-Z_][A-Z0-9_]{0,127}$",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": ""
@@ -5844,13 +7224,68 @@
           }
         ],
         "tags": [
-          "deployments"
+          "secrets"
         ]
       }
     },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/deployments/{deploymentId}/rollback": {
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases": {
+      "get": {
+        "operationId": "listDatabases",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      },
       "post": {
-        "operationId": "rollback",
+        "operationId": "createDatabase",
         "parameters": [
           {
             "name": "organizationId",
@@ -5876,406 +7311,6 @@
             "in": "path",
             "schema": {
               "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "applicationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "deploymentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QueuedDeploymentDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "deployments"
-        ]
-      }
-    },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/replicas": {
-      "get": {
-        "operationId": "listReplicas",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "environmentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "applicationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReplicaListDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "deployments"
-        ]
-      }
-    },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/agent-actions": {
-      "get": {
-        "operationId": "listAgentActions",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "environmentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "applicationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "cursor",
-            "required": false,
-            "in": "query",
-            "description": "Exclusive: the last id of the previous page.",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50,
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentActionPageDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "deployments"
-        ]
-      }
-    },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/releases": {
-      "get": {
-        "operationId": "listReleases",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "environmentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "applicationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReleaseListDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "deployments"
-        ]
-      }
-    },
-    "/api/v1/organizations/{organizationId}/nodes/{nodeId}/replicas": {
-      "get": {
-        "operationId": "listNodeReplicas",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "nodeId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NodeReplicaListDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "fleet"
-        ]
-      }
-    },
-    "/api/v1/organizations/{organizationId}/nodes/{nodeId}/untracked-containers": {
-      "get": {
-        "operationId": "listUntrackedContainers",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "nodeId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UntrackedContainerListDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "fleet"
-        ]
-      }
-    },
-    "/api/v1/organizations/{organizationId}/nodes/{nodeId}/untracked-containers/{name}/remove": {
-      "post": {
-        "operationId": "removeUntrackedContainer",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "nodeId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "name",
-            "required": true,
-            "in": "path",
-            "description": "The container name.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Shipkeep-CSRF",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Origin",
-            "in": "header",
-            "required": true,
-            "schema": {
               "type": "string"
             }
           }
@@ -6285,7 +7320,489 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RemoveUntrackedContainerDto"
+                "$ref": "#/components/schemas/CreateDatabaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}": {
+      "get": {
+        "operationId": "getDatabase",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/start": {
+      "post": {
+        "operationId": "startDatabase",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/stop": {
+      "post": {
+        "operationId": "stopDatabase",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/restart": {
+      "post": {
+        "operationId": "restartDatabase",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/update": {
+      "post": {
+        "operationId": "updateDatabase",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/rotate-password": {
+      "post": {
+        "operationId": "rotateDatabasePassword",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotatePasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/delete": {
+      "post": {
+        "operationId": "deleteDatabase",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteDatabaseDto"
               }
             }
           }
@@ -6296,7 +7813,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UntrackedRemovalDto"
+                  "$ref": "#/components/schemas/DatabaseDeletionDto"
                 }
               }
             }
@@ -6304,84 +7821,14 @@
         },
         "security": [
           {
-            "session": []
-          }
-        ],
-        "tags": [
-          "fleet"
-        ]
-      }
-    },
-    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/exec-sessions": {
-      "post": {
-        "operationId": "open",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "apiToken": []
           },
-          {
-            "name": "projectId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "environmentId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "applicationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OpenExecSessionDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExecSessionDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
           {
             "session": []
           }
         ],
         "tags": [
-          "deployments"
+          "databases"
         ]
       }
     },
@@ -6448,6 +7895,87 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApplicationMetricsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "metrics"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/metrics": {
+      "get": {
+        "operationId": "databaseMetrics",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "range",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "1h",
+              "type": "string",
+              "enum": [
+                "1h",
+                "24h",
+                "7d",
+                "30d"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseMetricsDto"
                 }
               }
             }
@@ -6616,6 +8144,159 @@
           },
           {
             "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "text",
+            "required": false,
+            "in": "query",
+            "description": "Text the lines contain, matched with its case.",
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "name": "stream",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "stdout",
+                "stderr"
+              ]
+            }
+          },
+          {
+            "name": "instance",
+            "required": false,
+            "in": "query",
+            "description": "The replica, numbered from 0.",
+            "schema": {
+              "minimum": 0,
+              "maximum": 999,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "One hour ago by default. With its offset (`Z` or `±hh:mm`).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Now by default. With its offset (`Z` or `±hh:mm`).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "description": "`newest` first by default. A live view reads `oldest` first from its last line, and again at once while an answer is full, so that no line is skipped.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "newest",
+                "oldest"
+              ]
+            }
+          },
+          {
+            "name": "key",
+            "required": false,
+            "in": "query",
+            "description": "Reading forward from `from`: the key of the last line read at exactly `from`, as the last answer's `next` gave it (#666). The read goes on after it.",
+            "schema": {
+              "pattern": "^(?:0|[1-9]\\d{0,15})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 200,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "observability"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/logs": {
+      "get": {
+        "operationId": "databaseLogs",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "databaseId",
             "required": true,
             "in": "path",
             "schema": {
@@ -8541,6 +10222,7 @@
               "image_volume_undeclared",
               "egress_unguarded",
               "container_name_taken",
+              "volume_in_use",
               "volume_missing",
               "upgrade_dev_build",
               "upgrade_not_newer",
@@ -8553,6 +10235,17 @@
               "builder_unavailable",
               "database_not_ready",
               "database_missing",
+              "copy_running",
+              "dump_failed",
+              "copy_interrupted",
+              "storage_refused",
+              "storage_full",
+              "storage_unreachable",
+              "storage_untrusted",
+              "storage_address_refused",
+              "transfer_unsigned",
+              "transfer_refused",
+              "archive_too_large",
               "unknown",
               null
             ],
@@ -8819,6 +10512,15 @@
             "type": "string",
             "maxLength": 2048,
             "description": "Confirmation token for `node.remove` on this node (SPEC 3.6)."
+          },
+          "volumes": {
+            "maxItems": 1000,
+            "description": "The ids of the volumes the server stores, all of them and no other: their data stays on its disk, out of reach. Left out, a server that stores one is not removed: 409 `node_holds_volumes` names them.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         },
         "required": [
@@ -8938,6 +10640,9 @@
               "node.remove",
               "node.container.remove",
               "application.delete",
+              "volume.remove",
+              "database.delete",
+              "backup_target.delete",
               "organization.delete"
             ]
           },
@@ -9122,184 +10827,62 @@
           "issued_at"
         ]
       },
-      "GithubRepositoryDto": {
+      "BackupTargetDto": {
         "type": "object",
         "properties": {
-          "installationId": {
-            "type": "integer"
-          },
           "id": {
-            "type": "integer"
-          },
-          "fullName": {
             "type": "string",
-            "description": "`owner/name`."
-          },
-          "defaultBranch": {
-            "type": "string"
-          },
-          "private": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "installationId",
-          "id",
-          "fullName",
-          "defaultBranch",
-          "private"
-        ]
-      },
-      "GithubRepositoriesDto": {
-        "type": "object",
-        "properties": {
-          "repositories": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/GithubRepositoryDto"
-            }
-          },
-          "truncated": {
-            "type": "boolean",
-            "description": "True when the listing stopped at 500 with pages or installations left."
-          },
-          "unreachable": {
-            "description": "Installations GitHub did not answer for: removed or suspended there meanwhile.",
-            "type": "array",
-            "items": {
-              "type": "number"
-            }
-          }
-        },
-        "required": [
-          "repositories",
-          "truncated",
-          "unreachable"
-        ]
-      },
-      "GithubAppDto": {
-        "type": "object",
-        "properties": {
-          "appId": {
-            "type": "integer"
-          },
-          "slug": {
-            "type": "string"
+            "format": "uuid"
           },
           "name": {
             "type": "string"
           },
-          "ownerLogin": {
+          "endpoint": {
             "type": "string",
-            "description": "The GitHub account the App belongs to."
+            "example": "https://s3.fr-par.scw.cloud"
           },
-          "url": {
-            "type": "string",
-            "description": "The App’s page on GitHub."
+          "region": {
+            "type": "string"
           },
-          "createdAt": {
+          "bucket": {
+            "type": "string"
+          },
+          "prefix": {
             "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "appId",
-          "slug",
-          "name",
-          "ownerLogin",
-          "url",
-          "createdAt"
-        ]
-      },
-      "GithubAppStatusDto": {
-        "type": "object",
-        "properties": {
-          "app": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GithubAppDto"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "app"
-        ]
-      },
-      "StartGithubAppDto": {
-        "type": "object",
-        "properties": {
-          "owner": {
+            "description": "Empty, or a folder path that ends with `/`."
+          },
+          "pathStyle": {
+            "type": "boolean"
+          },
+          "retention": {
             "type": "string",
             "enum": [
-              "user",
-              "organization"
+              "shipkeep",
+              "bucket"
             ],
-            "description": "Create the App on the owner’s own GitHub account, or on a GitHub organization."
+            "description": "Who removes old backups: `shipkeep`, or `bucket` when its own rules do. With `bucket`, credentials that cannot delete are accepted."
           },
-          "githubOrganization": {
-            "type": "string",
-            "description": "The GitHub organization, when `owner` is `organization`.",
-            "maxLength": 39
-          }
-        },
-        "required": [
-          "owner"
-        ]
-      },
-      "GithubAppCreationDto": {
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string",
-            "description": "Where the browser posts the manifest, as the `manifest` field."
+          "isDefault": {
+            "type": "boolean",
+            "description": "The target an environment uses unless it names another."
           },
-          "manifest": {
+          "accessKeyHint": {
             "type": "string",
-            "description": "The App’s manifest, as JSON."
-          }
-        },
-        "required": [
-          "url",
-          "manifest"
-        ]
-      },
-      "CompleteGithubAppDto": {
-        "type": "object",
-        "properties": {
-          "code": {
+            "description": "Last characters of the access key id; empty for a short one."
+          },
+          "credentialsVersion": {
+            "type": "integer",
+            "description": "Incremented each time they are replaced."
+          },
+          "publicKey": {
             "type": "string",
-            "description": "The code GitHub sent the browser back with.",
-            "maxLength": 128
+            "example": "age1pq1…",
+            "description": "The age public key the backups of this target are encrypted to: hybrid post-quantum, 1959 characters."
           },
-          "state": {
+          "testedAt": {
             "type": "string",
-            "description": "The state GitHub sent back, as the flow received it."
-          }
-        },
-        "required": [
-          "code",
-          "state"
-        ]
-      },
-      "SecretDto": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "version": {
-            "type": "integer"
-          },
-          "updatedBy": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Account that set this version."
+            "format": "date-time",
+            "description": "When the credentials last passed the test."
           },
           "createdAt": {
             "type": "string",
@@ -9311,20 +10894,30 @@
           }
         },
         "required": [
+          "id",
           "name",
-          "version",
-          "updatedBy",
+          "endpoint",
+          "region",
+          "bucket",
+          "prefix",
+          "pathStyle",
+          "retention",
+          "isDefault",
+          "accessKeyHint",
+          "credentialsVersion",
+          "publicKey",
+          "testedAt",
           "createdAt",
           "updatedAt"
         ]
       },
-      "SecretListDto": {
+      "BackupTargetsListDto": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SecretDto"
+              "$ref": "#/components/schemas/BackupTargetDto"
             }
           }
         },
@@ -9332,24 +10925,1613 @@
           "items"
         ]
       },
-      "SetSecretDto": {
+      "CreateBackupTargetDto": {
         "type": "object",
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
+            "minLength": 1,
+            "maxLength": 64,
+            "example": "backups-par"
           },
-          "value": {
+          "endpoint": {
+            "type": "string",
+            "maxLength": 512,
+            "example": "https://s3.fr-par.scw.cloud",
+            "description": "HTTPS address of the storage, without the bucket and without credentials."
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 32,
+            "example": "fr-par"
+          },
+          "bucket": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 63,
+            "example": "acme-backups"
+          },
+          "prefix": {
+            "type": "string",
+            "maxLength": 255,
+            "default": "",
+            "example": "shipkeep/",
+            "description": "Folder of the bucket the backups go to; empty for its root."
+          },
+          "pathStyle": {
+            "type": "boolean",
+            "default": true,
+            "description": "The bucket in the path of a request (`true`), or in its host name."
+          },
+          "retention": {
+            "type": "string",
+            "enum": [
+              "shipkeep",
+              "bucket"
+            ],
+            "default": "shipkeep",
+            "description": "Who removes old backups: `shipkeep`, or `bucket` when its own rules do. With `bucket`, credentials that cannot delete are accepted."
+          },
+          "accessKeyId": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 65536,
+            "maxLength": 128
+          },
+          "secretAccessKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
             "writeOnly": true,
-            "description": "Never returned."
+            "description": "Secret access key. Never returned."
           }
         },
         "required": [
           "name",
-          "value"
+          "endpoint",
+          "region",
+          "bucket",
+          "accessKeyId",
+          "secretAccessKey"
+        ]
+      },
+      "BackupTargetCreatedDto": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/BackupTargetDto"
+          },
+          "recoveryKey": {
+            "type": "string",
+            "example": "AGE-SECRET-KEY-PQ-1…",
+            "description": "The recovery key: the age identity that reads every backup of this target, with age 1.3 or later. Shown once, by this answer alone."
+          }
+        },
+        "required": [
+          "target",
+          "recoveryKey"
+        ]
+      },
+      "UpdateBackupTargetDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "retention": {
+            "type": "string",
+            "enum": [
+              "shipkeep",
+              "bucket"
+            ],
+            "description": "Who removes old backups: `shipkeep`, or `bucket` when its own rules do. With `bucket`, credentials that cannot delete are accepted."
+          },
+          "accessKeyId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "With `secretAccessKey`, replaces the credentials. Left out, they stay."
+          },
+          "secretAccessKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "writeOnly": true,
+            "description": "Secret access key. Never returned."
+          }
+        },
+        "required": [
+          "name",
+          "retention"
+        ]
+      },
+      "RemoveBackupTargetDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "A confirmation token for `backup_target.delete` (SPEC 3.6)."
+          }
+        },
+        "required": [
+          "confirmation"
+        ]
+      },
+      "BackupFailureDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "dump_failed",
+              "database_not_ready",
+              "database_missing",
+              "database_stopped",
+              "copy_running",
+              "copy_interrupted",
+              "storage_refused",
+              "storage_full",
+              "storage_unreachable",
+              "storage_untrusted",
+              "storage_address_refused",
+              "transfer_unsigned",
+              "transfer_refused",
+              "archive_too_large",
+              "archive_mismatch",
+              "target_removed",
+              "server_unreachable",
+              "agent_outdated",
+              "backup_failed"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "The reason in words."
+          }
+        },
+        "required": [
+          "reason",
+          "message"
+        ]
+      },
+      "BackupDestinationDto": {
+        "type": "object",
+        "properties": {
+          "targetId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The backup target, null once it was removed."
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "objectKey": {
+            "type": "string",
+            "description": "The name of the archive in the bucket. Each attempt has another one."
+          }
+        },
+        "required": [
+          "targetId",
+          "endpoint",
+          "bucket",
+          "objectKey"
+        ]
+      },
+      "BackupDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "databaseId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Null once the database was deleted."
+          },
+          "databaseName": {
+            "type": "string"
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "postgresql"
+            ]
+          },
+          "major": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "starting",
+              "copying",
+              "completing",
+              "waiting",
+              "cancelling",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "description": "starting, copying and completing are under way. waiting: the last attempt failed, and the next one starts at retryAt. cancelling: it was given up, and its server still writes."
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "From 1 to 4."
+          },
+          "failure": {
+            "description": "Why the last attempt that failed did, unless the backup then succeeded.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupFailureDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/BackupDestinationDto"
+          },
+          "sizeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Of the archive, encrypted, once its server sent it."
+          },
+          "sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SHA-256 of the archive as its server sent it, encrypted."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "databaseId",
+          "databaseName",
+          "engine",
+          "major",
+          "state",
+          "attempt",
+          "failure",
+          "retryAt",
+          "destination",
+          "sizeBytes",
+          "sha256",
+          "createdAt",
+          "endedAt"
+        ]
+      },
+      "BackupListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "The last 100, the latest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ReleaseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "image": {
+            "type": "string"
+          },
+          "imageDigest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set once the image is resolved."
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "configSha": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "image",
+          "imageDigest",
+          "config",
+          "configSha",
+          "createdBy",
+          "createdAt"
+        ]
+      },
+      "DeploymentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "releaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "building",
+              "built",
+              "stopping",
+              "releasing",
+              "scheduling",
+              "starting",
+              "health_checking",
+              "switching",
+              "draining",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "rolled_back"
+            ]
+          },
+          "build": {
+            "type": "boolean",
+            "description": "False for image sources: nothing is built."
+          },
+          "release": {
+            "type": "boolean",
+            "description": "True when a release command runs before the switch."
+          },
+          "stop": {
+            "type": "boolean",
+            "description": "True for a stop: nothing is started, and the routes and running replicas are removed."
+          },
+          "maintenance": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "enter",
+              "leave",
+              null
+            ],
+            "description": "Set for a maintenance change (ADR 0025): `enter` puts the maintenance page on the routes, `leave` the replicas again. Nothing is started or stopped. Null otherwise."
+          },
+          "recreate": {
+            "type": "boolean",
+            "description": "True when the previous release stops before the new one starts (`deploy.strategy: recreate`, ADR 0038): the deployment then goes through `stopping`."
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "webhook",
+              "rollback",
+              "rotation"
+            ]
+          },
+          "actorId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "releaseId",
+          "state",
+          "build",
+          "release",
+          "stop",
+          "maintenance",
+          "recreate",
+          "trigger",
+          "actorId",
+          "error",
+          "startedAt",
+          "finishedAt"
+        ]
+      },
+      "QueuedDeploymentDto": {
+        "type": "object",
+        "properties": {
+          "release": {
+            "$ref": "#/components/schemas/ReleaseDto"
+          },
+          "deployment": {
+            "$ref": "#/components/schemas/DeploymentDto"
+          }
+        },
+        "required": [
+          "release",
+          "deployment"
+        ]
+      },
+      "DeploymentListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Most recent first, at most 50.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeploymentDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "DeploymentStepDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "queued",
+              "building",
+              "built",
+              "stopping",
+              "releasing",
+              "scheduling",
+              "starting",
+              "health_checking",
+              "switching",
+              "draining",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "rolled_back",
+              null
+            ]
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "building",
+              "built",
+              "stopping",
+              "releasing",
+              "scheduling",
+              "starting",
+              "health_checking",
+              "switching",
+              "draining",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "rolled_back"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the deployment entered `to`."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "For `failed`."
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "at",
+          "reason"
+        ]
+      },
+      "AgentActionResultDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "container",
+              "image",
+              "health_check",
+              "release_task",
+              "transfer",
+              "facts"
+            ]
+          },
+          "containerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Docker container id."
+          },
+          "imageDigest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^sha256:[a-f0-9]{64}$"
+          },
+          "healthy": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "exitCode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Release task exit code."
+          }
+        },
+        "required": [
+          "type",
+          "containerId",
+          "imageDigest",
+          "healthy",
+          "exitCode"
+        ]
+      },
+      "AgentActionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ensureNetwork",
+              "pullImage",
+              "buildImage",
+              "createContainer",
+              "startContainer",
+              "stopContainer",
+              "removeContainer",
+              "ensureVolume",
+              "removeVolume",
+              "healthCheck",
+              "upsertRoute",
+              "removeRoute",
+              "runReleaseTask",
+              "execSession",
+              "backupVolume",
+              "restoreVolume",
+              "dumpDatabase",
+              "restoreDatabase",
+              "configurePeers",
+              "collectFacts",
+              "upgradeAgent",
+              "stopStatefulWorkloads",
+              "upgradeControlPlane",
+              "configurePrivateNetwork",
+              "configureDatabase"
+            ],
+            "description": "The typed action (SPEC 3.3)."
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeName": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "pending",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "compensating",
+              "compensated",
+              "expired"
+            ]
+          },
+          "step": {
+            "type": "string",
+            "description": "Last step the agent reported; empty before it starts."
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "in_progress",
+              "succeeded",
+              "refused",
+              "failed",
+              "expired",
+              "cancelled",
+              "compensated"
+            ],
+            "description": "`refused`: the agent rejected the request before running anything."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "malformed_request",
+              "unsupported_action",
+              "stale_lease_epoch",
+              "invalid_input",
+              "idempotency_conflict",
+              "deadline_exceeded",
+              "action_failed",
+              "registry_denied",
+              "image_not_found",
+              "registry_unreachable",
+              "registry_untrusted",
+              "disk_full",
+              "image_volume_undeclared",
+              "egress_unguarded",
+              "container_name_taken",
+              "volume_in_use",
+              "volume_missing",
+              "upgrade_dev_build",
+              "upgrade_not_newer",
+              "upgrade_unit_outdated",
+              "upgrade_unverified",
+              "upgrade_unavailable",
+              "upgrade_in_progress",
+              "build_failed",
+              "build_timeout",
+              "builder_unavailable",
+              "database_not_ready",
+              "database_missing",
+              "copy_running",
+              "dump_failed",
+              "copy_interrupted",
+              "storage_refused",
+              "storage_full",
+              "storage_unreachable",
+              "storage_untrusted",
+              "storage_address_refused",
+              "transfer_unsigned",
+              "transfer_refused",
+              "archive_too_large",
+              "unknown",
+              null
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentActionResultDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deploymentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "nodeId",
+          "nodeName",
+          "state",
+          "step",
+          "attempts",
+          "outcome",
+          "reason",
+          "result",
+          "deploymentId",
+          "createdAt",
+          "updatedAt",
+          "completedAt"
+        ]
+      },
+      "DeploymentTimelineDto": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "description": "Audited state changes, oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeploymentStepDto"
+            }
+          },
+          "actions": {
+            "description": "Agent actions the deployment requested, oldest first, at most 200.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentActionDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the deployment requested more actions than listed."
+          }
+        },
+        "required": [
+          "steps",
+          "actions",
+          "truncated"
+        ]
+      },
+      "VolumeRemovalDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "failed"
+            ],
+            "description": "`requested` until the server answers; `failed` can be asked again."
+          },
+          "askedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "malformed_request",
+              "unsupported_action",
+              "stale_lease_epoch",
+              "invalid_input",
+              "idempotency_conflict",
+              "deadline_exceeded",
+              "action_failed",
+              "registry_denied",
+              "image_not_found",
+              "registry_unreachable",
+              "registry_untrusted",
+              "disk_full",
+              "image_volume_undeclared",
+              "egress_unguarded",
+              "container_name_taken",
+              "volume_in_use",
+              "volume_missing",
+              "upgrade_dev_build",
+              "upgrade_not_newer",
+              "upgrade_unit_outdated",
+              "upgrade_unverified",
+              "upgrade_unavailable",
+              "upgrade_in_progress",
+              "build_failed",
+              "build_timeout",
+              "builder_unavailable",
+              "database_not_ready",
+              "database_missing",
+              "copy_running",
+              "dump_failed",
+              "copy_interrupted",
+              "storage_refused",
+              "storage_full",
+              "storage_unreachable",
+              "storage_untrusted",
+              "storage_address_refused",
+              "transfer_unsigned",
+              "transfer_refused",
+              "archive_too_large",
+              "unknown",
+              null
+            ],
+            "description": "Why it failed."
+          }
+        },
+        "required": [
+          "state",
+          "askedAt",
+          "reason"
+        ]
+      },
+      "VolumeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name under `volumes` in the configuration."
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeName": {
+            "type": "string",
+            "description": "The server that stores it, and runs the application."
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "description": "The size it is declared with, which its server keeps room for. Not a limit."
+          },
+          "usedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "What it held at `measuredAt`; null before its server measured it."
+          },
+          "measuredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "usage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ok",
+              "high",
+              "over",
+              null
+            ],
+            "description": "`high` from 80 % of its size, `over` past it; null before its server measured it."
+          },
+          "detachedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since when no release mounts it; null while the application uses it."
+          },
+          "serverRemoved": {
+            "type": "boolean",
+            "description": "Its server was removed: the data stays on its disk, out of reach. Removing the volume then only forgets it."
+          },
+          "removal": {
+            "description": "The removal of its data, once asked; the volume goes when it succeeds.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolumeRemovalDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nodeId",
+          "nodeName",
+          "sizeBytes",
+          "usedBytes",
+          "measuredAt",
+          "usage",
+          "detachedAt",
+          "serverRemoved",
+          "removal"
+        ]
+      },
+      "VolumeListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "By name, detached ones included.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VolumeDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "DeleteApplicationDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Confirmation token for `application.delete` on this application (SPEC 3.6)."
+          }
+        },
+        "required": [
+          "confirmation"
+        ]
+      },
+      "ReplicaDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "releaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "replica": {
+            "type": "integer"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeName": {
+            "type": "string"
+          },
+          "container": {
+            "type": "string"
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "created",
+              "running",
+              "paused",
+              "restarting",
+              "exited",
+              "dead",
+              "missing",
+              null
+            ],
+            "description": "What the agent last saw; null until it has seen the container."
+          },
+          "stopReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "disk_limit",
+              null
+            ],
+            "description": "Why its agent stopped it itself: disk_limit when it wrote more than its disk budget (ADR 0022)."
+          },
+          "observedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "releaseId",
+          "replica",
+          "nodeId",
+          "nodeName",
+          "container",
+          "state",
+          "stopReason",
+          "observedAt"
+        ]
+      },
+      "ReplicaListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReplicaDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "AgentActionPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentActionDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Null on the last page."
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "ReleaseListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Most recent first, at most 50.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "NamedRefDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "NodeReplicaDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "releaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "replica": {
+            "type": "integer"
+          },
+          "container": {
+            "type": "string"
+          },
+          "cpuMillis": {
+            "type": "integer",
+            "description": "CPU reserved on the server, in millicores."
+          },
+          "memoryBytes": {
+            "type": "integer",
+            "description": "Memory reserved on the server, in bytes."
+          },
+          "placedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "application": {
+            "$ref": "#/components/schemas/NamedRefDto"
+          },
+          "project": {
+            "$ref": "#/components/schemas/NamedRefDto"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/NamedRefDto"
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "created",
+              "running",
+              "paused",
+              "restarting",
+              "exited",
+              "dead",
+              "missing",
+              null
+            ],
+            "description": "What the agent last saw; null until it has seen the container."
+          },
+          "stopReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "disk_limit",
+              null
+            ],
+            "description": "Why its agent stopped it itself (ADR 0022)."
+          },
+          "observedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "releaseId",
+          "replica",
+          "container",
+          "cpuMillis",
+          "memoryBytes",
+          "placedAt",
+          "application",
+          "project",
+          "environment",
+          "state",
+          "stopReason",
+          "observedAt"
+        ]
+      },
+      "NodeReplicaListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "By application name, at most 200.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeReplicaDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the server runs more replicas than listed."
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ]
+      },
+      "UntrackedContainerDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The container name, as the server reports it."
+          },
+          "containerId": {
+            "type": "string",
+            "description": "The full Docker container id."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "created",
+              "running",
+              "paused",
+              "restarting",
+              "exited",
+              "dead"
+            ]
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Since when the server's reports hold this set of unmatched containers."
+          },
+          "application": {
+            "$ref": "#/components/schemas/NamedRefDto"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "release": {
+            "type": "integer",
+            "description": "The release number its name carries."
+          },
+          "replica": {
+            "type": "string",
+            "description": "The replica index its name carries, or `task` for a release task."
+          }
+        },
+        "required": [
+          "name",
+          "containerId",
+          "state",
+          "observedAt",
+          "application",
+          "projectId",
+          "environmentId",
+          "release",
+          "replica"
+        ]
+      },
+      "UntrackedContainerListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UntrackedContainerDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "RemoveUntrackedContainerDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "description": "A confirmation token for `node.container.remove` (SPEC 3.6)."
+          }
+        },
+        "required": [
+          "confirmation"
+        ]
+      },
+      "UntrackedRemovalDto": {
+        "type": "object",
+        "properties": {
+          "actionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The agent action that removes it."
+          }
+        },
+        "required": [
+          "actionId"
+        ]
+      },
+      "OrganizationVolumeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name under `volumes` in the configuration."
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeName": {
+            "type": "string",
+            "description": "The server that stores it, and runs the application."
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "description": "The size it is declared with, which its server keeps room for. Not a limit."
+          },
+          "usedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "What it held at `measuredAt`; null before its server measured it."
+          },
+          "measuredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "usage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ok",
+              "high",
+              "over",
+              null
+            ],
+            "description": "`high` from 80 % of its size, `over` past it; null before its server measured it."
+          },
+          "detachedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since when no release mounts it; null while the application uses it."
+          },
+          "serverRemoved": {
+            "type": "boolean",
+            "description": "Its server was removed: the data stays on its disk, out of reach. Removing the volume then only forgets it."
+          },
+          "removal": {
+            "description": "The removal of its data, once asked; the volume goes when it succeeds.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VolumeRemovalDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "application": {
+            "description": "The application that uses it; null for a database, or once it is deleted.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedRefDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "database": {
+            "description": "The managed database that uses it; null for an application, or once it is deleted.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedRefDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "$ref": "#/components/schemas/NamedRefDto"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/NamedRefDto"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nodeId",
+          "nodeName",
+          "sizeBytes",
+          "usedBytes",
+          "measuredAt",
+          "usage",
+          "detachedAt",
+          "serverRemoved",
+          "removal",
+          "application",
+          "database",
+          "project",
+          "environment"
+        ]
+      },
+      "OrganizationVolumeListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "The fullest first, at most 200, or 1,000 of one server.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationVolumeDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when there are more than listed."
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ]
+      },
+      "RemoveVolumeDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Confirmation token for `volume.remove` on this volume (SPEC 3.6)."
+          }
+        },
+        "required": [
+          "confirmation"
+        ]
+      },
+      "VolumeRemovalAskedDto": {
+        "type": "object",
+        "properties": {
+          "actionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The agent action that removes the data; null when its server was removed: only the record is gone, and the data stays on its disk."
+          }
+        },
+        "required": [
+          "actionId"
+        ]
+      },
+      "OpenExecSessionDto": {
+        "type": "object",
+        "properties": {
+          "replica": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999,
+            "default": 0,
+            "description": "The replica, numbered from 0."
+          },
+          "argv": {
+            "maxItems": 64,
+            "default": [
+              "sh"
+            ],
+            "description": "The command and its arguments, an argument vector: never run through a shell.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tty": {
+            "type": "boolean",
+            "default": true
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 240,
+            "default": 30,
+            "description": "How long the session may last, in minutes."
+          }
+        }
+      },
+      "ExecSessionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attachBy": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Until when the session can be joined."
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the session ends at the latest."
+          },
+          "websocketPath": {
+            "type": "string",
+            "description": "The WebSocket path that joins the session."
+          }
+        },
+        "required": [
+          "id",
+          "nodeId",
+          "attachBy",
+          "endsAt",
+          "websocketPath"
         ]
       },
       "CloneEnvironmentDto": {
@@ -10796,38 +13978,80 @@
           "password"
         ]
       },
-      "ReleaseDto": {
+      "GithubRepositoryDto": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "number": {
+          "installationId": {
             "type": "integer"
           },
-          "image": {
+          "id": {
+            "type": "integer"
+          },
+          "fullName": {
+            "type": "string",
+            "description": "`owner/name`."
+          },
+          "defaultBranch": {
             "type": "string"
           },
-          "imageDigest": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Set once the image is resolved."
+          "private": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "installationId",
+          "id",
+          "fullName",
+          "defaultBranch",
+          "private"
+        ]
+      },
+      "GithubRepositoriesDto": {
+        "type": "object",
+        "properties": {
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GithubRepositoryDto"
+            }
           },
-          "config": {
-            "type": "object",
-            "additionalProperties": true
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the listing stopped at 500 with pages or installations left."
           },
-          "configSha": {
+          "unreachable": {
+            "description": "Installations GitHub did not answer for: removed or suspended there meanwhile.",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "repositories",
+          "truncated",
+          "unreachable"
+        ]
+      },
+      "GithubAppDto": {
+        "type": "object",
+        "properties": {
+          "appId": {
+            "type": "integer"
+          },
+          "slug": {
             "type": "string"
           },
-          "createdBy": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "name": {
+            "type": "string"
+          },
+          "ownerLogin": {
+            "type": "string",
+            "description": "The GitHub account the App belongs to."
+          },
+          "url": {
+            "type": "string",
+            "description": "The App’s page on GitHub."
           },
           "createdAt": {
             "type": "string",
@@ -10835,401 +14059,103 @@
           }
         },
         "required": [
-          "id",
-          "number",
-          "image",
-          "imageDigest",
-          "config",
-          "configSha",
-          "createdBy",
+          "appId",
+          "slug",
+          "name",
+          "ownerLogin",
+          "url",
           "createdAt"
         ]
       },
-      "DeploymentDto": {
+      "GithubAppStatusDto": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "releaseId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "queued",
-              "building",
-              "built",
-              "stopping",
-              "releasing",
-              "scheduling",
-              "starting",
-              "health_checking",
-              "switching",
-              "draining",
-              "succeeded",
-              "failed",
-              "cancelled",
-              "rolled_back"
-            ]
-          },
-          "build": {
-            "type": "boolean",
-            "description": "False for image sources: nothing is built."
-          },
-          "release": {
-            "type": "boolean",
-            "description": "True when a release command runs before the switch."
-          },
-          "stop": {
-            "type": "boolean",
-            "description": "True for a stop: nothing is started, and the routes and running replicas are removed."
-          },
-          "maintenance": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "enter",
-              "leave",
-              null
-            ],
-            "description": "Set for a maintenance change (ADR 0025): `enter` puts the maintenance page on the routes, `leave` the replicas again. Nothing is started or stopped. Null otherwise."
-          },
-          "recreate": {
-            "type": "boolean",
-            "description": "True when the previous release stops before the new one starts (`deploy.strategy: recreate`, ADR 0038): the deployment then goes through `stopping`."
-          },
-          "trigger": {
-            "type": "string",
-            "enum": [
-              "manual",
-              "webhook",
-              "rollback"
-            ]
-          },
-          "actorId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "error": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 512
-          },
-          "startedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "finishedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "releaseId",
-          "state",
-          "build",
-          "release",
-          "stop",
-          "maintenance",
-          "recreate",
-          "trigger",
-          "actorId",
-          "error",
-          "startedAt",
-          "finishedAt"
-        ]
-      },
-      "QueuedDeploymentDto": {
-        "type": "object",
-        "properties": {
-          "release": {
-            "$ref": "#/components/schemas/ReleaseDto"
-          },
-          "deployment": {
-            "$ref": "#/components/schemas/DeploymentDto"
-          }
-        },
-        "required": [
-          "release",
-          "deployment"
-        ]
-      },
-      "DeploymentListDto": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "description": "Most recent first, at most 50.",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DeploymentDto"
-            }
-          }
-        },
-        "required": [
-          "items"
-        ]
-      },
-      "DeploymentStepDto": {
-        "type": "object",
-        "properties": {
-          "from": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "queued",
-              "building",
-              "built",
-              "stopping",
-              "releasing",
-              "scheduling",
-              "starting",
-              "health_checking",
-              "switching",
-              "draining",
-              "succeeded",
-              "failed",
-              "cancelled",
-              "rolled_back",
-              null
-            ]
-          },
-          "to": {
-            "type": "string",
-            "enum": [
-              "queued",
-              "building",
-              "built",
-              "stopping",
-              "releasing",
-              "scheduling",
-              "starting",
-              "health_checking",
-              "switching",
-              "draining",
-              "succeeded",
-              "failed",
-              "cancelled",
-              "rolled_back"
-            ]
-          },
-          "at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When the deployment entered `to`."
-          },
-          "reason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 512,
-            "description": "For `failed`."
-          }
-        },
-        "required": [
-          "from",
-          "to",
-          "at",
-          "reason"
-        ]
-      },
-      "AgentActionResultDto": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "container",
-              "image",
-              "health_check",
-              "release_task",
-              "transfer",
-              "facts"
-            ]
-          },
-          "containerId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Docker container id."
-          },
-          "imageDigest": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^sha256:[a-f0-9]{64}$"
-          },
-          "healthy": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "exitCode": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "Release task exit code."
-          }
-        },
-        "required": [
-          "type",
-          "containerId",
-          "imageDigest",
-          "healthy",
-          "exitCode"
-        ]
-      },
-      "AgentActionDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "ensureNetwork",
-              "pullImage",
-              "buildImage",
-              "createContainer",
-              "startContainer",
-              "stopContainer",
-              "removeContainer",
-              "ensureVolume",
-              "removeVolume",
-              "healthCheck",
-              "upsertRoute",
-              "removeRoute",
-              "runReleaseTask",
-              "execSession",
-              "backupVolume",
-              "restoreVolume",
-              "dumpDatabase",
-              "restoreDatabase",
-              "configurePeers",
-              "collectFacts",
-              "upgradeAgent",
-              "stopStatefulWorkloads",
-              "upgradeControlPlane",
-              "configurePrivateNetwork",
-              "configureDatabase"
-            ],
-            "description": "The typed action (SPEC 3.3)."
-          },
-          "nodeId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "nodeName": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "queued",
-              "pending",
-              "running",
-              "succeeded",
-              "failed",
-              "cancelled",
-              "compensating",
-              "compensated",
-              "expired"
-            ]
-          },
-          "step": {
-            "type": "string",
-            "description": "Last step the agent reported; empty before it starts."
-          },
-          "attempts": {
-            "type": "integer"
-          },
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "in_progress",
-              "succeeded",
-              "refused",
-              "failed",
-              "expired",
-              "cancelled",
-              "compensated"
-            ],
-            "description": "`refused`: the agent rejected the request before running anything."
-          },
-          "reason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "malformed_request",
-              "unsupported_action",
-              "stale_lease_epoch",
-              "invalid_input",
-              "idempotency_conflict",
-              "deadline_exceeded",
-              "action_failed",
-              "registry_denied",
-              "image_not_found",
-              "registry_unreachable",
-              "registry_untrusted",
-              "disk_full",
-              "image_volume_undeclared",
-              "egress_unguarded",
-              "container_name_taken",
-              "volume_missing",
-              "upgrade_dev_build",
-              "upgrade_not_newer",
-              "upgrade_unit_outdated",
-              "upgrade_unverified",
-              "upgrade_unavailable",
-              "upgrade_in_progress",
-              "build_failed",
-              "build_timeout",
-              "builder_unavailable",
-              "database_not_ready",
-              "database_missing",
-              "unknown",
-              null
-            ]
-          },
-          "result": {
+          "app": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/AgentActionResultDto"
+                "$ref": "#/components/schemas/GithubAppDto"
               },
               {
                 "type": "null"
               }
             ]
+          }
+        },
+        "required": [
+          "app"
+        ]
+      },
+      "StartGithubAppDto": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string",
+            "enum": [
+              "user",
+              "organization"
+            ],
+            "description": "Create the App on the owner’s own GitHub account, or on a GitHub organization."
           },
-          "deploymentId": {
+          "githubOrganization": {
+            "type": "string",
+            "description": "The GitHub organization, when `owner` is `organization`.",
+            "maxLength": 39
+          }
+        },
+        "required": [
+          "owner"
+        ]
+      },
+      "GithubAppCreationDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Where the browser posts the manifest, as the `manifest` field."
+          },
+          "manifest": {
+            "type": "string",
+            "description": "The App’s manifest, as JSON."
+          }
+        },
+        "required": [
+          "url",
+          "manifest"
+        ]
+      },
+      "CompleteGithubAppDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code GitHub sent the browser back with.",
+            "maxLength": 128
+          },
+          "state": {
+            "type": "string",
+            "description": "The state GitHub sent back, as the flow received it."
+          }
+        },
+        "required": [
+          "code",
+          "state"
+        ]
+      },
+      "SecretDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "updatedBy": {
             "type": [
               "string",
               "null"
             ],
-            "format": "uuid"
+            "description": "Account that set this version."
           },
           "createdAt": {
             "type": "string",
@@ -11238,152 +14164,23 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
-          },
-          "completedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
           }
         },
         "required": [
-          "id",
-          "kind",
-          "nodeId",
-          "nodeName",
-          "state",
-          "step",
-          "attempts",
-          "outcome",
-          "reason",
-          "result",
-          "deploymentId",
+          "name",
+          "version",
+          "updatedBy",
           "createdAt",
-          "updatedAt",
-          "completedAt"
+          "updatedAt"
         ]
       },
-      "DeploymentTimelineDto": {
-        "type": "object",
-        "properties": {
-          "steps": {
-            "description": "Audited state changes, oldest first.",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DeploymentStepDto"
-            }
-          },
-          "actions": {
-            "description": "Agent actions the deployment requested, oldest first, at most 200.",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AgentActionDto"
-            }
-          },
-          "truncated": {
-            "type": "boolean",
-            "description": "True when the deployment requested more actions than listed."
-          }
-        },
-        "required": [
-          "steps",
-          "actions",
-          "truncated"
-        ]
-      },
-      "DeleteApplicationDto": {
-        "type": "object",
-        "properties": {
-          "confirmation": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Confirmation token for `application.delete` on this application (SPEC 3.6)."
-          }
-        },
-        "required": [
-          "confirmation"
-        ]
-      },
-      "ReplicaDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "releaseId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "replica": {
-            "type": "integer"
-          },
-          "nodeId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "nodeName": {
-            "type": "string"
-          },
-          "container": {
-            "type": "string"
-          },
-          "state": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "created",
-              "running",
-              "paused",
-              "restarting",
-              "exited",
-              "dead",
-              "missing",
-              null
-            ],
-            "description": "What the agent last saw; null until it has seen the container."
-          },
-          "stopReason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "disk_limit",
-              null
-            ],
-            "description": "Why its agent stopped it itself: disk_limit when it wrote more than its disk budget (ADR 0022)."
-          },
-          "observedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "releaseId",
-          "replica",
-          "nodeId",
-          "nodeName",
-          "container",
-          "state",
-          "stopReason",
-          "observedAt"
-        ]
-      },
-      "ReplicaListDto": {
+      "SecretListDto": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ReplicaDto"
+              "$ref": "#/components/schemas/SecretDto"
             }
           }
         },
@@ -11391,46 +14188,100 @@
           "items"
         ]
       },
-      "AgentActionPageDto": {
+      "SetSecretDto": {
         "type": "object",
         "properties": {
-          "items": {
-            "description": "Newest first.",
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "writeOnly": true,
+            "description": "Never returned."
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ]
+      },
+      "DatabaseUpdateDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The minor version it brings."
+          },
+          "image": {
+            "type": "string",
+            "description": "The official image, by tag and digest."
+          }
+        },
+        "required": [
+          "version",
+          "image"
+        ]
+      },
+      "RotationApplicationDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "deployment_failed",
+              "maintenance",
+              "quota",
+              "other"
+            ],
+            "description": "Why it still has the old password."
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ]
+      },
+      "RotationProblemDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "password_not_set",
+              "password_unknown",
+              "applications_left",
+              "applications_cut",
+              "old_password_kept"
+            ],
+            "description": "`password_not_set`: the current password works. `password_unknown`: after a leak, its server did not say whether the new one was set. `applications_left`: the old one works, since these applications use it. `applications_cut`: it does not, and they still use it. `old_password_kept`: no application uses it, and it was not removed."
+          },
+          "applications": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AgentActionDto"
+              "$ref": "#/components/schemas/RotationApplicationDto"
             }
           },
-          "nextCursor": {
+          "detail": {
             "type": [
               "string",
               "null"
             ],
-            "format": "uuid",
-            "description": "Null on the last page."
+            "description": "What its server answered, in the words of `failure`."
           }
         },
         "required": [
-          "items",
-          "nextCursor"
+          "code",
+          "applications",
+          "detail"
         ]
       },
-      "ReleaseListDto": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "description": "Most recent first, at most 50.",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ReleaseDto"
-            }
-          }
-        },
-        "required": [
-          "items"
-        ]
-      },
-      "NamedRefDto": {
+      "DatabaseServerDto": {
         "type": "object",
         "properties": {
           "id": {
@@ -11446,43 +14297,11 @@
           "name"
         ]
       },
-      "NodeReplicaDto": {
+      "DatabaseContainerDto": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "releaseId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "replica": {
-            "type": "integer"
-          },
-          "container": {
+          "name": {
             "type": "string"
-          },
-          "cpuMillis": {
-            "type": "integer",
-            "description": "CPU reserved on the server, in millicores."
-          },
-          "memoryBytes": {
-            "type": "integer",
-            "description": "Memory reserved on the server, in bytes."
-          },
-          "placedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "application": {
-            "$ref": "#/components/schemas/NamedRefDto"
-          },
-          "project": {
-            "$ref": "#/components/schemas/NamedRefDto"
-          },
-          "environment": {
-            "$ref": "#/components/schemas/NamedRefDto"
           },
           "state": {
             "type": [
@@ -11499,18 +14318,13 @@
               "missing",
               null
             ],
-            "description": "What the agent last saw; null until it has seen the container."
+            "description": "What its server last reported, null before it did."
           },
           "stopReason": {
             "type": [
               "string",
               "null"
-            ],
-            "enum": [
-              "disk_limit",
-              null
-            ],
-            "description": "Why its agent stopped it itself (ADR 0022)."
+            ]
           },
           "observedAt": {
             "type": [
@@ -11521,107 +14335,230 @@
           }
         },
         "required": [
-          "id",
-          "releaseId",
-          "replica",
-          "container",
-          "cpuMillis",
-          "memoryBytes",
-          "placedAt",
-          "application",
-          "project",
-          "environment",
+          "name",
           "state",
           "stopReason",
           "observedAt"
         ]
       },
-      "NodeReplicaListDto": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "description": "By application name, at most 200.",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/NodeReplicaDto"
-            }
-          },
-          "truncated": {
-            "type": "boolean",
-            "description": "True when the server runs more replicas than listed."
-          }
-        },
-        "required": [
-          "items",
-          "truncated"
-        ]
-      },
-      "UntrackedContainerDto": {
+      "DatabaseVolumeDto": {
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "description": "The container name, as the server reports it."
+            "type": "string"
           },
-          "containerId": {
+          "path": {
             "type": "string",
-            "description": "The full Docker container id."
+            "description": "Where the engine keeps its data in the container."
           },
-          "state": {
-            "type": "string",
+          "usedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "What it held at `measuredAt`; null before its server measured it."
+          },
+          "measuredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "usage": {
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
-              "created",
-              "running",
-              "paused",
-              "restarting",
-              "exited",
-              "dead"
-            ]
-          },
-          "observedAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Since when the server's reports hold this set of unmatched containers."
-          },
-          "application": {
-            "$ref": "#/components/schemas/NamedRefDto"
-          },
-          "projectId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "environmentId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "release": {
-            "type": "integer",
-            "description": "The release number its name carries."
-          },
-          "replica": {
-            "type": "string",
-            "description": "The replica index its name carries, or `task` for a release task."
+              "ok",
+              "high",
+              "over",
+              null
+            ],
+            "description": "`high` from 80 % of `diskBytes`, `over` past it."
           }
         },
         "required": [
           "name",
-          "containerId",
-          "state",
-          "observedAt",
-          "application",
-          "projectId",
-          "environmentId",
-          "release",
-          "replica"
+          "path",
+          "usedBytes",
+          "measuredAt",
+          "usage"
         ]
       },
-      "UntrackedContainerListDto": {
+      "DatabaseBackupsDto": {
+        "type": "object",
+        "properties": {
+          "lastSucceededAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When its last backup that succeeded ended, whatever failed since. Null: never backed up."
+          },
+          "underway": {
+            "type": "boolean",
+            "description": "Its server may be copying it: it is then neither stopped nor changed."
+          }
+        },
+        "required": [
+          "lastSucceededAt",
+          "underway"
+        ]
+      },
+      "DatabaseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "postgresql"
+            ]
+          },
+          "major": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string",
+            "description": "The official image it runs, by tag and digest."
+          },
+          "cpuMillis": {
+            "type": "integer"
+          },
+          "memoryBytes": {
+            "type": "integer"
+          },
+          "diskBytes": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "creating",
+              "starting",
+              "restarting",
+              "stopping",
+              "updating",
+              "rotating",
+              "deleting",
+              "running",
+              "stopped",
+              "failed"
+            ],
+            "description": "creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again."
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last operation failed, when the state is failed."
+          },
+          "update": {
+            "description": "The newer image of its version, to apply with update. Null when it runs it.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseUpdateDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updateFailure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last update was undone: the database runs the image it had before."
+          },
+          "rotationFailure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last rotation of its password did not finish, with the applications concerned."
+          },
+          "rotationProblem": {
+            "description": "What `rotationFailure` says, as a code and a list.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RotationProblemDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "type": "string",
+            "description": "Its name on the private network of its environment, for life."
+          },
+          "port": {
+            "type": "integer"
+          },
+          "server": {
+            "$ref": "#/components/schemas/DatabaseServerDto"
+          },
+          "container": {
+            "$ref": "#/components/schemas/DatabaseContainerDto"
+          },
+          "volume": {
+            "$ref": "#/components/schemas/DatabaseVolumeDto"
+          },
+          "backup": {
+            "$ref": "#/components/schemas/DatabaseBackupsDto"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "engine",
+          "major",
+          "image",
+          "cpuMillis",
+          "memoryBytes",
+          "diskBytes",
+          "state",
+          "failure",
+          "update",
+          "updateFailure",
+          "rotationFailure",
+          "rotationProblem",
+          "address",
+          "port",
+          "server",
+          "container",
+          "volume",
+          "backup",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "DatabaseListDto": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/UntrackedContainerDto"
+              "$ref": "#/components/schemas/DatabaseDto"
             }
           }
         },
@@ -11629,97 +14566,92 @@
           "items"
         ]
       },
-      "RemoveUntrackedContainerDto": {
+      "CreateDatabaseDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,38}[a-z0-9]$",
+            "description": "Unique in its environment, applications included: it is part of its address."
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "postgresql"
+            ]
+          },
+          "major": {
+            "type": "string",
+            "description": "The major version, the newest one by default. It never changes.",
+            "enum": [
+              "18",
+              "17",
+              "16"
+            ]
+          },
+          "cpuMillis": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 256000,
+            "default": 1000
+          },
+          "memoryBytes": {
+            "type": "integer",
+            "minimum": 268435456,
+            "maximum": 1099511627776,
+            "default": 1073741824
+          },
+          "diskBytes": {
+            "type": "integer",
+            "minimum": 1073741824,
+            "maximum": 1099511627776,
+            "default": 10737418240,
+            "description": "The size its volume is declared with. Nothing on the server enforces it."
+          },
+          "serverId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The server that will hold its data. Placement chooses one when left out."
+          }
+        },
+        "required": [
+          "name",
+          "engine"
+        ]
+      },
+      "RotatePasswordDto": {
+        "type": "object",
+        "properties": {
+          "immediately": {
+            "type": "boolean",
+            "description": "After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after.",
+            "default": false
+          }
+        }
+      },
+      "DeleteDatabaseDto": {
         "type": "object",
         "properties": {
           "confirmation": {
             "type": "string",
-            "description": "A confirmation token for `node.container.remove` (SPEC 3.6)."
+            "maxLength": 2048,
+            "description": "Confirmation token for `database.delete` on this database (SPEC 3.6)."
           }
         },
         "required": [
           "confirmation"
         ]
       },
-      "UntrackedRemovalDto": {
+      "DatabaseDeletionDto": {
         "type": "object",
         "properties": {
-          "actionId": {
-            "type": "string",
-            "format": "uuid",
-            "description": "The agent action that removes it."
-          }
-        },
-        "required": [
-          "actionId"
-        ]
-      },
-      "OpenExecSessionDto": {
-        "type": "object",
-        "properties": {
-          "replica": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 999,
-            "default": 0,
-            "description": "The replica, numbered from 0."
-          },
-          "argv": {
-            "maxItems": 64,
-            "default": [
-              "sh"
-            ],
-            "description": "The command and its arguments, an argument vector: never run through a shell.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "tty": {
+          "deletesData": {
             "type": "boolean",
-            "default": true
-          },
-          "minutes": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 240,
-            "default": 30,
-            "description": "How long the session may last, in minutes."
-          }
-        }
-      },
-      "ExecSessionDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "nodeId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "attachBy": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Until when the session can be joined."
-          },
-          "endsAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When the session ends at the latest."
-          },
-          "websocketPath": {
-            "type": "string",
-            "description": "The WebSocket path that joins the session."
+            "description": "True: its server is asked to delete the data, and the database is `deleting` until it is gone. False: its server was removed from Shipkeep before, so only its records were deleted, and the data stays on that disk. Backups stay in both cases."
           }
         },
         "required": [
-          "id",
-          "nodeId",
-          "attachBy",
-          "endsAt",
-          "websocketPath"
+          "deletesData"
         ]
       },
       "MetricPointDto": {
@@ -11826,6 +14758,58 @@
           "memory",
           "requests",
           "duration"
+        ]
+      },
+      "DatabaseMetricsDto": {
+        "type": "object",
+        "properties": {
+          "kept": {
+            "type": "boolean",
+            "description": "False when this installation keeps no metrics: every series is empty."
+          },
+          "range": {
+            "type": "string",
+            "enum": [
+              "1h",
+              "24h",
+              "7d",
+              "30d"
+            ]
+          },
+          "stepSeconds": {
+            "type": "number"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cpu": {
+            "description": "CPU in use, in cores.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MetricSeriesDto"
+            }
+          },
+          "memory": {
+            "description": "Memory in use, in bytes.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MetricSeriesDto"
+            }
+          }
+        },
+        "required": [
+          "kept",
+          "range",
+          "stepSeconds",
+          "from",
+          "to",
+          "cpu",
+          "memory"
         ]
       },
       "NodeMetricsDto": {

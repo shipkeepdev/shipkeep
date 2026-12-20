@@ -283,3 +283,22 @@ func TestASessionEndsWithItsContext(t *testing.T) {
 		t.Fatal("the read outlived its session")
 	}
 }
+
+// Docker leaves the exit code out until it knows one: read as a number, that would be a success.
+func TestInspectExecNeverAssumesASuccess(t *testing.T) {
+	answer := ""
+	client := fakeDaemon(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(answer)) })
+	for body, want := range map[string]ExecState{
+		`{"Running":true,"ExitCode":null,"Pid":7}`:  {Running: true, Pid: 7},
+		`{"Running":false,"ExitCode":null,"Pid":0}`: {},
+		`{"Running":false}`:                         {},
+		`{"Running":true,"ExitCode":0,"Pid":7}`:     {Running: true, Pid: 7},
+		`{"Running":false,"ExitCode":0,"Pid":7}`:    {Exited: true, Pid: 7},
+		`{"Running":false,"ExitCode":137,"Pid":7}`:  {Exited: true, ExitCode: 137, Pid: 7},
+	} {
+		answer = body
+		if state, err := client.InspectExec(t.Context(), fakeExec); err != nil || state != want {
+			t.Errorf("%s: %+v, %v", body, state, err)
+		}
+	}
+}

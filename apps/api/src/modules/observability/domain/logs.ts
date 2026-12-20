@@ -52,7 +52,9 @@ export interface LogRecord {
   readonly org: string;
   readonly project: string;
   readonly env: string;
-  readonly app: string;
+  /** The application, or the managed database (ADR 0038): a line has one of the two. */
+  readonly app?: string;
+  readonly db?: string;
   /** The replica, or `build` or `release` for an action's output. */
   readonly instance: string;
   readonly node: string;
@@ -135,7 +137,9 @@ export function logRecords(
       org: scope.organizationId,
       project: owner.labels.projectId,
       env: owner.labels.environmentId,
-      app: owner.labels.applicationId,
+      ...('databaseId' in owner.labels
+        ? { db: owner.labels.databaseId }
+        : { app: owner.labels.applicationId }),
       instance: owner.instance,
       node: scope.nodeId,
       stream: owner.stream,
@@ -262,9 +266,11 @@ function timeFilter(
   return `_time:[${at}, ${to}] (_time:(${at}, ${to}] or (_time:[${at}, ${at}] line_key:>${key}))`;
 }
 
-export interface LogSearch {
+/** Whose lines are read: an application's, or a managed database's (ADR 0038), never both. */
+export type LogOwner = { readonly applicationId: string } | { readonly databaseId: string };
+
+export type LogSearch = LogOwner & {
   readonly organizationId: string;
-  readonly applicationId: string;
   /** Text the lines contain, matched as a case-sensitive substring; empty for every line. */
   readonly text: string;
   readonly stream?: 'stdout' | 'stderr' | undefined;
@@ -284,18 +290,20 @@ export interface LogSearch {
    * read goes on after it (#666). Ignored newest first.
    */
   readonly key?: string | undefined;
-}
+};
 
 /**
  * The LogsQL query of a search: filters on labels the control plane wrote, from identifiers it
  * validated, and the person's text as one quoted substring, which cannot add a filter or a pipe.
  */
 export function logsQuery(search: LogSearch): string {
-  if (!UUID.test(search.organizationId) || !UUID.test(search.applicationId))
+  const [label, owner] =
+    'databaseId' in search ? ['db', search.databaseId] : ['app', search.applicationId];
+  if (!UUID.test(search.organizationId) || !UUID.test(owner))
     throw new Error('invalid log search scope');
   const forward = search.order === 'oldest';
   const parts = [
-    `{org="${search.organizationId}",app="${search.applicationId}"}`,
+    `{org="${search.organizationId}",${label}="${owner}"}`,
     timeFilter(
       exactTime(search.fromExact) ?? search.from.toISOString(),
       search.to.toISOString(),

@@ -80,12 +80,6 @@ const UNAPPLIED: readonly {
     present: (config) => config.volumes?.some((volume) => volume.backup) ?? false,
   },
   {
-    field: '/databases',
-    what: 'databases',
-    why: 'managed databases are planned.',
-    present: (config) => (config.databases?.length ?? 0) > 0,
-  },
-  {
     field: '/previews',
     what: 'previews',
     why: 'preview environments are planned. Leave previews out, or set enabled: false.',

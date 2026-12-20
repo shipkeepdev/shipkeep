@@ -50,6 +50,13 @@ export type StepState =
   | 'expired';
 
 /** What the pipeline observed for one of its agent actions. */
+/** An archive as its server sent it, encrypted: its size, its SHA-256 and its parts. */
+export interface SentArchive {
+  readonly sizeBytes: number;
+  readonly sha256: string;
+  readonly parts: number;
+}
+
 export interface StepOutcome {
   readonly state: StepState;
   readonly containerId?: string;
@@ -57,11 +64,15 @@ export interface StepOutcome {
   readonly exitCode?: number;
   /** The manifest a build pushed (ADR 0030). */
   readonly imageDigest?: string;
+  /** The archive a backup sent to its bucket (ADR 0038). */
+  readonly transfer?: SentArchive;
   /**
    * Why an unsuccessful action ended as it did, as a code. The text an agent sent never comes
    * this far: a deployment's failure message is built from the code.
    */
   readonly reason?: ActionReason | null;
+  /** When its action ended. */
+  readonly endedAt?: Date;
 }
 
 export interface PipelineContext {
@@ -618,7 +629,7 @@ function releaseTask(context: PipelineContext): Progress | PipelineDecision {
 /** How long a replica waits for its server to hold a set that names its network (ADR 0034). */
 export const NETWORK_WAIT_MS = 10 * 60_000;
 
-const NETWORK_NOT_NAMED =
+export const NETWORK_NOT_NAMED =
   "The server did not apply the private network set that names this environment's network within 10 minutes. Its agent may refuse it: the server's page says why it cannot serve routed networks.";
 
 /**
@@ -841,7 +852,7 @@ const VOLUME_MISSING =
   'The server no longer has a volume of this application that it made before: its disk was replaced, or the volume was removed there. Nothing was stopped and nothing was started, since the application would start without its data. Restore the disk of that server, or give the volume another name in the configuration to start with it empty.';
 
 /** What a failed pull says, by cause: what happened, in words that tell what to check. */
-const PULL_FAILURES: Partial<Record<ActionReason, string>> = {
+export const PULL_FAILURES: Partial<Record<ActionReason, string>> = {
   registry_denied:
     'The server could not pull the image: the registry refused it. The image is private, the stored credentials are wrong, or it does not exist.',
   image_not_found: 'The server could not pull the image: the registry does not have it.',

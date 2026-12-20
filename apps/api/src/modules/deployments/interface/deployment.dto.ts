@@ -1,13 +1,22 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { DEPLOYMENT_STATES, MAINTENANCE_CHANGES } from '@shipkeep/domain';
+import {
+  DEPLOYMENT_STATES,
+  MAINTENANCE_CHANGES,
+  USAGE_LEVELS,
+  type UsageLevel,
+  usageLevel,
+} from '@shipkeep/domain';
 import { IsString, Length, Matches } from 'class-validator';
 
 import { ApplicationPathDto } from '../../apps/interface/application.dto';
+import { ACTION_REASONS, type ActionReason } from '../../fleet/domain/agent-action';
 
 import { AgentActionDto } from './agent-action.dto';
 import { OBSERVED_STATES, type ReplicaStatus, STOP_REASONS } from '../domain/observations';
 import type { DeploymentStep } from '../domain/timeline';
 import { DEPLOYMENT_TRIGGERS, type DeploymentRecord, type Release } from '../domain/release';
+import { volumeRemoval } from '../domain/volume-removal';
+import type { StoredVolume } from '../domain/volumes';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
@@ -115,6 +124,84 @@ export function replicaDto(replica: ReplicaStatus): ReplicaDto {
     state: replica.state,
     stopReason: replica.stopReason,
     observedAt: replica.observedAt?.toISOString() ?? null,
+  };
+}
+
+export class VolumeRemovalDto {
+  @ApiProperty({
+    enum: ['requested', 'failed'],
+    description: '`requested` until the server answers; `failed` can be asked again.',
+  })
+  state!: 'requested' | 'failed';
+  @ApiProperty({ type: String, format: 'date-time' }) askedAt!: string;
+  @ApiProperty({ enum: ACTION_REASONS, nullable: true, description: 'Why it failed.' })
+  reason!: ActionReason | null;
+}
+export class VolumeDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({ description: 'Its name under `volumes` in the configuration.' }) name!: string;
+  @ApiProperty({ format: 'uuid' }) nodeId!: string;
+  @ApiProperty({ description: 'The server that stores it, and runs the application.' })
+  nodeName!: string;
+  @ApiProperty({
+    type: 'integer',
+    description: 'The size it is declared with, which its server keeps room for. Not a limit.',
+  })
+  sizeBytes!: number;
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description: 'What it held at `measuredAt`; null before its server measured it.',
+  })
+  usedBytes!: number | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) measuredAt!: string | null;
+  @ApiProperty({
+    type: String,
+    enum: USAGE_LEVELS,
+    nullable: true,
+    description:
+      '`high` from 80 % of its size, `over` past it; null before its server measured it.',
+  })
+  usage!: UsageLevel | null;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description: 'Since when no release mounts it; null while the application uses it.',
+  })
+  detachedAt!: string | null;
+  @ApiProperty({
+    description:
+      'Its server was removed: the data stays on its disk, out of reach. Removing the volume then ' +
+      'only forgets it.',
+  })
+  serverRemoved!: boolean;
+  @ApiProperty({
+    type: VolumeRemovalDto,
+    nullable: true,
+    description: 'The removal of its data, once asked; the volume goes when it succeeds.',
+  })
+  removal!: VolumeRemovalDto | null;
+}
+export class VolumeListDto {
+  @ApiProperty({ type: [VolumeDto], description: 'By name, detached ones included.' })
+  items!: VolumeDto[];
+}
+
+export function volumeDto(volume: StoredVolume, now = new Date()): VolumeDto {
+  const removal = volumeRemoval(volume.removal, now);
+  return {
+    id: volume.id,
+    name: volume.name,
+    nodeId: volume.nodeId,
+    nodeName: volume.serverName,
+    sizeBytes: volume.sizeBytes,
+    usedBytes: volume.usedBytes,
+    measuredAt: volume.measuredAt?.toISOString() ?? null,
+    usage: volume.usedBytes === null ? null : usageLevel(volume.usedBytes, volume.sizeBytes),
+    detachedAt: volume.detachedAt?.toISOString() ?? null,
+    serverRemoved: volume.serverRemoved,
+    removal: removal && { ...removal, askedAt: removal.askedAt.toISOString() },
   };
 }
 

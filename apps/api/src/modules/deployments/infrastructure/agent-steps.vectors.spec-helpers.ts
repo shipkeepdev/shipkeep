@@ -114,10 +114,14 @@ export function plannedActions(
         id: name,
         name,
         dockerName: dockerVolumeName(application.id, name),
+        sizeBytes: 5 * 2 ** 30,
+        usedBytes: null,
+        measuredAt: null,
         nodeId: decision.nodeId,
         serverName: 'edge-1',
         serverRemoved: false,
         detachedAt: null,
+        removal: null,
         // Attached again: the server made it for an earlier release, so it must be there.
         madeAt: new Date(0),
       }));

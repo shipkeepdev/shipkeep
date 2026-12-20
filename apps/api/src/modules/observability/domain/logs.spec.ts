@@ -55,6 +55,19 @@ const build = {
 const TASK = '019d0000-0000-7000-8000-0000000000c1';
 const task = { ...build, actionId: TASK, output: 'release' } as const;
 
+it("labels a managed database's line with the database, never as an application (ADR 0038)", () => {
+  const { applicationId: _application, ...place } = target;
+  const [record] = logRecords(
+    [entry({ line: 'database system is ready to accept connections' })],
+    [{ ...place, databaseId: 'd1' }],
+    scope,
+    NOW,
+    new LineKeys(),
+  );
+  expect(record).toMatchObject({ db: 'd1', env: 'e1', instance: '1' });
+  expect(record).not.toHaveProperty('app');
+});
+
 describe('build output (ADR 0032)', () => {
   it("is a container's line or an action's output, never both nor neither", () => {
     expect(validEntries([entry({ container: '', actionId: ACTION })])).toHaveLength(1);
@@ -620,4 +633,21 @@ describe('where a forward read goes on (#602, #666)', () => {
     expect(forwardPage([at('.1'), { _msg: 'x', line_key: '1' }], 2).next).toBeUndefined();
     expect(forwardPage([at('.1'), null], 2).next).toBeUndefined();
   });
+});
+
+it("searches a managed database's lines by its own label, never an application's (ADR 0038)", () => {
+  const search = {
+    organizationId: '019d0000-0000-7000-8000-00000000000a',
+    text: '',
+    from: new Date('2026-12-19T10:00:00Z'),
+    to: new Date('2026-12-19T11:00:00Z'),
+    limit: 10,
+  };
+  const id = '019d0000-0000-7000-8000-0000000000d2';
+  expect(logsQuery({ ...search, databaseId: id })).toContain(
+    `{org="${search.organizationId}",db="${id}"}`,
+  );
+  expect(logsQuery({ ...search, databaseId: id })).not.toContain('app=');
+  expect(logsQuery({ ...search, applicationId: id })).not.toContain('db=');
+  expect(() => logsQuery({ ...search, databaseId: 'x",app="y' })).toThrow();
 });

@@ -15,6 +15,8 @@ interface VolumeRow {
   readonly docker_name: string;
   readonly size_bytes: string;
   readonly detached_at: Date | null;
+  readonly used_bytes?: string;
+  readonly measured_at?: Date;
 }
 
 /**
@@ -163,13 +165,12 @@ describe('volumes table against PostgreSQL', () => {
     expect(await stored()).toEqual([{ id: mine, application_id: null }]);
   });
 
-  it('gives the runtime role no way to delete one', async () => {
-    const id = await insert();
-    await expect(as(fixture.organizationId, 'DELETE FROM volumes')).rejects.toMatchObject({
-      code: '42501',
-      message: 'permission denied for table volumes',
-    });
-    expect(await stored()).toEqual([{ id, application_id: null }]);
+  it('deletes a detached one only, whatever asks for it', async () => {
+    const applicationId = await application('files');
+    const used = await insert({ application_id: applicationId, detached_at: null });
+    await insert({ name: 'old', docker_name: 'sk-old' });
+    expect((await as(fixture.organizationId, 'DELETE FROM volumes')).rowCount).toBe(1);
+    expect(await stored()).toEqual([{ id: used, application_id: applicationId }]);
   });
 
   it('keeps a volume in its application’s environment', async () => {
@@ -208,10 +209,20 @@ describe('volumes table against PostgreSQL', () => {
     ['an empty name', 'name', ''],
     ['a size of nothing', 'size_bytes', '0'],
     ['a negative size', 'size_bytes', '-1'],
+    ['a negative use', 'used_bytes', '-1'],
+    ['a use above 1 PiB', 'used_bytes', String(2 ** 50 + 1)],
   ] as const)('refuses %s', async (_what, column, value) => {
-    await expect(insert({ [column]: value })).rejects.toMatchObject({
+    const measured = column === 'used_bytes' ? { measured_at: new Date() } : {};
+    await expect(insert({ [column]: value, ...measured })).rejects.toMatchObject({
       constraint: `volumes_${column}_check`,
     });
+  });
+
+  it('keeps a measurement whole: what it held, with its time', async () => {
+    const at = new Date();
+    for (const half of [{ used_bytes: '1' }, { measured_at: at }])
+      await expect(insert(half)).rejects.toMatchObject({ constraint: 'volumes_measured_check' });
+    await insert({ used_bytes: '1', measured_at: at });
   });
 
   it('keeps the volume when its application goes, once it is detached', async () => {

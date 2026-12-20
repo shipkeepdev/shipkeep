@@ -1,0 +1,182 @@
+import { Secret } from '@shipkeep/domain';
+
+import {
+  ask,
+  connectionString,
+  databaseContainer,
+  dataPath,
+  DATABASE_STATES,
+  type DatabaseOperation,
+  imageVersion,
+  isUnderway,
+  newDatabase,
+  newerImage,
+  newPassword,
+  nextLogin,
+  outcomeOf,
+  runsDatabases,
+  sharedMemoryBytes,
+} from './database';
+
+const GiB = 2 ** 30;
+
+describe('the operations of a database (ADR 0038)', () => {
+  it('starts, stops and restarts from the states where that means something', () => {
+    const table = Object.fromEntries(
+      DATABASE_STATES.map((state) => [
+        state,
+        (['start', 'stop', 'restart', 'update', 'rotate', 'delete'] as DatabaseOperation[]).map(
+          (operation) => {
+            try {
+              return ask(state, operation);
+            } catch (error: unknown) {
+              return (error as { code: string }).code;
+            }
+          },
+        ),
+      ]),
+    );
+    const busy = Array.from({ length: 6 }, () => 'database_busy');
+    expect(table).toEqual({
+      creating: busy,
+      starting: busy,
+      restarting: busy,
+      stopping: busy,
+      updating: busy,
+      rotating: busy,
+      deleting: busy,
+      running: ['database_running', 'stopping', 'restarting', 'updating', 'rotating', 'deleting'],
+      // Its update would start it: that is asked first.
+      stopped: ['starting', ...Array.from({ length: 4 }, () => 'database_stopped'), 'deleting'],
+      // A creation or an operation that failed is tried again, or given up.
+      failed: [
+        'starting',
+        'stopping',
+        'database_failed',
+        'database_failed',
+        'database_failed',
+        'deleting',
+      ],
+    });
+    expect(
+      DATABASE_STATES.filter(isUnderway)
+        .filter((state) => state !== 'deleting')
+        .map(outcomeOf),
+    ).toEqual(['running', 'running', 'running', 'stopped', 'running', 'running']);
+  });
+});
+
+describe('the newer image of a database (ADR 0038)', () => {
+  const digest = (letter: string) => `@sha256:${letter.repeat(64)}`;
+  const runs = (major: string, image: string) =>
+    newerImage({ engine: 'postgresql', major, image })?.replace(/@.*/, '');
+
+  it('is the one of the catalogue for its major, when that one is later', () => {
+    expect(runs('18', `postgres:18.6-trixie${digest('a')}`)).toMatch(/^postgres:18\.\d+-trixie$/);
+    expect(runs('16', `postgres:16.9-trixie${digest('a')}`)).toMatch(/^postgres:16\.\d+-trixie$/);
+    // The same version, built again with the fixes of its base image.
+    const { image } = newDatabase({ name: 'orders-db', engine: 'postgresql', major: '17' });
+    expect(newerImage({ engine: 'postgresql', major: '17', image })).toBeNull();
+    expect(
+      newerImage({ engine: 'postgresql', major: '17', image: image.replace(/@.*/, digest('a')) }),
+    ).toBe(image);
+  });
+
+  it('is none after a control plane went back to an older release, nor for a major it left', () => {
+    expect(runs('18', `postgres:18.99-trixie${digest('a')}`)).toBeUndefined();
+    expect(runs('15', `postgres:15.1-trixie${digest('a')}`)).toBeUndefined();
+  });
+
+  it('is named by its version', () => {
+    expect(imageVersion(`postgres:18.7-trixie${digest('a')}`)).toBe('18.7');
+    expect(imageVersion(`postgres${digest('a')}`)).toBeNull();
+  });
+});
+
+describe('a new database', () => {
+  it('takes the newest major and the defaults of the ADR', () => {
+    expect(newDatabase({ name: 'billing-db', engine: 'postgresql' })).toEqual({
+      name: 'billing-db',
+      engine: 'postgresql',
+      major: '18',
+      image: expect.stringMatching(/^postgres:18\..*@sha256:[0-9a-f]{64}$/) as string,
+      cpuMillis: 1000,
+      memoryBytes: GiB,
+      diskBytes: 10 * GiB,
+    });
+    expect(newDatabase({ name: 'old', engine: 'postgresql', major: '16' }).image).toMatch(
+      /^postgres:16\./,
+    );
+    for (const name of ['localhost-db', 'skills', 'ask-db'])
+      expect(newDatabase({ name, engine: 'postgresql' }).name).toBe(name);
+  });
+
+  it.each([
+    [{ name: 'Billing' }, 'invalid_database_name'],
+    [{ name: 'db; DROP' }, 'invalid_database_name'],
+    [{ name: 'ab' }, 'invalid_database_name'],
+    [{ name: 'localhost' }, 'invalid_database_name'],
+    [{ name: 'sk-db' }, 'invalid_database_name'],
+    [{ engine: 'mongodb' }, 'invalid_database_engine'],
+    [{ major: '15' }, 'invalid_database_version'],
+    [{ cpuMillis: 99 }, 'invalid_database_size'],
+    [{ memoryBytes: 2 ** 27 }, 'invalid_database_size'],
+    [{ memoryBytes: GiB + 0.5 }, 'invalid_database_size'],
+    [{ diskBytes: 2 ** 60 }, 'invalid_database_size'],
+  ])('refuses %j', (change, code) => {
+    const refused = () => newDatabase({ name: 'billing-db', engine: 'postgresql', ...change });
+    expect(refused).toThrow(expect.objectContaining({ code }) as Error);
+  });
+
+  it('has a password of letters and digits that keeps its 32 random bytes', () => {
+    const written = (byte: number) => newPassword(new Uint8Array(32).fill(byte)).expose();
+    expect(written(0)).toBe('0'.repeat(43));
+    for (const byte of [0, 1, 0x7f, 0xff]) expect(written(byte)).toMatch(/^[0-9A-Za-z]{43}$/);
+    // Read back from base 62, the largest value is whole.
+    const digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+    let value = 0n;
+    for (const digit of written(0xff)) value = value * 62n + BigInt(digits.indexOf(digit));
+    expect(value).toBe(2n ** 256n - 1n);
+    expect(String(newPassword(new Uint8Array(32).fill(7)))).not.toMatch(/[0-9A-Za-z]{43}/);
+  });
+
+  it('replaces its login with one of another name, whose sessions end with it', () => {
+    expect(nextLogin(['app'])).toBe('app_2');
+    expect(nextLogin(['app_2'])).toBe('app');
+    // Two are left of a rotation that did not finish.
+    expect(nextLogin(['app', 'app_2'])).toBe('app_3');
+  });
+
+  it('is connected to with one URL, which nothing shows', () => {
+    const login = { name: 'app', password: new Secret('fixture') };
+    const url = connectionString({ name: 'billing-db' }, 'production.shop.internal', login);
+    expect(url.expose()).toBe(
+      'postgresql://app:fixture@billing-db.production.shop.internal:5432/app',
+    );
+    expect(`${String(url)} ${JSON.stringify({ url })}`).not.toContain('fixture');
+  });
+
+  it('keeps its data where its image does, with shared memory inside its limit', () => {
+    expect(['16', '17', '18', '19'].map(dataPath)).toEqual([
+      '/var/lib/postgresql/data',
+      '/var/lib/postgresql/data',
+      '/var/lib/postgresql',
+      '/var/lib/postgresql',
+    ]);
+    expect([GiB / 4, GiB, 100 * GiB].map(sharedMemoryBytes)).toEqual([GiB / 16, GiB / 4, GiB]);
+  });
+
+  it('has a container named after it, unlike any replica', () => {
+    const id = '0190f5a8-7b1c-7e2d-8f3a-0123456789ab';
+    const name = databaseContainer({ id, name: 'a'.repeat(40) });
+    expect(name).toBe(`sk-${'a'.repeat(24)}-0123456789ab-db`);
+    expect(name).toMatch(/^sk-[a-z0-9-]{1,60}$/);
+  });
+});
+
+it('runs only where the agent knows databases', () => {
+  for (const version of ['0.1.0-beta.4', '0.1.0-rc.1', '0.1.0', '1.0.0', 'dev'])
+    expect(runsDatabases(version), version).toBe(true);
+  for (const version of ['0.1.0-beta.3', '0.1.0-alpha.8', undefined, '', 'latest', 7])
+    expect(runsDatabases(version), String(version)).toBe(false);
+});

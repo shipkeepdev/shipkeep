@@ -37,6 +37,15 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 				{Path: "/deploy/drain_timeout", Message: "is too long to be counted"},
 			},
 		},
+		"a variable declared twice": {
+			"env:\n  LOG_LEVEL: info\n  TOKEN: x\nsecrets: [TOKEN, API_KEY]\ndatabases:\n  - { ref: orders-db, env: LOG_LEVEL }\n  - { ref: orders-db, env: API_KEY }\n  - { ref: orders-db, env: URL }\n  - { ref: orders-db, env: URL }\n",
+			[]config.Issue{
+				{Path: "/secrets/0", Message: "is already declared in env"},
+				{Path: "/databases/0/env", Message: "is already declared in env"},
+				{Path: "/databases/1/env", Message: "is already declared in secrets"},
+				{Path: "/databases/3/env", Message: "is already declared in databases"},
+			},
+		},
 		"a health check longer than the default interval": {
 			"  healthcheck:\n    path: /\n    timeout: 5001ms\n",
 			[]config.Issue{{Path: "/run/healthcheck/timeout", Message: "must be at most the interval, 5s by default"}},
@@ -92,6 +101,13 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 			"volumes:\n  - name: data\n    path: /data\n  - name: cache\n    path: //data/./\n",
 			[]config.Issue{{Path: "/volumes/1/path", Message: "is already mounted"}},
 		},
+		"a volume too small, and one too large": {
+			"volumes:\n  - name: data\n    path: /data\n    size: 63Mi\n  - name: cache\n    path: /cache\n    size: 17Ti\n",
+			[]config.Issue{
+				{Path: "/volumes/0/size", Message: "must be between 64Mi and 16Ti"},
+				{Path: "/volumes/1/size", Message: "must be between 64Mi and 16Ti"},
+			},
+		},
 		"a path the agent refuses, written otherwise": {
 			"volumes:\n  - name: data\n    path: //proc/app\n  - name: cache\n    path: /./\n  - name: dots\n    path: /a..b\n",
 			[]config.Issue{
@@ -121,6 +137,7 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 		"a month of drain":                  "deploy:\n  drain_timeout: 720h\n",
 		"one writer":                        "scale:\n  replicas: 1.0\nvolumes:\n  - name: uploads\n    path: /app/uploads\n",
 		"volumes apart":                     "volumes:\n  - name: data\n    path: /data\n  - name: tmp\n    path: /tmp\n  - name: runner\n    path: /runner\ndeploy:\n  strategy: recreate\n",
+		"one database, two names":           "env: { A: '1' }\nsecrets: [B]\ndatabases:\n  - { ref: orders-db, env: C }\n  - { ref: orders-db, env: D }\n",
 		"a timeout as long as the interval": "  healthcheck:\n    path: /\n    interval: 1m\n    timeout: 60s\n",
 		"the shortest health check":         "  healthcheck:\n    path: /\n    interval: 1s\n    timeout: 100ms\n    start_period: 0s\n",
 		"the longest start period":          "  healthcheck:\n    path: /\n    start_period: 10m\n",
@@ -134,5 +151,27 @@ func TestValuesTheControlPlaneCouldNeverDeploy(t *testing.T) {
 				t.Fatalf("Load() error = %v", err)
 			}
 		})
+	}
+}
+
+func TestAmountsAreReadAsShipkeepYmlWritesThem(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]int64{"0.5": 500, "500m": 500, "2": 2000} {
+		if got, ok := config.CPUMillis(text); !ok || got != want {
+			t.Errorf("CPUMillis(%q) = %d, %t", text, got, ok)
+		}
+	}
+	for text, want := range map[string]int64{"1Gi": 1 << 30, "512Mi": 512 << 20, "2G": 2e9, "42": 42} {
+		if got, ok := config.SizeBytes(text); !ok || got != want {
+			t.Errorf("SizeBytes(%q) = %d, %t", text, got, ok)
+		}
+	}
+	for _, text := range []string{"", "0", "-1", "lots", "1.5Gi", "1gi", "0.0001", strings.Repeat("9", 400)} {
+		if got, ok := config.SizeBytes(text); ok {
+			t.Errorf("SizeBytes(%q) = %d", text, got)
+		}
+		if got, ok := config.CPUMillis(text); ok {
+			t.Errorf("CPUMillis(%q) = %d", text, got)
+		}
 	}
 }

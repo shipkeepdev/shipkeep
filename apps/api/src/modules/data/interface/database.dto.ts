@@ -1,0 +1,298 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { USAGE_LEVELS, type UsageLevel, usageLevel } from '@shipkeep/domain';
+import {
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+
+import { ApplicationEnvironmentPathDto } from '../../apps/interface/application.dto';
+import { OBSERVED_STATES } from '../../deployments/domain/observations';
+import type { DatabaseView } from '../application/database-commands';
+import {
+  DATABASE_LIMITS,
+  DATABASE_NAME,
+  DATABASE_PORT,
+  DATABASE_STATES,
+  dataPath,
+  imageVersion,
+  newerImage,
+  VOLUME_NAME,
+} from '../domain/database';
+import { ROTATION_PROBLEMS, ROTATION_REASONS } from '../domain/database-rotation';
+import { ENGINES } from '../domain/engine-catalogue';
+
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const { cpuMillis, memoryBytes, diskBytes } = DATABASE_LIMITS;
+const amount = (limit: { min: number; max: number; default: number }) => ({
+  type: 'integer' as const,
+  minimum: limit.min,
+  maximum: limit.max,
+  default: limit.default,
+});
+
+export class DatabaseEnvironmentPathDto extends ApplicationEnvironmentPathDto {}
+export class DatabasePathDto extends DatabaseEnvironmentPathDto {
+  @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) databaseId!: string;
+}
+
+export class CreateDatabaseDto {
+  @ApiProperty({
+    pattern: DATABASE_NAME.source,
+    description: 'Unique in its environment, applications included: it is part of its address.',
+  })
+  @Matches(DATABASE_NAME)
+  name!: string;
+  @ApiProperty({ enum: ENGINES.map(({ id }) => id) })
+  @IsIn(ENGINES.map(({ id }) => id))
+  engine!: string;
+  @ApiPropertyOptional({
+    description: 'The major version, the newest one by default. It never changes.',
+    enum: ENGINES.flatMap(({ versions }) => versions.map(({ major }) => major)),
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(8)
+  major?: string;
+  @ApiPropertyOptional(amount(cpuMillis))
+  @IsOptional()
+  @IsInt()
+  @Min(cpuMillis.min)
+  @Max(cpuMillis.max)
+  cpuMillis?: number;
+  @ApiPropertyOptional(amount(memoryBytes))
+  @IsOptional()
+  @IsInt()
+  @Min(memoryBytes.min)
+  @Max(memoryBytes.max)
+  memoryBytes?: number;
+  @ApiPropertyOptional({
+    ...amount(diskBytes),
+    description: 'The size its volume is declared with. Nothing on the server enforces it.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(diskBytes.min)
+  @Max(diskBytes.max)
+  diskBytes?: number;
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'The server that will hold its data. Placement chooses one when left out.',
+  })
+  @IsOptional()
+  @Matches(UUID)
+  serverId?: string;
+}
+
+export class RotatePasswordDto {
+  @ApiPropertyOptional({
+    description:
+      'After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after.',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  immediately?: boolean;
+}
+
+export class DeleteDatabaseDto {
+  @ApiProperty({
+    maxLength: 2048,
+    description: 'Confirmation token for `database.delete` on this database (SPEC 3.6).',
+  })
+  @IsString()
+  @Length(1, 2048)
+  confirmation!: string;
+}
+export class DatabaseDeletionDto {
+  @ApiProperty({
+    description:
+      'True: its server is asked to delete the data, and the database is `deleting` until it is gone. False: its server was removed from Shipkeep before, so only its records were deleted, and the data stays on that disk. Backups stay in both cases.',
+  })
+  deletesData!: boolean;
+}
+
+export class DatabaseServerDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() name!: string;
+}
+export class DatabaseContainerDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({
+    enum: OBSERVED_STATES,
+    nullable: true,
+    type: String,
+    description: 'What its server last reported, null before it did.',
+  })
+  state!: string | null;
+  @ApiProperty({ type: String, nullable: true }) stopReason!: string | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) observedAt!: string | null;
+}
+export class DatabaseBackupsDto {
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'When its last backup that succeeded ended, whatever failed since. Null: never backed up.',
+  })
+  lastSucceededAt!: string | null;
+  @ApiProperty({
+    description: 'Its server may be copying it: it is then neither stopped nor changed.',
+  })
+  underway!: boolean;
+}
+export class DatabaseUpdateDto {
+  @ApiProperty({ description: 'The minor version it brings.' }) version!: string;
+  @ApiProperty({ description: 'The official image, by tag and digest.' }) image!: string;
+}
+export class RotationApplicationDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ enum: ROTATION_REASONS, description: 'Why it still has the old password.' })
+  reason!: string;
+}
+export class RotationProblemDto {
+  @ApiProperty({
+    enum: ROTATION_PROBLEMS,
+    description:
+      '`password_not_set`: the current password works. `password_unknown`: after a leak, its server did not say whether the new one was set. `applications_left`: the old one works, since these applications use it. `applications_cut`: it does not, and they still use it. `old_password_kept`: no application uses it, and it was not removed.',
+  })
+  code!: string;
+  @ApiProperty({ type: [RotationApplicationDto] }) applications!: RotationApplicationDto[];
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'What its server answered, in the words of `failure`.',
+  })
+  detail!: string | null;
+}
+export class DatabaseVolumeDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'Where the engine keeps its data in the container.' }) path!: string;
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description: 'What it held at `measuredAt`; null before its server measured it.',
+  })
+  usedBytes!: number | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) measuredAt!: string | null;
+  @ApiProperty({
+    type: String,
+    enum: USAGE_LEVELS,
+    nullable: true,
+    description: '`high` from 80 % of `diskBytes`, `over` past it.',
+  })
+  usage!: UsageLevel | null;
+}
+export class DatabaseDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ enum: ENGINES.map(({ id }) => id) }) engine!: string;
+  @ApiProperty() major!: string;
+  @ApiProperty({ description: 'The official image it runs, by tag and digest.' }) image!: string;
+  @ApiProperty({ type: 'integer' }) cpuMillis!: number;
+  @ApiProperty({ type: 'integer' }) memoryBytes!: number;
+  @ApiProperty({ type: 'integer' }) diskBytes!: number;
+  @ApiProperty({
+    enum: DATABASE_STATES,
+    description:
+      'creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again.',
+  })
+  state!: string;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Why the last operation failed, when the state is failed.',
+  })
+  failure!: string | null;
+  @ApiProperty({
+    type: DatabaseUpdateDto,
+    nullable: true,
+    description: 'The newer image of its version, to apply with update. Null when it runs it.',
+  })
+  update!: DatabaseUpdateDto | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Why the last update was undone: the database runs the image it had before.',
+  })
+  updateFailure!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'Why the last rotation of its password did not finish, with the applications concerned.',
+  })
+  rotationFailure!: string | null;
+  @ApiProperty({
+    type: RotationProblemDto,
+    nullable: true,
+    description: 'What `rotationFailure` says, as a code and a list.',
+  })
+  rotationProblem!: RotationProblemDto | null;
+  @ApiProperty({ description: 'Its name on the private network of its environment, for life.' })
+  address!: string;
+  @ApiProperty({ type: 'integer' }) port!: number;
+  @ApiProperty({ type: DatabaseServerDto }) server!: DatabaseServerDto;
+  @ApiProperty({ type: DatabaseContainerDto }) container!: DatabaseContainerDto;
+  @ApiProperty({ type: DatabaseVolumeDto }) volume!: DatabaseVolumeDto;
+  @ApiProperty({ type: DatabaseBackupsDto }) backup!: DatabaseBackupsDto;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  @ApiProperty({ format: 'date-time' }) updatedAt!: string;
+}
+export class DatabaseListDto {
+  @ApiProperty({ type: [DatabaseDto] }) items!: DatabaseDto[];
+}
+
+export function databaseDto(view: DatabaseView): DatabaseDto {
+  const { database, place, observed, address, volume, backup } = view;
+  const image = newerImage(database);
+  return {
+    id: database.id,
+    name: database.name,
+    engine: database.engine,
+    major: database.major,
+    image: database.image,
+    cpuMillis: database.cpuMillis,
+    memoryBytes: database.memoryBytes,
+    diskBytes: database.diskBytes,
+    state: database.state,
+    failure: database.failure,
+    update: image === null ? null : { version: imageVersion(image) ?? database.major, image },
+    updateFailure: database.updateFailure,
+    rotationFailure: database.rotationFailure,
+    rotationProblem: database.rotationProblem && {
+      ...database.rotationProblem,
+      applications: [...database.rotationProblem.applications],
+    },
+    address,
+    port: DATABASE_PORT,
+    server: { id: place.nodeId, name: place.nodeName },
+    container: {
+      name: place.container,
+      state: observed?.state ?? null,
+      stopReason: observed?.stopReason ?? null,
+      observedAt: observed?.observedAt.toISOString() ?? null,
+    },
+    volume: {
+      name: VOLUME_NAME,
+      path: dataPath(database.major),
+      usedBytes: volume.usedBytes,
+      measuredAt: volume.measuredAt?.toISOString() ?? null,
+      usage: volume.usedBytes === null ? null : usageLevel(volume.usedBytes, database.diskBytes),
+    },
+    backup: {
+      lastSucceededAt: backup.lastSucceededAt?.toISOString() ?? null,
+      underway: backup.underway,
+    },
+    createdAt: database.createdAt.toISOString(),
+    updatedAt: database.updatedAt.toISOString(),
+  };
+}

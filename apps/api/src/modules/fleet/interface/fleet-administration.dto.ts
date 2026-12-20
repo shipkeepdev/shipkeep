@@ -24,6 +24,7 @@ import {
 import { type NodeRecord, observedStatus } from '../domain/node';
 import { MAX_NODE_PUBLIC_ADDRESSES } from '../domain/node-address';
 import type { ReadoptionRequest } from '../domain/node-readoption';
+import { MAX_NODE_VOLUMES } from '../domain/node-volumes';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
@@ -41,6 +42,20 @@ export class RemoveNodeDto {
   @IsString()
   @Length(1, 2048)
   confirmation!: string;
+  @ApiPropertyOptional({
+    type: [String],
+    format: 'uuid',
+    maxItems: MAX_NODE_VOLUMES,
+    description:
+      'The ids of the volumes the server stores, all of them and no other: their data stays on ' +
+      'its disk, out of reach. Left out, a server that stores one is not removed: 409 ' +
+      '`node_holds_volumes` names them.',
+  })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(MAX_NODE_VOLUMES)
+  @Matches(UUID, { each: true })
+  volumes?: string[];
 }
 export class SetNodePublicAddressesDto {
   @ApiProperty({

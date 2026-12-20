@@ -7,7 +7,7 @@ Shipkeep runs container images, and builds them from GitHub repositories. An app
 
 :::caution[What cannot move yet]
 
-- **Databases.** Managed databases are planned, and Shipkeep refuses `databases` in `shipkeep.yml`. Keep each database where it runs today, and give the application its address in a secret.
+- **Databases.** Shipkeep does not move an existing database. Keep each one where it runs today, and give the application its address in a secret.
 - **Files that several replicas share.** An application with a volume runs one replica, on one server. To run more, keep the files in an object store.
 - **Builds from another forge.** Shipkeep builds from GitHub only; GitLab, Gitea and Bitbucket are planned. From another forge, build the image in your CI, push it to a registry, and deploy that image.
 - **Compose files.** Shipkeep runs one container per application. Move each service you need as an application of its own.
