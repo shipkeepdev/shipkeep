@@ -1,0 +1,262 @@
+import { randomBytes } from 'node:crypto';
+
+import { Inject, Injectable } from '@nestjs/common';
+import { ConflictError, createEvent, NotFoundError, type Permission } from '@shipkeep/domain';
+import { v7 as uuidv7 } from 'uuid';
+
+import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import {
+  PIPELINE_STORE,
+  type PipelineStore,
+  PRIVATE_ADDRESS_STORE,
+  type PrivateAddressStore,
+} from '../../deployments/application/ports';
+import { WorkloadNetworks } from '../../deployments/application/workload-networks';
+import { type NodeView, schedulableNodes } from '../../deployments/domain/placement';
+import { onNetwork } from '../../deployments/domain/private-addresses';
+import { dockerVolumeName } from '../../deployments/domain/volumes';
+import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
+import {
+  resourceActor,
+  type ResourceSecurityContext as SecurityContext,
+} from '../../identity/application/resource-security-context';
+import { TenantAccess } from '../../organizations/application/tenant-access';
+import {
+  agentsWithoutDatabases,
+  ask,
+  type Database,
+  databaseContainer,
+  type DatabaseOperation,
+  type DatabaseRequest,
+  type DatabaseTarget,
+  ENGINE_LOGIN,
+  newDatabase,
+  newPassword,
+  runsDatabases,
+  VOLUME_NAME,
+} from '../domain/database';
+import { placeDatabase } from '../domain/database-placement';
+
+import {
+  DATABASE_LOGINS,
+  DATABASE_STORE,
+  DATABASE_TRANSACTION,
+  DATABASE_WAKER,
+  type DatabaseLoginStore,
+  type DatabaseStore,
+  type DatabaseTransaction,
+  type DatabaseWaker,
+  type StoredDatabase,
+} from './ports';
+
+/** A database as it is read: with its address, which it keeps for its whole life. */
+export interface DatabaseView extends StoredDatabase {
+  readonly address: string;
+}
+
+/**
+ * Managed databases of an environment (ADR 0038, section 2). Creating one and every operation
+ * follow the rule of a deployment (`deploy.run`: developers on unprotected environments only, SPEC
+ * 7); reading needs `environment.read`. Nothing here returns a password.
+ */
+@Injectable()
+export class DatabaseCommands {
+  constructor(
+    @Inject(DATABASE_STORE) private readonly store: DatabaseStore,
+    @Inject(DATABASE_LOGINS) private readonly logins: DatabaseLoginStore,
+    @Inject(DATABASE_TRANSACTION) private readonly transaction: DatabaseTransaction,
+    @Inject(DATABASE_WAKER) private readonly waker: DatabaseWaker,
+    @Inject(PIPELINE_STORE) private readonly pipeline: PipelineStore,
+    @Inject(PRIVATE_ADDRESS_STORE) private readonly zones: PrivateAddressStore,
+    private readonly networks: WorkloadNetworks,
+    private readonly accounts: AccountMutationAuthority,
+    private readonly access: TenantAccess,
+    private readonly events: DomainEventBus,
+  ) {}
+
+  /**
+   * Creates a database on the server given, or on the one placement chooses. Refused at once, with
+   * nothing recorded, when no server can take it; what its server then refuses leaves it `failed`.
+   */
+  create(
+    context: SecurityContext,
+    target: DatabaseTarget,
+    request: DatabaseRequest & { readonly serverId?: string },
+    clock = () => new Date(),
+  ): Promise<DatabaseView> {
+    const described = newDatabase(request);
+    return this.scoped(context, 'deploy.run', target, async () => {
+      const { organizationId } = target;
+      const id = uuidv7();
+      // One placement at a time per organization (SPEC 6), then the lock of renames: the address
+      // given here is the one the environment keeps.
+      await this.pipeline.lockPlacement(organizationId);
+      await this.zones.lock(organizationId);
+      const zone = await this.pipeline.zone(target.environmentId);
+      if (zone === undefined) throw WITHOUT_ADDRESS();
+      const now = clock();
+      const nodes = await this.pipeline.nodes(organizationId);
+      const networks = await this.networks.choose({ ...target, id }, nodes);
+      const load = await this.pipeline.load(organizationId);
+      const byName = new Map(nodes.map((node) => [node.name, node]));
+      const given = nodes.find((node) => node.id === request.serverId);
+      if (request.serverId !== undefined && !given) throw new NotFoundError('node');
+      const server = byName.get(
+        placeDatabase(
+          { id, ...described },
+          schedulableNodes(nodes, load, now).map((node) => ({
+            ...onNetwork(node, networks.get(byName.get(node.name)?.id ?? '')),
+            runsDatabases: runsDatabases(byName.get(node.name)?.facts['agent_version']),
+          })),
+          given?.name,
+        ),
+      ) as NodeView;
+
+      const database: Database = {
+        ...target,
+        ...described,
+        id,
+        state: 'creating',
+        failure: null,
+        operation: 1,
+        operationAt: now,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const place = {
+        allocationId: uuidv7(),
+        nodeId: server.id,
+        nodeName: server.name,
+        nodeRemoved: false,
+        container: databaseContainer(database),
+        volume: dockerVolumeName(id, VOLUME_NAME),
+      };
+      await this.store.create(database, place);
+      await this.logins.add(
+        { ...target, databaseId: id },
+        ENGINE_LOGIN,
+        newPassword(randomBytes(32)),
+        now,
+      );
+      await this.networks.give(
+        { ...target, id },
+        [{ id: place.allocationId, nodeId: server.id }],
+        networks,
+      );
+      await this.publish('created', context, database, now, {
+        engine: database.engine,
+        major: database.major,
+        nodeId: server.id,
+      });
+      await this.waker.wake(organizationId, id);
+      return { database, place, observed: null, address: `${database.name}.${zone}` };
+    });
+  }
+
+  /** Starts, stops or restarts a database; its server does it after this answers. */
+  operate(
+    context: SecurityContext,
+    target: DatabaseTarget,
+    id: string,
+    operation: DatabaseOperation,
+    now = new Date(),
+  ): Promise<DatabaseView> {
+    return this.scoped(context, 'deploy.run', target, async () => {
+      const { database, place } = await this.found(target, id);
+      const state = ask(database.state, operation);
+      if (place.nodeRemoved) throw SERVER_REMOVED();
+      if (operation !== 'stop') await this.assertAgent(target.organizationId, place.nodeId);
+      const next = { state, failure: null, operation: database.operation + 1 };
+      // Another operation came first: what it left is read again and refused as such.
+      if (!(await this.store.move(database, next, now))) ask(state, operation);
+      await this.publish(`${operation}_requested`, context, database, now, {
+        from: database.state,
+      });
+      await this.waker.wake(target.organizationId, id);
+      return this.found(target, id);
+    });
+  }
+
+  get(context: SecurityContext, target: DatabaseTarget, id: string): Promise<DatabaseView> {
+    return this.scoped(context, 'environment.read', target, () => this.found(target, id));
+  }
+
+  list(context: SecurityContext, target: DatabaseTarget): Promise<DatabaseView[]> {
+    return this.scoped(context, 'environment.read', target, async () => {
+      const zone = await this.pipeline.zone(target.environmentId);
+      return (await this.store.list(target)).map((stored) => view(stored, zone));
+    });
+  }
+
+  private async found(target: DatabaseTarget, id: string): Promise<DatabaseView> {
+    const stored = await this.store.find(target, id);
+    if (!stored) throw new NotFoundError('database');
+    return view(stored, await this.pipeline.zone(target.environmentId));
+  }
+
+  /** An agent older than the one that created it, after a restore for example, is asked nothing. */
+  private async assertAgent(organizationId: string, nodeId: string): Promise<void> {
+    const node = (await this.pipeline.nodes(organizationId)).find(({ id }) => id === nodeId);
+    if (node && !runsDatabases(node.facts['agent_version']))
+      throw agentsWithoutDatabases([node.name]);
+  }
+
+  private scoped<T>(
+    context: SecurityContext,
+    permission: Exclude<Permission, 'profile.read'>,
+    target: DatabaseTarget,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const { organizationId, projectId, environmentId } = target;
+    const scope = { organizationId, projectId, environmentId };
+    return this.accounts.run(
+      context,
+      async () => {
+        await this.access.require(context.userId, permission, scope);
+        return this.transaction.runTenant(organizationId, work);
+      },
+      { permission, target: scope },
+    );
+  }
+
+  private publish(
+    what: 'created' | `${DatabaseOperation}_requested`,
+    context: SecurityContext,
+    database: Database,
+    now: Date,
+    payload: Record<string, string>,
+  ): Promise<void> {
+    return this.events.publish([
+      createEvent({
+        type: `database.${what}`,
+        organizationId: database.organizationId,
+        actor: resourceActor(context),
+        target: { type: 'database', id: database.id },
+        payload: {
+          projectId: database.projectId,
+          environmentId: database.environmentId,
+          databaseId: database.id,
+          name: database.name,
+          ...payload,
+        },
+        occurredAt: now,
+      }),
+    ]);
+  }
+}
+
+/** The environment keeps the names of its zone while it holds a database. */
+function view(stored: StoredDatabase, zone: string | undefined): DatabaseView {
+  return { ...stored, address: `${stored.database.name}.${zone ?? 'internal'}` };
+}
+
+const WITHOUT_ADDRESS = () =>
+  new ConflictError(
+    'environment_without_address',
+    "A database is reached at <database>.<environment>.<project>.internal, and the name of this environment or its project's slug cannot be part of an address: each starts with a letter and has at most 40 lowercase letters, digits and hyphens. Rename it, then create the database.",
+  );
+const SERVER_REMOVED = () =>
+  new ConflictError(
+    'database_server_removed',
+    'The server that holds the data of this database was removed, so the database cannot run.',
+  );
