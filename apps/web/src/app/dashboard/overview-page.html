@@ -88,6 +88,23 @@
                 </div>
               </div>
               <div class="truncate text-[10.5px] text-dim">{{ n.spec || '—' }}</div>
+              @if (n.panel) {
+                <div class="text-[10.5px] text-mute2">
+                  {{ 'Runs the control plane, no application' | t }}
+                </div>
+              }
+            </div>
+          }
+          @if (nowhere()) {
+            <div
+              class="next-step flex flex-col items-start justify-center gap-3 rounded-[10px] border border-dashed border-ctl p-3"
+            >
+              <div class="text-[12px] leading-[1.5] text-fg3">
+                {{ 'Applications need a server of their own.' | t }}
+              </div>
+              <a class="btn btn-sm" [routerLink]="['/orgs', id, 'servers']"
+                ><sk-icon name="server-2" />{{ 'Add a server' | t }}</a
+              >
             </div>
           }
         </div>

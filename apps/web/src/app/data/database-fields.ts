@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 
+import { runsApplications } from '../fleet/fleet-api';
 import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
 import { instanceIds } from '../ui/instance-ids';
@@ -145,7 +146,9 @@ export class DatabaseFields {
   readonly minMemoryGib = input<number>(SIZES.memoryGib.min);
   /** Null for an account that does not see the servers: one is then chosen for it. */
   protected readonly servers = computed(
-    () => this.shell.nodes()?.filter((node) => node.status !== 'removed') ?? null,
+    () =>
+      this.shell.nodes()?.filter((node) => node.status !== 'removed' && runsApplications(node)) ??
+      null,
   );
   protected readonly ids = instanceIds('database');
   private readonly name = viewChild.required<ElementRef<HTMLInputElement>>('name');

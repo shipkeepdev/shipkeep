@@ -2,7 +2,7 @@ import { Injectable, inject, signal } from '@angular/core';
 
 import { leftLive } from '../dashboard/format';
 import { DeliveryApi, type EnvironmentRef } from '../delivery/delivery-api';
-import { FleetApi } from '../fleet/fleet-api';
+import { FleetApi, runsApplications } from '../fleet/fleet-api';
 
 import { WorkspaceApi } from './workspace-api';
 
@@ -51,7 +51,8 @@ export class FirstStartStore {
         ? await this.anyServed(applications.value).catch(() => null)
         : null;
     if (revision !== this.revision) return;
-    const servers = nodes.status === 'fulfilled' ? nodes.value : null;
+    // The machine of the control plane alone is no step towards an application.
+    const servers = nodes.status === 'fulfilled' ? nodes.value.filter(runsApplications) : null;
     this.facts.set({
       servers: servers ? servers.length : null,
       readyServers: servers?.filter((node) => node.status === 'ready').length ?? 0,
