@@ -114,12 +114,12 @@ flowchart TB
 
 ### 5. Control plane upgrade
 
-Triggered from the UI or CLI, executed by the agent on the control plane node through the `UpgradeControlPlane` action.
+ADR 0028 holds the design. `upgrade.sh` of a release's bundle runs it on the control plane's machine: by hand, or, once `UpgradeControlPlane` is built, for an owner who asks in the interface.
 
-1. The agent takes a PostgreSQL dump and copies the CA and key files to a timestamped backup folder.
-2. It pulls the new signed images, runs migrations in a transaction where possible, starts the new version, and runs smoke checks.
-3. On failure it restores the snapshot and starts the previous version.
-4. Agents are upgraded afterwards in waves with `UpgradeAgent`, one node at a time, never during an active deployment on that node.
+1. It pulls the new images while everything runs, then stops the control plane and copies its database inside PostgreSQL.
+2. It starts the new release on hold: the migrations run, and the control plane checks itself without serving anyone or sending anything to a server.
+3. It opens the release, or puts the copy and the files of before back, and starts the previous one.
+4. Agents are upgraded afterwards with `UpgradeAgent`, one node at a time, never during an active deployment on that node.
 
 ## What we take from the best
 

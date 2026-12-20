@@ -87,14 +87,12 @@ For [nightly backups](#nightly-backups) to an S3-compatible storage, add `--back
 
 The installer only automates these steps. They need Docker Engine and the Compose plugin.
 
-1. Pick a release on the [releases page](https://github.com/shipkeepdev/shipkeep/releases). Get `compose.yml`, `Caddyfile`, `registry.yml` and `.env.example` from its bundle, or from [`deploy/control-plane`](../deploy/control-plane) in the repository at that release's tag. Put them in one directory, for example `/opt/shipkeep`.
+1. Pick a release on the [releases page](https://github.com/shipkeepdev/shipkeep/releases). Get its bundle and check it, as in steps 1 and 2 above. Copy `compose.yml`, `Caddyfile`, `registry.yml` and `.env.example`, and the scripts you want (`backup.sh`, `registry-gc.sh`, `watch.sh`, `upgrade.sh`), into one directory, for example `/opt/shipkeep`. The bundle's `compose.yml` names the image of its release, by tag **and digest**. The one in the repository does not: it needs `SHIPKEEP_IMAGE` in `.env`.
 2. Copy `.env.example` to `.env` and fill it in. Keep the file private: `chmod 600 .env`.
-   - `SHIPKEEP_IMAGE` is the release, by tag **and digest**: copy it from the `image` file of the bundle, or from the `SHIPKEEP_IMAGE=…` line at the bottom of the release notes. You can check that the image was built by this repository's release workflow:
+   - You can check that the image was built by this repository's release workflow, with the reference in the `image` file of the bundle:
 
      ```sh
-     # Paste the same reference you put in .env.
-     SHIPKEEP_IMAGE='ghcr.io/shipkeepdev/shipkeep:<version>@sha256:<digest>'
-     cosign verify "$SHIPKEEP_IMAGE" \
+     cosign verify "$(cat image)" \
        --certificate-identity-regexp '^https://github.com/shipkeepdev/shipkeep/\.github/workflows/release\.yml@refs/tags/v' \
        --certificate-oidc-issuer https://token.actions.githubusercontent.com
      ```
@@ -439,7 +437,23 @@ Store the output in a password manager or another place that is not this server.
 
 ## Upgrade
 
-The installer does not upgrade. In the installation directory, replace `compose.yml`, `Caddyfile`, `registry.yml`, `backup.sh`, `registry-gc.sh` and `watch.sh` with the ones of the new release's bundle, and `compose.single-machine.yml` too on a single machine. Copy the files an earlier release did not have, and keep the scripts executable (`install -m 0755`). The compose files pin the PostgreSQL, Caddy, registry, VictoriaMetrics, VictoriaLogs and pause images of that release and set their limits. On a single machine, pass both files to every command below (`docker compose -f compose.yml -f compose.single-machine.yml …`). Change `SHIPKEEP_IMAGE` in `.env` to the new release's tag and digest (the `image` file of the same bundle), then run `docker compose pull`. Nothing restarts yet: take a backup now, with the `backup.sh` of the same bundle ([Back up and restore](#back-up-and-restore)), since automatic snapshots before upgrades are not built yet. It runs from the new image and dumps the database that is still running, so it also works on an installation made before the script existed. Then run `docker compose up -d`. The `migrate` and `database-role` steps run again before the new control plane starts. A release does not change `net`, the pause container that holds the network of the control plane and Caddy, so the old control plane closes its PostgreSQL connections as it stops (#623). When `net` itself is recreated, after a new pause image or a change of its ports, the old control plane loses its network first, and PostgreSQL ends the sessions it leaves open within two minutes, through TCP keepalives and a timeout on unacknowledged data (#429). VictoriaMetrics keeps 30 days of metrics in its own volume, `victoriametrics-data`; it is not in a PostgreSQL backup, and losing it loses that history only (ADR 0024). VictoriaLogs keeps 30 days of application logs in `victorialogs-data`, likewise (ADR 0029). Once the disk is 80 % full it drops its oldest days, and below 1 GiB free it accepts no new line, so that logs never take the space PostgreSQL needs. The registry keeps the images builds push in `registry-data` (ADR 0030); they are not in the backup either, since each one can be built again from its commit.
+Download the bundle of the new release and check it, as in steps 1 and 2 of [Install the control plane](#install-the-control-plane). Then, from the directory where you unpacked it:
+
+```sh
+sudo bash shipkeep-control-plane/upgrade.sh --dir /opt/shipkeep
+```
+
+It downloads the images while the installation keeps running. Then it closes the web interface, copies the database, and starts the new release apart from everyone, to check it. A release that works is opened; the whole takes a minute or two. **When something fails, it puts the database and the files back and starts the release you had.** Applications keep running throughout. Servers reconnect by themselves.
+
+- **If it stops halfway,** because the machine lost power or the command was killed, a service finishes it a minute after the next boot: a release that was checked is opened, any other is undone. To do it at once, run the same command again.
+- **The copy of the database** stays 7 days in PostgreSQL, as `shipkeep_before_upgrade_<time>`, and the files of before in `/opt/shipkeep/upgrades`. The disk needs room for that copy, and the script checks it first.
+- **A file you changed** in the installation directory is replaced by the one of the release. The script names it, and yours is in `/opt/shipkeep/upgrades/<time>`. `.env` is never changed.
+- **It is not a backup.** The copy is on the same disk. Keep your [backups](#back-up-and-restore).
+- **On a separate control plane machine or on [one machine for everything](#one-machine-for-everything),** the command is the same.
+
+`journalctl -u shipkeep-upgrade` shows what the service did. Since the bundle's `compose.yml` names the image of its release, the line `SHIPKEEP_IMAGE` that earlier installers wrote in `.env` is no longer read.
+
+When `net`, the container that holds the published ports, is created again by a release that changes it, the ports close for a few seconds. VictoriaMetrics keeps 30 days of metrics in its own volume, `victoriametrics-data`; it is not in a PostgreSQL backup, and losing it loses that history only (ADR 0024). VictoriaLogs keeps 30 days of application logs in `victorialogs-data`, likewise (ADR 0029). Once the disk is 80 % full it drops its oldest days, and below 1 GiB free it accepts no new line, so that logs never take the space PostgreSQL needs. The registry keeps the images builds push in `registry-data` (ADR 0030); they are not in the backup either, since each one can be built again from its commit.
 
 Three minutes after it starts, the control plane looks for idle sessions of its database role that began before it did, idle in a transaction included (#626). Most likely a previous control plane left them: within those three minutes, a session drained normally has ended, and one that lost its network too, unless the keepalive settings of the `postgres` service are not in effect. It then logs `idle PostgreSQL sessions of this role began before the control plane started`, with their number and the age of the oldest, never their addresses. Each one holds a connection slot until it ends. To list them, with the time of the upgrade in UTC:
 
