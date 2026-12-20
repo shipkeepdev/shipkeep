@@ -27,7 +27,10 @@ export interface Restore {
   readonly projectId: string;
   readonly environmentId: string;
   readonly backupId: string;
-  readonly databaseId: string;
+  /** The one it is for: a database, or an application with the deployment that brings it there. */
+  readonly databaseId: string | null;
+  readonly applicationId: string | null;
+  readonly deploymentId: string | null;
   /** The volume it fills; null once that one is deleted. */
   readonly volumeId: string | null;
   /** The name that volume has for its owner, or will have once it took over. */
@@ -50,6 +53,8 @@ export interface Restore {
   readonly resumes: boolean;
   /** Its server stopped it for the switch. Otherwise it may still run there, and be written to. */
   readonly previousStopped: boolean;
+  /** In place: since when the restored data serves, whatever happens to the database later. */
+  readonly servedAt: Date | null;
   /** The action of its server that reads the archive, once it is asked. */
   readonly actionId: string | null;
   readonly createdAt: Date;

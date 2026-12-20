@@ -70,6 +70,8 @@ export interface PlacementRequest {
    * those that exist (ADR 0038, section 9): room the node must have left beside its promises.
    */
   readonly volumeBytes?: number;
+  /** It creates a volume: something new, even for a workload that is there (ADR 0038, section 9). */
+  readonly newVolumes?: boolean;
   /** Labels the node must carry with exactly these values. */
   readonly labels: Readonly<Record<string, string>>;
   /** Host ports the replica binds. */
@@ -86,22 +88,24 @@ export interface PlacementRequest {
   readonly volumes?: readonly string[];
 }
 
-export type PlacementRejection =
-  | 'not_ready'
-  | 'architecture'
-  | 'labels'
-  | 'not_allowed'
-  | 'cpu'
-  | 'memory'
-  | 'surge'
-  | 'disk'
-  | 'volume_over_size'
-  | 'ports'
-  | 'volume'
-  | 'volumes_split'
-  | 'databases'
-  | 'addresses'
-  | 'private_network';
+export const PLACEMENT_REJECTIONS = [
+  'not_ready',
+  'architecture',
+  'labels',
+  'not_allowed',
+  'cpu',
+  'memory',
+  'surge',
+  'disk',
+  'volume_over_size',
+  'ports',
+  'volume',
+  'volumes_split',
+  'databases',
+  'addresses',
+  'private_network',
+] as const;
+export type PlacementRejection = (typeof PLACEMENT_REJECTIONS)[number];
 
 export function describeRejection(code: PlacementRejection, nodeName: string): string {
   switch (code) {
@@ -154,6 +158,19 @@ export function placeReplica(
   request: PlacementRequest,
   nodes: readonly SchedulableNode[],
 ): PlacementDecision {
+  return decide(request, nodes, hosts(request, nodes));
+}
+
+/** The nodes where the workload ran before the placement. */
+function hosts(request: PlacementRequest, nodes: readonly SchedulableNode[]): ReadonlySet<string> {
+  return new Set(nodes.filter((node) => node.apps.includes(request.app)).map(({ name }) => name));
+}
+
+function decide(
+  request: PlacementRequest,
+  nodes: readonly SchedulableNode[],
+  ran: ReadonlySet<string>,
+): PlacementDecision {
   assertRequest(request);
   for (const node of nodes) assertNode(node);
   const names = new Set<string>();
@@ -164,7 +181,7 @@ export function placeReplica(
   const rejections: Record<string, PlacementRejection> = {};
   const eligible: SchedulableNode[] = [];
   for (const node of nodes) {
-    const rejection = reject(request, node);
+    const rejection = reject(request, node, ran.has(node.name));
     if (rejection) rejections[node.name] = rejection;
     else eligible.push(node);
   }
@@ -188,10 +205,12 @@ export function placeReplicas(
 } {
   if (!Number.isSafeInteger(replicas) || replicas < 0 || replicas > 1000)
     throw invalid('Replicas must be an integer from 0 to 1000.');
+  // The replicas placed here do not make a new workload one that was there already.
+  const ran = hosts(request, nodes);
   let state = [...nodes];
   const placed: string[] = [];
   for (let index = 0; index < replicas; index++) {
-    const decision = placeReplica(request, state);
+    const decision = decide(request, state, ran);
     if (!decision.placed)
       return { nodes: placed, unplaced: replicas - index, rejections: decision.rejections };
     placed.push(decision.node);
@@ -215,7 +234,11 @@ export function placeReplicas(
   return { nodes: placed, unplaced: 0 };
 }
 
-function reject(request: PlacementRequest, node: SchedulableNode): PlacementRejection | undefined {
+function reject(
+  request: PlacementRequest,
+  node: SchedulableNode,
+  ran: boolean,
+): PlacementRejection | undefined {
   // First, since nothing else about a node could make up for a missing volume: the reasons then
   // name the server that stores the volumes, and why it cannot take the workload.
   const volumes = request.volumes ?? [];
@@ -248,12 +271,14 @@ function reject(request: PlacementRequest, node: SchedulableNode): PlacementReje
       node.capacity.memoryBytes
   )
     return 'surge';
-  // A workload whose volumes are there, or that runs there, replaces itself: it takes no promised
-  // room and adds nothing, so neither what others were promised nor a volume past its size holds
-  // back its next release (ADR 0038). Otherwise a warning about a disk would stop its repairs.
+  // A workload whose volumes are there, or that ran there before this placement, replaces itself:
+  // it takes no promised room and adds nothing, so neither what others were promised nor a volume
+  // past its size holds back its next release (ADR 0038). Otherwise a warning about a disk would
+  // stop its repairs. A volume it creates is something new all the same.
   const added = request.volumeBytes ?? 0;
-  const settled = volumes.length > 0 || node.apps.includes(request.app);
-  if (node.volumeOverSize === true && !settled) return 'volume_over_size';
+  const settled = volumes.length > 0 || ran;
+  if (node.volumeOverSize === true && (!settled || request.newVolumes === true))
+    return 'volume_over_size';
   // Free disk must hold the replica's budget, its new volumes, what is already planned there, what
   // the node's volumes may still write, and a margin.
   const reserved = settled && added === 0 ? 0 : (node.diskReservedBytes ?? 0);

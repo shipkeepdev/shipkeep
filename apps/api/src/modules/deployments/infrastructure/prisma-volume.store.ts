@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 
 import type { AgentAction, Volume } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
+import { COPYING } from '../../backups/domain/backup';
+import { type BackupsRow, backupsOf } from '../../backups/domain/backups-row';
+import type { DatabaseBackups } from '../../data/application/ports';
 import type { AgentActionState } from '../../fleet/domain/agent-action';
 import type { NodeStatus } from '../../fleet/domain/node';
 import type { NewVolume, RemovableVolume, VolumeFilter, VolumeStore } from '../application/ports';
@@ -75,6 +78,9 @@ export class PrismaVolumeStore implements VolumeStore {
       where: { id: { in: rows.flatMap((row) => row.databaseId ?? []) } },
       select: { id: true, name: true },
     });
+    const backups = await this.backups(
+      rows.flatMap(({ id, databaseId }) => (databaseId === null ? [id] : [])),
+    );
     const restores = await this.restores(rows.filter((row) => row.detachedAt).map(({ id }) => id));
     return ids.flatMap((id) => {
       const row = rows.find((candidate) => candidate.id === id);
@@ -82,9 +88,29 @@ export class PrismaVolumeStore implements VolumeStore {
       const { project, ...environment } = row.environment;
       const application = applications.find(({ id }) => id === row.applicationId) ?? null;
       const database = databases.find(({ id }) => id === row.databaseId) ?? null;
-      const restore = restores.get(id) ?? null;
-      return [{ ...storedVolume(row), application, database, project, environment, restore }];
+      const backup = backups.get(id) ?? null;
+      // Asked for the detached ones, and the answer names the volumes on their other side too.
+      const restore = (row.detachedAt && restores.get(id)) ?? null;
+      return [
+        { ...storedVolume(row), application, database, project, environment, backup, restore },
+      ];
     });
+  }
+
+  /** As a database's (PrismaDatabaseStore.backups): one look in a partial index for each. */
+  private async backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>> {
+    if (!ids.length) return new Map();
+    const rows = await this.database.client.$queryRaw<BackupsRow[]>`
+      SELECT v.id, s.cron, s.keep, s.set_at AS "setAt", s.skipped_at AS "skippedAt",
+        s.skip_reason AS "skipReason",
+        (SELECT t.retention FROM backup_targets t WHERE t.is_default) AS retention,
+        (SELECT b.ended_at FROM backups b WHERE b.volume_id = v.id AND b.state = 'succeeded'
+          AND b.deleted_at IS NULL ORDER BY b.ordinal DESC LIMIT 1) AS "lastSucceededAt",
+        EXISTS (SELECT 1 FROM backups b WHERE b.volume_id = v.id AND b.ended_at IS NULL
+          AND b.state = ANY(${[...COPYING]}::text[])) AS underway
+      FROM unnest(${[...ids]}::uuid[]) AS v(id)
+        LEFT JOIN backup_schedules s ON s.volume_id = v.id`;
+    return new Map(rows.map((row) => [row.id, backupsOf(row)]));
   }
 
   /** The last restore that each of these detached volumes has to do with. */
@@ -140,6 +166,10 @@ export class PrismaVolumeStore implements VolumeStore {
       where: { id },
       data: { sizeBytes: BigInt(sizeBytes), updatedAt: now },
     });
+  }
+
+  async rename(id: string, name: string, now: Date): Promise<void> {
+    await this.database.client.volume.updateMany({ where: { id }, data: { name, updatedAt: now } });
   }
 
   async detach(ids: readonly string[], now: Date): Promise<void> {

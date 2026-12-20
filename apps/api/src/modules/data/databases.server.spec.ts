@@ -68,12 +68,21 @@ describe('a managed database on a real server', () => {
     });
   }, 300_000);
   afterAll(async () => {
-    await (server as RealServer | undefined)?.close();
-    await (fixture as typeof fixture | undefined)?.close();
-    await (logs as typeof logs | undefined)?.stop();
-    for (const [name, value] of Object.entries(previous))
-      if (value === undefined) Reflect.deleteProperty(process.env, name);
-      else process.env[name] = value;
+    try {
+      await (server as RealServer | undefined)?.close();
+    } finally {
+      try {
+        await (fixture as typeof fixture | undefined)?.close();
+      } finally {
+        try {
+          await (logs as typeof logs | undefined)?.stop();
+        } finally {
+          for (const [name, value] of Object.entries(previous))
+            if (value === undefined) Reflect.deleteProperty(process.env, name);
+            else process.env[name] = value;
+        }
+      }
+    }
   }, 120_000);
 
   async function until(what: string, ready: () => Promise<boolean>): Promise<void> {
@@ -190,10 +199,18 @@ describe('a managed database on a real server', () => {
     expect(refused.out).toMatch(/password authentication failed/);
   }, 240_000);
 
-  it('shows its password nowhere on the server, and publishes no port', async () => {
+  it('shows its password nowhere on the server, nor in its log, and publishes no port', async () => {
     const { id } = await container();
     const inspected = await server.docker.getContainer(id).inspect();
-    for (const text of [JSON.stringify(inspected), server.log()])
+    // What PostgreSQL wrote while the agent made the login and gave it its password.
+    let lines = '';
+    await until('its log is in the control plane', async () => {
+      const read = await fixture.get(`${path}/logs?limit=500`, 'owner').expect(200);
+      lines = JSON.stringify(read.body);
+      return lines.includes('password authentication failed');
+    });
+    expect(lines).toContain('ready to accept connections');
+    for (const text of [JSON.stringify(inspected), server.log(), lines])
       expect(text).not.toContain(password);
     expect(inspected.HostConfig.PortBindings ?? {}).toEqual({});
   });

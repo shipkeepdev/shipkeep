@@ -167,7 +167,7 @@ export class PrismaAgentActionStore implements AgentActionStore {
           {
             state: 'expired',
             error: null,
-            kind: { notIn: ['configureDatabase', 'restoreDatabase'] },
+            kind: { notIn: ['configureDatabase', 'restoreDatabase', 'restoreVolume'] },
             deadline: { gt: new Date(now.getTime() - RECOVERY_WINDOW_MS) },
           },
         ],

@@ -20,6 +20,28 @@ export class PrismaRestoreStore implements RestoreStore {
     return row ? storedRestore(row) : undefined;
   }
 
+  async byId(id: string): Promise<Restore | undefined> {
+    const row = await this.database.client.restore.findUnique({ where: { id } });
+    return row ? storedRestore(row) : undefined;
+  }
+
+  async ofDeployment(deploymentId: string): Promise<Restore[]> {
+    const rows = await this.database.client.restore.findMany({
+      where: { deploymentId },
+      orderBy: { ordinal: 'asc' },
+    });
+    return rows.map(storedRestore);
+  }
+
+  async ofApplication(applicationId: string, limit: number): Promise<Restore[]> {
+    const rows = await this.database.client.restore.findMany({
+      where: { applicationId },
+      orderBy: { ordinal: 'desc' },
+      take: limit,
+    });
+    return rows.map(storedRestore);
+  }
+
   async reads(backupId: string): Promise<boolean> {
     return (await this.database.client.restore.count({ where: { backupId, endedAt: null } })) > 0;
   }

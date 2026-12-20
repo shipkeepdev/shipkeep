@@ -92,13 +92,16 @@ export function nodeStatus(status: FleetNode['status']): Status {
   }
 }
 
-/** "74 s", "2 min", "1 h 5 min": the length of a deployment, or how long it has been running. */
+/** "48 s", "1 min 48 s", "1 h 5 min": the length of a deployment or of a backup, or its age so far. */
 export function duration(from: string, to: string | null, now = Date.now()): string {
   const seconds = Math.max(0, Math.round(((to ? Date.parse(to) : now) - Date.parse(from)) / 1000));
-  if (seconds < 100) return `${String(seconds)} s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${String(minutes)} min`;
-  return `${String(Math.floor(minutes / 60))} h ${String(minutes % 60)} min`;
+  if (seconds < 60) return `${String(seconds)} s`;
+  const minutes = Math.floor(seconds / 60);
+  const [large, small, rest] =
+    minutes < 60
+      ? [`${String(minutes)} min`, 's', seconds % 60]
+      : [`${String(Math.floor(minutes / 60))} h`, 'min', minutes % 60];
+  return rest ? `${large} ${String(rest)} ${small}` : large;
 }
 
 /**
@@ -124,12 +127,9 @@ export function ageSeconds(at: string | null, now = Date.now()): number | null {
   return at ? Math.max(0, Math.round((now - Date.parse(at)) / 1000)) : null;
 }
 
-export function bytes(value: unknown): string | null {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
-  const gib = value / 1024 ** 3;
-  return gib >= 1
-    ? `${String(gib >= 10 ? Math.round(gib) : Number(gib.toFixed(1)))} GiB`
-    : `${String(Math.round(value / 1024 ** 2))} MiB`;
+/** A size an agent reports, for `I18n` to write; null when it is absent or makes no sense. */
+export function bytes(value: unknown): { readonly bytes: number } | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? { bytes: value } : null;
 }
 
 export function percent(used: number, total: number): number {

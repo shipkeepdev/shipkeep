@@ -121,6 +121,10 @@ export async function accessible(page: Page): Promise<void> {
   const result = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
     .analyze();
-  // Report rule IDs, never snapshots that could contain private form values.
-  expect(result.violations.map(({ id }) => id)).toEqual([]);
+  // The rule and where, never snapshots that could contain private form values.
+  expect(
+    result.violations.flatMap(({ id, nodes }) =>
+      nodes.map((node) => `${id}: ${String(node.target.at(0))}`),
+    ),
+  ).toEqual([]);
 }
