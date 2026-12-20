@@ -54,7 +54,7 @@ flowchart TB
 
 ### The control plane node
 
-- The server that hosts the control plane is always an enrolled node: `control-plane-only` on its own machine, `control-plane` on one machine that also runs applications (ADR 0028). Docker Compose runs its containers (API, PostgreSQL, registry, VictoriaLogs, VictoriaMetrics); its agent will upgrade them (ADR 0028, `UpgradeControlPlane`, not built yet).
+- The server that hosts the control plane is always an enrolled node: `control-plane-only` on its own machine, `control-plane` on one machine that also runs applications (ADR 0028). Docker Compose runs its containers (API, PostgreSQL, registry, VictoriaLogs, VictoriaMetrics); its agent hands a verified release to the service of that machine that upgrades them (ADR 0028, `UpgradeControlPlane`).
 - Builds run on the server that will run the application, never on a control-plane-only machine, and push to the control plane's registry on its public name (ADR 0030). The private network moves the registry and the observability stack onto WireGuard once it exists (M4.1).
 - Control plane maintenance (database backups, upgrades) runs through typed agent actions on that node (`DumpDatabase`, `UpgradeControlPlane`). The NestJS process never spawns processes.
 - Today the control plane runs with Docker Compose, on its own machine or on a machine that is also a server (ADR 0021). In the second form the server's Caddy owns ports 80 and 443 and the agent keeps the control plane's route, first among the routes, from its own configuration; the control plane listens on loopback, its containers run in `shipkeep-controlplane.slice` and applications in `shipkeep-workloads.slice`, and placement leaves the reservation free.

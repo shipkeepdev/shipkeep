@@ -21,7 +21,14 @@ import { type IconName } from '../shell/icons';
 import { I18n, LocalDate, T } from '../ui/i18n';
 import { Notice } from '../ui/notice';
 
-import { FleetApi, type FleetNode, type NodeReplicaList, type ServerVolumeList } from './fleet-api';
+import { ControlPlaneUpgrades } from './control-plane-upgrades';
+import {
+  FleetApi,
+  type FleetNode,
+  type NodeReplicaList,
+  runsControlPlane,
+  type ServerVolumeList,
+} from './fleet-api';
 import { NodeMetricsPanel } from './node-metrics';
 import { ServerVolumes } from './server-volumes';
 import { UntrackedContainers } from './untracked-containers';
@@ -51,6 +58,7 @@ const COLUMNS =
 @Component({
   selector: 'sk-server-page',
   imports: [
+    ControlPlaneUpgrades,
     Icon,
     LocalDate,
     NgTemplateOutlet,
@@ -250,6 +258,12 @@ const COLUMNS =
                   }
                   @default {
                     <h2 class="sec-title">{{ 'General' | t }}</h2>
+                    @if (controlPlane(); as machine) {
+                      <sk-control-plane-upgrades
+                        [organizationId]="organizationId()"
+                        [node]="machine"
+                      />
+                    }
                     <ng-container
                       *ngTemplateOutlet="stats; context: { $implicit: v.stats }"
                     ></ng-container>
@@ -329,6 +343,11 @@ export class ServerPage {
   protected readonly nodes = computed(() => {
     const node = this.node();
     return node ? [node] : [];
+  });
+  /** This server, when the control plane runs on it. */
+  protected readonly controlPlane = computed(() => {
+    const node = this.node();
+    return node && runsControlPlane(node) ? node : null;
   });
   protected readonly view = computed(() => {
     const node = this.node();

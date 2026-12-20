@@ -351,6 +351,33 @@ export function agentUpgradeEnded(input: {
 }
 
 /**
+ * An owner asked for the control plane's own upgrade (ADR 0028, section 3). Its end is the end of the
+ * action it names, `fleet.action.succeeded` or another.
+ */
+export function controlPlaneUpgradeRequested(input: {
+  organizationId: string;
+  nodeId: string;
+  from: string;
+  to: string;
+  actionId: string;
+  confirmationId: string;
+  actor: Actor;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.control_plane_upgrade.requested',
+    organizationId: input.organizationId,
+    actor: input.actor,
+    target: { type: 'node', id: input.nodeId },
+    payload: {
+      from: input.from,
+      to: input.to,
+      actionId: input.actionId,
+      confirmationId: input.confirmationId,
+    },
+  });
+}
+
+/**
  * A connected agent reported another version than the one stored: an upgrade, its rollback, or a
  * reinstall (ADR 0028). Recorded on changes only.
  */
