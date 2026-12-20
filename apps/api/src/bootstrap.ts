@@ -16,6 +16,7 @@ import {
   WEBHOOK_BODY_LIMIT,
 } from './platform/http/body-limits';
 import { API_PREFIX } from './platform/http/constants';
+import { holdRequests } from './platform/http/hold';
 import { ProblemDetailsFilter } from './platform/http/problem-details.filter';
 import { createValidationPipe } from './platform/http/validation.pipe';
 import { buildOpenApiDocument, serveOpenApi } from './platform/openapi/openapi';
@@ -31,6 +32,7 @@ export function configureApp(app: INestApplication): INestApplication {
 
   app.setGlobalPrefix(API_PREFIX);
   app.use(helmet());
+  if (app.get(AppConfig).get('SHIPKEEP_HOLD')) app.use(holdRequests);
   // This application uses Nest's Express adapter in production and tests.
   const http = app as NestExpressApplication;
   const config = app.get(AppConfig);

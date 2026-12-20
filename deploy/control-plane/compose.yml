@@ -17,8 +17,9 @@ name: shipkeep
 x-logging: &logging
   driver: ${SHIPKEEP_LOG_DRIVER:-local}
 
-# SHIPKEEP_IMAGE names the release by tag and digest. A tag alone can be repointed in the registry;
-# the digest cannot, and these containers hold the database administrator URL and the key file.
+# The release, by tag and digest. A tag alone can be repointed in the registry; the digest cannot, and
+# these containers hold the database administrator URL and the key file. In a release's bundle, this
+# line names its image: the files and the image are always of one release. Here, .env names it.
 x-shipkeep: &shipkeep
   image: ${SHIPKEEP_IMAGE:?set SHIPKEEP_IMAGE in .env}
   logging: *logging
@@ -95,7 +96,7 @@ services:
   # It does nothing else, so it does not restart: either of the two can restart or crash without
   # cutting the other off. (A container that joins another one's namespace loses it when that
   # one restarts.) It runs Kubernetes' pause container, which a release of Shipkeep does not
-  # change: `up -d` with a new SHIPKEEP_IMAGE leaves it in place, and the old control plane closes
+  # change: `up -d` with a new release leaves it in place, and the old control plane closes
   # its PostgreSQL connections while its network still exists (#623). It comes from its copy on Docker
   # Hub, the same digest: Kubernetes' registry is at Google, which refuses the IPv6 addresses of some
   # hosting providers (403), and nothing could be installed there.
@@ -120,6 +121,9 @@ services:
     <<: *shipkeep
     environment:
       API_PUBLIC_URL: https://${SHIPKEEP_DOMAIN:?set SHIPKEEP_DOMAIN in .env}
+      # Set by upgrade.sh alone, while it checks a new release: it then serves nobody, and sends
+      # nothing to any server (ADR 0028, section 3).
+      SHIPKEEP_HOLD: ${SHIPKEEP_HOLD:-}
       # Only Caddy, on loopback in the shared network namespace, reaches the API port.
       TRUST_PROXY: loopback
       DATABASE_URL: *app-url
