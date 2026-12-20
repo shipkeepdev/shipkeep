@@ -10,7 +10,7 @@ Losing the control plane's server loses the organizations, applications, release
 
 - The certificate authority is in the database, encrypted under the key-encryption key, like every other secret (SPEC 9).
 - The key-encryption key is a file in the `keys` volume. Without it, a database backup cannot be read.
-- Backup targets (M5.2) are outside the first stable version. On 2026-11-23 the maintainer chose an encrypted export kept by the operator for now, and an S3 destination after it, both in that version.
+- Backup targets (M5.2) are outside the first stable version. Both an encrypted export kept by the operator and, after it, an S3 destination are in that version.
 
 ## Decision
 

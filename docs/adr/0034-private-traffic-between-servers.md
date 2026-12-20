@@ -14,19 +14,19 @@ ADR 0033 gives each organization a WireGuard mesh between its servers, and lets 
 
 Today an environment has one Docker bridge network per server, `sk-<environment>`. Docker chooses its subnet, masquerades its traffic, and gives each container whatever address is free. Nothing is published on the host. The control plane does not know container addresses: the agent resolves a route's containers itself (ADR 0017).
 
-The maintainer chose among three ways to carry container traffic between servers:
+There are three ways to carry container traffic between servers:
 
 - **Routed container networks (chosen).** Each server gets its own block of container addresses, routed over WireGuard. A name resolves to the containers' own addresses, so the service's usual port works.
 - Ports published on each server's mesh address. Two databases on one server cannot both take port 5432, so a name alone is not enough.
 - A relay in the agent. More code in a privileged process, and a copy of every byte.
 
-The maintainer also chose the default reach: **an environment reaches only itself.** An application of `prod` reaches the services of `prod` in the same project, never those of `staging`. A later decision may add explicit rules to widen it.
+The default reach is narrow: **an environment reaches only itself.** An application of `prod` reaches the services of `prod` in the same project, never those of `staging`. A later decision may add explicit rules to widen it.
 
 ## Decision
 
 **Addresses.**
 
-- A second installation pool, `SHIPKEEP_CONTAINER_POOL`, holds container addresses. The maintainer chose `10.216.0.0/13` as its default, with a `/21` per server and a `/27` per environment: private, aligned, and outside the mesh pool. It is set at installation and never changed once a server is enrolled, like the mesh pool.
+- A second installation pool, `SHIPKEEP_CONTAINER_POOL`, holds container addresses. Its default is `10.216.0.0/13`, with a `/21` per server and a `/27` per environment: private, aligned, and outside the mesh pool. It is set at installation and never changed once a server is enrolled, like the mesh pool.
 - A server's block is a `/21` of that pool, derived from its mesh address: the server at host `n` of its organization's `/24` holds block `n` of the pool. It needs no allocation of its own and is held and freed with the mesh address (ADR 0033, #604).
   - The same blocks serve every organization. Two organizations never route to each other, so their blocks may overlap.
 - An environment's network on a server takes a `/27` of the server's block: the lowest one free, recorded by the control plane. A server holds up to 64 environments.
@@ -107,7 +107,7 @@ The maintainer also chose the default reach: **an environment reaches only itsel
 5. The agent: networks and addresses, the route, the firewall, the DNS server, the kept set, with malicious inputs for every field.
 6. The installer: the mark in `daemon.json`, a check that Docker starts with it, the capability and `--migrate yes`.
 7. Routes across servers (M4.4).
-8. Acceptance of #225 and #226 on the maintainer's VMs, with #224's.
+8. Acceptance of #225 and #226 on real VMs, with #224's.
 
 ## Consequences
 
