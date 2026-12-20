@@ -39,6 +39,7 @@ const volume = (changes: Partial<MeasuredVolume> = {}): MeasuredVolume => ({
   projectId: 'project',
   environmentId: 'env',
   applicationId: 'app',
+  databaseId: null,
   name: 'uploads',
   dockerName: 'sk-vol-a-uploads',
   sizeBytes: 5 * GIB,
@@ -145,6 +146,18 @@ describe('VolumeUsage', () => {
           : [],
       );
     }
+  });
+
+  it('names the database whose volume fills up', async () => {
+    const { usage, events } = setup([volume({ applicationId: null, databaseId: 'db' })]);
+    await usage.record(
+      identity,
+      report([{ name: 'sk-vol-a-uploads', sizeBytes: 6n * 2n ** 30n }]),
+      NOW,
+    );
+    expect(events.map(({ payload }) => payload)).toEqual([
+      expect.objectContaining({ applicationId: null, databaseId: 'db', to: 'over' }),
+    ]);
   });
 
   it('ignores a list with anything invalid in it, whole', async () => {

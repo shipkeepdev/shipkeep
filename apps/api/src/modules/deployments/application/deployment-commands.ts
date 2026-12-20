@@ -55,7 +55,7 @@ import {
 import type { NodeReplica, ReplicaStatus } from '../domain/observations';
 import { assertDatabasesRun } from '../domain/databases';
 import { deploymentSteps, type DeploymentStep, MAX_STEPS } from '../domain/timeline';
-import type { StoredVolume } from '../domain/volumes';
+import type { OwnedVolume, StoredVolume } from '../domain/volumes';
 import {
   applicationNotRunning,
   applicationCleanupPending,
@@ -92,6 +92,7 @@ import {
   type PipelineStore,
   REFERENCED_DATABASES,
   type ReferencedDatabases,
+  type VolumeFilter,
 } from './ports';
 
 const CANCELLED_BY_USER = 'Cancelled by a user.';
@@ -709,6 +710,23 @@ export class DeploymentCommands {
     return this.scoped(context, 'environment.read', target, applicationId, (application) =>
       this.volumes.of(application.id),
     );
+  }
+
+  /**
+   * The volumes of the organization, at most 200 and the fullest first, with what they belong to.
+   * For those who manage its servers, like the replicas of one.
+   */
+  volumesOfOrganization(
+    context: SecurityContext,
+    organizationId: string,
+    filter: VolumeFilter,
+  ): Promise<{ items: OwnedVolume[]; truncated: boolean }> {
+    return this.accounts.run(context, async () => {
+      await this.access.require(context.userId, 'node.manage', { organizationId });
+      return this.transaction.runTenant(organizationId, () =>
+        this.volumes.ofOrganization(organizationId, filter),
+      );
+    });
   }
 
   /**
