@@ -155,13 +155,15 @@ export class OverviewPage {
       return { ...none, sub: this.store.loading() ? '' : 'The databases could not be read' };
     const { items, truncated } = databases;
     if (!items.length) return { ...none, sub: 'No database yet' };
-    const { good, late, unplanned, latest } = backupSummary(items);
+    const { good, late, unplanned, awaited, latest } = backupSummary(items);
     const age = latest === null ? null : ago(latest);
     const [delta, n, deltaColor] = late
       ? (['{n} late', late, RED] as const)
       : unplanned
         ? (['{n} to schedule', unplanned, AMBER] as const)
-        : (['on time', 0, GREEN] as const);
+        : awaited
+          ? (['{n} to come', awaited, '#8B8B93'] as const)
+          : (['on time', 0, GREEN] as const);
     return {
       ...tile,
       value: String(good),
@@ -282,8 +284,24 @@ export class OverviewPage {
         color: RED,
         at: '',
       });
-    return [...failed, ...nodes, ...unprotected, ...volumes, ...disks];
+    return [...failed, ...nodes, ...unprotected, ...volumes, ...disks, ...this.unread()];
   });
+
+  /** What could not be read may hide an alert: it is said, so that silence means that all is well. */
+  private unread(): readonly Alert[] {
+    if (this.store.loading()) return [];
+    const alert = (title: string): Alert => ({
+      title,
+      titleValues: {},
+      sub: 'Their alerts are unknown. Reload the page to try again.',
+      color: AMBER,
+      at: '',
+    });
+    return [
+      ...(this.store.applicationsFailed() ? [alert('The apps could not be read')] : []),
+      ...(this.store.databases() === null ? [alert('The databases could not be read')] : []),
+    ];
+  }
 
   /** "1 project · 2 environments · 0 servers", each count with the form its language gives it. */
   protected readonly summary = computed(() =>
