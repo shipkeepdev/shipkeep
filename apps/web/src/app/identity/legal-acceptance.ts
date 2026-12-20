@@ -109,19 +109,16 @@ import { SessionStore } from './session-store';
               <div class="flex items-start gap-2.5">
                 <input
                   id="legal-accept"
+                  class="check"
                   type="checkbox"
                   [checked]="accepted()"
                   [disabled]="runner.busy()"
                   (change)="tick(checkbox($event))"
                 />
-                <label
-                  for="legal-accept"
-                  class="pt-0.5 text-[12.5px] leading-normal text-[#C9C9CC]"
-                  >{{
-                    'I accept the terms of service, version {version}.'
-                      | t: { version: terms.version }
-                  }}</label
-                >
+                <label for="legal-accept" class="check-label">{{
+                  'I accept the terms of service, version {version}.'
+                    | t: { version: terms.version }
+                }}</label>
               </div>
               @if (privacy(); as privacy) {
                 <a

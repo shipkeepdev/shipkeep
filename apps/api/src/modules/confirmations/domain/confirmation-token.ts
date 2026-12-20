@@ -19,12 +19,6 @@ export const CONFIRMABLE_ACTIONS = {
   'node.container.remove': { permission: 'node.manage', scope: 'organization' },
   // The target is the application id; the permission is checked on its environment.
   'application.delete': { permission: 'environment.update', scope: 'environment' },
-  // A backup, and its archive when Shipkeep removes them (ADR 0038, section 8): the target is its id,
-  // the name typed its database's. Checked by the control plane only.
-  'backup.delete': { permission: 'database.delete', scope: 'environment' },
-  // A backup target (ADR 0038, section 6): its identity goes with it, and only the recovery key
-  // reads what its bucket holds. Checked by the control plane only.
-  'backup_target.delete': { permission: 'organization.update', scope: 'organization' },
   // A volume's data (ADR 0038, section 8): the target is the volume's id, the name typed the
   // volume's. Once it is spent, the control plane signs the one the server checks, which names the
   // volume in Docker (AgentConfirmations).
@@ -35,6 +29,12 @@ export const CONFIRMABLE_ACTIONS = {
   // A backup in place of a managed database (ADR 0038, section 7): the target is the database's id,
   // the name typed its own. Checked by the control plane only: no agent overwrites anything.
   'database.restore': { permission: 'database.delete', scope: 'environment' },
+  // A backup, and its archive when Shipkeep removes them (ADR 0038, section 8): the target is its id,
+  // the name typed its database's. Checked by the control plane only.
+  'backup.delete': { permission: 'database.delete', scope: 'environment' },
+  // A backup target (ADR 0038, section 6): its identity goes with it, and only the recovery key
+  // reads what its bucket holds. Checked by the control plane only.
+  'backup_target.delete': { permission: 'organization.update', scope: 'organization' },
   // The organization itself (ADR 0037, section 8): the target is its id, the name typed its slug.
   // Owners only; checked by the control plane only.
   'organization.delete': { permission: 'organization.delete', scope: 'organization' },

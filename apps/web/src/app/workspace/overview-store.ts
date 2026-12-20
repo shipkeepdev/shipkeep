@@ -1,6 +1,7 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 
 import { AuditApi, type AuditEvent } from '../audit/audit-api';
+import { DatabaseApi, type PlacedDatabase } from '../data/database-api';
 import { DeliveryApi, type Deployment } from '../delivery/delivery-api';
 import { FleetApi, type FleetNode, type ServerVolume } from '../fleet/fleet-api';
 
@@ -39,6 +40,7 @@ export class OverviewStore {
   private readonly delivery = inject(DeliveryApi);
   private readonly fleet = inject(FleetApi);
   private readonly audit = inject(AuditApi);
+  private readonly data = inject(DatabaseApi);
   private revision = 0;
   readonly loading = signal(true);
   /** Null when this account may not see them: the panel is then left out, not shown empty. */
@@ -46,6 +48,11 @@ export class OverviewStore {
   readonly events = signal<readonly AuditEvent[] | null>(null);
   /** The volumes from 80 % of their size, the fullest first; empty for who may not see servers. */
   readonly fullVolumes = signal<readonly ServerVolume[]>([]);
+  /** Null when they could not be read: no database is then said to be fine. */
+  readonly databases = signal<{
+    readonly items: readonly PlacedDatabase[];
+    readonly truncated: boolean;
+  } | null>(null);
   readonly environmentCount = signal(0);
   readonly projectCount = signal(0);
   readonly applications = signal<readonly ApplicationRow[]>([]);
@@ -71,16 +78,18 @@ export class OverviewStore {
   async load(organizationId: string): Promise<void> {
     const revision = ++this.revision;
     this.loading.set(true);
-    const [nodes, events, tree, volumes] = await Promise.allSettled([
+    const [nodes, events, tree, volumes, databases] = await Promise.allSettled([
       this.fleet.nodes(organizationId),
       this.recentEvents(organizationId),
       this.applicationTree(organizationId),
       this.fleet.volumes(organizationId, { usage: 'high' }),
+      this.data.everyDatabase(organizationId),
     ]);
     if (revision !== this.revision) return;
     this.nodes.set(nodes.status === 'fulfilled' ? nodes.value : null);
     this.events.set(events.status === 'fulfilled' ? events.value : null);
     this.fullVolumes.set(volumes.status === 'fulfilled' ? volumes.value.items : []);
+    this.databases.set(databases.status === 'fulfilled' ? databases.value : null);
     this.applicationsFailed.set(tree.status === 'rejected');
     if (tree.status === 'fulfilled') {
       this.projectCount.set(tree.value.projects);

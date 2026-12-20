@@ -68,7 +68,10 @@ export class OrganizationVolumeDto extends VolumeDto {
   @ApiProperty({ type: NamedRefDto }) environment!: NamedRefDto;
 }
 export class OrganizationVolumeListDto {
-  @ApiProperty({ type: [OrganizationVolumeDto], description: 'The fullest first, at most 200.' })
+  @ApiProperty({
+    type: [OrganizationVolumeDto],
+    description: 'The fullest first, at most 200, or 1,000 of one server.',
+  })
   items!: OrganizationVolumeDto[];
   @ApiProperty({ description: 'True when there are more than listed.' }) truncated!: boolean;
 }

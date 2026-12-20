@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
+import { USAGE_LEVELS, type UsageLevel, usageLevel } from '@shipkeep/domain';
 import {
   IsBoolean,
   IsIn,
@@ -12,6 +13,7 @@ import {
   Min,
 } from 'class-validator';
 
+import { NamedRefDto } from '../../deployments/interface/node-replica.dto';
 import { ApplicationEnvironmentPathDto } from '../../apps/interface/application.dto';
 import {
   DatabaseBackupsDto,
@@ -20,13 +22,16 @@ import {
 import { RESTORE_STATES } from '../../backups/domain/restore';
 import { OBSERVED_STATES } from '../../deployments/domain/observations';
 import type { DatabaseView } from '../application/database-commands';
+import type { PlacedDatabase } from '../application/organization-databases';
 import {
   DATABASE_LIMITS,
   DATABASE_NAME,
   DATABASE_PORT,
   DATABASE_STATES,
+  dataPath,
   imageVersion,
   newerImage,
+  VOLUME_NAME,
 } from '../domain/database';
 import { ROTATION_PROBLEMS, ROTATION_REASONS } from '../domain/database-rotation';
 import { ENGINES } from '../domain/engine-catalogue';
@@ -230,6 +235,24 @@ export class DatabaseRestoreDto {
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) endedAt!: string | null;
 }
+export class DatabaseVolumeDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'Where the engine keeps its data in the container.' }) path!: string;
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description: 'What it held at `measuredAt`; null before its server measured it.',
+  })
+  usedBytes!: number | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) measuredAt!: string | null;
+  @ApiProperty({
+    type: String,
+    enum: USAGE_LEVELS,
+    nullable: true,
+    description: '`high` from 80 % of `diskBytes`, `over` past it.',
+  })
+  usage!: UsageLevel | null;
+}
 export class DatabaseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
@@ -281,6 +304,7 @@ export class DatabaseDto {
   @ApiProperty({ type: 'integer' }) port!: number;
   @ApiProperty({ type: DatabaseServerDto }) server!: DatabaseServerDto;
   @ApiProperty({ type: DatabaseContainerDto }) container!: DatabaseContainerDto;
+  @ApiProperty({ type: DatabaseVolumeDto }) volume!: DatabaseVolumeDto;
   @ApiProperty({ type: DatabaseBackupsDto }) backup!: DatabaseBackupsDto;
   @ApiProperty({
     type: DatabaseRestoreDto,
@@ -297,19 +321,24 @@ export class DatabaseDto {
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
+export class OrganizationDatabaseDto extends DatabaseDto {
+  @ApiProperty({ type: NamedRefDto }) project!: NamedRefDto;
+  @ApiProperty({ type: NamedRefDto }) environment!: NamedRefDto;
+}
+export class OrganizationDatabaseListDto {
+  @ApiProperty({
+    type: [OrganizationDatabaseDto],
+    description: 'Those this account may read, by name, at most 200.',
+  })
+  items!: OrganizationDatabaseDto[];
+  @ApiProperty({ description: 'True when there are more than listed.' }) truncated!: boolean;
+}
 export class DatabaseListDto {
   @ApiProperty({ type: [DatabaseDto] }) items!: DatabaseDto[];
 }
 
-export function databaseDto({
-  database,
-  place,
-  observed,
-  address,
-  backup,
-  restore,
-  formerServers,
-}: DatabaseView): DatabaseDto {
+export function databaseDto(view: DatabaseView): DatabaseDto {
+  const { database, place, observed, address, volume, backup, restore, formerServers } = view;
   const image = newerImage(database);
   return {
     id: database.id,
@@ -338,6 +367,13 @@ export function databaseDto({
       stopReason: observed?.stopReason ?? null,
       observedAt: observed?.observedAt.toISOString() ?? null,
     },
+    volume: {
+      name: VOLUME_NAME,
+      path: dataPath(database.major),
+      usedBytes: volume.usedBytes,
+      measuredAt: volume.measuredAt?.toISOString() ?? null,
+      usage: volume.usedBytes === null ? null : usageLevel(volume.usedBytes, database.diskBytes),
+    },
     backup: databaseBackupsDto(backup),
     restore: restore && {
       backupId: restore.backupId,
@@ -351,4 +387,12 @@ export function databaseDto({
     createdAt: database.createdAt.toISOString(),
     updatedAt: database.updatedAt.toISOString(),
   };
+}
+
+export function organizationDatabaseDto(database: PlacedDatabase): OrganizationDatabaseDto {
+  const { id, name, project } = database.environment;
+  return Object.assign(databaseDto(database), {
+    project: { id: project.id, name: project.name },
+    environment: { id, name },
+  });
 }

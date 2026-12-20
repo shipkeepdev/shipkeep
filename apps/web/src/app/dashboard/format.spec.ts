@@ -1,4 +1,4 @@
-import { deploymentStatus, diskUse, leftLive, servingStatus } from './format';
+import { deploymentStatus, diskUse, duration, leftLive, servingStatus } from './format';
 
 describe('the disk of a server', () => {
   it('reads a free space of 0 as full, and an absent one as unknown', () => {
@@ -65,5 +65,30 @@ describe('servingStatus', () => {
     expect(servingStatus(0, 0).label).toBe('not running');
     expect(servingStatus(1, 3).label).toBe('degraded');
     expect(servingStatus(3, 3).label).toBe('live');
+  });
+});
+
+describe('how long something took', () => {
+  it('is written with two units at most, from minutes on', () => {
+    const start = '2026-12-19T02:00:00Z';
+    const after = (seconds: number) =>
+      duration(start, new Date(Date.parse(start) + seconds * 1000).toISOString());
+    expect([0, 48, 60, 96, 124, 3599].map(after)).toEqual([
+      '0 s',
+      '48 s',
+      '1 min',
+      '1 min 36 s',
+      '2 min 4 s',
+      '59 min 59 s',
+    ]);
+    expect([3600, 3900, 7200, 90_061].map(after)).toEqual([
+      '1 h',
+      '1 h 5 min',
+      '2 h',
+      '25 h 1 min',
+    ]);
+    // Still under way: until now. A clock that went back never gives a negative length.
+    expect(duration(start, null, Date.parse(start) + 5000)).toBe('5 s');
+    expect(after(-30)).toBe('0 s');
   });
 });
