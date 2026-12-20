@@ -75,6 +75,8 @@ describe('backupLocation', () => {
       '/etc',
       'a//b',
       '../up',
+      '.hidden',
+      'a/.b',
       'a/./b',
       'a b',
       'a?x',
