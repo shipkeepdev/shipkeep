@@ -4,7 +4,7 @@ import { Secret } from '@shipkeep/domain';
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import type { Backup as Row, Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { BackupChange, BackupScope, BackupStore } from '../application/ports';
+import type { BackupChange, BackupPlace, BackupScope, BackupStore } from '../application/ports';
 import { type Backup, BACKUP_STATES, backupFailure } from '../domain/backup';
 
 /** A read of a backup never takes its random bytes: only `secret` does. */
@@ -30,6 +30,8 @@ export class PrismaBackupStore implements BackupStore {
     await this.database.client.backup.createMany({
       data: {
         ...backup,
+        memoryBytes: BigInt(backup.memoryBytes),
+        diskBytes: BigInt(backup.diskBytes),
         sizeBytes: backup.sizeBytes === null ? null : BigInt(backup.sizeBytes),
         secretEnc: new Uint8Array(secretEnc),
       },
@@ -155,8 +157,11 @@ function purpose(id: string): string {
   return `backup:${id}:secret`;
 }
 
-/** The backups of an organization, an environment or one database, that nobody removed. */
-function within(scope: BackupScope): Prisma.BackupWhereInput {
+/**
+ * The backups of an organization, an environment, one database or (null) deleted ones, that nobody
+ * removed.
+ */
+function within(scope: BackupScope | BackupPlace): Prisma.BackupWhereInput {
   const { organizationId, projectId, environmentId, databaseId } = scope;
   return {
     organizationId,
@@ -173,6 +178,8 @@ function shown({ sizeBytes, ordinal: _order, ...row }: Omit<Row, 'secretEnc'>): 
     // The column's CHECK holds the same list.
     state: BACKUP_STATES.find((state) => state === row.state) ?? 'failed',
     failure: row.failure === null ? null : backupFailure(row.failure),
+    memoryBytes: Number(row.memoryBytes),
+    diskBytes: Number(row.diskBytes),
     sizeBytes: sizeBytes === null ? null : Number(sizeBytes),
   };
 }

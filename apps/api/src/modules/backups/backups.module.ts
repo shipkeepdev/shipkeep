@@ -69,7 +69,6 @@ const COMPLETION_MS = 5 * 60_000;
     TenantAccessModule,
     ConfirmationsModule,
     OperationsModule,
-    // A backup copies a stored database.
     ConnectionsModule,
     DeploymentsModule,
     FleetModule,

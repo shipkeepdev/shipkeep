@@ -88,22 +88,24 @@ export interface PlacementRequest {
   readonly volumes?: readonly string[];
 }
 
-export type PlacementRejection =
-  | 'not_ready'
-  | 'architecture'
-  | 'labels'
-  | 'not_allowed'
-  | 'cpu'
-  | 'memory'
-  | 'surge'
-  | 'disk'
-  | 'volume_over_size'
-  | 'ports'
-  | 'volume'
-  | 'volumes_split'
-  | 'databases'
-  | 'addresses'
-  | 'private_network';
+export const PLACEMENT_REJECTIONS = [
+  'not_ready',
+  'architecture',
+  'labels',
+  'not_allowed',
+  'cpu',
+  'memory',
+  'surge',
+  'disk',
+  'volume_over_size',
+  'ports',
+  'volume',
+  'volumes_split',
+  'databases',
+  'addresses',
+  'private_network',
+] as const;
+export type PlacementRejection = (typeof PLACEMENT_REJECTIONS)[number];
 
 export function describeRejection(code: PlacementRejection, nodeName: string): string {
   switch (code) {

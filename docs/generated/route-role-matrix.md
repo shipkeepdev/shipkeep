@@ -50,6 +50,7 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | POST | `/organizations/:organizationId/backup-targets/:targetId/remove` | organization.update @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/backup-targets/:targetId/settings` | organization.update @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/confirmations` | organization.read @ organization | organization.read | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
+| GET | `/organizations/:organizationId/databases` | organization.read @ organization | - | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/delete` | organization.delete @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
 | GET | `/organizations/:organizationId/deletion` | organization.read @ organization | - | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/deletion/cancel` | organization.delete @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
@@ -118,6 +119,7 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/github` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/backups` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/backups/:backupId/remove` | database.delete @ environment | database.delete | yes | yes | no | yes | no | no | yes | no | no | no | no |
+| POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/backups/:backupId/restore` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/bindings` | member.manage @ environment | - | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/bindings` | member.manage @ environment | - | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/bindings/:membershipId/remove` | member.manage @ environment | - | yes | yes | no | yes | no | no | yes | no | no | no | no |
@@ -131,7 +133,10 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backups` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backups/:backupId` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backups/:backupId/cancel` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
+| POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/backups/:backupId/restore` | database.delete @ environment | database.delete | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/delete` | database.delete @ environment | database.delete | yes | yes | no | yes | no | no | yes | no | no | no | no |
+| GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/logs` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
+| GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/metrics` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/restart` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/rotate-password` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/start` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |

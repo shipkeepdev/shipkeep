@@ -11,30 +11,28 @@ export interface MetricPoint {
 
 export type MetricUnit = 'cores' | 'bytes' | 'bytesPerSecond' | 'perSecond' | 'seconds';
 
-/** A number with a fixed count of decimals, in the interface language: 0.6 in English, 0,6 in French. */
-export type NumberFormat = (value: number, digits: number) => string;
-
-const ENGLISH: NumberFormat = (value, digits) =>
-  value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+/** What writes a value: 1.5 GiB in English, 1,5 Gio in French. */
+type Writer = Pick<I18n, 'number' | 't'>;
 
 /** A value in its unit, as a chart's headline and axis show it. */
-export function formatMetric(value: number, unit: MetricUnit, number = ENGLISH): string {
+export function formatMetric(value: number, unit: MetricUnit, i18n: Writer): string {
+  const number = (shown: number, digits: number) => i18n.number(shown, digits);
   switch (unit) {
     case 'cores':
       return value < 0.1 ? `${number(value * 1000, 0)} mCPU` : `${number(value, 2)} CPU`;
     case 'bytes': {
       const gib = value / 1024 ** 3;
-      if (gib >= 1) return `${number(gib, gib >= 10 ? 0 : 1)} GiB`;
-      return `${number(value / 1024 ** 2, 0)} MiB`;
+      if (gib >= 1) return `${number(gib, gib >= 10 ? 0 : 1)} ${i18n.t('GiB')}`;
+      return `${number(value / 1024 ** 2, 0)} ${i18n.t('MiB')}`;
     }
     case 'bytesPerSecond': {
       const [scaled, suffix] =
         value >= 1024 ** 2
-          ? [value / 1024 ** 2, 'MiB/s']
+          ? [value / 1024 ** 2, 'MiB']
           : value >= 1024
-            ? [value / 1024, 'KiB/s']
-            : [value, 'B/s'];
-      return `${number(scaled, scaled < 10 && suffix !== 'B/s' ? 1 : 0)} ${suffix}`;
+            ? [value / 1024, 'KiB']
+            : [value, 'B'];
+      return `${number(scaled, scaled < 10 && suffix !== 'B' ? 1 : 0)} ${i18n.t(suffix)}/s`;
     }
     case 'perSecond':
       return `${number(value, value < 10 ? 1 : 0)}/s`;
@@ -173,7 +171,6 @@ export class MetricChart {
   readonly step = input.required<number>();
 
   private readonly i18n = inject(I18n);
-  private readonly number: NumberFormat = (value, digits) => this.i18n.number(value, digits);
   protected readonly red = RED;
   protected readonly empty = computed(
     () => this.points().length === 0 && this.secondary().length === 0,
@@ -197,10 +194,10 @@ export class MetricChart {
   );
   protected readonly latest = computed(() => {
     const last = this.points().at(-1);
-    return last ? formatMetric(last.v, this.unit(), this.number) : '—';
+    return last ? formatMetric(last.v, this.unit(), this.i18n) : '—';
   });
   /** The top of the scale, unless it is the fixed maximum the caption already gives. */
   protected readonly topLabel = computed(() =>
-    this.max() === null ? formatMetric(this.top(), this.unit(), this.number) : '',
+    this.max() === null ? formatMetric(this.top(), this.unit(), this.i18n) : '',
   );
 }

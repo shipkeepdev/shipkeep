@@ -1,5 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 
 import { ENGINES } from '../../data/domain/engine-catalogue';
 import { DatabaseEnvironmentPathDto, DatabasePathDto } from '../../data/interface/database.dto';
@@ -17,6 +28,16 @@ export class BackupPathDto extends DatabasePathDto {
 
 export class EnvironmentBackupPathDto extends DatabaseEnvironmentPathDto {
   @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) backupId!: string;
+}
+export class EnvironmentBackupQueryDto {
+  @ApiPropertyOptional({
+    enum: ['true'],
+    description:
+      'Only those of deleted databases, which the backups of live ones would otherwise push out of the list.',
+  })
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @IsIn(['true'])
+  deleted?: 'true';
 }
 export class RemoveBackupDto {
   @ApiProperty({
@@ -91,6 +112,14 @@ export class BackupDto {
   @ApiProperty() databaseName!: string;
   @ApiProperty({ enum: ENGINES.map(({ id }) => id) }) engine!: string;
   @ApiProperty() major!: string;
+  @ApiProperty({
+    type: 'integer',
+    description:
+      'What the database had when it was backed up, with memoryBytes and diskBytes: a restore into a new one gives it as much by default.',
+  })
+  cpuMillis!: number;
+  @ApiProperty({ type: 'integer', format: 'int64' }) memoryBytes!: number;
+  @ApiProperty({ type: 'integer', format: 'int64' }) diskBytes!: number;
   @ApiProperty({ description: 'Asked for by a schedule, rather than by a person.' })
   scheduled!: boolean;
   @ApiProperty({
@@ -131,6 +160,7 @@ export class BackupListDto {
     description: 'The last 100, the latest first. A removed one is not listed.',
   })
   items!: BackupDto[];
+  @ApiProperty({ description: 'True when there are older ones.' }) truncated!: boolean;
 }
 
 export function backupDto(backup: BackupView): BackupDto {
@@ -141,6 +171,9 @@ export function backupDto(backup: BackupView): BackupDto {
     databaseName: backup.databaseName,
     engine: backup.engine,
     major: backup.major,
+    cpuMillis: backup.cpuMillis,
+    memoryBytes: backup.memoryBytes,
+    diskBytes: backup.diskBytes,
     scheduled: backup.scheduled,
     state: backup.cancelledAt && !backup.endedAt ? 'cancelling' : backup.state,
     attempt: backup.attempt,

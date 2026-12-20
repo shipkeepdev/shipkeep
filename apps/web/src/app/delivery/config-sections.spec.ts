@@ -182,7 +182,7 @@ describe('persistent storage', () => {
     expect(sizes([{ ...DEFAULT_VOLUME, usage: 'high' }])).toEqual([
       {
         t: '{used} of {size}',
-        values: { used: '3.4 GiB', size: '5 GiB' },
+        values: { used: { bytes: 3.4 * 2 ** 30 }, size: { bytes: 5 * 2 ** 30 } },
         fg: 'oklch(0.80 0.12 80)',
         dot: 'oklch(0.80 0.12 80)',
       },

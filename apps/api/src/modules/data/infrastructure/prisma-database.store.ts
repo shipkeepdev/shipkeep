@@ -1,9 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ConflictError, Secret } from '@shipkeep/domain';
-import { v7 as uuidv7 } from 'uuid';
 
-import { Prisma } from '../../../platform/prisma/generated/client';
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
+import { Prisma, type Volume } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import {
   OBSERVED_STATES,
@@ -13,6 +12,8 @@ import {
 import { COPYING } from '../../backups/domain/backup';
 import { storedReason } from '../../backups/domain/backup-schedule';
 import { BACKUP_RETENTIONS } from '../../backups/domain/backup-target';
+import type { Restore } from '../../backups/domain/restore';
+import { storedRestore } from '../../backups/infrastructure/prisma-restore.store';
 import type { DatabaseBackups, DatabaseStore, StoredDatabase } from '../application/ports';
 import {
   type Database,
@@ -33,6 +34,7 @@ const ROW = {
   },
 } as const;
 type Row = Prisma.DatabaseGetPayload<{ include: typeof ROW }>;
+type AttachedVolume = Pick<Volume, 'dockerName' | 'usedBytes' | 'measuredAt' | 'madeAt'>;
 
 @Injectable()
 export class PrismaDatabaseStore implements DatabaseStore {
@@ -68,7 +70,7 @@ export class PrismaDatabaseStore implements DatabaseStore {
     });
     await client.volume.createMany({
       data: {
-        id: uuidv7(),
+        id: place.volumeId,
         organizationId,
         projectId,
         environmentId,
@@ -92,9 +94,19 @@ export class PrismaDatabaseStore implements DatabaseStore {
     return (await this.read({ id }, 1)).at(0);
   }
 
+  ofEnvironments(environmentIds: readonly string[], limit: number): Promise<StoredDatabase[]> {
+    return this.read({ environmentId: { in: [...environmentIds] } }, limit);
+  }
+
   list(target: DatabaseTarget): Promise<StoredDatabase[]> {
     const { organizationId, projectId, environmentId } = target;
     return this.read({ organizationId, projectId, environmentId }, MAX_LISTED);
+  }
+
+  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]> {
+    const { organizationId, projectId, environmentId } = target;
+    const name = { in: [...names] };
+    return this.read({ organizationId, projectId, environmentId, name }, names.length);
   }
 
   async lock(id: string): Promise<void> {
@@ -119,12 +131,6 @@ export class PrismaDatabaseStore implements DatabaseStore {
       FROM unnest(${[...ids]}::uuid[]) AS d(id)
         LEFT JOIN backup_schedules s ON s.database_id = d.id`;
     return new Map(rows.map((row) => [row.id, backupsOf(row)]));
-  }
-
-  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]> {
-    const { organizationId, projectId, environmentId } = target;
-    const name = { in: [...names] };
-    return this.read({ organizationId, projectId, environmentId, name }, names.length);
   }
 
   async move(
@@ -208,20 +214,84 @@ export class PrismaDatabaseStore implements DatabaseStore {
     return count ? made.id : undefined;
   }
 
+  async replaceVolume(
+    { id: databaseId }: Parameters<DatabaseStore['replaceVolume']>[0],
+    aside: string,
+    { id, dockerName }: Parameters<DatabaseStore['replaceVolume']>[2],
+    now: Date,
+  ): Promise<void> {
+    const { volume } = this.unitOfWork.client;
+    const current = await volume.findFirstOrThrow({ where: { databaseId, detachedAt: null } });
+    await volume.updateMany({
+      where: { id: current.id },
+      data: { name: aside, detachedAt: now, updatedAt: now },
+    });
+    const { organizationId, projectId, environmentId, nodeId, name, sizeBytes } = current;
+    const place = { organizationId, projectId, environmentId, databaseId, nodeId };
+    await volume.createMany({
+      data: { id, ...place, name, dockerName, sizeBytes, createdAt: now, updatedAt: now },
+    });
+  }
+
+  /** Where what a restore replaced may still run: any other container on its way out serves nobody. */
+  private async formerServers(
+    ids: readonly string[],
+  ): Promise<Map<string, StoredDatabase['formerServers'][number][]>> {
+    const rows = await this.unitOfWork.client.$queryRaw<
+      { databaseId: string; id: string; name: string }[]
+    >`
+      SELECT a.database_id AS "databaseId", n.id, n.name FROM allocations a
+        JOIN nodes n ON n.id = a.node_id
+      WHERE a.database_id = ANY(${[...ids]}::uuid[]) AND a.state = 'leaving'
+        AND EXISTS (SELECT 1 FROM restores r
+          WHERE r.previous_allocation_id = a.id AND NOT r.previous_stopped)
+      ORDER BY a.created_at`;
+    const servers = new Map<string, { id: string; name: string }[]>();
+    for (const { databaseId, ...server } of rows)
+      servers.set(databaseId, [...(servers.get(databaseId) ?? []), server]);
+    return servers;
+  }
+
+  /** The last restore of each of these databases. */
+  private async restores(ids: readonly string[]): Promise<Map<string, Restore>> {
+    const { client } = this.unitOfWork;
+    if (!ids.length) return new Map();
+    const last = await client.$queryRaw<{ id: string }[]>`
+      SELECT DISTINCT ON (database_id) id FROM restores WHERE database_id = ANY(${[...ids]}::uuid[])
+      ORDER BY database_id, ordinal DESC`;
+    if (!last.length) return new Map();
+    const rows = await client.restore.findMany({ where: { id: { in: last.map(({ id }) => id) } } });
+    return new Map(rows.map((row) => [row.databaseId, storedRestore(row)]));
+  }
+
   private async read(where: Prisma.DatabaseWhereInput, take: number): Promise<StoredDatabase[]> {
     const { client } = this.unitOfWork;
     const rows = await client.database.findMany({
       where,
       include: ROW,
-      orderBy: { name: 'asc' },
+      // Two environments may each have one of the same name.
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take,
     });
     const volumes = await client.volume.findMany({
       where: { databaseId: { in: rows.map((row) => row.id) }, detachedAt: null },
-      select: { databaseId: true, dockerName: true, madeAt: true },
+      select: {
+        id: true,
+        databaseId: true,
+        dockerName: true,
+        usedBytes: true,
+        measuredAt: true,
+        madeAt: true,
+      },
     });
     const attached = new Map(volumes.map((volume) => [volume.databaseId, volume]));
-    return rows.flatMap((row) => stored(row, attached.get(row.id)));
+    const ids = rows.map((row) => row.id);
+    const restores = await this.restores(ids);
+    const former = await this.formerServers(ids);
+    return rows.flatMap((row) => {
+      const formerServers = former.get(row.id) ?? [];
+      return stored(row, attached.get(row.id), restores.get(row.id) ?? null, formerServers);
+    });
   }
 }
 
@@ -257,7 +327,9 @@ function purpose({ id }: Database): string {
 /** Nothing while a database lacks its place: both are written with it, and go with it. */
 function stored(
   row: Row,
-  volume: { readonly dockerName: string; readonly madeAt: Date | null } | undefined,
+  volume: (AttachedVolume & Pick<Volume, 'id'>) | undefined,
+  restore: Restore | null,
+  formerServers: StoredDatabase['formerServers'],
 ): StoredDatabase[] {
   const { allocations, memoryBytes, diskBytes, removalConfirmationEnc: _, ...columns } = row;
   const [allocation] = allocations as (Row['allocations'][number] | undefined)[];
@@ -278,8 +350,13 @@ function stored(
         nodeName: node.name,
         nodeRemoved: node.status === 'removed',
         container: allocation.container,
+        volumeId: volume.id,
         volume: volume.dockerName,
         volumeMade: volume.madeAt !== null,
+      },
+      volume: {
+        usedBytes: volume.usedBytes === null ? null : Number(volume.usedBytes),
+        measuredAt: volume.measuredAt,
       },
       observed: observation
         ? {
@@ -288,6 +365,8 @@ function stored(
             observedAt: observation.observedAt,
           }
         : null,
+      restore,
+      formerServers,
     },
   ];
 }

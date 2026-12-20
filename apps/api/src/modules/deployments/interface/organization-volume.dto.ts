@@ -2,7 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsString, Length, Matches, ValidateIf } from 'class-validator';
 
 import { EnvironmentPathDto } from '../../organizations/interface/resource.dto';
-import type { OwnedVolume } from '../domain/volumes';
+import { type OwnedVolume, VOLUME_RESTORES } from '../domain/volumes';
 
 import { VolumeDto, volumeDto } from './deployment.dto';
 import { NamedRefDto } from './node-replica.dto';
@@ -50,6 +50,21 @@ export class VolumeRemovalAskedDto {
   actionId!: string | null;
 }
 
+export class VolumeRestoreDto {
+  @ApiProperty({
+    enum: VOLUME_RESTORES,
+    description:
+      'fills: a restore writes to it now. failed: one that failed left it. replaced: it holds what was there before the restored data.',
+  })
+  what!: string;
+  @ApiProperty({ format: 'uuid' }) backupId!: string;
+  @ApiProperty({
+    format: 'date-time',
+    description: 'When the restore ended, or was asked while it runs.',
+  })
+  at!: string;
+}
+
 export class OrganizationVolumeDto extends VolumeDto {
   @ApiProperty({
     type: NamedRefDto,
@@ -66,9 +81,18 @@ export class OrganizationVolumeDto extends VolumeDto {
   database!: NamedRefDto | null;
   @ApiProperty({ type: NamedRefDto }) project!: NamedRefDto;
   @ApiProperty({ type: NamedRefDto }) environment!: NamedRefDto;
+  @ApiProperty({
+    type: VolumeRestoreDto,
+    nullable: true,
+    description: 'Why a detached volume is there, when a restore left it; null for any other.',
+  })
+  restore!: VolumeRestoreDto | null;
 }
 export class OrganizationVolumeListDto {
-  @ApiProperty({ type: [OrganizationVolumeDto], description: 'The fullest first, at most 200.' })
+  @ApiProperty({
+    type: [OrganizationVolumeDto],
+    description: 'The fullest first, at most 200, or 1,000 of one server.',
+  })
   items!: OrganizationVolumeDto[];
   @ApiProperty({ description: 'True when there are more than listed.' }) truncated!: boolean;
 }
@@ -79,5 +103,6 @@ export function organizationVolumeDto(volume: OwnedVolume): OrganizationVolumeDt
     database: volume.database && { ...volume.database },
     project: { ...volume.project },
     environment: { ...volume.environment },
+    restore: volume.restore && { ...volume.restore, at: volume.restore.at.toISOString() },
   });
 }

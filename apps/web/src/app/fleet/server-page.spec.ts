@@ -136,7 +136,7 @@ describe('server page (#264)', () => {
       { ...volume, id: 'v1', usedBytes: 6 * 2 ** 30, usage: 'over' },
       { ...volume, id: 'v2', name: 'cache', usedBytes: null, measuredAt: null, usage: null },
       { ...volume, id: 'v3', name: 'old', application: null, detachedAt: '2026-12-18T10:00:00Z' },
-      // A database's: named, without a page to open yet, and never called deleted.
+      // A database's: never called deleted.
       {
         ...volume,
         id: 'v5',
@@ -144,7 +144,7 @@ describe('server page (#264)', () => {
         application: null,
         database: { id: 'd1', name: 'orders' },
       },
-      // Its application is there, and its page does not list a detached volume: no link.
+      // Its application is there, and its page does not list a detached volume.
       { ...volume, id: 'v4', name: 'unused', detachedAt: '2026-12-18T10:00:00Z' },
     ];
     routes[`GET ${BASE}/volumes`] = () => json({ items, truncated: false });
@@ -159,7 +159,15 @@ describe('server page (#264)', () => {
     expect(text).toMatch(/data\s*3.4 GiB of 5 GiB\s*orders/);
     expect(text).toMatch(/old\s*detached\s*3.4 GiB of 5 GiB\s*nothing any more/);
     const links = [...(section?.querySelectorAll('a') ?? [])];
-    expect(links.map((a) => a.textContent)).toEqual(['uploads', 'cache']);
+    expect(links.map((a) => a.textContent)).toEqual(['uploads', 'cache', 'old', 'data', 'unused']);
+    expect(links[3]?.getAttribute('href')).toBe(
+      `/orgs/${ORG}/projects/${project.id}/environments/${environment.id}/databases/d1?section=storage`,
+    );
+    // Nothing uses them: they are deleted from the page of their environment.
+    for (const link of [links[2], links[4]])
+      expect(link.getAttribute('href')).toBe(
+        `/orgs/${ORG}/projects/${project.id}/environments/${environment.id}`,
+      );
     expect(links[0]?.getAttribute('href')).toBe(
       `/orgs/${ORG}/projects/${project.id}/environments/${environment.id}/applications/${application.id}?tab=config&section=storage`,
     );
@@ -180,6 +188,8 @@ describe('server page (#264)', () => {
     expect(text).toContain('edge-1');
     expect(text).toContain('Époque');
     expect(text).toMatch(/il y a \d+ s/);
+    await open(`/orgs/${ORG}/servers/${NODE}`);
+    expect(element().textContent).toContain('8 Gio');
     await open(`/orgs/${ORG}/servers/${NODE}?section=resources`);
     expect(element().textContent).toContain('Aucune réplique ne tourne sur ce serveur.');
     expect(element().textContent).toContain('Seules les 200 premières répliques sont listées.');
@@ -189,6 +199,7 @@ describe('server page (#264)', () => {
     await open(`/orgs/${ORG}/servers`);
     await open(`/orgs/${ORG}/servers/${NODE}?section=resources`);
     expect(element().textContent).toContain('0,25');
+    expect(element().textContent).toContain('256 Mio');
     expect(element().textContent).not.toContain('0.25');
   });
 
