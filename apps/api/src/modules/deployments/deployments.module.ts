@@ -17,6 +17,7 @@ import { SecretsModule } from '../secrets/secrets.module';
 import { AllocationObservations } from './application/allocation-observations';
 import { ApplicationVolumes } from './application/application-volumes';
 import { VolumeCommands } from './application/volume-commands';
+import { VolumeRestoring } from './application/volume-restoring';
 import { VOLUME_USAGE_STORE, VolumeUsage } from './application/volume-usage';
 import { DatabaseApplications } from './application/database-applications';
 import { DeploymentCommands } from './application/deployment-commands';
@@ -122,6 +123,7 @@ import { LegalModule } from '../legal/legal.module';
     DatabaseApplications,
     VolumeCommands,
     { provide: VOLUME_COPIES, useExisting: AgentActions },
+    VolumeRestoring,
     DeploymentPipeline,
     SuspendedDeployments,
     { provide: OBSERVATION_STORE, useClass: PrismaObservationStore },
@@ -140,8 +142,11 @@ import { LegalModule } from '../legal/legal.module';
     IMAGE_RESOLVER,
     // The deletion of a database asks it before it removes the volume (ADR 0038, section 8).
     VOLUME_COPIES,
-    // Backups copy applications' volumes (ADR 0038, section 6).
+    // Backups copy applications' volumes, and restores deploy them (ADR 0038, sections 6 and 7).
     VOLUME_STORE,
+    VolumeRestoring,
+    ApplicationVolumes,
+    DEPLOYMENT_WAKER,
     // Managed databases are placed, addressed and run like replicas (ADR 0038).
     PIPELINE_STORE,
     PRIVATE_ADDRESS_STORE,

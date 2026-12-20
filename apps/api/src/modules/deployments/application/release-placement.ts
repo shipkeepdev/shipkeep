@@ -29,7 +29,7 @@ import type { WorkloadNetworks } from './workload-networks';
 /** What decides where an application runs, beside the servers themselves. */
 export interface PlacementSources {
   readonly networks: WorkloadNetworks;
-  readonly volumes: ApplicationVolumes;
+  readonly volumes: Pick<ApplicationVolumes, 'of'>;
   readonly databases: ReferencedDatabases;
 }
 /** The servers at `now`, each with the load it has without the release that is replaced. */

@@ -196,6 +196,8 @@ export class DatabaseCreation {
       environmentId,
       backupId,
       databaseId,
+      applicationId: null,
+      deploymentId: null,
       volumeId,
       volumeName: VOLUME_NAME,
       inPlace: allocationId !== undefined,
