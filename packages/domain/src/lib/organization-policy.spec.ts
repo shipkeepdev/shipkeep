@@ -47,6 +47,7 @@ const matrix: Record<Permission, { target: TenantResource; expected: string }> =
   'integration.manage': { target: organization, expected: '10000' },
   'member.manage': { target: projectTarget, expected: '11100' },
   'node.manage': { target: organization, expected: '11000' },
+  'control_plane.upgrade': { target: organization, expected: '10000' },
   'project.read': { target: projectTarget, expected: '11111' },
   'project.create': { target: organization, expected: '11000' },
   'project.update': { target: projectTarget, expected: '11100' },
@@ -123,6 +124,7 @@ describe('tenant permission policy', () => {
       'environment.create',
       'billing.manage',
       'integration.manage',
+      'control_plane.upgrade',
     ])
       expect(allowsTenantAction(principals[0], permission, environment)).toBe(false);
   });

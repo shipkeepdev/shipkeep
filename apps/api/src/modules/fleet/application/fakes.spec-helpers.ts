@@ -1,4 +1,5 @@
 // In-memory implementations of the fleet ports for unit tests.
+import { runsControlPlane } from '../domain/control-plane-upgrade';
 import type { JoinTokenRecord } from '../domain/join-token';
 import type { NodeCertificateRecord, NodeFacts, NodeRecord, NodeStatus } from '../domain/node';
 
@@ -113,6 +114,19 @@ export class MemoryNodeStore implements NodeStore {
   findById(organizationId: string, id: string): Promise<NodeRecord | undefined> {
     return Promise.resolve(
       this.nodes.find((node) => node.organizationId === organizationId && node.id === id),
+    );
+  }
+  findControlPlane(organizationId: string): Promise<NodeRecord | undefined> {
+    return Promise.resolve(
+      this.nodes
+        .filter(
+          (node) =>
+            node.organizationId === organizationId &&
+            node.status !== 'removed' &&
+            runsControlPlane(node.facts),
+        )
+        .sort((a, b) => b.id.localeCompare(a.id))
+        .at(0),
     );
   }
   remove(organizationId: string, id: string): Promise<boolean> {

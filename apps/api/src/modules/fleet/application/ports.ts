@@ -10,6 +10,10 @@ import type {
   AgentUpgradeRecord,
   ReleaseVersion,
 } from '../domain/agent-upgrade';
+import type {
+  ControlPlaneRelease,
+  ControlPlaneUpgradeAction,
+} from '../domain/control-plane-upgrade';
 import type { JoinTokenRecord } from '../domain/join-token';
 import type { NodeCertificateRecord, NodeFacts, NodeRecord, NodeStatus } from '../domain/node';
 import type { NodeCredential, NodeIdentity } from '../domain/node-identity';
@@ -112,6 +116,12 @@ export interface NodeStore {
   insertCertificate(certificate: NodeCertificateRecord): Promise<void>;
   /** Run under `runTenant(organizationId)`. */
   findById(organizationId: string, id: string): Promise<NodeRecord | undefined>;
+  /**
+   * Run under `runTenant(organizationId)`: the organization's server that says it runs the control
+   * plane (`CONTROL_PLANE_ROLES`), the one enrolled last when several do, as after the control plane
+   * moved to another machine.
+   */
+  findControlPlane(organizationId: string): Promise<NodeRecord | undefined>;
   /**
    * Run under `runTenant(organizationId)`: marks the node removed and revokes every current
    * certificate. False when the node was already removed.
@@ -308,6 +318,11 @@ export interface AgentActionStore {
     kinds: readonly ActionKind[],
     now: Date,
   ): Promise<AgentActionRecord[]>;
+  /** The node's newest `UpgradeControlPlane`, ended or not; its payload is not read. */
+  latestControlPlaneUpgrade(
+    organizationId: string,
+    nodeId: string,
+  ): Promise<ControlPlaneUpgradeAction | undefined>;
   /** Marks overdue non-terminal actions `expired` and returns them. */
   expire(organizationId: string, nodeId: string, now: Date): Promise<AgentActionRecord[]>;
   /** Applies a change unless the action is terminal; returns the updated action, if any. */
@@ -377,6 +392,18 @@ export interface AgentReleases {
   find(version: ReleaseVersion, architecture: AgentArchitecture): Promise<AgentRelease | null>;
 }
 export const AGENT_RELEASES = Symbol('AgentReleases');
+
+/** Reads the control plane's own releases from where `release.yml` publishes them (ADR 0028). */
+export interface ControlPlaneReleases {
+  /**
+   * The releases that can be installed, in no order; null when they cannot be read, or not soon
+   * enough for a page to wait. The answer is kept for a while.
+   */
+  list(): Promise<readonly ControlPlaneRelease[] | null>;
+  /** The Sigstore bundle of a release's bundle; null when it cannot be read, for any reason. */
+  signature(version: ReleaseVersion): Promise<Uint8Array | null>;
+}
+export const CONTROL_PLANE_RELEASES = Symbol('ControlPlaneReleases');
 
 /** The changes a rollout's turn makes; every method runs inside `runTenant`. */
 export interface AgentUpgradeChange {
