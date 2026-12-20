@@ -38,6 +38,10 @@ jobs:
           - { package: ./agent/internal/actions, target: FuzzResourceAndImageValidation }
           - { package: ./agent/internal/transfer, target: FuzzAllowedAddress }
           - { package: ./agent/internal/actions, target: FuzzControlPlaneAnswer }
+          - { package: ./agent/internal/actions, target: FuzzEveryAction }
+          - { package: ./agent/internal/actions, target: FuzzBuildImage }
+          - { package: ./agent/internal/actions, target: FuzzExecSession }
+          - { package: ./agent/internal/actions, target: FuzzUpgradeAgent }
           - { package: ./agent/internal/transfer, target: FuzzArchiveAddress }
           - { package: ./agent/internal/volumetar, target: FuzzArchive }
           - { package: ./agent/internal/confirm, target: FuzzParseNeverAcceptsAlteredTokens }
@@ -55,7 +59,7 @@ jobs:
         env:
           PACKAGE: ${{ matrix.package }}
           TARGET: ${{ matrix.target }}
-        run: go test -run='^$' -fuzz="^${TARGET}\$" -fuzztime=5m "$PACKAGE"
+        run: go test -run='^$' -fuzz="^${TARGET}\$" -fuzztime=5m -fuzzminimizetime=10x "$PACKAGE"
       - name: Failing input
         if: failure()
         run: git ls-files --others --exclude-standard -- '*testdata/fuzz/*' | xargs -r tail -n +1
