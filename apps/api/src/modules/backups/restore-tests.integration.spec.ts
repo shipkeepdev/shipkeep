@@ -321,6 +321,35 @@ describe('the restore tests of backups', () => {
     expect(passwords.size).toBe(2);
   });
 
+  it('loads Redis as an administrator of its own, with all the memory that its data had', async () => {
+    const backup = await backedUp({
+      engine: 'redis',
+      major: '8.2',
+      memoryBytes: 3 * GiB,
+      tables: null,
+    });
+    await play(backup);
+    // Nothing to compare with: the number that came back is shown, and no other.
+    expect(await tested(backup)).toMatchObject({
+      state: 'passed',
+      expectedTables: null,
+      foundTables: 12,
+    });
+    const passwords = servers.asked.flatMap(({ action }) => {
+      if (action.case === 'configureDatabase')
+        return [action.value.administratorPassword, action.value.logins[0]?.password];
+      return action.case === 'restoreDatabase' ? [action.value.administratorPassword] : [];
+    });
+    expect(passwords[0]).toMatch(/^[0-9A-Za-z]{43}$/);
+    expect(passwords[1]).not.toBe(passwords[0]);
+    expect(passwords[2]).toBe(passwords[0]);
+    const spec = servers.asked.flatMap(({ action }) =>
+      action.case === 'createContainer' ? (action.value.spec ?? []) : [],
+    )[0];
+    expect(spec.resources?.memoryBytes).toBe(BigInt(3 * GiB));
+    untouched();
+  });
+
   it('leaves nothing, whatever step fails and however often its removal is refused', async () => {
     for (const name of [...STEPS, ...CLEARING]) {
       await begin();

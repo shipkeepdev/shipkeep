@@ -55,12 +55,13 @@ import { type OrganizationDpa, WorkspaceApi } from './workspace-api';
             <div class="flex items-start gap-2.5">
               <input
                 id="organization-dpa-accept"
+                class="check"
                 type="checkbox"
                 [checked]="accepted()"
                 [disabled]="runner.busy()"
                 (change)="tick(checkbox($event))"
               />
-              <label for="organization-dpa-accept" class="pt-0.5">{{
+              <label for="organization-dpa-accept" class="check-label">{{
                 'I accept the data processing agreement, version {version}, for this organization.'
                   | t: { version: status.dpa.version }
               }}</label>

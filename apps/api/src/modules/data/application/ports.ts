@@ -68,12 +68,20 @@ export const DATABASE_STORE = Symbol('DatabaseStore');
 export interface DatabaseStore {
   /**
    * Records a database with its container's allocation and its volume, on the server placement
-   * chose. Refused when the environment has an application or a database of that name.
+   * chose. Refused when the environment has an application or a database of that name. `administrator`
+   * is the password of its engine's, where that one has any.
    */
-  create(database: Database, place: DatabasePlace): Promise<void>;
+  create(database: Database, place: DatabasePlace, administrator?: Secret): Promise<void>;
+  /**
+   * The password of its engine's administrator, where that one has any: for the actions on the
+   * database alone. It is drawn with the database, and a rotation leaves it.
+   */
+  administrator(database: Pick<Database, 'id' | 'environmentId'>): Promise<Secret | undefined>;
   find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined>;
   byId(id: string): Promise<StoredDatabase | undefined>;
   list(target: DatabaseTarget): Promise<StoredDatabase[]>;
+  /** Those of the environment with these names, however many it has. */
+  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]>;
   /** Those of several environments, by name; at most `limit`. */
   ofEnvironments(environmentIds: readonly string[], limit: number): Promise<StoredDatabase[]>;
   /** Keeps its state as it is read from now on, until the transaction ends. */
@@ -85,8 +93,6 @@ export interface DatabaseStore {
   copying(id: string): Promise<boolean>;
   /** Those of each of these databases. */
   backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>>;
-  /** Those of the environment with these names, however many it has. */
-  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]>;
   /**
    * Moves the database from the state and operation it was read in; false when another change came
    * first. A new operation has its own number and time.
@@ -164,8 +170,11 @@ export interface DatabasePlaces {
   leaving(databaseId: string): Promise<LeavingContainer[]>;
   /** It is gone, or its server was removed and is asked nothing. */
   left(allocationId: string, now: Date): Promise<void>;
-  /** The databases with a container to end on that server. */
-  leavingFrom(nodeId: string): Promise<string[]>;
+  /**
+   * The databases that may wait for that server: those with a container to end there, and those
+   * whose last restore left applications on a server that did not answer, whichever it was.
+   */
+  waitingFor(nodeId: string): Promise<string[]>;
 }
 
 export interface LoginTarget {

@@ -125,6 +125,7 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 ### 5. Running, restarting, outages
 
 - A database starts again by itself after a crash or a reboot: its volume holds its logins, so neither Docker nor the agent needs a secret or the control plane (rule 10).
+- **Redis keeps its data in memory, and a third of its container's is for it.** A dump or a rewrite of its file can double what is written meanwhile. Once it is full, writes are refused: a database does not drop data (SPEC 5.4).
 - It has 120 seconds to stop cleanly. Docker gives less when the machine itself shuts down, and the engine then recovers from its own log at the next start.
 - During an outage of the control plane, databases and volumes work as before. What waits is what it decides: creating, updating, rotating, and **backups**, since it signs the uploads.
 

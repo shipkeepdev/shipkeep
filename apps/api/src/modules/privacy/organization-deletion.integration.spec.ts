@@ -380,8 +380,13 @@ describe('organization deletion against PostgreSQL', () => {
       (await admin.query('SELECT 1 FROM volumes WHERE organization_id = $1', [organizationId]))
         .rowCount,
     ).toBe(2);
-    // And its database (#228), with its login, its container's allocation and its volume.
-    const database = databaseRow(fixture);
+    // And its database (#228), with its login, its administrator's password, its container's
+    // allocation and its volume.
+    const database = databaseRow(fixture, {
+      engine: 'redis',
+      major: '8.2',
+      administrator_password_enc: Buffer.from('fake administrator ciphertext'),
+    });
     const { rows: servers } = await admin.query<{ id: string }>(
       'SELECT id FROM nodes WHERE organization_id = $1',
       [organizationId],

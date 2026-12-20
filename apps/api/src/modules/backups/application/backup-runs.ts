@@ -184,7 +184,7 @@ export class BackupRuns {
       { first: 1, count: 1 },
       1,
     );
-    const action = source.action({
+    const action = await source.action({
       endpointHost: new URL(part.url.expose()).host,
       objectKey,
       recipient: target.recipient,

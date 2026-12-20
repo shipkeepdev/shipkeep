@@ -116,7 +116,8 @@ export class DatabaseInPlace {
           return this.notRestored(stored, restore, why, false, now);
         }
         const login = await loginInUse(this.logins, database);
-        const action = restoreAction(database, place, archive, login);
+        const administrator = await this.store.administrator(database);
+        const action = restoreAction(database, place, archive, login, administrator);
         const actionId = await this.ask(database, place, key, action, now, MAX_ACTION_LIFETIME_MS);
         await this.restores.change(restore.id, { actionId }, now);
         return 'wait';
@@ -212,10 +213,12 @@ export class DatabaseInPlace {
    */
   async redeploying(stored: StoredDatabase, restore: Restore, now: Date): Promise<Round> {
     const { database, place } = stored;
+    const { servedAt } = restore;
+    if (!servedAt) throw new Error('a restore whose data serves does not say since when');
     const refused = new Map<string, RedeployRefusal>();
     for (;;) {
       const users = await this.applications.reaching(database, place, now);
-      const decision = planRedeploy({ startedAt: database.operationAt, users, refused });
+      const decision = planRedeploy({ startedAt: servedAt, users, refused });
       if (decision.kind === 'deploy') {
         // One refused now is not asked again in this round: it is in the next, if others end.
         for (const id of decision.applications) {
@@ -251,15 +254,14 @@ export class DatabaseInPlace {
   }
 
   /** Ends the containers that nothing uses any more, one by one, where the server answers. */
-  async evict({ database, restore }: StoredDatabase, now: Date): Promise<Round> {
+  async evict(stored: StoredDatabase, now: Date): Promise<Round> {
+    const { database, restore } = stored;
     let waiting = false;
-    let freed = false;
     for (const container of await this.places.leaving(database.id)) {
       const { allocationId, nodeId, nodeRemoved } = container;
       // Nothing can be asked of it any more.
       if (nodeRemoved) {
         await this.places.left(allocationId, now);
-        freed ||= allocationId === restore?.previousAllocationId;
         continue;
       }
       const prefix = leavingKey(database, container);
@@ -268,7 +270,6 @@ export class DatabaseInPlace {
       const decision = planEviction(steps, answers(node, now), now);
       if (decision.kind === 'gone') {
         await this.places.left(allocationId, now);
-        freed ||= allocationId === restore?.previousAllocationId;
         await this.event('container_removed', database, now, {
           nodeId,
           container: container.container,
@@ -282,9 +283,7 @@ export class DatabaseInPlace {
       // One that is away says hello once it is back, which runs this again.
       waiting ||= decision.kind !== 'later' || answers(node, now);
     }
-    // Its server answers again, or was removed: what it kept from following can follow now.
-    const kept = restore?.applications?.some(({ reason }) => reason === 'server_away');
-    if (freed && kept && restore?.state === 'incomplete') {
+    if (restore?.state === 'incomplete' && (await this.canFollow(stored, restore, now))) {
       const again = {
         state: 'redeploying',
         failure: null,
@@ -296,6 +295,25 @@ export class DatabaseInPlace {
       return 'continue';
     }
     return waiting ? 'wait' : 'done';
+  }
+
+  /**
+   * Whether a server that did not answer keeps one application less from following than when the
+   * restore ended: it answers again, or was removed from Shipkeep. Whatever else ran there, and
+   * however many restores came since that application was left.
+   */
+  private async canFollow(
+    { database, place }: StoredDatabase,
+    { applications }: Restore,
+    now: Date,
+  ): Promise<boolean> {
+    const kept = applications?.filter(({ reason }) => reason === 'server_away') ?? [];
+    if (!kept.length) return false;
+    const users = await this.applications.reaching(database, place, now);
+    const held = new Set(
+      users.filter(({ reaches, away }) => !reaches && away !== null).map(({ id }) => id),
+    );
+    return kept.some(({ id }) => !held.has(id));
   }
 
   /** The first part failed: the database is as it was, and what it left beside it goes. */
@@ -334,7 +352,7 @@ export class DatabaseInPlace {
     if (other) await this.places.leave(other, now);
     if (failure === null) {
       // It serves: what is left is to see that its applications reach it.
-      await this.restores.change(restore.id, { state: 'redeploying' }, now);
+      await this.restores.change(restore.id, { state: 'redeploying', servedAt: now }, now);
       await this.publish('restore_serving', database, restore, now, { nodeId: serves.nodeId });
       return 'continue';
     }
@@ -386,9 +404,10 @@ export class DatabaseInPlace {
   ): Promise<ActionRequest['action'] | undefined> {
     const zone = await this.pipeline.zone(database.environmentId);
     if (zone === undefined) return undefined;
-    const logins =
-      step === 'configure' ? await this.logins.list({ ...database, databaseId: database.id }) : [];
-    return databaseAction(step, { database, place, zone, ...on }, logins);
+    const placed = { database, place, zone, ...on };
+    if (step !== 'configure') return databaseAction(step, placed);
+    const logins = await this.logins.list({ ...database, databaseId: database.id });
+    return databaseAction(step, placed, logins, await this.store.administrator(database));
   }
 
   private async ask(

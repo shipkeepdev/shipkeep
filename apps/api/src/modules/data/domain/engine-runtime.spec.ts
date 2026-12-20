@@ -1,5 +1,11 @@
 import { ENGINES } from './engine-catalogue';
-import { bufferPoolBytes, engineId, engineRuntime } from './engine-runtime';
+import {
+  bufferPoolBytes,
+  dataMemoryBytes,
+  engineId,
+  engineRuntime,
+  leastDiskPercent,
+} from './engine-runtime';
 
 const MiB = 2 ** 20;
 const GiB = 2 ** 30;
@@ -15,6 +21,7 @@ describe('how each engine runs (ADR 0038)', () => {
     ]);
     for (const engine of ['mysql', 'mariadb'])
       expect(engineRuntime(engine).dataPath('11.8')).toBe('/var/lib/mysql');
+    expect(engineRuntime('redis').dataPath('8.2')).toBe('/data');
   });
 
   it('names no password to its image, and no administrator that answers from outside', () => {
@@ -34,6 +41,7 @@ describe('how each engine runs (ADR 0038)', () => {
           { name: 'MARIADB_ROOT_HOST', value: 'localhost' },
           { name: 'MARIADB_DATABASE', value: 'app' },
         ],
+        redis: [],
       },
     );
   });
@@ -82,8 +90,40 @@ describe('how each engine runs (ADR 0038)', () => {
     ]);
   });
 
+  it('starts Redis closed to the network, with a third of its memory for data that it never drops', () => {
+    expect(engineRuntime('redis').command(GiB)).toEqual([
+      'redis-server',
+      ...['--include', '/data/shipkeep.con[f]'],
+      ...['--protected-mode', 'yes'],
+      ...['--save', ''],
+      ...['--appendonly', 'yes'],
+      ...['--maxmemory', '354334801'],
+      ...['--maxmemory-policy', 'noeviction'],
+      ...['--enable-debug-command', 'local'],
+      ...['--oom-score-adj', 'yes'],
+      ...['--repl-diskless-sync-delay', '0'],
+    ]);
+    expect(dataMemoryBytes('redis', 512 * MiB)).toBe(177_167_400);
+    // It writes its data down again beside what it has, and what comes in meanwhile.
+    expect(leastDiskPercent('redis')).toBe(132);
+    for (const engine of ['postgresql', 'mysql', 'mariadb'])
+      expect([dataMemoryBytes(engine, GiB), leastDiskPercent(engine)], engine).toEqual([
+        undefined,
+        undefined,
+      ]);
+    // The agent asks the others for nothing, and refuses a password it did not ask for.
+    expect(ENGINES.filter(({ id }) => engineRuntime(id).administered).map(({ id }) => id)).toEqual([
+      'redis',
+    ]);
+  });
+
   it('knows the engines of the catalogue and no other', () => {
-    expect(ENGINES.map(({ id }) => engineId(id))).toEqual(['postgresql', 'mysql', 'mariadb']);
+    expect(ENGINES.map(({ id }) => engineId(id))).toEqual([
+      'postgresql',
+      'mysql',
+      'mariadb',
+      'redis',
+    ]);
     expect(() => engineRuntime('mongodb')).toThrow();
   });
 });
