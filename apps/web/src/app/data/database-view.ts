@@ -1,11 +1,13 @@
 import { BLUE, GREEN, GREY, percent, RED, type Status } from '../dashboard/format';
+import { type EnvironmentRef } from '../delivery/delivery-api';
 import { type Text } from '../delivery/deployment-view';
 import { size } from '../delivery/volume-view';
 import { type BrandName } from '../shell/brands';
+import { type I18n } from '../ui/i18n';
 
 import { type RefusalReason } from '../identity/identity-api';
 
-import { type Database, type DatabaseAction, type NewDatabase } from './database-api';
+import { type Database, type DatabaseAction } from './database-api';
 
 const MIB = 2 ** 20;
 
@@ -44,18 +46,38 @@ const STATES: ReadonlyMap<string, DatabaseStateView> = new Map([
   ['failed', settled('failed', RED, 'start', 'stop', 'delete')],
 ]);
 
+/** The page of a database. */
+export const databaseLink = (
+  { organizationId, projectId, environmentId }: EnvironmentRef,
+  databaseId: string,
+): string[] => [
+  '/orgs',
+  organizationId,
+  'projects',
+  projectId,
+  'environments',
+  environmentId,
+  'databases',
+  databaseId,
+];
+
 /** A state this version does not know shows its name, and nothing to press. */
 export function databaseState({
   state,
   container,
   updatedAt,
+  restore,
 }: {
   readonly state: string;
+  readonly restore?: Pick<NonNullable<Database['restore']>, 'inPlace' | 'state'> | null;
   readonly container: { readonly state: string | null; readonly observedAt: string | null };
   readonly updatedAt: string;
 }): DatabaseStateView {
   const known = STATES.get(state);
   if (!known) return settled(state, GREY);
+  // It goes on, and nothing else may be asked until the restored data took over.
+  if (restore?.inPlace && (restore.state === 'restoring' || restore.state === 'switching'))
+    return { ...known, underway: true, actions: [] };
   // What its server reported since the last operation ended says more than the operation did.
   const since = container.observedAt !== null && container.observedAt >= updatedAt;
   return state === 'running' && since && container.state !== 'running'
@@ -63,14 +85,78 @@ export function databaseState({
     : known;
 }
 
-/** The engines of the control plane's catalogue, and what applications connect with (SPEC 5.4). */
+/**
+ * How the engines of the control plane's catalogue look, and what applications connect with
+ * (SPEC 5.4). What is offered comes from the control plane itself (`DatabaseApi.engines`).
+ */
 const ENGINES: ReadonlyMap<
   string,
-  { readonly name: string; readonly logo: BrandName; readonly scheme: string }
-> = new Map([['postgresql', { name: 'PostgreSQL', logo: 'postgresql', scheme: 'postgresql' }]]);
+  {
+    readonly name: string;
+    readonly logo: BrandName;
+    readonly scheme: string;
+    /** The database in that address: the one it holds for applications, or its number. */
+    readonly database: string;
+    /** It does not say which password opened a connection: no ordinary change ends one. */
+    readonly keepsConnections?: true;
+    /** A name someone could give one. */
+    readonly example: string;
+    /** The variable applications usually read its address from, where it is not DATABASE_URL. */
+    readonly variable?: string;
+  }
+> = new Map([
+  [
+    'postgresql',
+    {
+      name: 'PostgreSQL',
+      logo: 'postgresql',
+      scheme: 'postgresql',
+      database: 'app',
+      example: 'pg-factures',
+    },
+  ],
+  [
+    'mysql',
+    {
+      name: 'MySQL',
+      logo: 'mysql',
+      scheme: 'mysql',
+      database: 'app',
+      keepsConnections: true,
+      example: 'mysql-boutique',
+    },
+  ],
+  [
+    'mariadb',
+    {
+      name: 'MariaDB',
+      logo: 'mariadb',
+      scheme: 'mysql',
+      database: 'app',
+      keepsConnections: true,
+      example: 'maria-vitrine',
+    },
+  ],
+  [
+    'redis',
+    {
+      name: 'Redis',
+      logo: 'redis',
+      scheme: 'redis',
+      database: '0',
+      keepsConnections: true,
+      example: 'redis-sessions',
+      variable: 'REDIS_URL',
+    },
+  ],
+]);
+export const keepsConnections = (engine: string): boolean =>
+  ENGINES.get(engine)?.keepsConnections === true;
+export const engineLogo = (engine: string): BrandName | null => ENGINES.get(engine)?.logo ?? null;
+export const exampleName = (engine: string): string => ENGINES.get(engine)?.example ?? 'main-db';
 /** The login and the database the engine holds for applications. */
 export const LOGIN = 'app';
-export const ENGINE_DATABASE = 'app';
+export const engineDatabase = (engine: string): string => ENGINES.get(engine)?.database ?? 'app';
 
 export function engineOf({ engine, major }: { readonly engine: string; readonly major: string }): {
   readonly title: string;
@@ -80,6 +166,14 @@ export function engineOf({ engine, major }: { readonly engine: string; readonly 
   return { title: `${known?.name ?? engine} ${major}`, logo: known?.logo ?? null };
 }
 
+/** "1 core", "1.5 cores", as each language writes the number. */
+export function coresText(i18n: I18n, cpuMillis: number): string {
+  const n = (cpuMillis / 1000).toLocaleString(i18n.language() === 'fr' ? 'fr-FR' : 'en-US', {
+    maximumFractionDigits: 3,
+  });
+  return i18n.t(cpuMillis <= 1000 ? '{n} core' : '{n} cores', { n });
+}
+
 /** The address applications use, its password hidden: no route gives it. */
 export function connectionUrl({
   engine,
@@ -87,12 +181,12 @@ export function connectionUrl({
   port,
 }: Pick<Database, 'engine' | 'address' | 'port'>): string {
   const scheme = ENGINES.get(engine)?.scheme ?? engine;
-  return `${scheme}://${LOGIN}:•••@${address}:${String(port)}/${ENGINE_DATABASE}`;
+  return `${scheme}://${LOGIN}:•••@${address}:${String(port)}/${engineDatabase(engine)}`;
 }
 
 /** What an application adds to its shipkeep.yml to receive the connection string. */
-export const configLines = ({ name }: Pick<Database, 'name'>): string =>
-  `databases:\n  - ref: ${name}\n    env: DATABASE_URL\n`;
+export const configLines = ({ engine, name }: Pick<Database, 'engine' | 'name'>): string =>
+  `databases:\n  - ref: ${name}\n    env: ${ENGINES.get(engine)?.variable ?? 'DATABASE_URL'}\n`;
 
 export interface LinkedApplication {
   readonly id: string;
@@ -130,6 +224,7 @@ const STEPS = [
   'The container was not created',
   'The container was not started',
   "The database's login was not set",
+  'The backup was not restored',
   // What its deletion asks.
   'Its container was not stopped',
   'Its container was not removed',
@@ -147,7 +242,11 @@ export function failureParts(failure: string): readonly string[] {
   return rest.startsWith(': ') ? [step, rest.slice(2, -1)] : [failure];
 }
 
-const NO_RETURN = 'The previous version did not come back either';
+/** Neither what was tried nor what there was before runs. */
+const NO_RETURN = [
+  'The previous version did not come back either',
+  'The database as it was did not come back either',
+];
 /** A failed deletion: what is left, the step with its reason, and what to do. */
 const DELETION =
   /^(The data (?:is still|may still be) there)\. (Its (?:container|volume) was not .+\.) (Delete the database again, or start it)\.$/;
@@ -165,11 +264,12 @@ export function failureSentences(failure: string): {
   readonly kept: boolean;
 } {
   const kept = !DATA_AT_STAKE.some((start) => failure.startsWith(start));
-  const at = failure.indexOf(` ${NO_RETURN}: `);
-  if (at > 0) {
-    const back = failure.slice(at + NO_RETURN.length + 3);
+  for (const neither of NO_RETURN) {
+    const at = failure.indexOf(` ${neither}: `);
+    if (at <= 0) continue;
+    const back = failure.slice(at + neither.length + 3);
     return {
-      sentences: [failureParts(failure.slice(0, at)), [NO_RETURN, ...failureParts(back)]],
+      sentences: [failureParts(failure.slice(0, at)), [neither, ...failureParts(back)]],
       kept,
     };
   }
@@ -210,6 +310,28 @@ const REFUSED: ReadonlyMap<string, string> = new Map([
   ['backup_completing', 'This backup is almost done: it ends in a moment.'],
   ['backup_running', 'This backup is under way: cancel it, then delete it once it has ended.'],
   ['backup_ended', 'This backup has already ended.'],
+  [
+    'backup_not_succeeded',
+    'This backup holds nothing to restore: only one that succeeded can be restored.',
+  ],
+  [
+    'backup_target_removed',
+    'The storage of this backup was removed from Shipkeep, and the key that opens its archive with it. If the archive is still in its bucket, only the recovery key opens it, by hand.',
+  ],
+  [
+    'backup_target_unreadable',
+    'What Shipkeep keeps of this storage could not be read. An administrator gives its credentials again on the Integrations page.',
+  ],
+  [
+    'backup_major_newer',
+    'This backup comes from a later version of the engine: choose that version, or a later one.',
+  ],
+  [
+    'database_unrestored',
+    'This database does not hold the backup it was created from yet: start it, which restores that one again.',
+  ],
+  ['database_restoring', 'This database is being restored: back it up once that has ended.'],
+  ['backup_restoring', 'This backup is being restored: delete it once that has ended.'],
   [
     'backup_schedule_protected',
     'Only an administrator of this environment can change or remove the schedule: it decides which backups are kept.',
@@ -341,14 +463,26 @@ const REASONS: Readonly<Record<RefusalReason, string>> = {
 };
 export const refusalText = (reason: RefusalReason): string => REASONS[reason];
 
-/** What a new database may have, and has when nothing is said (SPEC 5.4). */
+/**
+ * What a new database may have, and has when nothing is said (SPEC 5.4). Its least memory is its
+ * engine's.
+ */
 export const SIZES = {
   cores: { min: 0.1, max: 256, step: 0.1, value: 1 },
   memoryGib: { min: 0.25, max: 1024, step: 0.25, value: 1 },
   diskGib: { min: 1, max: 1024, step: 1, value: 10 },
 } as const;
-/** The versions offered, newest first. */
-export const VERSIONS = ['18', '17', '16'] as const satisfies readonly NewDatabase['major'][];
+
+/** Whether a version comes before another, number by number: 9.7 before 11.8. */
+export function earlierVersion(version: string, than: string): boolean {
+  const numbers = (text: string) => text.split('.').map(Number);
+  const [a, b] = [numbers(version), numbers(than)];
+  for (let index = 0; index < Math.max(a.length, b.length); index++) {
+    const difference = (a[index] ?? 0) - (b[index] ?? 0);
+    if (difference !== 0) return difference < 0;
+  }
+  return false;
+}
 
 /** What to say about its volume from 80 % of its size (ADR 0038, section 9), null otherwise. */
 export function databaseWarning({ volume, diskBytes, server }: Database): Text | null {
