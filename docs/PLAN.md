@@ -309,15 +309,16 @@ What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep
 ## M3. Deploy pipeline
 
 - [ ] **M3.1 Git providers** (C + W). Depends: M2.3
-  - GitHub App (installation flow, webhooks, checks API), GitLab, Gitea, Bitbucket via OAuth or tokens. Webhook signature verification.
+  - [x] GitHub, with an App per organization (ADR 0031): its creation, its installations, signed webhooks, pushes that deploy.
+  - [ ] The state of a deployment on its commit (#845), and the return from GitHub (#844).
+  - [ ] GitLab, Gitea and Bitbucket (#841), after v0.1.0.
   - Acceptance: a verified push webhook enqueues a deploy request job with the commit and branch; a forged or replayed webhook is rejected. (Turning the request into a deployment is M3.4.)
-  - Progress: an organization's GitHub App through the manifest flow, and its signed webhooks with installations, API side (ADR 0031). Next: its web page, then a push to an application's branch.
-- [ ] **M3.2 shipkeep.yml sync** (C + W). Depends: M3.1, M0.4
+- [x] **M3.2 shipkeep.yml sync** (C + W). Depends: M3.1, M0.4
   - Read config at commit, validate, show drift; UI editor that writes back as commit or PR with diff preview.
   - Acceptance: editing replicas in the UI opens a PR with the exact YAML change.
-- [ ] **M3.3 Builds and registry** (A + C). Depends: M1.2, M1.4, M3.1
+- [x] **M3.3 Builds and registry** (A + C). Depends: M1.2, M1.4, M3.1
   - `BuildImage` with rootless BuildKit on the application's first server; Dockerfile, Railpack, Nixpacks, image; the control plane's registry on its public name with per-action credentials (ADR 0030); build logs streamed.
-  - Acceptance: builds for Node, Python, Go, PHP sample repos; malicious Dockerfile cannot reach the host Docker socket.
+  - Acceptance: builds for Node, Python, Go, PHP sample repos; malicious Dockerfile cannot reach the host Docker socket. Met on the standard BuildKit image in CI; #849 repeats it on the rootless service that the installer sets up.
 - [ ] **M3.4 Deployment state machine** (C). Depends: M3.3, M1.5, M4.3
   - SPEC 5.1 implemented as a domain aggregate with exhaustive transition tests; orchestration via pg-boss jobs.
   - Acceptance: failure injected at every state leaves the previous release serving.
@@ -325,12 +326,12 @@ What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep
   - [x] **M3.4b** Applications and releases for image sources (API), with the one-active-deployment invariant.
     - [x] **M3.4b1** Image applications: `applications` table (forced RLS), schema-validated configuration with a hash for optimistic concurrency, audited create and update, list and read routes.
     - [x] **M3.4b2** Releases (immutable configuration snapshot and image) and deployments (queued through the aggregate, one active per application, cancel before work starts).
-  - [ ] **M3.4c** Orchestration: pg-boss job driving agent actions per state (schedule, pull, create, start, health, switch, drain, stop the old release), restoring routing on failure.
+  - [x] **M3.4c** Orchestration: pg-boss job driving agent actions per state (schedule, pull, create, start, health, switch, drain, stop the old release), restoring routing on failure.
     - [x] **M3.4c1** Minimal node liveness: heartbeats make connected nodes ready (audited); missed heartbeats read as suspect or down.
     - [x] **M3.4c2** Image digest resolution on the control plane (ADR 0012), with SSRF guards: HTTPS only, public addresses only, bounded time and size.
     - [x] **M3.4c3a** Route upstreams that name a local container, resolved by the agent (ADR 0017), so the pipeline can switch routes without knowing container addresses.
     - [x] **M3.4c3b** The pure pipeline planner (next agent actions per state, failure injection at every state).
-    - [ ] **M3.4c4** Allocations table and the pg-boss worker: drives queued deployments with the planner (placement, agent actions with secrets injection, wake-up on action results).
+    - [x] **M3.4c4** Allocations table and the pg-boss worker: drives queued deployments with the planner (placement, agent actions with secrets injection, wake-up on action results).
       - [x] **M3.4c4a** Allocations table (forced RLS), pipeline store (placement, load, digests, step outcomes by key prefix) and the scheduler adapter.
       - [x] **M3.4c4b** Planner steps as agent actions, with secret values injected at enqueue time.
       - [x] **M3.4c4c** The pg-boss worker: one job per deployment, woken by action results, audited transitions and recovery.
@@ -338,7 +339,7 @@ What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep
 - [ ] **M3.5 Rollback and release history** (C + W). Depends: M3.4
   - [x] **M3.5a** One-click rollback: a new release copying an earlier one's pinned image and configuration, without replaying its release command; the replaced deployment becomes `rolled_back`.
   - [x] **M3.5b** Release history with a configuration diff, and removal of replaced and failed containers.
-  - [ ] **M3.5c** Image retention (`deploy.keep_images`). Needs an image-removal agent action, so an action-list change (ADR or SPEC update and security review).
+  - [x] **M3.5c** Image retention on the servers (`deploy.keep_images`): the `RemoveImage` action, and the images nothing needs removed after a deployment that succeeded (ADR 0030, #217).
   - Keep N images; one-click rollback; release diff view (image, config).
   - Acceptance: rollback under load with zero failed requests.
 - [ ] **M3.6 Domains and TLS** (A + C + W). Depends: M1.5
@@ -431,7 +432,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
 
 ## M6. Observability
 
-- [ ] **M6.1 Log shipping and search** (A + C + W). Depends: M1.4
+- [x] **M6.1 Log shipping and search** (A + C + W). Depends: M1.4
   - Agent ships logs through the control plane to VictoriaLogs (ADR 0029), which sets the labels; UI live tail and search; 30-day retention.
   - `ExecStream`: typed, RBAC-checked and audited container exec sessions (rule 3), relayed by the gateway between the agent and the browser's WebSocket.
 - [x] **M6.2 Metrics** (A + C + W). Depends: M1.4
@@ -453,7 +454,8 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
 - [ ] **M8.2 CLI** (X). Depends: M3.5
   - [x] **M8.2a** Foundation: `login`, `logout`, `init`, `status`, `secrets`, reached with an API token.
   - [x] **M8.2b** `deploy`, `rollback`, `server remove`, and a run of the real binary against the real API (`cli.integration.spec.ts`).
-  - [ ] **M8.2c** `logs`, `env`, `db`, `backup`, `preview`, `server add`, as their bearer routes appear.
+  - [x] **M8.2c1** `db`, `backup` and `volume`.
+  - [ ] **M8.2c2** `logs`, `env`, `preview`, `server add` (#237).
   - [x] **M8.2d1** `.goreleaser.yaml` for the agent (Linux) and the CLI (Linux, macOS, Windows), with checksums, SBOMs and a keyless cosign signature; `release.yml` dry run via workflow_dispatch.
   - [ ] **M8.2d2** Homebrew tap and Scoop bucket (needs the two repositories and their tokens).
   - Go CLI commands from ARCHITECTURE.
@@ -463,7 +465,8 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M8.3b1** `deploy/control-plane.Dockerfile`: the API, the web UI, Prisma migrations and `deploy/postgres/provision-runtime.mjs` (restricted API login), built by `release.yml`.
   - [ ] **M8.3b2** `deploy/control-plane/compose.yml` (PostgreSQL, key-encryption key, migrations, restricted login, control plane, Caddy) and `docs/INSTALL.md`. Run end to end on one machine with Docker (control plane, a server installed with the command from the Servers page, deployments and a rollback); repeated with the published `v0.1.0-alpha.1`; stays open until it has run on a real server with a public name.
   - [ ] **M8.3b3** Control plane installer: `deploy/control-plane/install.sh`, shipped in a bundle that `release.yml` builds with `deploy/control-plane/build-bundle.sh` once the image is pushed (installer, `compose.yml`, `Caddyfile`, image reference by digest). It checks the machine, asks for the DNS name and the SMTP account, installs Docker on Ubuntu 24.04 when absent, writes the settings, starts the stack and waits for HTTPS. Published with `v0.1.0-alpha.2` and run from that release in fresh Ubuntu 24.04 containers with systemd: bundle signature verified, Docker installed, stack started, sign-up, a server added, a deployment (`docs/INSTALL.md`, "What has been tested"). Stays open until the installer has ended with a public certificate on a real server.
-  - Trivy image scan in `release.yml`, `UpgradeControlPlane` action with snapshot and rollback; `UpgradeAgent` with signature check and rollback to the previous binary.
+  - Trivy image scan in `release.yml`; `UpgradeAgent` with signature check and rollback to the previous binary.
+  - [x] **M8.3b4** `UpgradeControlPlane` (ADR 0028, section 3): `upgrade.sh` and its service on the control plane's machine, with a copy of the database and the way back; the agent's action, which checks the release's signature; and the interface, where an owner sees the newer release, confirms with the server's name, and reads how it ended. The acceptance on a VM, from one published release to the next and with a forced failure, stays with #240.
   - Acceptance: upgrade from previous release to current on a VM, then forced failure triggers automatic rollback.
 
 ## M9. Migration

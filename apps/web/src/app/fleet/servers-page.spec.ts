@@ -6,6 +6,7 @@ import { InstallCommand, installCommand } from './install-command';
 
 import { appRoutes } from '../app.routes';
 import { BACKUP, DATABASE } from '../data/database-view.spec-helpers';
+import { VOLUME_BACKUP } from '../data/volume-backup-view.spec-helpers';
 import { DEFAULT_VOLUME } from '../delivery/volume-view.spec-helpers';
 import { IDENTITY_FETCH } from '../identity/identity-api';
 import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
@@ -374,9 +375,13 @@ describe('servers page', () => {
       database: null,
       project: { id: 'p1', name: 'Lumen' },
       environment: { id: 'e1', name: 'production' },
+      backup: { lastSucceededAt: null, underway: false, level: 'never', schedule: null },
+      restore: null,
     };
+    const VOLUME_BACKUPS = `GET ${BASE}/projects/p1/environments/e1/volumes/v1/backups`;
     const data = {
       ...volume,
+      backup: null,
       id: 'v2',
       name: 'data',
       application: null,
@@ -414,7 +419,11 @@ describe('servers page', () => {
           [...item.children].map((line) => line.textContent.replace(/\s+/g, ' ').trim()),
         ),
       ).toEqual([
-        ['shop-web · uploads · 3.4 GiB of 5 GiB', 'Lumen · production'],
+        [
+          'shop-web · uploads · 3.4 GiB of 5 GiB',
+          'Lumen · production',
+          'It is not backed up: its data is lost with the server.',
+        ],
         [
           'pg-orders · data · 3.4 GiB of 5 GiB',
           'Lumen · production',
@@ -428,6 +437,32 @@ describe('servers page', () => {
         { confirmation: 'confirmation-fixture', volumes: ['v1', 'v2'] },
       ]);
       expect(dialog()).toBeNull();
+    });
+
+    it('says of a volume what it says of a database: the age, and how many stay', async () => {
+      const at = new Date(Date.now() - 26 * 3_600_000).toISOString();
+      volumes = () =>
+        json({
+          items: [{ ...volume, backup: { ...volume.backup, lastSucceededAt: at } }],
+          truncated: false,
+        });
+      const lines = () =>
+        [...(dialog()?.querySelectorAll('li > span') ?? [])]
+          .slice(2)
+          .map((line) => [line.textContent.trim(), line.classList.contains('text-amber')]);
+      routes[VOLUME_BACKUPS] = () =>
+        json({ items: [VOLUME_BACKUP, { ...VOLUME_BACKUP, id: 'b2' }] });
+      await ask();
+      expect(lines()).toEqual([
+        ['Last good backup: 26 h ago.', false],
+        ['2 good backups stay in the bucket atelier-nord-backups.', false],
+      ]);
+      [...(dialog()?.querySelectorAll('button') ?? [])].at(-1)?.click();
+      await settle();
+      // Their number is a detail: the age is known without it.
+      routes[VOLUME_BACKUPS] = () => json({}, 503);
+      await ask();
+      expect(lines()).toEqual([['Last good backup: 26 h ago.', false]]);
     });
 
     it('says in amber that a database has no backup, or that nobody knows', async () => {

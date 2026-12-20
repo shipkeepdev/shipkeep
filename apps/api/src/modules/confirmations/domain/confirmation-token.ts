@@ -17,6 +17,10 @@ export const CONFIRMABLE_ACTIONS = {
   // name typed is the container's. Checked by the control plane only: the removal it asks for
   // keeps the container's volumes, which needs no token on the agent.
   'node.container.remove': { permission: 'node.manage', scope: 'organization' },
+  // The control plane itself (ADR 0028, section 3): the target is the server it runs on, the name
+  // typed that server's. Owners only; checked by the control plane only: the agent of that server
+  // checks the release's signature instead.
+  'control_plane.upgrade': { permission: 'control_plane.upgrade', scope: 'organization' },
   // The target is the application id; the permission is checked on its environment.
   'application.delete': { permission: 'environment.update', scope: 'environment' },
   // A volume's data (ADR 0038, section 8): the target is the volume's id, the name typed the
@@ -40,6 +44,10 @@ export const CONFIRMABLE_ACTIONS = {
   // A backup target (ADR 0038, section 6): its identity goes with it, and only the recovery key
   // reads what its bucket holds. Checked by the control plane only.
   'backup_target.delete': { permission: 'organization.update', scope: 'organization' },
+  // The organization's GitHub App, replaced by another (ADR 0031, #844): the target is the App's
+  // identifier on GitHub, the name typed the App's. Owners only, as its creation; checked by the
+  // control plane only.
+  'github_app.replace': { permission: 'integration.manage', scope: 'organization' },
   // The organization itself (ADR 0037, section 8): the target is its id, the name typed its slug.
   // Owners only; checked by the control plane only.
   'organization.delete': { permission: 'organization.delete', scope: 'organization' },

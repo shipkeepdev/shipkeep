@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
-import { ConflictError } from '@shipkeep/domain';
+import { ConflictError, NotFoundError } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
 
 import { Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import {
   type ApplicationStore,
+  type ConnectedApplication,
   type DomainSync,
   type FollowerPage,
   type GitWriteMode,
@@ -300,6 +301,71 @@ export class PrismaApplicationStore implements ApplicationStore {
       take: MAX_FOLLOWERS,
     });
     return rows.map(application);
+  }
+
+  async connections(
+    organizationId: string,
+    installations: readonly number[],
+  ): Promise<{ items: ConnectedApplication[]; truncated: boolean }> {
+    const page = (connected: boolean, take: number) => {
+      const through = installations.map((id) => BigInt(id));
+      return this.database.client.application.findMany({
+        where: {
+          organizationId,
+          source: 'git',
+          installationId: connected ? { in: through } : { notIn: through },
+        },
+        orderBy: [
+          { environment: { project: { name: 'asc' } } },
+          { environment: { name: 'asc' } },
+          { name: 'asc' },
+        ],
+        take,
+        include: { environment: { select: { name: true, project: { select: { name: true } } } } },
+      });
+    };
+    // One more than shown tells whether the list stops short.
+    const lost = await page(false, MAX_LISTED + 1);
+    const rows = [...lost, ...(await page(true, MAX_LISTED + 1 - lost.length))];
+    return {
+      items: rows.slice(0, MAX_LISTED).flatMap((row) => {
+        const { repository } = application(row);
+        return repository
+          ? [
+              {
+                id: row.id,
+                name: row.name,
+                projectId: row.projectId,
+                projectName: row.environment.project.name,
+                environmentId: row.environmentId,
+                environmentName: row.environment.name,
+                repository: repository.fullName,
+                branch: repository.branch,
+                installationId: repository.installationId,
+              },
+            ]
+          : [];
+      }),
+      truncated: rows.length > MAX_LISTED,
+    };
+  }
+
+  async connect(
+    current: Application & { readonly repository: ApplicationRepository },
+    to: { readonly installationId: number; readonly fullName: string },
+    now: Date,
+  ): Promise<Application> {
+    // `updatedAt` moves: a push read before this one is applied again rather than over it.
+    const updated = await this.database.client.application.updateMany({
+      where: { id: current.id, organizationId: current.organizationId, source: 'git' },
+      data: {
+        installationId: BigInt(to.installationId),
+        repository: to.fullName,
+        updatedAt: now,
+      },
+    });
+    if (updated.count !== 1) throw new NotFoundError('application');
+    return { ...current, repository: { ...current.repository, ...to }, updatedAt: now };
   }
 
   async follower(

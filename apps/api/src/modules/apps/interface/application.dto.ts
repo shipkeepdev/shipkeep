@@ -75,6 +75,36 @@ export class ApplicationRepositoryDto {
   commitSha!: string;
 }
 
+export class OrganizationPathDto {
+  @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) organizationId!: string;
+}
+
+/** A Git application, and whether the organization's GitHub App still reaches it (#844). */
+export class RepositoryConnectionDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ format: 'uuid' }) projectId!: string;
+  @ApiProperty() projectName!: string;
+  @ApiProperty({ format: 'uuid' }) environmentId!: string;
+  @ApiProperty() environmentName!: string;
+  @ApiProperty({ description: '`owner/name`.' }) repository!: string;
+  @ApiProperty() branch!: string;
+  @ApiProperty({
+    description:
+      'False when its installation is gone: it keeps running, and is connected again to deploy from its repository.',
+  })
+  connected!: boolean;
+}
+
+export class RepositoryConnectionListDto {
+  @ApiProperty({
+    type: [RepositoryConnectionDto],
+    description: 'At most 500, those to connect again first.',
+  })
+  items!: RepositoryConnectionDto[];
+  @ApiProperty({ description: 'True when the list stopped at 500.' }) truncated!: boolean;
+}
+
 export class UpdateApplicationConfigDto extends CreateApplicationDto {
   @ApiProperty({ pattern: SHA256.source, description: 'configSha of the configuration edited.' })
   @Matches(SHA256)

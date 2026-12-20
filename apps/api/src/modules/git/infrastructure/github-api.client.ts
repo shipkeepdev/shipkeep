@@ -2,6 +2,7 @@ import { createSign } from 'node:crypto';
 
 import { Secret } from '@shipkeep/domain';
 
+import type { ShownStatus } from '../../apps/application/ports';
 import type { GithubApi } from '../application/ports';
 import { MAX_CONFIG_BYTES } from '@shipkeep/config-schema';
 
@@ -31,6 +32,8 @@ import {
   type WrittenCommit,
   writtenCommitOf,
 } from '../domain/github-api';
+import { appRefused } from '../domain/github-app';
+import { type InstallationRead, installationRead } from '../domain/github-webhook';
 
 import { discardGithubAnswer, githubUnavailable, readGithubAnswer } from './github-http';
 
@@ -66,6 +69,31 @@ export class GithubApiClient implements GithubApi {
       // A key that does not sign is the stored App's problem, not the caller's request.
       throw githubUnavailable();
     }
+  }
+
+  async installation(
+    jwt: Secret,
+    appId: number,
+    installationId: number,
+    now: Date,
+  ): Promise<InstallationRead | undefined> {
+    if (!Number.isSafeInteger(installationId) || installationId <= 0) return undefined;
+    const answer = await this.call(
+      'GET',
+      `/app/installations/${String(installationId)}`,
+      jwt,
+      undefined,
+      'json',
+      [401],
+    );
+    // GitHub no longer takes this App's key: the App was deleted there, or the key revoked.
+    if (answer.status === 401) throw appRefused();
+    // 404 for an identifier that is no installation, or one of another App.
+    if (answer.status === 404) return undefined;
+    const read =
+      answer.status === 200 ? installationRead(answer.body, installationId, appId, now) : undefined;
+    if (!read) throw githubUnavailable();
+    return read;
   }
 
   async installationToken(
@@ -366,6 +394,39 @@ export class GithubApiClient implements GithubApi {
     return written;
   }
 
+  async createStatus(
+    token: Secret,
+    fullName: string,
+    status: ShownStatus,
+  ): Promise<'shown' | 'refused'> {
+    if (
+      !validFullName(fullName) ||
+      !validCommit(status.commitSha) ||
+      !validGitText(status.context, 'title') ||
+      !validGitText(status.description, 'title')
+    )
+      throw githubUnavailable();
+    // 403: the App may not write statuses there, or the repository is archived; 404: it does not
+    // reach the repository any more; 422: GitHub does not have the commit, or has a thousand
+    // statuses of that name on it. None of them changes by sending it again.
+    const answer = await this.call(
+      'POST',
+      `/repos/${repositoryPath(fullName)}/statuses/${status.commitSha}`,
+      token,
+      {
+        state: status.state,
+        target_url: status.url,
+        description: status.description,
+        context: status.context,
+      },
+      'json',
+      [403, 422],
+    );
+    if (answer.status === 201) return 'shown';
+    if ([403, 404, 422].includes(answer.status)) return 'refused';
+    throw githubUnavailable();
+  }
+
   async openPullRequest(
     token: Secret,
     fullName: string,
@@ -447,6 +508,11 @@ export class GithubApiClient implements GithubApi {
     } catch {
       throw githubUnavailable();
     }
+    // GitHub asks to slow down with a 403 or a 429: it refused nothing.
+    if (slowDown(response)) {
+      await discardGithubAnswer(response);
+      throw githubUnavailable();
+    }
     if (response.status === 204 || response.status === 404 || expected.includes(response.status)) {
       await discardGithubAnswer(response);
       return { status: response.status, body: undefined };
@@ -464,6 +530,14 @@ export class GithubApiClient implements GithubApi {
       throw githubUnavailable();
     }
   }
+}
+
+/** One of GitHub's rate limits: a wait to respect, or no request left. */
+function slowDown({ status, headers }: Response): boolean {
+  return (
+    status === 429 ||
+    (status === 403 && (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0'))
+  );
 }
 
 /** `owner/name`, each part a URL path segment. */

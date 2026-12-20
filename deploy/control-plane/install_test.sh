@@ -1036,6 +1036,9 @@ grep -q '"SHIPKEEP_MONITOR_TOKEN": ""' "$work/no-email/config.json" || die 'the 
 # two extension fields that give it to them.
 services=$(docker compose --project-directory "$work/no-email" config --services | grep -c '')
 [[ $(grep -c '"driver": "local"' "$work/no-email/config.json") == $((services - 1 + 2)) ]] || die "the containers' logs are not all rotated"
+# Metrics and logs are kept 30 days, as the documentation says and as the control plane reads them
+# (ADR 0024, ADR 0029): neither has that by default.
+[[ $(grep -c '"-retentionPeriod=30d"' "$work/no-email/config.json") == 2 ]] || die 'metrics or logs are not kept 30 days'
 # Every image comes from Docker Hub or GitHub. Google's registries refuse the IPv6 addresses of some
 # hosting providers, where one image there stopped the whole installation.
 docker compose --project-directory "$work/no-email" config --images | sort -u >"$work/images"

@@ -33,7 +33,7 @@ A per-organization App needs no installation-wide administrator, a role Shipkeep
 
 ### Repositories
 
-The owner installs the App on the repositories they choose. GitHub returns to the control plane with the installation's identifier, which the control plane checks as the App, with its JWT (`GET /app/installations/{id}`). An application then names a repository of that installation, a branch and a configuration path (SPEC 4).
+The owner installs the App on the repositories they choose. GitHub returns to the control plane with the installation's identifier, which the control plane checks as the App, with its JWT (`GET /app/installations/{id}`; see "Implementation notes"). An application then names a repository of that installation, a branch and a configuration path (SPEC 4).
 
 Each GitHub call uses an installation token, minted when it is needed, for the one repository and the permissions that call needs, and kept in memory only. It lasts at most an hour, as GitHub sets. A build receives one inside its encrypted action, with read access to its repository's contents only, and the control plane revokes it when the build ends (ADR 0030).
 
@@ -67,3 +67,17 @@ GitLab, Gitea, Bitbucket and personal access tokens are left for after v0.1.0. G
 - **One App owned by the project, with a relay.** It is a new external service, and it holds every installation's secrets.
 - **One App per installation.** It needs an installation-wide administrator. On an installation with several organizations, the App's owner could read every organization's repositories.
 - **Personal access tokens first.** They are long-lived, broader than one repository, and tied to a person rather than to the organization.
+
+## Implementation notes
+
+Coming back from GitHub and replacing the App (#844) settled these points, from GitHub's public documentation rather than from the stand-in used until then:
+
+- **One page for every return.** GitHub sends the owner to `redirect_url` with `code` and `state` once the App is created, then to `setup_url` with `installation_id` and `setup_action` once it is installed, and after each change of its repositories (`setup_on_update`). Both are the same page, which reads the query to tell them apart. An App keeps the manifest it was created with, so a page of its own for the second would have left every App already created with the wrong one.
+- **The identifier in the URL is only a question.** GitHub warns that it can be spoofed, and suggests checking it with a token of the user who installed the App. This App needs no such token: it is private, it belongs to this organization, and GitHub answers its JWT about its own installations only. Whoever asks is an owner of the organization, who may connect all of them. What is recorded is GitHub's answer.
+- **The answer and the events agree.** Either may come first. Both make the same change, under the same lock, so the second finds nothing new and is not audited again. A creation never applies to an installation recorded already.
+- **A request is not an installation.** A member of a GitHub organization who may not install the App asks its owners, and comes back with `setup_action=request` alone. GitHub does not document that value with the setup URL; its users report it. The page says that an owner has to accept.
+- **Replacing keeps the App in place until the new one exists.** Deleting first would leave an owner who turns back on GitHub with no App at all. The confirmation is spent when the flow starts, and the flow names the one App it replaces; the old credentials go in the transaction that stores the new ones.
+- **The database holds the rule too.** The runtime role may delete an App only while a confirmed flow of the same organization names it, and may change none.
+- **Applications are connected again one by one, by a person.** A new App has new installations. An application names its repository by GitHub's identifier, so the control plane can find the installation that reaches it, but it does not move an application by itself: the owner sees which ones, and why. Nothing is deployed by it.
+- **A commit shows the state of its deployment** (#845), what the `statuses: write` permission was asked for. Commit statuses rather than checks or GitHub's deployments: the permission is there already in every App, and asking for another would need every installation to accept it. An App whose owner removed the permission works as before and shows nothing, which is also how to turn it off.
+- **Installation tokens are opaque.** GitHub changed their format in 2026, from 40 characters to about 520 with a JWT inside. Only what a bearer token may hold is checked.

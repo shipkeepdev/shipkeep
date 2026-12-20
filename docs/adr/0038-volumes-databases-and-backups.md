@@ -73,6 +73,7 @@ MySQL, MongoDB and a real S3 storage were not tried then. Their pull requests st
 - It is one container and one volume, pinned to the server that holds the volume. There is no replica and no automatic failover in v0.1.0 (ADR 0008 keeps that for later).
 - It has a name, an engine, a major version, a CPU and a memory limit (1 CPU and 1 GiB by default) and a disk size (section 9). Its container is an allocation like a replica's, so its reservation, address, state, logs and metrics follow the existing paths.
 - Its name shares one namespace with the environment's applications, since both are names on its network. The database enforces it, not only the command.
+- **Its size can change** on the server that holds it, when that server has the room (#814). Another CPU or memory takes another container on the same volume, as a minor update does, and the previous limits come back when it does not run. Another disk is another reservation (section 9): nothing stops.
 - Creating, starting, stopping, updating and backing up follow the rule of a deployment: developers on unprotected environments, project administrators on protected ones. Deleting and restoring in place need `database.delete` or `volume.delete`, which exist already.
 
 **Engines,** the Docker official images, versions as of 2026-12-19 ([endoflife.date](https://endoflife.date)), checked again in each engine's pull request:
@@ -145,7 +146,7 @@ MySQL, MongoDB and a real S3 storage were not tried then. Their pull requests st
 
 ### 6. Backups
 
-**Where.** A _backup target_ is an S3-compatible bucket of the user's, set on the organization by its administrators. An environment uses the organization's default target or another one.
+**Where.** A _backup target_ is an S3-compatible bucket of the user's, set on the organization by its administrators. An environment uses the organization's default target or another one. (For now, every backup goes to the default one: choosing another per environment is #855.)
 
 - Saving it writes, reads back and deletes a small object, with one multipart upload, and names the permission that is missing.
 - HTTPS only, at a public address, checked by the control plane before it connects and by the agent before it dials. A storage on a private network needs the operator's setting and one in that agent's local configuration.

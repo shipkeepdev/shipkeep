@@ -12,7 +12,9 @@ export type OperationKind =
   // The upload of a backup's archive to its bucket (ADR 0038, section 6).
   | 'backup_upload_start'
   | 'backup_upload_completion'
-  | 'backup_removal';
+  | 'backup_removal'
+  // The state of a deployment on its commit, on GitHub (ADR 0031, #845).
+  | 'commit_status';
 
 /**
  * Where an operation stands:

@@ -43,6 +43,24 @@ export function nodeEnrolled(input: {
   });
 }
 
+/** A node removed an old image that nothing needed any more (ADR 0030, #217). */
+export function nodeImageRemoved(input: {
+  organizationId: string;
+  nodeId: string;
+  image: string;
+  actionId: string;
+  at: Date;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.image_removed',
+    organizationId: input.organizationId,
+    actor: { kind: 'node', id: input.nodeId },
+    target: { type: 'node', id: input.nodeId },
+    payload: { image: input.image, actionId: input.actionId },
+    occurredAt: input.at,
+  });
+}
+
 /** An organization's /24 of the installation's WireGuard pool, given with its first node (ADR 0033). */
 export function wireguardRangeAssigned(input: {
   organizationId: string;
@@ -329,6 +347,33 @@ export function agentUpgradeEnded(input: {
           ...(input.failure.actionReason ? { actionReason: input.failure.actionReason } : {}),
         }
       : { version: input.version },
+  });
+}
+
+/**
+ * An owner asked for the control plane's own upgrade (ADR 0028, section 3). Its end is the end of the
+ * action it names, `fleet.action.succeeded` or another.
+ */
+export function controlPlaneUpgradeRequested(input: {
+  organizationId: string;
+  nodeId: string;
+  from: string;
+  to: string;
+  actionId: string;
+  confirmationId: string;
+  actor: Actor;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.control_plane_upgrade.requested',
+    organizationId: input.organizationId,
+    actor: input.actor,
+    target: { type: 'node', id: input.nodeId },
+    payload: {
+      from: input.from,
+      to: input.to,
+      actionId: input.actionId,
+      confirmationId: input.confirmationId,
+    },
   });
 }
 

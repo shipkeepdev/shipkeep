@@ -362,7 +362,7 @@ describe('organization overview', () => {
     expect(alerts).not.toContain('edge-3: disk');
   });
 
-  describe('backups of databases (ADR 0038, section 6)', () => {
+  describe('backups of databases and volumes (ADR 0038, section 6)', () => {
     const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
     const schedule = {
       cron: '0 2 * * *',
@@ -392,6 +392,26 @@ describe('organization overview', () => {
     const answer = (items: readonly unknown[], truncated = false) => {
       routes[`GET ${O}/databases`] = () => json({ items, truncated });
     };
+    const volume = (
+      name: string,
+      level: 'current' | 'late' | 'never',
+      hours: number | null,
+      planned = true,
+    ) => ({
+      ...base(name, level, hours, planned),
+      ...DEFAULT_VOLUME,
+      id: name,
+      name,
+      application: { id: APP, name: 'storefront' },
+      database: null,
+      restore: null,
+    });
+    const mount = (items: readonly unknown[], truncated = false) => {
+      routes[`GET ${O}/application-volumes`] = () => json({ items, truncated });
+    };
+    beforeEach(() => {
+      mount([]);
+    });
 
     it('counts those on time, with the age of the last one', async () => {
       answer([base('a', 'current', 30), base('b', 'current', 8)]);
@@ -435,10 +455,52 @@ describe('organization overview', () => {
       expect(section('alerts-title')).not.toContain('backup late');
     });
 
-    it('says that there is no database', async () => {
+    it('says that there is nothing to back up', async () => {
       answer([]);
       await open();
-      expect(stat('Backups')).toContain('No database yet');
+      expect(stat('Backups')).toContain('Nothing to back up yet');
+    });
+
+    it('treats a volume like a database: late ones in red, five by name', async () => {
+      answer([base('orders', 'current', 8)]);
+      mount([
+        volume('uploads', 'late', 80),
+        volume('media', 'late', null),
+        ...[1, 2, 3, 4].map((n) => volume(`v${String(n)}`, 'late', 80)),
+        volume('avatars', 'current', 2),
+        volume('cache', 'never', null, false),
+      ]);
+      await open();
+      expect(stat('Backups')).toMatch(/2\s*\/ 9/);
+      expect(stat('Backups')).toContain('6 late');
+      expect(stat('Backups')).toContain('the last one 2 h ago');
+      const alerts = section('alerts-title');
+      expect(alerts).toContain('storefront · uploads: backup late');
+      expect(alerts).toContain('Billing · production · the last one 3 d ago');
+      expect(alerts).toContain('storefront · media: backup late');
+      expect(alerts).toContain('Billing · production · not backed up');
+      expect(alerts).not.toContain('v4: backup late');
+      expect(alerts).toContain('Other volumes with a late backup: 1');
+      expect(alerts).not.toContain('Other databases');
+      expect(alerts).not.toContain('cache: backup late');
+    });
+
+    it('asks for the schedule of a volume too, and counts past what is listed', async () => {
+      answer([base('orders', 'current', 8)]);
+      mount([volume('cache', 'never', null, false)], true);
+      await open();
+      expect(stat('Backups')).toContain('1 to schedule');
+      expect(stat('Backups')).toMatch(/1\s*\/ 2\+/);
+    });
+
+    it('never calls anything fine when the volumes could not be read', async () => {
+      answer([base('orders', 'current', 8)]);
+      routes[`GET ${O}/application-volumes`] = () => json({}, 500);
+      await open();
+      expect(stat('Backups')).toContain('The volumes could not be read');
+      expect(stat('Backups')).not.toContain('on time');
+      expect(section('alerts-title')).toContain('The volumes could not be read');
+      expect(section('alerts-title')).not.toContain('Nothing needs attention.');
     });
 
     it('never calls anything fine when the databases could not be read', async () => {

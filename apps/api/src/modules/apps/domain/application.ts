@@ -80,12 +80,6 @@ const UNAPPLIED: readonly {
     present: (config) => config.previews !== undefined && config.previews.enabled !== false,
   },
   {
-    field: '/deploy/keep_images',
-    what: 'deploy.keep_images',
-    why: 'servers do not remove old images yet.',
-    present: (config) => config.deploy?.keep_images !== undefined,
-  },
-  {
     field: '/scale/placement/labels',
     what: 'scale.placement.labels',
     why: 'servers have no labels yet. Name the servers in scale.placement.nodes instead.',

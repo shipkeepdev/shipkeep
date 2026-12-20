@@ -87,29 +87,41 @@ Two choices shape this record:
 
 **Amended on 2026-12-20: the agent verifies, and the machine's own service upgrades.** This section first had the agent run `docker compose` itself. Two things spoke against it. The agent would have needed to write in `/opt/shipkeep` and to read the passwords in `.env`. And nobody could have asked it to finish an upgrade that was cut short, since the control plane that sends the actions is stopped by then. So:
 
-- **The agent** downloads the bundle of the version, checks its signature (section 1), and leaves it with a request in `/var/lib/shipkeep/control-plane`, a folder of its own. It executes nothing on the host (CLAUDE.md rule 3), and its unit does not change.
-- **`shipkeep-upgrade.service`**, root's, runs `upgrade.sh --requested` when a request appears, and a minute after each boot. It copies the request before reading it, follows no link there, checks the digest of the bundle again, and writes its answer where the agent reads it, `/var/lib/shipkeep-upgrade`.
-- **By hand**, the same script of an unpacked bundle does the same upgrade, with the same way back. A machine without an agent has it too.
+- **The agent** downloads the bundle of the version, checks its signature (section 1), and leaves it with a request in `/var/lib/shipkeep/control-plane`, a folder of its own. It executes nothing on the host (CLAUDE.md rule 3), and its unit does not change. It waits for the answer in a lane of its own (ADR 0032), so that the server's other actions go on meanwhile.
+- **`shipkeep-upgrade.service`**, root's, runs `/usr/local/libexec/shipkeep-upgrade --requested` when a request appears, and a minute after each boot. That program is `upgrade.sh`, as the installer or the last upgrade by hand put it there, apart from the files an upgrade replaces. It copies the request before reading it, follows no link there, checks the digest of the bundle again, and writes its answer where the agent reads it, `/var/lib/shipkeep-upgrade`.
+- **By hand**, the script of an unpacked bundle sets up that same service before anything else, and asks it for the upgrade: closing the terminal stops nothing, and a power cut during the very first upgrade is finished too. A machine without an agent has it, and one without systemd runs the upgrade in the command itself.
 
 A request gives an agent nothing it did not have: it is root-equivalent through Docker already (THREAT_MODEL).
 
 **A bundle names its image in its own `compose.yml`.** `.env` named it before, so that replacing the files without changing that line, or the reverse, ran one release's image with another's files. Now the files are the release, and `.env`, with the passwords, is never written.
 
-**The new release starts on hold first.** With `SHIPKEEP_HOLD=upgrade`, the control plane runs its migrations, opens its database, its keys and its agent gateway, and then serves nobody: it answers `503` to every request but its health, refuses agents, and runs no job. Nothing is written but by the migrations, and nothing is sent to any server. Going back to the copy of the database therefore loses nothing, whatever was under way, so an upgrade does not wait for deployments to end: the agents keep the results they could not report.
+**The new release starts on hold first.** With `SHIPKEEP_HOLD=upgrade`, the control plane runs its migrations, opens its database, its keys and its agent gateway, and then serves nobody: it answers `503` to every request but its health, refuses agents, runs no job and sends no email. Nothing is written but by the migrations, and nothing is sent to any server. Going back to the copy of the database therefore loses nothing, whatever was under way, so an upgrade does not wait for deployments to end: the agents keep the results they could not report.
 
 **The procedure:**
 
 1. **Check, while everything runs.** The bundle holds every file, and its `compose.yml` the image its `image` file names. The control plane answers. Another major version of PostgreSQL is refused, as is a release that does not know the database's newest migration, which is older. The disk has room for a second copy of the database. The images are pulled. A file changed by hand since the installation stops a request, which says so; by hand, the script says it and goes on. Nothing has changed until here.
 2. **Copy, with nothing writing.** Stop the control plane and end the sessions it left, then copy the database inside PostgreSQL, as `shipkeep_before_upgrade_<time>` (`CREATE DATABASE … TEMPLATE shipkeep`). The copy never leaves the database server, is never a file in clear, and needs no key to come back. Keep the files of before under `/opt/shipkeep/upgrades/<time>`. The key-encryption key is not copied: an upgrade never writes it.
 3. **Start the new release on hold** with its own files: its migrations run, within 30 minutes, then it must answer within 10.
-4. **Open it.** The same containers without the hold. Caddy and the registry are created again when their file changed.
-5. **Go back on any failure.** Stop the control plane, put the files back, give the copy its name back in one transaction, and start the previous release.
+4. **Open it.** The same containers without the hold, three attempts. Caddy and the registry are created again when their file changed.
+5. **Go back on any failure before the opening.** Stop the control plane, put the files back, give the copy its name back in one transaction, and start the previous release. The database the failed release leaves is set aside as `shipkeep_failed_upgrade_<time>`, never dropped here.
+
+**Nothing is taken back by itself after the opening.** From that moment people sign in, deploy and change settings: going back to the copy would erase it, for a container that was slow to start. An opening that does not finish is said, with the commands to try again and to go back.
+
+**Going back later is a person's decision.** `shipkeep-upgrade --go-back`, within 7 days, says from when the data is and wants the words "go back" typed. What was written since is set aside too.
 
 **A run that is cut short is finished by the next one.** Each step is written to disk before it begins. The next run, a minute after the boot, opens a release that was checked, and takes back any other.
 
-The copy and the files of before are removed after 7 days. During the upgrade the control plane is closed: agents keep their workloads and routes (CLAUDE.md rule 10) and reconnect.
+**Never beside a backup.** An upgrade holds a lock that `backup.sh` and `registry-gc.sh` share, and waits for them up to an hour.
+
+The copy, a database set aside and the files of before are removed after 7 days. During the upgrade the control plane is closed: agents keep their workloads and routes (CLAUDE.md rule 10) and reconnect.
 
 **Triggered by an owner.** The UI offers it to an organization owner, with a typed confirmation (rule 7). Agents are upgraded afterwards, as in section 2.
+
+- **Who sees it.** The organization that has the control plane's machine among its servers, and no other: several may share one control plane. The role is the agent's own word. A server that claims it without being that machine can only be asked to upgrade a control plane it does not have.
+- **Which release.** The newest one of GitHub's list that holds the bundle and its signature, read when a page asks and kept for an hour. A prerelease is offered only to who runs one. Nothing of that list is trusted: the agent checks the signature for the version itself.
+- **Where its state is.** In the action, and nowhere else. Going back puts the database of before in place, where the action is unfinished: the agent, which keeps the result, says it again. An upgrade that worked while the agent was away may end as expired: the version that runs then says that it succeeded.
+- **Its deadline** is 4 hours and 30 minutes: 10 minutes for the agent's download, the 4 hours the machine's service may take, a backup it waits for included, and 20 minutes for an agent that restarts meanwhile. A shorter one would end the action while the service still works, and lose why it went back.
+- **After a return that somebody asked for on the machine,** the version that runs is older than the one the action says it reached. The page then says nothing of that upgrade, and offers the release again.
 
 ### 4. Delivery order
 
@@ -117,7 +129,7 @@ The copy and the files of before are removed after 7 days. During the upgrade th
    - malicious inputs: version, URL, redirect, archive entries, sizes, a bundle of another workflow, tag or digest, a downgrade;
    - a real swap and rollback in a container with systemd: a new binary that exits, and one that hangs.
 2. The agent on separate control plane machines: installer, role, not schedulable.
-3. `UpgradeControlPlane`, with its copy and its way back, tested on the real image by a migration that fails, a release that never answers, an older one, and a run killed on hold; and with Docker replaced, by a cut before and after each command.
+3. `UpgradeControlPlane`, with its copy and its way back, tested on the real image from the published beta.3, by hand and through the agent's request, by a return on request, a migration that fails, a release that never answers, an older one, and a run killed on hold; and with Docker replaced, by a cut before and after each command.
 4. The VM acceptance of #240, which also needs #200.
 
 ## Consequences
@@ -133,4 +145,4 @@ The copy and the files of before are removed after 7 days. During the upgrade th
   - **Interrupted.** Each step leaves a server that runs, and running the migration again goes on from where it stopped. It restarts Docker only while Docker is not behind the proxy yet.
 - A control plane upgrade needs room for a second copy of the database, for as long as the copy is kept. It no longer needs a backup key on the server, since the rollback does not decrypt anything.
 - The control plane is stopped from the snapshot to the end of the upgrade. Agents keep their workloads and routes meanwhile.
-- `SHIPKEEP_IMAGE` moves to `image.env`, a change in INSTALL.md's upgrade steps.
+- `SHIPKEEP_IMAGE` is no longer read from `.env` by a bundle: an installation that had it there keeps the line, for the way back to the release that reads it.

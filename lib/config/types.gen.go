@@ -73,7 +73,8 @@ type Deploy struct {
 	// DrainTimeout corresponds to the JSON schema field "drain_timeout".
 	DrainTimeout *Duration `json:"drain_timeout,omitempty,omitzero" yaml:"drain_timeout,omitempty" mapstructure:"drain_timeout,omitempty"`
 
-	// KeepImages corresponds to the JSON schema field "keep_images".
+	// How many images of the application each server keeps, the one that runs
+	// included.
 	KeepImages *int `json:"keep_images,omitempty,omitzero" yaml:"keep_images,omitempty" mapstructure:"keep_images,omitempty"`
 
 	// Strategy corresponds to the JSON schema field "strategy".

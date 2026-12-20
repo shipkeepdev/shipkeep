@@ -218,6 +218,9 @@ export interface Previews {
 export interface Deploy {
   strategy?: 'rolling' | 'recreate';
   drain_timeout?: Duration;
+  /**
+   * How many images of the application each server keeps, the one that runs included.
+   */
   keep_images?: number;
 }
 export interface Compose {

@@ -63,6 +63,9 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
   ],
   'POST /organizations/:organizationId/nodes/:nodeId/readopt': ['fleet.node.readopted'],
   'POST /organizations/:organizationId/agent-upgrades': ['fleet.agent_upgrade.started'],
+  'POST /organizations/:organizationId/control-plane/upgrades': [
+    'fleet.control_plane_upgrade.requested',
+  ],
   'POST /organizations/:organizationId/nodes/:nodeId/public-addresses': [
     'fleet.node.public_addresses_changed',
   ],
@@ -100,6 +103,8 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
     ['database.backup_deleted'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/update':
     ['database.update_requested'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/resize':
+    ['database.resize_requested', 'database.resized'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/rotate-password':
     ['database.rotate_requested'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/databases/:databaseId/delete':
@@ -124,7 +129,13 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
   ],
   'POST /organizations/:organizationId/backup-targets/:targetId/remove': ['backup_target.removed'],
   'POST /organizations/:organizationId/github-app/manifests': ['github.app_flow_started'],
-  'POST /organizations/:organizationId/github-app': ['github.app_created'],
+  'POST /organizations/:organizationId/github-app': ['github.app_created', 'github.app_replaced'],
+  'POST /organizations/:organizationId/github-app/installations': [
+    'github.installation_added',
+    'github.installation_suspended',
+    'github.installation_unsuspended',
+    'github.installation_repositories_changed',
+  ],
   'POST /organizations/:organizationId/registries/:registryId/remove': [
     'registry.credentials_removed',
   ],
@@ -156,6 +167,8 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
     ['application.created'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/github':
     ['application.created'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository/connect':
+    ['application.repository_connected'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/config':
     ['application.updated'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/changes':

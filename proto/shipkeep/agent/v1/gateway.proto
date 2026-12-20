@@ -344,6 +344,7 @@ message ActionRequest {
     UpgradeControlPlane upgrade_control_plane = 32;
     ConfigurePrivateNetwork configure_private_network = 33;
     ConfigureDatabase configure_database = 34;
+    RemoveImage remove_image = 35;
   }
 }
 

@@ -19,6 +19,7 @@ import { DpaAcceptanceExempt } from '../../legal/interface/legal-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { AppConfig } from '../../../platform/config/app-config';
 import { AgentUpgrades } from '../application/agent-upgrades';
+import { ControlPlaneUpgrades } from '../application/control-plane-upgrades';
 import { FleetAdministration } from '../application/fleet-administration';
 
 import {
@@ -26,6 +27,10 @@ import {
   agentUpgradeDto,
   AgentUpgradeOverviewDto,
   agentUpgradeOverviewDto,
+  ControlPlaneDto,
+  controlPlaneDto,
+  ControlPlaneUpgradeDto,
+  controlPlaneUpgradeDto,
   FleetOrganizationPathDto,
   JoinTokenIssuedDto,
   joinTokenIssuedDto,
@@ -41,6 +46,7 @@ import {
   RemoveNodeDto,
   SetNodePublicAddressesDto,
   StartAgentUpgradeDto,
+  StartControlPlaneUpgradeDto,
 } from './fleet-administration.dto';
 
 /**
@@ -54,6 +60,7 @@ export class FleetAdministrationController {
   constructor(
     private readonly fleet: FleetAdministration,
     private readonly upgrades: AgentUpgrades,
+    private readonly controlPlane: ControlPlaneUpgrades,
     private readonly config: AppConfig,
   ) {}
 
@@ -92,6 +99,49 @@ export class FleetAdministrationController {
   ): Promise<AgentUpgradeDto> {
     return agentUpgradeDto(
       await this.upgrades.start(resourceContext(request), path.organizationId, body.version),
+    );
+  }
+
+  /**
+   * The version of the control plane and, for the organization that has its machine among its
+   * servers alone, the release it can go to and the upgrade asked last (ADR 0028, section 3).
+   */
+  @Get(':organizationId/control-plane')
+  @RequireTenant('node.manage', 'organization')
+  @IdentityAttemptLimit('api')
+  @ApiOkResponse({ type: ControlPlaneDto })
+  async readControlPlane(
+    @Req() request: IdentityRequest,
+    @Param() path: FleetOrganizationPathDto,
+  ): Promise<ControlPlaneDto> {
+    return controlPlaneDto(
+      await this.controlPlane.overview(resourceContext(request), path.organizationId),
+    );
+  }
+
+  /**
+   * Upgrades the control plane to the release offered: owners only, from a browser session, with a
+   * confirmation token for its server. The interface closes while the machine works.
+   */
+  @Post(':organizationId/control-plane/upgrades')
+  @HttpCode(202)
+  @RequireTenant('control_plane.upgrade', 'organization')
+  @IdentityAttemptLimit('api')
+  @ApiHeader({ name: 'Origin', required: true })
+  @ApiHeader({ name: 'X-Shipkeep-CSRF', required: true })
+  @ApiAcceptedResponse({ type: ControlPlaneUpgradeDto })
+  async upgradeControlPlane(
+    @Req() request: IdentityRequest,
+    @Param() path: FleetOrganizationPathDto,
+    @Body() body: StartControlPlaneUpgradeDto,
+  ): Promise<ControlPlaneUpgradeDto> {
+    return controlPlaneUpgradeDto(
+      await this.controlPlane.start(
+        resourceContext(request),
+        path.organizationId,
+        body.version,
+        new Secret(body.confirmation),
+      ),
     );
   }
 

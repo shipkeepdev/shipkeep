@@ -4,6 +4,7 @@ import { ConflictError } from '@shipkeep/domain';
 import { type Node, Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { JoinTokenStore, MeshStore, NodeStore, WireGuardStore } from '../application/ports';
+import { CONTROL_PLANE_ROLES } from '../domain/control-plane-upgrade';
 import type { JoinTokenRecord } from '../domain/join-token';
 import type { NodeCertificateRecord, NodeFacts, NodeRecord, NodeStatus } from '../domain/node';
 import type { NodeVolume } from '../domain/node-volumes';
@@ -85,6 +86,18 @@ export class PrismaNodeStore implements NodeStore {
 
   async findById(organizationId: string, id: string): Promise<NodeRecord | undefined> {
     const row = await this.database.client.node.findFirst({ where: { organizationId, id } });
+    return row ? nodeRecord(row) : undefined;
+  }
+
+  async findControlPlane(organizationId: string): Promise<NodeRecord | undefined> {
+    const row = await this.database.client.node.findFirst({
+      where: {
+        organizationId,
+        status: { not: 'removed' },
+        OR: CONTROL_PLANE_ROLES.map((role) => ({ facts: { path: ['role'], equals: role } })),
+      },
+      orderBy: { id: 'desc' },
+    });
     return row ? nodeRecord(row) : undefined;
   }
 

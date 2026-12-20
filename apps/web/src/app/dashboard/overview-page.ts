@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 
 import { type AuditEvent } from '../audit/audit-api';
 import { ago, backupSummary } from '../data/backup-view';
+import { type EnvironmentVolume } from '../delivery/delivery-api';
 import { size, volumeTitle, WARN_PERCENT } from '../delivery/volume-view';
 import { runsApplications } from '../fleet/fleet-api';
 import { Icon } from '../shell/icon';
@@ -51,8 +52,8 @@ interface Alert {
 
 /** Volumes named one by one; the others are counted. */
 const NAMED_VOLUMES = 5;
-/** The same for databases whose backup is late. */
-const NAMED_DATABASES = 5;
+/** The same for the databases, and for the volumes, whose backup is late. */
+const NAMED_LATE = 5;
 const DAY = 24 * 60 * 60 * 1000;
 
 /** 01 Overview: what runs, what is wrong and what happened, for the whole organization. */
@@ -159,12 +160,20 @@ export class OverviewPage {
   private backups(): Kpi {
     const tile = { icon: 'database', label: 'Backups' } as const;
     const none = { ...tile, value: '—', unit: '', delta: '', deltaColor: GREEN };
-    const databases = this.store.databases();
-    if (!databases)
-      return { ...none, sub: this.store.loading() ? '' : 'The databases could not be read' };
-    const { items, truncated } = databases;
-    if (!items.length) return { ...none, sub: 'No database yet' };
-    const { good, late, unplanned, awaited, latest } = backupSummary(items);
+    const [databases, volumes] = [this.store.databases(), this.store.volumes()];
+    if (!databases || !volumes)
+      return {
+        ...none,
+        sub: this.store.loading()
+          ? ''
+          : databases
+            ? 'The volumes could not be read'
+            : 'The databases could not be read',
+      };
+    const backups = [...databases.items, ...volumes.items].flatMap(({ backup }) => backup ?? []);
+    if (!backups.length) return { ...none, sub: 'Nothing to back up yet' };
+    const truncated = databases.truncated || volumes.truncated;
+    const { good, late, unplanned, awaited, latest } = backupSummary(backups);
     const age = latest === null ? null : ago(latest);
     const [delta, n, deltaColor] = late
       ? (['{n} late', late, RED] as const)
@@ -176,7 +185,7 @@ export class OverviewPage {
     return {
       ...tile,
       value: String(good),
-      unit: `/ ${String(items.length)}${truncated ? '+' : ''}`,
+      unit: `/ ${String(backups.length)}${truncated ? '+' : ''}`,
       delta,
       deltaValues: { n },
       deltaColor,
@@ -274,34 +283,57 @@ export class OverviewPage {
         color: AMBER,
         at: '',
       });
-    const late = (this.store.databases()?.items ?? []).filter(
-      ({ backup }) => backup.level === 'late',
-    );
-    const unprotected = late.slice(0, NAMED_DATABASES).map((database): Alert => {
-      const at = database.backup.lastSucceededAt;
+    const unprotected = [
+      ...this.late(
+        (this.store.databases()?.items ?? []).map((database) => ({
+          ...database,
+          title: database.name,
+        })),
+        {
+          title: 'Other databases with a late backup: {n}',
+          sub: 'The Databases page shows the age of each',
+        },
+      ),
+      ...this.late(
+        (this.store.volumes()?.items ?? []).map((volume) => ({
+          ...volume,
+          title: volumeTitle(volume),
+        })),
+        {
+          title: 'Other volumes with a late backup: {n}',
+          sub: 'Each app shows the age of its own under Persistent storage',
+        },
+      ),
+    ];
+    return [...failed, ...nodes, ...unprotected, ...volumes, ...disks, ...this.unread()];
+  });
+
+  /** Those whose backup is late, the first ones by name and the others counted. */
+  private late(
+    items: readonly (Pick<EnvironmentVolume, 'project' | 'environment' | 'backup'> & {
+      readonly title: string;
+    })[],
+    others: Pick<Alert, 'title' | 'sub'>,
+  ): readonly Alert[] {
+    const late = items.filter(({ backup }) => backup?.level === 'late');
+    const named = late.slice(0, NAMED_LATE).map(({ title, project, environment, backup }) => {
+      const at = backup?.lastSucceededAt ?? null;
       const age = at === null ? null : ago(at);
       return {
         title: '{name}: backup late',
-        titleValues: { name: database.name },
+        titleValues: { name: title },
         sub: age ? '{place} · the last one {age}' : '{place} · not backed up',
         subValues: {
-          place: `${database.project.name} · ${database.environment.name}`,
+          place: `${project.name} · ${environment.name}`,
           age: age ? this.i18n.t(age.t, age.values) : '',
         },
         color: RED,
         at: '',
       };
     });
-    if (late.length > NAMED_DATABASES)
-      unprotected.push({
-        title: 'Other databases with a late backup: {n}',
-        titleValues: { n: late.length - NAMED_DATABASES },
-        sub: 'The Databases page shows the age of each',
-        color: RED,
-        at: '',
-      });
-    return [...failed, ...nodes, ...unprotected, ...volumes, ...disks, ...this.unread()];
-  });
+    const more = late.length - named.length;
+    return more ? [...named, { ...others, titleValues: { n: more }, color: RED, at: '' }] : named;
+  }
 
   /** What could not be read may hide an alert: it is said, so that silence means that all is well. */
   private unread(): readonly Alert[] {
@@ -316,6 +348,7 @@ export class OverviewPage {
     return [
       ...(this.store.applicationsFailed() ? [alert('The apps could not be read')] : []),
       ...(this.store.databases() === null ? [alert('The databases could not be read')] : []),
+      ...(this.store.volumes() === null ? [alert('The volumes could not be read')] : []),
     ];
   }
 

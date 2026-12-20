@@ -281,6 +281,14 @@ export const FR: Readonly<Record<string, string>> = {
   'The agent of its server is too old for this backup. Upgrade it on the Servers page, then try again.':
     "L'agent de son serveur est trop ancien pour cette sauvegarde. Mettez-le à jour depuis la page Serveurs, puis réessayez.",
   'The backup failed.': 'La sauvegarde a échoué.',
+  'Last good backup of {volume}: {age}.': 'Dernière sauvegarde réussie de {volume} : {age}.',
+  '{volume} was never backed up.': "{volume} n'a jamais été sauvegardé.",
+  'Back them up first': "Les sauvegarder d'abord",
+  'The last backup failed.': 'La dernière sauvegarde a échoué.',
+  'A backup is under way. The files can be deleted once it has ended.':
+    "Une sauvegarde est en cours. Les fichiers peuvent être supprimés une fois qu'elle est terminée.",
+  'Its files are deleted from {server} for good. Its last good backup is from {age}: what was written since is lost.':
+    'Ses fichiers sont supprimés de {server} pour de bon. Sa dernière sauvegarde réussie date de {age} : ce qui a été écrit depuis est perdu.',
   'The previous backup was still under way.': 'La sauvegarde précédente était encore en cours.',
   'The database was not running.': 'La base ne tournait pas.',
   'The server that holds the data of this database was removed.':
@@ -456,7 +464,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Only the first 200 databases are listed, by name.':
     'Seules les 200 premières bases sont listées, par nom.',
   'The databases could not be read': "Les bases n'ont pas pu être lues",
-  'No database yet': 'Aucune base pour le moment',
+  'The volumes could not be read': "Les volumes n'ont pas pu être lus",
+  'Nothing to back up yet': 'Rien à sauvegarder pour le moment',
   '{n} late': '{n} en retard',
   '{n} to schedule': '{n} à planifier',
   '{n} to come': '{n} à venir',
@@ -492,6 +501,9 @@ export const FR: Readonly<Record<string, string>> = {
   '{place} · not backed up': '{place} · non sauvegardée',
   'Other databases with a late backup: {n}': 'Autres bases avec une sauvegarde en retard : {n}',
   'The Databases page shows the age of each': "La page Bases de données donne l'âge de chacune",
+  'Other volumes with a late backup: {n}': 'Autres volumes avec une sauvegarde en retard : {n}',
+  'Each app shows the age of its own under Persistent storage':
+    "Chaque application donne l'âge des siennes dans Stockage persistant",
   'New database': 'Nouvelle base de données',
   'New environment name': 'Nom du nouvel environnement',
   'New owner': 'Nouveau propriétaire',
@@ -940,8 +952,29 @@ export const FR: Readonly<Record<string, string>> = {
   'This database could not be read.': "Cette base n'a pas pu être lue.",
   'This database does not exist in this environment, or you cannot see it.':
     "Cette base n'existe pas dans cet environnement, ou vous ne pouvez pas la voir.",
-  'This database holds {extra} more than its {size}. It keeps running, but {server} takes nothing new until some data is deleted.':
-    'Cette base dépasse de {extra} ses {size}. Elle continue de tourner, mais {server} ne prend plus rien de nouveau tant que des données ne sont pas supprimées.',
+  'This database holds {extra} more than its {size}. It keeps running, but {server} takes nothing new until it gets a larger disk or some data is deleted.':
+    "Cette base dépasse de {extra} ses {size}. Elle continue de tourner, mais {server} ne prend plus rien de nouveau tant que son disque n'est pas agrandi ou que des données ne sont pas supprimées.",
+  'changing its size': 'changement de taille',
+  'Change the size': 'Changer la taille',
+  'The last change of size was undone: the database has the one it had.':
+    "Le dernier changement de taille a été annulé : la base a celle qu'elle avait.",
+  'Linked apps lose their connection while it restarts. If it does not accept connections with this size within 10 minutes, it comes back as it is now.':
+    "Les apps liées perdent leur connexion pendant qu'elle redémarre. Si elle n'accepte pas de connexion avec cette taille en 10 minutes, elle revient comme elle est maintenant.",
+  'It does not run: it gets this size with its next start.':
+    'Elle ne tourne pas : elle prend cette taille à son prochain démarrage.',
+  'Nothing stops for this: the disk is what its server keeps for its data, not a limit.':
+    "Rien ne s'arrête pour cela : le disque est ce que son serveur garde pour ses données, pas une limite.",
+  'MongoDB keeps its latest changes, which a backup needs, in the room it was created with. For more of it, restore a backup into a new database with a larger disk.':
+    "MongoDB garde ses derniers changements, dont une sauvegarde a besoin, dans la place qu'elle avait à sa création. Pour en avoir plus, restaurez une sauvegarde dans une nouvelle base avec un disque plus grand.",
+  'Its server has no room for this size:': "Son serveur n'a pas la place pour cette taille :",
+  'The data of this database takes more than that: choose a larger disk.':
+    'Les données de cette base prennent plus que cela : choisissez un disque plus grand.',
+  'Its server has not measured its data yet. Try again in about ten minutes, or keep the disk it has.':
+    "Son serveur n'a pas encore mesuré ses données. Réessayez dans une dizaine de minutes, ou gardez le disque qu'elle a.",
+  'With its new limits, the database did not accept connections within 10 minutes.':
+    "Avec ses nouvelles limites, la base n'a pas accepté de connexion en 10 minutes.",
+  'The database did not come back with its previous limits either':
+    "La base n'est pas revenue non plus avec ses limites précédentes",
   'This database is stopped.': 'Cette base est arrêtée.',
   'This organization has reached its deployments for this hour. Rollbacks still work.':
     'Cette organisation a atteint ses déploiements pour cette heure. Les retours arrière fonctionnent toujours.',
@@ -1959,7 +1992,7 @@ export const FR: Readonly<Record<string, string>> = {
   'database not copied': 'base non copiée',
   'migration failed, put back': 'échec de la migration, retour en arrière',
   'new version silent, put back': 'nouvelle version muette, retour en arrière',
-  'new version did not start, put back': 'nouvelle version non démarrée, retour en arrière',
+  'new version did not open': "la nouvelle version ne s'est pas ouverte",
   'cut short, put back': 'interrompue, retour en arrière',
   'not put back': 'retour en arrière impossible',
   'unknown answer of the server': 'réponse inconnue du serveur',
@@ -2301,6 +2334,97 @@ export const FR: Readonly<Record<string, string>> = {
   'This control plane is a development build: it has no release to upgrade agents to.':
     "Ce plan de contrôle est une version de développement : il n'a pas de version vers laquelle mettre à jour les agents.",
   'A rollout upgrades at most 1,000 servers.': 'Une mise à jour porte sur 1 000 serveurs au plus.',
+  'This is a development build: it has no release to go to.':
+    'Ceci est une version de développement : aucune version publiée ne lui succède.',
+  'This server runs Shipkeep {running}. Version {version} is available.':
+    'Ce serveur fait tourner Shipkeep {running}. La version {version} est disponible.',
+  'What it changes': "Ce qu'elle change",
+  'This server runs Shipkeep {running}, the newest version.':
+    'Ce serveur fait tourner Shipkeep {running}, la version la plus récente.',
+  'This server runs Shipkeep {running}. Whether there is a newer version could not be read from GitHub.':
+    "Ce serveur fait tourner Shipkeep {running}. GitHub n'a pas pu dire s'il existe une version plus récente.",
+  'Upgrade to {version}': 'Passer à {version}',
+  'Upgrade Shipkeep to {version}': 'Passer Shipkeep à {version}',
+  Upgrade: 'Mettre à jour',
+  'Not now': 'Pas maintenant',
+  'Type the name of this server to confirm:': 'Saisissez le nom de ce serveur pour confirmer :',
+  'The interface closes for a minute or two. Applications keep running, and this page comes back by itself.':
+    "L'interface se ferme une minute ou deux. Les applications continuent de tourner, et cette page revient d'elle-même.",
+  'Shipkeep checks {version} before anyone uses it. If it does not work, {running} comes back by itself, with everything it has now.':
+    "Shipkeep vérifie {version} avant que quelqu'un l'utilise. Si elle ne fonctionne pas, {running} revient d'elle-même, avec tout ce qu'elle a maintenant.",
+  'Upgrading Shipkeep to {version}. The interface closes for a minute or two, and this page comes back by itself. Applications keep running.':
+    "Shipkeep passe à {version}. L'interface se ferme une minute ou deux, et cette page revient d'elle-même. Les applications continuent de tourner.",
+  'The interface is closed while the server starts Shipkeep {version}. Keep this page open: it comes back by itself. Applications keep running.':
+    "L'interface est fermée pendant que le serveur démarre Shipkeep {version}. Gardez cette page ouverte : elle revient d'elle-même. Les applications continuent de tourner.",
+  'It takes longer than usual. On the server, this command says where it is:':
+    "C'est plus long que d'habitude. Sur le serveur, cette commande dit où il en est :",
+  'On the server, this command shows what happened:':
+    "Sur le serveur, cette commande montre ce qui s'est passé :",
+  'Upgraded to {version} on {date}.': 'Passé à {version} le {date}.',
+  'Only an owner of this organization can upgrade it.':
+    'Seul un propriétaire de cette organisation peut le mettre à jour.',
+  'Download the bundle of {version} on the server and check its signature, as the guide shows. Then run, from the same directory:':
+    "Téléchargez l'archive de {version} sur le serveur et vérifiez sa signature, comme le montre le guide. Puis lancez, depuis le même dossier :",
+  'How to upgrade on the server': 'Comment mettre à jour sur le serveur',
+  'The agent of this server is too old to upgrade the control plane. Upgrade the agents first, on the Servers page.':
+    "L'agent de ce serveur est trop ancien pour mettre à jour le plan de contrôle. Mettez d'abord les agents à jour, sur la page Serveurs.",
+  'The agent of this server is not connected, and the upgrade goes through it. Check shipkeep-agent on the server.':
+    "L'agent de ce serveur n'est pas connecté, et la mise à jour passe par lui. Vérifiez shipkeep-agent sur le serveur.",
+  'The upgrade to {version} did not start. Nothing was changed.':
+    "Le passage à {version} n'a pas commencé. Rien n'a changé.",
+  'The upgrade to {version} did not work. Shipkeep went back to {running}, with everything it had.':
+    "Le passage à {version} n'a pas fonctionné. Shipkeep est revenu à {running}, avec tout ce qu'il avait.",
+  'The upgrade to {version} failed, and going back to {running} did not finish.':
+    "Le passage à {version} a échoué, et le retour à {running} n'est pas allé au bout.",
+  'The server did not say how the upgrade to {version} ended. Shipkeep runs {running}.':
+    "Le serveur n'a pas dit comment le passage à {version} s'est terminé. Shipkeep tourne en {running}.",
+  'The agent of this server does not know how to do it. Upgrade it first.':
+    "L'agent de ce serveur ne sait pas le faire. Mettez-le d'abord à jour.",
+  'The server was too busy to take it in time. Try again.':
+    'Le serveur était trop occupé pour la prendre à temps. Réessayez.',
+  'The disk of the server is full. Free some space, then try again.':
+    'Le disque du serveur est plein. Libérez de la place, puis réessayez.',
+  'The signature of {version} did not verify, so the server did not use it. Do not install this release by hand either.':
+    "La signature de {version} n'est pas valide, donc le serveur ne l'a pas utilisée. N'installez pas non plus cette version à la main.",
+  'The server could not download {version} from GitHub. Check that it reaches github.com, then try again.':
+    "Le serveur n'a pas pu télécharger {version} depuis GitHub. Vérifiez qu'il joint github.com, puis réessayez.",
+  'Its agent is not set up as the one of the control plane.':
+    "Son agent n'est pas configuré comme celui du plan de contrôle.",
+  'This installation is older than upgrades from the interface. Upgrade it on the server this once; the next upgrades can start from here.':
+    "Cette installation date d'avant les mises à jour depuis l'interface. Mettez-la à jour sur le serveur cette fois ; les suivantes pourront partir d'ici.",
+  'The release is not complete. Wait for the next one.':
+    "La version publiée n'est pas complète. Attendez la suivante.",
+  'The control plane or its database was not running normally. Check its containers on the server, then try again.':
+    'Le plan de contrôle ou sa base ne tournait pas normalement. Vérifiez ses conteneurs sur le serveur, puis réessayez.',
+  'The server runs this version already.': 'Le serveur fait déjà tourner cette version.',
+  'Files of the installation were changed by hand, and the upgrade would replace them. Upgrade it on the server: the script names them and keeps a copy.':
+    "Des fichiers de l'installation ont été modifiés à la main, et la mise à jour les remplacerait. Mettez-la à jour sur le serveur : le script les nomme et en garde une copie.",
+  'The server could not download the images of {version}. Check that it reaches ghcr.io and docker.io, then try again.':
+    "Le serveur n'a pas pu télécharger les images de {version}. Vérifiez qu'il joint ghcr.io et docker.io, puis réessayez.",
+  '{version} is older than the version that runs.':
+    '{version} est plus ancienne que la version qui tourne.',
+  'The disk of the server has no room for a copy of the database, which the upgrade keeps to go back to. Free some space, then try again.':
+    "Le disque du serveur n'a pas la place pour une copie de la base, que la mise à jour garde pour pouvoir revenir en arrière. Libérez de la place, puis réessayez.",
+  '{version} runs another major version of PostgreSQL, which has its own procedure. Its release notes say how.':
+    "{version} utilise une autre version majeure de PostgreSQL, qui a sa propre procédure. Ses notes de version l'expliquent.",
+  'This installation was started with Compose files of its own, which an upgrade does not know.':
+    "Cette installation a été démarrée avec ses propres fichiers Compose, qu'une mise à jour ne connaît pas.",
+  'The database could not be copied.': "La base n'a pas pu être copiée.",
+  'The new version did not start, or could not change the database.':
+    "La nouvelle version n'a pas démarré, ou n'a pas pu modifier la base.",
+  'The new version started, and did not answer.':
+    "La nouvelle version a démarré, mais n'a pas répondu.",
+  'The new version worked when it was checked, then did not start.':
+    "La nouvelle version fonctionnait lors de la vérification, puis n'a pas démarré.",
+  'The server stopped during the upgrade.': "Le serveur s'est arrêté pendant la mise à jour.",
+  'Somebody has to finish it on the server. Your data is there, in the database or in its copy.':
+    "Quelqu'un doit la terminer sur le serveur. Vos données y sont, dans la base ou dans sa copie.",
+  'An upgrade is already under way.': 'Une mise à jour est déjà en cours.',
+  'Another release is offered now. Read what it changes, then ask again.':
+    "Une autre version est proposée maintenant. Lisez ce qu'elle change, puis recommencez.",
+  'No newer release is offered any more.': "Aucune version plus récente n'est proposée.",
+  'The release could not be read from GitHub. Check that the control plane reaches github.com and api.github.com.':
+    "La version n'a pas pu être lue sur GitHub. Vérifiez que le plan de contrôle joint github.com et api.github.com.",
   'The logs could not be loaded.': 'Les logs n’ont pas pu être chargés.',
   'This installation keeps no logs: its control plane has no log store.':
     'Cette installation ne garde pas de logs : son plan de contrôle n’a pas de stockage de logs.',
@@ -2363,6 +2487,70 @@ export const FR: Readonly<Record<string, string>> = {
   'GitHub created the App, but Shipkeep could not keep it. Delete it on GitHub, then start again.':
     'GitHub a créé l’App, mais Shipkeep n’a pas pu la conserver. Supprimez-la sur GitHub, puis recommencez.',
   'Open the App on GitHub': 'Ouvrir l’App sur GitHub',
+  'Asking GitHub about the installation…': 'Vérification de l’installation auprès de GitHub…',
+  'This is not a link from GitHub.': 'Ce n’est pas un lien de GitHub.',
+  'Installed on {account}': 'Installée sur {account}',
+  'GitHub suspends this installation: Shipkeep reaches none of its repositories until an owner of the account resumes it there.':
+    'GitHub suspend cette installation : Shipkeep n’atteint aucun de ses dépôts tant qu’un propriétaire du compte ne la rétablit pas là-bas.',
+  'Shipkeep can deploy from every repository of this account.':
+    'Shipkeep peut déployer depuis tous les dépôts de ce compte.',
+  'Shipkeep can deploy from the repositories you chose:':
+    'Shipkeep peut déployer depuis les dépôts que vous avez choisis :',
+  'It includes no repository.': 'Elle ne comprend aucun dépôt.',
+  'Its repositories could not be listed. They are in the integrations.':
+    'Ses dépôts n’ont pas pu être listés. Ils sont dans les intégrations.',
+  'Your request went to the owners of the GitHub organization. Nothing is installed until one of them accepts it on GitHub: the repositories then appear in the integrations.':
+    'Votre demande est partie aux propriétaires de l’organisation GitHub. Rien n’est installé tant que l’un d’eux ne l’accepte pas sur GitHub : les dépôts apparaissent alors dans les intégrations.',
+  'GitHub saved your change, and tells Shipkeep by itself: the repositories appear in the integrations in a moment. Only an owner of this organization can check it here.':
+    'GitHub a enregistré votre changement et prévient Shipkeep de lui-même : les dépôts apparaissent dans les intégrations dans un instant. Seul un propriétaire de cette organisation peut le vérifier ici.',
+  'You are signed out. Sign in, then open this page again.':
+    'Vous êtes déconnecté. Connectez-vous, puis rouvrez cette page.',
+  'This organization has no GitHub App. Create it from the integrations.':
+    'Cette organisation n’a pas d’App GitHub. Créez-la depuis les intégrations.',
+  'GitHub knows no such installation of this organization’s App. If the App was deleted on GitHub, replace it from the integrations.':
+    'GitHub ne connaît pas cette installation de l’App de cette organisation. Si l’App a été supprimée sur GitHub, remplacez-la depuis les intégrations.',
+  'GitHub no longer accepts this App: it was deleted there, or its key was revoked. Replace it from the integrations.':
+    'GitHub n’accepte plus cette App : elle y a été supprimée, ou sa clé révoquée. Remplacez-la depuis les intégrations.',
+  'The GitHub App was just replaced. Install the new one.':
+    'L’App GitHub vient d’être remplacée. Installez la nouvelle.',
+  'Shipkeep now uses {name}': 'Shipkeep utilise maintenant {name}',
+  'The key and the secrets of {name} are erased here. Two steps are left on GitHub:':
+    'La clé et les secrets de {name} sont effacés ici. Il reste deux étapes sur GitHub :',
+  'Install the new App on repositories': 'Installer la nouvelle App sur des dépôts',
+  'Then connect its applications again.': 'Puis reconnectez ses applications.',
+  'Open the old App on GitHub': 'Ouvrir l’ancienne App sur GitHub',
+  'Delete it there, in its settings.': 'Supprimez-la là-bas, dans ses paramètres.',
+  'Replace {name}?': 'Remplacer {name} ?',
+  'The name of the App': 'Le nom de l’App',
+  'Replace it on GitHub': 'La remplacer sur GitHub',
+  'This is not the name of the App.': 'Ce n’est pas le nom de l’App.',
+  'The App changed meanwhile. Reload the page, then try again.':
+    'L’App a changé entre-temps. Rechargez la page, puis réessayez.',
+  'This is not a GitHub account name.': 'Ce n’est pas un nom de compte GitHub.',
+  'For an App deleted on GitHub, or whose key may be known to someone else. It stays in place until GitHub has created the new one; Shipkeep then erases its key and its secrets.':
+    'Pour une App supprimée sur GitHub, ou dont la clé peut être connue de quelqu’un d’autre. Elle reste en place jusqu’à ce que GitHub ait créé la nouvelle ; Shipkeep efface alors sa clé et ses secrets.',
+  'Your applications keep running, and a build under way finishes. A deployment that still has to fetch its repository fails.':
+    'Vos applications continuent de tourner, et un build en cours se termine. Un déploiement qui doit encore récupérer son dépôt échoue.',
+  'These stop following their repository until you install the new App there and connect them again here:':
+    'Celles-ci cessent de suivre leur dépôt jusqu’à ce que vous y installiez la nouvelle App et les reconnectiez ici :',
+  'Applications deployed from a repository stop following it until you install the new App there and connect them again here.':
+    'Les applications déployées depuis un dépôt cessent de le suivre jusqu’à ce que vous y installiez la nouvelle App et les reconnectiez ici.',
+  'No application is deployed from a repository.':
+    'Aucune application n’est déployée depuis un dépôt.',
+  'The old App stays on your GitHub account: delete it there afterwards.':
+    'L’ancienne App reste sur votre compte GitHub : supprimez-la là-bas ensuite.',
+  'The applications of the GitHub App could not be read.':
+    'Les applications de l’App GitHub n’ont pas pu être lues.',
+  'Applications to connect again': 'Applications à reconnecter',
+  'They keep running, and no longer follow their repository: the GitHub App was replaced or installed again since. Install it on their repositories, then connect them.':
+    'Elles continuent de tourner, mais ne suivent plus leur dépôt : l’App GitHub a été remplacée ou réinstallée depuis. Installez-la sur leurs dépôts, puis reconnectez-les.',
+  'Connected again': 'Reconnectée',
+  'Connecting…': 'Connexion…',
+  'Connect {name} again': 'Reconnecter {name}',
+  'Connect again': 'Reconnecter',
+  'Only the first 500 applications are listed.':
+    'Seules les 500 premières applications sont listées.',
+  'The GitHub App changed meanwhile. Try again.': 'L’App GitHub a changé entre-temps. Réessayez.',
   'Back to the integrations': 'Retour aux intégrations',
   'From a GitHub repository': 'Depuis un dépôt GitHub',
   'Its server did not say whether the password was changed. Change it again.':
@@ -2510,8 +2698,17 @@ export const FR: Readonly<Record<string, string>> = {
     'Seul un propriétaire peut supprimer l’organisation.',
   'Delete this organization?': 'Supprimer cette organisation ?',
   'The organization’s slug': 'Le slug de l’organisation',
-  'Its projects, applications, secrets, images, logs, metrics and audit log are erased with it. Type its slug to confirm:':
-    'Ses projets, applications, secrets, images, logs, métriques et journal d’audit sont effacés avec elle. Saisissez son slug pour confirmer :',
+  'Its projects, applications, secrets, images, logs, metrics and audit log are erased with it.':
+    'Ses projets, applications, secrets, images, logs, métriques et journal d’audit sont effacés avec elle.',
+  'Type its slug to confirm:': 'Saisissez son slug pour confirmer :',
+  'Reading its backup storages…': 'Lecture de ses stockages de sauvegarde…',
+  'Its backup storages could not be read. If it has one, the backups stay in its bucket, and once the organization is erased, only its recovery key opens them.':
+    'Ses stockages de sauvegarde n’ont pas pu être lus. Si elle en a un, les sauvegardes restent dans son bucket, et une fois l’organisation effacée, seule sa clé de récupération les ouvre.',
+  'Its backups stay in the buckets of these storages. Once the organization is erased, only the recovery key of each storage opens them:':
+    'Ses sauvegardes restent dans les buckets de ces stockages. Une fois l’organisation effacée, seule la clé de récupération de chaque stockage les ouvre :',
+  'Backup storages': 'Stockages de sauvegarde',
+  'Each key was shown once, when its storage was added. Without it, these backups are lost for good.':
+    'Chaque clé a été affichée une seule fois, à l’ajout de son stockage. Sans elle, ces sauvegardes sont perdues pour de bon.',
   'Remove its server first: its applications keep running on it.':
     'Retirez d’abord son serveur : ses applications continuent d’y tourner.',
   'Remove its {n} servers first: their applications keep running on them.':

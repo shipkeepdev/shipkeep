@@ -1,7 +1,19 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsString, Length, Matches, ValidateIf } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  Max,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 
+import type { StoredGithubApp } from '../application/ports';
 import { type GithubAppMetadata, githubAppUrl } from '../domain/github-app';
+import type { InstallationRead } from '../domain/github-webhook';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
@@ -26,6 +38,17 @@ export class StartGithubAppDto {
   @IsString()
   @Length(1, 39)
   githubOrganization?: string;
+
+  @ApiProperty({
+    required: false,
+    maxLength: 2048,
+    description:
+      'Confirmation token for `github_app.replace` on the App in place (SPEC 3.6): the App GitHub creates then replaces it. Needed when the organization has an App.',
+  })
+  @IsOptional()
+  @IsString()
+  @Length(1, 2048)
+  confirmation?: string;
 }
 
 export class GithubAppCreationDto {
@@ -57,6 +80,39 @@ export class GithubAppDto {
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
 }
 
+/** The App a flow connected, and the one it replaced, whose credentials are erased. */
+export class ConnectedGithubAppDto extends GithubAppDto {
+  @ApiProperty({
+    type: GithubAppDto,
+    nullable: true,
+    description: 'The App replaced: it still exists on GitHub, where its owner deletes it.',
+  })
+  replaced!: GithubAppDto | null;
+}
+
+export class CheckGithubInstallationDto {
+  @ApiProperty({
+    type: 'integer',
+    minimum: 1,
+    description: 'The `installation_id` GitHub sent the browser back with: GitHub is asked for it.',
+  })
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  installationId!: number;
+}
+
+/** An installation of the App as GitHub answered for it just now. */
+export class GithubInstallationDto {
+  @ApiProperty({ type: 'integer' }) installationId!: number;
+  @ApiProperty({ description: 'The GitHub account the App is installed on.' })
+  accountLogin!: string;
+  @ApiProperty({ enum: ['User', 'Organization'] }) accountType!: 'User' | 'Organization';
+  @ApiProperty({ enum: ['all', 'selected'] }) repositorySelection!: 'all' | 'selected';
+  @ApiProperty({ description: 'Whether GitHub suspends it: the App reaches nothing meanwhile.' })
+  suspended!: boolean;
+}
+
 export class GithubAppStatusDto {
   @ApiProperty({ type: GithubAppDto, nullable: true }) app!: GithubAppDto | null;
 }
@@ -69,6 +125,21 @@ export function githubAppDto(app: GithubAppMetadata): GithubAppDto {
     ownerLogin: app.ownerLogin,
     url: githubAppUrl(app.slug),
     createdAt: app.createdAt.toISOString(),
+  };
+}
+
+export function connectedGithubAppDto(stored: StoredGithubApp): ConnectedGithubAppDto {
+  const replaced = stored.replaced ? githubAppDto(stored.replaced) : null;
+  return Object.assign(new ConnectedGithubAppDto(), githubAppDto(stored.app), { replaced });
+}
+
+export function githubInstallationDto(read: InstallationRead): GithubInstallationDto {
+  return {
+    installationId: read.installationId,
+    accountLogin: read.accountLogin,
+    accountType: read.accountType,
+    repositorySelection: read.repositorySelection,
+    suspended: read.suspended,
   };
 }
 

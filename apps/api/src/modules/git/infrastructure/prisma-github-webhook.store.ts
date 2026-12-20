@@ -12,8 +12,11 @@ import {
   DELIVERY_RETENTION_MS,
   type DeliveryHeaders,
   type InstallationChange,
+  type RecordedInstallation,
   WebhookRejected,
 } from '../domain/github-webhook';
+
+import { githubAppLockKey } from './github-app-lock';
 
 @Injectable()
 export class PrismaGithubWebhookStore implements GithubWebhookStore {
@@ -76,18 +79,43 @@ export class PrismaGithubWebhookStore implements GithubWebhookStore {
     return recorded.count === 1;
   }
 
-  async applyInstallation(
+  async holdApp(organizationId: string): Promise<number | undefined> {
+    // Shared: deliveries do not wait for each other, only for a replacement under way.
+    await this.database.client
+      .$queryRaw`SELECT pg_advisory_xact_lock_shared(${githubAppLockKey(organizationId)})::text`;
+    const row = await this.database.client.githubApp.findUnique({
+      where: { organizationId },
+      select: { appId: true },
+    });
+    return row ? Number(row.appId) : undefined;
+  }
+
+  async lockInstallation(
     organizationId: string,
-    change: InstallationChange,
-    now: Date,
-  ): Promise<boolean> {
+    installationId: number,
+  ): Promise<RecordedInstallation | undefined> {
     // One installation's deliveries apply one at a time, its first one included: two at once
     // would both find the same row, and the older could write last. The lock lasts as long as
     // the delivery's transaction, so there must be one.
     if (!this.database.inTransaction())
       throw new Error('An installation change applies inside its delivery transaction.');
     await this.database.client
-      .$queryRaw`SELECT pg_advisory_xact_lock(${installationLockKey(organizationId, change.installationId)})::text`;
+      .$queryRaw`SELECT pg_advisory_xact_lock(${installationLockKey(organizationId, installationId)})::text`;
+    const row = await this.database.client.githubInstallation.findUnique({
+      where: {
+        organizationId_installationId: { organizationId, installationId: BigInt(installationId) },
+      },
+      select: { updatedAt: true, suspendedAt: true, deletedAt: true },
+    });
+    return row ?? undefined;
+  }
+
+  async applyInstallation(
+    organizationId: string,
+    change: InstallationChange,
+    now: Date,
+  ): Promise<boolean> {
+    const existing = await this.lockInstallation(organizationId, change.installationId);
     const client = this.database.client.githubInstallation;
     const where = {
       organizationId_installationId: {
@@ -95,7 +123,6 @@ export class PrismaGithubWebhookStore implements GithubWebhookStore {
         installationId: BigInt(change.installationId),
       },
     };
-    const existing = await client.findUnique({ where });
     if (!changeApplies(change, existing)) return false;
     if (change.action === 'deleted') {
       // The tombstone outlives the delivery records: nothing brings the installation back.

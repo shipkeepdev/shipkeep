@@ -6,7 +6,10 @@ import { describe, expect, it } from 'vitest';
 
 import { GithubApiClient, type GithubFetch } from './github-api.client';
 
-const token = new Secret('ghs_fakeInstallationToken0123');
+/** As GitHub mints them since October 2026: `ghs_APPID_JWT`, about 520 characters. */
+const token = new Secret(
+  `ghs_929292_${'fakeHeader'.repeat(4)}.${'fake-Claims_'.repeat(30)}.${'f'.repeat(86)}`,
+);
 const NOW = new Date('2026-11-25T12:00:00Z');
 
 function github(answer: (url: string, init: RequestInit) => Response | Promise<Response>) {
@@ -50,6 +53,89 @@ describe('GitHub REST API as the App', () => {
     expect(() =>
       github(() => json(200, {})).client.appJwt(42, new Secret('not a key'), NOW),
     ).toThrow(ServiceUnavailableException);
+  });
+
+  it('asks GitHub about an installation as the App, and takes its answer alone (#844)', async () => {
+    const now = new Date('2026-12-20T10:00:00Z');
+    const answer = (overrides: object = {}) => ({
+      id: 7,
+      app_id: 929292,
+      account: { login: 'acme-corp', type: 'Organization' },
+      repository_selection: 'all',
+      updated_at: '2026-12-20T09:00:00Z',
+      suspended_at: null,
+      ...overrides,
+    });
+    const ask = (reply: () => Response, id = 7) => {
+      const { client, calls } = github(reply);
+      return { calls, read: client.installation(new Secret('jwt'), 929292, id, now) };
+    };
+    const found = ask(() => json(200, answer()));
+    expect(await found.read).toMatchObject({ installationId: 7, repositorySelection: 'all' });
+    expect(found.calls[0]?.url).toBe('https://api.github.com/app/installations/7');
+    // Another App's installation is a 404, as one that never was.
+    expect(await ask(() => json(404, { message: 'Not Found' })).read).toBeUndefined();
+    // The key no longer signs for an App: replacing it is the way out, not trying again.
+    await expect(ask(() => json(401, { message: 'secret detail' })).read).rejects.toMatchObject({
+      code: 'github_app_refused',
+    });
+    for (const wrong of [answer({ app_id: 1 }), answer({ id: 8 }), [], 'text'])
+      await expect(ask(() => json(200, wrong as object)).read).rejects.toThrow(
+        'GitHub could not be reached',
+      );
+    // Never in a URL: an identifier that is not one.
+    for (const id of [0, -7, 1.5, Number.NaN, 2 ** 60]) {
+      const { calls, read } = ask(() => json(200, answer()), id);
+      expect(await read).toBeUndefined();
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it('shows a status on a commit, and tells a refusal from being asked to wait (#845)', async () => {
+    const status = {
+      commitSha: 'a'.repeat(40),
+      state: 'failure' as const,
+      context: 'shipkeep/shop/production/billing',
+      description: 'Could not deploy billing to production',
+      url: 'https://cp.example.com/orgs/1',
+    };
+    const { client, calls } = github(() => json(201, { id: 1, state: 'failure' }));
+    expect(await client.createStatus(token, 'acme-corp/web', status)).toBe('shown');
+    expect(calls[0]?.url).toBe(
+      `https://api.github.com/repos/acme-corp/web/statuses/${'a'.repeat(40)}`,
+    );
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({
+      state: 'failure',
+      target_url: 'https://cp.example.com/orgs/1',
+      description: 'Could not deploy billing to production',
+      context: 'shipkeep/shop/production/billing',
+    });
+    const answered = (reply: () => Response) =>
+      github(reply).client.createStatus(token, 'acme-corp/web', status);
+    for (const code of [403, 404, 422])
+      expect(await answered(() => json(code, { message: 'no' })), String(code)).toBe('refused');
+    for (const waiting of [
+      new Response('{}', { status: 403, headers: { 'retry-after': '60' } }),
+      new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }),
+      new Response('{}', { status: 429 }),
+      new Response('busy', { status: 502 }),
+    ])
+      await expect(answered(() => waiting)).rejects.toThrow('GitHub could not be reached');
+    // Nothing is sent for a name or a commit that could change the URL or the body's meaning.
+    for (const [name, change] of [
+      ['acme-corp/..', {}],
+      ['acme-corp/web/../x', {}],
+      ['acme-corp/web', { commitSha: '../../pulls' }],
+      ['acme-corp/web', { context: 'a\nb' }],
+      ['acme-corp/web', { description: '' }],
+    ] as const) {
+      const sent = github(() => json(201, {}));
+      await expect(
+        sent.client.createStatus(token, name, { ...status, ...change }),
+      ).rejects.toThrow();
+      expect(sent.calls).toEqual([]);
+    }
   });
 
   it('asks for an installation token with the scope a call needs', async () => {

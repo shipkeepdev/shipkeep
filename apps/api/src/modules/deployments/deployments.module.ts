@@ -16,6 +16,7 @@ import { SecretsModule } from '../secrets/secrets.module';
 
 import { AllocationObservations } from './application/allocation-observations';
 import { ApplicationVolumes } from './application/application-volumes';
+import { OrganizationVolumes } from './application/organization-volumes';
 import { VolumeCommands } from './application/volume-commands';
 import { VolumeRestoring } from './application/volume-restoring';
 import { VOLUME_USAGE_STORE, VolumeUsage } from './application/volume-usage';
@@ -23,13 +24,17 @@ import { DatabaseApplications } from './application/database-applications';
 import { DeploymentCommands } from './application/deployment-commands';
 import { PushDeployments } from './application/push-deployments';
 import { SuspendedDeployments } from './application/suspended-deployments';
+import { CommitStatuses } from './application/commit-statuses';
 import { DeploymentPipeline } from './application/deployment-pipeline';
 import { ExecSessions } from './application/exec-sessions';
 import {
   ACTION_HISTORY,
   BUILD_TOKENS,
+  IMAGE_NEEDS_STORE,
   RETENTION_STORE,
+  SERVER_IMAGE_CLEANING,
   ACTION_QUEUE,
+  COMMIT_STATUS_STORE,
   DEPLOYMENT_STEPS,
   DEPLOYMENT_STORE,
   DEPLOYMENT_TRANSACTION,
@@ -42,11 +47,16 @@ import {
   VOLUME_COPIES,
   VOLUME_STORE,
 } from './application/ports';
+import { CommitStatusQueue } from './infrastructure/commit-status-queue';
+import { PrismaCommitStatusStore } from './infrastructure/prisma-commit-status.store';
 import { DeploymentQueue } from './infrastructure/deployment-queue';
 import { DeploymentWorker } from './infrastructure/deployment-worker';
 import { ImageRetention } from './application/image-retention';
 import { ImageRetentionWorker } from './infrastructure/image-retention-worker';
 import { PrismaRetentionStore } from './infrastructure/prisma-retention.store';
+import { PrismaImageNeedsStore } from './infrastructure/prisma-image-needs.store';
+import { ServerImages } from './application/server-images';
+import { ServerImagesQueue } from './infrastructure/server-images-queue';
 import { PushWorker } from './infrastructure/push-worker';
 import { PrismaDeploymentStore } from './infrastructure/prisma-deployment.store';
 import { PrismaDeploymentSteps } from './infrastructure/prisma-deployment-steps.store';
@@ -122,6 +132,7 @@ import { LegalModule } from '../legal/legal.module';
     ApplicationVolumes,
     DatabaseApplications,
     VolumeCommands,
+    OrganizationVolumes,
     { provide: VOLUME_COPIES, useExisting: AgentActions },
     VolumeRestoring,
     DeploymentPipeline,
@@ -136,6 +147,13 @@ import { LegalModule } from '../legal/legal.module';
     ImageRetention,
     ImageRetentionWorker,
     { provide: RETENTION_STORE, useClass: PrismaRetentionStore },
+    CommitStatuses,
+    CommitStatusQueue,
+    { provide: COMMIT_STATUS_STORE, useClass: PrismaCommitStatusStore },
+    { provide: IMAGE_NEEDS_STORE, useClass: PrismaImageNeedsStore },
+    ServerImages,
+    ServerImagesQueue,
+    { provide: SERVER_IMAGE_CLEANING, useExisting: ServerImagesQueue },
   ],
   exports: [
     DEPLOYMENT_STORE,
@@ -156,7 +174,9 @@ import { LegalModule } from '../legal/legal.module';
     DeploymentWorker,
     PushWorker,
     ImageRetentionWorker,
+    ServerImagesQueue,
     PrivateNetworkSetsQueue,
+    CommitStatusQueue,
   ],
 })
 export class DeploymentsModule {}

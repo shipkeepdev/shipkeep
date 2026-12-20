@@ -9,7 +9,7 @@ import {
   untracked,
 } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
-import { DOCUMENT } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 
 import { GREEN } from '../dashboard/format';
 import { MutationRunner } from '../identity/mutation-runner';
@@ -17,17 +17,42 @@ import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
 import { Brand } from '../ui/brand';
 import { T } from '../ui/i18n';
+import { ConfirmByName } from '../workspace/confirm-by-name';
 
-import { type GithubApp, GithubApi, type GithubRepositories } from './github-api';
+import {
+  type GithubApp,
+  GithubApi,
+  type GithubAppCreation,
+  type GithubRepositories,
+} from './github-api';
+import { GithubConnections } from './github-connections';
+import { GithubRepositoryList } from './github-repository-list';
+
+/** What each refusal of a replacement means here, in the words of this page. */
+const REFUSALS: Readonly<Record<string, string>> = {
+  confirmation_name_mismatch: 'This is not the name of the App.',
+  confirmation_rejected: 'The App changed meanwhile. Reload the page, then try again.',
+  github_account_invalid: 'This is not a GitHub account name.',
+};
 
 /**
  * 16 Integrations, Git sources, live for GitHub (ADR 0031): the organization's own GitHub App, created by an
- * owner through GitHub's manifest flow, and the repositories its installations reach. Other
- * sources are planned and said so, never shown as sample data.
+ * owner through GitHub's manifest flow, and the repositories its installations reach. An owner
+ * replaces it with its name typed (#844), and connects its applications again. Other sources are
+ * planned and said so, never shown as sample data.
  */
 @Component({
   selector: 'sk-github-section',
-  imports: [Brand, Icon, ReactiveFormsModule, T],
+  imports: [
+    Brand,
+    ConfirmByName,
+    GithubConnections,
+    GithubRepositoryList,
+    Icon,
+    NgTemplateOutlet,
+    ReactiveFormsModule,
+    T,
+  ],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -79,8 +104,92 @@ import { type GithubApp, GithubApi, type GithubRepositories } from './github-api
                   <a class="btn btn-sm" [href]="connected.url" rel="noopener"
                     ><sk-icon name="external-link" />{{ 'Open on GitHub' | t }}</a
                   >
+                  @if (owner()) {
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      [attr.aria-expanded]="replacing()"
+                      [disabled]="runner.busy()"
+                      (click)="replacing() ? keep() : open()"
+                    >
+                      {{ 'Replace' | t }}
+                    </button>
+                  }
                 </div>
               </div>
+
+              @if (replacing()) {
+                <div class="flex flex-col gap-3 border-t border-line2 pt-4">
+                  @if (problem(); as text) {
+                    <div class="alert max-w-[640px]" role="alert">{{ text | t }}</div>
+                  }
+                  <form
+                    [formGroup]="form"
+                    class="flex flex-col gap-3"
+                    (submit)="$event.preventDefault()"
+                  >
+                    <ng-container *ngTemplateOutlet="where" />
+                  </form>
+                  <sk-confirm-by-name
+                    [heading]="'Replace {name}?' | t: { name: connected.name }"
+                    [resourceName]="connected.name"
+                    [fieldLabel]="'The name of the App' | t"
+                    [actionLabel]="'Replace it on GitHub' | t"
+                    [busyLabel]="'Opening GitHub…' | t"
+                    [keepLabel]="'Keep it' | t"
+                    [typeLabel]="'Type its name to confirm:' | t"
+                    [busy]="runner.busy()"
+                    [blocked]="!!runner.cooldown()"
+                    (confirmed)="replace(connected, $event)"
+                    (cancelled)="keep()"
+                  >
+                    <p class="mb-2">
+                      {{
+                        'For an App deleted on GitHub, or whose key may be known to someone else. It stays in place until GitHub has created the new one; Shipkeep then erases its key and its secrets.'
+                          | t
+                      }}
+                    </p>
+                    <ul class="mb-2 flex list-disc flex-col gap-1 pl-5">
+                      <li>
+                        {{
+                          'Your applications keep running, and a build under way finishes. A deployment that still has to fetch its repository fails.'
+                            | t
+                        }}
+                      </li>
+                      @if (following(); as names) {
+                        @if (names.length) {
+                          <li>
+                            {{
+                              'These stop following their repository until you install the new App there and connect them again here:'
+                                | t
+                            }}
+                            <span class="text-fg">{{ names.join(', ') }}</span>
+                          </li>
+                        } @else {
+                          <li>{{ 'No application is deployed from a repository.' | t }}</li>
+                        }
+                      } @else {
+                        <li>
+                          {{
+                            'Applications deployed from a repository stop following it until you install the new App there and connect them again here.'
+                              | t
+                          }}
+                        </li>
+                      }
+                      <li>
+                        {{
+                          'The old App stays on your GitHub account: delete it there afterwards.'
+                            | t
+                        }}
+                      </li>
+                    </ul>
+                  </sk-confirm-by-name>
+                </div>
+              }
+
+              @if (owner()) {
+                <sk-github-connections [organizationId]="organizationId()" />
+              }
 
               <div class="border-t border-line2 pt-4">
                 <h3 class="mb-2 text-[13px] font-medium text-fg2">{{ 'Repositories' | t }}</h3>
@@ -102,30 +211,10 @@ import { type GithubApp, GithubApi, type GithubRepositories } from './github-api
                     </div>
                   }
                   @if (listing.repositories.length) {
-                    <ul class="card m-0 flex list-none flex-col p-0">
-                      @for (r of listing.repositories; track r.id) {
-                        <li
-                          class="flex flex-wrap items-center justify-between gap-3 border-t border-line2 px-[18px] py-3 first:border-t-0"
-                        >
-                          <div class="min-w-0">
-                            <div class="truncate font-mono text-[12.5px] text-fg">
-                              {{ r.fullName }}
-                            </div>
-                            <div class="mt-0.5 text-[11.5px] text-dim">
-                              {{ 'default branch {branch}' | t: { branch: r.defaultBranch } }}
-                            </div>
-                          </div>
-                          <span class="pill text-[11.5px]">{{
-                            (r.private ? 'private' : 'public') | t
-                          }}</span>
-                        </li>
-                      }
-                    </ul>
-                    @if (listing.truncated) {
-                      <p class="mt-2 text-[12px] text-mute2">
-                        {{ 'Only the first 500 repositories are listed.' | t }}
-                      </p>
-                    }
+                    <sk-github-repository-list
+                      [repositories]="listing.repositories"
+                      [truncated]="listing.truncated"
+                    />
                   } @else {
                     <div
                       class="rounded-2xl border border-dashed border-ctl p-6 text-center text-[13px] text-mute2"
@@ -163,34 +252,7 @@ import { type GithubApp, GithubApi, type GithubRepositories } from './github-api
                   <div class="alert" role="alert">{{ problem | t }}</div>
                 }
                 <form [formGroup]="form" (ngSubmit)="create()" class="flex flex-col gap-3">
-                  <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
-                    <legend class="mb-1 text-[12.5px] text-mute2">
-                      {{ 'Where GitHub creates the App' | t }}
-                    </legend>
-                    <label class="flex items-center gap-2 text-[13px]">
-                      <input type="radio" formControlName="owner" value="user" />
-                      {{ 'My GitHub account' | t }}
-                    </label>
-                    <label class="flex items-center gap-2 text-[13px]">
-                      <input type="radio" formControlName="owner" value="organization" />
-                      {{ 'A GitHub organization' | t }}
-                    </label>
-                  </fieldset>
-                  @if (form.controls.owner.value === 'organization') {
-                    <div class="flex flex-col gap-1">
-                      <label for="github-organization" class="text-[12.5px] text-mute2">{{
-                        'GitHub organization' | t
-                      }}</label>
-                      <input
-                        id="github-organization"
-                        class="input max-w-xs font-mono text-[12.5px]"
-                        formControlName="githubOrganization"
-                        autocomplete="off"
-                        spellcheck="false"
-                        maxlength="39"
-                      />
-                    </div>
-                  }
+                  <ng-container *ngTemplateOutlet="where" />
                   <div>
                     <button
                       class="btn btn-primary"
@@ -214,6 +276,37 @@ import { type GithubApp, GithubApi, type GithubRepositories } from './github-api
         }
       </section>
 
+      <ng-template #where [formGroup]="form">
+        <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
+          <legend class="mb-1 text-[12.5px] text-mute2">
+            {{ 'Where GitHub creates the App' | t }}
+          </legend>
+          <label class="flex items-center gap-2 text-[13px]">
+            <input type="radio" formControlName="owner" value="user" />
+            {{ 'My GitHub account' | t }}
+          </label>
+          <label class="flex items-center gap-2 text-[13px]">
+            <input type="radio" formControlName="owner" value="organization" />
+            {{ 'A GitHub organization' | t }}
+          </label>
+        </fieldset>
+        @if (form.controls.owner.value === 'organization') {
+          <div class="flex flex-col gap-1">
+            <label for="github-organization" class="text-[12.5px] text-mute2">{{
+              'GitHub organization' | t
+            }}</label>
+            <input
+              id="github-organization"
+              class="input max-w-xs font-mono text-[12.5px]"
+              formControlName="githubOrganization"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="39"
+            />
+          </div>
+        }
+      </ng-template>
+
       <div class="note text-[12px] text-mute2">
         <sk-icon name="info-circle" class="text-[15px]" />
         <span>{{ 'GitLab, Gitea and Bitbucket are planned.' | t }}</span>
@@ -236,6 +329,12 @@ export class GithubSection {
   protected readonly repositories = signal<GithubRepositories | null>(null);
   protected readonly reposUnread = signal(false);
   protected readonly owner = computed(() => this.shell.role() === 'owner');
+  protected readonly replacing = signal(false);
+  /** The applications deployed from a repository, by name; null while they are not known. */
+  protected readonly following = signal<readonly string[] | null>(null);
+  protected readonly problem = computed(
+    () => REFUSALS[this.runner.problemCode() ?? ''] ?? this.runner.problem(),
+  );
   protected readonly form = new FormGroup({
     owner: new FormControl<'user' | 'organization'>('user', { nonNullable: true }),
     githubOrganization: new FormControl('', { nonNullable: true }),
@@ -249,6 +348,7 @@ export class GithubSection {
         this.app.set(null);
         this.loaded.set(false);
         this.repositories.set(null);
+        this.keep();
         void this.load();
       });
     });
@@ -292,16 +392,54 @@ export class GithubSection {
    * reads the manifest from a form field, never from a URL.
    */
   protected async create(): Promise<void> {
-    const { owner, githubOrganization } = this.form.getRawValue();
-    const body =
-      owner === 'organization'
-        ? { owner, githubOrganization: githubOrganization.trim() }
-        : { owner };
+    const body = this.where();
     const outcome = await this.runner.run(body, () =>
       this.api.startManifest(this.organizationId(), body),
     );
-    if (!outcome.ok) return;
-    const target = new URL(outcome.value.url);
+    if (outcome.ok) this.leave(outcome.value);
+  }
+
+  /** Opens the replacement, and names the applications it concerns. */
+  protected open(): void {
+    this.runner.reset();
+    this.replacing.set(true);
+    this.following.set(null);
+    const organizationId = this.organizationId();
+    this.api.connections(organizationId).then(
+      ({ items, truncated }) => {
+        // A list cut short would name some as if they were all.
+        if (organizationId === this.organizationId() && !truncated)
+          this.following.set(items.map((item) => item.name));
+      },
+      () => undefined,
+    );
+  }
+
+  protected keep(): void {
+    this.replacing.set(false);
+    this.runner.reset();
+  }
+
+  /** The same flow as a first App, once its name is confirmed: the App in place stays until then. */
+  protected async replace(app: GithubApp, name: string): Promise<void> {
+    const where = this.where();
+    if (this.runner.restartRequired()) this.runner.reset();
+    const outcome = await this.runner.run({ replace: app.appId, ...where }, () =>
+      this.api.startReplacement(this.organizationId(), app, name, where),
+    );
+    if (outcome.ok) this.leave(outcome.value);
+  }
+
+  private where() {
+    const { owner, githubOrganization } = this.form.getRawValue();
+    return owner === 'organization'
+      ? { owner, githubOrganization: githubOrganization.trim() }
+      : { owner };
+  }
+
+  /** Posts the manifest to GitHub: the browser leaves with it. */
+  private leave(creation: GithubAppCreation): void {
+    const target = new URL(creation.url);
     // Only GitHub: the form leaves the control plane, and the CSP allows no other target.
     if (target.origin !== 'https://github.com') return;
     const form = this.document.createElement('form');
@@ -310,7 +448,7 @@ export class GithubSection {
     const field = this.document.createElement('input');
     field.type = 'hidden';
     field.name = 'manifest';
-    field.value = outcome.value.manifest;
+    field.value = creation.manifest;
     form.append(field);
     this.document.body.append(form);
     form.submit();

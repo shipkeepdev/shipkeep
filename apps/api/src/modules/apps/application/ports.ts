@@ -69,6 +69,16 @@ export interface WriteFence {
 /** Where a Git application's configuration is read, without its name, which GitHub gives. */
 export type RepositoryLocation = Omit<ApplicationRepository, 'fullName' | 'commitSha'>;
 
+/** The state of a deployment, as GitHub shows it on its commit (#845). */
+export interface ShownStatus {
+  readonly commitSha: string;
+  readonly state: 'pending' | 'success' | 'failure' | 'error';
+  /** GitHub shows the last status it received for each of these names. */
+  readonly context: string;
+  readonly description: string;
+  readonly url: string;
+}
+
 export const REPOSITORY_SOURCE = Symbol('RepositorySource');
 /**
  * Reads a Git application's configuration from its repository, through the organization's
@@ -135,6 +145,30 @@ export interface RepositorySource {
    * could not be asked. A token not revoked still expires within the hour.
    */
   revoke(token: Secret): Promise<boolean>;
+  /**
+   * Shows a status on a commit, with a token that writes that repository's statuses and nothing
+   * else, revoked once used (#845). False when GitHub does not take it, whatever is sent: the App
+   * may not write statuses there, or GitHub does not have the commit. Refused when the installation
+   * is gone; throws when GitHub cannot be reached.
+   */
+  showStatus(
+    organizationId: string,
+    location: Pick<RepositoryLocation, 'installationId' | 'repositoryId'>,
+    status: ShownStatus,
+  ): Promise<boolean>;
+  /**
+   * The installations of the organization's App in place now, not suspended, oldest first: an
+   * application reached through another one is not connected any more (#844).
+   */
+  installations(organizationId: string): Promise<number[]>;
+  /**
+   * The installation that reaches a repository now, as GitHub answers for each, with the
+   * repository's current name. Refused when none does.
+   */
+  locate(
+    organizationId: string,
+    repositoryId: number,
+  ): Promise<{ readonly installationId: number; readonly fullName: string }>;
 }
 
 /** A Git application a push may deploy, and whether a push may deploy it by itself (SPEC 7). */
@@ -154,6 +188,19 @@ export interface RepositoryFollower {
   readonly application: Application;
   /** In a protected environment, a push changes the configuration and deploys nothing. */
   readonly protectedEnvironment: boolean;
+}
+
+/** A Git application with where it lives and the repository it follows (#844). */
+export interface ConnectedApplication {
+  readonly id: string;
+  readonly name: string;
+  readonly projectId: string;
+  readonly projectName: string;
+  readonly environmentId: string;
+  readonly environmentName: string;
+  readonly repository: string;
+  readonly branch: string;
+  readonly installationId: number;
 }
 
 export const APPLICATION_STORE = Symbol('ApplicationStore');
@@ -199,6 +246,20 @@ export interface ApplicationStore {
     push: { installationId: number; repositoryId: number; branch: string },
     page?: FollowerPage,
   ): Promise<Application[]>;
+  /**
+   * The organization's Git applications, at most 500: those reached through none of `installations`
+   * first, then by project, environment and name.
+   */
+  connections(
+    organizationId: string,
+    installations: readonly number[],
+  ): Promise<{ items: ConnectedApplication[]; truncated: boolean }>;
+  /** Changes the installation a Git application is reached through. The caller holds its lock. */
+  connect(
+    application: Application & { readonly repository: ApplicationRepository },
+    to: { readonly installationId: number; readonly fullName: string },
+    now: Date,
+  ): Promise<Application>;
   /** A Git application by id, with whether its environment is protected now. */
   follower(organizationId: string, applicationId: string): Promise<RepositoryFollower | undefined>;
   /** The application by id within its organization, wherever it lives (confirmation targets). */

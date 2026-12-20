@@ -54,9 +54,9 @@ flowchart TB
 
 ### The control plane node
 
-- The server that hosts the control plane is always an enrolled node: `control-plane-only` on its own machine, `control-plane` on one machine that also runs applications (ADR 0028). Docker Compose runs its containers (API, PostgreSQL, registry, VictoriaLogs, VictoriaMetrics); its agent will upgrade them (ADR 0028, `UpgradeControlPlane`, not built yet).
+- The server that hosts the control plane is always an enrolled node: `control-plane-only` on its own machine, `control-plane` on one machine that also runs applications (ADR 0028). Docker Compose runs its containers (API, PostgreSQL, registry, VictoriaLogs, VictoriaMetrics); its agent hands a verified release to the service of that machine that upgrades them (ADR 0028, `UpgradeControlPlane`).
 - Builds run on the server that will run the application, never on a control-plane-only machine, and push to the control plane's registry on its public name (ADR 0030). The private network moves the registry and the observability stack onto WireGuard once it exists (M4.1).
-- Control plane maintenance (database backups, upgrades) runs through typed agent actions on that node (`DumpDatabase`, `UpgradeControlPlane`). The NestJS process never spawns processes.
+- Control plane maintenance runs on that machine, outside the control plane: `backup.sh` for its backups and restores (ADR 0026), `upgrade.sh` for its upgrades, which an owner can ask for through the agent (`UpgradeControlPlane`, ADR 0028). The NestJS process never spawns processes.
 - Today the control plane runs with Docker Compose, on its own machine or on a machine that is also a server (ADR 0021). In the second form the server's Caddy owns ports 80 and 443 and the agent keeps the control plane's route, first among the routes, from its own configuration; the control plane listens on loopback, its containers run in `shipkeep-controlplane.slice` and applications in `shipkeep-workloads.slice`, and placement leaves the reservation free.
 - Every machine of the control plane runs an agent (ADR 0028), whose role the installer writes in its local configuration (`node.role`) and the agent reports with its facts (`NodeFacts.role`). The single machine is `control-plane`. A machine that runs the control plane alone is `control-plane-only`: its agent has no Caddy, egress proxy or workload slice of its own, refuses every action but `CollectFacts` and `UpgradeAgent`, and placement never puts an application there. An agent that predates roles reports none and counts as a server.
 
@@ -114,11 +114,11 @@ flowchart TB
 
 ### 5. Control plane upgrade
 
-ADR 0028 holds the design. `upgrade.sh` of a release's bundle runs it on the control plane's machine: by hand, or, once `UpgradeControlPlane` is built, for an owner who asks in the interface.
+ADR 0028 holds the design. `upgrade.sh` of a release's bundle sets up a service on the control plane's machine, which upgrades: asked by hand, or through this machine's agent (`UpgradeControlPlane`) for an owner who asks in the interface.
 
 1. It pulls the new images while everything runs, then stops the control plane and copies its database inside PostgreSQL.
 2. It starts the new release on hold: the migrations run, and the control plane checks itself without serving anyone or sending anything to a server.
-3. It opens the release, or puts the copy and the files of before back, and starts the previous one.
+3. It opens the release, or puts the copy and the files of before back, and starts the previous one. Once a release is open, nothing is taken back by itself: people may have written to it. Within 7 days, an operator can still ask for the release and the data of before.
 4. Agents are upgraded afterwards with `UpgradeAgent`, one node at a time, never during an active deployment on that node.
 
 ## What we take from the best
