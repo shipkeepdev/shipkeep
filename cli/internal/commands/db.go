@@ -36,6 +36,7 @@ type database struct {
 	} `json:"update"`
 	// What did not hold while the database went on running.
 	UpdateFailure   *string `json:"updateFailure"`
+	ResizeFailure   *string `json:"resizeFailure"`
 	RotationFailure *string `json:"rotationFailure"`
 	// RotationWaits: its engine changes no password while a backup reads it.
 	RotationWaits     bool   `json:"rotationWaits"`
@@ -79,7 +80,7 @@ func (a *App) db(ctx context.Context, args []string) error {
 		return a.dbList(ctx, rest)
 	case "engines":
 		return a.dbEngines(ctx, rest)
-	case "create", "show", "start", "stop", "restart", "update", "rotate-password", "delete":
+	case "create", "show", "start", "stop", "restart", "update", "resize", "rotate-password", "delete":
 		if len(rest) == 0 {
 			_, _ = fmt.Fprintf(a.Err, "shipkeep db %s needs a DATABASE, its name\n", command)
 			return errUsage
@@ -93,6 +94,8 @@ func (a *App) db(ctx context.Context, args []string) error {
 			return a.dbCreate(ctx, name, rest[1:])
 		case "show":
 			return a.dbShow(ctx, name, rest[1:])
+		case "resize":
+			return a.dbResize(ctx, name, rest[1:])
 		case "delete":
 			return a.dbDelete(ctx, name, rest[1:])
 		default:
@@ -209,12 +212,13 @@ func (a *App) dbCreate(ctx context.Context, name string, args []string) error {
 // returns what reads them: what is left out is left to the control plane.
 func describedBy(set *flag.FlagSet, newest, cores, bytes, stored, place string) func() (map[string]any, error) {
 	version := set.String("version", "", "version of the engine, such as 18 or 8.4; by default "+newest)
-	cpu := set.String("cpu", "", "CPU limit, such as 500m or 2; by default "+cores)
-	memory := set.String("memory", "", "memory limit, such as 512Mi or 4Gi; by default "+bytes)
-	disk := set.String("disk", "", "what its server keeps for its data, such as 20Gi; by default "+stored)
+	readSize := sizedBy(set, cores, bytes, stored)
 	server := set.String("server", "", "server ID; by default "+place)
 	return func() (map[string]any, error) {
-		body := map[string]any{}
+		body, err := readSize()
+		if err != nil {
+			return nil, err
+		}
 		if *version != "" {
 			if !engineVersion.MatchString(*version) {
 				return nil, errors.New("--version is a number, such as 18 or 8.4")
@@ -227,6 +231,17 @@ func describedBy(set *flag.FlagSet, newest, cores, bytes, stored, place string) 
 			}
 			body["serverId"] = *server
 		}
+		return body, nil
+	}
+}
+
+// sizedBy adds the flags that say how large a database is, and returns what reads them.
+func sizedBy(set *flag.FlagSet, cores, bytes, stored string) func() (map[string]any, error) {
+	cpu := set.String("cpu", "", "CPU limit, such as 500m or 2; by default "+cores)
+	memory := set.String("memory", "", "memory limit, such as 512Mi or 4Gi; by default "+bytes)
+	disk := set.String("disk", "", "what its server keeps for its data, such as 20Gi; by default "+stored)
+	return func() (map[string]any, error) {
+		body := map[string]any{}
 		for _, amount := range []struct {
 			flag, value, key string
 			read             func(string) (int64, bool)
@@ -273,6 +288,9 @@ func (a *App) dbShow(ctx context.Context, name string, args []string) error {
 	}
 	if found.UpdateFailure != nil {
 		_, _ = fmt.Fprintf(table, "Last update\tundone: %s\n", client.Clean(*found.UpdateFailure))
+	}
+	if found.ResizeFailure != nil {
+		_, _ = fmt.Fprintf(table, "Last resize\tundone: %s\n", client.Clean(*found.ResizeFailure))
 	}
 	if found.RotationFailure != nil {
 		_, _ = fmt.Fprintf(table, "Last password change\t%s\n", client.Clean(*found.RotationFailure))
@@ -344,6 +362,54 @@ func (a *App) dbOperate(ctx context.Context, operation, name string, args []stri
 	case operation == "rotate-password" && ended.RotationFailure != nil:
 		return errors.New(client.Clean(*ended.RotationFailure))
 	}
+	return nil
+}
+
+// dbResize gives a database another size. One that runs is made again with its new CPU and memory, and
+// comes back as it was when it does not run so. The size of the disk changes at once.
+func (a *App) dbResize(ctx context.Context, name string, args []string) error {
+	set := a.flags("db resize")
+	where := a.targetFlags(set)
+	readSize := sizedBy(set, "as it is", "as it is", "as it is")
+	noWait, timeout := a.dbWaitFlags(set)
+	if err := parse(set, args); err != nil {
+		return err
+	}
+	size, err := readSize()
+	if err != nil {
+		return err
+	}
+	if len(size) == 0 {
+		return errors.New("give at least one of --cpu, --memory and --disk")
+	}
+	api, path, err := a.reach(where)
+	if err != nil {
+		return err
+	}
+	found, err := findDatabase(ctx, api, path, name)
+	if err != nil {
+		return err
+	}
+	var ended database
+	if err := api.Do(ctx, "POST", path+"/databases/"+found.ID+"/resize", size, &ended); err != nil {
+		return err
+	}
+	// Any other state was there before: nothing is under way, even when its last operation failed.
+	if ended.State == "resizing" {
+		ended, err = a.followDatabase(ctx, api, path, ended, *noWait, *timeout)
+		if err != nil || *noWait {
+			return err
+		}
+		if ended.ResizeFailure != nil {
+			return fmt.Errorf("the resize was undone, and the database has its previous size: %s", client.Clean(*ended.ResizeFailure))
+		}
+	}
+	next := ""
+	if ended.State != "running" {
+		next = ", from its next start on"
+	}
+	_, _ = fmt.Fprintf(a.Out, "Database %s: %dm of CPU, %s of memory and %s of disk%s\n",
+		name, ended.CPUMillis, binarySize(ended.MemoryBytes), binarySize(ended.DiskBytes), next)
 	return nil
 }
 
