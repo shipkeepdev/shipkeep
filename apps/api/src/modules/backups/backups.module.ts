@@ -28,6 +28,7 @@ import { BackupSources } from './application/backup-sources';
 import { BackupTargetCommands } from './application/backup-target-commands';
 import { BackupTargetConfirmation } from './application/backup-target-confirmation';
 import { BackupUploads } from './application/backup-uploads';
+import { RestoreTests } from './application/restore-tests';
 import { VolumeRestores } from './application/volume-restores';
 import { VolumeSchedules } from './application/volume-schedules';
 import {
@@ -42,6 +43,7 @@ import {
   BACKUP_TRANSACTION,
   BACKUP_WAKER,
   RESTORE_STORE,
+  RESTORE_TEST_STORE,
 } from './application/ports';
 import { generateBackupKeys } from './infrastructure/age-keys';
 import { BackupQueue } from './infrastructure/backup-queue';
@@ -52,6 +54,7 @@ import { PrismaBackupScheduleStore } from './infrastructure/prisma-backup-schedu
 import { PrismaBackupStore } from './infrastructure/prisma-backup.store';
 import { PrismaBackupTargetStore } from './infrastructure/prisma-backup-target.store';
 import { PrismaRestoreStore } from './infrastructure/prisma-restore.store';
+import { PrismaRestoreTestStore } from './infrastructure/prisma-restore-test.store';
 import { S3BackupStorage } from './infrastructure/s3-backup-storage';
 import { S3TargetTester } from './infrastructure/s3-target-tester';
 import { BackupController } from './interface/backup.controller';
@@ -116,7 +119,9 @@ const COMPLETION_MS = 5 * 60_000;
     BackupUploads,
     { provide: BACKUP_STORE, useClass: PrismaBackupStore },
     { provide: RESTORE_STORE, useClass: PrismaRestoreStore },
+    { provide: RESTORE_TEST_STORE, useClass: PrismaRestoreTestStore },
     BackupRestores,
+    RestoreTests,
     VolumeRestores,
     { provide: BACKUP_ACTIONS, useExisting: AgentActions },
     BackupQueue,

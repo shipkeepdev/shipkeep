@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -18,6 +19,8 @@ import type { BackupView } from '../application/backup-commands';
 import { SCHEDULE_KEEP } from '../domain/backup-schedule';
 import { BACKUP_RETENTIONS } from '../domain/backup-target';
 import { BACKUP_FAILURES, BACKUP_STATES, BACKUP_SUBJECTS, failureText } from '../domain/backup';
+
+import { RestoreTestDto, restoreTestDto } from './restore-test.dto';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const given = (_object: unknown, value: unknown) => value !== undefined;
@@ -79,6 +82,13 @@ export class SetBackupScheduleDto {
   @Min(SCHEDULE_KEEP.min)
   @Max(SCHEDULE_KEEP.max)
   keep?: number;
+  @ApiPropertyOptional({
+    description:
+      'Restores one of its good backups into a scratch database every week, on the same server, to see that it comes back. It reads the whole archive from the bucket, which some storages charge for. Left out, it stays as it is: off for a new schedule.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  restoreTests?: boolean;
 }
 
 export class BackupFailureDto {
@@ -187,6 +197,12 @@ export class BackupDto {
     description: 'SHA-256 of the archive as its server sent it, encrypted.',
   })
   sha256!: string | null;
+  @ApiProperty({
+    type: RestoreTestDto,
+    nullable: true,
+    description: 'Its restore test. Null when it had none, as every backup of a volume.',
+  })
+  restoreTest!: RestoreTestDto | null;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) endedAt!: string | null;
 }
@@ -230,6 +246,7 @@ export function backupDto(backup: BackupView): BackupDto {
     },
     sizeBytes: backup.sizeBytes,
     sha256: backup.sha256,
+    restoreTest: backup.restoreTest && restoreTestDto(backup.restoreTest),
     createdAt: backup.createdAt.toISOString(),
     endedAt: backup.endedAt?.toISOString() ?? null,
   };
