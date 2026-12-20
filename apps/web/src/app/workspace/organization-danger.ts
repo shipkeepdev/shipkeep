@@ -16,7 +16,9 @@ import { AccessApi, type Member, type Proof } from '../access/access-api';
 import { IdentityRequestError } from '../identity/identity-api';
 import { ReauthForm, reauthControls } from '../access/reauth-form';
 import { type TransferTargetPage, TransferTargets } from '../access/transfer-targets';
+import { type BackupTarget, BackupTargetsApi } from '../integrations/backup-targets-api';
 import { I18n, T } from '../ui/i18n';
+import { ScrollRegion } from '../ui/scroll-region';
 
 import { ShellContext } from '../shell/shell-context';
 
@@ -35,7 +37,7 @@ type DeletionStep = 'idle' | 'confirm' | 'delete' | 'cancel';
  */
 @Component({
   selector: 'sk-organization-danger',
-  imports: [ConfirmByName, ReactiveFormsModule, ReauthForm, RouterLink, T],
+  imports: [ConfirmByName, ReactiveFormsModule, ReauthForm, RouterLink, ScrollRegion, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-3.5' },
   template: `
@@ -246,14 +248,55 @@ type DeletionStep = 'idle' | 'confirm' | 'delete' | 'cancel';
               [fieldLabel]="i18n.t('The organization’s slug')"
               [actionLabel]="i18n.t('Continue')"
               [busyLabel]="i18n.t('Working…')"
-              [typeLabel]="
-                i18n.t(
-                  'Its projects, applications, secrets, images, logs, metrics and audit log are erased with it. Type its slug to confirm:'
-                )
-              "
+              [typeLabel]="i18n.t('Type its slug to confirm:')"
+              [blocked]="storages() === null"
               (confirmed)="deletionConfirmed($event)"
               (cancelled)="closeDeletion()"
-            />
+            >
+              @let kept = storages();
+              <p class="mb-2">
+                {{
+                  'Its projects, applications, secrets, images, logs, metrics and audit log are erased with it.'
+                    | t
+                }}
+              </p>
+              @if (kept === null) {
+                <p class="mb-2" role="status">{{ 'Reading its backup storages…' | t }}</p>
+              } @else if (kept === 'unread') {
+                <p class="mb-2 text-amber" role="alert">
+                  {{
+                    'Its backup storages could not be read. If it has one, the backups stay in its bucket, and once the organization is erased, only its recovery key opens them.'
+                      | t
+                  }}
+                </p>
+              } @else if (kept.length) {
+                <p>
+                  {{
+                    'Its backups stay in the buckets of these storages. Once the organization is erased, only the recovery key of each storage opens them:'
+                      | t
+                  }}
+                </p>
+                <div
+                  class="my-2.5 max-h-[200px] overflow-y-auto rounded-xl border border-line px-3.5 py-3 text-[12.5px]"
+                  [skScrollRegion]="'Backup storages' | t"
+                >
+                  <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+                    @for (storage of kept; track storage.id) {
+                      <li class="wrap-anywhere text-fg2">
+                        {{ storage.name }} ·
+                        <span class="font-mono text-[12px]">{{ storage.bucket }}</span>
+                      </li>
+                    }
+                  </ul>
+                </div>
+                <p class="mb-2 text-amber">
+                  {{
+                    'Each key was shown once, when its storage was added. Without it, these backups are lost for good.'
+                      | t
+                  }}
+                </p>
+              }
+            </sk-confirm-by-name>
           </div>
         }
         @if (deletionStep() === 'delete') {
@@ -300,6 +343,7 @@ export class OrganizationDanger {
   protected readonly i18n = inject(I18n);
   private readonly targets = inject(TransferTargets);
   private readonly api = inject(AccessApi);
+  private readonly backupTargets = inject(BackupTargetsApi);
   private readonly shell = inject(ShellContext);
   readonly organizationId = input.required<string>();
   protected readonly owner = computed(() => this.shell.role() === 'owner');
@@ -322,6 +366,8 @@ export class OrganizationDanger {
   protected readonly deletionStep = signal<DeletionStep>('idle');
   /** The servers still enrolled, when the server refused the deletion for them. */
   protected readonly servers = signal<number | null>(null);
+  /** Where its backups are, which outlive it; null until that is known. */
+  protected readonly storages = signal<readonly BackupTarget[] | 'unread' | null>(null);
   protected readonly deleteForm = new FormGroup(reauthControls());
   protected readonly cancelForm = new FormGroup(reauthControls());
   protected readonly exporting = signal(false);
@@ -389,6 +435,15 @@ export class OrganizationDanger {
     this.closeDeletion();
     this.notice.set(null);
     this.deletionStep.set(step);
+    if (step === 'confirm') void this.readStorages();
+  }
+
+  /** The erasure takes the keys that open its backups: each storage is named first (ADR 0038). */
+  private async readStorages(): Promise<void> {
+    const organizationId = this.organizationId();
+    this.storages.set(null);
+    const found = await this.backupTargets.targets(organizationId).catch(() => 'unread' as const);
+    if (organizationId === this.organizationId()) this.storages.set(found);
   }
 
   protected closeDeletion(): void {

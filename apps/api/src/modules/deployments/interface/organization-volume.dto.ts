@@ -104,6 +104,14 @@ export class OrganizationVolumeListDto {
   items!: OrganizationVolumeDto[];
   @ApiProperty({ description: 'True when there are more than listed.' }) truncated!: boolean;
 }
+export class ApplicationVolumeListDto {
+  @ApiProperty({
+    type: [OrganizationVolumeDto],
+    description: 'Those this account may read, the ones whose backups are late first, at most 200.',
+  })
+  items!: OrganizationVolumeDto[];
+  @ApiProperty({ description: 'True when there are more than listed.' }) truncated!: boolean;
+}
 
 export function organizationVolumeDto(volume: OwnedVolume): OrganizationVolumeDto {
   return Object.assign(volumeDto(volume), {

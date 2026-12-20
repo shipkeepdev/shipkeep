@@ -166,6 +166,55 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
     ]);
   });
 
+  it('proposes a last backup of what it replaces, and waits for it', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const ended = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    stored[uploads.id] = [of('u2', uploads, { endedAt: ended(30) }), of('u1', uploads)];
+    stored['v2'] = [];
+    const panel = await open(of('u1', uploads));
+    await panel.write('volume-restore-name', 'web');
+    expect(panel.text()).toContain('Last good backup of uploads: 30 h ago.');
+    // What stays as it is loses nothing.
+    expect(panel.text()).not.toContain('cache was never backed up');
+    const going = of('u3', uploads, { state: 'copying', endedAt: null });
+    stored[uploads.id] = [going, ...stored[uploads.id]];
+    await panel.press('Back it up first');
+    expect(sent).toEqual([[uploads.id, undefined]]);
+    expect(panel.text()).toContain('The restore can be asked once it has ended.');
+    expect(panel.find('Back it up first')).toBeUndefined();
+    expect(panel.find('Restore in place')?.disabled).toBe(true);
+    stored[uploads.id] = [
+      { ...going, state: 'succeeded', endedAt: ended(0) },
+      ...stored[uploads.id].slice(1),
+    ];
+    vi.advanceTimersByTime(3000);
+    await panel.settle();
+    expect(panel.text()).toContain('Last good backup of uploads: just now.');
+    // The backup chosen is still the one that is restored.
+    await panel.press('Restore in place');
+    expect(sent.at(-1)?.[2]).toEqual({ volumes: [{ name: 'uploads', backupId: 'u1' }] });
+  });
+
+  it('offers it for each volume of an app that moves, and none its server cannot make', async () => {
+    const panel = await open(null);
+    await panel.write('volume-restore-server', 's2');
+    expect(panel.text()).toContain('Last good backup of uploads');
+    expect(panel.text()).toContain('Last good backup of cache');
+    await panel.press('Back them up first');
+    expect(sent).toEqual([
+      [uploads.id, undefined],
+      ['v2', undefined],
+    ]);
+    await panel.set({
+      volumes: [
+        { ...uploads, serverRemoved: true },
+        { ...cache, serverRemoved: true },
+      ],
+    });
+    expect(panel.text()).not.toContain('Last good backup of');
+    expect(panel.find('Back them up first')).toBeUndefined();
+  });
+
   it('moves the app with a backup of every volume, and names the domains to point at it', async () => {
     const panel = await open(null);
     expect(panel.root.querySelector('h3')?.textContent).toContain('Move to another server');

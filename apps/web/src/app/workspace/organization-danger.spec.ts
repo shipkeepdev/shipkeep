@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 
 import { AccessApi, type Member, type OrganizationRole } from '../access/access-api';
 import { IdentityRequestError } from '../identity/identity-api';
+import { type BackupTarget, BackupTargetsApi } from '../integrations/backup-targets-api';
 import { ShellContext } from '../shell/shell-context';
 import { I18n } from '../ui/i18n';
 
@@ -42,6 +43,7 @@ describe('organization danger zone', () => {
         Promise.resolve('{"type":"export"}\n'),
       ),
     };
+    const storages = { targets: vi.fn<BackupTargetsApi['targets']>(() => Promise.resolve([])) };
     const shell = {
       role: signal<OrganizationRole | null>(role),
       organization: signal({ id: ORG, name: 'Acme', slug: 'acme' }),
@@ -52,6 +54,7 @@ describe('organization danger zone', () => {
       providers: [
         provideRouter([]),
         { provide: AccessApi, useValue: api },
+        { provide: BackupTargetsApi, useValue: storages },
         { provide: ShellContext, useValue: shell },
       ],
     });
@@ -69,7 +72,7 @@ describe('organization danger zone', () => {
       await fixture.whenStable();
       fixture.detectChanges();
     };
-    return { api, shell, fixture, element, button, settle };
+    return { api, storages, shell, fixture, element, button, settle };
   }
 
   it('hands ownership to the chosen admin under a fresh password, then refreshes the role', async () => {
@@ -199,6 +202,69 @@ describe('organization danger zone', () => {
     expect(element.textContent).toContain('Cancel the deletion');
     // Ownership cannot be handed over any more.
     expect(button('Transfer')).toBeUndefined();
+  });
+
+  describe('what stays of its backups (ADR 0038, section 8)', () => {
+    const target = (name: string, bucket: string) => ({ id: name, name, bucket }) as BackupTarget;
+    const dialog = (element: HTMLElement) => element.querySelector('[role=alertdialog]');
+    const words = (element: HTMLElement) =>
+      (dialog(element)?.textContent ?? '').replace(/\s+/g, ' ');
+    async function ask(page: Awaited<ReturnType<typeof render>>) {
+      page.button('Delete').click();
+      await page.settle();
+      await page.settle();
+      const name = page.element.querySelector('#confirm-name') as HTMLInputElement;
+      name.value = 'acme';
+      name.dispatchEvent(new Event('input'));
+      await page.settle();
+    }
+
+    it('names each storage before the password is asked, and what opens its backups', async () => {
+      const page = await render('owner', []);
+      page.storages.targets.mockResolvedValue([
+        target('backups-par', 'acme-backups'),
+        target('archive', 'acme-archive'),
+      ]);
+      await ask(page);
+      expect(page.storages.targets).toHaveBeenCalledWith(ORG);
+      expect(page.element.querySelector('input[type=password]')).toBeNull();
+      expect(words(page.element)).toContain('only the recovery key of each storage opens them');
+      expect(words(page.element)).toContain('Without it, these backups are lost for good');
+      expect(
+        [...(dialog(page.element)?.querySelectorAll('li') ?? [])].map((item) =>
+          item.textContent.replace(/\s+/g, ' ').trim(),
+        ),
+      ).toEqual(['backups-par · acme-backups', 'archive · acme-archive']);
+      expect(page.button('Continue').disabled).toBe(false);
+    });
+
+    it('says nothing of backups when it has no storage', async () => {
+      const page = await render('owner', []);
+      await ask(page);
+      expect(words(page.element)).toContain('are erased with it');
+      expect(words(page.element)).not.toContain('recovery key');
+      expect(page.button('Continue').disabled).toBe(false);
+    });
+
+    it('lets nobody go on before it is known, and says so when it cannot be', async () => {
+      const page = await render('owner', []);
+      let fail: (error: Error) => void = () => undefined;
+      page.storages.targets.mockReturnValue(
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+      );
+      await ask(page);
+      expect(page.button('Continue').disabled).toBe(true);
+      fail(new Error('down'));
+      await page.settle();
+      await page.settle();
+      expect(dialog(page.element)?.querySelector('[role=alert]')?.textContent).toContain(
+        'could not be read',
+      );
+      expect(words(page.element)).toContain('only its recovery key opens them');
+      expect(page.button('Continue').disabled).toBe(false);
+    });
   });
 
   it('says how many servers keep the organization from being deleted', async () => {
