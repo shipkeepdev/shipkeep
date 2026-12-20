@@ -3,7 +3,8 @@ import { Injectable } from '@nestjs/common';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { LeftBehind } from '../../deployments/domain/databases';
 import type { DatabasePlaces, LeavingContainer } from '../application/ports';
-import { type Database, DATABASE_PORT, type DatabasePlace, VOLUME_NAME } from '../domain/database';
+import { type Database, type DatabasePlace, VOLUME_NAME } from '../domain/database';
+import { engineRuntime } from '../domain/engine-runtime';
 
 /** Where the containers and the volumes of a database are, beside the place it is served from. */
 @Injectable()
@@ -28,7 +29,7 @@ export class PrismaDatabasePlaces implements DatabasePlaces {
         nodeId,
         replica: 0,
         container: place.container,
-        port: DATABASE_PORT,
+        port: engineRuntime(database.engine).port,
         cpuMillis: database.cpuMillis,
         memoryBytes: BigInt(database.memoryBytes),
         state: 'beside',

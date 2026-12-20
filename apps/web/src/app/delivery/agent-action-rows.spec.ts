@@ -148,6 +148,7 @@ describe('agent action rows', () => {
   it('says why a backup failed, in French too (ADR 0038)', () => {
     const labels = {
       dump_failed: 'dump failed',
+      dump_view_broken: 'a view of the database is broken',
       copy_interrupted: 'interrupted by a stop of the agent',
       storage_refused: 'storage refused the backup',
       storage_full: 'no space in the bucket',
@@ -158,6 +159,7 @@ describe('agent action rows', () => {
       transfer_refused: 'backup no longer expected',
       archive_too_large: 'backup too large',
       restore_failed: 'restore failed',
+      out_of_memory: 'database out of memory',
       restore_denied: 'backup needs the administrator',
       database_not_empty: 'database not empty',
       archive_missing: 'archive not in the bucket',
@@ -169,6 +171,7 @@ describe('agent action rows', () => {
       archive_unsafe: 'unsafe archive',
       pause_failed: 'container not paused',
       pause_too_long: 'pause too long',
+      scratch_refused: 'not a scratch volume',
     } as const;
     for (const [reason, label] of Object.entries(labels)) {
       const row = agentActionRow({

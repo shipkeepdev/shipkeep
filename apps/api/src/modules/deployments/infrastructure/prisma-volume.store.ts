@@ -3,8 +3,7 @@ import { Injectable } from '@nestjs/common';
 import type { AgentAction, Volume } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import { COPYING } from '../../backups/domain/backup';
-import { type BackupsRow, backupsOf } from '../../backups/domain/backups-row';
-import type { DatabaseBackups } from '../../data/application/ports';
+import { type BackupStanding, type BackupsRow, backupsOf } from '../../backups/domain/backups-row';
 import type { AgentActionState } from '../../fleet/domain/agent-action';
 import type { NodeStatus } from '../../fleet/domain/node';
 import type { NewVolume, RemovableVolume, VolumeFilter, VolumeStore } from '../application/ports';
@@ -98,7 +97,7 @@ export class PrismaVolumeStore implements VolumeStore {
   }
 
   /** As a database's (PrismaDatabaseStore.backups): one look in a partial index for each. */
-  private async backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>> {
+  private async backups(ids: readonly string[]): Promise<Map<string, BackupStanding>> {
     if (!ids.length) return new Map();
     const rows = await this.database.client.$queryRaw<BackupsRow[]>`
       SELECT v.id, s.cron, s.keep, s.set_at AS "setAt", s.skipped_at AS "skippedAt",
