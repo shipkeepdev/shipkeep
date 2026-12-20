@@ -276,6 +276,8 @@ sudo ./backup.sh keygen backup-identity.txt
 
 Copy `backup-identity.txt` to a password manager or another place that is not this server, then delete it here. Whoever holds it can read every backup and every secret in it, and a restore needs it. The server keeps only what making backups needs, in the `keys` volume: the public key they are encrypted to, and a key derived from the identity that authenticates each archive. A restore refuses an archive it does not authenticate, so someone who knows the public key and can replace an archive where you keep it still cannot have it restored. Running `keygen` again replaces that pair for the backups that follow; earlier archives open with the identity they were made for.
 
+The key pair is age's hybrid kind, which a future quantum computer cannot open either (identities that start with `AGE-SECRET-KEY-PQ-1`). Up to `v0.1.0-beta.3`, `keygen` made an earlier kind (`AGE-SECRET-KEY-1`). Such a server keeps backing up, and each backup says to replace the key: run `sudo ./backup.sh keygen backup-identity-2.txt`, copy that file off this server like the first one, and keep the first identity for as long as you keep the archives made with it. To open an archive by hand, the `age` tool must be 1.3 or later.
+
 Create a backup, then copy it off this server:
 
 ```sh
