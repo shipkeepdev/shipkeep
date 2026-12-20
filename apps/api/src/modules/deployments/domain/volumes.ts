@@ -255,3 +255,8 @@ const VOLUMES_ON_REMOVED_SERVER =
 
 const VOLUMES_SPLIT =
   'The volumes of this application are on different servers, so no server can run it with all its data. Remove one of them from the configuration, or give it another name to start with it empty.';
+
+/** What tells the volumes that a restore replaced from those of another: its day and its release. */
+export function restoredSet(now: Date, release: number): string {
+  return `${now.toISOString().slice(0, 10).replaceAll('-', '')}-${String(release)}`;
+}
