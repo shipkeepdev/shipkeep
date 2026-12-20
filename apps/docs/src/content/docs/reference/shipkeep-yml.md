@@ -55,7 +55,7 @@ How the image is produced.
 
 **Type:** string, at most 1024 characters. **Default:** the repository's root.
 
-Path relative to the repository root. No parent directory segments.
+Directory of the repository the image is built from, its root by default. At most 255 characters, in parts of letters, digits and . _ @ + -, none of which starts with a dot. No parent directory segments.
 
 > The server's agent accepts less than the schema: at most 255 bytes, in segments of ASCII letters, digits, `_`, `@`, `+`, `-` and `.` that do not start with a dot. A path the schema accepts beyond that, such as `.docker` or one with a space, fails the build. Empty and `.` segments are dropped first, so `./api/` is `api`.
 
@@ -63,7 +63,7 @@ Path relative to the repository root. No parent directory segments.
 
 **Type:** string, at most 1024 characters. **Default:** `Dockerfile`.
 
-Path of the Dockerfile inside build.context. No parent directory segments.
+Path of the Dockerfile inside build.context, with the same characters as build.context. No parent directory segments.
 
 > Dockerfile builds only: Railpack and Nixpacks write their own, and the schema refuses this field with them. The agent limits this path as it does `build.context`: `.docker/Dockerfile` fails the build.
 
@@ -107,7 +107,7 @@ Port the application listens on inside the container.
 
 **Type:** string, matches `^/`, at most 2048 characters. **Required.**
 
-HTTP GET path; 2xx and 3xx are healthy.
+HTTP GET path; 2xx and 3xx are healthy. No space, # or backslash.
 
 ### `run.healthcheck.interval`
 
@@ -167,7 +167,7 @@ Argv array. No shell is ever implied.
 
 **Type:** string, matches `^([0-9]+(ms|s|m|h))+$`, at most 32 characters. **Default:** `10m`.
 
-Go-style duration, for example 30s, 10m, 72h or 1m30s.
+From 1s to 1h, 10m by default.
 
 ## `resources`
 
@@ -227,13 +227,13 @@ Explicit node names.
 
 ## `domains`
 
-**Type:** list of string, at most 50 items, no duplicates.
+**Type:** list of string, at most 32 items, no duplicates.
 
 > Each domain gets a certificate once its DNS record points to a server that runs the application. Wildcards are refused until DNS-01 exists.
 
 ## `env`
 
-**Type:** map of names matching `^[A-Z_][A-Z0-9_]*$` to string, at most 200 entries.
+**Type:** map of names matching `^[A-Z_][A-Z0-9_]{0,127}$` to string, at most 200 entries.
 
 Non-secret environment variables.
 
@@ -315,7 +315,7 @@ Managed database in the same environment.
 
 ### `databases[].env`
 
-**Type:** string, matches `^[A-Z_][A-Z0-9_]*$`, at most 256 characters. **Required.**
+**Type:** string, matches `^[A-Z_][A-Z0-9_]*$`, at most 128 characters. **Required.**
 
 Environment variable that receives the connection string of the database.
 
@@ -395,4 +395,4 @@ Services published through the edge proxy.
 
 ### `compose.expose[].domains`
 
-**Type:** list of string, at most 50 items, no duplicates.
+**Type:** list of string, at most 32 items, no duplicates.

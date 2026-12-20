@@ -6,10 +6,13 @@ type Build struct {
 	// Build arguments. Non-secret values only.
 	Args map[string]interface{} `json:"args,omitempty,omitzero" yaml:"args,omitempty" mapstructure:"args,omitempty"`
 
-	// Context corresponds to the JSON schema field "context".
+	// Directory of the repository the image is built from, its root by default. At
+	// most 255 characters, in parts of letters, digits and . _ @ + -, none of which
+	// starts with a dot. No parent directory segments.
 	Context *RelativePath `json:"context,omitempty,omitzero" yaml:"context,omitempty" mapstructure:"context,omitempty"`
 
-	// Path of the Dockerfile inside build.context. No parent directory segments.
+	// Path of the Dockerfile inside build.context, with the same characters as
+	// build.context. No parent directory segments.
 	Dockerfile *RelativePath `json:"dockerfile,omitempty,omitzero" yaml:"dockerfile,omitempty" mapstructure:"dockerfile,omitempty"`
 
 	// Image corresponds to the JSON schema field "image".
@@ -97,7 +100,7 @@ type Healthcheck struct {
 	// Interval corresponds to the JSON schema field "interval".
 	Interval *Duration `json:"interval,omitempty,omitzero" yaml:"interval,omitempty" mapstructure:"interval,omitempty"`
 
-	// HTTP GET path; 2xx and 3xx are healthy.
+	// HTTP GET path; 2xx and 3xx are healthy. No space, # or backslash.
 	Path string `json:"path" yaml:"path" mapstructure:"path"`
 
 	// StartPeriod corresponds to the JSON schema field "start_period".
@@ -146,7 +149,7 @@ type Release struct {
 	// Command corresponds to the JSON schema field "command".
 	Command Command `json:"command" yaml:"command" mapstructure:"command"`
 
-	// Timeout corresponds to the JSON schema field "timeout".
+	// From 1s to 1h, 10m by default.
 	Timeout *Duration `json:"timeout,omitempty,omitzero" yaml:"timeout,omitempty" mapstructure:"timeout,omitempty"`
 }
 
