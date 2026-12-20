@@ -9,12 +9,17 @@ import {
   type DatabaseOperation,
   imageVersion,
   isUnderway,
+  largerSize,
   newDatabase,
   newerImage,
   newPassword,
   nextLogin,
   outcomeOf,
+  resizedTo,
   runsDatabases,
+  sameLimits,
+  sameSize,
+  sizeOf,
 } from './database';
 
 const GiB = 2 ** 30;
@@ -24,18 +29,26 @@ describe('the operations of a database (ADR 0038)', () => {
     const table = Object.fromEntries(
       DATABASE_STATES.map((state) => [
         state,
-        (['start', 'stop', 'restart', 'update', 'rotate', 'delete'] as DatabaseOperation[]).map(
-          (operation) => {
-            try {
-              return ask(state, operation);
-            } catch (error: unknown) {
-              return (error as { code: string }).code;
-            }
-          },
-        ),
+        (
+          [
+            'start',
+            'stop',
+            'restart',
+            'update',
+            'resize',
+            'rotate',
+            'delete',
+          ] as DatabaseOperation[]
+        ).map((operation) => {
+          try {
+            return ask(state, operation);
+          } catch (error: unknown) {
+            return (error as { code: string }).code;
+          }
+        }),
       ]),
     );
-    const busy = Array.from({ length: 6 }, () => 'database_busy');
+    const busy = Array.from({ length: 7 }, () => 'database_busy');
     expect(table).toEqual({
       creating: busy,
       restoring: busy,
@@ -43,16 +56,26 @@ describe('the operations of a database (ADR 0038)', () => {
       restarting: busy,
       stopping: busy,
       updating: busy,
+      resizing: busy,
       rotating: busy,
       switching: busy,
       deleting: busy,
-      running: ['database_running', 'stopping', 'restarting', 'updating', 'rotating', 'deleting'],
+      running: [
+        'database_running',
+        'stopping',
+        'restarting',
+        'updating',
+        'resizing',
+        'rotating',
+        'deleting',
+      ],
       // Its update would start it: that is asked first.
-      stopped: ['starting', ...Array.from({ length: 4 }, () => 'database_stopped'), 'deleting'],
+      stopped: ['starting', ...Array.from({ length: 5 }, () => 'database_stopped'), 'deleting'],
       // A creation or an operation that failed is tried again, or given up.
       failed: [
         'starting',
         'stopping',
+        'database_failed',
         'database_failed',
         'database_failed',
         'database_failed',
@@ -65,7 +88,7 @@ describe('the operations of a database (ADR 0038)', () => {
         .map(outcomeOf),
     ).toEqual([
       ...['running', 'running', 'running', 'running', 'stopped'],
-      ...['running', 'running', 'running'],
+      ...['running', 'running', 'running', 'running'],
     ]);
   });
 
@@ -75,6 +98,94 @@ describe('the operations of a database (ADR 0038)', () => {
     expect(ask('failed', 'stop', true)).toBe('stopping');
     expect(ask('failed', 'delete', true)).toBe('deleting');
     expect(acceptsConnections('restoring')).toBe(false);
+  });
+});
+
+describe('another size for a database (#814)', () => {
+  const postgresql = {
+    engine: 'postgresql',
+    cpuMillis: 1000,
+    memoryBytes: GiB,
+    diskBytes: 10 * GiB,
+  };
+  const redis = { ...postgresql, engine: 'redis' };
+
+  it('changes what is given, and leaves the rest as it is', () => {
+    expect(resizedTo(postgresql, GiB, { memoryBytes: 4 * GiB })).toEqual({
+      cpuMillis: 1000,
+      memoryBytes: 4 * GiB,
+      diskBytes: 10 * GiB,
+    });
+    expect(resizedTo(postgresql, GiB, { cpuMillis: 250, diskBytes: 2 * GiB })).toEqual({
+      cpuMillis: 250,
+      memoryBytes: GiB,
+      diskBytes: 2 * GiB,
+    });
+    // A later release may ask for more: what nobody touches is not judged again.
+    const small = { ...postgresql, engine: 'mysql', memoryBytes: GiB / 4 };
+    expect(resizedTo(small, null, { cpuMillis: 2000 }).memoryBytes).toBe(GiB / 4);
+  });
+
+  it.each([
+    ['postgresql', {}],
+    ['postgresql', { cpuMillis: 99 }],
+    ['postgresql', { cpuMillis: 256_001 }],
+    ['postgresql', { cpuMillis: 1000.5 }],
+    ['postgresql', { memoryBytes: GiB / 4 - 1 }],
+    ['postgresql', { memoryBytes: Number.NaN }],
+    ['postgresql', { diskBytes: -GiB }],
+    ['postgresql', { diskBytes: 2 ** 60 }],
+    ['mysql', { memoryBytes: GiB / 4 }],
+    ['mongodb', { memoryBytes: GiB - 1 }],
+    ['mongodb', { diskBytes: 5 * GiB - 1 }],
+    // Its disk follows its memory: 1.32 times as much.
+    ['redis', { memoryBytes: 8 * GiB }],
+    ['redis', { diskBytes: GiB }],
+  ])('keeps the limits of %s: %j is refused', (engine, change) => {
+    expect(() => resizedTo({ ...postgresql, engine }, 0, change)).toThrow(
+      expect.objectContaining({ code: 'invalid_database_size' }) as Error,
+    );
+  });
+
+  it('gives Redis more memory with the disk that it calls for', () => {
+    const disk = Math.ceil(1.32 * 8 * GiB);
+    expect(resizedTo(redis, GiB, { memoryBytes: 8 * GiB, diskBytes: disk })).toMatchObject({
+      memoryBytes: 8 * GiB,
+      diskBytes: disk,
+    });
+    // Neither is touched: the two are left alone.
+    const odd = { ...redis, memoryBytes: 8 * GiB };
+    expect(resizedTo(odd, GiB, { cpuMillis: 2000 })).toMatchObject({ cpuMillis: 2000 });
+  });
+
+  it('never declares a disk smaller than the data, nor guesses what the data takes', () => {
+    const to = (diskBytes: number, usedBytes: number | null) => () =>
+      resizedTo(postgresql, usedBytes, { diskBytes });
+    const refused = (code: string) => expect.objectContaining({ code }) as Error;
+    expect(to(4 * GiB, 4 * GiB)().diskBytes).toBe(4 * GiB);
+    expect(to(4 * GiB, 4 * GiB + 1)).toThrow(refused('database_larger_than_disk'));
+    // Past its size already: raised, but not enough.
+    expect(to(11 * GiB, 12 * GiB)).toThrow(refused('database_larger_than_disk'));
+    expect(to(20 * GiB, 12 * GiB)().diskBytes).toBe(20 * GiB);
+    expect(to(4 * GiB, null)).toThrow(refused('database_not_measured'));
+    expect(to(20 * GiB, null)().diskBytes).toBe(20 * GiB);
+    // Its limits may change meanwhile.
+    expect(resizedTo(postgresql, 12 * GiB, { cpuMillis: 2000 }).diskBytes).toBe(10 * GiB);
+  });
+
+  it('keeps room for both sizes while one may come back', () => {
+    const size = { cpuMillis: 2000, memoryBytes: GiB / 2, diskBytes: 20 * GiB };
+    expect(largerSize(postgresql, size)).toEqual({
+      cpuMillis: 2000,
+      memoryBytes: GiB,
+      diskBytes: 20 * GiB,
+    });
+    expect(sameSize(postgresql, sizeOf(postgresql))).toBe(true);
+    expect(sameSize(postgresql, { ...postgresql, diskBytes: 1 })).toBe(false);
+    // The disk is no limit of its container.
+    expect(sameLimits(postgresql, { ...postgresql, diskBytes: 1 })).toBe(true);
+    expect(sameLimits(postgresql, { ...postgresql, cpuMillis: 1 })).toBe(false);
+    expect(sameLimits(postgresql, { ...postgresql, memoryBytes: 1 })).toBe(false);
   });
 });
 

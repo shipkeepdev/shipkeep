@@ -16,6 +16,7 @@ import { SecretsModule } from '../secrets/secrets.module';
 
 import { AllocationObservations } from './application/allocation-observations';
 import { ApplicationVolumes } from './application/application-volumes';
+import { OrganizationVolumes } from './application/organization-volumes';
 import { VolumeCommands } from './application/volume-commands';
 import { VolumeRestoring } from './application/volume-restoring';
 import { VOLUME_USAGE_STORE, VolumeUsage } from './application/volume-usage';
@@ -29,7 +30,9 @@ import { ExecSessions } from './application/exec-sessions';
 import {
   ACTION_HISTORY,
   BUILD_TOKENS,
+  IMAGE_NEEDS_STORE,
   RETENTION_STORE,
+  SERVER_IMAGE_CLEANING,
   ACTION_QUEUE,
   COMMIT_STATUS_STORE,
   DEPLOYMENT_STEPS,
@@ -51,6 +54,9 @@ import { DeploymentWorker } from './infrastructure/deployment-worker';
 import { ImageRetention } from './application/image-retention';
 import { ImageRetentionWorker } from './infrastructure/image-retention-worker';
 import { PrismaRetentionStore } from './infrastructure/prisma-retention.store';
+import { PrismaImageNeedsStore } from './infrastructure/prisma-image-needs.store';
+import { ServerImages } from './application/server-images';
+import { ServerImagesQueue } from './infrastructure/server-images-queue';
 import { PushWorker } from './infrastructure/push-worker';
 import { PrismaDeploymentStore } from './infrastructure/prisma-deployment.store';
 import { PrismaDeploymentSteps } from './infrastructure/prisma-deployment-steps.store';
@@ -126,6 +132,7 @@ import { LegalModule } from '../legal/legal.module';
     ApplicationVolumes,
     DatabaseApplications,
     VolumeCommands,
+    OrganizationVolumes,
     { provide: VOLUME_COPIES, useExisting: AgentActions },
     VolumeRestoring,
     DeploymentPipeline,
@@ -143,6 +150,10 @@ import { LegalModule } from '../legal/legal.module';
     CommitStatuses,
     CommitStatusQueue,
     { provide: COMMIT_STATUS_STORE, useClass: PrismaCommitStatusStore },
+    { provide: IMAGE_NEEDS_STORE, useClass: PrismaImageNeedsStore },
+    ServerImages,
+    ServerImagesQueue,
+    { provide: SERVER_IMAGE_CLEANING, useExisting: ServerImagesQueue },
   ],
   exports: [
     DEPLOYMENT_STORE,
@@ -163,6 +174,7 @@ import { LegalModule } from '../legal/legal.module';
     DeploymentWorker,
     PushWorker,
     ImageRetentionWorker,
+    ServerImagesQueue,
     PrivateNetworkSetsQueue,
     CommitStatusQueue,
   ],

@@ -17,6 +17,10 @@ export const CONFIRMABLE_ACTIONS = {
   // name typed is the container's. Checked by the control plane only: the removal it asks for
   // keeps the container's volumes, which needs no token on the agent.
   'node.container.remove': { permission: 'node.manage', scope: 'organization' },
+  // The control plane itself (ADR 0028, section 3): the target is the server it runs on, the name
+  // typed that server's. Owners only; checked by the control plane only: the agent of that server
+  // checks the release's signature instead.
+  'control_plane.upgrade': { permission: 'control_plane.upgrade', scope: 'organization' },
   // The target is the application id; the permission is checked on its environment.
   'application.delete': { permission: 'environment.update', scope: 'environment' },
   // A volume's data (ADR 0038, section 8): the target is the volume's id, the name typed the

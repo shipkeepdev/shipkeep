@@ -12,6 +12,8 @@ import {
 
 import { ago, keptText } from '../data/backup-view';
 import { DatabaseApi } from '../data/database-api';
+import { VolumeApi } from '../data/volume-api';
+import { type EnvironmentRef } from '../delivery/delivery-api';
 import { type Text } from '../delivery/deployment-view';
 import { volumeTitle, volumeUse } from '../delivery/volume-view';
 import { MutationRunner } from '../identity/mutation-runner';
@@ -20,7 +22,13 @@ import { ConfirmByName } from '../workspace/confirm-by-name';
 
 import { FleetApi, type FleetNode, type ServerVolume, type ServerVolumeList } from './fleet-api';
 
-/** What a database leaves in the bucket when its server goes. */
+/**
+ * The volumes whose backups are counted, each with a request. The age of the last one is said of
+ * every volume.
+ */
+const COUNTED = 50;
+
+/** What a database or a volume leaves in the bucket when its server goes. */
 interface Left {
   readonly texts: readonly Text[];
   /** Nothing is, or nobody knows. */
@@ -118,6 +126,7 @@ interface Left {
 export class ServerRemoval {
   private readonly api = inject(FleetApi);
   private readonly databases = inject(DatabaseApi);
+  private readonly volumes = inject(VolumeApi);
   protected readonly i18n = inject(I18n);
   /** The page's own: its other actions wait for a removal, and it shows what went wrong. */
   protected readonly runner = inject(MutationRunner);
@@ -141,7 +150,7 @@ export class ServerRemoval {
       backup: this.backups().get(volume.id) ?? null,
     })),
   );
-  /** What is left of each database's data elsewhere, by volume, once it is read. */
+  /** What is left elsewhere of the data of each volume, by its id, once it is read. */
   private readonly backups = signal<ReadonlyMap<string, Left>>(new Map());
   #loads = 0;
 
@@ -166,46 +175,73 @@ export class ServerRemoval {
     if (load !== this.#loads) return;
     this.stored.set(list);
     this.failed.set(!list);
-    this.backups.set(new Map());
+    this.backups.set(
+      new Map(
+        (list?.items ?? []).flatMap((volume) =>
+          volume.backup ? [[volume.id, this.left(volume.backup.lastSucceededAt)]] : [],
+        ),
+      ),
+    );
+    void this.countBackups(list?.items ?? [], load);
     for (const volume of list?.items ?? []) void this.readBackups(volume, load);
   }
 
-  /** The age of the last good backup of a database, and how many stay (ADR 0038, section 8). */
+  /**
+   * What stays of its data: the age of the last good backup, and how many there are once they are
+   * read (ADR 0038, section 8).
+   */
+  private left(at: string | null, backups: Parameters<typeof keptText>[0] = []): Left {
+    if (at === null)
+      return {
+        texts: [{ t: 'It is not backed up: its data is lost with the server.' }],
+        missing: true,
+      };
+    const [age, kept] = [ago(at), keptText(backups)];
+    return {
+      texts: [
+        { t: 'Last good backup: {age}.', values: { age: this.i18n.t(age.t, age.values) } },
+        ...(kept ? [kept] : []),
+      ],
+      missing: false,
+    };
+  }
+
+  /** Those of a database, which the list of volumes says nothing of. */
   private async readBackups(volume: ServerVolume, load: number): Promise<void> {
     if (!volume.database) return;
     const { id } = volume.database;
-    const environment = {
-      organizationId: this.organizationId(),
-      projectId: volume.project.id,
-      environmentId: volume.environment.id,
-    };
+    const environment = this.environmentOf(volume);
     const left = await Promise.all([
       this.databases.database(environment, id),
       this.databases.backups(environment, id),
     ]).then(
-      ([database, backups]): Left => {
-        const at = database.backup.lastSucceededAt;
-        if (at === null)
-          return {
-            texts: [{ t: 'It is not backed up: its data is lost with the server.' }],
-            missing: true,
-          };
-        const [age, kept] = [ago(at), keptText(backups)];
-        return {
-          texts: [
-            {
-              t: 'Last good backup: {age}.',
-              values: { age: this.i18n.t(age.t, age.values) },
-            },
-            ...(kept ? [kept] : []),
-          ],
-          missing: false,
-        };
-      },
+      ([database, backups]) => this.left(database.backup.lastSucceededAt, backups),
       (): Left => ({ texts: [{ t: 'Its backups could not be read.' }], missing: true }),
     );
-    if (load === this.#loads)
-      this.backups.update((known) => new Map([...known, [volume.id, left]]));
+    this.say(volume, left, load);
+  }
+
+  /** How many each volume of an application leaves, one after another until one cannot be read. */
+  private async countBackups(volumes: readonly ServerVolume[], load: number): Promise<void> {
+    const backedUp = volumes.filter(({ backup }) => backup?.lastSucceededAt).slice(0, COUNTED);
+    for (const volume of backedUp) {
+      const backups = await this.volumes
+        .backups(this.environmentOf(volume), volume.id)
+        .catch(() => null);
+      if (!backups || load !== this.#loads) return;
+      this.say(volume, this.left(volume.backup?.lastSucceededAt ?? null, backups), load);
+    }
+  }
+
+  private environmentOf({ project, environment }: ServerVolume): EnvironmentRef {
+    return {
+      organizationId: this.organizationId(),
+      projectId: project.id,
+      environmentId: environment.id,
+    };
+  }
+  private say({ id }: ServerVolume, left: Left, load: number): void {
+    if (load === this.#loads) this.backups.update((known) => new Map([...known, [id, left]]));
   }
 
   protected async remove(name: string): Promise<void> {

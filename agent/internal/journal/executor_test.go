@@ -530,7 +530,7 @@ func TestLanesRunSideBySideAndEachOneAtATime(t *testing.T) {
 	for _, long := range []struct {
 		lane Lane
 		kind string
-	}{{BuildLane, "build_image"}, {CopyLane, "dump_database"}} {
+	}{{BuildLane, "build_image"}, {CopyLane, "dump_database"}, {HandoverLane, "upgrade_control_plane"}} {
 		t.Run(long.kind, func(t *testing.T) { lanesRunSideBySide(t, long.lane, long.kind) })
 	}
 }
@@ -657,6 +657,57 @@ func TestACopysResultIsReplayed(t *testing.T) {
 		if op, err := store.Execute(t.Context(), request(), plan, nil); err != nil || op.Result != want {
 			t.Fatalf("%+v, %v", op.Result, err)
 		}
+	}
+}
+
+// A removal of an image asks for the pulls that came after it: by when they were asked for, for that
+// image alone, and only those that succeeded.
+func TestPulledSinceReadsTheLaterPullsOfOneImage(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	image, other := "sha256:"+strings.Repeat("ab", 32), "sha256:"+strings.Repeat("cd", 32)
+	id := func(n int) string { return fmt.Sprintf("0192f0c0-0000-7000-8000-%012d", n) }
+	execute := func(n int, kind, digest string, failure error) {
+		plan := Plan{Version: "v1", Steps: []Step{{Name: "pull", RetrySafe: true, Apply: func(context.Context) (Outcome, error) { return Outcome{Digest: digest}, failure }, Compensate: func(context.Context) error { return nil }}}}
+		if _, err := store.Execute(t.Context(), Request{ID: id(n), Key: fmt.Sprintf("key-%d", n), Kind: kind}, plan, nil); (err != nil) != (failure != nil) {
+			t.Fatal(err)
+		}
+	}
+	execute(5, "pull_image", image, nil)
+	execute(6, "pull_image", other, errors.New("refused"))
+	execute(7, "remove_image", image, nil)
+	for _, want := range []struct {
+		digest string
+		after  int
+		pulled bool
+	}{{image, 4, true}, {image, 5, false}, {image, 6, false}, {other, 4, false}} {
+		if pulled, err := store.PulledSince(t.Context(), want.digest, id(want.after)); err != nil || pulled != want.pulled {
+			t.Errorf("%+v: %v, %v", want, pulled, err)
+		}
+	}
+}
+
+// What an action found is a short code, kept with its operation; nothing longer is.
+func TestAnAnswerIsAShortCode(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	plan := func(answer string) Plan {
+		return Plan{Version: "v1", Steps: []Step{{Name: "remove", Apply: func(context.Context) (Outcome, error) { return Outcome{Answer: answer}, nil }, Compensate: func(context.Context) error { return nil }}}}
+	}
+	for range 2 {
+		if op, err := store.Execute(t.Context(), request(), plan("in_use"), nil); err != nil || op.Result.Answer != "in_use" {
+			t.Fatalf("%+v, %v", op.Result, err)
+		}
+	}
+	long := Request{ID: "0192f0c0-0000-7000-8000-000000000002", Key: "long", Kind: "remove_image"}
+	if op, err := store.Execute(t.Context(), long, plan("a container named billing uses it"), nil); err == nil || op.Result.Answer != "" {
+		t.Fatalf("kept a text: %+v, %v", op.Result, err)
 	}
 }
 

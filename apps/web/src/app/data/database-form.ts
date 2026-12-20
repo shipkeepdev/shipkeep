@@ -1,4 +1,10 @@
-import { type AbstractControl, FormControl, FormGroup, Validators } from '@angular/forms';
+import {
+  type AbstractControl,
+  FormControl,
+  FormGroup,
+  type ValidatorFn,
+  Validators,
+} from '@angular/forms';
 
 import { IdentityRequestError, type ServerRefusal } from '../identity/identity-api';
 
@@ -21,6 +27,28 @@ const required = (control: AbstractControl) => Validators.required(control);
 const size = ({ min, max, value }: { min: number; max: number; value: number }) =>
   new FormControl<number | null>(value, [required, Validators.min(min), Validators.max(max)]);
 
+/** The fields that say how large a database is. */
+export interface SizeControls {
+  readonly cores: FormControl<number | null>;
+  readonly memoryGib: FormControl<number | null>;
+  readonly diskGib: FormControl<number | null>;
+}
+function sizeControls(): SizeControls {
+  const controls = {
+    cores: size(SIZES.cores),
+    memoryGib: size(SIZES.memoryGib),
+    diskGib: size(SIZES.diskGib),
+  };
+  // The least disk of some engines follows their memory, and so does one that nobody chose.
+  const { memoryGib, diskGib } = controls;
+  memoryGib.valueChanges.subscribe(() => {
+    diskGib.updateValueAndValidity();
+    const short = diskGib.errors?.['min'] as { readonly min: number } | undefined;
+    if (short && diskGib.pristine) diskGib.setValue(short.min);
+  });
+  return controls;
+}
+
 export type DatabaseForm = FormGroup<{
   place: FormControl<string>;
   name: FormControl<string>;
@@ -33,7 +61,7 @@ export type DatabaseForm = FormGroup<{
 }>;
 /** What a new database is, created empty or from a backup (SPEC 5.4). */
 export function databaseForm(): DatabaseForm {
-  const form: DatabaseForm = new FormGroup({
+  return new FormGroup({
     place: new FormControl('', { nonNullable: true, validators: [required] }),
     name: new FormControl('', {
       nonNullable: true,
@@ -41,18 +69,8 @@ export function databaseForm(): DatabaseForm {
     }),
     major: new FormControl('', { nonNullable: true, validators: [required] }),
     serverId: new FormControl('', { nonNullable: true }),
-    cores: size(SIZES.cores),
-    memoryGib: size(SIZES.memoryGib),
-    diskGib: size(SIZES.diskGib),
+    ...sizeControls(),
   });
-  // The least disk of some engines follows their memory, and so does one that nobody chose.
-  const { memoryGib, diskGib } = form.controls;
-  memoryGib.valueChanges.subscribe(() => {
-    diskGib.updateValueAndValidity();
-    const short = diskGib.errors?.['min'] as { readonly min: number } | undefined;
-    if (short && diskGib.pristine) diskGib.setValue(short.min);
-  });
-  return form;
 }
 
 /** What an engine takes of the disk at least, which can follow its memory, in steps of the field. */
@@ -88,6 +106,80 @@ export function offer(form: DatabaseForm, engine: Engine): void {
   memoryGib.updateValueAndValidity();
 }
 
+export type SizeForm = FormGroup<{
+  cores: FormControl<number | null>;
+  memoryGib: FormControl<number | null>;
+  diskGib: FormControl<number | null>;
+}>;
+type Sized = Required<Pick<NewDatabase, 'cpuMillis' | 'memoryBytes' | 'diskBytes'>>;
+/** The size of a database that exists, to change it. */
+export const sizeForm = (): SizeForm => new FormGroup({ ...sizeControls() });
+
+/**
+ * The least disk that a database can be given: what its engine needs for that memory, and what its
+ * data takes. One that was never measured keeps at least what it has.
+ */
+export function leastDiskOf(
+  database: Sized & { readonly volume: { readonly usedBytes: number | null } },
+  engine: Engine,
+  memoryGib: number | null,
+): number {
+  const held = Math.ceil((database.volume.usedBytes ?? database.diskBytes) / GIB);
+  return Math.max(leastDiskGib(engine, memoryGib), held);
+}
+
+/** Fills the form with what the database has, and takes what its engine and its data allow. */
+export function offerSize(
+  form: SizeForm,
+  database: Parameters<typeof leastDiskOf>[0],
+  engine: Engine,
+): void {
+  const { cores, memoryGib, diskGib } = form.controls;
+  const has = sizesOf(database);
+  // What it has already stays, whatever a later release asks of a new one.
+  const unless =
+    (kept: number, check: ValidatorFn): ValidatorFn =>
+    (control) =>
+      control.value === kept ? null : check(control);
+  cores.setValidators([
+    required,
+    unless(has.cores, Validators.min(SIZES.cores.min)),
+    Validators.max(SIZES.cores.max),
+  ]);
+  memoryGib.setValidators([
+    required,
+    unless(has.memoryGib, Validators.min(engine.minMemoryBytes / GIB)),
+    Validators.max(SIZES.memoryGib.max),
+  ]);
+  diskGib.setValidators([
+    required,
+    (control) => {
+      const memory = memoryGib.value;
+      if (control.value !== has.diskGib)
+        return Validators.min(leastDiskOf(database, engine, memory))(control);
+      // Its memory may ask for more than the disk it has.
+      return memory === has.memoryGib
+        ? null
+        : Validators.min(leastDiskGib(engine, memory))(control);
+    },
+    Validators.max(SIZES.diskGib.max),
+  ]);
+  form.reset(has);
+}
+
+/** What a person changes of it: nothing else is asked. */
+export function sizeChange(form: SizeForm, database: Sized): Partial<Sized> {
+  const { cores, memoryGib, diskGib } = form.getRawValue();
+  const wanted = {
+    cpuMillis: Math.round((cores ?? 0) * 1000),
+    memoryBytes: Math.round((memoryGib ?? 0) * GIB),
+    diskBytes: Math.round((diskGib ?? 0) * GIB),
+  };
+  return Object.fromEntries(
+    Object.entries(wanted).filter(([name, value]) => database[name as keyof Sized] !== value),
+  );
+}
+
 /** What a restored database is called until someone says otherwise: as long as a name may be. */
 export function restoredName(name: string): string {
   const suffix = '-restore';
@@ -95,9 +187,7 @@ export function restoredName(name: string): string {
 }
 
 /** The sizes a database has, as the fields show them. */
-export const sizesOf = (
-  of: Required<Pick<NewDatabase, 'cpuMillis' | 'memoryBytes' | 'diskBytes'>>,
-): { cores: number; memoryGib: number; diskGib: number } => ({
+export const sizesOf = (of: Sized): { cores: number; memoryGib: number; diskGib: number } => ({
   cores: of.cpuMillis / 1000,
   memoryGib: of.memoryBytes / GIB,
   diskGib: of.diskBytes / GIB,

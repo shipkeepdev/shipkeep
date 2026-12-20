@@ -93,7 +93,7 @@ Each name becomes an environment variable of the container. A deployment that na
 
 ## 6. Roll back, stop, or put it in maintenance
 
-- **Roll back**: on the **Deployments** tab, **Roll back** deploys an earlier release that succeeded, the same way.
+- **Roll back**: on the **Deployments** tab, **Roll back** deploys an earlier release that succeeded, the same way. A server keeps the application's last five images ([`deploy.keep_images`](/reference/shipkeep-yml/#deploykeep_images)). It pulls an older one again, which needs a registry that still has it.
 - **Stop**: on the **Configuration** tab, the **Danger zone** has **Stop**, then **Stop it now**. It removes the application's routes and replicas, and frees their room on the servers. Its releases stay, and **Start** deploys the last one again.
 - **Maintenance**: in the same place, **Enable**, then **Enable it now**, shows visitors a maintenance page while the replicas keep running. Deploying is refused until you **Disable** it.
 

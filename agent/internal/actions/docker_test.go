@@ -44,6 +44,11 @@ type fakeEngine struct {
 	removeVolumeErr error
 	// pullErr makes every pull fail with this error.
 	pullErr error
+	// usedImages are the ids of the images a container uses; removedImages names those removed, and
+	// removeImageErr makes every removal of one fail with this error.
+	usedImages     map[string]bool
+	removedImages  []string
+	removeImageErr error
 	// proxies are what the daemon reports; the egress proxy by default (ADR 0023).
 	proxies    docker.Proxies
 	proxiesErr error
@@ -276,6 +281,23 @@ func (f *fakeEngine) PullImage(_ context.Context, repository, digest string, aut
 		return f.pullErr
 	}
 	f.images[ref] = docker.Image{ID: "img", RepoDigests: []string{ref}}
+	return nil
+}
+
+func (f *fakeEngine) ImageUsed(_ context.Context, id string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.usedImages[id], nil
+}
+
+func (f *fakeEngine) RemoveImage(_ context.Context, ref string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.removeImageErr != nil {
+		return f.removeImageErr
+	}
+	delete(f.images, ref)
+	f.removedImages = append(f.removedImages, ref)
 	return nil
 }
 

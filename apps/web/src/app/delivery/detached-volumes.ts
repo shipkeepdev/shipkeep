@@ -10,6 +10,9 @@ import {
 } from '@angular/core';
 
 import { BLUE, RED, shortDate } from '../dashboard/format';
+import { ago, backupState, keptText } from '../data/backup-view';
+import { type VolumeBackup, VolumeApi } from '../data/volume-api';
+import { volumeRefusalOf } from '../data/volume-backup-view';
 import { MutationRunner } from '../identity/mutation-runner';
 import { Icon } from '../shell/icon';
 import { I18n, LocalDate, T } from '../ui/i18n';
@@ -144,11 +147,11 @@ export function restoreText({ restore }: Pick<EnvironmentVolume, 'restore'>): Te
         [resourceName]="v.name"
         [fieldLabel]="i18n.t('Volume name')"
         [actionLabel]="i18n.t(v.serverRemoved ? 'Remove the entry' : 'Delete the files')"
-        [busyLabel]="i18n.t('Deleting…')"
+        [busyLabel]="i18n.t(asking() ? 'Asking…' : 'Deleting…')"
         [keepLabel]="i18n.t('Keep it')"
         [typeLabel]="i18n.t('This cannot be undone. Type its name to confirm:')"
         [busy]="runner.busy()"
-        [blocked]="!!runner.cooldown()"
+        [blocked]="!!runner.cooldown() || v.backup?.underway === true"
         (confirmed)="remove(v, $event)"
         (cancelled)="keep()"
       >
@@ -165,10 +168,18 @@ export function restoreText({ restore }: Pick<EnvironmentVolume, 'restore'>): Te
           </p>
         } @else {
           <p class="my-2">
-            {{
-              'Its files are deleted from {server}, and nothing can bring them back.'
-                | t: { server: v.nodeName }
-            }}
+            @if (v.backup?.lastSucceededAt; as at) {
+              @let age = ago(at);
+              {{
+                'Its files are deleted from {server} for good. Its last good backup is from {age}: what was written since is lost.'
+                  | t: { server: v.nodeName, age: (age.t | t: age.values) }
+              }}
+            } @else {
+              {{
+                'Its files are deleted from {server}, and nothing can bring them back.'
+                  | t: { server: v.nodeName }
+              }}
+            }
           </p>
           @if (v.restore?.what === 'replaced') {
             <p class="my-2 text-amber">
@@ -187,12 +198,41 @@ export function restoreText({ restore }: Pick<EnvironmentVolume, 'restore'>): Te
             </p>
           }
         }
+        @if (kept(); as text) {
+          <p class="my-2">{{ text.t | t: text.values }}</p>
+        }
+        @if (!v.serverRemoved && v.backup; as backup) {
+          @if (backup.underway) {
+            <p class="my-2" role="status">
+              {{ 'A backup is under way. The files can be deleted once it has ended.' | t }}
+            </p>
+          } @else {
+            @if (unsaved(); as why) {
+              <p class="my-2 text-rose" role="alert">
+                @for (text of why; track text) {
+                  {{ text | t }}
+                }
+              </p>
+            }
+            <p class="my-2.5">
+              <button
+                type="button"
+                class="btn btn-sm"
+                [disabled]="runner.busy() || !!runner.cooldown()"
+                (click)="backUp(v)"
+              >
+                {{ 'Back it up first' | t }}
+              </button>
+            </p>
+          }
+        }
       </sk-confirm-by-name>
     }
   `,
 })
 export class DetachedVolumes {
   private readonly api = inject(DeliveryApi);
+  private readonly copies = inject(VolumeApi);
   protected readonly runner = inject(MutationRunner);
   protected readonly i18n = inject(I18n);
   readonly environment = input.required<EnvironmentRef>();
@@ -202,10 +242,33 @@ export class DetachedVolumes {
   /** The last read failed: what was read before stays, with a way to read again. */
   protected readonly unread = signal(false);
   protected readonly refusal = signal<string | null>(null);
-  protected readonly removing = signal<EnvironmentVolume | null>(null);
+  private readonly chosen = signal<string | null>(null);
+  /** The one whose name is asked, as it was last read. */
+  protected readonly removing = computed(
+    () =>
+      this.volumes().find(
+        ({ id, removal }) => id === this.chosen() && removal?.state !== 'requested',
+      ) ?? null,
+  );
+  /** Its backups, once they are read. */
+  private readonly backups = signal<readonly VolumeBackup[] | null>(null);
+  /** How many of them stay in the bucket. */
+  protected readonly kept = computed(() => keptText(this.backups() ?? []));
+  private readonly latest = computed(() => {
+    const latest = this.backups()?.at(0);
+    return latest ? backupState(latest) : null;
+  });
+  protected readonly asking = signal(false);
+  private readonly notAsked = signal<string | null>(null);
+  /** Why the backup wanted before the deletion was not made. */
+  protected readonly unsaved = computed((): readonly string[] | null => {
+    const [refused, failed] = [this.notAsked(), this.latest()?.why];
+    return refused ? [refused] : failed ? ['The last backup failed.', failed] : null;
+  });
   /** What the last deletion did, once it ended. */
   protected readonly done = signal<Text | null>(null);
   protected readonly held = volumeUse;
+  protected readonly ago = ago;
   protected readonly title = (volume: EnvironmentVolume): string => volumeTitle(volume);
   protected readonly rows = computed(() =>
     this.volumes().map((volume) => {
@@ -225,8 +288,11 @@ export class DetachedVolumes {
       };
     }),
   );
-  private readonly following = computed(() =>
-    this.rows().some((row) => row.deleting || row.filling),
+  private readonly following = computed(
+    () =>
+      (this.removing() !== null &&
+        (this.removing()?.backup?.underway === true || this.latest()?.underway === true)) ||
+      this.rows().some((row) => row.deleting || row.filling),
   );
   #loads = 0;
 
@@ -238,7 +304,7 @@ export class DetachedVolumes {
         this.truncated.set(false);
         this.unread.set(false);
         this.refusal.set(null);
-        this.removing.set(null);
+        this.chosen.set(null);
         this.done.set(null);
         this.runner.reset();
         void this.load();
@@ -268,23 +334,54 @@ export class DetachedVolumes {
       this.volumes.set(items.filter((volume) => volume.detachedAt !== null));
       this.truncated.set(truncated);
       this.unread.set(false);
+      if (this.removing()) await this.readBackups();
     } catch {
       // Files left behind must not vanish from view: the section says it could not read.
       if (load === this.#loads) this.unread.set(true);
     }
   }
 
+  /** Those of the volume whose name is asked. Without them, the age of the last one is still said. */
+  private async readBackups(): Promise<void> {
+    const volume = this.removing();
+    if (!volume?.backup) return;
+    const backups = await this.copies.backups(this.environment(), volume.id).catch(() => null);
+    if (volume.id === this.chosen()) this.backups.set(backups);
+  }
+
   protected start(volume: EnvironmentVolume): void {
     if (this.runner.busy()) return;
     this.runner.reset();
     this.refusal.set(null);
+    this.notAsked.set(null);
     this.done.set(null);
-    this.removing.set(volume);
+    this.backups.set(null);
+    this.chosen.set(volume.id);
+    void this.readBackups();
   }
 
   protected keep(): void {
-    this.removing.set(null);
+    this.chosen.set(null);
     this.runner.reset();
+  }
+
+  /** Makes a last backup while the name waits to be typed: the deletion is for afterwards. */
+  protected async backUp({ id }: EnvironmentVolume): Promise<void> {
+    this.notAsked.set(null);
+    this.asking.set(true);
+    const outcome = await this.runner.run({ backUp: id }, () =>
+      this.copies.backUp(this.environment(), id),
+    );
+    this.asking.set(false);
+    if (!outcome.ok) {
+      const known = volumeRefusalOf(this.runner.problemCode());
+      if (known) {
+        // Nothing changed: the next try is a new one.
+        this.notAsked.set(known);
+        this.runner.reset();
+      }
+    }
+    await this.load();
   }
 
   protected async remove(volume: EnvironmentVolume, typed: string): Promise<void> {
@@ -299,7 +396,7 @@ export class DetachedVolumes {
     });
     if (environment !== this.environment()) return;
     if (outcome.ok) {
-      this.removing.set(null);
+      this.chosen.set(null);
       if (outcome.value === null)
         this.done.set({
           t: 'The entry of {name} is removed. Its files stay on the disk of {server}.',

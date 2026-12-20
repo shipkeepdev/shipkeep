@@ -24,6 +24,7 @@ import { ExecSessionChecks } from './modules/fleet/infrastructure/exec-session-c
 import { MeshPeersQueue } from './modules/fleet/infrastructure/mesh-peers-queue';
 import { CommitStatusQueue } from './modules/deployments/infrastructure/commit-status-queue';
 import { PrivateNetworkSetsQueue } from './modules/deployments/infrastructure/private-network-sets-queue';
+import { ServerImagesQueue } from './modules/deployments/infrastructure/server-images-queue';
 import { RegistryUsageQueue } from './modules/quotas/infrastructure/registry-usage-queue';
 import { OPERATION_RECOVERY } from './modules/operations/application/ports';
 import { JobQueue } from './platform/jobs/job-queue';
@@ -75,6 +76,8 @@ describe('HTTP pipeline', () => {
       .useValue({ start: () => Promise.resolve() })
       .overrideProvider(PrivateNetworkSetsQueue)
       .useValue({ start: () => Promise.resolve() })
+      .overrideProvider(ServerImagesQueue)
+      .useValue({ ask: () => Promise.resolve() })
       .overrideProvider(RegistryUsageQueue)
       .useValue({ start: () => Promise.resolve() })
       .overrideProvider(OPERATION_RECOVERY)

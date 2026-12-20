@@ -173,6 +173,61 @@ describe('the steps of a database (ADR 0038)', () => {
     });
   });
 
+  describe('of a resize', () => {
+    const done = (...steps: string[]) => Object.fromEntries(steps.map((name) => [name, {}]));
+    const refused = { state: 'failed', reason: 'action_failed' } as const;
+
+    it('are those of a restart, and nothing is undone before the container stops', () => {
+      expect(run('resizing')).toEqual(RUN);
+      expect(
+        planDatabase(context('resizing', { ...done('network', 'pull'), volume: refused }), AT),
+      ).toEqual({ kind: 'settle', failure: null, undone: expect.any(String) as string });
+      const why = 'The server edge-1 runs a kernel it does not start on.';
+      expect(planDatabase(context('resizing', {}, { unfit: { why, sure: true } }), AT)).toEqual({
+        kind: 'settle',
+        failure: null,
+        undone: why,
+      });
+    });
+
+    it('bring the previous limits back when the new container does not run', () => {
+      const before = done('network', 'pull', 'volume', 'stop', 'remove', 'create');
+      expect(planDatabase(context('resizing', { ...before, start: refused }), AT)).toEqual({
+        kind: 'ask',
+        step: 'stop',
+        key: 'back:stop',
+        previous: true,
+      });
+      const notReady = { state: 'failed', reason: 'database_not_ready' } as const;
+      const late = new Date(+AT + 10 * 60_000);
+      const started = { ...before, start: { endedAt: AT }, configure: notReady };
+      const back = done('back:stop', 'back:remove', 'back:create', 'back:start');
+      expect(
+        planDatabase(context('resizing', { ...started, ...back, 'back:configure': {} }), late),
+      ).toEqual({
+        kind: 'settle',
+        failure: null,
+        undone: 'With its new limits, the database did not accept connections within 10 minutes.',
+      });
+      expect(
+        planDatabase(
+          context('resizing', {
+            ...before,
+            start: refused,
+            'back:stop': {},
+            'back:remove': refused,
+          }),
+          AT,
+        ),
+      ).toEqual({
+        kind: 'settle',
+        failure: expect.stringMatching(
+          /^The container was not started.* The database did not come back with its previous limits either: The previous container/,
+        ) as string,
+      });
+    });
+  });
+
   it('says that a volume its server lost takes the data with it', () => {
     expect(
       planDatabase(

@@ -338,7 +338,7 @@ What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep
 - [ ] **M3.5 Rollback and release history** (C + W). Depends: M3.4
   - [x] **M3.5a** One-click rollback: a new release copying an earlier one's pinned image and configuration, without replaying its release command; the replaced deployment becomes `rolled_back`.
   - [x] **M3.5b** Release history with a configuration diff, and removal of replaced and failed containers.
-  - [ ] **M3.5c** Image retention (`deploy.keep_images`). Needs an image-removal agent action, so an action-list change (ADR or SPEC update and security review).
+  - [x] **M3.5c** Image retention on the servers (`deploy.keep_images`): the `RemoveImage` action, and the images nothing needs removed after a deployment that succeeded (ADR 0030, #217).
   - Keep N images; one-click rollback; release diff view (image, config).
   - Acceptance: rollback under load with zero failed requests.
 - [ ] **M3.6 Domains and TLS** (A + C + W). Depends: M1.5
@@ -463,7 +463,8 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M8.3b1** `deploy/control-plane.Dockerfile`: the API, the web UI, Prisma migrations and `deploy/postgres/provision-runtime.mjs` (restricted API login), built by `release.yml`.
   - [ ] **M8.3b2** `deploy/control-plane/compose.yml` (PostgreSQL, key-encryption key, migrations, restricted login, control plane, Caddy) and `docs/INSTALL.md`. Run end to end on one machine with Docker (control plane, a server installed with the command from the Servers page, deployments and a rollback); repeated with the published `v0.1.0-alpha.1`; stays open until it has run on a real server with a public name.
   - [ ] **M8.3b3** Control plane installer: `deploy/control-plane/install.sh`, shipped in a bundle that `release.yml` builds with `deploy/control-plane/build-bundle.sh` once the image is pushed (installer, `compose.yml`, `Caddyfile`, image reference by digest). It checks the machine, asks for the DNS name and the SMTP account, installs Docker on Ubuntu 24.04 when absent, writes the settings, starts the stack and waits for HTTPS. Published with `v0.1.0-alpha.2` and run from that release in fresh Ubuntu 24.04 containers with systemd: bundle signature verified, Docker installed, stack started, sign-up, a server added, a deployment (`docs/INSTALL.md`, "What has been tested"). Stays open until the installer has ended with a public certificate on a real server.
-  - Trivy image scan in `release.yml`, `UpgradeControlPlane` action with snapshot and rollback; `UpgradeAgent` with signature check and rollback to the previous binary.
+  - Trivy image scan in `release.yml`; `UpgradeAgent` with signature check and rollback to the previous binary.
+  - [x] **M8.3b4** `UpgradeControlPlane` (ADR 0028, section 3): `upgrade.sh` and its service on the control plane's machine, with a copy of the database and the way back; the agent's action, which checks the release's signature; and the interface, where an owner sees the newer release, confirms with the server's name, and reads how it ended. The acceptance on a VM, from one published release to the next and with a forced failure, stays with #240.
   - Acceptance: upgrade from previous release to current on a VM, then forced failure triggers automatic rollback.
 
 ## M9. Migration

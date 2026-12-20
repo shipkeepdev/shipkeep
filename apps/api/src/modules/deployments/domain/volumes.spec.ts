@@ -6,6 +6,7 @@ import {
   declaredSizes,
   dockerVolumeName,
   fullest,
+  lateFirst,
   namedVolumes,
   releaseVolumes,
   type StoredVolume,
@@ -192,6 +193,45 @@ describe('fullest', () => {
 
   it('keeps only those to warn about: from 80 % of their size, and mounted by something', () => {
     expect(names(fullest(volumes, 'high'))).toEqual(['files', 'mail']);
+  });
+});
+
+describe('lateFirst', () => {
+  const days = (n: number) => new Date(+NOW - n * 24 * 3_600_000);
+  const volume = (name: string, lastSucceededAt: Date | null, daily: boolean) => ({
+    id: name,
+    name,
+    backup: {
+      lastSucceededAt,
+      underway: false,
+      schedule: daily
+        ? {
+            cron: '0 3 * * *',
+            keep: 14,
+            setAt: days(30),
+            skippedAt: null,
+            skipReason: null,
+            retention: null,
+          }
+        : null,
+    },
+  });
+
+  it('puts the late ones first, then the one backed up the longest ago', () => {
+    const volumes = [
+      volume('today', days(0.2), true),
+      volume('weeks-ago', days(40), false),
+      volume('none', null, false),
+      volume('late', days(3), true),
+      volume('never-came', null, true),
+    ];
+    expect(lateFirst(volumes, NOW).map(({ name }) => name)).toEqual([
+      'never-came',
+      'late',
+      'none',
+      'weeks-ago',
+      'today',
+    ]);
   });
 });
 

@@ -8,13 +8,13 @@ import {
 import { compareVersions, parseReleaseVersion } from '../../fleet/domain/agent-upgrade';
 
 import type { RotationProblem } from './database-rotation';
-import { ENGINES } from './engine-catalogue';
+import { type DatabaseEngine as EngineEntry, ENGINES } from './engine-catalogue';
 import { ENGINE_DATABASE, engineRuntime, leastDiskPercent } from './engine-runtime';
 
 export { ENGINE_DATABASE };
 
 /**
- * What a managed database does (ADR 0038, section 2). An operation is under way in the first nine:
+ * What a managed database does (ADR 0038, section 2). An operation is under way in the first ten:
  * it ends in `running`, `stopped`, or `failed` with its reason; a deletion ends with the database.
  * One that is `restoring` is created from a backup, and serves nobody before it holds all of it.
  * One that is `switching` moves to the volume a restore in place filled beside it.
@@ -26,6 +26,7 @@ export const DATABASE_STATES = [
   'restarting',
   'stopping',
   'updating',
+  'resizing',
   'rotating',
   'switching',
   'deleting',
@@ -42,6 +43,7 @@ export type UnderwayState = Extract<
   | 'restarting'
   | 'stopping'
   | 'updating'
+  | 'resizing'
   | 'rotating'
   | 'switching'
   | 'deleting'
@@ -53,6 +55,7 @@ const UNDERWAY: ReadonlySet<DatabaseState> = new Set<UnderwayState>([
   'restarting',
   'stopping',
   'updating',
+  'resizing',
   'rotating',
   'switching',
   'deleting',
@@ -64,17 +67,23 @@ export interface DatabaseTarget {
   readonly environmentId: string;
 }
 
+/** What its server keeps for a database: the limits of its container, and the room of its volume. */
+export interface DatabaseSize {
+  readonly cpuMillis: number;
+  readonly memoryBytes: number;
+  readonly diskBytes: number;
+}
+
 /** A managed database as stored, with its container's place and its volume. */
-export interface Database extends DatabaseTarget {
+export interface Database extends DatabaseTarget, DatabaseSize {
   readonly id: string;
   readonly name: string;
   readonly engine: string;
   readonly major: string;
   /** The catalogue's image it runs, by tag and digest. */
   readonly image: string;
-  readonly cpuMillis: number;
-  readonly memoryBytes: number;
-  readonly diskBytes: number;
+  /** The disk it was created with, once it has another; null until then. */
+  readonly createdDiskBytes: number | null;
   readonly state: DatabaseState;
   /** Why the last operation failed; null in every other state. */
   readonly failure: string | null;
@@ -85,6 +94,10 @@ export interface Database extends DatabaseTarget {
   readonly previousImage: string | null;
   /** Why the last update was undone, until the next one. */
   readonly updateFailure: string | null;
+  /** While a resize is under way: the size it goes back to when the new container does not run. */
+  readonly previousSize: DatabaseSize | null;
+  /** Why the last resize was undone, until the next one. */
+  readonly resizeFailure: string | null;
   /** The rotation under way, or the last one, removes the old password first: it leaked. */
   readonly rotationCuts: boolean;
   /** Why the last rotation did not finish, until the next one. */
@@ -122,7 +135,8 @@ export function acceptsConnections(state: DatabaseState): boolean {
   return state === 'running' || state === 'rotating';
 }
 
-export type DatabaseOperation = 'start' | 'stop' | 'restart' | 'update' | 'rotate' | 'delete';
+export type DatabaseOperation =
+  'start' | 'stop' | 'restart' | 'update' | 'resize' | 'rotate' | 'delete';
 
 /**
  * The state an operation asked by a person puts the database in. A failed database starts or stops
@@ -151,7 +165,9 @@ export function ask(
     );
   if (operation === 'stop') return 'stopping';
   if (state === 'failed') throw refused('The last operation of the database failed: start it.');
-  return ({ update: 'updating', rotate: 'rotating', restart: 'restarting' } as const)[operation];
+  return (
+    { update: 'updating', resize: 'resizing', rotate: 'rotating', restart: 'restarting' } as const
+  )[operation];
 }
 
 /** One operation at a time for each database, the restore beside it included. */
@@ -208,13 +224,10 @@ export function newerImage({
 }
 
 /** What a person chooses for a new database; anything left out takes the ADR's default. */
-export interface DatabaseRequest {
+export interface DatabaseRequest extends Partial<DatabaseSize> {
   readonly name: string;
   readonly engine: string;
   readonly major?: string;
-  readonly cpuMillis?: number;
-  readonly memoryBytes?: number;
-  readonly diskBytes?: number;
 }
 
 const MiB = 2 ** 20;
@@ -233,6 +246,93 @@ export type NewDatabase = Pick<
   Database,
   'name' | 'engine' | 'major' | 'image' | 'cpuMillis' | 'memoryBytes' | 'diskBytes'
 >;
+
+const invalidSize = (message: string) => new InvalidInputError('invalid_database_size', message);
+
+/** One amount of a database's size, between the limits of every database and those of its engine. */
+function amountFor(engine: EngineEntry, name: keyof DatabaseSize, value: number): number {
+  const limit = { ...DATABASE_LIMITS[name] };
+  if (name === 'memoryBytes') limit.min = Math.max(limit.min, engine.minMemoryBytes);
+  if (name === 'diskBytes') limit.min = Math.max(limit.min, engine.minDiskBytes ?? 0);
+  if (!Number.isSafeInteger(value) || value < limit.min || value > limit.max)
+    throw invalidSize(
+      `${name} is a whole number from ${String(limit.min)} to ${String(limit.max)} for ${engine.name}.`,
+    );
+  return value;
+}
+
+/** What an engine that keeps its data in memory needs of the disk for that much of it. */
+function leastDiskBytes({ id }: EngineEntry, memoryBytes: number): number {
+  return Math.ceil((memoryBytes * (leastDiskPercent(id) ?? 0)) / 100);
+}
+function assertDiskForMemory(engine: EngineEntry, memoryBytes: number, diskBytes: number): void {
+  const least = leastDiskBytes(engine, memoryBytes);
+  if (diskBytes < least)
+    throw invalidSize(
+      `${engine.name} writes its data more than once: with this memory, diskBytes is at least ${String(least)}.`,
+    );
+}
+
+const SIZES = ['cpuMillis', 'memoryBytes', 'diskBytes'] as const;
+
+export function sizeOf({ cpuMillis, memoryBytes, diskBytes }: DatabaseSize): DatabaseSize {
+  return { cpuMillis, memoryBytes, diskBytes };
+}
+export function sameSize(one: DatabaseSize, other: DatabaseSize): boolean {
+  return SIZES.every((name) => one[name] === other[name]);
+}
+/** The limits of its container, which only another container has: the size of the disk is none. */
+export function sameLimits(one: DatabaseSize, other: DatabaseSize): boolean {
+  return one.cpuMillis === other.cpuMillis && one.memoryBytes === other.memoryBytes;
+}
+/** The larger of two, amount by amount: what holds both. */
+export function largerSize(one: DatabaseSize, other: DatabaseSize): DatabaseSize {
+  return {
+    cpuMillis: Math.max(one.cpuMillis, other.cpuMillis),
+    memoryBytes: Math.max(one.memoryBytes, other.memoryBytes),
+    diskBytes: Math.max(one.diskBytes, other.diskBytes),
+  };
+}
+
+/**
+ * The size a person gives an existing database (#814); anything left out stays. `usedBytes` is what
+ * its data took when its server last measured it: no disk is declared smaller, since the server would
+ * take nothing new from then on. What is not touched is not judged by the limits of this release.
+ */
+export function resizedTo(
+  database: Pick<Database, 'engine'> & DatabaseSize,
+  usedBytes: number | null,
+  change: Partial<DatabaseSize>,
+): DatabaseSize {
+  const engine = ENGINES.find(({ id }) => id === database.engine);
+  if (!engine) throw new Error('a stored database has an engine this release does not know');
+  if (SIZES.every((name) => change[name] === undefined))
+    throw invalidSize('Give at least one of cpuMillis, memoryBytes and diskBytes.');
+  const amount = (name: keyof DatabaseSize) => {
+    const value = change[name] ?? database[name];
+    return value === database[name] ? value : amountFor(engine, name, value);
+  };
+  const size = {
+    cpuMillis: amount('cpuMillis'),
+    memoryBytes: amount('memoryBytes'),
+    diskBytes: amount('diskBytes'),
+  };
+  if (size.memoryBytes !== database.memoryBytes || size.diskBytes !== database.diskBytes)
+    assertDiskForMemory(engine, size.memoryBytes, size.diskBytes);
+  if (size.diskBytes === database.diskBytes) return size;
+  if (usedBytes !== null && size.diskBytes < usedBytes)
+    throw new ConflictError(
+      'database_larger_than_disk',
+      `The data of this database takes ${String(usedBytes)} bytes: diskBytes is at least that.`,
+      { usedBytes },
+    );
+  if (usedBytes === null && size.diskBytes < database.diskBytes)
+    throw new ConflictError(
+      'database_not_measured',
+      'Its server has not measured the data of this database yet, so its disk is not reduced. Try again in about ten minutes.',
+    );
+  return size;
+}
 
 /** The database a request describes, its image taken from the catalogue. */
 export function newDatabase(request: DatabaseRequest): NewDatabase {
@@ -259,28 +359,15 @@ export function newDatabase(request: DatabaseRequest): NewDatabase {
       'invalid_database_version',
       `${engine.name} is offered in versions ${engine.versions.map(({ major }) => major).join(', ')}.`,
     );
-  const amount = (name: keyof typeof DATABASE_LIMITS) => {
-    const limit = { ...DATABASE_LIMITS[name] };
-    if (name === 'memoryBytes') limit.min = Math.max(limit.min, engine.minMemoryBytes);
-    if (name === 'diskBytes') limit.min = Math.max(limit.min, engine.minDiskBytes ?? 0);
-    const value = request[name] ?? limit.default;
-    if (!Number.isSafeInteger(value) || value < limit.min || value > limit.max)
-      throw invalid(
-        'invalid_database_size',
-        `${name} is a whole number from ${String(limit.min)} to ${String(limit.max)} for ${engine.name}.`,
-      );
-    return value;
-  };
+  const amount = (name: keyof DatabaseSize) =>
+    amountFor(engine, name, request[name] ?? DATABASE_LIMITS[name].default);
   const memoryBytes = amount('memoryBytes');
   // One that keeps its data in memory writes it down more than once: what nobody chose follows.
-  const least = Math.ceil((memoryBytes * (leastDiskPercent(engine.id) ?? 0)) / 100);
   const diskBytes =
-    request.diskBytes === undefined ? Math.max(amount('diskBytes'), least) : amount('diskBytes');
-  if (diskBytes < least)
-    throw invalid(
-      'invalid_database_size',
-      `${engine.name} writes its data more than once: with this memory, diskBytes is at least ${String(least)}.`,
-    );
+    request.diskBytes === undefined
+      ? Math.max(amount('diskBytes'), leastDiskBytes(engine, memoryBytes))
+      : amount('diskBytes');
+  assertDiskForMemory(engine, memoryBytes, diskBytes);
   return {
     name: request.name,
     engine: engine.id,

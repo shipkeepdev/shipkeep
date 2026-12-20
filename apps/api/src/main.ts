@@ -23,6 +23,7 @@ import { DeploymentWorker } from './modules/deployments/infrastructure/deploymen
 import { ImageRetentionWorker } from './modules/deployments/infrastructure/image-retention-worker';
 import { ExternalOperationsWorker } from './modules/operations/infrastructure/operation-recovery';
 import { PushWorker } from './modules/deployments/infrastructure/push-worker';
+import { ServerImagesQueue } from './modules/deployments/infrastructure/server-images-queue';
 import { ExecSessionChecks } from './modules/fleet/infrastructure/exec-session-checks';
 import { AgentUpgradeWorker } from './modules/fleet/infrastructure/agent-upgrade-worker';
 import { MeshPeersQueue } from './modules/fleet/infrastructure/mesh-peers-queue';
@@ -89,6 +90,7 @@ async function startJobs(app: INestApplication): Promise<void> {
   await app.get(BackupScheduleWorker).start();
   await app.get(PushWorker).start();
   await app.get(ImageRetentionWorker).start();
+  await app.get(ServerImagesQueue).start();
   await app.get(ExternalOperationsWorker).start();
   await app.get(AgentUpgradeWorker).start();
   await app.get(MeshPeersQueue).start();

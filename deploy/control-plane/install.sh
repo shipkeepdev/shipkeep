@@ -766,10 +766,10 @@ install_timers() {
     "run $directory/watch.sh from that directory every 5 minutes."
 }
 
-# The units that run the upgrade an owner asks from the web interface, which this machine's agent
-# hands over (ADR 0028, section 3). upgrade.sh writes them, so that one script knows them.
+# The service that upgrades the control plane, asked by hand or by an owner in the web interface (ADR
+# 0028, section 3). upgrade.sh sets it up, so that one script knows it.
 enable_upgrades() {
-  bash "$directory/upgrade.sh" --enable
+  bash "$here/upgrade.sh" --enable --dir "$directory"
 }
 
 # PostgreSQL and the API run in this slice, protected up to the reservation (ADR 0021). Its parent,
@@ -1098,9 +1098,9 @@ main() {
   assert_root_directory "$directory"
   writing=1
   install -m 0644 "$here/compose.yml" "$here/compose.single-machine.yml" "$here/Caddyfile" "$here/registry.yml" "$directory/"
-  # Instance backup and restore (ADR 0026), the registry's garbage collection (ADR 0030), the host
-  # check with its heartbeats (ADR 0037), and the control plane's own upgrade (ADR 0028).
-  install -m 0755 "$here/backup.sh" "$here/registry-gc.sh" "$here/watch.sh" "$here/upgrade.sh" "$directory/"
+  # Instance backup and restore (ADR 0026), the registry's garbage collection (ADR 0030), and the
+  # host check with its heartbeats (ADR 0037).
+  install -m 0755 "$here/backup.sh" "$here/registry-gc.sh" "$here/watch.sh" "$directory/"
   # What a run stopped before .env left behind: never used, since nothing started without .env.
   rm -f -- "$directory/.env.new" "$directory/install-state.new"
   # What --resume yes needs to finish, nothing secret, in place before .env: whoever finds .env
