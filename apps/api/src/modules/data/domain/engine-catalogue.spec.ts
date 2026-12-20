@@ -5,11 +5,12 @@ const images = ENGINES.flatMap((engine) => engine.versions.map((version) => vers
 describe('the engine catalogue (ADR 0038, section 2)', () => {
   it('offers each engine, newest major first, with its license and its least memory', () => {
     expect(
-      ENGINES.map(({ id, name, license, minMemoryBytes, versions }) => ({
+      ENGINES.map(({ id, name, license, minMemoryBytes, dataMemoryPercent, versions }) => ({
         id,
         name,
         license,
         memory: minMemoryBytes / 2 ** 20,
+        ...(dataMemoryPercent === null ? {} : { data: dataMemoryPercent }),
         majors: versions.map((version) => version.major),
       })),
     ).toEqual([
@@ -28,6 +29,14 @@ describe('the engine catalogue (ADR 0038, section 2)', () => {
         memory: 256,
         majors: ['12.3', '11.8'],
       },
+      {
+        id: 'redis',
+        name: 'Redis',
+        license: 'AGPL-3.0',
+        memory: 512,
+        data: 33,
+        majors: ['8.2'],
+      },
     ]);
   });
 
@@ -38,6 +47,7 @@ describe('the engine catalogue (ADR 0038, section 2)', () => {
       postgresql: ['postgres', 'trixie'],
       mysql: ['mysql', 'oraclelinux9'],
       mariadb: ['mariadb', 'noble'],
+      redis: ['redis', 'bookworm'],
     } as const;
     for (const { id, versions } of ENGINES)
       for (const { major, image } of versions) {

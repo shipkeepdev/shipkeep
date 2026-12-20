@@ -42,7 +42,7 @@ import {
   coresText,
   databaseState,
   databaseWarning,
-  ENGINE_DATABASE,
+  engineDatabase,
   engineOf,
   failureSentences,
   linkedApplications,
@@ -221,6 +221,11 @@ export class DatabasePage {
         }
       : { text: rotationFailure, detail: null, applications: [], next: 'retry' as const };
   });
+  /** An ordinary change of password is under way: after a leak, one that cuts takes its place. */
+  protected readonly canCut = computed(() => {
+    const database = this.database();
+    return database?.state === 'rotating' && !database.rotationImmediate;
+  });
   protected readonly newer = computed(() => {
     const database = this.database();
     return database && this.can('update') ? newerVersion(database) : null;
@@ -232,13 +237,13 @@ export class DatabasePage {
   protected readonly fields = computed((): readonly Field[] => {
     const database = this.database();
     if (!database) return [];
-    const { cpuMillis, memoryBytes, diskBytes } = database;
+    const { cpuMillis, memoryBytes, dataMemoryBytes, diskBytes } = database;
     switch (this.section().k) {
       case 'general':
         return [
           { label: 'Name', value: database.name },
           { label: 'Image', value: database.image.replace(/@.*$/, '') },
-          { label: 'Database', value: ENGINE_DATABASE },
+          { label: 'Database', value: engineDatabase(database.engine) },
           { label: 'User', value: LOGIN },
           {
             label: 'Password',
@@ -263,6 +268,15 @@ export class DatabasePage {
         return [
           { label: 'CPU', value: coresText(this.i18n, cpuMillis) },
           { label: 'Memory', value: this.i18n.size(memoryBytes) },
+          ...(dataMemoryBytes === null
+            ? []
+            : [
+                {
+                  label: 'Room for data',
+                  hint: 'Its data stays in memory. Once this is full, it refuses writes and still reads.',
+                  value: this.i18n.size(dataMemoryBytes),
+                },
+              ]),
           { label: 'Disk', hint: 'What its server keeps for it', value: this.i18n.size(diskBytes) },
         ];
       default:

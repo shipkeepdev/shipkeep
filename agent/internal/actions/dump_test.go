@@ -201,17 +201,17 @@ func dumpRequest(key string) *agentv1.ActionRequest {
 	}
 }
 
-func dumpDispatcher(store Executor, engine ExecEngine, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
+func dumpDispatcher(store Executor, engine DatabaseHost, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
 	return dumpDispatcherWithin(30*time.Second, store, engine, archiver, locks)
 }
 
 // dumpDispatcherWithin gives the end of a dump's sessions only that long.
-func dumpDispatcherWithin(closing time.Duration, store Executor, engine ExecEngine, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
+func dumpDispatcherWithin(closing time.Duration, store Executor, engine DatabaseHost, archiver Archiver, locks *intentlock.Locks) *Dispatcher {
 	settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 20 * time.Millisecond, poll: time.Millisecond, ending: 20 * time.Millisecond, closing: closing, archiver: archiver, locks: locks}
 	return &Dispatcher{Journal: store, Epoch: func() uint64 { return 3 }, Handlers: map[string]Handler{"dump_database": settings.dumpHandler()}}
 }
 
-func dump(t *testing.T, engine ExecEngine, archiver Archiver, req *agentv1.ActionRequest) *agentv1.ActionUpdate {
+func dump(t *testing.T, engine DatabaseHost, archiver Archiver, req *agentv1.ActionRequest) *agentv1.ActionUpdate {
 	t.Helper()
 	out := &recorder{}
 	dumpDispatcher(open(t), engine, archiver, &intentlock.Locks{}).Handle(context.Background(), req, out.send)
@@ -384,7 +384,7 @@ func TestDumpDatabaseWaitsForTheEndOfItsSessions(t *testing.T) {
 		engine.ending = []psqlRun{answer}
 		return engine
 	}
-	for name, engine := range map[string]ExecEngine{
+	for name, engine := range map[string]DatabaseHost{
 		"no connection":         ending(refused),
 		"a session that stays":  ending(still),
 		"a script that was cut": ending(psqlRun{}),
@@ -590,7 +590,7 @@ func TestDumpDatabaseRefusesMaliciousInput(t *testing.T) {
 		t.Errorf("an empty action: %v", update)
 	}
 	// An engine this agent cannot dump yet is said to be unsupported: the server needs an upgrade.
-	for _, engine := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, agentv1.DatabaseEngine_DATABASE_ENGINE_REDIS, 99} {
+	for _, engine := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, 99} {
 		req := dumpRequest("dump:engine")
 		req.GetDumpDatabase().Engine = engine
 		if update := dump(t, newDumpEngine(dumped), &fakeArchiver{}, req); update.GetError() != errUnsupported {

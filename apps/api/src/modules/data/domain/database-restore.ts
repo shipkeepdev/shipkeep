@@ -4,6 +4,7 @@ import type { DatabaseBackup } from '../../backups/domain/backup';
 import type { Restore } from '../../backups/domain/restore';
 
 import { type DatabaseRequest, type NewDatabase, newDatabase } from './database';
+import { engineRuntime } from './engine-runtime';
 
 /**
  * The database a backup is restored into: that of the backup, its image taken from the catalogue,
@@ -11,7 +12,10 @@ import { type DatabaseRequest, type NewDatabase, newDatabase } from './database'
  * not read what a later one wrote.
  */
 export function databaseToRestore(
-  backup: Pick<DatabaseBackup, 'engine' | 'major' | 'cpuMillis' | 'memoryBytes' | 'diskBytes'>,
+  backup: Pick<
+    DatabaseBackup,
+    'engine' | 'major' | 'cpuMillis' | 'memoryBytes' | 'diskBytes' | 'sizeBytes'
+  >,
   request: Omit<DatabaseRequest, 'engine'>,
 ): NewDatabase {
   const { engine, major } = backup;
@@ -28,7 +32,18 @@ export function databaseToRestore(
       'backup_major_newer',
       `This backup comes from version ${major}, which version ${database.major} may not read: choose version ${major} or a later one.`,
     );
+  const needed = restoreRoomBytes(engine, backup.sizeBytes ?? 0);
+  if (database.diskBytes < needed)
+    throw new InvalidInputError(
+      'invalid_database_size',
+      `This backup is written twice while it is restored: diskBytes is at least ${String(needed)}.`,
+    );
   return database;
+}
+
+/** What the agent asks to find free before such a restore (SPEC 3.3), nothing where it asks for none. */
+export function restoreRoomBytes(engine: string, sizeBytes: number): number {
+  return engineRuntime(engine).restoresFromFile ? 2 * sizeBytes + 64 * 2 ** 20 : 0;
 }
 
 function olderMajor(major: string, than: string): boolean {

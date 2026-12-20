@@ -403,7 +403,7 @@ func (a *realAgent) holdsNothing(major, id string) {
 	says := func(what, want string) {
 		a.t.Helper()
 		var caused causeError
-		_, err := engine.restore(a.t.Context(), client, "app", login, "")
+		_, err := engine.restore(a.t.Context(), client, databaseRestore{database: "app", login: login})
 		if want == "" && err != nil || want != "" && (!errors.As(err, &caused) || caused.cause != want) {
 			a.t.Errorf("%s: %v, want %q", what, err, want)
 		}

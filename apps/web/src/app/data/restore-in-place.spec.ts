@@ -48,6 +48,7 @@ describe('restoring a backup in place of its database (ADR 0038, section 7)', ()
           provide: DatabaseApi,
           useValue: {
             databasePlaces: () => Promise.resolve([]),
+            engines: () => Promise.resolve([]),
             backUp: (_environment: unknown, id: string) => {
               sent.push(['backUp', id]);
               return Promise.resolve({ ...BACKUP, id: 'b9', state: 'starting' });

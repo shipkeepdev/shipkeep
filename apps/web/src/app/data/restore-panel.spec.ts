@@ -7,7 +7,7 @@ import { ShellContext } from '../shell/shell-context';
 import { I18n } from '../ui/i18n';
 
 import { type Backup, DatabaseApi } from './database-api';
-import { BACKUP, DATABASE } from './database-view.spec-helpers';
+import { BACKUP, DATABASE, ENGINES } from './database-view.spec-helpers';
 import { RestorePanel } from './restore-panel';
 
 const environment = { organizationId: 'o1', projectId: 'p1', environmentId: 'e1' };
@@ -42,6 +42,7 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
           provide: DatabaseApi,
           useValue: {
             databasePlaces: () => Promise.resolve(places),
+            engines: () => Promise.resolve(ENGINES),
             restore: (...asked: unknown[]) => {
               sent.push(asked);
               return refuse
@@ -155,6 +156,20 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
       cpuMillis: 500,
     });
     expect(panel.navigate.mock.calls[0]?.[0]).toContain('e2');
+  });
+
+  it('offers the versions of its own engine', async () => {
+    const panel = await open({ ...BACKUP, engine: 'mysql', major: '8.4', memoryBytes: 2 ** 29 });
+    await panel.press('Change its name, place or size');
+    const versions = [...panel.root.querySelectorAll('#database-version option')];
+    expect(versions.map((one) => one.textContent)).toEqual(['9.7', '8.4']);
+    expect(panel.value('version')).toBe('8.4');
+    await panel.type('memoryGib', '0.25');
+    await panel.press('Create pg-factures-restore');
+    expect(sent).toEqual([]);
+    await panel.type('memoryGib', '0.5');
+    await panel.press('Create pg-factures-restore');
+    expect(sent[0]?.[2]).toMatchObject({ major: '8.4', memoryBytes: 2 ** 29 });
   });
 
   it('asks for nothing the control plane would refuse', async () => {
