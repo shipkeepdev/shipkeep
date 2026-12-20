@@ -380,7 +380,7 @@ What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep
 
 ## M5. Data
 
-In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volumes-databases-and-backups.md) holds the design, and each pull request's tests. Order: M5.0, then M5.1a to M5.1g, M5.2 and M5.3 for PostgreSQL, then M5.1h to M5.1j for the other engines, then M5.3f. Tasks marked **action** change the agent's action list or what an action does (CLAUDE.md, rule 2).
+In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volumes-databases-and-backups.md) holds the design. Order: M5.0, then M5.1a to M5.1g, M5.2 and M5.3 for PostgreSQL, then M5.1h to M5.1j for the other engines, then M5.3f. Tasks marked **action** change the agent's action list or what an action does (CLAUDE.md, rule 2).
 
 - [ ] **M5.0 Persistent volumes** (C + A + W). Depends: M3.7. Issue #732.
   - [x] **M5.0a** The `volumes` table; one replica for an application with volumes; placement on the server that holds them.
@@ -400,7 +400,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M5.1g** The Databases pages and the CLI.
   - [x] **M5.1h** MariaDB and MySQL, with their dumps and restores (**action**).
   - [x] **M5.1i** Redis, the same (**action**).
-  - [ ] **M5.1j** MongoDB, the same (**action**).
+  - [x] **M5.1j** MongoDB, the same (**action**).
   - Acceptance: each engine created, connected from an app, restarted without data loss.
 - [ ] **M5.2 Backup targets and backups** (C + A + W, #229). Depends: M5.1d; M5.2a and M5.2b depend on nothing.
   - S3 targets tested on save; DB dumps and volume backups with client-side encryption; schedules and retention.

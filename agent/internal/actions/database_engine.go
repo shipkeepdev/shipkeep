@@ -76,12 +76,38 @@ type administeredEngine interface {
 	as(administrator secret.String) databaseEngine
 }
 
+// lendingEngine is an engine whose dumps and restores run under a login made for each of them, rather
+// than under one that is always there.
+type lendingEngine interface {
+	databaseEngine
+	// configuresAlone says whether the logins of a database stay as they are while a copy of it runs.
+	configuresAlone() bool
+	// lend makes the login, just before the tool runs.
+	lend(ctx context.Context, client databaseClient, database string, restoring bool) error
+	// takeBack drops it. After a failure, endDump and endRestore do.
+	takeBack(ctx context.Context, client databaseClient, restoring bool) error
+}
+
+// seededEngine is an engine that wants files of its own in its container before it starts.
+type seededEngine interface {
+	databaseEngine
+	seed() ([]seedFile, error)
+}
+
+// seedFile is one of them, for one account.
+type seedFile struct {
+	path        string
+	mode, owner int
+	data        []byte
+}
+
 // databaseEngines are the engines this agent knows.
 var databaseEngines = map[agentv1.DatabaseEngine]databaseEngine{
 	agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL: postgresEngine{},
 	agentv1.DatabaseEngine_DATABASE_ENGINE_MYSQL:      mysqlEngine{},
 	agentv1.DatabaseEngine_DATABASE_ENGINE_MARIADB:    mysqlEngine{mariadb: true},
 	agentv1.DatabaseEngine_DATABASE_ENGINE_REDIS:      redisEngine{},
+	agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB:    mongoEngine{},
 }
 
 // errEngine: an engine of the contract, or of a later one, that this agent cannot handle yet.

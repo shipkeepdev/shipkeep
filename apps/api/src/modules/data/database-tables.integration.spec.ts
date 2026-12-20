@@ -199,7 +199,7 @@ describe('database tables against PostgreSQL', () => {
 
   it.each([
     ['a name no application could have', 'databases', { name: 'Billing_DB' }, 'name'],
-    ['an engine the release does not run', 'databases', { engine: 'mongodb' }, 'engine'],
+    ['an engine the release does not run', 'databases', { engine: 'cassandra' }, 'engine'],
     ['Redis without its administrator', 'databases', { engine: 'redis' }, 'administrator'],
     [
       'an administrator of PostgreSQL',

@@ -87,6 +87,10 @@
         </div>
       </fieldset>
 
+      @if (license(); as note) {
+        <p class="field-hint mt-0" aria-live="polite">{{ note | t }}</p>
+      }
+
       <sk-database-fields
         [form]="form"
         [places]="places()"

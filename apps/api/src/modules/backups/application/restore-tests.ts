@@ -251,7 +251,7 @@ export class RestoreTests {
         const image = engineImage(backup);
         if (image === undefined) return undefined;
         const { environmentId, databaseName: name, engine, major } = backup;
-        const { cpuMillis, memoryBytes } = test;
+        const { cpuMillis, memoryBytes, diskBytes } = test;
         return databaseAction(step, {
           database: {
             id: backup.id,
@@ -262,6 +262,7 @@ export class RestoreTests {
             image,
             cpuMillis,
             memoryBytes,
+            diskBytes,
           },
           place: { container: test.container, volume: test.volume, volumeMade: false },
           zone: '',

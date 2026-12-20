@@ -54,8 +54,9 @@ type dumpRun struct {
 	code   int
 	// cut ends the output with an error; unknown leaves the exit code out; endless never ends.
 	cut, unknown, endless bool
-	// during runs once the first chunk was read.
+	// during runs once the first chunk was read. A dump that lasts then prints nothing until it is stopped.
 	during func()
+	lasts  bool
 }
 
 func newDumpEngine(dump dumpRun) *dumpEngine {
@@ -138,6 +139,10 @@ func (d *fakeDump) Next(int) (int, []byte, error) {
 	}
 	if d.read == 1 && d.run.during != nil {
 		d.run.during()
+		if d.run.lasts {
+			<-d.ctx.Done()
+			return 0, nil, d.ctx.Err()
+		}
 	}
 	if d.read < len(d.run.chunks) {
 		d.read++
@@ -590,7 +595,7 @@ func TestDumpDatabaseRefusesMaliciousInput(t *testing.T) {
 		t.Errorf("an empty action: %v", update)
 	}
 	// An engine this agent cannot dump yet is said to be unsupported: the server needs an upgrade.
-	for _, engine := range []agentv1.DatabaseEngine{agentv1.DatabaseEngine_DATABASE_ENGINE_MONGODB, 99} {
+	for _, engine := range []agentv1.DatabaseEngine{6, 99} {
 		req := dumpRequest("dump:engine")
 		req.GetDumpDatabase().Engine = engine
 		if update := dump(t, newDumpEngine(dumped), &fakeArchiver{}, req); update.GetError() != errUnsupported {

@@ -85,10 +85,17 @@ export interface RotationContext {
   /** Why an application cannot be deployed again now, by id. */
   readonly refused: ReadonlyMap<string, RedeployRefusal>;
   readonly steps: ReadonlyMap<string, StepOutcome>;
+  /**
+   * Where the engine changes no login while a backup reads the database: whether one does now, and when
+   * the last one ended. Left out elsewhere, where both go on together.
+   */
+  readonly copy?: { readonly underway: boolean; readonly endedAt: Date | null } | undefined;
 }
 
 export type RotationDecision =
   | { readonly kind: 'wait' }
+  /** The old password goes first: the backup that keeps it is given up. */
+  | { readonly kind: 'give_up_copy' }
   /** Make the engine accept exactly these: all of them, the newest, or the one in use. */
   | { readonly kind: 'ask'; readonly key: string; readonly logins: 'all' | 'newest' | 'current' }
   /** The engine takes the new one: containers made from now on get it. */
@@ -108,12 +115,22 @@ const RETIRE = 'retire:';
  * each application whose containers have the old one is deployed again, then the old one goes: no
  * application loses a connection. One that cannot be deployed keeps the old password alive, and
  * the next rotation goes on from there. A pure function of what was observed, as `planDatabase`.
+ *
+ * Where a backup and a change of the logins exclude each other, both changes wait for its end, however
+ * long it lasts, but after a leak: the backup is then given up.
  */
 export function planRotation(context: RotationContext, now: Date): RotationDecision {
   const { cuts, logins, users, steps, startedAt } = context;
   if (context.replaces) return { kind: 'wait' };
-  const set = walk({ steps, startedAt }, ['configure'], '', now);
+  const { copy } = context;
+  // The time an engine has to answer is counted from when it could be asked.
+  const from = (time: Date) => {
+    if (copy?.underway) return now;
+    return copy?.endedAt && copy.endedAt > time ? copy.endedAt : time;
+  };
+  const set = walk({ steps, startedAt: from(startedAt) }, ['configure'], '', now);
   if (set.kind === 'wait') return set;
+  if (set.kind === 'ask' && copy?.underway) return { kind: cuts ? 'give_up_copy' : 'wait' };
   if (set.kind === 'ask') return { kind: 'ask', key: set.key, logins: cuts ? 'newest' : 'all' };
   if (set.failure !== null)
     return {
@@ -143,8 +160,9 @@ export function planRotation(context: RotationContext, now: Date): RotationDecis
   if (!logins.old) return { kind: 'settle', failure: null };
 
   const since = steps.get(`${RETIRE}configure`)?.endedAt ?? now;
-  const retired = walk({ steps, startedAt: since }, ['configure'], RETIRE, now);
-  if (retired.kind === 'wait') return retired;
+  const retired = walk({ steps, startedAt: from(since) }, ['configure'], RETIRE, now);
+  if (retired.kind === 'wait' || (retired.kind === 'ask' && copy?.underway))
+    return { kind: 'wait' };
   if (retired.kind === 'ask') return { kind: 'ask', key: retired.key, logins: 'current' };
   if (retired.failure === null) return { kind: 'retired' };
   return {

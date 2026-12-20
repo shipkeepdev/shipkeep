@@ -42,6 +42,7 @@ const ENGINES: Readonly<Record<EngineId, DatabaseEngine>> = {
   mysql: DatabaseEngine.MYSQL,
   mariadb: DatabaseEngine.MARIADB,
   redis: DatabaseEngine.REDIS,
+  mongodb: DatabaseEngine.MONGODB,
 };
 export function agentEngine(engine: string): DatabaseEngine {
   return ENGINES[engineId(engine)];
@@ -54,7 +55,15 @@ const STOP_SECONDS = 120n;
 export interface PlacedDatabase {
   readonly database: Pick<
     Database,
-    'id' | 'environmentId' | 'name' | 'engine' | 'major' | 'image' | 'cpuMillis' | 'memoryBytes'
+    | 'id'
+    | 'environmentId'
+    | 'name'
+    | 'engine'
+    | 'major'
+    | 'image'
+    | 'cpuMillis'
+    | 'memoryBytes'
+    | 'diskBytes'
   >;
   readonly place: Pick<DatabasePlace, 'container' | 'volume' | 'volumeMade'>;
   /** Its environment's zone: `<database>.<zone>` is its address for its whole life. */
@@ -121,7 +130,7 @@ export function databaseAction(
             imageRef,
             databaseEngine: agentEngine(database.engine),
             env: [...runtime.env(ENGINE_DATABASE)],
-            command: [...runtime.command(database.memoryBytes)],
+            command: [...runtime.command(database.memoryBytes, database.diskBytes)],
             ports: scratch
               ? []
               : [{ containerPort: runtime.port, hostPort: 0, protocol: PortMapping_Protocol.TCP }],
@@ -130,6 +139,17 @@ export function databaseAction(
                 containerPath: runtime.dataPath(database.major),
                 source: { case: 'volumeName', value: place.volume },
               },
+              ...(runtime.emptyPath === undefined
+                ? []
+                : [
+                    {
+                      containerPath: runtime.emptyPath,
+                      source: {
+                        case: 'tmpfs' as const,
+                        value: { sizeBytes: 2n ** 20n, mode: 0o700 },
+                      },
+                    },
+                  ]),
             ],
             resources: {
               cpuMillis: database.cpuMillis,
