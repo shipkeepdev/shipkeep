@@ -22,6 +22,17 @@ export interface StoredDatabase {
   readonly volume: { readonly usedBytes: number | null; readonly measuredAt: Date | null };
   /** Its last restore, ended or not. */
   readonly restore: Restore | null;
+  /**
+   * The servers where a container that a restore replaced may still run with the old data, since
+   * they do not answer.
+   */
+  readonly formerServers: readonly { readonly id: string; readonly name: string }[];
+}
+/** A restore in place runs beside it, or takes over: nothing else changes the database meanwhile. */
+export function restoringInPlace({
+  restore,
+}: Pick<StoredDatabase, 'restore'>): Restore | undefined {
+  return restore?.inPlace && restore.endedAt === null ? restore : undefined;
 }
 /** It was created from a backup, and does not hold it yet: it is restored before it serves. */
 export function unrestored({ restore }: Pick<StoredDatabase, 'restore'>): boolean {
@@ -114,6 +125,42 @@ export interface DatabaseStore {
     volume: { readonly id: string; readonly dockerName: string },
     now: Date,
   ): Promise<void>;
+}
+
+/** A container of a database that nothing uses any more, and that its server has not removed yet. */
+export type LeavingContainer = Pick<
+  DatabasePlace,
+  'allocationId' | 'nodeId' | 'nodeName' | 'nodeRemoved' | 'container'
+>;
+export const DATABASE_PLACES = Symbol('DatabasePlaces');
+/**
+ * Where a database is beside the place it is served from, while a restore in place runs and after
+ * it. Every method runs inside `runTenant`.
+ */
+export interface DatabasePlaces {
+  /** Records a container that serves nobody, with an empty volume of that name, detached. */
+  beside(database: Database, place: DatabasePlace, volumeName: string, now: Date): Promise<void>;
+  find(allocationId: string, volumeId: string): Promise<DatabasePlace | undefined>;
+  /**
+   * Serves the database from `to` rather than `from`: its container gets the names, its volume is
+   * the one attached. The volume of `from` is detached, and called `aside` from then on.
+   */
+  swap(
+    database: Database,
+    from: DatabasePlace,
+    to: DatabasePlace,
+    aside: string,
+    now: Date,
+  ): Promise<void>;
+  /** Records that the server of a volume has it; false when that was known. */
+  volumeMade(volumeId: string, now: Date): Promise<boolean>;
+  /** Nothing uses that container any more: it goes once its server answers. */
+  leave(allocationId: string, now: Date): Promise<void>;
+  leaving(databaseId: string): Promise<LeavingContainer[]>;
+  /** It is gone, or its server was removed and is asked nothing. */
+  left(allocationId: string, now: Date): Promise<void>;
+  /** The databases with a container to end on that server. */
+  leavingFrom(nodeId: string): Promise<string[]>;
 }
 
 export interface LoginTarget {

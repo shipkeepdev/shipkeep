@@ -415,7 +415,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - Restore into another node, a new database or volume; scheduled restore tests.
   - A restore in place goes into a new volume beside the old one, then switches, on a confirmation; the agent refuses a target that holds data (ADR 0038, which amends ADR 0013).
   - [x] **M5.3a** `RestoreDatabase` for PostgreSQL (**action**).
-  - [ ] **M5.3b** Restore into a new database on any server, and in place.
+  - [x] **M5.3b** Restore into a new database on any server, and in place.
   - [ ] **M5.3c** Restores in the web and the CLI.
   - [ ] **M5.3d** `BackupVolume` and `RestoreVolume`, and moving an application with a volume (**action**).
   - [ ] **M5.3e** Weekly restore tests in scratch volumes (**action**).

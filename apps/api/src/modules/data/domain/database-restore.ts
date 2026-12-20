@@ -1,6 +1,7 @@
 import { InvalidInputError } from '@shipkeep/domain';
 
 import type { Backup } from '../../backups/domain/backup';
+import type { Restore } from '../../backups/domain/restore';
 
 import { type DatabaseRequest, type NewDatabase, newDatabase } from './database';
 
@@ -40,6 +41,11 @@ function olderMajor(major: string, than: string): boolean {
 }
 
 /** What a volume that a restore set aside is called: with its date, never twice for a database. */
-export function setAside(name: string, at: Date, operation: number): string {
-  return `${name}-${at.toISOString().slice(0, 10).replaceAll('-', '')}-${String(operation)}`;
+export function setAside(name: string, at: Date, suffix: number | string): string {
+  return `${name}-${at.toISOString().slice(0, 10).replaceAll('-', '')}-${String(suffix)}`;
+}
+
+/** What the volume of a restore in place is called while it does not serve. */
+export function restoredVolume({ id, createdAt }: Pick<Restore, 'id' | 'createdAt'>): string {
+  return setAside('restored', createdAt, id.slice(-12));
 }

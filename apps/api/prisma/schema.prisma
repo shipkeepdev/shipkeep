@@ -818,28 +818,36 @@ model Backup {
 /// A restore of a backup (ADR 0038, section 7), into a volume that nothing else uses. Row security.
 /// One at a time per volume of a database: a partial unique index, in the migration only.
 model Restore {
-  id             String       @id @db.Uuid
-  organizationId String       @map("organization_id") @db.Uuid
-  projectId      String       @map("project_id") @db.Uuid
-  environmentId  String       @map("environment_id") @db.Uuid
-  backupId       String       @map("backup_id") @db.Uuid
-  databaseId     String       @map("database_id") @db.Uuid
+  id                   String       @id @db.Uuid
+  organizationId       String       @map("organization_id") @db.Uuid
+  projectId            String       @map("project_id") @db.Uuid
+  environmentId        String       @map("environment_id") @db.Uuid
+  backupId             String       @map("backup_id") @db.Uuid
+  databaseId           String       @map("database_id") @db.Uuid
   /// The volume it fills; null once that one is deleted.
-  volumeId       String?      @map("volume_id") @db.Uuid
-  volumeName     String       @map("volume_name") @db.VarChar(63)
-  inPlace        Boolean      @map("in_place")
-  state          String       @db.VarChar(16)
-  failure        String?      @db.VarChar(512)
+  volumeId             String?      @map("volume_id") @db.Uuid
+  volumeName           String       @map("volume_name") @db.VarChar(63)
+  inPlace              Boolean      @map("in_place")
+  state                String       @db.VarChar(16)
+  failure              String?      @db.VarChar(512)
   /// Its volume may hold part of the backup.
-  soiled         Boolean      @default(false)
-  actionId       String?      @map("action_id") @db.Uuid
-  createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime     @map("updated_at") @db.Timestamptz(6)
-  endedAt        DateTime?    @map("ended_at") @db.Timestamptz(6)
+  soiled               Boolean      @default(false)
+  actionId             String?      @map("action_id") @db.Uuid
+  /// In place: the container that fills the volume, then serves from it.
+  allocationId         String?      @map("allocation_id") @db.Uuid
+  /// In place, once it took over: what the database ran on before, and whether it ran.
+  previousAllocationId String?      @map("previous_allocation_id") @db.Uuid
+  previousVolumeId     String?      @map("previous_volume_id") @db.Uuid
+  resumes              Boolean      @default(false)
+  /// Its server stopped it for the switch: otherwise it may still run there.
+  previousStopped      Boolean      @default(false) @map("previous_stopped")
+  createdAt            DateTime     @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime     @map("updated_at") @db.Timestamptz(6)
+  endedAt              DateTime?    @map("ended_at") @db.Timestamptz(6)
   /// The order they were asked in, whatever the clock said. An identity column.
-  ordinal        BigInt       @default(autoincrement())
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
-  backup         Backup       @relation(fields: [organizationId, backupId], references: [organizationId, id], onDelete: NoAction, onUpdate: Restrict, map: "restores_backup_fkey")
+  ordinal              BigInt       @default(autoincrement())
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  backup               Backup       @relation(fields: [organizationId, backupId], references: [organizationId, id], onDelete: NoAction, onUpdate: Restrict, map: "restores_backup_fkey")
 
   @@index([databaseId, ordinal(sort: Desc)])
   @@index([actionId])
