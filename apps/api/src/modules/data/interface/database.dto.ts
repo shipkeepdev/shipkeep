@@ -1,7 +1,6 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { USAGE_LEVELS, type UsageLevel, usageLevel } from '@shipkeep/domain';
 import {
-  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -210,13 +209,11 @@ export class RestoreInPlaceDto {
   @ApiPropertyOptional({
     type: [String],
     format: 'uuid',
-    maxItems: 200,
     description:
       'The applications that cannot follow the database to that server, all of those that 409 `applications_left_behind` names and no other. They do not reach it once it is restored.',
   })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(200)
   @Matches(UUID, { each: true })
   leavingBehind?: string[];
 }
@@ -264,24 +261,6 @@ export class DatabaseContainerDto {
   state!: string | null;
   @ApiProperty({ type: String, nullable: true }) stopReason!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) observedAt!: string | null;
-}
-export class DatabaseVolumeDto {
-  @ApiProperty() name!: string;
-  @ApiProperty({ description: 'Where the engine keeps its data in the container.' }) path!: string;
-  @ApiProperty({
-    type: 'integer',
-    nullable: true,
-    description: 'What it held at `measuredAt`; null before its server measured it.',
-  })
-  usedBytes!: number | null;
-  @ApiProperty({ type: String, format: 'date-time', nullable: true }) measuredAt!: string | null;
-  @ApiProperty({
-    type: String,
-    enum: USAGE_LEVELS,
-    nullable: true,
-    description: '`high` from 80 % of `diskBytes`, `over` past it.',
-  })
-  usage!: UsageLevel | null;
 }
 export class DatabaseUpdateDto {
   @ApiProperty({ description: 'The minor version it brings.' }) version!: string;
@@ -341,6 +320,24 @@ export class DatabaseRestoreDto {
   applications!: ApartApplicationDto[];
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) endedAt!: string | null;
+}
+export class DatabaseVolumeDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'Where the engine keeps its data in the container.' }) path!: string;
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description: 'What it held at `measuredAt`; null before its server measured it.',
+  })
+  usedBytes!: number | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) measuredAt!: string | null;
+  @ApiProperty({
+    type: String,
+    enum: USAGE_LEVELS,
+    nullable: true,
+    description: '`high` from 80 % of `diskBytes`, `over` past it.',
+  })
+  usage!: UsageLevel | null;
 }
 export class DatabaseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;

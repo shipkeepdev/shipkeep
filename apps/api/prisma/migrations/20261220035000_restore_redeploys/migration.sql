@@ -19,6 +19,8 @@ ALTER TABLE restores ADD CONSTRAINT restores_failed_check
 ALTER TABLE restores DROP CONSTRAINT restores_switching_check;
 ALTER TABLE restores ADD CONSTRAINT restores_switching_check
   CHECK (state NOT IN ('switching', 'redeploying', 'incomplete') OR in_place);
+-- Since when the restored data serves: the deployments that the restore asks for come after it.
+ALTER TABLE restores ADD COLUMN served_at timestamptz(6);
 -- Those left apart, each with the reason as a code and in words.
 ALTER TABLE restores ADD COLUMN applications jsonb;
 ALTER TABLE restores ADD CONSTRAINT restores_applications_check
