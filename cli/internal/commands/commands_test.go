@@ -31,16 +31,19 @@ type harness struct {
 	requests []string
 	bodies   map[string]string
 	auth     []string
+	// handler answers; a test can put another one around it.
+	handler http.HandlerFunc
 }
 
 func newHarness(t *testing.T, handler http.HandlerFunc) *harness {
 	t.Helper()
 	h := &harness{
-		out:    &bytes.Buffer{},
-		err:    &bytes.Buffer{},
-		file:   filepath.Join(t.TempDir(), "shipkeep", "credentials.json"),
-		vars:   map[string]string{},
-		bodies: map[string]string{},
+		out:     &bytes.Buffer{},
+		err:     &bytes.Buffer{},
+		file:    filepath.Join(t.TempDir(), "shipkeep", "credentials.json"),
+		vars:    map[string]string{},
+		bodies:  map[string]string{},
+		handler: handler,
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.EscapedPath()
@@ -48,7 +51,7 @@ func newHarness(t *testing.T, handler http.HandlerFunc) *harness {
 		h.auth = append(h.auth, r.Header.Get("Authorization"))
 		body, _ := io.ReadAll(r.Body)
 		h.bodies[key] = string(body)
-		handler(w, r)
+		h.handler(w, r)
 	}))
 	t.Cleanup(server.Close)
 	h.vars["SHIPKEEP_URL"] = server.URL
