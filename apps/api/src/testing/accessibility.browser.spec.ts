@@ -117,4 +117,37 @@ describe('identity keyboard access in Chromium', () => {
       await context.close();
     }
   });
+
+  it('reaches a screen table that a phone has to scroll, and adds no tab stop on a wide screen', async () => {
+    const context = await fixture.newContext();
+    const page: Page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'keyboard-tables@example.com');
+      await page.goto('/orgs');
+      await page.locator('#organization-name').fill('Keyboard tables');
+      await page.locator('#organization-slug').fill('keyboard-tables');
+      await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);
+      await submit(page, 'Create organization', '/api/v1/organizations', 201);
+      await page.getByRole('link', { name: 'Shared variables', exact: true }).click();
+      await page.getByRole('heading', { name: 'Shared variables', level: 1 }).waitFor();
+      const table = page.locator('sk-block .card.overflow-x-auto').first();
+      await table.waitFor();
+      for (const width of [1440, 390, 1440]) {
+        await page.setViewportSize({ width, height: 1000 });
+        await expect.poll(() => table.getAttribute('tabindex')).toBe(width === 390 ? '0' : null);
+        if (width === 390) {
+          await table.focus();
+          await focused(table);
+          expect(await table.getAttribute('aria-label')).toBeTruthy();
+          await page.keyboard.press('ArrowRight');
+          await expect
+            .poll(() => table.evaluate((element: { scrollLeft: number }) => element.scrollLeft))
+            .toBeGreaterThan(0);
+        }
+        await accessible(page);
+      }
+    } finally {
+      await context.close();
+    }
+  });
 });
