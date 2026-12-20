@@ -69,6 +69,7 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   archive_unsafe: 'unsafe archive',
   pause_failed: 'container not paused',
   pause_too_long: 'pause too long',
+  scratch_refused: 'not a scratch volume',
   unknown: 'unknown error',
 };
 

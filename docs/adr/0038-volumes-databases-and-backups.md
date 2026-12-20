@@ -188,6 +188,9 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 - **The agent never overwrites.** `RestoreVolume` and `RestoreDatabase` refuse a target that holds anything, whatever token they carry. ADR 0013 let a token overwrite it. The confirmation stays, and the control plane checks it before the switch.
 - **A lost server that returns** still runs the old database, which is no longer the one its name points to. The control plane stops it when the server reconnects. Until then, applications on that server may still write to it: the page says so before the restore. Fencing (ADR 0008) will close this.
 - **Restore tests.** A schedule can restore its latest backup every week into a scratch database, without a name on any network, count its tables, collections or keys against the numbers recorded with the backup, then remove it. Off by default, since a bucket can charge for what is read, and proposed when the schedule is created. A test that finds no room says so.
+  - It runs on the database's own server, and nowhere else. That server is given the key of the backup target for it, and it has the data already. No other server ever gets that key for a test. Without room there, the test says so.
+  - It follows the first good backup of the schedule once a week has passed since the last test, so it needs no second time of its own.
+  - Its container has no network at all, and no other container mounts its volume.
   - Its volume is created as _scratch_, a mark Docker cannot change later. `RemoveVolume` needs no token for a scratch volume, and for no other. This is the one exception to rule 7 (a deletion is confirmed by a person): such a volume never held anything but a copy of a backup.
 
 ### 8. Deleting

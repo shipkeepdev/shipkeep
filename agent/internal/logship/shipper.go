@@ -26,6 +26,9 @@ const (
 // NameLabel is the managed container's name, which the control plane maps to its allocation.
 const NameLabel = "sk.name"
 
+// ScratchLabel marks the container of a restore test (actions.ScratchLabel).
+const ScratchLabel = "sk.scratch"
+
 // SecretEnvLabel names the container's secret variables (actions.SecretEnvLabel).
 const SecretEnvLabel = "sk.secret_env" //nolint:gosec // a label name, not a credential
 
@@ -242,6 +245,10 @@ func (s *Shipper) follow(ctx context.Context, lines chan<- line) {
 		}
 		listed := map[string]bool{}
 		for _, container := range containers {
+			// What an engine says of a restore test quotes the backup, and nobody looks for it here.
+			if container.Labels[ScratchLabel] == "true" {
+				continue
+			}
 			listed[container.ID] = true
 			running := container.State == "running"
 			stopped := container.State == "exited" || container.State == "dead"

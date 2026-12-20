@@ -191,6 +191,8 @@ func (v *volumeSettings) open(ctx context.Context, name string, readOnly bool) (
 		return "", nil, fmt.Errorf("inspect volume: %w", err)
 	case volume.Labels[docker.ManagedLabel] != "true":
 		return "", nil, errForeign
+	case isScratch(volume.Labels):
+		return "", nil, causeError{cause: causeScratch}
 	}
 	if err := RemoveVolumeHelper(ctx, v.engine); err != nil {
 		return "", nil, err

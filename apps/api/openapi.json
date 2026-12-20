@@ -11244,6 +11244,7 @@
               "archive_unsafe",
               "pause_failed",
               "pause_too_long",
+              "scratch_refused",
               "unknown",
               null
             ],
@@ -13011,6 +13012,7 @@
               "archive_unsafe",
               "pause_failed",
               "pause_too_long",
+              "scratch_refused",
               "unknown",
               null
             ]
@@ -13165,6 +13167,7 @@
               "archive_unsafe",
               "pause_failed",
               "pause_too_long",
+              "scratch_refused",
               "unknown",
               null
             ],
