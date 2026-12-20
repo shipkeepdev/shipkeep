@@ -196,6 +196,8 @@ func hostile(t *testing.T) map[string][]byte {
 		"a hard link to what follows":  {root, link(tar.TypeLink, "./a", "./b"), file("./b")},
 		"a hard link through a link":   {root, link(tar.TypeSymlink, "./a", "/etc"), link(tar.TypeLink, "./b", "./a/shadow")},
 		"a hard link through one deep": {root, dir("./a/"), link(tar.TypeSymlink, "./a/b", "/"), link(tar.TypeLink, "./c", "./a/b/etc/shadow")},
+		"a hard link through another":  {root, link(tar.TypeSymlink, "./a", "../outside"), link(tar.TypeLink, "./b", "./a"), link(tar.TypeLink, "./c", "./b/x")},
+		"a hard link through a third":  {root, link(tar.TypeSymlink, "./a", "/etc"), link(tar.TypeLink, "./b", "./a"), link(tar.TypeLink, "./c", "./b"), link(tar.TypeLink, "./d", "./c/shadow")},
 		"a hard link to its directory": {root, dir("./a/"), link(tar.TypeLink, "./a/b", "./a")},
 		"a character device":           {root, special(tar.TypeChar, "./null")},
 		"a block device":               {root, special(tar.TypeBlock, "./sda")},
@@ -338,6 +340,41 @@ func TestTheOtherSideFailureIsKept(t *testing.T) {
 	}
 }
 
+// What reads the archive may give its failure once, with the last bytes, then only say that it ended.
+func TestAFailureSaidOnceIsKept(t *testing.T) {
+	broken := errors.New("broken")
+	whole := archiveOf(t, dir("./"), full("./a", "kept"))
+	for name, copied := range map[string]func(io.Writer, io.Reader) error{
+		"pack":   Pack,
+		"unpack": func(w io.Writer, r io.Reader) error { return Unpack(w, r, "volume") },
+	} {
+		if err := copied(io.Discard, &once{data: whole, err: broken}); !errors.Is(err, broken) {
+			t.Errorf("%s: %v", name, err)
+		}
+		// The end may come with the last bytes too: nothing is missing then.
+		if err := copied(io.Discard, &once{data: whole, err: io.EOF}); err != nil {
+			t.Errorf("%s, whole: %v", name, err)
+		}
+	}
+}
+
+// once gives err with the last of its data, then io.EOF.
+type once struct {
+	data []byte
+	err  error
+}
+
+func (o *once) Read(p []byte) (int, error) {
+	if len(o.data) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, o.data)
+	if o.data = o.data[n:]; len(o.data) == 0 {
+		return n, o.err
+	}
+	return n, nil
+}
+
 // limited takes left bytes, then fails.
 type limited struct {
 	left int
@@ -404,6 +441,7 @@ func FuzzArchive(f *testing.F) {
 	f.Add("5./\n0./a>xx\n2./b>/etc\n5./c/\n1./c/d>./a\n6./e")
 	f.Add("5./\n2./a>/etc\n0./a/passwd\n1./b>./a/shadow")
 	f.Add("5./\n5./a/\n0./a/../../b\n3./c")
+	f.Add("5./\n2./a>../outside\n1./b>./a\n1./c>./b/x")
 	f.Add("5./\n5./a/\n0./a.b\n0./a/b")
 	f.Fuzz(func(t *testing.T, script string) {
 		data := scripted(script)
@@ -437,6 +475,9 @@ func FuzzArchive(f *testing.F) {
 				t.Fatalf("let a %q through", e.Typeflag)
 			}
 			seen[name] = e.Typeflag
+			if e.Typeflag == tar.TypeLink {
+				seen[name] = seen[e.Linkname] // one file under two names
+			}
 		}
 		kept, err := pack(data)
 		if err != nil {

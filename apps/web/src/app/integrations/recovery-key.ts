@@ -21,9 +21,9 @@ import { type BackupTargetCreated } from './backup-targets-api';
 const TOOL = 'Opening a backup by hand takes age 1.3 or later.';
 
 /**
- * A storage's recovery key, shown once (ADR 0038, section 6). It is in this component's input and
- * nowhere else: not in the URL, nor in the browser's storage. It leaves only by the copy or the
- * file the person asks for, and is gone with the page.
+ * A storage's recovery key, shown once (ADR 0038, section 6). It is in this component's input and in
+ * the memory of `RecoveryKeys`, until the person says it is saved: not in the URL, nor in the
+ * browser's storage. It leaves only by the copy or the file the person asks for.
  */
 @Component({
   selector: 'sk-recovery-key',
