@@ -1820,6 +1820,8 @@ export const FR: Readonly<Record<string, string>> = {
   'This organization is suspended by the operator of this installation. Reason: terms. Its applications keep running; it can be read, exported and deleted, and nothing else.':
     "Cette organisation est suspendue par l'opérateur de cette installation. Raison : terms. Ses applications continuent de tourner ; on peut la consulter, l'exporter et la supprimer, rien d'autre.",
   'This project could not be loaded.': "Ce projet n'a pas pu être chargé.",
+  "The registry no longer holds this release's image. The next deployment builds a new one.":
+    "Le registre ne contient plus l'image de cette version. Le prochain déploiement en construit une nouvelle.",
   'This request conflicts with the current account state. Reload the page before trying again.':
     "Cette demande entre en conflit avec l'état du compte. Rechargez la page avant de réessayer.",
   'This request could not be completed. Try again shortly.':

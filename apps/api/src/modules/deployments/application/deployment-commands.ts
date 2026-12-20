@@ -1,5 +1,5 @@
 import { create } from '@bufbuild/protobuf';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
 import { RemoveContainerSchema, RemoveRouteSchema } from '@shipkeep/proto-ts';
 import { v7 as uuidv7 } from 'uuid';
@@ -38,7 +38,11 @@ import {
 } from '../../identity/application/resource-security-context';
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import { OrganizationQuotas } from '../../quotas/application/organization-quotas';
-import { REGISTRY_SERVICE } from '../../registries/application/ports';
+import {
+  REGISTRY_SERVICE,
+  REGISTRY_STORAGE,
+  type RegistryStorage,
+} from '../../registries/application/ports';
 import { applicationRepository } from '../../registries/domain/registry-token';
 import { SECRET_STORE, type SecretStore } from '../../secrets/application/ports';
 import { MAX_DEPLOYMENT_ACTIONS } from '../../fleet/application/agent-actions';
@@ -66,9 +70,11 @@ import {
   assertSecretsSet,
   type DeploymentRecord,
   deploymentInProgress,
+  imageInRegistry,
   type Release,
   type ReleaseDraft,
   releaseDraft,
+  releaseImageGone,
   rollbackDraft,
   stopDraft,
 } from '../domain/release';
@@ -117,6 +123,8 @@ const CLEANUP_DEADLINE_MS = 60 * 60_000;
 
 @Injectable()
 export class DeploymentCommands {
+  private readonly logger = new Logger(DeploymentCommands.name);
+
   constructor(
     @Inject(DEPLOYMENT_STORE) private readonly store: DeploymentStore,
     @Inject(DEPLOYMENT_TRANSACTION) private readonly transaction: DeploymentTransaction,
@@ -137,6 +145,7 @@ export class DeploymentCommands {
     private readonly quotas: OrganizationQuotas,
     private readonly volumes: ApplicationVolumes,
     @Inject(REFERENCED_DATABASES) private readonly databases: ReferencedDatabases,
+    @Inject(REGISTRY_STORAGE) private readonly registry: RegistryStorage,
   ) {}
 
   /**
@@ -276,27 +285,27 @@ export class DeploymentCommands {
   /**
    * Deploys a copy of the release an earlier deployment ran (SPEC 5.1, PLAN M3.5a). No quota ever
    * refuses it: a rollback is how a team repairs, and its image is one retention keeps (ADR 0037).
+   * An image Shipkeep built must still be in the installation's registry (#729): that is read first,
+   * outside any transaction, and the rest is checked again once the application is locked.
    */
-  rollback(
+  async rollback(
     context: SecurityContext,
     target: ApplicationTarget,
     applicationId: string,
     deploymentId: string,
     now = new Date(),
   ): Promise<{ release: Release; deployment: DeploymentRecord }> {
+    const seen = await this.scoped(context, 'deploy.run', target, applicationId, (application) =>
+      this.rollbackSource(application, deploymentId),
+    );
+    await this.assertImageKept(seen);
     return this.scoped(
       context,
       'deploy.run',
       target,
       applicationId,
       async (application) => {
-        const previous = await this.store.find(application.id, deploymentId);
-        if (!previous) throw new NotFoundError('deployment');
-        const serving = await this.store.serving(application.id);
-        if (inMaintenance(serving)) throw applicationInMaintenance();
-        assertRollbackTarget(previous, serving);
-        const source = await this.store.release(application.id, previous.releaseId);
-        if (!source) throw new NotFoundError('release');
+        const source = await this.rollbackSource(application, deploymentId);
         assertDomainsAvailable(source.config, [this.controlPlaneHost]);
         const draft = rollbackDraft(source);
         await this.assertReferences(application, draft, source.config);
@@ -338,6 +347,47 @@ export class DeploymentCommands {
       },
       true,
     );
+  }
+
+  /** The release a rollback to that deployment copies, once it may: SPEC 5.1's checks. */
+  private async rollbackSource(application: Application, deploymentId: string): Promise<Release> {
+    const previous = await this.store.find(application.id, deploymentId);
+    if (!previous) throw new NotFoundError('deployment');
+    const serving = await this.store.serving(application.id);
+    if (inMaintenance(serving)) throw applicationInMaintenance();
+    assertRollbackTarget(previous, serving);
+    const source = await this.store.release(application.id, previous.releaseId);
+    if (!source) throw new NotFoundError('release');
+    return source;
+  }
+
+  /**
+   * Refuses a rollback to an image Shipkeep built that the installation's registry no longer holds:
+   * a restore on a new machine, whose registry starts empty, and retention remove them (ADR 0030,
+   * ADR 0037). It is refused even when a server still holds the image: the placement would have to
+   * choose that server, and the rule would then depend on which servers are up. The manifest is read
+   * by its digest, with a token that only pulls. A registry that does not answer is no proof that the
+   * image is gone, so the rollback goes on, as it did before this check.
+   */
+  private async assertImageKept(release: Release): Promise<void> {
+    const image = imageInRegistry(
+      release,
+      this.registryHost,
+      applicationRepository(release.organizationId, release.applicationId),
+    );
+    if (!image) return;
+    let manifest: unknown;
+    try {
+      manifest = await this.registry.manifest(image.repository, image.digest);
+    } catch {
+      // Its error may carry the registry's details: never logged.
+      this.logger.warn(
+        { applicationId: release.applicationId, release: release.number },
+        'the registry did not answer whether a rollback image is there',
+      );
+      return;
+    }
+    if (manifest === undefined) throw releaseImageGone(release.number);
   }
 
   /**
