@@ -144,7 +144,7 @@ describe('server page (#264)', () => {
         application: null,
         database: { id: 'd1', name: 'orders' },
       },
-      // Its application is there, and its page does not list a detached volume: no link.
+      // Its application is there, and its page does not list a detached volume.
       { ...volume, id: 'v4', name: 'unused', detachedAt: '2026-12-18T10:00:00Z' },
     ];
     routes[`GET ${BASE}/volumes`] = () => json({ items, truncated: false });
@@ -159,7 +159,12 @@ describe('server page (#264)', () => {
     expect(text).toMatch(/data\s*3.4 GiB of 5 GiB\s*orders/);
     expect(text).toMatch(/old\s*detached\s*3.4 GiB of 5 GiB\s*nothing any more/);
     const links = [...(section?.querySelectorAll('a') ?? [])];
-    expect(links.map((a) => a.textContent)).toEqual(['uploads', 'cache']);
+    expect(links.map((a) => a.textContent)).toEqual(['uploads', 'cache', 'old', 'unused']);
+    // Nothing uses them: they are deleted from the page of their environment.
+    for (const link of links.slice(2))
+      expect(link.getAttribute('href')).toBe(
+        `/orgs/${ORG}/projects/${project.id}/environments/${environment.id}`,
+      );
     expect(links[0]?.getAttribute('href')).toBe(
       `/orgs/${ORG}/projects/${project.id}/environments/${environment.id}/applications/${application.id}?tab=config&section=storage`,
     );

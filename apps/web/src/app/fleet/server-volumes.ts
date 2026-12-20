@@ -5,7 +5,7 @@ import { volumeOwner, volumeUse } from '../delivery/volume-view';
 import { Icon } from '../shell/icon';
 import { T } from '../ui/i18n';
 
-import { type ServerVolumeList } from './fleet-api';
+import { type ServerVolume, type ServerVolumeList } from './fleet-api';
 
 /**
  * The volumes one server stores, the fullest first, with what each holds of its size (ADR 0038,
@@ -47,7 +47,9 @@ import { type ServerVolumeList } from './fleet-api';
                   @if (r.link) {
                     <a
                       [routerLink]="r.link"
-                      [queryParams]="{ tab: 'config', section: 'storage' }"
+                      [queryParams]="
+                        r.volume.detachedAt ? {} : { tab: 'config', section: 'storage' }
+                      "
                       class="truncate font-mono after:absolute after:inset-0"
                       >{{ r.volume.name }}</a
                     >
@@ -101,18 +103,21 @@ export class ServerVolumes {
       volume,
       use: volumeUse(volume),
       owner: volumeOwner(volume),
-      // The application's page does not list a detached one.
-      link: !volume.detachedAt &&
-        volume.application && [
-          '/orgs',
-          this.organizationId(),
-          'projects',
-          volume.project.id,
-          'environments',
-          volume.environment.id,
-          'applications',
-          volume.application.id,
-        ],
+      link: this.link(volume),
     })),
   );
+
+  /** Where it can be acted on: its application, or its environment once nothing uses it. */
+  private link(volume: ServerVolume): readonly string[] | null {
+    const environment = [
+      '/orgs',
+      this.organizationId(),
+      'projects',
+      volume.project.id,
+      'environments',
+      volume.environment.id,
+    ];
+    if (volume.detachedAt) return environment;
+    return volume.application && [...environment, 'applications', volume.application.id];
+  }
 }

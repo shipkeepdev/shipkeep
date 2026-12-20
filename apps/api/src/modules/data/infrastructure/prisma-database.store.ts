@@ -2,15 +2,16 @@ import { Injectable } from '@nestjs/common';
 import { ConflictError, Secret } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
 
-import { Prisma, type Volume } from '../../../platform/prisma/generated/client';
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
+import { Prisma, type Volume } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import {
   OBSERVED_STATES,
   type ObservedState,
   stopReason,
 } from '../../deployments/domain/observations';
-import type { DatabaseStore, StoredDatabase } from '../application/ports';
+import { COPYING } from '../../backups/domain/backup';
+import type { DatabaseBackups, DatabaseStore, StoredDatabase } from '../application/ports';
 import {
   type Database,
   DATABASE_PORT,
@@ -30,7 +31,7 @@ const ROW = {
   },
 } as const;
 type Row = Prisma.DatabaseGetPayload<{ include: typeof ROW }>;
-type AttachedVolume = Pick<Volume, 'dockerName' | 'madeAt' | 'usedBytes' | 'measuredAt'>;
+type AttachedVolume = Pick<Volume, 'dockerName' | 'usedBytes' | 'measuredAt' | 'madeAt'>;
 
 @Injectable()
 export class PrismaDatabaseStore implements DatabaseStore {
@@ -82,7 +83,8 @@ export class PrismaDatabaseStore implements DatabaseStore {
   }
 
   async find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined> {
-    return (await this.read({ ...target, id }, 1)).at(0);
+    const { organizationId, projectId, environmentId } = target;
+    return (await this.read({ organizationId, projectId, environmentId, id }, 1)).at(0);
   }
 
   async byId(id: string): Promise<StoredDatabase | undefined> {
@@ -98,6 +100,27 @@ export class PrismaDatabaseStore implements DatabaseStore {
     const { organizationId, projectId, environmentId } = target;
     const name = { in: [...names] };
     return this.read({ organizationId, projectId, environmentId, name }, names.length);
+  }
+
+  async lock(id: string): Promise<void> {
+    await this.unitOfWork.client.$queryRaw`
+      SELECT id FROM databases WHERE id = ${id}::uuid FOR UPDATE`;
+  }
+
+  async copying(id: string): Promise<boolean> {
+    return (await this.backups([id])).get(id)?.underway === true;
+  }
+
+  async backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>> {
+    // One look in a partial index for each, however many backups succeeded or failed.
+    const rows = await this.unitOfWork.client.$queryRaw<(DatabaseBackups & { id: string })[]>`
+      SELECT d.id,
+        (SELECT b.ended_at FROM backups b WHERE b.database_id = d.id AND b.state = 'succeeded'
+          ORDER BY b.ended_at DESC LIMIT 1) AS "lastSucceededAt",
+        EXISTS (SELECT 1 FROM backups b WHERE b.database_id = d.id AND b.ended_at IS NULL
+          AND b.state = ANY(${[...COPYING]}::text[])) AS underway
+      FROM unnest(${[...ids]}::uuid[]) AS d(id)`;
+    return new Map(rows.map(({ id, ...backups }) => [id, backups]));
   }
 
   async move(
@@ -194,9 +217,9 @@ export class PrismaDatabaseStore implements DatabaseStore {
       select: {
         databaseId: true,
         dockerName: true,
-        madeAt: true,
         usedBytes: true,
         measuredAt: true,
+        madeAt: true,
       },
     });
     const attached = new Map(volumes.map((volume) => [volume.databaseId, volume]));

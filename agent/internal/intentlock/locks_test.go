@@ -109,3 +109,47 @@ func TestNilLocksLockNothing(t *testing.T) {
 	}
 	release()
 }
+
+// ADR 0038: a copy lasts an hour, so it only marks its container: whoever holds the lock sees the
+// mark, and the lock stays free for the reconciler. It never begins inside another's turn.
+func TestACopyMarksItsNameAndLeavesTheLockFree(t *testing.T) {
+	var locks Locks
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	release, err := locks.Lock(ctx, "sk-db-r1-0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	short, cancelShort := context.WithTimeout(ctx, 20*time.Millisecond)
+	_, err = locks.Copy(short, "sk-db-r1-0")
+	cancelShort()
+	if !errors.Is(err, context.DeadlineExceeded) || locks.Copying("sk-db-r1-0") {
+		t.Fatalf("a copy began while the name was held: %v", err)
+	}
+	release()
+	done, err := locks.Copy(ctx, "sk-db-r1-0")
+	if err != nil || !locks.Copying("sk-db-r1-0") || locks.Copying("sk-web-r1-0") {
+		t.Fatalf("marked %v, another %v: %v", locks.Copying("sk-db-r1-0"), locks.Copying("sk-web-r1-0"), err)
+	}
+	// The lock is free meanwhile, and a second copy of the name is refused.
+	again, err := locks.Lock(ctx, "sk-db-r1-0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again()
+	if _, err := locks.Copy(ctx, "sk-db-r1-0"); !errors.Is(err, ErrCopying) {
+		t.Fatalf("copied twice at once: %v", err)
+	}
+	done()
+	done() // a second release changes nothing
+	if locks.Copying("sk-db-r1-0") || locks.size() != 0 {
+		t.Fatal("the mark stays after the copy")
+	}
+	// Without locks, as in tests of one part alone, nothing is ever copied.
+	var none *Locks
+	if done, err := none.Copy(ctx, "sk-db-r1-0"); err != nil || none.Copying("sk-db-r1-0") {
+		t.Fatal(err)
+	} else {
+		done()
+	}
+}

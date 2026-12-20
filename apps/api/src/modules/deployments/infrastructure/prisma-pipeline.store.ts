@@ -23,6 +23,7 @@ import {
   nodeLoads,
   type NodeView,
   type ReplacingRelease,
+  unrecordedVolumes,
   withVolumes,
 } from '../domain/placement';
 import type { Release } from '../domain/release';
@@ -374,6 +375,7 @@ export class PrismaPipelineStore implements PipelineStore {
         releaseId: true,
         cpuMillis: true,
         memoryBytes: true,
+        release: { select: { config: true } },
       },
     });
     const volumes = await this.database.client.volume.findMany({
@@ -383,19 +385,32 @@ export class PrismaPipelineStore implements PipelineStore {
         sizeBytes: true,
         usedBytes: true,
         applicationId: true,
+        name: true,
         detachedAt: true,
       },
     });
+    const unrecorded = unrecordedVolumes(
+      rows.map(({ nodeId, applicationId, release }) => ({
+        nodeId,
+        applicationId,
+        config: release ? (release.config as unknown as ShipkeepConfig) : null,
+      })),
+      volumes,
+      replacing?.applicationId,
+    );
     return withVolumes(
       nodeLoads(
         rows.map((row) => ({ ...row, memoryBytes: Number(row.memoryBytes) })),
         replacing,
       ),
-      volumes.map(({ sizeBytes, usedBytes, ...volume }) => ({
-        ...volume,
-        sizeBytes: Number(sizeBytes),
-        usedBytes: usedBytes === null ? null : Number(usedBytes),
-      })),
+      [
+        ...volumes.map(({ sizeBytes, usedBytes, ...volume }) => ({
+          ...volume,
+          sizeBytes: Number(sizeBytes),
+          usedBytes: usedBytes === null ? null : Number(usedBytes),
+        })),
+        ...unrecorded,
+      ],
     );
   }
 }
@@ -440,7 +455,23 @@ export function outcome(row: {
     ...(typeof digest === 'string' && /^sha256:[0-9a-f]{64}$/.test(digest)
       ? { imageDigest: digest }
       : {}),
+    ...sentArchive(nested('transfer')),
   };
+}
+
+/** Only one that can be: a backup is completed with these numbers, or not at all. */
+function sentArchive(
+  transfer: Record<string, unknown> | undefined,
+): { transfer: NonNullable<StepOutcome['transfer']> } | undefined {
+  if (!transfer) return undefined;
+  const { sizeBytes, sha256, parts } = transfer;
+  // 64-bit integers are text in the JSON form of a message.
+  const size = typeof sizeBytes === 'string' && /^[1-9][0-9]{0,15}$/.test(sizeBytes);
+  if (!size || !Number.isSafeInteger(Number(sizeBytes))) return undefined;
+  if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) return undefined;
+  if (typeof parts !== 'number' || !Number.isInteger(parts) || parts < 1 || parts > 10_000)
+    return undefined;
+  return { transfer: { sizeBytes: Number(sizeBytes), sha256, parts } };
 }
 
 function record<T>(value: unknown, keep: (entry: unknown) => T | undefined): Record<string, T> {

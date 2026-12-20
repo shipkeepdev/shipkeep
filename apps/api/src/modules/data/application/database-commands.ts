@@ -24,6 +24,7 @@ import { TenantAccess } from '../../organizations/application/tenant-access';
 import {
   agentsWithoutDatabases,
   ask,
+  copyRunning,
   type Database,
   databaseContainer,
   type DatabaseOperation,
@@ -44,6 +45,7 @@ import {
   DATABASE_STORE,
   DATABASE_TRANSACTION,
   DATABASE_WAKER,
+  type DatabaseBackups,
   type DatabaseLoginStore,
   type DatabaseStore,
   type DatabaseTransaction,
@@ -51,9 +53,10 @@ import {
   type StoredDatabase,
 } from './ports';
 
-/** A database as it is read: with its address, which it keeps for its whole life. */
+/** A database as it is read: with its address, which it keeps for its whole life, and its backups. */
 export interface DatabaseView extends StoredDatabase {
   readonly address: string;
+  readonly backup: DatabaseBackups;
 }
 
 /**
@@ -158,7 +161,7 @@ export class DatabaseCommands {
       });
       await this.waker.wake(organizationId, id);
       const volume = { usedBytes: null, measuredAt: null };
-      return { database, place, observed: null, volume, address: `${database.name}.${zone}` };
+      return view({ database, place, observed: null, volume }, zone);
     });
   }
 
@@ -174,9 +177,11 @@ export class DatabaseCommands {
     now = new Date(),
   ): Promise<DatabaseView> {
     return this.scoped(context, 'deploy.run', target, async () => {
+      await this.store.lock(id);
       const { database, place } = await this.found(target, id);
       const state = ask(database.state, operation);
       if (place.nodeRemoved) throw SERVER_REMOVED();
+      if (await this.store.copying(id)) throw copyRunning();
       if (operation !== 'stop') await this.assertAgent(target.organizationId, place.nodeId);
       const image = operation === 'update' ? newerImage(database) : null;
       if (operation === 'update' && image === null) throw UP_TO_DATE();
@@ -247,14 +252,17 @@ export class DatabaseCommands {
   list(context: SecurityContext, target: DatabaseTarget): Promise<DatabaseView[]> {
     return this.scoped(context, 'environment.read', target, async () => {
       const zone = await this.pipeline.zone(target.environmentId);
-      return (await this.store.list(target)).map((stored) => view(stored, zone));
+      const databases = await this.store.list(target);
+      const backups = await this.store.backups(databases.map(({ database }) => database.id));
+      return databases.map((stored) => view(stored, zone, backups.get(stored.database.id)));
     });
   }
 
   private async found(target: DatabaseTarget, id: string): Promise<DatabaseView> {
     const stored = await this.store.find(target, id);
     if (!stored) throw new NotFoundError('database');
-    return view(stored, await this.pipeline.zone(target.environmentId));
+    const zone = await this.pipeline.zone(target.environmentId);
+    return view(stored, zone, (await this.store.backups([id])).get(id));
   }
 
   /** An agent older than the one that created it, after a restore for example, is asked nothing. */
@@ -309,8 +317,12 @@ export class DatabaseCommands {
 }
 
 /** The environment keeps the names of its zone while it holds a database. */
-function view(stored: StoredDatabase, zone: string | undefined): DatabaseView {
-  return { ...stored, address: `${stored.database.name}.${zone ?? 'internal'}` };
+function view(
+  stored: StoredDatabase,
+  zone: string | undefined,
+  backup: DatabaseBackups = { lastSucceededAt: null, underway: false },
+): DatabaseView {
+  return { ...stored, address: `${stored.database.name}.${zone ?? 'internal'}`, backup };
 }
 
 const WITHOUT_ADDRESS = () =>
