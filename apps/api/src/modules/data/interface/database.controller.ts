@@ -9,13 +9,15 @@ import {
 } from '@nestjs/swagger';
 import { Secret } from '@shipkeep/domain';
 
+import { EnvironmentBackupPathDto } from '../../backups/interface/backup.dto';
 import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
 import { RequireTenant } from '../../identity/interface/route-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { OrganizationPathDto } from '../../organizations/interface/resource.dto';
-import { DatabaseCommands } from '../application/database-commands';
+import { DatabaseCommands, databaseView } from '../application/database-commands';
 import { DatabaseDeletion } from '../application/database-deletion';
+import { DatabaseRestores } from '../application/database-restores';
 import { OrganizationDatabases } from '../application/organization-databases';
 import type { DatabaseOperation, DatabaseTarget } from '../domain/database';
 
@@ -27,6 +29,7 @@ import {
   DatabaseEnvironmentPathDto,
   DatabaseListDto,
   DatabasePathDto,
+  RestoreBackupDto,
   organizationDatabaseDto,
   OrganizationDatabaseListDto,
   DeleteDatabaseDto,
@@ -35,6 +38,7 @@ import {
 
 const DATABASES = ':organizationId/projects/:projectId/environments/:environmentId/databases';
 const DATABASE = `${DATABASES}/:databaseId`;
+const BACKUP = DATABASES.replace(/databases$/, 'backups/:backupId');
 
 /** Managed databases (ADR 0038). No route returns a password, and none publishes a port. */
 @ApiTags('databases')
@@ -45,6 +49,7 @@ const DATABASE = `${DATABASES}/:databaseId`;
 export class DatabaseController {
   constructor(
     private readonly databases: DatabaseCommands,
+    private readonly restores: DatabaseRestores,
     private readonly deletion: DatabaseDeletion,
     private readonly organization: OrganizationDatabases,
   ) {}
@@ -101,6 +106,29 @@ export class DatabaseController {
     @Body() body: CreateDatabaseDto,
   ): Promise<DatabaseDto> {
     return databaseDto(await this.databases.create(resourceContext(request), target(path), body));
+  }
+
+  /**
+   * Restores a backup into a new database. Nothing is replaced, so nothing is confirmed. Answers
+   * once it is recorded and placed; its server creates and fills it afterwards.
+   */
+  @Post(`${BACKUP}/restore`)
+  @HttpCode(201)
+  @RequireTenant('deploy.run', 'environment')
+  @AllowApiToken('deploy.run')
+  @ApiCreatedResponse({ type: DatabaseDto })
+  async restoreBackup(
+    @Req() request: IdentityRequest,
+    @Param() path: EnvironmentBackupPathDto,
+    @Body() body: RestoreBackupDto,
+  ): Promise<DatabaseDto> {
+    const { stored, zone } = await this.restores.intoNew(
+      resourceContext(request),
+      target(path),
+      path.backupId,
+      body,
+    );
+    return databaseDto(databaseView(stored, zone));
   }
 
   @Post(`${DATABASE}/start`)

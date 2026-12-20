@@ -7727,6 +7727,82 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/backups/{backupId}/restore": {
+      "post": {
+        "operationId": "restoreBackup",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "backupId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreBackupDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}/start": {
       "post": {
         "operationId": "startDatabase",
@@ -11483,6 +11559,18 @@
           "major": {
             "type": "string"
           },
+          "cpuMillis": {
+            "type": "integer",
+            "description": "What the database had when it was backed up, with memoryBytes and diskBytes: a restore into a new one gives it as much by default."
+          },
+          "memoryBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "diskBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
           "scheduled": {
             "type": "boolean",
             "description": "Asked for by a schedule, rather than by a person."
@@ -11560,6 +11648,9 @@
           "databaseName",
           "engine",
           "major",
+          "cpuMillis",
+          "memoryBytes",
+          "diskBytes",
           "scheduled",
           "state",
           "attempt",
@@ -14891,6 +14982,55 @@
           "schedule"
         ]
       },
+      "DatabaseRestoreDto": {
+        "type": "object",
+        "properties": {
+          "backupId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "inPlace": {
+            "type": "boolean",
+            "description": "It takes the place of the data the database has."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "restoring",
+              "switching",
+              "succeeded",
+              "failed"
+            ],
+            "description": "restoring: the data goes into a volume of its own, and nothing else changed. switching, in place only: that volume takes over."
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed, in words."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "backupId",
+          "inPlace",
+          "state",
+          "failure",
+          "createdAt",
+          "endedAt"
+        ]
+      },
       "OrganizationDatabaseDto": {
         "type": "object",
         "properties": {
@@ -14927,6 +15067,7 @@
             "type": "string",
             "enum": [
               "creating",
+              "restoring",
               "starting",
               "restarting",
               "stopping",
@@ -14937,7 +15078,7 @@
               "stopped",
               "failed"
             ],
-            "description": "creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again."
+            "description": "creating, restoring, starting, restarting, stopping, updating, rotating and deleting are under way; a new database is restoring until it holds all of its backup; the database keeps running while it rotates. After failed, start tries again."
           },
           "failure": {
             "type": [
@@ -15001,6 +15142,17 @@
           "backup": {
             "$ref": "#/components/schemas/DatabaseBackupsDto"
           },
+          "restore": {
+            "description": "The last restore of the database, null when none was ever asked.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseRestoreDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -15037,6 +15189,7 @@
           "container",
           "volume",
           "backup",
+          "restore",
           "createdAt",
           "updatedAt",
           "project",
@@ -15099,6 +15252,7 @@
             "type": "string",
             "enum": [
               "creating",
+              "restoring",
               "starting",
               "restarting",
               "stopping",
@@ -15109,7 +15263,7 @@
               "stopped",
               "failed"
             ],
-            "description": "creating, starting, restarting, stopping, updating, rotating and deleting are under way; the database keeps running while it rotates. After failed, start tries again."
+            "description": "creating, restoring, starting, restarting, stopping, updating, rotating and deleting are under way; a new database is restoring until it holds all of its backup; the database keeps running while it rotates. After failed, start tries again."
           },
           "failure": {
             "type": [
@@ -15173,6 +15327,17 @@
           "backup": {
             "$ref": "#/components/schemas/DatabaseBackupsDto"
           },
+          "restore": {
+            "description": "The last restore of the database, null when none was ever asked.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseRestoreDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -15203,6 +15368,7 @@
           "container",
           "volume",
           "backup",
+          "restore",
           "createdAt",
           "updatedAt"
         ]
@@ -15272,6 +15438,64 @@
         "required": [
           "name",
           "engine"
+        ]
+      },
+      "RestoreBackupDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,38}[a-z0-9]$",
+            "description": "Unique in its environment, applications included: it is part of its address."
+          },
+          "major": {
+            "type": "string",
+            "description": "The backup's major version when left out, or a later one. It never changes.",
+            "enum": [
+              "18",
+              "17",
+              "16"
+            ]
+          },
+          "cpuMillis": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 256000,
+            "default": 1000,
+            "description": "What the backed up database had, when left out."
+          },
+          "memoryBytes": {
+            "type": "integer",
+            "minimum": 268435456,
+            "maximum": 1099511627776,
+            "default": 1073741824,
+            "description": "What the backed up database had, when left out."
+          },
+          "diskBytes": {
+            "type": "integer",
+            "minimum": 1073741824,
+            "maximum": 1099511627776,
+            "default": 10737418240,
+            "description": "What the backed up database had, when left out."
+          },
+          "serverId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The server that will hold its data. Placement chooses one when left out."
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The project of the new database: the backup's when left out."
+          },
+          "environmentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The environment of the new database, in that project: the backup's when left out. Deploying there is needed, and in the backup's own environment."
+          }
+        },
+        "required": [
+          "name"
         ]
       },
       "RotatePasswordDto": {

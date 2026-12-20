@@ -1,6 +1,7 @@
 import { Secret } from '@shipkeep/domain';
 
 import {
+  acceptsConnections,
   ask,
   connectionString,
   databaseContainer,
@@ -39,6 +40,7 @@ describe('the operations of a database (ADR 0038)', () => {
     const busy = Array.from({ length: 6 }, () => 'database_busy');
     expect(table).toEqual({
       creating: busy,
+      restoring: busy,
       starting: busy,
       restarting: busy,
       stopping: busy,
@@ -62,7 +64,15 @@ describe('the operations of a database (ADR 0038)', () => {
       DATABASE_STATES.filter(isUnderway)
         .filter((state) => state !== 'deleting')
         .map(outcomeOf),
-    ).toEqual(['running', 'running', 'running', 'stopped', 'running', 'running']);
+    ).toEqual(['running', 'running', 'running', 'running', 'stopped', 'running', 'running']);
+  });
+
+  it('never starts one that waits for its backup without it', () => {
+    for (const state of ['stopped', 'failed'] as const)
+      expect(ask(state, 'start', true)).toBe('restoring');
+    expect(ask('failed', 'stop', true)).toBe('stopping');
+    expect(ask('failed', 'delete', true)).toBe('deleting');
+    expect(acceptsConnections('restoring')).toBe(false);
   });
 });
 

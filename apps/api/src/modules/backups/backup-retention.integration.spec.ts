@@ -116,10 +116,10 @@ describe('the retention and the removal of backups with PostgreSQL', () => {
     );
     await admin.query(
       `INSERT INTO backups (id, organization_id, project_id, environment_id, database_id,
-         database_name, engine, major, target_id, endpoint, bucket, object_key, state, attempt,
+         database_name, engine, major, cpu_millis, memory_bytes, disk_bytes, target_id, endpoint, bucket, object_key, state, attempt,
          operation_id, upload_id, secret_enc, part_size_bytes, size_bytes, sha256, parts,
          created_at, updated_at, scheduled, schedule_id)
-       VALUES ($1, $2, $3, $4, $5, 'orders-db', 'postgresql', '18', $6, 'https://s3.example.com',
+       VALUES ($1, $2, $3, $4, $5, 'orders-db', 'postgresql', '18', 1000, 1073741824, 10737418240, $6, 'https://s3.example.com',
          'acme-backups', $7, 'completing', 1, $8, 'u', '\\x00', 16777216, 5, repeat('a', 64), 1,
          $9, $9, $10, $11)`,
       [

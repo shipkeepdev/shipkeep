@@ -3,6 +3,7 @@ import type { Secret } from '@shipkeep/domain';
 import type { ObservedState, StopReason } from '../../deployments/domain/observations';
 import type { BackupSchedule } from '../../backups/domain/backup-schedule';
 import type { BackupRetention } from '../../backups/domain/backup-target';
+import type { Restore } from '../../backups/domain/restore';
 import type { AgentActions } from '../../fleet/application/agent-actions';
 import type { Database, DatabasePlace, DatabaseState, DatabaseTarget } from '../domain/database';
 import type { RotationProblem } from '../domain/database-rotation';
@@ -19,6 +20,12 @@ export interface StoredDatabase {
   } | null;
   /** What its volume held at `measuredAt`; both null before its server measured it. */
   readonly volume: { readonly usedBytes: number | null; readonly measuredAt: Date | null };
+  /** Its last restore, ended or not. */
+  readonly restore: Restore | null;
+}
+/** It was created from a backup, and does not hold it yet: it is restored before it serves. */
+export function unrestored({ restore }: Pick<StoredDatabase, 'restore'>): boolean {
+  return restore !== null && !restore.inPlace && restore.state !== 'succeeded';
 }
 
 /** What a database's backups come to (ADR 0038, section 6). */
@@ -97,6 +104,16 @@ export interface DatabaseStore {
   delete(id: string, now: Date): Promise<void>;
   /** Records that its server has the volume it runs on; its id the first time, then nothing. */
   volumeMade(databaseId: string, now: Date): Promise<string | undefined>;
+  /**
+   * Gives the database an empty volume on the same server, of that name in Docker. The one it had
+   * is detached, and is called `aside` from then on.
+   */
+  replaceVolume(
+    database: Database,
+    aside: string,
+    volume: { readonly id: string; readonly dockerName: string },
+    now: Date,
+  ): Promise<void>;
 }
 
 export interface LoginTarget {

@@ -90,6 +90,7 @@ describe('the runs of a database with PostgreSQL', () => {
         nodeName: 'edge-1',
         nodeRemoved: false,
         container: databaseContainer(database),
+        volumeId: uuidv7(),
         volume: `sk-vol-${database.id.slice(-12)}-data`,
         volumeMade: false,
       });
