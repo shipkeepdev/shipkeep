@@ -318,6 +318,30 @@ describe('delivery screens', () => {
     expect((rollbacks()[0] as HTMLButtonElement).disabled).toBe(true);
   });
 
+  // #729: the server knows, the list does not; its refusal says what to do.
+  it('says so when the registry no longer holds the image a rollback needs', async () => {
+    const older = { ...deployment('succeeded'), id: 'd-old', releaseId: 'r-old' };
+    const current = { ...deployment('succeeded'), id: 'd-new', releaseId: 'r-new' };
+    routes = {
+      [`GET ${BASE}/applications/${APP}`]: () => json(application),
+      [`GET ${BASE}/applications/${APP}/deployments`]: () => json({ items: [current, older] }),
+      [`POST ${BASE}/applications/${APP}/deployments/d-old/rollback`]: () =>
+        json({ code: 'release_image_gone', details: { release: 3 } }, 409),
+    };
+    await harness.navigateByUrl(
+      `/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}/applications/${APP}`,
+    );
+    await settle();
+    const rollback = Array.from(element().querySelectorAll('#panel-deployments button')).find((b) =>
+      b.textContent.includes('Roll back'),
+    ) as HTMLButtonElement;
+    rollback.click();
+    await settle();
+    expect(element().querySelector('[role="alert"]')?.textContent).toContain(
+      "The registry no longer holds this release's image. The next deployment builds a new one.",
+    );
+  });
+
   describe('danger zone (#256)', () => {
     const replica = {
       id: 'a-1',
