@@ -151,10 +151,11 @@ func TestRealBuildKitShowsAStepNothingOfTheHost(t *testing.T) {
 			t.Errorf("a step reached %s", found)
 		}
 	}
-	for _, found := range []string{"found " + canary, "found /proc/1/root" + canary} {
-		if !slices.Contains(lines, found) {
-			t.Errorf("the step did not look: no %q", found)
-		}
+	// Through its own root and through a process's, whatever its number.
+	if !slices.Contains(lines, "found "+canary) || !slices.ContainsFunc(lines, func(line string) bool {
+		return strings.HasPrefix(line, "found /proc/") && strings.HasSuffix(line, "/root"+canary)
+	}) {
+		t.Errorf("the step did not look: it did not find %s", canary)
 	}
 	if disks == 0 {
 		t.Error("the step saw no disk to try")
@@ -184,7 +185,11 @@ func TestRealBuildKitKeepsAStepOffPrivateAddresses(t *testing.T) {
 	})}
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
-	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	bound, ok := listener.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("listening on %v", listener.Addr())
+	}
+	port := strconv.Itoa(bound.Port)
 	addresses, err := net.InterfaceAddrs()
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +205,8 @@ func TestRealBuildKitKeepsAStepOffPrivateAddresses(t *testing.T) {
 			t.Fatalf("the server does not reach %s itself: %v %q", url, err, body)
 		}
 	}
-	// The gateway of slirp4netns, which stands for the server's loopback unless it is told not to.
+	// The gateway of slirp4netns, which leads to the server's loopback unless rootlesskit is given
+	// --disable-host-loopback.
 	refused = append(refused, "http://"+net.JoinHostPort("10.0.2.2", port)+"/")
 	allowed := build.registryURL + "/v2/"
 	lines, err := build.escape(t, "private.Dockerfile", map[string]string{"ALLOWED": allowed, "REFUSED": strings.Join(refused, " ")})
@@ -226,11 +232,11 @@ func get(t *testing.T, url string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil) //nolint:gosec // the test's own servers
 	if err != nil {
 		return "", fmt.Errorf("request: %w", err)
 	}
-	response, err := http.DefaultClient.Do(request)
+	response, err := http.DefaultClient.Do(request) //nolint:gosec // as above
 	if err != nil {
 		return "", fmt.Errorf("get: %w", err)
 	}
