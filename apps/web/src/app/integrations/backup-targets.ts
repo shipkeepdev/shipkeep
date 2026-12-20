@@ -79,7 +79,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
   backup_target_limit_reached: 'This organization already has 20 storages. Delete one first.',
   backup_target_is_default: 'This is the default storage. Make another one the default first.',
   backup_target_in_use:
-    'A backup is written there, or restored from there. Deleting the storage waits until it ends.',
+    'A backup is written there, or restored from there. Delete the storage again once that has ended.',
   backup_target_scheduled:
     'Databases are backed up there on a schedule. Remove their schedules, or add another storage and make it the default, first.',
   backup_target_changed: 'This storage changed in the meantime. The list is up to date: try again.',

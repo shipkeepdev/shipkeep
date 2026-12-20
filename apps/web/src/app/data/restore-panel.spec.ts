@@ -19,10 +19,13 @@ const places = [
 describe('restoring a backup (ADR 0038, section 7)', () => {
   let sent: unknown[][];
   let refuse: RequestProblem | null;
+  /** Holds each answer until the test gives it. */
+  let held: ((answer: Promise<unknown>) => void)[] | null;
 
   beforeEach(() => {
     sent = [];
     refuse = null;
+    held = null;
   });
   afterEach(() => {
     localStorage.removeItem('shipkeep-lang');
@@ -36,7 +39,12 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
         provideRouter([]),
         {
           provide: ShellContext,
-          useValue: { nodes: signal([{ id: 's1', name: 'srv-par-1', status: 'ready' }]) },
+          useValue: {
+            nodes: signal([
+              { id: 's1', name: 'srv-par-1', status: 'ready', facts: {} },
+              { id: 's0', name: 'panel', status: 'ready', facts: { role: 'control-plane-only' } },
+            ]),
+          },
         },
         {
           provide: DatabaseApi,
@@ -45,6 +53,7 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
             engines: () => Promise.resolve(ENGINES),
             restore: (...asked: unknown[]) => {
               sent.push(asked);
+              if (held) return new Promise((resolve) => held?.push(resolve));
               return refuse
                 ? Promise.reject(new IdentityRequestError(409, 0, refuse))
                 : Promise.resolve({ ...DATABASE, id: 'd2', state: 'restoring' });
@@ -82,13 +91,13 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
         await settle();
       },
       type: async (id: string, value: string) => {
-        const field = root.querySelector<HTMLInputElement | HTMLSelectElement>(`#database-${id}`);
+        const field = root.querySelector<HTMLInputElement | HTMLSelectElement>(`[id$="-${id}"]`);
         if (!field) throw new Error(`no field ${id}`);
         field.value = value;
         field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input'));
         await settle();
       },
-      value: (id: string) => root.querySelector<HTMLInputElement>(`#database-${id}`)?.value,
+      value: (id: string) => root.querySelector<HTMLInputElement>(`[id$="-${id}"]`)?.value,
       text: () => root.textContent.replace(/\s+/g, ' ').trim(),
     };
   }
@@ -135,7 +144,7 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
   it('takes another name, place, server and size, and a later version but no earlier one', async () => {
     const panel = await open({ ...BACKUP, major: '17', cpuMillis: 500 });
     await panel.press('Change its name, place or size');
-    const versions = [...panel.root.querySelectorAll('#database-version option')];
+    const versions = [...panel.root.querySelectorAll('[id$="-version"] option')];
     expect(versions.map((one) => one.textContent)).toEqual(['18', '17']);
     expect(['version', 'cores', 'memoryGib', 'diskGib'].map(panel.value)).toEqual([
       '17',
@@ -161,7 +170,7 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
   it('offers the versions of its own engine', async () => {
     const panel = await open({ ...BACKUP, engine: 'mysql', major: '8.4', memoryBytes: 2 ** 29 });
     await panel.press('Change its name, place or size');
-    const versions = [...panel.root.querySelectorAll('#database-version option')];
+    const versions = [...panel.root.querySelectorAll('[id$="-version"] option')];
     expect(versions.map((one) => one.textContent)).toEqual(['9.7', '8.4']);
     expect(panel.value('version')).toBe('8.4');
     await panel.type('memoryGib', '0.25');
@@ -175,7 +184,7 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
   it('offers no other version than its own for a backup of MongoDB', async () => {
     const panel = await open({ ...BACKUP, engine: 'mongodb', major: '8.0' });
     await panel.press('Change its name, place or size');
-    const versions = [...panel.root.querySelectorAll('#database-version option')];
+    const versions = [...panel.root.querySelectorAll('[id$="-version"] option')];
     expect(versions.map((one) => one.textContent)).toEqual(['8.0']);
   });
 
@@ -187,7 +196,7 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
     await panel.type('name', 'Essai');
     await panel.press('Create the database');
     expect(sent).toEqual([]);
-    expect(panel.root.querySelector('#database-name')?.getAttribute('aria-invalid')).toBe('true');
+    expect(panel.root.querySelector('[id$="-name"]')?.getAttribute('aria-invalid')).toBe('true');
   });
 
   it('says why it was refused, opens what settles it, and can be tried again at once', async () => {
@@ -195,7 +204,7 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
     refuse = { code: 'database_name_taken' };
     await panel.press('Créer pg-factures-restore');
     expect(panel.root.querySelector('[role=alert]')?.textContent).toContain('porte déjà ce nom');
-    expect(document.activeElement).toBe(panel.root.querySelector('#database-name'));
+    expect(document.activeElement).toBe(panel.root.querySelector('[id$="-name"]'));
     refuse = {
       code: 'database_not_placed',
       refusals: [{ name: 'srv-par-1', reason: 'disk' }],
@@ -211,6 +220,52 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
     await panel.press('Créer pg-factures-restore');
     expect(sent).toHaveLength(4);
     expect(panel.navigate).toHaveBeenCalledOnce();
+  });
+
+  it('lets only the last attempt say something, though an older one was of the same backup', async () => {
+    const panel = await open();
+    const answers: ((answer: Promise<unknown>) => void)[] = [];
+    held = answers;
+    await panel.press('Create pg-factures-restore');
+    for (const id of ['b2', BACKUP.id]) {
+      panel.fixture.componentRef.setInput('backup', { ...BACKUP, id });
+      await panel.settle();
+    }
+    await panel.press('Create pg-factures-restore');
+    expect(answers).toHaveLength(2);
+    const taken = new IdentityRequestError(409, 0, { code: 'database_name_taken' });
+    answers[0](Promise.reject(taken));
+    await panel.settle();
+    expect(panel.root.querySelector('[role=alert]')).toBeNull();
+    expect(panel.root.querySelector('[id$="-name"]')).toBeNull();
+    answers[1](Promise.resolve({ ...DATABASE, id: 'd2', state: 'restoring' }));
+    await panel.settle();
+    expect(panel.navigate).toHaveBeenCalledOnce();
+  });
+
+  it('keeps its fields apart from those of another one on the page', async () => {
+    const first = await open();
+    const other = TestBed.createComponent(RestorePanel);
+    const beside = other.nativeElement as HTMLElement;
+    document.body.append(beside);
+    other.componentRef.setInput('environment', environment);
+    other.componentRef.setInput('backup', { ...BACKUP, id: 'b2', databaseId: null });
+    await first.press('Change its name, place or size');
+    for (let i = 0; i < 8; i++) {
+      other.detectChanges();
+      await other.whenStable();
+    }
+    refuse = { code: 'database_name_taken' };
+    beside.querySelector<HTMLButtonElement>('button[type=submit]')?.click();
+    for (let i = 0; i < 8; i++) {
+      other.detectChanges();
+      await other.whenStable();
+    }
+    expect(document.activeElement).toBe(beside.querySelector('[id$="-name"]'));
+    const ids = [...document.querySelectorAll('[id]')].map(({ id }) => id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const label of document.querySelectorAll('label'))
+      expect(label.parentElement?.contains(label.control)).toBe(true);
   });
 
   it('starts over with another backup, and gives the focus back once closed', async () => {

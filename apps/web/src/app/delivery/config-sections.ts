@@ -287,25 +287,6 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
           },
         ],
       };
-    case 'previews':
-      return {
-        title: 'Previews',
-        desc: 'One environment per pull request, destroyed on merge.',
-        blocks: [
-          note(
-            'Preview environments are not built yet: these settings are kept for when they are.',
-          ),
-          {
-            type: 'fields',
-            items: [
-              field('Previews per PR', config.previews?.enabled ? 'on' : 'off'),
-              field('Lifetime', config.previews?.ttl),
-              field('At most', config.previews?.max_active?.toString()),
-              field('Preview database', config.previews?.database),
-            ],
-          },
-        ],
-      };
     default:
       return null;
   }

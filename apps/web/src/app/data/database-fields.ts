@@ -1,8 +1,18 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  type ElementRef,
+  inject,
+  input,
+  viewChild,
+} from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 
+import { runsApplications } from '../fleet/fleet-api';
 import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
+import { instanceIds } from '../ui/instance-ids';
 
 import { type Engine } from './database-api';
 import { type DatabaseForm, leastDiskGib, NAME_LENGTH, type Place } from './database-form';
@@ -16,9 +26,10 @@ import { exampleName, SIZES } from './database-view';
   template: `
     <div [formGroup]="form()" class="flex flex-col gap-3.5">
       <div class="flex flex-col gap-1.5">
-        <label for="database-name" class="text-[12px] text-fg3">{{ 'Name' | t }}</label>
+        <label [attr.for]="ids + '-name'" class="text-[12px] text-fg3">{{ 'Name' | t }}</label>
         <input
-          id="database-name"
+          #name
+          [id]="ids + '-name'"
           class="input font-mono"
           formControlName="name"
           [placeholder]="example()"
@@ -27,26 +38,35 @@ import { exampleName, SIZES } from './database-view';
           autocapitalize="none"
           spellcheck="false"
           [attr.aria-invalid]="invalid('name')"
-          aria-describedby="database-name-hint"
+          [attr.aria-describedby]="ids + '-name-hint'"
         />
-        <span id="database-name-hint" class="field-hint mt-0" [class.text-rose]="invalid('name')">{{
-          '3 to 40 lowercase letters, digits and hyphens, starting with a letter. It is part of its address, for life.'
-            | t
-        }}</span>
+        <span
+          [id]="ids + '-name-hint'"
+          class="field-hint mt-0"
+          [class.text-rose]="invalid('name')"
+          >{{
+            '3 to 40 lowercase letters, digits and hyphens, starting with a letter. It is part of its address, for life.'
+              | t
+          }}</span
+        >
       </div>
 
       <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-2.5">
         <div class="flex flex-col gap-1.5">
-          <label for="database-place" class="text-[12px] text-fg3">{{ 'Environment' | t }}</label>
-          <select id="database-place" class="input" formControlName="place">
+          <label [attr.for]="ids + '-place'" class="text-[12px] text-fg3">{{
+            'Environment' | t
+          }}</label>
+          <select [id]="ids + '-place'" class="input" formControlName="place">
             @for (place of places(); track place.key) {
               <option [value]="place.key">{{ place.label }}</option>
             }
           </select>
         </div>
         <div class="flex flex-col gap-1.5">
-          <label for="database-version" class="text-[12px] text-fg3">{{ 'Version' | t }}</label>
-          <select id="database-version" class="input" formControlName="major">
+          <label [attr.for]="ids + '-version'" class="text-[12px] text-fg3">{{
+            'Version' | t
+          }}</label>
+          <select [id]="ids + '-version'" class="input" formControlName="major">
             @for (version of versions(); track version) {
               <option [value]="version">{{ version }}</option>
             }
@@ -55,19 +75,19 @@ import { exampleName, SIZES } from './database-view';
       </div>
 
       <div class="flex flex-col gap-1.5">
-        <label for="database-server" class="text-[12px] text-fg3">{{ 'Server' | t }}</label>
+        <label [attr.for]="ids + '-server'" class="text-[12px] text-fg3">{{ 'Server' | t }}</label>
         <select
-          id="database-server"
+          [id]="ids + '-server'"
           class="input"
           formControlName="serverId"
-          aria-describedby="database-server-hint"
+          [attr.aria-describedby]="ids + '-server-hint'"
         >
           <option value="">{{ 'Chosen automatically' | t }}</option>
           @for (server of servers(); track server.id) {
             <option [value]="server.id">{{ server.name }}</option>
           }
         </select>
-        <span id="database-server-hint" class="field-hint mt-0">{{
+        <span [id]="ids + '-server-hint'" class="field-hint mt-0">{{
           'It keeps the data, and the database stays on it.' | t
         }}</span>
       </div>
@@ -75,11 +95,11 @@ import { exampleName, SIZES } from './database-view';
       <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-2.5">
         @for (f of sizes(); track f.name) {
           <div class="flex flex-col gap-1.5">
-            <label [for]="'database-' + f.name" class="text-[12px] text-fg3">{{
+            <label [attr.for]="ids + '-' + f.name" class="text-[12px] text-fg3">{{
               f.label | t
             }}</label>
             <input
-              [id]="'database-' + f.name"
+              [id]="ids + '-' + f.name"
               class="input font-mono"
               type="number"
               inputmode="decimal"
@@ -88,10 +108,10 @@ import { exampleName, SIZES } from './database-view';
               [max]="f.limits.max"
               [step]="f.limits.step"
               [attr.aria-invalid]="invalid(f.name)"
-              [attr.aria-describedby]="'database-' + f.name + '-hint'"
+              [attr.aria-describedby]="ids + '-' + f.name + '-hint'"
             />
             <span
-              [id]="'database-' + f.name + '-hint'"
+              [id]="ids + '-' + f.name + '-hint'"
               class="field-hint mt-0"
               [class.text-rose]="invalid(f.name)"
               >{{
@@ -126,8 +146,12 @@ export class DatabaseFields {
   readonly minMemoryGib = input<number>(SIZES.memoryGib.min);
   /** Null for an account that does not see the servers: one is then chosen for it. */
   protected readonly servers = computed(
-    () => this.shell.nodes()?.filter((node) => node.status !== 'removed') ?? null,
+    () =>
+      this.shell.nodes()?.filter((node) => node.status !== 'removed' && runsApplications(node)) ??
+      null,
   );
+  protected readonly ids = instanceIds('database');
+  private readonly name = viewChild.required<ElementRef<HTMLInputElement>>('name');
   protected readonly nameLength = NAME_LENGTH;
   protected readonly example = computed(() => exampleName(this.engine()));
   protected readonly sizes = computed(
@@ -142,6 +166,11 @@ export class DatabaseFields {
         { name: 'diskGib', label: 'Disk (GiB)', limits: SIZES.diskGib },
       ] as const,
   );
+
+  /** The first field, for someone who is to change it. */
+  focusName(): void {
+    this.name().nativeElement.focus();
+  }
 
   /** What its data may fill of the memory chosen, where that is its limit. */
   protected room(): number | null {

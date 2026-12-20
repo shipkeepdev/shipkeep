@@ -3,10 +3,7 @@ import { ChangeDetectionStrategy, Component, inject, Injectable, signal } from '
 import { Icon } from '../shell/icon';
 import { T } from './i18n';
 
-/**
- * A short message at the bottom of the screen. Buttons whose feature is not built yet stay in place,
- * as the design shows them, and say so here instead of doing nothing.
- */
+/** A short message at the bottom of the screen. */
 @Injectable({ providedIn: 'root' })
 export class Notice {
   readonly message = signal<{
@@ -23,10 +20,6 @@ export class Notice {
     this.timer = setTimeout(() => {
       this.message.set(null);
     }, 6000);
-  }
-
-  notYet(feature = ''): void {
-    this.show('Not available yet: this part of Shipkeep is still being built.', feature);
   }
 
   close(): void {

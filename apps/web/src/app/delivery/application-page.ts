@@ -24,7 +24,6 @@ import {
   RED,
 } from '../dashboard/format';
 import { PageCrumbs } from '../dashboard/page-crumbs';
-import { PreviewPill } from '../dashboard/screen-view';
 import { Icon } from '../shell/icon';
 import { Brand } from '../ui/brand';
 import { Count, I18n, T } from '../ui/i18n';
@@ -36,7 +35,7 @@ import { ShellContext } from '../shell/shell-context';
 import { type Tab, Tabs } from '../shell/tabs';
 import { Collection } from '../workspace/collection';
 
-import { APP_SAMPLES, APP_SECTIONS, type SectionCopy } from './application-design';
+import { APP_SECTIONS, type SectionCopy } from './application-design';
 import { AgentActionsPanel } from './agent-actions-panel';
 import { LogsPanel } from './logs-panel';
 import { TerminalPanel } from './terminal-panel';
@@ -96,7 +95,6 @@ const MAINTENANCE_STEPS: typeof STEPS = [
   { label: 'Queued', states: ['queued'] },
   { label: 'Routes switched', states: ['switching'] },
 ];
-const SAMPLE_SECTIONS = new Set(['tasks', 'approvals', 'webhooks']);
 /** Sections with their own content instead of configuration blocks. */
 const OWN_SECTIONS = new Set(['yml', 'rollback', 'actions', 'danger']);
 
@@ -126,7 +124,6 @@ const IDLE_POLL_MS = 60_000;
     Count,
     Icon,
     MetricChart,
-    PreviewPill,
     ReleaseHistory,
     RouterLink,
     T,
@@ -314,13 +311,10 @@ const IDLE_POLL_MS = 60_000;
                   @if (copy.ours) {
                     <span class="tag-ours">Shipkeep</span>
                   }
-                  @if (sample()) {
-                    <sk-preview-pill />
-                  }
                 </div>
                 <div class="sec-desc max-w-[620px]">{{ copy.desc | t }}</div>
               </div>
-              @if (!sample() && !ownSection()) {
+              @if (!ownSection()) {
                 <a
                   class="btn btn-sm btn-primary"
                   [routerLink]="[]"
@@ -373,7 +367,7 @@ const IDLE_POLL_MS = 60_000;
               />
             } @else {
               @for (b of copy.blocks; track $index) {
-                <sk-block [block]="b" [organizationId]="organizationId()" />
+                <sk-block [block]="b" />
               }
             }
           </div>
@@ -690,7 +684,6 @@ export class ApplicationPage {
     const wanted = this.query();
     return APP_SECTIONS.some((x) => x.k === wanted) ? (wanted as string) : 'general';
   });
-  protected readonly sample = computed(() => SAMPLE_SECTIONS.has(this.section()));
   protected readonly ownSection = computed(() => OWN_SECTIONS.has(this.section()));
   /** A deployment opened from another section, such as an agent action. */
   private readonly wantedDeployment = toSignal(
@@ -741,7 +734,6 @@ export class ApplicationPage {
         desc: 'Maintenance shows visitors a page while the replicas keep running. Stopping frees the servers and keeps everything else. Deleting cannot be undone.',
         blocks: [],
       };
-    if (key in APP_SAMPLES) return APP_SAMPLES[key as keyof typeof APP_SAMPLES];
     const app = this.application();
     return (
       configSection(key, {

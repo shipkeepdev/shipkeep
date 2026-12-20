@@ -56,6 +56,7 @@ Node.js 22 (`.nvmrc`), pnpm 11, Nx, Go 1.26.12+ (three modules in one workspace,
 | Go tests              | `go test ./agent/... ./cli/... ./lib/...`                             |
 | Go lint               | `golangci-lint run ./agent/... ./cli/... ./lib/...`                   |
 | Integration tests     | `pnpm test:integration` (real PostgreSQL through Testcontainers)      |
+| Real server tests     | `pnpm test:server` (the Go agent, this machine's Docker and Caddy)    |
 | Browser tests         | `pnpm test:browser` (Chromium against the production build)           |
 | Prisma CLI            | `pnpm prisma <command>`                                               |
 | Run the control plane | `pnpm dev` (API, web and PostgreSQL)                                  |
@@ -86,7 +87,7 @@ Node.js 22 (`.nvmrc`), pnpm 11, Nx, Go 1.26.12+ (three modules in one workspace,
 - Configuration comes from `AppConfig`. Values that embed credentials are `Secret` instances; call `expose()` only at the point of use.
 - Secret values at rest go through `EnvelopeService.encryptFor(scope, purpose, bytes)`. Never call the primitives or store a data key yourself.
 - Integration tests apply migrations with `src/testing/apply-migrations.ts`, never by spawning the Prisma CLI.
-- Angular: standalone components, signals, OnPush, feature folders, no business logic in components. Follow `apps/web/DESIGN.md`. The CSP forbids inline styles and runtime code generation. A screen without a real backend shows the Preview label; it never passes sample data off as live.
+- Angular: standalone components, signals, OnPush, feature folders, no business logic in components. Follow `apps/web/DESIGN.md`. The CSP forbids inline styles and runtime code generation. No sample data anywhere: a feature without a backend has no screen, and a planned one is announced in words under "Coming soon".
 
 ### Go
 

@@ -6,6 +6,7 @@ import (
 	"path"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 // What the control plane can deploy (SPEC 2.2). The agent refuses a container above 256 CPUs or
@@ -62,8 +63,20 @@ func sizeInBytes(text string) float64 {
 	return number(match[1]) * sizeUnits[match[2]]
 }
 
-// CPUMillis reads a CPU amount as shipkeep.yml writes it ("0.5", "500m"), in whole millicores.
-func CPUMillis(text string) (int64, bool) { return amount(cpuMillicores(text)) }
+// CPUMillis reads a CPU amount as shipkeep.yml writes it ("0.5", "500m"), in whole millicores. It reads
+// the decimals as digits: 1.001 times 1000 is not whole for a computer.
+func CPUMillis(text string) (int64, bool) {
+	whole, decimals, _ := strings.Cut(text, ".")
+	decimals = strings.TrimRight(decimals, "0")
+	switch {
+	case !cpuCoresPattern.MatchString(text):
+		return amount(cpuMillicores(text))
+	case len(decimals) > 3:
+		return 0, false
+	default:
+		return amount(number(whole + (decimals + "000")[:3]))
+	}
+}
 
 // SizeBytes reads a size as shipkeep.yml writes it ("512Mi", "2G"), in bytes.
 func SizeBytes(text string) (int64, bool) { return amount(sizeInBytes(text)) }

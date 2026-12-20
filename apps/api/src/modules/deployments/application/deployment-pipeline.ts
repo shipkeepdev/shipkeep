@@ -45,7 +45,7 @@ import {
   recovery,
 } from '../domain/pipeline';
 import type { DeploymentRecord, Release } from '../domain/release';
-import { releaseVolumes, type RestoredVolume } from '../domain/volumes';
+import { releaseVolumes, restoredSet, type RestoredVolume } from '../domain/volumes';
 import {
   agentAction,
   type BuildAccess,
@@ -735,11 +735,10 @@ export class DeploymentPipeline {
         await this.releaseDomains(application, now);
         // The restored volumes are the application's from here on, and the previous ones are kept.
         if (loaded.restoring.length) {
-          const set = `${now.toISOString().slice(0, 10).replaceAll('-', '')}-${String(context.release.number)}`;
           const previous = await this.volumes.takeOver(
             application,
             loaded.restoring,
-            set,
+            restoredSet(now, context.release.number),
             SYSTEM_ACTOR,
             now,
           );
