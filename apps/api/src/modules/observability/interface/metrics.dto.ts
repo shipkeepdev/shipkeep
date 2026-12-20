@@ -58,6 +58,13 @@ export class ApplicationMetricsDto extends MetricsBaseDto {
   duration!: MetricSeriesDto[];
 }
 
+export class DatabaseMetricsDto extends MetricsBaseDto {
+  @ApiProperty({ type: [MetricSeriesDto], description: 'CPU in use, in cores.' })
+  cpu!: MetricSeriesDto[];
+  @ApiProperty({ type: [MetricSeriesDto], description: 'Memory in use, in bytes.' })
+  memory!: MetricSeriesDto[];
+}
+
 export class OrganizationMetricsDto extends MetricsBaseDto {
   @ApiProperty({
     type: [MetricSeriesDto],
