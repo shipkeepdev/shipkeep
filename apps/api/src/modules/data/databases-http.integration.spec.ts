@@ -53,6 +53,7 @@ describe('databases over HTTP with PostgreSQL', () => {
     expect(large.body).toMatchObject({
       code: 'database_not_placed',
       detail: 'No server can run this database: edge-1 does not have enough free memory.',
+      details: { servers: [{ name: 'edge-1', reason: 'memory' }] },
     });
     for (const [body, status] of [
       [{ name: 'orders-db', engine: 'mongodb' }, 400],
@@ -95,6 +96,13 @@ describe('databases over HTTP with PostgreSQL', () => {
       port: 5432,
       server: { name: 'edge-1' },
       container: { state: null },
+      volume: {
+        name: 'data',
+        path: '/var/lib/postgresql',
+        usedBytes: null,
+        measuredAt: null,
+        usage: null,
+      },
     });
     const [login] = await fixture.database.runTenant(fixture.organizationId, () =>
       fixture.app.get<DatabaseLoginStore>(DATABASE_LOGINS).list({
@@ -108,6 +116,18 @@ describe('databases over HTTP with PostgreSQL', () => {
     const read = await fixture.get(`${databases()}/${created.id}`, 'environmentViewer').expect(200);
     const listed = await fixture.get(databases(), 'environmentViewer').expect(200);
     expect((listed.body as { items: unknown[] }).items).toEqual([read.body]);
+    // What its server measured, for everyone who reads the database.
+    await admin.query(
+      `UPDATE volumes SET used_bytes = $2, measured_at = '2026-12-19T10:00:00Z'
+       WHERE database_id = $1`,
+      [created.id, 9 * 2 ** 30],
+    );
+    const measured = await fixture
+      .get(`${databases()}/${created.id}`, 'environmentViewer')
+      .expect(200);
+    expect(measured.body).toMatchObject({
+      volume: { usedBytes: 9 * 2 ** 30, measuredAt: '2026-12-19T10:00:00.000Z', usage: 'high' },
+    });
     const audit = await auditLog().findMany({ where: { targetId: created.id } });
     expect(audit.map((event) => [event.action, event.actorId])).toEqual([
       ['database.created', fixture.actors.owner.id],
