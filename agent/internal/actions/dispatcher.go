@@ -62,6 +62,7 @@ var failureTexts = withTransferTexts(map[string]string{
 	causeCopyRunning:                intentlock.ErrCopying.Error(),
 	causeDumpFailed:                 "the database's dump failed",
 	causeRestoreFailed:              "the database's restore failed",
+	causeOutOfMemory:                "the database ran out of memory",
 	causeRestoreDenied:              "the backup holds what only the engine's administrator may create",
 	causeDatabaseNotEmpty:           "the database already holds something",
 	causeCopyInterrupted:            "the agent stopped during the backup or the restore",

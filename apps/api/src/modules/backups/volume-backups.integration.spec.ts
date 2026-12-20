@@ -17,6 +17,7 @@ import { TransferSigning } from '../fleet/application/transfer-signing';
 import { BackupRuns } from './application/backup-runs';
 import { BackupSchedules } from './application/backup-schedules';
 import { BACKUP_STORAGE } from './application/ports';
+import { RestoreTests } from './application/restore-tests';
 
 const MiB = 2 ** 20;
 const MINUTE = 60_000;
@@ -419,6 +420,28 @@ describe('the backups of volumes with PostgreSQL', () => {
     await finish(other, path);
     expect(await run(third)).toBe(15);
     expect(await serve()).toMatchObject([{ pause: true }]);
+  });
+
+  it('tests none of them: no engine could say that the files came back', async () => {
+    const { id, path } = await application({ schedule: '0 3 * * *' });
+    await deploy(path);
+    const { id: volumeId, backup } = await volumeOf(id);
+    expect(backup).not.toHaveProperty('restoreTests');
+    expect(await due(volumeId)).toBe('done');
+    const made = await complete(volumeId);
+    expect(made).toMatchObject({ state: 'succeeded', scheduled: true, restoreTest: null });
+    const tests = fixture.app.get(RestoreTests);
+    expect(await tests.run(fixture.organizationId, made.id, clock)).toBeUndefined();
+    expect((await admin.query('SELECT 1 FROM restore_tests')).rows).toEqual([]);
+    // Whatever asks for it, the tables refuse it too.
+    await expect(
+      admin.query('UPDATE backup_schedules SET restore_tests_since = now() WHERE volume_id = $1', [
+        volumeId,
+      ]),
+    ).rejects.toMatchObject({ constraint: 'backup_schedules_restore_tests_check' });
+    await expect(
+      admin.query('UPDATE backups SET tables = 1 WHERE id = $1', [made.id]),
+    ).rejects.toMatchObject({ constraint: 'backups_tables_subject_check' });
   });
 
   it('lists them while a deployment holds the volume', async () => {

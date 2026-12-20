@@ -42,13 +42,21 @@ const STOP_SECONDS = 120n;
 
 /** A database on its server, as its containers and its logins are made. */
 export interface PlacedDatabase {
-  readonly database: Database;
-  readonly place: DatabasePlace;
+  readonly database: Pick<
+    Database,
+    'id' | 'environmentId' | 'name' | 'major' | 'image' | 'cpuMillis' | 'memoryBytes'
+  >;
+  readonly place: Pick<DatabasePlace, 'container' | 'volume' | 'volumeMade'>;
   /** Its environment's zone: `<database>.<zone>` is its address for its whole life. */
   readonly zone: string;
   readonly routed?: Allocation['routed'];
   /** It fills a volume beside the container that serves, and nobody is to find it. */
   readonly beside?: true;
+  /**
+   * Of a restore test: on a volume made to be thrown away, without a network, and never started
+   * again by itself. Nobody is to reach it.
+   */
+  readonly scratch?: boolean;
 }
 
 /**
@@ -58,7 +66,7 @@ export interface PlacedDatabase {
  */
 export function databaseAction(
   step: Exclude<DatabaseStep, 'restore'>,
-  { database, place, zone, routed, beside }: PlacedDatabase,
+  { database, place, zone, routed, beside, scratch = false }: PlacedDatabase,
   logins: readonly { readonly name: string; readonly password: Secret }[] = [],
 ): ActionRequest['action'] {
   const { container } = place;
@@ -67,7 +75,7 @@ export function databaseAction(
   const network = routed
     ? routedEnvironmentNetwork(database.environmentId)
     : environmentNetwork(database.environmentId);
-  const labels = { 'shipkeep.database': database.id };
+  const labels: Record<string, string> = scratch ? {} : { 'shipkeep.database': database.id };
   switch (step) {
     case 'network':
       return {
@@ -83,6 +91,7 @@ export function databaseAction(
           name: place.volume,
           labels,
           mustExist: place.volumeMade,
+          scratch,
         }),
       };
     case 'stop':
@@ -102,9 +111,9 @@ export function databaseAction(
               { name: 'POSTGRES_PASSWORD_FILE', value: '/proc/sys/kernel/random/uuid' },
               { name: 'POSTGRES_DB', value: ENGINE_DATABASE },
             ],
-            ports: [
-              { containerPort: DATABASE_PORT, hostPort: 0, protocol: PortMapping_Protocol.TCP },
-            ],
+            ports: scratch
+              ? []
+              : [{ containerPort: DATABASE_PORT, hostPort: 0, protocol: PortMapping_Protocol.TCP }],
             mounts: [
               {
                 containerPath: dataPath(database.major),
@@ -118,15 +127,21 @@ export function databaseAction(
             },
             shmBytes: BigInt(sharedMemoryBytes(database.memoryBytes)),
             labels,
-            network,
+            scratch,
+            network: scratch ? '' : network,
             // A routed network has its names from the private network set, an ordinary one from
             // Docker. Both answer to the address, and to the name alone, as for an application.
             ...(routed
               ? { ipv4Address: routed.address, dnsSearch: zone }
-              : { networkAliases: beside ? [] : [`${database.name}.${zone}`, database.name] }),
+              : {
+                  networkAliases:
+                    beside || scratch ? [] : [`${database.name}.${zone}`, database.name],
+                }),
             // After a crash or a reboot it comes back without the control plane, unless it was
             // stopped: a stop outlives both.
-            restartPolicy: { mode: RestartPolicy_Mode.ALWAYS },
+            restartPolicy: {
+              mode: scratch ? RestartPolicy_Mode.NEVER : RestartPolicy_Mode.ALWAYS,
+            },
             stopTimeout: stopTimeout(),
           }),
         }),
@@ -190,6 +205,16 @@ export function configureAction(
       logins: logins.map(({ name, password }) => ({ name, password: password.expose() })),
     }),
   };
+}
+
+/**
+ * Removes the volume of a restore test, which no confirmation is asked for. Its server checks that it
+ * is one, and refuses any other.
+ */
+export function eraseScratchAction({
+  volume,
+}: Pick<DatabasePlace, 'volume'>): ActionRequest['action'] {
+  return { case: 'removeVolume', value: create(RemoveVolumeSchema, { name: volume }) };
 }
 
 /** Fills the database with the backup in that archive, under the application's login. */

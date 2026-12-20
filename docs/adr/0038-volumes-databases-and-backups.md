@@ -191,6 +191,8 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
   - It runs on the database's own server, and nowhere else. That server is given the key of the backup target for it, and it has the data already. No other server ever gets that key for a test. Without room there, the test says so.
   - It follows the first good backup of the schedule once a week has passed since the last test, so it needs no second time of its own.
   - Its container has no network at all, and no other container mounts its volume.
+  - It takes one processor and 1 GiB at most, or what the engine needs to start. With as much as the database has, most small servers would never have room for a test, and it would slow the database that serves. A backup that needs more memory is reported as such, not as a bad backup.
+  - It has three results. One that could not run (no room, a server that went away, an agent that stopped) says nothing of the backup, so it is _skipped_ and not failed. When two tests were due and none passed, the page says that the tests are late, as it does for backups.
   - Its volume is created as _scratch_, a mark Docker cannot change later. `RemoveVolume` needs no token for a scratch volume, and for no other. This is the one exception to rule 7 (a deletion is confirmed by a person): such a volume never held anything but a copy of a backup.
 
 ### 8. Deleting

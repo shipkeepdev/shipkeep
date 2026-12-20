@@ -229,6 +229,7 @@ export const EXPORT_RECORDS = [
   'backup_schedule',
   'backup',
   'restore',
+  'restore_test',
   'audit_event',
 ] as const;
 export type ExportRecord = (typeof EXPORT_RECORDS)[number];
