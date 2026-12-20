@@ -530,7 +530,7 @@ func TestLanesRunSideBySideAndEachOneAtATime(t *testing.T) {
 	for _, long := range []struct {
 		lane Lane
 		kind string
-	}{{BuildLane, "build_image"}, {CopyLane, "dump_database"}} {
+	}{{BuildLane, "build_image"}, {CopyLane, "dump_database"}, {HandoverLane, "upgrade_control_plane"}} {
 		t.Run(long.kind, func(t *testing.T) { lanesRunSideBySide(t, long.lane, long.kind) })
 	}
 }
