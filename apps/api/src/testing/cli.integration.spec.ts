@@ -330,6 +330,15 @@ describe('the shipkeep CLI against the API', () => {
     ).stdout;
     expect(planned).toMatch(/^Schedule: 30 4 \* \* 1 \(UTC\), the 14 latest kept, next one 20/);
     expect(planned).toContain('Last good backup: never');
+    expect(planned).toContain('Restore tests: off');
+    const tested = expectOk(
+      await cli(['backup', 'schedule', 'orders-db', '--restore-tests', ...target]),
+    ).stdout;
+    // The rest of the schedule stays as it was.
+    expect(tested).toMatch(/^Schedule: 30 4 \* \* 1 \(UTC\), the 14 latest kept/);
+    expect(tested).toContain(
+      'Restore tests: every week, the next test comes with the backup of 20',
+    );
     const tooOften = await cli([
       'backup',
       'schedule',

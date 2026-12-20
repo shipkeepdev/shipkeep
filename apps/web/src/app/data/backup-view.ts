@@ -5,7 +5,7 @@ import { type Backup, type Database } from './database-api';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
+export const DAY = 24 * HOUR;
 /** The days the bars show, today included. */
 const DAYS = 14;
 /** The least a good backup shows of its bar, in %: a small one is not an absent one. */
