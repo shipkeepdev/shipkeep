@@ -62,8 +62,8 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
     language: 'en' | 'fr' = 'en',
   ) {
     const nodes = signal([
-      { id: uploads.nodeId, name: uploads.nodeName, status: own },
-      { id: 's2', name: 'srv-fra-1', status: 'ready' },
+      { id: uploads.nodeId, name: uploads.nodeName, status: own, facts: {} },
+      { id: 's2', name: 'srv-fra-1', status: 'ready', facts: {} },
     ]);
     TestBed.configureTestingModule({
       imports: [VolumeRestore],

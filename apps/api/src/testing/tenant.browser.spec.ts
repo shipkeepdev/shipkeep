@@ -394,6 +394,7 @@ describe('organizations and roles in Chromium', () => {
       [`/orgs/${organizationId}/projects`, 'Projects'],
       [`/orgs/${organizationId}/organization`, 'Acme'],
       [`/orgs/${organizationId}/new`, 'New resource'],
+      [`/orgs/${organizationId}/observability`, 'Observability'],
       [`/orgs/${organizationId}/profile`, 'tenant-owner'],
       [project, 'Billing'],
       [`${project}/environments/${environmentId}`, 'production'],
@@ -415,6 +416,14 @@ describe('organizations and roles in Chromium', () => {
     await owner.locator('#token-organization').selectOption(organizationId);
     await accessible(owner);
     expect(problems).toEqual([]);
+  });
+
+  it('holds no sample screen: their addresses lead to the Overview', async () => {
+    for (const path of ['settings', 'vulnerabilities', 'services/sample', 'nowhere']) {
+      await owner.goto(`/orgs/${organizationId}/${path}`);
+      await owner.getByRole('heading', { name: 'Overview', exact: true, level: 1 }).waitFor();
+      expect(new URL(owner.url()).pathname).toBe(`/orgs/${organizationId}`);
+    }
   });
 
   it('downloads the audit export under the production CSP', async () => {
