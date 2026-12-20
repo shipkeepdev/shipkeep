@@ -421,10 +421,10 @@ export class AgentActions {
 
   /**
    * Takes the passwords out of a `ConfigureDatabase` that has ended, the random bytes out of a
-   * backup, and the target's key out of a restore with them, in the transaction that ends it (ADR
-   * 0038, sections 4, 6 and 7): the queue keeps its history, encrypted, and no secret with it. An
-   * expired `ConfigureDatabase` or restore is not sent again, since it has nothing to undo
-   * (`deliverable`); an expired backup is, as it was.
+   * backup, and the target's key and the login's password out of a restore with them, in the
+   * transaction that ends it (ADR 0038, sections 4, 6 and 7): the queue keeps its history, encrypted,
+   * and no secret with it. An expired `ConfigureDatabase` or restore is not sent again, since it has
+   * nothing to undo (`deliverable`); an expired backup is, as it was.
    */
   private async forgetSecrets(record: AgentActionRecord): Promise<void> {
     if (!WITH_SECRETS.has(record.kind)) return;
@@ -437,6 +437,8 @@ export class AgentActions {
     ) {
       request.action.value.s3Target.identity = '';
       request.action.value.s3Target.firstLine = '';
+      if (request.action.case === 'restoreDatabase' && request.action.value.login)
+        request.action.value.login.password = '';
     } else if (
       (request.action.case === 'dumpDatabase' || request.action.case === 'backupVolume') &&
       request.action.value.s3Target &&

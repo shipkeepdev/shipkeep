@@ -189,19 +189,24 @@ describe('a backup restored in place of a database', () => {
     return servers.asked.slice(from).map(({ key }) => key.replace(/^db:[^:]+:[^:]+:/, ''));
   }
   /** orders-db on edge-1, which holds what it held, with one backup. */
-  async function database(): Promise<{ orders: Shown; backupId: string }> {
+  async function database(
+    engine: { engine: string; major?: string } = { engine: 'postgresql' },
+  ): Promise<{ orders: Shown; backupId: string }> {
     const orders = (
       await fixture
         .post(`${fixture.environment}/databases`, 'owner', {
           name: 'orders-db',
-          engine: 'postgresql',
+          ...engine,
           serverId: edge,
         })
         .expect(201)
     ).body as Shown;
     await play(orders);
     for (const name of servers.held(edge).keys()) servers.held(edge).set(name, OLD);
-    const { id: backupId } = await storedBackup(fixture, targetId, { databaseId: orders.id });
+    const { id: backupId } = await storedBackup(fixture, targetId, {
+      databaseId: orders.id,
+      ...engine,
+    });
     return { orders, backupId };
   }
   const confirmed = async (
@@ -426,6 +431,28 @@ describe('a backup restored in place of a database', () => {
       expect(rows[0].count).toBe(String(BESIDE.length + SWITCH.length + 2));
     }
   }, 120_000);
+
+  it('fills a new volume again after MySQL left a part of the backup in the first', async () => {
+    const { orders, backupId } = await database({ engine: 'mysql', major: '8.4' });
+    servers.stopsHalfway = "the database's restore failed";
+    await restoring(orders, backupId);
+    await play(orders);
+    expect(answering().holds).toBe(OLD);
+    expect(await read(orders)).toMatchObject({
+      state: 'running',
+      restore: { state: 'failed', failure: expect.stringMatching(/not restored/) as string },
+    });
+    servers.stopsHalfway = undefined;
+    await restoring(orders, backupId);
+    await play(orders);
+    expect(answering().holds).toBe(BACKUP);
+    const asked = servers.asked.flatMap(({ action }) =>
+      action.case === 'restoreDatabase' ? [action.value.login?.name] : [],
+    );
+    expect(asked).toEqual(['app', 'app']);
+    // The one it had, the one that holds a part, and the one that serves.
+    expect(await volumes()).toHaveLength(3);
+  });
 
   it('moves to another server, and comes back when it does not run there', async () => {
     const { orders, backupId } = await database();

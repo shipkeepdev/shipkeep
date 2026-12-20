@@ -84,7 +84,7 @@ export function restoredTargetRemoved(): ConflictError {
 export function backupRestoring(): ConflictError {
   return new ConflictError(
     'backup_restoring',
-    'A restore reads this backup now: wait until it ends, then delete the backup.',
+    'A restore, or a restore test, reads this backup now: wait until it ends, then delete the backup.',
   );
 }
 

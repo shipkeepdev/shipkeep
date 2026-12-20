@@ -31,6 +31,11 @@ export interface BackupSchedule {
   readonly keep: number;
   /** What uses the volume is frozen while it is read. */
   readonly pause: boolean;
+  /**
+   * Since when one of its good backups goes into a scratch database every week, to see that it comes
+   * back. Null while none does, and always for a volume.
+   */
+  readonly restoreTestsSince: Date | null;
   /** When its last due time was dealt with, by a backup or by skipping it. */
   readonly lastRunAt: Date | null;
   /** Why its last run was skipped; both null once one is not. */
