@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, Length, Matches, ValidateIf } from 'class-validator';
+import { IsIn, IsString, Length, Matches, ValidateIf } from 'class-validator';
 
+import { EnvironmentPathDto } from '../../organizations/interface/resource.dto';
 import type { OwnedVolume } from '../domain/volumes';
 
 import { VolumeDto, volumeDto } from './deployment.dto';
@@ -23,6 +24,30 @@ export class OrganizationVolumeQueryDto {
   @ValidateIf(given)
   @IsIn(['high'])
   usage?: 'high';
+}
+
+export class VolumePathDto extends EnvironmentPathDto {
+  @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) volumeId!: string;
+}
+export class RemoveVolumeDto {
+  @ApiProperty({
+    maxLength: 2048,
+    description: 'Confirmation token for `volume.remove` on this volume (SPEC 3.6).',
+  })
+  @IsString()
+  @Length(1, 2048)
+  confirmation!: string;
+}
+export class VolumeRemovalAskedDto {
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
+      'The agent action that removes the data; null when its server was removed: only the ' +
+      'record is gone, and the data stays on its disk.',
+  })
+  actionId!: string | null;
 }
 
 export class OrganizationVolumeDto extends VolumeDto {

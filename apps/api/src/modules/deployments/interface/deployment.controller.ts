@@ -210,7 +210,7 @@ export class DeploymentController {
       target(path),
       path.applicationId,
     );
-    return { items: items.map(volumeDto) };
+    return { items: items.map((volume) => volumeDto(volume)) };
   }
 
   /** Destructive: requires a confirmation token for this application (SPEC 3.6, rule 7). */

@@ -41,6 +41,20 @@ export class RemoveNodeDto {
   @IsString()
   @Length(1, 2048)
   confirmation!: string;
+  @ApiPropertyOptional({
+    type: [String],
+    format: 'uuid',
+    maxItems: 1000,
+    description:
+      'The ids of the volumes the server stores, all of them and no other: their data stays on ' +
+      'its disk, out of reach. Left out, a server that stores one is not removed: 409 ' +
+      '`node_holds_volumes` names them.',
+  })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @Matches(UUID, { each: true })
+  volumes?: string[];
 }
 export class SetNodePublicAddressesDto {
   @ApiProperty({
