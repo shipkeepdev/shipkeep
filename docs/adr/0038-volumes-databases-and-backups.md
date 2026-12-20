@@ -46,6 +46,7 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 - **A failure before the switch** removes the new container, starts the previous one again and puts its route back. What the release command or the new version already wrote to the volume stays: a rollback changes the code, never the data. The deployment page says it.
 - `deploy.strategy: recreate` becomes available to any application.
 - **Placement.** The first deployment chooses the server and creates the volumes there. Later ones are pinned to it. Moving an application is a restore on another server (section 7).
+- **A volume that is gone is never replaced by an empty one.** After a disk is replaced, Docker has no volume of that name and would make a new one, and the application would start without its data, as if all was well. Once its server has a volume, the control plane asks for it as one that must exist, and a deployment that finds it gone starts nothing and says what to do.
 - **Removing an entry from the file deletes nothing.** The volume becomes _detached_: listed with its size, attached again if the entry comes back, and deleted only as section 8 says.
 
 ### 2. A managed database
@@ -143,7 +144,7 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 - **Signing.** A new call of the gateway, `SignTransfer`, gives the agent the URLs of the next parts, 32 at a time for 15 minutes. It answers only for a running backup or restore of that very server, so a stolen URL writes one part of one upload, or reads one encrypted archive.
 - **The control plane completes the upload,** and only after the agent reported that the tool ended with code 0, the size and the SHA-256. A tool that fails halfway leaves no object. Completion and deletion are external operations (ADR 0036).
 - **Resuming.** A part is sent again up to 5 times. A dump cannot resume: a second run is another snapshot. When the agent restarts, or gets no URL for 10 minutes, the backup fails, its upload is aborted, and it starts again from the beginning, at most 3 times.
-- **A lane of its own.** Copies run beside the server's other actions, one at a time per server, like builds (ADR 0032). Each holds the lock of its database or volume, so it never meets a stop or a removal of it.
+- **A lane of its own.** Copies run beside the server's other actions, one at a time per server, like builds (ADR 0032). Each marks its database or volume: a stop or a removal of it is refused at once, saying that a backup or a restore of it is running. It does not hold its lock. The agent's reconciler takes that lock, one container after another, so it would wait for as long as the copy lasts and repair no other container meanwhile.
 
 **Encryption.**
 
@@ -193,16 +194,18 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 - **A database** goes in two steps on one screen: back it up first (proposed, with the age of the last good backup shown), then type its name.
   - It is refused while a serving release refers to it, naming the applications.
   - Its server must be connected: on that confirmation, the control plane signs the `volume.remove` token for that one volume, and the agent checks it within its 5 minutes. The container goes first, then the volume.
-- **A volume** is deleted the same way, only once detached.
+- **A volume** is deleted the same way, only once detached, and not while it is copied. It stays listed until its server says the data is gone, with the reason when it could not.
+  - The confirmation is for that volume, by its id. The control plane then signs the one the agent checks, for the volume's name in Docker: the user never sees it.
+  - On a server that was removed, only its record can go. The data stays on that disk, and the dialog says so.
 - **Backups outlive what they copy.** The dialog counts those that stay in the bucket. They remain listed and restorable until someone deletes them, each with a confirmation.
 
-| What is removed                     | What happens to its data                                                                                                                                                                                                                                       |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| An application                      | Its volumes are detached and stay. The dialog lists them with their sizes.                                                                                                                                                                                     |
-| An environment                      | Refused while it holds a database or a volume (there is no such command yet).                                                                                                                                                                                  |
-| A server                            | The dialog lists the databases and volumes it holds and the age of their backups. They stay on its disk and keep running (rule 10). Shipkeep marks them _lost_, and their backups can be restored elsewhere.                                                   |
-| An organization                     | Refused while it has servers (ADR 0037), so nothing is running. The purge deletes the rows and the targets' identities. Objects stay in the customer's bucket, readable with the recovery key alone, which the page says. The export lists them, without keys. |
-| A suspended account or organization | Databases keep running, and scheduled backups too: they protect what exists and start no new work. Everything else waits.                                                                                                                                      |
+| What is removed                     | What happens to its data                                                                                                                                                                                                                                                                               |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| An application                      | Its volumes are detached and stay. The dialog lists them with their sizes.                                                                                                                                                                                                                             |
+| An environment                      | Refused while it holds a database or a volume (there is no such command yet).                                                                                                                                                                                                                          |
+| A server                            | The dialog lists the databases and volumes it holds and the age of their backups. The request names each volume by its id: one that misses any is refused with their names. They stay on its disk and keep running (rule 10). Shipkeep marks them _lost_, and their backups can be restored elsewhere. |
+| An organization                     | Refused while it has servers (ADR 0037), so nothing is running. The purge deletes the rows and the targets' identities. Objects stay in the customer's bucket, readable with the recovery key alone, which the page says. The export lists them, without keys.                                         |
+| A suspended account or organization | Databases keep running, and scheduled backups too: they protect what exists and start no new work. Everything else waits.                                                                                                                                                                              |
 
 ### 9. Disk
 
@@ -219,7 +222,7 @@ Each pull request marked "action" below carries the `security-review` label and 
 
 - `ContainerSpec`: `network_aliases` (at most 2, on an ordinary network only, each a label or a name under `.internal`) and `shm_bytes` (PostgreSQL needs more than Docker's 64 MiB; counted in the memory limit).
 - `ConfigureDatabase`, a new action: engine, container, database, the whole set of logins. Names match `^[a-z][a-z0-9_]{0,30}$`, passwords a fixed alphabet and length, so that nothing in the SQL needs escaping.
-- `EnsureVolume.scratch`, `BackupVolume.pause`.
+- `EnsureVolume.must_exist`: the server made the volume before, so an agent that does not find it creates nothing and fails with `volume_missing`. `EnsureVolume.scratch`, `BackupVolume.pause`.
 - `S3Target`: the public key, the identity (redacted), the first line of the archive (redacted), the part size. `presigned_url` and `encryption_key_ref` are deprecated and stay unset.
 - `RestoreDatabase`: the archive's size, beside its SHA-256: a restore asks for ranges, and knows an object of another size before it reads it. Its `confirmation_token` is read by nothing.
 - `TransferResult`: the number of parts and the counts for restore tests.

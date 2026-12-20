@@ -1,7 +1,8 @@
 import { type ShipkeepConfig, volumePath } from '@shipkeep/config-schema';
-import { ConflictError, type PlacementRejection } from '@shipkeep/domain';
+import { ConflictError, type PlacementRejection, usageLevel } from '@shipkeep/domain';
 
 import { sizeBytes } from './container-plan';
+import { type RemovalAsked, volumeRemoval } from './volume-removal';
 
 /** What `volumes[].size` is when it is left out (ADR 0038, section 9). */
 export const DEFAULT_VOLUME_SIZE = '5Gi';
@@ -23,6 +24,23 @@ export interface StoredVolume {
   readonly serverRemoved: boolean;
   /** Since when no release of the application mounts it. */
   readonly detachedAt: Date | null;
+  /** The removal of its data that was last asked, once its deletion was confirmed. */
+  readonly removal: RemovalAsked | null;
+  /** Since when its server is known to have it; null until that server said so. */
+  readonly madeAt: Date | null;
+}
+
+interface Named {
+  readonly id: string;
+  readonly name: string;
+}
+/** A volume with whose it is, as its server's page and the Overview show it. */
+export interface OwnedVolume extends StoredVolume {
+  /** Both null once the one it belonged to is deleted: it is then detached. */
+  readonly application: Named | null;
+  readonly database: Named | null;
+  readonly project: Named;
+  readonly environment: Named;
 }
 
 /** One of a release's `volumes`, as its containers mount it. */
@@ -31,12 +49,15 @@ export interface ReleaseVolume {
   readonly path: string;
   /** Its name in Docker, on the release's server; null until the application holds it there. */
   readonly dockerName: string | null;
+  /** Its server made it before: when it is gone there, its data is too, and nothing starts. */
+  readonly made: boolean;
 }
 
 /**
  * A volume's name in Docker. It follows from the application and the entry alone, so that a
  * control plane restored from a backup older than the volume finds the data again instead of
- * starting the application on an empty volume.
+ * starting the application on an empty volume. It does not know that the volume must exist, so
+ * the agent may create it: what it finds is what it keeps.
  */
 export function dockerVolumeName(applicationId: string, name: string): string {
   return `sk-vol-${applicationId.slice(-12)}-${name}`;
@@ -51,7 +72,12 @@ export function releaseVolumes(
   return (config.volumes ?? []).map(({ name, path }) => {
     const found = stored.find((volume) => volume.name === name);
     const ready = found && found.nodeId === nodeId && found.detachedAt === null;
-    return { name, path: volumePath(path), dockerName: ready ? found.dockerName : null };
+    return {
+      name,
+      path: volumePath(path),
+      dockerName: ready ? found.dockerName : null,
+      made: found !== undefined && found.madeAt !== null,
+    };
   });
 }
 
@@ -80,6 +106,26 @@ export function unusedBytes(volume: Pick<StoredVolume, 'usedBytes'>, size: numbe
 }
 
 /**
+ * The volumes in the order people look for them: the fullest first, those never measured last.
+ * `high` keeps those to warn about: from 80 % of their size, and mounted, since a detached one
+ * does not grow.
+ */
+export function fullest<
+  T extends Pick<StoredVolume, 'id' | 'name' | 'sizeBytes' | 'usedBytes' | 'detachedAt'>,
+>(volumes: readonly T[], usage?: 'high'): T[] {
+  const share = ({ usedBytes, sizeBytes }: T) => (usedBytes === null ? -1 : usedBytes / sizeBytes);
+  return volumes
+    .filter(
+      (volume) =>
+        !usage ||
+        (volume.detachedAt === null && usageLevel(volume.usedBytes, volume.sizeBytes) !== 'ok'),
+    )
+    .sort(
+      (a, b) => share(b) - share(a) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+    );
+}
+
+/**
  * The room a release's volumes take that nothing promises yet: the whole size of those it
  * creates, and what it adds to what the others have not used.
  */
@@ -97,15 +143,22 @@ export function addedVolumeBytes(config: ShipkeepConfig, stored: readonly Stored
 /**
  * What the application needs before its release mounts its volumes on `nodeId`: the entries seen
  * for the first time are created there, the detached ones attached again. Refuses a volume whose
- * data is on another server, where placement should have put the release.
+ * data is on another server, where placement should have put the release, and one whose data is
+ * being deleted: its server may remove it at any moment.
  */
 export function claimVolumes(
   config: ShipkeepConfig,
   stored: readonly StoredVolume[],
   nodeId: string,
+  now: Date,
 ): { readonly create: readonly string[]; readonly attach: readonly StoredVolume[] } {
   const named = namedVolumes(config, stored);
   if (named.some((volume) => volume.nodeId !== nodeId)) throw volumesNotThere();
+  if (named.some((volume) => volumeRemoval(volume.removal, now)?.state === 'requested'))
+    throw new ConflictError(
+      'volume_being_removed',
+      'A volume of this application is being deleted, as it was asked. Nothing was started. Deploy again once it is gone, to start with a new one.',
+    );
   const known = new Set(named.map((volume) => volume.name));
   return {
     create: (config.volumes ?? []).map(({ name }) => name).filter((name) => !known.has(name)),
@@ -120,8 +173,9 @@ export function volumesNotThere(): ConflictError {
   );
 }
 
-/** What a server that holds the volumes lacks, in words; others keep their own explanation. */
-const LACKS: Partial<Record<PlacementRejection, string>> = {
+/** What the one server an application can run on lacks, in words; others keep their own. */
+export const LACKS: Partial<Record<PlacementRejection, string>> = {
+  volume: 'the volumes of the application are on another one',
   not_ready: 'it is not ready',
   cpu: 'not enough free CPU',
   memory: 'not enough free memory',

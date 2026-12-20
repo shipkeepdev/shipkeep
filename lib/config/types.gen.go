@@ -59,7 +59,7 @@ type Cpu string
 type Cron string
 
 type Databases []struct {
-	// Secret name that receives the connection string.
+	// Environment variable that receives the connection string of the database.
 	Env EnvName `json:"env" yaml:"env" mapstructure:"env"`
 
 	// Managed database in the same environment.

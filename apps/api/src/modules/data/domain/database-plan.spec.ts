@@ -45,6 +45,116 @@ describe('the steps of a database (ADR 0038)', () => {
       expect(run(state)).toEqual(RUN);
   });
 
+  describe('of an update to a newer image of its version', () => {
+    const before = (step: string) =>
+      Object.fromEntries(RUN.slice(0, RUN.indexOf(step)).map((name) => [name, {}]));
+    const refused = { state: 'failed', reason: null } as const;
+
+    it('are those of a restart, with the newer image', () => {
+      expect(run('updating')).toEqual(RUN);
+      expect(planDatabase(context('updating', before('create')), AT)).toEqual({
+        kind: 'ask',
+        step: 'create',
+        key: 'create',
+      });
+    });
+
+    it('end at once when the server cannot have the image: nothing was stopped', () => {
+      for (const step of ['network', 'pull', 'volume'])
+        expect(planDatabase(context('updating', { ...before(step), [step]: refused }), AT)).toEqual(
+          { kind: 'settle', failure: null, undone: expect.any(String) as string },
+        );
+    });
+
+    it('bring the previous image back when the newer one does not run', () => {
+      for (const step of ['stop', 'remove', 'create', 'start', 'configure']) {
+        const steps: Record<string, Partial<StepOutcome>> = { ...before(step), [step]: refused };
+        const asked: string[] = [];
+        for (;;) {
+          const decision = planDatabase(context('updating', steps), AT);
+          if (decision.kind !== 'ask') {
+            expect(decision).toEqual({
+              kind: 'settle',
+              failure: null,
+              undone: expect.any(String) as string,
+            });
+            break;
+          }
+          expect(decision.previous).toBe(true);
+          asked.push(decision.key);
+          steps[decision.key] = {};
+        }
+        // Its image and its volume are on the server already.
+        expect(asked).toEqual([
+          'back:stop',
+          'back:remove',
+          'back:create',
+          'back:start',
+          'back:configure',
+        ]);
+      }
+    });
+
+    it('give each of the two its ten minutes to accept connections, from its start', () => {
+      const notReady = { state: 'failed', reason: 'database_not_ready' } as const;
+      const at = (minutes: number) => new Date(AT.getTime() + minutes * 60_000);
+      // The image took 25 minutes to pull.
+      const started = { ...before('start'), start: { endedAt: at(25) }, configure: notReady };
+      expect(planDatabase(context('updating', started), at(34))).toMatchObject({
+        key: 'configure:r2',
+      });
+      expect(planDatabase(context('updating', started), at(35))).toMatchObject({
+        key: 'back:stop',
+        previous: true,
+      });
+      // The database runs again: nobody has to start it.
+      const steps = { 'back:stop': {}, 'back:remove': {}, 'back:create': {}, 'back:start': {} };
+      expect(
+        planDatabase(context('updating', { ...started, ...steps, 'back:configure': {} }), at(36)),
+      ).toEqual({
+        kind: 'settle',
+        failure: null,
+        undone: 'The newer version did not accept connections within 10 minutes.',
+      });
+      const back = {
+        ...started,
+        'back:stop': {},
+        'back:remove': {},
+        'back:create': {},
+        'back:start': { endedAt: at(36) },
+        'back:configure': notReady,
+      };
+      expect(planDatabase(context('updating', back), at(45))).toMatchObject({
+        key: 'back:configure:r2',
+        previous: true,
+      });
+      expect(planDatabase(context('updating', back), at(46))).toEqual({
+        kind: 'settle',
+        failure: expect.stringMatching(
+          /10 minutes.* The previous version did not come back either: .*10 minutes/,
+        ) as string,
+      });
+    });
+  });
+
+  it('says that a volume its server lost takes the data with it', () => {
+    expect(
+      planDatabase(
+        context('starting', {
+          network: {},
+          pull: {},
+          volume: { state: 'failed', reason: 'volume_missing' },
+        }),
+        AT,
+      ),
+    ).toEqual({
+      kind: 'settle',
+      failure: expect.stringMatching(
+        /no longer has the volume of this database.*Nothing was started/,
+      ) as string,
+    });
+  });
+
   it('only stops the container to stop the database', () => {
     expect(run('stopping')).toEqual(['stop']);
   });
@@ -122,6 +232,14 @@ describe('the steps of a database (ADR 0038)', () => {
     ).toEqual({
       kind: 'settle',
       failure: expect.stringMatching(/did not accept connections within 10 minutes/) as string,
+    });
+    // An engine that stops as soon as it starts is refused at once: its server has a rest before
+    // the next try, where each answer would otherwise ask again.
+    const answered = { ...ready, configure: { ...refused, endedAt: later(1) } };
+    const seconds = (count: number) => new Date(later(1).getTime() + count * 1000);
+    expect(planDatabase(context('creating', answered), seconds(14))).toEqual({ kind: 'wait' });
+    expect(planDatabase(context('creating', answered), seconds(15))).toMatchObject({
+      key: 'configure:r2',
     });
     // Ready on a later try.
     expect(planDatabase(context('creating', { ...steps, 'configure:r2': {} }), later(11))).toEqual({

@@ -1,26 +1,32 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import {
+  ApiAcceptedResponse,
   ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { Secret } from '@shipkeep/domain';
 
 import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
 import { RequireTenant } from '../../identity/interface/route-access';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { DatabaseCommands } from '../application/database-commands';
+import { DatabaseDeletion } from '../application/database-deletion';
 import type { DatabaseOperation, DatabaseTarget } from '../domain/database';
 
 import {
   CreateDatabaseDto,
   DatabaseDto,
+  DatabaseDeletionDto,
   databaseDto,
   DatabaseEnvironmentPathDto,
   DatabaseListDto,
   DatabasePathDto,
+  DeleteDatabaseDto,
+  RotatePasswordDto,
 } from './database.dto';
 
 const DATABASES = ':organizationId/projects/:projectId/environments/:environmentId/databases';
@@ -33,7 +39,10 @@ const DATABASE = `${DATABASES}/:databaseId`;
 @IdentityAttemptLimit('api')
 @Controller('organizations')
 export class DatabaseController {
-  constructor(private readonly databases: DatabaseCommands) {}
+  constructor(
+    private readonly databases: DatabaseCommands,
+    private readonly deletion: DatabaseDeletion,
+  ) {}
 
   @Get(DATABASES)
   @RequireTenant('environment.read', 'environment')
@@ -110,10 +119,71 @@ export class DatabaseController {
     return this.operate(request, path, 'restart');
   }
 
+  /** Replaces its container with the newer image, on the same volume: its connections are cut. */
+  @Post(`${DATABASE}/update`)
+  @HttpCode(200)
+  @RequireTenant('deploy.run', 'environment')
+  @AllowApiToken('deploy.run')
+  @ApiOkResponse({ type: DatabaseDto })
+  updateDatabase(
+    @Req() request: IdentityRequest,
+    @Param() path: DatabasePathDto,
+  ): Promise<DatabaseDto> {
+    return this.operate(request, path, 'update');
+  }
+
+  /**
+   * Gives the database a new password and deploys the applications that use it again. The old one
+   * works until none of them has it, unless `immediately` is set.
+   */
+  @Post(`${DATABASE}/rotate-password`)
+  @HttpCode(200)
+  @RequireTenant('deploy.run', 'environment')
+  @AllowApiToken('deploy.run')
+  @ApiOkResponse({ type: DatabaseDto })
+  async rotateDatabasePassword(
+    @Req() request: IdentityRequest,
+    @Param() path: DatabasePathDto,
+    @Body() { immediately }: RotatePasswordDto,
+  ): Promise<DatabaseDto> {
+    return databaseDto(
+      await this.databases.rotate(
+        resourceContext(request),
+        target(path),
+        path.databaseId,
+        immediately === true,
+      ),
+    );
+  }
+
+  /**
+   * Destructive: deletes the database **with its data**, on a confirmation token for
+   * `database.delete` (SPEC 3.6, rule 7). Its backups outlive it. Answers once its server is
+   * asked: the database is `deleting` until the data is gone, then it is not found.
+   */
+  @Post(`${DATABASE}/delete`)
+  @HttpCode(202)
+  @RequireTenant('database.delete', 'environment')
+  @AllowApiToken('database.delete')
+  @ApiAcceptedResponse({ type: DatabaseDeletionDto })
+  async deleteDatabase(
+    @Req() request: IdentityRequest,
+    @Param() path: DatabasePathDto,
+    @Body() { confirmation }: DeleteDatabaseDto,
+  ): Promise<DatabaseDeletionDto> {
+    const deletesData = await this.deletion.delete(
+      resourceContext(request),
+      target(path),
+      path.databaseId,
+      new Secret(confirmation),
+    );
+    return { deletesData };
+  }
+
   private async operate(
     request: IdentityRequest,
     path: DatabasePathDto,
-    operation: DatabaseOperation,
+    operation: Exclude<DatabaseOperation, 'rotate' | 'delete'>,
   ): Promise<DatabaseDto> {
     return databaseDto(
       await this.databases.operate(

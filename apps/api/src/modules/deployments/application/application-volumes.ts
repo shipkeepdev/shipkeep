@@ -4,21 +4,32 @@ import { type Actor, createEvent } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { MAX_NODE_VOLUMES } from '../../fleet/domain/node-volumes';
 import {
   claimVolumes,
   declaredSizes,
   dockerVolumeName,
+  namedVolumes,
+  type OwnedVolume,
   type StoredVolume,
 } from '../domain/volumes';
 
-import { type PipelineApplication, VOLUME_STORE, type VolumeStore } from './ports';
+import {
+  type PipelineApplication,
+  VOLUME_STORE,
+  type VolumeFilter,
+  type VolumeStore,
+} from './ports';
 
 type Owner = Omit<PipelineApplication, 'name' | 'repository'>;
 
+/** Volumes of an organization, or of an environment, listed at most. */
+const LISTED_VOLUMES = 200;
+
 /**
  * The volumes of applications (ADR 0038, section 1): recorded and attached before a release
- * mounts them, detached once nothing does, never deleted here. Each change is audited. Every
- * method runs inside the caller's tenant transaction.
+ * mounts them, detached once nothing does, never deleted here (VolumeCommands does). Each change
+ * is audited. Every method runs inside the caller's tenant transaction.
  */
 @Injectable()
 export class ApplicationVolumes {
@@ -31,6 +42,16 @@ export class ApplicationVolumes {
     return this.store.ofApplication(applicationId);
   }
 
+  /** Those of the organization or an environment, or every one of a server, the fullest first. */
+  async ofOrganization(
+    organizationId: string,
+    filter: VolumeFilter,
+  ): Promise<{ items: OwnedVolume[]; truncated: boolean }> {
+    const limit = filter.nodeId === undefined ? LISTED_VOLUMES : MAX_NODE_VOLUMES;
+    const found = await this.store.ofOrganization(organizationId, filter, limit + 1);
+    return { items: found.slice(0, limit), truncated: found.length > limit };
+  }
+
   /** Records the release's volumes on its server, before Docker makes them or mounts them. */
   async claim(
     application: Owner,
@@ -39,10 +60,12 @@ export class ApplicationVolumes {
     actor: Actor,
     now: Date,
   ): Promise<void> {
+    await this.store.lockOfApplication(application.id);
     const { create, attach } = claimVolumes(
       config,
       await this.store.ofApplication(application.id),
       nodeId,
+      now,
     );
     const sizes = declaredSizes(config);
     const created = create.map((name) => ({
@@ -80,6 +103,21 @@ export class ApplicationVolumes {
   }
 
   /**
+   * Records that the server of the release has its volumes: one of them missing there later took
+   * its data with it, and is never replaced by an empty one.
+   */
+  async made(application: Owner, config: ShipkeepConfig, actor: Actor, now: Date): Promise<void> {
+    const made = namedVolumes(config, await this.store.ofApplication(application.id)).filter(
+      (volume) => volume.madeAt === null,
+    );
+    await this.store.made(
+      made.map((volume) => volume.id),
+      now,
+    );
+    await this.publish('volume.made', application, made, actor, now);
+  }
+
+  /**
    * Detaches every volume of the application that `config` does not name, all of them without one:
    * the data stays on its server, and an entry that comes back finds it again.
    */
@@ -101,7 +139,8 @@ export class ApplicationVolumes {
   }
 
   private async publish(
-    type: 'volume.created' | 'volume.attached' | 'volume.detached' | 'volume.resized',
+    type:
+      'volume.created' | 'volume.made' | 'volume.attached' | 'volume.detached' | 'volume.resized',
     application: Owner,
     volumes: readonly Pick<StoredVolume, 'id' | 'name' | 'nodeId'>[],
     actor: Actor,

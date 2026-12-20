@@ -1,6 +1,11 @@
 import { randomBytes } from 'node:crypto';
 
-import { ListMultipartUploadsCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
+import {
+  AbortMultipartUploadCommand,
+  ListMultipartUploadsCommand,
+  ListObjectsV2Command,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { Secret } from '@shipkeep/domain';
 
 import { GuardedHttps, type Resolver } from '../../platform/net/guarded-https';
@@ -78,6 +83,15 @@ describe('test of a backup target against a real storage', () => {
       uploads: (uploads.Uploads ?? []).length,
     };
   }
+  async function abortAll(): Promise<void> {
+    const { Uploads } = await direct.send(
+      new ListMultipartUploadsCommand({ Bucket: location.bucket }),
+    );
+    for (const { Key, UploadId } of Uploads ?? [])
+      await direct.send(
+        new AbortMultipartUploadCommand({ Bucket: location.bucket, Key, UploadId }),
+      );
+  }
   async function refusal(
     changes: Partial<BackupLocation> = {},
     other: Partial<BackupCredentials> = {},
@@ -102,12 +116,20 @@ describe('test of a backup target against a real storage', () => {
     expect(front.requests.map((request) => request.split(' ')[0])).toEqual([
       'POST',
       'PUT',
+      // Its uploads, then its parts.
+      'GET',
+      'GET',
       'POST',
       'GET',
       'DELETE',
+      // Another upload, given up.
+      'POST',
+      'DELETE',
     ]);
     for (const request of front.requests)
-      expect(request).toContain(`/${location.bucket}/shipkeep/production/shipkeep-target-test-`);
+      expect(decodeURIComponent(request)).toMatch(
+        /shipkeep-targets-[0-9a-f]+\/(\?.*prefix=)?shipkeep\/production\/shipkeep-target-test-/,
+      );
     expect(await left()).toEqual({ objects: [], uploads: 0 });
   });
 
@@ -136,17 +158,28 @@ describe('test of a backup target against a real storage', () => {
     refuse((method) => method === 'PUT');
     expect(await refusal()).toBe('backup_target_write_refused');
     expect(await left()).toEqual({ objects: [], uploads: 0 });
+    // Neither its uploads nor their parts can be listed: the upload is aborted too.
+    for (const list of [/[?&]uploads(=|&|$)/, /\?.*uploadId=/]) {
+      refuse((method, url) => method === 'GET' && list.test(url));
+      expect(await refusal(), String(list)).toBe('backup_target_list_refused');
+      expect(await left()).toEqual({ objects: [], uploads: 0 });
+    }
     // The object was written: it is deleted.
-    refuse((method) => method === 'GET');
+    const object = (url: string) => !/[?&]upload/.test(url);
+    refuse((method, url) => method === 'GET' && object(url));
     expect(await refusal()).toBe('backup_target_read_refused');
     expect(await left()).toEqual({ objects: [], uploads: 0 });
-    refuse((method) => method === 'DELETE');
+    refuse((method, url) => method === 'DELETE' && !object(url));
+    expect(await refusal()).toBe('backup_target_abort_refused');
+    expect(await left()).toEqual({ objects: [], uploads: 1 });
+    await abortAll();
+    refuse((method, url) => method === 'DELETE' && object(url));
     expect(await refusal()).toBe('backup_target_delete_refused');
     expect((await left()).objects).toHaveLength(1);
     // A bucket that keeps its own retention: the object stays, and the target is accepted.
     expect(await refusal({}, {}, 'bucket')).toBeUndefined();
     // Only for the permission to delete.
-    refuse((method) => method === 'GET');
+    refuse((method, url) => method === 'GET' && object(url));
     expect(await refusal({}, {}, 'bucket')).toBe('backup_target_read_refused');
   });
 
@@ -181,11 +214,18 @@ describe('test of a backup target against a real storage', () => {
     expect(await refusal()).toBe('backup_target_storage_failed');
     // Another object in place of the one written.
     front.intercept((request, response) => {
-      if (request.method !== 'GET') return false;
+      if (request.method !== 'GET' || /[?&]upload/.test(request.url ?? '')) return false;
       response.end('something else');
       return true;
     });
     expect(await refusal()).toBe('backup_target_content_changed');
+    // A storage that forgets an upload it started would leave it behind.
+    front.intercept((request, response) => {
+      if (!/[?&]uploads(=|&|$)/.test(request.url ?? '') || request.method !== 'GET') return false;
+      response.end('<ListMultipartUploadsResult></ListMultipartUploadsResult>');
+      return true;
+    });
+    expect(await refusal()).toBe('backup_target_multipart_refused');
     front.intercept(undefined);
     expect((await left()).uploads).toBe(0);
   });

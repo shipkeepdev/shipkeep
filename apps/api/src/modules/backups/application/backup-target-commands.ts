@@ -28,10 +28,12 @@ import {
 
 import {
   BACKUP_KEY_GENERATOR,
+  BACKUP_STORE,
   BACKUP_TARGET_STORE,
   BACKUP_TARGET_TESTER,
   BACKUP_TRANSACTION,
   type BackupKeyGenerator,
+  type BackupStore,
   type BackupTargetStore,
   type BackupTargetTester,
   type BackupTransaction,
@@ -56,6 +58,7 @@ export class BackupTargetCommands {
 
   constructor(
     @Inject(BACKUP_TARGET_STORE) private readonly store: BackupTargetStore,
+    @Inject(BACKUP_STORE) private readonly backups: Pick<BackupStore, 'usesTarget'>,
     @Inject(BACKUP_TARGET_TESTER) private readonly tester: BackupTargetTester,
     @Inject(BACKUP_KEY_GENERATOR) private readonly generateKeys: BackupKeyGenerator,
     @Inject(BACKUP_TRANSACTION) private readonly transaction: BackupTransaction,
@@ -184,6 +187,12 @@ export class BackupTargetCommands {
         throw new ConflictError(
           'backup_target_is_default',
           'This is the default target: make another one the default first.',
+        );
+      // The server still writes there, and what it leaves could not be removed any more.
+      if (await this.backups.usesTarget(id))
+        throw new ConflictError(
+          'backup_target_in_use',
+          'A backup to this target is under way: wait until it ends, or cancel it first.',
         );
       const now = new Date();
       const confirmationId = await this.confirmations.consume(

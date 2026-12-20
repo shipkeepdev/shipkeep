@@ -2177,8 +2177,11 @@ func (x *RemoveContainer) GetConfirmationToken() string {
 type EnsureVolume struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// `^sk-[a-z0-9-]{1,60}$`
-	Name          string            `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Labels        map[string]string `protobuf:"bytes,2,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Name   string            `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Labels map[string]string `protobuf:"bytes,2,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// The server already made this volume: when it is gone, create nothing and fail, since an empty
+	// one would stand in for lost data (ADR 0038). An agent that does not know the field creates it.
+	MustExist     bool `protobuf:"varint,3,opt,name=must_exist,json=mustExist,proto3" json:"must_exist,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2225,6 +2228,13 @@ func (x *EnsureVolume) GetLabels() map[string]string {
 		return x.Labels
 	}
 	return nil
+}
+
+func (x *EnsureVolume) GetMustExist() bool {
+	if x != nil {
+		return x.MustExist
+	}
+	return false
 }
 
 // Remove a Shipkeep-managed named volume. Destructive: needs a confirmation token.
@@ -4495,10 +4505,12 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\x0fRemoveContainer\x12!\n" +
 	"\fcontainer_id\x18\x01 \x01(\tR\vcontainerId\x12%\n" +
 	"\x0eremove_volumes\x18\x02 \x01(\bR\rremoveVolumes\x122\n" +
-	"\x12confirmation_token\x18\x03 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\"\xa2\x01\n" +
+	"\x12confirmation_token\x18\x03 \x01(\tB\x03\x80\x01\x01R\x11confirmationToken\"\xc1\x01\n" +
 	"\fEnsureVolume\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12C\n" +
-	"\x06labels\x18\x02 \x03(\v2+.shipkeep.agent.v1.EnsureVolume.LabelsEntryR\x06labels\x1a9\n" +
+	"\x06labels\x18\x02 \x03(\v2+.shipkeep.agent.v1.EnsureVolume.LabelsEntryR\x06labels\x12\x1d\n" +
+	"\n" +
+	"must_exist\x18\x03 \x01(\bR\tmustExist\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"V\n" +

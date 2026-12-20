@@ -3,7 +3,14 @@ import { type ShipkeepConfig } from '@shipkeep/config-schema';
 import { type Block, type Cell, type CellInput, type FieldItem } from '../dashboard/screen-model';
 import { AMBER, GREEN, GREY, RED, replicaStatus } from '../dashboard/format';
 import { type SectionCopy } from './application-design';
-import { type DomainStatus, type Release, type Replica, type SecretMetadata } from './delivery-api';
+import {
+  type DomainStatus,
+  type Release,
+  type Replica,
+  type SecretMetadata,
+  type Volume,
+} from './delivery-api';
+import { volumeUse } from './volume-view';
 
 export interface SectionData {
   readonly config: Partial<ShipkeepConfig>;
@@ -12,6 +19,8 @@ export interface SectionData {
   readonly secrets: readonly SecretMetadata[];
   readonly domains: readonly DomainStatus[];
   readonly replicas: readonly Replica[];
+  /** Null until they are read, or when they cannot be. */
+  readonly volumes: readonly Volume[] | null;
   /** When the page reads the data, to count the days a certificate has left. */
   readonly now: Date;
 }
@@ -39,6 +48,14 @@ const state = (t: string, color: string): Cell => ({ t, fg: color, dot: color })
 function observed(replica: Replica): Cell {
   const status = replicaStatus(replica);
   return status ? state(status.label, status.color) : { t: 'not reported yet', dim: true };
+}
+/** What the server of a declared volume holds of it. */
+function held(name: string, volumes: SectionData['volumes']): Cell {
+  if (!volumes) return { t: '—', dim: true };
+  const volume = volumes.find((candidate) => candidate.name === name);
+  if (!volume) return { t: 'created at the next deployment', dim: true };
+  const { t, values, color, dim } = volumeUse(volume);
+  return { t, values, ...(dim ? { dim } : {}), ...(color ? { fg: color, dot: color } : {}) };
 }
 const note = (text: string): Block => ({ type: 'note', text });
 
@@ -214,12 +231,15 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
           ? [
               {
                 type: 'table',
-                cols: 'minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,0.9fr)',
-                heads: ['Volume', 'Path', 'Backup'],
+                cols: 'minmax(0,1.1fr) minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,0.7fr)',
+                heads: ['Volume', 'Path', 'Size', 'Backup'],
                 rows: config.volumes.map((volume) => [
                   mono(volume.name),
                   mono(volume.path, '#8B8B93'),
-                  volume.backup ? state(volume.backup.schedule, GREEN) : { t: 'none', dim: true },
+                  held(volume.name, data.volumes),
+                  volume.backup
+                    ? state(volume.backup.schedule, GREEN)
+                    : { t: 'no backup', dim: true },
                 ]),
               },
             ]
@@ -317,7 +337,7 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
               field('Previews per PR', config.previews?.enabled ? 'on' : 'off'),
               field('Lifetime', config.previews?.ttl),
               field('At most', config.previews?.max_active?.toString()),
-              field('Database', config.previews?.database),
+              field('Preview database', config.previews?.database),
             ],
           },
         ],

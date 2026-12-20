@@ -124,16 +124,27 @@ export function ageSeconds(at: string | null, now = Date.now()): number | null {
   return at ? Math.max(0, Math.round((now - Date.parse(at)) / 1000)) : null;
 }
 
-export function bytes(value: unknown): string | null {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
-  const gib = value / 1024 ** 3;
-  return gib >= 1
-    ? `${String(gib >= 10 ? Math.round(gib) : Number(gib.toFixed(1)))} GiB`
-    : `${String(Math.round(value / 1024 ** 2))} MiB`;
+/** A size an agent reports, for `I18n` to write; null when it is absent or makes no sense. */
+export function bytes(value: unknown): { readonly bytes: number } | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? { bytes: value } : null;
 }
 
 export function percent(used: number, total: number): number {
   return total > 0 ? Math.min(100, Math.max(0, Math.round((used / total) * 100))) : 0;
+}
+
+/** A server's disk, from what its agent reports. */
+export interface DiskUse {
+  readonly total: number;
+  readonly free: number;
+  readonly percent: number;
+}
+/** Null without both values: a free space of 0 is a full disk, an absent one is unknown. */
+export function diskUse(facts: Readonly<Record<string, unknown>>): DiskUse | null {
+  const { disk_bytes: total, disk_free_bytes: free } = facts;
+  if (typeof total !== 'number' || !Number.isFinite(total) || total <= 0) return null;
+  if (typeof free !== 'number' || !Number.isFinite(free) || free < 0 || free > total) return null;
+  return { total, free, percent: percent(total - free, total) };
 }
 
 /** dd/MM HH:mm, as the design writes times in tables. */

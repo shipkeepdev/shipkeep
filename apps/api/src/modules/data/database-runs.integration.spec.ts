@@ -75,6 +75,11 @@ describe('the runs of a database with PostgreSQL', () => {
       failure: null,
       operation: 1,
       operationAt: now,
+      previousImage: null,
+      updateFailure: null,
+      rotationCuts: false,
+      rotationFailure: null,
+      rotationProblem: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -86,6 +91,7 @@ describe('the runs of a database with PostgreSQL', () => {
         nodeRemoved: false,
         container: databaseContainer(database),
         volume: `sk-vol-${database.id.slice(-12)}-data`,
+        volumeMade: false,
       });
       await fixture.app
         .get<DatabaseLoginStore>(DATABASE_LOGINS)
@@ -95,11 +101,11 @@ describe('the runs of a database with PostgreSQL', () => {
   }
   /**
    * Plays the agent until the operation ends: answers each action the server is sent, with
-   * `answers` in place of a success. Returns the actions, in order.
+   * what `refuse` says in place of a success. Returns the actions, in order.
    */
   async function agent(
     id: string,
-    answers: Record<string, string> = {},
+    refuse: (action: ActionRequest['action']) => string | undefined = () => undefined,
   ): Promise<ActionRequest['action'][]> {
     const identity = { organizationId: fixture.organizationId, nodeId, serial: '' };
     const seen: ActionRequest['action'][] = [];
@@ -107,7 +113,7 @@ describe('the runs of a database with PostgreSQL', () => {
       if (round > 30) throw new Error('the operation never ends');
       for (const request of await fixture.app.get(AgentActions).deliverable(identity, new Set())) {
         seen.push(request.action);
-        const error = answers[request.action.case ?? ''];
+        const error = refuse(request.action);
         await fixture.app.get(AgentActions).record(
           identity,
           create(ActionUpdateSchema, {
@@ -160,6 +166,93 @@ describe('the runs of a database with PostgreSQL', () => {
     expect(await run(id)).toBe('done');
   });
 
+  it('makes its volume once, and starts nothing on a server that lost it', async () => {
+    const id = await created('moved-db');
+    const asked = (actions: ActionRequest['action'][]) =>
+      actions.flatMap((action) => (action.case === 'ensureVolume' ? [action.value.mustExist] : []));
+    expect(asked(await agent(id))).toEqual([false]);
+    await ask(await read(id), 'restarting', new Date());
+    expect(asked(await agent(id))).toEqual([true]);
+    await ask(await read(id), 'restarting', new Date());
+    const actions = await agent(id, (action) =>
+      action.case === 'ensureVolume' ? 'the volume is not on the server any more' : undefined,
+    );
+    // Its container is left alone: an empty one would hide that the data is gone.
+    expect(kinds(actions)).toEqual(['ensureNetwork', 'pullImage', 'ensureVolume']);
+    expect(await read(id)).toMatchObject({
+      state: 'failed',
+      failure: expect.stringMatching(/no longer has the volume of this database/) as string,
+    });
+    const made = await auditLog().findMany({
+      where: { action: 'volume.made', metadata: { path: ['databaseId'], equals: id } },
+    });
+    expect(made).toHaveLength(1);
+  });
+
+  it('updates it to the newer image, or brings back the one it ran', async () => {
+    const id = await created('updated-db');
+    await agent(id);
+    const { image } = await read(id);
+    const older = `postgres:18.6-trixie@sha256:${'a'.repeat(64)}`;
+    const update = async () => {
+      await admin.query('UPDATE databases SET image = $2 WHERE id = $1', [id, older]);
+      const database = await read(id);
+      const operation = database.operation + 1;
+      const to = { failure: null, operation, image, previousImage: older };
+      expect(
+        await tenant(() => store().move(database, { ...to, state: 'updating' }, new Date())),
+      ).toBe(true);
+    };
+    const images = (actions: ActionRequest['action'][]) =>
+      actions.flatMap((action) =>
+        action.case === 'createContainer' ? [action.value.spec?.imageRef.slice(-64)] : [],
+      );
+    await update();
+    expect(images(await agent(id))).toEqual([image.slice(-64)]);
+    expect(await read(id)).toMatchObject({
+      state: 'running',
+      image,
+      previousImage: null,
+      updateFailure: null,
+    });
+
+    await update();
+    let refused = 0;
+    const actions = await agent(id, (action) =>
+      action.case === 'startContainer' && refused++ === 0 ? 'the action failed' : undefined,
+    );
+    expect(images(actions)).toEqual([image.slice(-64), 'a'.repeat(64)]);
+    expect(await read(id)).toMatchObject({
+      state: 'running',
+      failure: null,
+      image: older,
+      previousImage: null,
+      updateFailure: expect.stringMatching(/The container was not started/) as string,
+    });
+
+    // Neither one runs: the next start tries the one that did.
+    await update();
+    await agent(id, (action) =>
+      action.case === 'startContainer' ? 'the action failed' : undefined,
+    );
+    expect(await read(id)).toMatchObject({
+      state: 'failed',
+      image: older,
+      previousImage: null,
+      failure: expect.stringMatching(/previous version did not come back either/) as string,
+    });
+    const events = await auditLog().findMany({
+      where: { targetType: 'database', targetId: id },
+      orderBy: { id: 'asc' },
+    });
+    expect(events.map((event) => event.action)).toEqual([
+      'database.running',
+      'database.updated',
+      'database.update_undone',
+      'database.failed',
+    ]);
+  });
+
   it('keeps no password in the queue once the server has answered', async () => {
     const rows = await admin.query<{ id: string }>(
       "SELECT id FROM agent_actions WHERE kind = 'configureDatabase' AND state = 'succeeded'",
@@ -184,7 +277,9 @@ describe('the runs of a database with PostgreSQL', () => {
 
   it('says why a creation failed, keeps what it made, and starts it again from there', async () => {
     const id = await created('failed-db');
-    const actions = await agent(id, { pullImage: 'registry unreachable from the server' });
+    const actions = await agent(id, (action) =>
+      action.case === 'pullImage' ? 'registry unreachable from the server' : undefined,
+    );
     expect(kinds(actions)).toEqual(['ensureNetwork', 'pullImage']);
     const failed = await read(id);
     expect(failed).toMatchObject({
