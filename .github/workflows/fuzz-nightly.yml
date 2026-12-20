@@ -36,6 +36,7 @@ jobs:
           - { package: ./agent/internal/actions, target: FuzzMountTargets }
           - { package: ./agent/internal/actions, target: FuzzResourceAndImageValidation }
           - { package: ./agent/internal/transfer, target: FuzzAllowedAddress }
+          - { package: ./agent/internal/actions, target: FuzzControlPlaneAnswer }
           - { package: ./agent/internal/transfer, target: FuzzArchiveAddress }
           - { package: ./agent/internal/volumetar, target: FuzzArchive }
           - { package: ./agent/internal/confirm, target: FuzzParseNeverAcceptsAlteredTokens }
