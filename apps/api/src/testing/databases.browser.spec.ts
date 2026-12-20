@@ -378,10 +378,68 @@ describe('managed databases in Chromium', () => {
       await page.getByLabel('How often', { exact: true }).selectOption({ label: 'Every week' });
       await page.getByLabel('Day', { exact: true }).selectOption({ label: 'Monday' });
       await page.getByLabel('Time (UTC)', { exact: true }).fill('03:30');
+      const tests = page.getByRole('checkbox', { name: /^Restore one into a scratch database/ });
+      expect(await tests.isChecked()).toBe(false);
+      await tests.focus();
+      await page.keyboard.press('Space');
       await page.getByLabel('Backups kept', { exact: true }).fill('8');
       await readable(page);
       await page.keyboard.press('Enter');
       await page.getByText('every Monday at 03:30 UTC', { exact: true }).waitFor();
+      await page.getByText('every week, the next test comes with', { exact: false }).waitFor();
+      const [backup] = await database().runTenant(organizationId, () =>
+        database().client.backup.findMany({ where: { databaseId: id } }),
+      );
+      // Its server made the backup, then could not read it back, then could.
+      const tested = (state: string, reason: string | null) =>
+        database().runTenant(organizationId, async () => {
+          const { client } = database();
+          const now = new Date();
+          await client.backup.update({
+            where: { id: backup.id },
+            data: {
+              state: 'succeeded',
+              uploadId: 'upload-fixture',
+              sizeBytes: BigInt(GIB),
+              sha256: 'a'.repeat(64),
+              parts: 64,
+              endedAt: now,
+            },
+          });
+          const result = { state, reason, expectedTables: 12n, endedAt: now, clearedAt: now };
+          const name = `sk-test-${backup.id.slice(-12)}`;
+          await client.restoreTest.upsert({
+            where: { backupId: backup.id },
+            update: result,
+            create: {
+              ...result,
+              backupId: backup.id,
+              organizationId,
+              databaseId: id,
+              nodeId: place.nodeId,
+              container: name,
+              volume: name,
+              cpuMillis: 1000,
+              memoryBytes: BigInt(GIB),
+              diskBytes: BigInt(GIB),
+              createdAt: now,
+              updatedAt: now,
+            },
+          });
+        });
+      await tested('failed', 'archive_missing');
+      await page.reload();
+      await page
+        .getByRole('alert')
+        .getByText('The archive is not in the bucket any more.', { exact: false })
+        .waitFor();
+      await history.getByText('would not come back', { exact: true }).waitFor();
+      await readable(page);
+      await tested('passed', null);
+      await page.reload();
+      await history.getByText('encrypted, verified', { exact: true }).waitFor();
+      await page.getByText('every week, the last test passed just now', { exact: true }).waitFor();
+      await readable(page);
       await page.getByText('the 8 latest automatic ones', { exact: false }).waitFor();
       // This account owns the organization, so it may also take the schedule away.
       await enter('Remove the schedule');

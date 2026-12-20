@@ -18,6 +18,7 @@ import { I18n, T } from '../ui/i18n';
 import { BackupRemoval } from './backup-removal';
 import { backupBars, backupState, isLastGood } from './backup-view';
 import { type AnyBackup, type Backup } from './database-api';
+import { testedState } from './restore-test-view';
 import { isRestorable } from './restore-view';
 
 /**
@@ -115,6 +116,11 @@ import { isRestorable } from './restore-view';
                 r.why
               }}</span>
             }
+            @if (r.note) {
+              <span class="col-span-full text-[12px] leading-normal text-pretty text-mute2">{{
+                r.note | t
+              }}</span>
+            }
             @if (removableIn(); as environment) {
               @if (deleting() === r.backup.id) {
                 <sk-backup-removal
@@ -184,7 +190,9 @@ export class BackupHistory<B extends AnyBackup = Backup> {
     this.backups()
       .slice(0, this.limit())
       .map((backup) => {
-        const state = backupState(backup);
+        // A test says more of a stored backup than its archive does: that it comes back, or not.
+        const tested = testedState(backup);
+        const state = { ...backupState(backup), ...tested };
         const why = state.why && this.i18n.t(state.why);
         return {
           backup,
@@ -194,6 +202,7 @@ export class BackupHistory<B extends AnyBackup = Backup> {
           origin: backup.scheduled ? 'automatic' : 'made by hand',
           size: backup.sizeBytes === null ? '—' : this.i18n.size(backup.sizeBytes),
           duration: backup.state === 'succeeded' ? duration(backup.createdAt, backup.endedAt) : '—',
+          note: tested?.note ?? null,
           why:
             why && backup.retryAt
               ? `${why} ${this.i18n.t('The next try starts at {at}.', { at: shortDate(backup.retryAt) })}`
