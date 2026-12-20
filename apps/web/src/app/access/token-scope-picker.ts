@@ -45,6 +45,7 @@ const LABELS: Readonly<Record<BearerPermission, string>> = {
   'deploy.run': 'Change applications and deploy them',
   'secret.write': 'Set and remove secrets',
   'volume.delete': 'Delete volumes and their data',
+  'database.delete': 'Delete databases and their data',
 };
 /**
  * Permissions a token can use today, each at the one level the tenant policy accepts it: the API

@@ -396,7 +396,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M5.1c** The engine catalogue, pinned by digest, and the databases' tables.
   - [x] **M5.1d** Create, start, stop and restart a database; its name on the environment's network.
   - [x] **M5.1e** `databases` in `shipkeep.yml`: the connection string as a secret, placement beside the database.
-  - [ ] **M5.1f** Deletion, password rotation, minor updates.
+  - [x] **M5.1f** Deletion, password rotation, minor updates.
   - [x] **M5.1g** The Databases pages and the CLI.
   - [ ] **M5.1h** MariaDB and MySQL, with their dumps and restores (**action**).
   - [ ] **M5.1i** Redis, the same (**action**).

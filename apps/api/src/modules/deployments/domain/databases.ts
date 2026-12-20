@@ -17,6 +17,19 @@ export interface ReferencedDatabase {
   readonly allocationId: string;
 }
 
+/** Why an application cannot be deployed again now: a closed reason, and the sentence. */
+export interface RedeployRefusal {
+  readonly reason: 'maintenance' | 'quota' | 'other';
+  readonly message: string;
+}
+
+/** Those a sentence says another way. */
+const STATES: Partial<Record<DatabaseState, string>> = {
+  creating: 'being created',
+  updating: 'being updated',
+  deleting: 'being deleted',
+};
+
 /** `databases`: the database each variable gets the connection string of. */
 export function databaseReferences(
   config: ShipkeepConfig,
@@ -45,7 +58,7 @@ export function assertDatabasesRun(
       `The configuration refers to ${down
         .map(
           ({ name, state, serverRemoved }) =>
-            `${name}, ${serverRemoved ? 'whose server was removed' : `which is ${state}`}`,
+            `${name}, ${serverRemoved ? 'whose server was removed' : `which is ${STATES[state] ?? state}`}`,
         )
         .join(', and ')}. Deploy once it runs.`,
       { databases: down.map(({ name }) => name) },
