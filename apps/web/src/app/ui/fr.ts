@@ -1568,6 +1568,8 @@ export const FR: Readonly<Record<string, string>> = {
     "La base restaurée n'a pas répondu quand ses collections ont été comptées.",
   'It came back. How many collections it should have was not recorded, so nothing was compared.':
     "Elle est revenue. Le nombre de collections qu'elle devrait avoir n'a pas été noté, rien n'a donc été comparé.",
+  'A backup of this engine only comes back in the version that made it.':
+    "Une sauvegarde de ce moteur ne revient que dans la version qui l'a faite.",
   'its processor lacks AVX, or ARMv8.2-A, which this engine needs':
     "son processeur n'a pas AVX, ou ARMv8.2-A, dont ce moteur a besoin",
   'this engine does not start on its kernel: start the server on another one':
