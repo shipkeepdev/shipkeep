@@ -34,6 +34,7 @@ export const TENANT_TABLES = [
   'registry_credentials',
   'registry_grants',
   'backup_targets',
+  'backups',
   'agent_upgrades',
   'github_apps',
   'github_app_flows',
