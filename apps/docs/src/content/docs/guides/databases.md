@@ -8,7 +8,7 @@ sidebar:
 Shipkeep runs databases on your servers, next to your applications. Each one is a container of the engine's official image, with a volume for its data. Shipkeep makes its password, gives it to the applications that need it, and [backs the data up](/guides/back-up-and-restore/) to a storage of yours.
 
 :::note[New, and not tried on real servers yet]
-This came after `v0.1.0-beta.3`. It is tested with real engines, a real Docker and an S3 storage, in continuous integration. It has not run on a real server with a real provider yet.
+New in `v0.1.0-beta.4`. It is tested with real engines, a real Docker and an S3 storage, in continuous integration. It has not run on a real server with a real provider yet.
 :::
 
 | Engine     | Versions   | Least memory | Least disk |
