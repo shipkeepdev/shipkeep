@@ -150,9 +150,9 @@ describe('identity keyboard access in Chromium', () => {
       await page.locator('#organization-slug').fill('keyboard-tables');
       await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);
       await submit(page, 'Create organization', '/api/v1/organizations', 201);
-      await page.getByRole('link', { name: 'Shared variables', exact: true }).click();
-      await page.getByRole('heading', { name: 'Shared variables', level: 1 }).waitFor();
-      const table = page.locator('sk-block .card.overflow-x-auto').first();
+      await page.getByRole('link', { name: 'Overview', exact: true }).click();
+      await page.getByRole('heading', { name: 'Overview', level: 1 }).waitFor();
+      const table = page.locator('section[aria-labelledby="recent-title"] div.overflow-x-auto');
       await table.waitFor();
       for (const width of [1440, 390, 1440]) {
         await page.setViewportSize({ width, height: 1000 });
