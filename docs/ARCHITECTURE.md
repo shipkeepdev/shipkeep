@@ -114,11 +114,11 @@ flowchart TB
 
 ### 5. Control plane upgrade
 
-ADR 0028 holds the design. `upgrade.sh` of a release's bundle runs it on the control plane's machine: by hand, or, once `UpgradeControlPlane` is built, for an owner who asks in the interface.
+ADR 0028 holds the design. `upgrade.sh` of a release's bundle sets up a service on the control plane's machine, which upgrades: asked by hand, or through this machine's agent (`UpgradeControlPlane`) for an owner who asks in the interface.
 
 1. It pulls the new images while everything runs, then stops the control plane and copies its database inside PostgreSQL.
 2. It starts the new release on hold: the migrations run, and the control plane checks itself without serving anyone or sending anything to a server.
-3. It opens the release, or puts the copy and the files of before back, and starts the previous one.
+3. It opens the release, or puts the copy and the files of before back, and starts the previous one. Once a release is open, nothing is taken back by itself: people may have written to it. Within 7 days, an operator can still ask for the release and the data of before.
 4. Agents are upgraded afterwards with `UpgradeAgent`, one node at a time, never during an active deployment on that node.
 
 ## What we take from the best
