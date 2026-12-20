@@ -91,6 +91,7 @@ type handlerOptions struct {
 	upgrader        *Upgrader
 	exec            *execSettings
 	databases       *databaseSettings
+	archiver        Archiver
 	builds          *buildSettings
 	tasks           *taskOutput
 	mesh            Mesh
@@ -217,6 +218,11 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 	}
 	if settings.databases != nil {
 		handlers["configure_database"] = settings.databases.handler()
+		if settings.archiver != nil {
+			databases := *settings.databases
+			databases.archiver, databases.locks = settings.archiver, settings.locks
+			handlers["dump_database"] = databases.dumpHandler()
+		}
 	}
 	return handlers
 }
