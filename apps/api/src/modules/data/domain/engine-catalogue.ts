@@ -12,6 +12,8 @@ export interface DatabaseEngine {
   readonly name: string;
   /** Shown where the engine is chosen. */
   readonly license: string;
+  /** The least memory it runs with. */
+  readonly minMemoryBytes: number;
   /** Newest first. */
   readonly versions: readonly {
     readonly major: string;
@@ -28,6 +30,7 @@ export const ENGINES: readonly DatabaseEngine[] = [
     id: 'postgresql',
     name: 'PostgreSQL',
     license: 'PostgreSQL License',
+    minMemoryBytes: 256 * 2 ** 20,
     versions: [
       {
         major: '18',

@@ -10,5 +10,6 @@ volumes:
     backup:
       schedule: '*/30 * * * *'
       keep: 48
+      pause: true
   - name: cache
     path: /var/cache/app

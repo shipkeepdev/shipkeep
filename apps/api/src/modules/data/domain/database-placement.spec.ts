@@ -20,8 +20,12 @@ const refusal = (servers: DatabaseServer[], given?: string) => {
   try {
     return placeDatabase(database, servers, given);
   } catch (error: unknown) {
-    const { code, message } = error as { code: string; message: string };
-    return { code, message };
+    const { code, message, details } = error as {
+      code: string;
+      message: string;
+      details?: Readonly<Record<string, unknown>>;
+    };
+    return { code, message, servers: details?.['servers'] };
   }
 };
 
@@ -41,6 +45,19 @@ describe('the server of a new database (ADR 0038)', () => {
     });
   });
 
+  it('is not where the volumes of applications were promised the room (ADR 0038)', () => {
+    const promised = server('edge-1', { diskFreeBytes: 50 * GiB, diskReservedBytes: 40 * GiB });
+    expect(refusal([promised])).toMatchObject({
+      code: 'database_not_placed',
+      message: expect.stringMatching(/edge-1 does not have enough disk space/) as string,
+    });
+    expect(placeDatabase(database, [promised, server('edge-2')])).toBe('edge-2');
+    // One of them already takes more than it was promised: nobody knows where it stops.
+    expect(refusal([server('edge-1', { volumeOverSize: true })])).toMatchObject({
+      code: 'database_not_placed',
+    });
+  });
+
   it('never has an agent too old for it, which is named', () => {
     const old = server('edge-1', { runsDatabases: false });
     expect(refusal([old, server('edge-2')])).toBe('edge-2');
@@ -55,6 +72,14 @@ describe('the server of a new database (ADR 0038)', () => {
       code: 'database_not_placed',
       message:
         'No server can run this database: edge-2 is not ready; edge-1 has an agent too old to run databases: upgrade it.',
+      // For an interface that says it in its own words.
+      servers: [
+        { name: 'edge-2', reason: 'not_ready' },
+        { name: 'edge-1', reason: 'agent_too_old' },
+      ],
+    });
+    expect(refusal([old])).toMatchObject({
+      servers: [{ name: 'edge-1', reason: 'agent_too_old' }],
     });
   });
 

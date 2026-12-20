@@ -89,6 +89,8 @@ class World {
   /** The release's volumes: recorded once claimed, then made on the servers. */
   volumes: ReleaseVolume[];
   readonly made = new Set<string>();
+  /** A backup reads the volumes, and keeps what uses them paused. */
+  paused = false;
   problem: string | null = null;
 
   constructor(
@@ -97,7 +99,11 @@ class World {
     readonly previousHosts: readonly string[] = config.domains ? [OLD_HOST] : [],
     readonly serving: readonly Allocation[] = previous,
   ) {
-    this.volumes = (config.volumes ?? []).map((volume) => ({ ...volume, dockerName: null }));
+    this.volumes = (config.volumes ?? []).map((volume) => ({
+      ...volume,
+      dockerName: null,
+      made: false,
+    }));
     this.deployment = {
       id: '0190f5a8-7b1c-7e2d-8f3a-00000000000d',
       organizationId: '0190f5a8-7b1c-7e2d-8f3a-00000000000e',
@@ -139,6 +145,7 @@ class World {
       serving: this.serving,
       servingHealth: healthPlan(this.config),
       volumes: this.volumes,
+      paused: this.paused,
       steps: new Map([...this.outcomes]),
     };
   }
@@ -160,6 +167,15 @@ class World {
       case 'claim_volumes':
         expect(decision.nodeId).toBe(NODES[0]);
         this.volumes = this.volumes.map((v) => ({ ...v, dockerName: `sk-vol-${v.name}` }));
+        return true;
+      case 'volumes_made':
+        // Recorded on the word of the servers alone.
+        if (this.volumes.some((v) => !this.made.has(v.dockerName ?? '')))
+          throw new Error('recorded a volume no server made');
+        this.volumes = this.volumes.map((v) => ({ ...v, made: true }));
+        return true;
+      case 'volumes_restored':
+        this.volumes = this.volumes.map(({ restoreId: _, ...volume }) => volume);
         return true;
       case 'run':
         for (const step of decision.steps) {
@@ -417,6 +433,79 @@ describe('a recreate deployment (ADR 0038)', () => {
     ]);
   });
 
+  it('waits for a backup that keeps the application paused before anything stops', () => {
+    const world = new World(withVolumes);
+    world.paused = true;
+    for (let round = 0; round < 40; round++) {
+      world.decide();
+      for (const asked of world.unsettled()) world.finish(asked);
+    }
+    // The volumes are there, and the previous release still has its route.
+    expect(world.deployment.state).toBe('stopping');
+    expect(world.log.at(-1)).toMatch(/^volume:/);
+    world.paused = false;
+    expect(simulate(world).deployment.state).toBe('succeeded');
+  });
+
+  it('fills a volume from its backup before anything stops, and changes nothing when it cannot', () => {
+    const restoring = (world: World): World => {
+      world.volumes = world.volumes.map((volume, index) =>
+        index ? volume : { ...volume, restoreId: 'r1' },
+      );
+      return world;
+    };
+    const world = simulate(restoring(new World(withVolumes)));
+    expect(world.deployment.state).toBe('succeeded');
+    const steps = world.log.map((step) => step.split(':').slice(0, 2).join(':'));
+    // Made, then filled, then the page: the previous release serves until the data is there.
+    expect(steps.slice(2, 6)).toEqual([
+      'volume:uploads',
+      'volume:cache',
+      'data:uploads',
+      `page:${NODES[0]}`,
+    ]);
+    expect(
+      [...world.asked.values()].flatMap(({ step }) =>
+        step.kind === 'restore_volume' ? [step] : [],
+      ),
+    ).toMatchObject([{ volume: 'sk-vol-uploads', restoreId: 'r1', nodeId: NODES[0] }]);
+    const failed = simulate(restoring(new World(withVolumes)), (step) =>
+      step.kind === 'restore_volume' ? { state: 'compensated' } : undefined,
+    );
+    expect(failed.deployment.state).toBe('failed');
+    expect(failed.log.some((step) => /^(page|stop|task|create|start)/.test(step))).toBe(false);
+    failed.expectPrevious('the backup did not come back');
+  });
+
+  it('asks for a volume its server made before as one that must exist, and starts nothing without it', () => {
+    const ensured = (world: World) =>
+      [...world.asked.values()].flatMap(({ step }) =>
+        step.kind === 'ensure_volume' ? [[step.volume, step.mustExist]] : [],
+      );
+    // Never made: the server may create them. One it made before: it may not.
+    expect(ensured(simulate(new World(withVolumes)))).toEqual([
+      ['sk-vol-uploads', false],
+      ['sk-vol-cache', false],
+    ]);
+    const world = new World(withVolumes);
+    world.volumes = world.volumes.map((volume) => ({
+      ...volume,
+      dockerName: `sk-vol-${volume.name}`,
+      made: volume.name === 'uploads',
+    }));
+    while (world.deployment.state !== 'failed' && world.decide())
+      for (const asked of world.unsettled())
+        if (asked.step.kind === 'ensure_volume')
+          world.set({ ...asked, state: 'compensated' }, { reason: 'volume_missing' });
+        else world.finish(asked);
+    expect(ensured(world)).toEqual([['sk-vol-uploads', true]]);
+    expect(world.deployment.error).toBe(
+      'The server no longer has a volume of this application that it made before: its disk was replaced, or the volume was removed there. Nothing was stopped and nothing was started, since the application would start without its data. Restore the disk of that server, or give the volume another name in the configuration to start with it empty.',
+    );
+    expect(world.log.some((step) => /^(page|stop|task|create|start)/.test(step))).toBe(false);
+    simulate(world).expectPrevious('a volume is gone');
+  });
+
   it('never makes a container without its data, nor two replicas with volumes', () => {
     const world = new World(withVolumes);
     while (world.deployment.state !== 'releasing') {
@@ -550,6 +639,23 @@ describe('a recreate deployment (ADR 0038)', () => {
     );
     const { domains: _none, ...internal } = full;
     expect(steps(internal)).toEqual(['restart', 'restart']);
+  });
+
+  it('gives its routes back at once to a release that was never stopped', () => {
+    const world = new World(full);
+    const named = (name: string) =>
+      [...world.asked.values()].filter(({ step }) => step.key.split(':')[2] === name);
+    while (named('page').length < 2) {
+      for (const asked of world.unsettled()) world.finish(asked);
+      world.decide();
+    }
+    for (const asked of world.unsettled()) world.finish(asked);
+    world.end('cancelled', 'Cancelled by a user.');
+    simulate(world);
+    world.expectPrevious('cancelled behind the page');
+    expect(named('stop')).toHaveLength(0);
+    expect(named('recheck')).toHaveLength(0);
+    expect(named('restore')).toHaveLength(2);
   });
 
   it('removes a release task whose end no one knows, before the previous release starts', () => {

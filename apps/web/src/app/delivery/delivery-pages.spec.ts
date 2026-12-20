@@ -11,6 +11,7 @@ import { appRoutes } from '../app.routes';
 import { IDENTITY_FETCH } from '../identity/identity-api';
 
 import { EVENT_SOURCE } from './live-events';
+import { DEFAULT_VOLUME } from './volume-view.spec-helpers';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const PROJECT = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
@@ -54,6 +55,7 @@ const deployment = (state: string, error: string | null = null) => ({
   startedAt: '2026-11-06T09:00:00Z',
   finishedAt: null,
 });
+const volume = { ...DEFAULT_VOLUME, name: 'data' };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -507,6 +509,69 @@ describe('delivery screens', () => {
       sources[0]?.emit({ applicationId: APP });
       await settle();
       expect(card()).not.toContain('Stop previous');
+    });
+
+    it('says before the first deployment with a volume that each one stops the application', async () => {
+      let volumes: unknown[] = [];
+      const config = { ...application.config, volumes: [{ name: 'data', path: '/data' }] };
+      routes = {
+        [`GET ${BASE}/applications/${APP}`]: () => json({ ...application, config }),
+        [`GET ${BASE}/applications/${APP}/deployments`]: () => json({ items: [] }),
+        [`GET ${BASE}/applications/${APP}/volumes`]: () => json({ items: volumes }),
+      };
+      const notice = () => element().querySelector('.note[role=status]')?.textContent ?? '';
+      await harness.navigateByUrl(danger.replace('?section=danger', ''));
+      await settle();
+      expect(notice()).toContain('each deployment stops it for a moment');
+      // Once it has run with its volume, it no longer needs saying.
+      volumes = [volume];
+      sources[0]?.emit({ applicationId: APP });
+      await settle();
+      expect(notice()).toBe('');
+    });
+
+    it('names the volumes that stay when the application is deleted', async () => {
+      const stopped = {
+        ...deployment('succeeded'),
+        stop: true,
+        finishedAt: '2026-11-06T09:01:00Z',
+      };
+      routes = {
+        [`GET ${BASE}/applications/${APP}`]: () => json(application),
+        [`GET ${BASE}/applications/${APP}/deployments`]: () => json({ items: [stopped] }),
+        [`GET ${BASE}/applications/${APP}/replicas`]: () => json({ items: [] }),
+        [`GET ${BASE}/applications/${APP}/volumes`]: () => json({ items: [volume] }),
+      };
+      await harness.navigateByUrl(danger);
+      await settle();
+      await click('Delete');
+      const dialog = element().querySelector('[role=alertdialog]')?.textContent ?? '';
+      expect(dialog).toContain('Its files are kept');
+      expect(dialog).toContain('data · edge-1 · 3.4 GiB of 5 GiB');
+    });
+
+    it('warns about a volume past its size, and shows each one’s use (ADR 0038)', async () => {
+      const config = { ...application.config, volumes: [{ name: 'data', path: '/data' }] };
+      let items: (typeof volume)[] = [{ ...volume, usedBytes: 6 * 2 ** 30, usage: 'over' }];
+      routes = {
+        [`GET ${BASE}/applications/${APP}`]: () => json({ ...application, config }),
+        [`GET ${BASE}/applications/${APP}/deployments`]: () => json({ items: [] }),
+        [`GET ${BASE}/applications/${APP}/volumes`]: () => json({ items }),
+      };
+      await harness.navigateByUrl(danger.replace('=danger', '=storage'));
+      await settle();
+      const warning = element().querySelector('.note-warn[role=status]');
+      expect(warning?.textContent).toContain(
+        'The volume data has grown 1 GiB past its 5 GiB. This application keeps running, but edge-1 takes nothing new',
+      );
+      expect(warning?.querySelector('a')?.getAttribute('href')).toContain('section=storage');
+      const table = () => element().querySelector('#panel-config .card')?.textContent ?? '';
+      expect(table()).toContain('6 GiB of 5 GiB');
+      items = [{ ...volume }];
+      sources[0]?.emit({ applicationId: APP });
+      await settle();
+      expect(element().querySelector('.note-warn[role=status]')).toBeNull();
+      expect(table()).toContain('3.4 GiB of 5 GiB');
     });
 
     it('keeps the second click of maintenance and stop disabled once a deployment has started', async () => {
@@ -1104,6 +1169,7 @@ describe('delivery screens', () => {
     routes = {
       [`GET ${BASE}`]: () => json(environment),
       [`GET ${BASE}/applications`]: () => json({ items: applications }),
+      [`GET ${BASE}/volumes`]: () => json({ items: [], truncated: false }),
       [`GET ${BASE}/secrets`]: () => json({ items: [] }),
       [`POST ${BASE}/applications`]: () => {
         applications = [application];

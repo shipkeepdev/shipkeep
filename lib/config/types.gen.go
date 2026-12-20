@@ -59,7 +59,7 @@ type Cpu string
 type Cron string
 
 type Databases []struct {
-	// Secret name that receives the connection string.
+	// Environment variable that receives the connection string of the database.
 	Env EnvName `json:"env" yaml:"env" mapstructure:"env"`
 
 	// Managed database in the same environment.
@@ -283,6 +283,9 @@ type Volumes []struct {
 type VolumesElemBackup struct {
 	// Keep corresponds to the JSON schema field "keep".
 	Keep *int `json:"keep,omitempty,omitzero" yaml:"keep,omitempty" mapstructure:"keep,omitempty"`
+
+	// Pause corresponds to the JSON schema field "pause".
+	Pause *bool `json:"pause,omitempty,omitzero" yaml:"pause,omitempty" mapstructure:"pause,omitempty"`
 
 	// Schedule corresponds to the JSON schema field "schedule".
 	Schedule Cron `json:"schedule" yaml:"schedule" mapstructure:"schedule"`

@@ -8,7 +8,6 @@ export const VIEW_PATHS: Readonly<Partial<Record<string, readonly string[]>>> = 
   previews: ['previews'],
   servers: ['servers'],
   data: ['databases'],
-  db: ['databases', 'sample'],
   service: ['services', 'sample'],
   obs: ['observability'],
   audit: ['audit'],

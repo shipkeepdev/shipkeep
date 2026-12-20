@@ -64,6 +64,8 @@ const WHILE_SUSPENDED: ReadonlySet<ActionKind> = new Set<ActionKind>([
   'configurePeers',
   'configurePrivateNetwork',
 ]);
+/** The actions that read or write a whole volume, which is not removed meanwhile. */
+const COPIES: readonly ActionKind[] = ['backupVolume', 'restoreVolume'];
 /** Largest history page; callers may ask for one more row to learn whether another page exists. */
 export const MAX_HISTORY_PAGE = 100;
 /** Most actions one deployment's timeline lists; callers may ask for one more. */
@@ -79,6 +81,15 @@ function storedResult(result: ActionResult): ActionResult {
   if (stored.result.case === 'facts') stored.result.value.privatePrefixes = [];
   return stored;
 }
+
+/** The actions whose payload holds a password or a key, which leaves the queue with their end. */
+const WITH_SECRETS: ReadonlySet<string> = new Set([
+  'configureDatabase',
+  'dumpDatabase',
+  'restoreDatabase',
+  'backupVolume',
+  'restoreVolume',
+]);
 
 /**
  * Durable action queue between the control plane and its agents (PLAN M1.4a2). Delivery is at
@@ -191,6 +202,44 @@ export class AgentActions {
   }
 
   /**
+   * Whether the node copies this volume now, to a bucket or from one. Runs inside the caller's
+   * `runTenant`, with the volume's row locked: what asks for a copy locks it too.
+   */
+  async copying(
+    organizationId: string,
+    nodeId: string,
+    volume: string,
+    now: Date,
+  ): Promise<boolean> {
+    return (await this.copies(organizationId, nodeId, now)).some((copy) => copy.volume === volume);
+  }
+
+  /**
+   * Whether a backup that freezes what uses one of these volumes has not ended on the node: the
+   * server stops none of it meanwhile (ADR 0038, section 6). Runs inside the caller's `runTenant`.
+   */
+  async pausing(
+    organizationId: string,
+    nodeId: string,
+    volumes: readonly string[],
+    now: Date,
+  ): Promise<boolean> {
+    return (await this.copies(organizationId, nodeId, now)).some(
+      (copy) => 'pause' in copy && copy.pause && volumes.includes(copy.volume),
+    );
+  }
+
+  private async copies(organizationId: string, nodeId: string, now: Date) {
+    const copies = await this.store.unfinished(organizationId, nodeId, COPIES, now);
+    return copies.flatMap(({ payload }) => {
+      const { action } = fromBinary(ActionRequestSchema, payload);
+      return action.case === 'backupVolume' || action.case === 'restoreVolume'
+        ? [action.value]
+        : [];
+    });
+  }
+
+  /**
    * The Git token a deployment's build still holds once the build has ended (ADR 0030), and when
    * the build was queued: the token was minted then, and lasts an hour. Undefined while the build
    * runs, when it has no token, or once the token is cleared. Runs inside the caller's `runTenant`.
@@ -287,7 +336,7 @@ export class AgentActions {
    */
   async expireOverdue(organizationId: string, nodeId: string, now: Date): Promise<void> {
     const expired = await this.store.expire(organizationId, nodeId, now);
-    for (const record of expired) await this.forgetPasswords(record);
+    for (const record of expired) await this.forgetSecrets(record);
     if (expired.length)
       await this.events.publish(
         expired.map((record) =>
@@ -352,7 +401,7 @@ export class AgentActions {
           identity.nodeId,
           sanitizeFacts(factsFromProto(update.result.result.value)),
         );
-      if (changed && isTerminalAction(changed.state)) await this.forgetPasswords(changed);
+      if (changed && isTerminalAction(changed.state)) await this.forgetSecrets(changed);
       if (changed && isTerminalAction(changed.state))
         await this.events.publish([
           this.event(
@@ -371,15 +420,30 @@ export class AgentActions {
   }
 
   /**
-   * Takes the passwords out of a `ConfigureDatabase` that has ended, in the transaction that ends
-   * it (ADR 0038, section 4): the queue keeps its history, encrypted, and no password with it. An
-   * expired one is not sent again, since it has nothing to undo (`deliverable`).
+   * Takes the passwords out of a `ConfigureDatabase` that has ended, the random bytes out of a
+   * backup, and the target's key out of a restore with them, in the transaction that ends it (ADR
+   * 0038, sections 4, 6 and 7): the queue keeps its history, encrypted, and no secret with it. An
+   * expired `ConfigureDatabase` or restore is not sent again, since it has nothing to undo
+   * (`deliverable`); an expired backup is, as it was.
    */
-  private async forgetPasswords(record: AgentActionRecord): Promise<void> {
-    if (record.kind !== 'configureDatabase') return;
+  private async forgetSecrets(record: AgentActionRecord): Promise<void> {
+    if (!WITH_SECRETS.has(record.kind)) return;
     const request = fromBinary(ActionRequestSchema, record.payload);
-    if (request.action.case !== 'configureDatabase') return;
-    for (const login of request.action.value.logins) login.password = '';
+    if (request.action.case === 'configureDatabase')
+      for (const login of request.action.value.logins) login.password = '';
+    else if (
+      (request.action.case === 'restoreDatabase' || request.action.case === 'restoreVolume') &&
+      request.action.value.s3Target
+    ) {
+      request.action.value.s3Target.identity = '';
+      request.action.value.s3Target.firstLine = '';
+    } else if (
+      (request.action.case === 'dumpDatabase' || request.action.case === 'backupVolume') &&
+      request.action.value.s3Target &&
+      record.state !== 'expired'
+    )
+      request.action.value.s3Target.firstLine = '';
+    else return;
     await this.store.replacePayload(
       record.organizationId,
       record.id,

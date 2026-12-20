@@ -14,6 +14,8 @@ import { INSTALLATION_KEY_STORE } from './modules/fleet/infrastructure/ca/instal
 import { DATA_KEY_STORE } from './platform/crypto/data-key-store';
 import { PROBLEM_MEDIA_TYPE } from './platform/http/problem-details';
 import { PrismaService } from './platform/prisma/prisma.service';
+import { BackupScheduleQueue } from './modules/backups/infrastructure/backup-schedule-queue';
+import { BackupQueue } from './modules/backups/infrastructure/backup-queue';
 import { DatabaseQueue } from './modules/data/infrastructure/database-queue';
 import { DeploymentQueue } from './modules/deployments/infrastructure/deployment-queue';
 import { AgentUpgradeQueue } from './modules/fleet/infrastructure/agent-upgrade-queue';
@@ -52,6 +54,10 @@ describe('HTTP pipeline', () => {
       .useValue({ append: () => Promise.resolve() })
       .overrideProvider(JobQueue)
       .useValue({})
+      .overrideProvider(BackupScheduleQueue)
+      .useValue({})
+      .overrideProvider(BackupQueue)
+      .useValue({ wake: () => Promise.resolve() })
       .overrideProvider(DatabaseQueue)
       .useValue({ wake: () => Promise.resolve() })
       .overrideProvider(DeploymentQueue)

@@ -24,9 +24,11 @@ import {
   type Application,
   applicationConfig,
   type ApplicationTarget,
+  assertBackupTarget,
   assertConfigEditable,
   assertDomainsAvailable,
   assertSameName,
+  backsUpVolumes,
   type DomainDns,
   domainDns,
 } from '../domain/application';
@@ -113,7 +115,7 @@ export class ApplicationCommands {
           'application_name_taken',
           'An application with this name already exists in the environment.',
         );
-      await this.claimDomains(resourceActor(context), created, now);
+      await this.accept(resourceActor(context), created, now);
       await this.audit('created', resourceActor(context), created, now, undefined, read.commitSha);
       return created;
     });
@@ -195,7 +197,7 @@ export class ApplicationCommands {
         'application_config_changed',
         'The configuration changed meanwhile; reload it and retry.',
       );
-    if (changed) await this.claimDomains(SYSTEM_ACTOR, updated, now);
+    if (changed) await this.accept(SYSTEM_ACTOR, updated, now);
     await this.audit('updated', SYSTEM_ACTOR, updated, now, current.configSha, read.commitSha);
     return { application: updated, protectedEnvironment: follower.protectedEnvironment };
   }
@@ -221,7 +223,7 @@ export class ApplicationCommands {
           'application_name_taken',
           'An application with this name already exists in the environment.',
         );
-      await this.claimDomains(resourceActor(context), created, now);
+      await this.accept(resourceActor(context), created, now);
       await this.audit('created', resourceActor(context), created, now);
       return created;
     });
@@ -258,7 +260,7 @@ export class ApplicationCommands {
       if (configSha === current.configSha) return current;
       const updated = await this.store.replaceConfig(current, expectedSha, config, configSha, now);
       if (!updated) throw changed();
-      await this.claimDomains(resourceActor(context), updated, now);
+      await this.accept(resourceActor(context), updated, now);
       await this.audit('updated', resourceActor(context), updated, now, current.configSha);
       return updated;
     });
@@ -323,8 +325,16 @@ export class ApplicationCommands {
     );
   }
 
-  /** A hostname belongs to one application per organization (SPEC 4). */
-  private async claimDomains(actor: Actor, application: Application, now: Date): Promise<void> {
+  /**
+   * What a configuration that is saved needs of its organization: hostnames of its own, since each
+   * belongs to one application (SPEC 4), and somewhere to send the backups it asks for.
+   */
+  private async accept(actor: Actor, application: Application, now: Date): Promise<void> {
+    if (backsUpVolumes(application.config))
+      assertBackupTarget(
+        application.config,
+        await this.store.hasBackupTarget(application.organizationId),
+      );
     const { taken, released } = await this.store.syncDomains(
       application,
       application.config.domains ?? [],

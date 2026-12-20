@@ -3,6 +3,7 @@ package logship
 
 import (
 	"cmp"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -58,6 +59,11 @@ func redactor(env []string, secret func(name string) bool) Redactor {
 		if len(value) >= MinSecret {
 			texts = append(texts, value)
 		}
+		for _, password := range urlPassword(value) {
+			if len(password) >= MinSecret {
+				texts = append(texts, password)
+			}
+		}
 		// Output comes line by line, without its line ends: each line of a multiline value is a
 		// value of its own.
 		if strings.ContainsAny(value, "\r\n") {
@@ -75,6 +81,30 @@ func redactor(env []string, secret func(name string) bool) Redactor {
 		values = append(values, secretValue{text: text, fail: failure(text)})
 	}
 	return Redactor{values: values}
+}
+
+// urlPassword is the password a connection string holds (ADR 0038), as it is written there and as
+// the program that reads it has it. Nothing for a value that is no URL, or that has none.
+func urlPassword(value string) []string {
+	_, rest, ok := strings.Cut(value, "://")
+	if !ok {
+		return nil
+	}
+	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+		rest = rest[:end]
+	}
+	at := strings.LastIndexByte(rest, '@')
+	if at < 0 {
+		return nil
+	}
+	_, written, ok := strings.Cut(rest[:at], ":")
+	if !ok {
+		return nil
+	}
+	if read, err := url.PathUnescape(written); err == nil && read != written {
+		return []string{written, read}
+	}
+	return []string{written}
 }
 
 func failure(text string) []int32 {

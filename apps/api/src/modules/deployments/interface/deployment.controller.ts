@@ -32,6 +32,8 @@ import {
   ReleaseListDto,
   replicaDto,
   ReplicaListDto,
+  volumeDto,
+  VolumeListDto,
 } from './deployment.dto';
 import { ApiQuotaExempt } from '../../quotas/interface/api-quota-exempt';
 
@@ -192,6 +194,23 @@ export class DeploymentController {
         path.applicationId,
       ),
     );
+  }
+
+  /** The volumes that hold the application's files, and where (ADR 0038). */
+  @Get(`${APPLICATION}/volumes`)
+  @RequireTenant('environment.read', 'environment')
+  @AllowApiToken('environment.read')
+  @ApiOkResponse({ type: VolumeListDto })
+  async listVolumes(
+    @Req() request: IdentityRequest,
+    @Param() path: ApplicationPathDto,
+  ): Promise<VolumeListDto> {
+    const items = await this.deployments.volumesOf(
+      resourceContext(request),
+      target(path),
+      path.applicationId,
+    );
+    return { items: items.map((volume) => volumeDto(volume)) };
   }
 
   /** Destructive: requires a confirmation token for this application (SPEC 3.6, rule 7). */

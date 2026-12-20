@@ -115,17 +115,23 @@ HTTP GET path; 2xx and 3xx are healthy.
 
 Go-style duration, for example 30s, 10m, 72h or 1m30s.
 
+> Between `1s` and `1m`, and at least the timeout.
+
 ### `run.healthcheck.timeout`
 
 **Type:** string, matches `^([0-9]+(ms|s|m|h))+$`, at most 32 characters. **Default:** `2s`.
 
 Go-style duration, for example 30s, 10m, 72h or 1m30s.
 
+> Between `100ms` and `1m`, and at most the interval.
+
 ### `run.healthcheck.start_period`
 
 **Type:** string, matches `^([0-9]+(ms|s|m|h))+$`, at most 32 characters. **Default:** `0s`.
 
 Go-style duration, for example 30s, 10m, 72h or 1m30s.
+
+> At most `10m`.
 
 ### `run.healthcheck.healthy_threshold`
 
@@ -285,11 +291,15 @@ Five-field cron expression.
 
 **Type:** integer, from 1 to 365.
 
+### `volumes[].backup.pause`
+
+**Type:** boolean.
+
 ## `databases`
 
 **Type:** list of object, at most 20 items.
 
-> Refused for now: managed databases are planned. An empty list is accepted.
+> Each entry gives the application the connection string of a managed database of its environment. The database must exist and run when you deploy. Unless the servers are joined by the private network, the application runs on the server of its databases.
 
 ### `databases[].ref`
 
@@ -301,7 +311,9 @@ Managed database in the same environment.
 
 **Type:** string, matches `^[A-Z_][A-Z0-9_]*$`, at most 256 characters. **Required.**
 
-Secret name that receives the connection string.
+Environment variable that receives the connection string of the database.
+
+> Shipkeep sets this variable, so the name must not be in `env` or `secrets` too. Its value is hidden in the logs, like a secret.
 
 ## `previews`
 

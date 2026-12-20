@@ -165,13 +165,12 @@ describe('volumes table against PostgreSQL', () => {
     expect(await stored()).toEqual([{ id: mine, application_id: null }]);
   });
 
-  it('gives the runtime role no way to delete one', async () => {
-    const id = await insert();
-    await expect(as(fixture.organizationId, 'DELETE FROM volumes')).rejects.toMatchObject({
-      code: '42501',
-      message: 'permission denied for table volumes',
-    });
-    expect(await stored()).toEqual([{ id, application_id: null }]);
+  it('deletes a detached one only, whatever asks for it', async () => {
+    const applicationId = await application('files');
+    const used = await insert({ application_id: applicationId, detached_at: null });
+    await insert({ name: 'old', docker_name: 'sk-old' });
+    expect((await as(fixture.organizationId, 'DELETE FROM volumes')).rowCount).toBe(1);
+    expect(await stored()).toEqual([{ id: used, application_id: applicationId }]);
   });
 
   it('keeps a volume in its application’s environment', async () => {

@@ -5,8 +5,11 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { InstallCommand, installCommand } from './install-command';
 
 import { appRoutes } from '../app.routes';
+import { BACKUP, DATABASE } from '../data/database-view.spec-helpers';
+import { DEFAULT_VOLUME } from '../delivery/volume-view.spec-helpers';
 import { IDENTITY_FETCH } from '../identity/identity-api';
 import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
+import { I18n } from '../ui/i18n';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const NODE = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
@@ -55,6 +58,9 @@ describe('servers page', () => {
   let requests: { method: string; path: string; body: unknown }[];
   let nodes: unknown[];
   let upgrades: unknown;
+  let routes: Partial<Record<string, () => Response | Promise<Response>>>;
+  let volumes: () => Response;
+  let removal: () => Response;
   /** While set, address saves wait for it, as a slow network would. */
   let held: Promise<void> | undefined;
 
@@ -63,7 +69,12 @@ describe('servers page', () => {
     nodes = [node, other];
     upgrades = { version: '0.2.0', pending: [], rollout: null };
     held = undefined;
-    const routes: Partial<Record<string, () => Response | Promise<Response>>> = {
+    volumes = () => json({ items: [], truncated: false });
+    removal = () => {
+      nodes = [];
+      return new Response(null, { status: 204 });
+    };
+    routes = {
       [`GET ${BASE}/nodes`]: () => json({ items: nodes, nextCursor: null }),
       [`GET ${BASE}/agent-upgrades`]: () => json(upgrades),
       [`GET ${BASE}/node-readoptions`]: () => json({ items: [] }),
@@ -112,10 +123,8 @@ describe('servers page', () => {
       },
       [`GET ${BASE}/nodes/${NODE}/metrics`]: () => metrics(1),
       [`GET ${BASE}/nodes/${other.id}/metrics`]: () => metrics(2),
-      [`POST ${BASE}/nodes/${NODE}/remove`]: () => {
-        nodes = [];
-        return new Response(null, { status: 204 });
-      },
+      [`GET ${BASE}/volumes`]: () => volumes(),
+      [`POST ${BASE}/nodes/${NODE}/remove`]: () => removal(),
     };
     copied = [];
     TestBed.configureTestingModule({
@@ -350,10 +359,158 @@ describe('servers page', () => {
       {
         method: 'POST',
         path: `${BASE}/nodes/${NODE}/remove`,
-        body: { confirmation: 'confirmation-fixture' },
+        body: { confirmation: 'confirmation-fixture', volumes: [] },
       },
     ]);
     expect(element().textContent).toContain('No server yet.');
+  });
+
+  describe('removing a server that stores volumes (ADR 0038, section 8)', () => {
+    const volume = {
+      ...DEFAULT_VOLUME,
+      id: 'v1',
+      nodeId: NODE,
+      application: { id: 'a1', name: 'shop-web' },
+      database: null,
+      project: { id: 'p1', name: 'Lumen' },
+      environment: { id: 'e1', name: 'production' },
+    };
+    const data = {
+      ...volume,
+      id: 'v2',
+      name: 'data',
+      application: null,
+      database: { id: 'd1', name: 'pg-orders' },
+    };
+    const DATABASE_ROUTE = `GET ${BASE}/projects/p1/environments/e1/databases/d1`;
+    const dialog = () => element().querySelector('[role="alertdialog"]');
+    const words = () => (dialog()?.textContent ?? '').replace(/\s+/g, ' ');
+    const action = () => dialog()?.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const sent = () => requests.filter((r) => r.path === `${BASE}/nodes/${NODE}/remove`);
+    // The language is kept in localStorage: put it back, or later tests read French.
+    afterEach(() => {
+      localStorage.removeItem('shipkeep-lang');
+    });
+    const ask = async () => {
+      element().querySelector<HTMLButtonElement>('button[aria-label="Remove edge-1"]')?.click();
+      await settle();
+    };
+
+    it('lists what stays on its disk, and names each volume in the request', async () => {
+      volumes = () => json({ items: [volume, data], truncated: false });
+      routes[DATABASE_ROUTE] = () =>
+        json({
+          ...DATABASE,
+          backup: { ...DATABASE.backup, lastSucceededAt: new Date(Date.now() - 3 * 3_600_000) },
+        });
+      routes[`${DATABASE_ROUTE}/backups`] = () =>
+        json({
+          items: [BACKUP, { ...BACKUP, id: 'b2' }, { ...BACKUP, id: 'b3', state: 'failed' }],
+        });
+      await ask();
+      expect(words()).toContain('stay on its disk, out of reach of Shipkeep');
+      expect(
+        [...(dialog()?.querySelectorAll('li') ?? [])].map((item) =>
+          [...item.children].map((line) => line.textContent.replace(/\s+/g, ' ').trim()),
+        ),
+      ).toEqual([
+        ['shop-web · uploads · 3.4 GiB of 5 GiB', 'Lumen · production'],
+        [
+          'pg-orders · data · 3.4 GiB of 5 GiB',
+          'Lumen · production',
+          'Last good backup: 3 h ago.',
+          '2 good backups stay in the bucket atelier-nord-backups.',
+        ],
+      ]);
+      fill('confirm-name', 'edge-1');
+      await submit('#confirm-name');
+      expect(sent().map((r) => r.body)).toEqual([
+        { confirmation: 'confirmation-fixture', volumes: ['v1', 'v2'] },
+      ]);
+      expect(dialog()).toBeNull();
+    });
+
+    it('says in amber that a database has no backup, or that nobody knows', async () => {
+      volumes = () => json({ items: [data], truncated: false });
+      routes[DATABASE_ROUTE] = () => json(DATABASE);
+      routes[`${DATABASE_ROUTE}/backups`] = () => json({ items: [] });
+      await ask();
+      const warned = () => dialog()?.querySelector('li .text-amber')?.textContent;
+      expect(warned()).toContain('It is not backed up: its data is lost with the server.');
+      [...(dialog()?.querySelectorAll('button') ?? [])].at(-1)?.click();
+      await settle();
+      routes[DATABASE_ROUTE] = () => json({}, 503);
+      await ask();
+      expect(warned()).toContain('Its backups could not be read.');
+      // The data stays on the disk either way: the server can still be removed.
+      fill('confirm-name', 'edge-1');
+      expect(action()?.disabled).toBe(false);
+    });
+
+    it('shows the list again when it changed, and asks for the name again', async () => {
+      volumes = () => json({ items: [volume], truncated: false });
+      await ask();
+      volumes = () => json({ items: [volume, data], truncated: false });
+      const gone = removal;
+      removal = () => json({ status: 409, code: 'node_holds_volumes', detail: 'secret' }, 409);
+      fill('confirm-name', 'edge-1');
+      await submit('#confirm-name');
+      expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(
+        'The volumes it stores have changed',
+      );
+      expect(words()).toContain('pg-orders · data');
+      expect(element().textContent).not.toContain('secret');
+      expect(action()?.disabled).toBe(true);
+      removal = gone;
+      fill('confirm-name', 'edge-1');
+      await submit('#confirm-name');
+      expect(sent().at(-1)?.body).toEqual({
+        confirmation: 'confirmation-fixture',
+        volumes: ['v1', 'v2'],
+      });
+      expect(dialog()).toBeNull();
+    });
+
+    it('removes nothing while the list is unknown, then reads it again', async () => {
+      volumes = () => json({}, 503);
+      await ask();
+      fill('confirm-name', 'edge-1');
+      expect(words()).toContain('could not be read');
+      expect(action()?.disabled).toBe(true);
+      await submit('#confirm-name');
+      expect(sent()).toEqual([]);
+      volumes = () => json({ items: [], truncated: false });
+      [...(dialog()?.querySelectorAll('button') ?? [])]
+        .find((button) => button.textContent.trim() === 'Try again')
+        ?.click();
+      await settle();
+      expect(words()).not.toContain('could not be read');
+      expect(action()?.disabled).toBe(false);
+    });
+
+    it('cannot name more volumes than the list holds, and says so', async () => {
+      TestBed.inject(I18n).use('fr');
+      await settle();
+      volumes = () => json({ items: [volume], truncated: true });
+      element().querySelector<HTMLButtonElement>('button[aria-label="Retirer edge-1"]')?.click();
+      await settle();
+      fill('confirm-name', 'edge-1');
+      expect(words()).toContain("plus de volumes qu'il n'est possible");
+      expect(action()?.disabled).toBe(true);
+    });
+
+    it('starts over on another server, after a refusal of the first', async () => {
+      removal = () => json({ status: 409, code: 'conflict' }, 409);
+      await ask();
+      fill('confirm-name', 'edge-1');
+      await submit('#confirm-name');
+      element().querySelector<HTMLButtonElement>('button[aria-label="Remove edge-2"]')?.click();
+      await settle();
+      expect(words()).toContain('edge-2');
+      fill('confirm-name', 'edge-2');
+      await submit('#confirm-name');
+      expect(requests.at(-1)?.path).toBe(`${BASE}/nodes/${other.id}/remove`);
+    });
   });
 
   it('edits the public addresses of a server, with field messages for refused values', async () => {

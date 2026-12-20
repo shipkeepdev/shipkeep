@@ -184,6 +184,8 @@ export interface ApplicationStore {
     head?: RepositoryHead,
   ): Promise<Application | undefined>;
   find(target: ApplicationTarget, applicationId: string): Promise<Application | undefined>;
+  /** Whether the organization has somewhere to send backups (ADR 0038, section 6). */
+  hasBackupTarget(organizationId: string): Promise<boolean>;
   /** How the target's project writes a change of a repository's file (#214). */
   writeMode(target: ApplicationTarget): Promise<GitWriteMode>;
   /**

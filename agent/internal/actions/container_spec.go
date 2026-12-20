@@ -75,8 +75,15 @@ var (
 // Privileged mode, host namespaces, devices and bind mounts cannot be expressed at all.
 func containerConfig(spec *agentv1.ContainerSpec, workloads Workloads) (string, docker.ContainerConfig, error) {
 	if spec == nil || !resourceName.MatchString(spec.GetName()) || !imageRef.MatchString(spec.GetImageRef()) ||
-		len(spec.GetImageRef()) > maxImageRef || !resourceName.MatchString(spec.GetNetwork()) {
+		len(spec.GetImageRef()) > maxImageRef || (!spec.GetScratch() && !resourceName.MatchString(spec.GetNetwork())) {
 		return "", docker.ContainerConfig{}, errInput
+	}
+	network := spec.GetNetwork()
+	if spec.GetScratch() {
+		if err := scratchSpec(spec); err != nil {
+			return "", docker.ContainerConfig{}, err
+		}
+		network = "none"
 	}
 	if spec.GetSecretsAsFiles() {
 		// File-mounted secrets need a tmpfs writer that does not exist yet: refuse rather than
@@ -124,8 +131,11 @@ func containerConfig(spec *agentv1.ContainerSpec, workloads Workloads) (string, 
 		}
 		labels[DatabaseLabel] = known.name()
 	}
+	if spec.GetScratch() {
+		labels[ScratchLabel] = "true"
+	}
 	host := docker.HostConfig{
-		NetworkMode: spec.GetNetwork(),
+		NetworkMode: network,
 		Mounts:      mounts,
 		// no-new-privileges blocks setuid escalation even when SETUID is added.
 		SecurityOpt:    []string{"no-new-privileges=true"},
