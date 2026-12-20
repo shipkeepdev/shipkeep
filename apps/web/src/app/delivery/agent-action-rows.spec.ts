@@ -106,7 +106,7 @@ describe('agent action rows', () => {
       control_plane_copy_failed: 'database not copied',
       control_plane_migration_failed: 'migration failed, put back',
       control_plane_check_failed: 'new version silent, put back',
-      control_plane_start_failed: 'new version did not start, put back',
+      control_plane_start_failed: 'new version did not open',
       control_plane_interrupted: 'cut short, put back',
       control_plane_failed: 'not put back',
       control_plane_answer: 'unknown answer of the server',

@@ -59,7 +59,7 @@ var controlPlaneEnds = map[string]struct{ state, text string }{
 	"copy_failed":      {"rolled_back", "the database could not be copied; the previous version runs again"},
 	"migration_failed": {"rolled_back", "the new version did not start, or its migrations failed; the previous version runs again"},
 	"check_failed":     {"rolled_back", "the new version did not answer; the previous version runs again"},
-	"start_failed":     {"rolled_back", "the new version did not start normally; the previous version runs again"},
+	"start_failed":     {"failed", "the new version was checked, then did not open: see journalctl -u shipkeep-upgrade on the server"},
 	"interrupted":      {"rolled_back", "the upgrade was cut short; the previous version runs again"},
 }
 
@@ -119,7 +119,7 @@ func (u ControlPlaneUpgrader) plan(id string, action *agentv1.UpgradeControlPlan
 	if len(signature) == 0 || len(signature) > 64<<10 || len(action.GetImageRefs()) != 0 {
 		return journal.Plan{}, errInput
 	}
-	return journal.Plan{Version: "upgrade-control-plane-v1", Steps: []journal.Step{
+	return journal.Plan{Version: "upgrade-control-plane-v1", Lane: journal.HandoverLane, Steps: []journal.Step{
 		{
 			Name:      "fetch",
 			RetrySafe: true,
@@ -233,10 +233,10 @@ func (u ControlPlaneUpgrader) answer(id string) (string, bool, error) {
 	case len(data) > maxAnswer || len(said) != 3:
 	case state == "succeeded" && cause == "":
 		return "", true, nil
-	case state == "failed":
-		return causeControlPlaneFailed, true, nil
 	case known && state == end.state:
 		return controlPlanePrefix + cause, true, nil
+	case state == "failed":
+		return causeControlPlaneFailed, true, nil
 	}
 	return causeControlPlaneAnswer, true, nil
 }

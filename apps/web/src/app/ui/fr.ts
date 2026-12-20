@@ -1992,7 +1992,7 @@ export const FR: Readonly<Record<string, string>> = {
   'database not copied': 'base non copiée',
   'migration failed, put back': 'échec de la migration, retour en arrière',
   'new version silent, put back': 'nouvelle version muette, retour en arrière',
-  'new version did not start, put back': 'nouvelle version non démarrée, retour en arrière',
+  'new version did not open': "la nouvelle version ne s'est pas ouverte",
   'cut short, put back': 'interrompue, retour en arrière',
   'not put back': 'retour en arrière impossible',
   'unknown answer of the server': 'réponse inconnue du serveur',

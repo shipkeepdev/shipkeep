@@ -56,6 +56,9 @@ const (
 	// CopyLane holds backups and restores (ADR 0038): reads of one database or volume that can last
 	// hours. Each marks what it copies (intentlock.Locks.Copy), so no other lane stops or removes it.
 	CopyLane
+	// HandoverLane holds the control plane's own upgrade (ADR 0028, section 3), which its machine's
+	// service does: the agent writes a file and waits for the answer, for hours if that service has to.
+	HandoverLane
 	laneCount
 )
 
