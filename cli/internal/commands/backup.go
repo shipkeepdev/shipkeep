@@ -148,13 +148,16 @@ func (a *App) backup(ctx context.Context, args []string) error {
 			return a.backupCreate(ctx, name, rest[1:])
 		}
 		return a.backupSchedule(ctx, name, rest[1:])
-	case "remove":
+	case "remove", "restore":
 		if len(rest) == 0 {
-			_, _ = fmt.Fprintln(a.Err, "shipkeep backup remove needs a BACKUP_ID, as shipkeep backup list shows it")
+			_, _ = fmt.Fprintf(a.Err, "shipkeep backup %s needs a BACKUP_ID, as shipkeep backup list shows it\n", command)
 			return errUsage
 		}
 		if !resourceID.MatchString(rest[0]) {
 			return errors.New("the backup ID is not valid")
+		}
+		if command == "restore" {
+			return a.backupRestore(ctx, rest[0], rest[1:])
 		}
 		return a.backupRemove(ctx, rest[0], rest[1:])
 	default:
@@ -253,12 +256,7 @@ func (a *App) followBackup(ctx context.Context, api *client.Client, path string,
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	every := a.PollEvery
-	if every <= 0 {
-		every = defaultPollEvery
-	}
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
+	reads := a.watch(api, path, "the backup of "+name+": it goes on, and shipkeep backup list shows it")
 	for {
 		switch last.State {
 		case "succeeded":
@@ -268,16 +266,8 @@ func (a *App) followBackup(ctx context.Context, api *client.Client, path string,
 		case "failed", "cancelled":
 			return fmt.Errorf("the backup was not made: %s", last.state())
 		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("stopped following the backup of %s while %s: it goes on, and shipkeep backup list shows it", name, client.Clean(last.State))
-		case <-ticker.C:
-		}
 		var next backup
-		if err := api.Do(ctx, "GET", path, nil, &next); err != nil {
-			if ctx.Err() != nil {
-				continue // The loop reports why following stopped.
-			}
+		if err := reads.next(ctx, &next); err != nil {
 			return err
 		}
 		if next.state() != last.state() && next.State != "succeeded" && next.State != "failed" && next.State != "cancelled" {
