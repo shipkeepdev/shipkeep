@@ -43,6 +43,7 @@ import {
   SIGNING_ALGORITHM,
   verifyCsr,
 } from './infrastructure/ca/x509';
+import { AppConfig } from '../../platform/config/app-config';
 import { X509CertificateAuthority } from './infrastructure/ca/x509-certificate-authority';
 import { AgentGateway } from './interface/agent-gateway';
 
@@ -187,6 +188,48 @@ describe('agent gateway over real HTTP/2 TLS and PostgreSQL', () => {
         csrPem: (await requestCertificate()).csrPem,
       }),
     ).rejects.toMatchObject({ code: Code.InvalidArgument });
+  });
+
+  // ADR 0028, section 3: until the upgrade is checked, the database can still be put back.
+  it('gives nothing to agents on hold, and records nothing, over the same certificates', async () => {
+    const { key, cert, result } = await enroll('edge-held');
+    const { createApp } = await import('../../bootstrap.js');
+    const held = await createApp();
+    const config = held.get(AppConfig);
+    const read = config.get.bind(config);
+    vi.spyOn(config, 'get').mockImplementation((name) =>
+      name === 'SHIPKEEP_HOLD' ? true : read(name),
+    );
+    try {
+      await held.init();
+      await held.get(AgentGateway).start();
+      const address = held.get(AgentGateway).address();
+      if (!address || typeof address === 'string') throw new Error('gateway has no TCP listener');
+      const before = await rows('SELECT count(*) AS events FROM audit_events', []);
+      const agent = createClient(
+        AgentGatewayService,
+        createGrpcTransport({
+          baseUrl: `https://localhost:${String(address.port)}`,
+          nodeOptions: { ca: caPem, servername: 'localhost', cert, key },
+          defaultTimeoutMs: 3000,
+        }),
+      );
+      const refused = { code: Code.Unavailable, rawMessage: 'the control plane is being upgraded' };
+      await expect(
+        agent.renewCertificate({ csrPem: (await requestCertificate()).csrPem }),
+      ).rejects.toMatchObject(refused);
+      await expect(
+        agent.enroll({ joinToken: 'x'.repeat(40), csrPem: '', facts: {}, agentVersion: '0.1.0' }),
+      ).rejects.toMatchObject(refused);
+      expect(await rows('SELECT count(*) AS events FROM audit_events', [])).toEqual(before);
+      expect(
+        await rows('SELECT count(*)::int AS serials FROM node_certificates WHERE node_id = $1', [
+          result.nodeId,
+        ]),
+      ).toEqual([{ serials: 1 }]);
+    } finally {
+      await held.close();
+    }
   });
 
   it('rejects missing certificates and spoofed identity headers on protected RPCs', async () => {

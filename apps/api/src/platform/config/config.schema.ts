@@ -237,6 +237,18 @@ export const configSchema = z
         .transform((value) => new Secret(value))
         .optional(),
     ),
+    /**
+     * Starts the control plane on hold (ADR 0028, section 3): it answers its health and nothing
+     * else, refuses agents and runs no job. The agent sets it while it upgrades the control plane,
+     * and nobody else has a reason to.
+     */
+    SHIPKEEP_HOLD: z.preprocess(
+      emptyAsUnset,
+      z
+        .literal('upgrade')
+        .optional()
+        .transform((value) => value !== undefined),
+    ),
     // Email is optional (ADR 0020). Without a host, accounts are created on the server.
     SMTP_HOST: z.preprocess(
       emptyAsUnset,
