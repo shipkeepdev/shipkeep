@@ -745,6 +745,18 @@ REPO
   systemctl disable caddy.service caddy-api.service
   systemctl unmask --runtime caddy.service caddy-api.service
 }
+# The accounts of a new machine: the agent's, in Docker's group, with its private directories, then
+# Caddy's and the egress proxy's, which the control plane's own machine ($1 not empty, ADR 0028) does
+# without. prepare_builder makes the builder's.
+create_accounts() {
+  groupadd --system shipkeep
+  useradd --system --gid shipkeep --groups docker --home-dir /var/lib/shipkeep --no-create-home --shell /usr/sbin/nologin shipkeep
+  if [[ -z $1 ]]; then
+    useradd --system --gid shipkeep --home-dir /var/lib/shipkeep-caddy --no-create-home --shell /usr/sbin/nologin shipkeep-caddy
+    useradd --system --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin shipkeep-egress
+  fi
+  install -d -m 0700 -o shipkeep -g shipkeep /etc/shipkeep /var/lib/shipkeep /var/lib/shipkeep/bin
+}
 # Installs the builder, stopped (ADR 0030): its packages, the pinned BuildKit, the shipkeep-build
 # account with its subordinate ids, its configuration and its units. The agent's account joins
 # its group, for the socket. $1 is a private work directory. A migration runs it again: what is
@@ -1152,13 +1164,7 @@ unset token
 IFS= read -r -s -n 44 token || true
 printf '\n' >&2
 [[ $token =~ ^[A-Za-z0-9_-]{43}$ ]] || fail 'Invalid join token.'
-groupadd --system shipkeep
-useradd --system --gid shipkeep --groups docker --home-dir /var/lib/shipkeep --no-create-home --shell /usr/sbin/nologin shipkeep
-if [[ -z $control_plane_only ]]; then
-  useradd --system --gid shipkeep --home-dir /var/lib/shipkeep-caddy --no-create-home --shell /usr/sbin/nologin shipkeep-caddy
-  useradd --system --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin shipkeep-egress
-fi
-install -d -m 0700 -o shipkeep -g shipkeep /etc/shipkeep /var/lib/shipkeep /var/lib/shipkeep/bin
+create_accounts "$control_plane_only"
 install -m 0755 -o shipkeep -g shipkeep "$work/agent" /var/lib/shipkeep/bin/shipkeep-agent
 install -m 0600 -o shipkeep -g shipkeep "$work/agent.yaml" /etc/shipkeep/agent.yaml
 printf '%s' "$token" > /etc/shipkeep/join-token
