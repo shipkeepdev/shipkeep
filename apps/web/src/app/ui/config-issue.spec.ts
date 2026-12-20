@@ -30,6 +30,16 @@ describe('configuration messages in French (#273)', () => {
         'doit être 1 avec des volumes : deux conteneurs qui écrivent dans les mêmes fichiers les corrompraient',
       ],
       [
+        'must be recreate with volumes: two releases writing the same files would corrupt them',
+        'doit être recreate avec des volumes : deux versions qui écrivent dans les mêmes fichiers les corrompraient',
+      ],
+      ['is already the name of another volume', "est déjà le nom d'un autre volume"],
+      ['is already mounted', 'est déjà monté'],
+      [
+        'must be outside /proc, /sys, /dev, /etc, /run and /var/run',
+        'doit être hors de /proc, /sys, /dev, /etc, /run et /var/run',
+      ],
+      [
         'must be at most the interval, 5s by default',
         "doit être au plus l'intervalle, 5s par défaut",
       ],
