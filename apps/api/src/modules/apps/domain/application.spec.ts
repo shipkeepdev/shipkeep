@@ -129,7 +129,6 @@ describe('applicationConfig', () => {
     const refusals: [Record<string, unknown>, string][] = [
       [{ previews: { enabled: true } }, '/previews'],
       [{ previews: { ttl: '72h' } }, '/previews'],
-      [{ deploy: { keep_images: 5 } }, '/deploy/keep_images'],
       [{ scale: { placement: { labels: { region: 'eu' } } } }, '/scale/placement/labels'],
     ];
     for (const [fields, pointer] of refusals) {
@@ -147,6 +146,7 @@ describe('applicationConfig', () => {
       { previews: { enabled: false } },
       { deploy: { strategy: 'rolling', drain_timeout: '30s' } },
       { deploy: { strategy: 'recreate' } },
+      { deploy: { keep_images: 3 } },
     ])
       expect(applicationConfig(image(fields)).name, JSON.stringify(fields)).toBe('billing-api');
   });

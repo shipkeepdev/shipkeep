@@ -338,7 +338,7 @@ What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep
 - [ ] **M3.5 Rollback and release history** (C + W). Depends: M3.4
   - [x] **M3.5a** One-click rollback: a new release copying an earlier one's pinned image and configuration, without replaying its release command; the replaced deployment becomes `rolled_back`.
   - [x] **M3.5b** Release history with a configuration diff, and removal of replaced and failed containers.
-  - [ ] **M3.5c** Image retention (`deploy.keep_images`). Needs an image-removal agent action, so an action-list change (ADR or SPEC update and security review).
+  - [x] **M3.5c** Image retention on the servers (`deploy.keep_images`): the `RemoveImage` action, and the images nothing needs removed after a deployment that succeeded (ADR 0030, #217).
   - Keep N images; one-click rollback; release diff view (image, config).
   - Acceptance: rollback under load with zero failed requests.
 - [ ] **M3.6 Domains and TLS** (A + C + W). Depends: M1.5

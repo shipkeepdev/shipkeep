@@ -7,11 +7,14 @@ import {
 } from '@shipkeep/domain';
 import {
   ActionRequestSchema,
+  ActionResult_ImageRemovalResult_Outcome as ImageRemoval,
   ActionUpdateSchema,
   CollectFactsSchema,
   ConfigurePeersSchema,
   ConfigurePrivateNetworkSchema,
   OperationState,
+  PullImageSchema,
+  RemoveImageSchema,
   StartContainerSchema,
 } from '@shipkeep/proto-ts';
 
@@ -27,7 +30,7 @@ import type { OrganizationSuspensions } from '../../organizations/application/or
 
 import { AgentActions } from './agent-actions';
 import { MemoryNodeStore } from './fakes.spec-helpers';
-import type { AgentActionStore, FleetTransaction } from './ports';
+import type { AgentActionStore, FleetTransaction, NodeImageStore } from './ports';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0123456789ab';
 const NODE = '0190f5a8-7b1c-7e2d-8f3a-0123456789ac';
@@ -50,7 +53,12 @@ function setup() {
     lastHeartbeatAt: null,
   };
   nodes.nodes.push(node);
-  const record = { id: ACTION, organizationId: ORG, nodeId: NODE, kind: 'collect_facts' };
+  let record: Partial<AgentActionRecord> = {
+    id: ACTION,
+    organizationId: ORG,
+    nodeId: NODE,
+    kind: 'collect_facts',
+  };
   const inserted: AgentActionRecord[] = [];
   const history: AgentActionEntry[] = [];
   const busy = { value: false };
@@ -75,8 +83,9 @@ function setup() {
   const transaction = {
     runTenant: <T>(_organizationId: string, work: () => Promise<T>) => work(),
   } as unknown as FleetTransaction;
+  const published: DomainEvent[] = [];
   const events = {
-    publish: (_events: DomainEvent[]) => Promise.resolve(),
+    publish: (batch: DomainEvent[]) => Promise.resolve(void published.push(...batch)),
   } as unknown as DomainEventBus;
   /** The organization's suspension reason, or null while it is not suspended. */
   const suspension: { reason: SuspensionReason | null } = { reason: null };
@@ -86,17 +95,117 @@ function setup() {
         ? Promise.reject(organizationSuspendedError(suspension.reason))
         : Promise.resolve(),
   } as unknown as OrganizationSuspensions;
+  /** What was recorded of the images its nodes hold (#217). */
+  const images: unknown[][] = [];
+  const imageStore = {
+    pulled: (...args: unknown[]) => Promise.resolve(void images.push(['pulled', ...args])),
+    gone: (...args: unknown[]) => Promise.resolve(void images.push(['gone', ...args])),
+  } as unknown as NodeImageStore;
   return {
     nodes,
+    images,
+    published,
+    /** What the action that its agent answers was. */
+    answering: (action: Pick<AgentActionRecord, 'kind' | 'payload'>) => {
+      record = { ...record, ...action };
+    },
     applied,
     inserted,
     history,
     pages,
     busy,
     suspension,
-    actions: new AgentActions(store, nodes, transaction, events, suspensions),
+    actions: new AgentActions(store, nodes, transaction, events, suspensions, imageStore),
   };
 }
+
+describe('the images a node holds (#217)', () => {
+  const IMAGE = `registry.example.com/acme/api@sha256:${'a'.repeat(64)}`;
+  const NOW = new Date('2026-12-20T12:00:00Z');
+  const pull = (w: ReturnType<typeof setup>, imageRef: string) =>
+    w.actions.enqueue(
+      {
+        organizationId: ORG,
+        nodeId: NODE,
+        idempotencyKey: 'd:1:pull',
+        action: { case: 'pullImage', value: create(PullImageSchema, { imageRef }) },
+        deadline: new Date(NOW.getTime() + 60_000),
+        actor: { kind: 'system' },
+      },
+      NOW,
+    );
+
+  it('are those it was asked to pull, whoever asked', async () => {
+    const w = setup();
+    await pull(w, IMAGE);
+    expect(w.images).toEqual([['pulled', ORG, NODE, IMAGE, NOW]]);
+  });
+
+  it('leave out a reference its agent refuses, whose pull fails as before', async () => {
+    const w = setup();
+    for (const reference of ['nginx:latest', `${'a'.repeat(500)}@sha256:${'a'.repeat(64)}`])
+      await expect(pull(w, reference)).resolves.toMatchObject({ created: true });
+    expect(w.images).toEqual([]);
+  });
+
+  it.each([
+    ['removed', ImageRemoval.REMOVED, true, [IMAGE]],
+    ['absent', ImageRemoval.ABSENT, true, []],
+    ['in use', ImageRemoval.IN_USE, false, []],
+    ['tagged', ImageRemoval.TAGGED, false, []],
+    ['nothing this release knows', ImageRemoval.UNSPECIFIED, false, []],
+  ])(
+    'answered %s: forgotten once it is gone, and audited once its agent removed it',
+    async (_, outcome, gone, audited) => {
+      const w = setup();
+      w.answering({
+        kind: 'removeImage',
+        payload: toBinary(
+          ActionRequestSchema,
+          create(ActionRequestSchema, {
+            action: { case: 'removeImage', value: create(RemoveImageSchema, { imageRef: IMAGE }) },
+          }),
+        ),
+      });
+      await w.actions.record(
+        { organizationId: ORG, nodeId: NODE, serial: '01' },
+        create(ActionUpdateSchema, {
+          actionId: ACTION,
+          state: OperationState.SUCCEEDED,
+          result: { result: { case: 'imageRemoval', value: { outcome } } },
+        }),
+        NOW,
+      );
+      expect(w.images).toEqual(gone ? [['gone', ORG, NODE, ACTION]] : []);
+      const removed = w.published.filter(({ type }) => type === 'fleet.node.image_removed');
+      expect(removed.map(({ payload }) => payload['image'])).toEqual(audited);
+    },
+  );
+
+  it('are not touched by the answer to another action', async () => {
+    const w = setup();
+    w.answering({
+      kind: 'pullImage',
+      payload: toBinary(
+        ActionRequestSchema,
+        create(ActionRequestSchema, {
+          action: { case: 'pullImage', value: create(PullImageSchema, { imageRef: IMAGE }) },
+        }),
+      ),
+    });
+    await w.actions.record(
+      { organizationId: ORG, nodeId: NODE, serial: '01' },
+      create(ActionUpdateSchema, {
+        actionId: ACTION,
+        state: OperationState.SUCCEEDED,
+        result: {
+          result: { case: 'imageRemoval', value: { outcome: ImageRemoval.REMOVED } },
+        },
+      }),
+    );
+    expect(w.images).toEqual([]);
+  });
+});
 
 describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
   const PASSWORD = 'fakePasswordOfLettersAndDigits0123456789abc';
@@ -141,6 +250,7 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
       } as unknown as FleetTransaction,
       { publish: () => Promise.resolve() } as unknown as DomainEventBus,
       {} as OrganizationSuspensions,
+      {} as NodeImageStore,
     );
     return {
       actions,
