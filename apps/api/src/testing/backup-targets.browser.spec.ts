@@ -55,7 +55,7 @@ describe('S3 storages in Chromium', () => {
     await fillPrivate(page.locator('#backup-target-secret'), SECRET);
   }
 
-  it('adds a storage once its test passes, and shows its recovery key once', async () => {
+  it('adds a storage once its test passes, shows its recovery key once, then deletes it', async () => {
     page = await (await fixture.newContext()).newPage();
     page.on('pageerror', (error) => problems.push(error.name));
     page.on('console', (message) => {
@@ -102,17 +102,21 @@ describe('S3 storages in Chromium', () => {
     expect(kept).not.toContain(recoveryKey);
     expect(kept).not.toContain(SECRET);
 
+    // Another section does not lose it.
+    await page.getByRole('link', { name: 'Git sources', exact: true }).click();
+    await page.getByText(recoveryKey).waitFor({ state: 'detached' });
+    await page.getByRole('link', { name: 'S3 storage', exact: true }).click();
+    await page.getByText(recoveryKey).waitFor();
+
     await page.getByLabel('I saved the recovery key outside this installation.').check();
     await page.getByRole('button', { name: 'Done', exact: true }).click();
-    // Gone with the section: nothing brings it back.
+    // Gone for good: nothing brings it back.
     await page.getByRole('link', { name: 'Git sources', exact: true }).click();
     await page.getByRole('link', { name: 'S3 storage', exact: true }).click();
     await page.getByRole('group', { name: 'backups-par', exact: true }).waitFor();
     expect(await page.content()).not.toContain(recoveryKey);
-    expect(problems).toEqual([]);
-  });
 
-  it('opens a storage, then deletes it with its typed name', async () => {
+    // Deleted with its typed name.
     await page.getByRole('button', { name: 'Manage backups-par', exact: true }).click();
     await page.getByText('removed by Shipkeep', { exact: true }).waitFor();
     await accessible(page);

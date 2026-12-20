@@ -170,11 +170,12 @@ import { type OrganizationAllowance, WorkspaceApi } from './workspace-api';
                 <div class="flex items-start gap-2.5">
                   <input
                     id="organization-dpa"
+                    class="check"
                     type="checkbox"
                     formControlName="dpa"
                     aria-describedby="organization-dpa-hint"
                   />
-                  <label for="organization-dpa" class="pt-0.5 text-[12.5px] text-fg2">{{
+                  <label for="organization-dpa" class="check-label">{{
                     'I accept the data processing agreement, version {version}, for this organization.'
                       | t: { version: dpa.version }
                   }}</label>
