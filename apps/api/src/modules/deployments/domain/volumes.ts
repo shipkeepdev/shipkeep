@@ -1,5 +1,5 @@
 import { type ShipkeepConfig, volumePath } from '@shipkeep/config-schema';
-import { ConflictError, type PlacementRejection } from '@shipkeep/domain';
+import { ConflictError, type PlacementRejection, usageLevel } from '@shipkeep/domain';
 
 import { sizeBytes } from './container-plan';
 
@@ -25,6 +25,19 @@ export interface StoredVolume {
   readonly detachedAt: Date | null;
   /** Since when its server is known to have it; null until that server said so. */
   readonly madeAt: Date | null;
+}
+
+interface Named {
+  readonly id: string;
+  readonly name: string;
+}
+/** A volume with whose it is, as its server's page and the Overview show it. */
+export interface OwnedVolume extends StoredVolume {
+  /** Both null once the one it belonged to is deleted: it is then detached. */
+  readonly application: Named | null;
+  readonly database: Named | null;
+  readonly project: Named;
+  readonly environment: Named;
 }
 
 /** One of a release's `volumes`, as its containers mount it. */
@@ -87,6 +100,26 @@ export function declaredSizes(config: ShipkeepConfig): Map<string, number> {
 /** What a volume has not used yet of `size`: all of it before it was measured. */
 export function unusedBytes(volume: Pick<StoredVolume, 'usedBytes'>, size: number): number {
   return Math.max(0, size - (volume.usedBytes ?? 0));
+}
+
+/**
+ * The volumes in the order people look for them: the fullest first, those never measured last.
+ * `high` keeps those to warn about: from 80 % of their size, and mounted, since a detached one
+ * does not grow.
+ */
+export function fullest<
+  T extends Pick<StoredVolume, 'id' | 'name' | 'sizeBytes' | 'usedBytes' | 'detachedAt'>,
+>(volumes: readonly T[], usage?: 'high'): T[] {
+  const share = ({ usedBytes, sizeBytes }: T) => (usedBytes === null ? -1 : usedBytes / sizeBytes);
+  return volumes
+    .filter(
+      (volume) =>
+        !usage ||
+        (volume.detachedAt === null && usageLevel(volume.usedBytes, volume.sizeBytes) !== 'ok'),
+    )
+    .sort(
+      (a, b) => share(b) - share(a) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+    );
 }
 
 /**

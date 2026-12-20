@@ -1,5 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { DEPLOYMENT_STATES, MAINTENANCE_CHANGES } from '@shipkeep/domain';
+import {
+  DEPLOYMENT_STATES,
+  MAINTENANCE_CHANGES,
+  USAGE_LEVELS,
+  type UsageLevel,
+  usageLevel,
+} from '@shipkeep/domain';
 import { IsString, Length, Matches } from 'class-validator';
 
 import { ApplicationPathDto } from '../../apps/interface/application.dto';
@@ -126,6 +132,26 @@ export class VolumeDto {
   @ApiProperty({ description: 'The server that stores it, and runs the application.' })
   nodeName!: string;
   @ApiProperty({
+    type: 'integer',
+    description: 'The size it is declared with, which its server keeps room for. Not a limit.',
+  })
+  sizeBytes!: number;
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description: 'What it held at `measuredAt`; null before its server measured it.',
+  })
+  usedBytes!: number | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) measuredAt!: string | null;
+  @ApiProperty({
+    type: String,
+    enum: USAGE_LEVELS,
+    nullable: true,
+    description:
+      '`high` from 80 % of its size, `over` past it; null before its server measured it.',
+  })
+  usage!: UsageLevel | null;
+  @ApiProperty({
     type: String,
     format: 'date-time',
     nullable: true,
@@ -144,6 +170,10 @@ export function volumeDto(volume: StoredVolume): VolumeDto {
     name: volume.name,
     nodeId: volume.nodeId,
     nodeName: volume.serverName,
+    sizeBytes: volume.sizeBytes,
+    usedBytes: volume.usedBytes,
+    measuredAt: volume.measuredAt?.toISOString() ?? null,
+    usage: volume.usedBytes === null ? null : usageLevel(volume.usedBytes, volume.sizeBytes),
     detachedAt: volume.detachedAt?.toISOString() ?? null,
   };
 }
