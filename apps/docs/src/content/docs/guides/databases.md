@@ -1,6 +1,6 @@
 ---
 title: Databases
-description: Create a PostgreSQL, MySQL, MariaDB, Redis or MongoDB database, connect your application to it, then update it, change its password or delete it.
+description: Create a PostgreSQL, MySQL, MariaDB, Redis or MongoDB database, connect your application to it, then resize it, update it, change its password or delete it.
 sidebar:
   order: 2
 ---
@@ -90,7 +90,24 @@ Shipkeep measures each database about every ten minutes.
 - **Past its size,** the database keeps running. Its server takes nothing new.
 - **When the disk of the server itself is full,** the engine can no longer write.
 
-The size of a database cannot be changed. Delete data you do not need, or [restore a backup into a new database](/guides/back-up-and-restore/#restore-into-a-new-database) with a larger disk. The same goes for its CPU and its memory.
+Give it a larger disk, as below, or delete data you do not need.
+
+## Change its size
+
+Open **Limits**, then **Change the size**. Give it another **CPU**, **Memory** or **Disk**, and select **Change the size** again.
+
+- **Another CPU or memory restarts the database.** The applications lose their connections meanwhile. It keeps its data, its address and its password, and the engine uses the memory it now has. If it does not accept connections within 10 minutes, it comes back with the size it had.
+- **Another disk stops nothing.** It is what the server keeps for the data, so a larger one reopens a server that a full database had closed. It cannot be smaller than the data.
+- **The server must have the room.** Shipkeep checks it before anything stops, and says what is missing. For a larger server, first [restore a backup in place](/guides/back-up-and-restore/#restore-in-place) on that one.
+
+A database that is stopped gets its new CPU and memory with its next start.
+
+With the CLI:
+
+```sh
+shipkeep db resize orders-db --memory 4Gi --cpu 2
+shipkeep db resize orders-db --disk 40Gi
+```
 
 ## Update
 
@@ -123,7 +140,7 @@ With the CLI: `shipkeep db delete orders-db --confirm orders-db`.
 
 ## Redis
 
-**Its data stays in memory.** A third of the memory you give it is for the data. The rest serves while it copies that data to the disk or to a backup. When that third is full, Redis refuses writes and still reads: Shipkeep never lets it drop data. So for 1 GiB of data, give it a little more than 3 GiB of memory. Its disk must be about a third larger than its memory: the form says how much.
+**Its data stays in memory.** A third of the memory you give it is for the data. The rest serves while it copies that data to the disk or to a backup. When that third is full, Redis refuses writes and still reads: Shipkeep never lets it drop data. So for 1 GiB of data, give it a little more than 3 GiB of memory. Its disk must be about a third larger than its memory: the form says how much. When you change its memory, what its data may fill follows.
 
 **What it writes survives a restart.** Redis writes each change to its disk. After a crash, at most the last second is lost.
 
@@ -135,7 +152,7 @@ Name `REDIS_URL` in `shipkeep.yml`, the usual name. The address ends with `/0`, 
 
 **It is a replica set of one member,** so transactions and change streams work. Keep the end of the address, `?directConnection=true`: without it, the client looks for the database at an address that only its container has. Name `MONGODB_URI` in `shipkeep.yml`.
 
-**Its backups depend on how much you write.** A backup must end before MongoDB forgets the changes made since it began. MongoDB keeps about a tenth of the disk of them. With the default of 10 GiB, an application that writes 1 MB each second leaves 18 minutes for a backup. When that is too short, the backup fails and says so: make it when less is written, or use a database with a larger disk.
+**Its backups depend on how much you write.** A backup must end before MongoDB forgets the changes made since it began. MongoDB keeps about a tenth of the disk of them. With the default of 10 GiB, an application that writes 1 MB each second leaves 18 minutes for a backup. When that is too short, the backup fails and says so: make it when less is written. MongoDB makes that room once, so another disk does not change it: for more of it, restore a backup into a new database with a larger disk.
 
 **A backup and a change of the password wait for each other.** After a leak, choose **It leaked**: Shipkeep cancels the backup first.
 

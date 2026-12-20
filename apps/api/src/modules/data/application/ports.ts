@@ -6,7 +6,13 @@ import type { BackupStanding } from '../../backups/domain/backups-row';
 import type { Restore } from '../../backups/domain/restore';
 import type { LastTest, RestoreTest, TestedSoFar } from '../../backups/domain/restore-test';
 import type { AgentActions } from '../../fleet/application/agent-actions';
-import type { Database, DatabasePlace, DatabaseState, DatabaseTarget } from '../domain/database';
+import type {
+  Database,
+  DatabasePlace,
+  DatabaseSize,
+  DatabaseState,
+  DatabaseTarget,
+} from '../domain/database';
 import type { RotationProblem } from '../domain/database-rotation';
 
 /** A database as stored, with its place and what its server last said of its container. */
@@ -109,12 +115,18 @@ export interface DatabaseStore {
       readonly image?: string;
       readonly previousImage?: string | null;
       readonly updateFailure?: string | null;
+      readonly size?: DatabaseSize;
+      readonly previousSize?: DatabaseSize | null;
+      readonly resizeFailure?: string | null;
+      readonly createdDiskBytes?: number;
       readonly rotationCuts?: boolean;
       readonly rotationFailure?: string | null;
       readonly rotationProblem?: RotationProblem | null;
     },
     now: Date,
   ): Promise<boolean>;
+  /** What its server keeps for its container and its volume from now on. */
+  reserve(databaseId: string, size: DatabaseSize, now: Date): Promise<void>;
   /**
    * Keeps the confirmation its server checks before it removes the volume, encrypted, until the
    * deletion ends.

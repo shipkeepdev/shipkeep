@@ -25,6 +25,7 @@ import {
 import {
   type Database,
   databaseContainer,
+  type DatabaseSize,
   type DatabaseTarget,
   ENGINE_LOGIN,
   type NewDatabase,
@@ -32,7 +33,7 @@ import {
   runsDatabases,
   VOLUME_NAME,
 } from '../domain/database';
-import { placeDatabase } from '../domain/database-placement';
+import { assertRoomToGrow, placeDatabase } from '../domain/database-placement';
 import { engineRuntime } from '../domain/engine-runtime';
 import { unfitFor } from '../domain/image-requirements';
 
@@ -98,6 +99,9 @@ export class DatabaseCreation {
       operationAt: now,
       previousImage: null,
       updateFailure: null,
+      createdDiskBytes: null,
+      previousSize: null,
+      resizeFailure: null,
       rotationCuts: false,
       rotationFailure: null,
       rotationProblem: null,
@@ -184,6 +188,23 @@ export class DatabaseCreation {
     const give = (allocationId: string) =>
       this.networks.give(workload, [{ id: allocationId, nodeId: server.id }], networks);
     return { server, give };
+  }
+
+  /**
+   * Refuses another size for a database when its server has no room for it, beside all it holds: the
+   * database never moves. Under `lockPlacement`, like a placement.
+   */
+  async assertRoom(
+    { database, place, volume }: StoredDatabase,
+    size: DatabaseSize,
+    now: Date,
+  ): Promise<void> {
+    const { organizationId } = database;
+    const nodes = await this.pipeline.nodes(organizationId);
+    const load = await this.pipeline.load(organizationId);
+    const server = schedulableNodes(nodes, load, now).find(({ name }) => name === place.nodeName);
+    const { usedBytes } = volume;
+    assertRoomToGrow(database, size, { id: place.volumeId, usedBytes }, server, place.nodeName);
   }
 
   /**

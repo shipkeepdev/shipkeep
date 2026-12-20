@@ -64,7 +64,8 @@ export interface PlacedDatabase {
     | 'cpuMillis'
     | 'memoryBytes'
     | 'diskBytes'
-  >;
+  > &
+    Partial<Pick<Database, 'createdDiskBytes'>>;
   readonly place: Pick<DatabasePlace, 'container' | 'volume' | 'volumeMade'>;
   /** Its environment's zone: `<database>.<zone>` is its address for its whole life. */
   readonly zone: string;
@@ -130,7 +131,12 @@ export function databaseAction(
             imageRef,
             databaseEngine: agentEngine(database.engine),
             env: [...runtime.env(ENGINE_DATABASE)],
-            command: [...runtime.command(database.memoryBytes, database.diskBytes)],
+            command: [
+              ...runtime.command(
+                database.memoryBytes,
+                database.createdDiskBytes ?? database.diskBytes,
+              ),
+            ],
             ports: scratch
               ? []
               : [{ containerPort: runtime.port, hostPort: 0, protocol: PortMapping_Protocol.TCP }],

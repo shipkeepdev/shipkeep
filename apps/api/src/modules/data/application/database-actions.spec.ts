@@ -222,6 +222,34 @@ describe('the agent actions of a database (ADR 0038)', () => {
       expect(spec(databaseAction('create', database))?.mounts).toHaveLength(1);
   });
 
+  it('gives each engine the settings of its size, which follow another one (#814)', () => {
+    const at = (one: PlacedDatabase, size: Partial<PlacedDatabase['database']>) =>
+      spec(databaseAction('create', { ...one, database: { ...one.database, ...size } }));
+    const after = (container: ReturnType<typeof at>, option: string) =>
+      container?.command[container.command.indexOf(option) + 1];
+    const larger = { cpuMillis: 2500, memoryBytes: 4 * 2 ** 30 };
+    expect(at(placed, larger)).toMatchObject({
+      resources: { cpuMillis: 2500, memoryBytes: 4n * 2n ** 30n },
+      shmBytes: 2n ** 30n,
+    });
+    for (const one of [mysql, mariadb]) {
+      expect(at(one, {})?.command).toContain(`--innodb-buffer-pool-size=${String(6 * 2 ** 26)}`);
+      expect(at(one, larger)?.command).toContain(
+        `--innodb-buffer-pool-size=${String(25 * 2 ** 26)}`,
+      );
+    }
+    expect(at(mysql, {})?.command).toContain('--performance-schema=OFF');
+    expect(at(mysql, larger)?.command).not.toContain('--performance-schema=OFF');
+    expect(after(at(redis, larger), '--maxmemory')).toBe(String(Math.floor(0.33 * 4 * 2 ** 30)));
+    // MongoDB makes its oplog once, with its first start: the disk it was created with decides.
+    const disk = { diskBytes: 100 * 2 ** 30 };
+    expect(after(at(mongodb, disk), '--oplogSize')).toBe('10240');
+    expect(after(at(mongodb, { ...disk, createdDiskBytes: 10 * 2 ** 30 }), '--oplogSize')).toBe(
+      '1024',
+    );
+    expect(after(at(mongodb, { ...disk, createdDiskBytes: null }), '--oplogSize')).toBe('10240');
+  });
+
   it('leaves its names to the private network set on a routed network', () => {
     const on = { ...placed, routed };
     expect(databaseAction('network', on).value).toMatchObject({ subnet: routed.subnet });
