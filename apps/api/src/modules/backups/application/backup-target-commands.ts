@@ -28,11 +28,13 @@ import {
 
 import {
   BACKUP_KEY_GENERATOR,
+  BACKUP_SCHEDULE_STORE,
   BACKUP_STORE,
   BACKUP_TARGET_STORE,
   BACKUP_TARGET_TESTER,
   BACKUP_TRANSACTION,
   type BackupKeyGenerator,
+  type BackupScheduleStore,
   type BackupStore,
   type BackupTargetStore,
   type BackupTargetTester,
@@ -59,6 +61,7 @@ export class BackupTargetCommands {
   constructor(
     @Inject(BACKUP_TARGET_STORE) private readonly store: BackupTargetStore,
     @Inject(BACKUP_STORE) private readonly backups: Pick<BackupStore, 'usesTarget'>,
+    @Inject(BACKUP_SCHEDULE_STORE) private readonly schedules: Pick<BackupScheduleStore, 'count'>,
     @Inject(BACKUP_TARGET_TESTER) private readonly tester: BackupTargetTester,
     @Inject(BACKUP_KEY_GENERATOR) private readonly generateKeys: BackupKeyGenerator,
     @Inject(BACKUP_TRANSACTION) private readonly transaction: BackupTransaction,
@@ -193,6 +196,12 @@ export class BackupTargetCommands {
         throw new ConflictError(
           'backup_target_in_use',
           'A backup to this target is under way: wait until it ends, or cancel it first.',
+        );
+      // The last one: every schedule would go on without making a backup.
+      if (target.isDefault && (await this.schedules.count(organizationId)) > 0)
+        throw new ConflictError(
+          'backup_target_scheduled',
+          'Databases are backed up to this target on a schedule: remove their schedules, or add another target and make it the default, first.',
         );
       const now = new Date();
       const confirmationId = await this.confirmations.consume(

@@ -32,7 +32,7 @@ export const DATABASE: Database = {
     measuredAt: '2026-12-19T10:00:00.000Z',
     usage: 'ok',
   },
-  backup: { lastSucceededAt: null, underway: false },
+  backup: { lastSucceededAt: null, underway: false, level: 'never', schedule: null },
   createdAt: '2026-12-01T09:00:00.000Z',
   updatedAt: '2026-12-19T10:00:00.000Z',
 };

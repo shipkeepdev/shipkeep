@@ -88,6 +88,26 @@ export function backupRow(
   };
 }
 
+/** That database's schedule, every day at 03:00. */
+export function backupScheduleRow(
+  database: DatabaseRow,
+  overrides: Readonly<Record<string, unknown>> = {},
+): DatabaseRow {
+  const now = new Date();
+  return {
+    id: uuidv7(),
+    organization_id: database.organization_id,
+    project_id: database['project_id'],
+    environment_id: database['environment_id'],
+    database_id: database.id,
+    cron: '0 3 * * *',
+    keep: 14,
+    created_at: now,
+    set_at: now,
+    ...overrides,
+  };
+}
+
 /** The placed allocation of a database's container on a node. */
 export function databaseAllocationRow(
   database: DatabaseRow,

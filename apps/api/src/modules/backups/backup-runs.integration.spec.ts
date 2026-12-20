@@ -1,22 +1,18 @@
 import { create } from '@bufbuild/protobuf';
-import { Secret } from '@shipkeep/domain';
 import { type ActionRequest, ActionUpdateSchema, OperationState } from '@shipkeep/proto-ts';
 import { Client } from 'pg';
-import { v7 as uuidv7 } from 'uuid';
 
 import { auditLog } from '../../testing/audit-log';
-import { enrollTestNode } from '../../testing/enroll-test-node';
+import { runningDatabase, storedTarget } from '../../testing/backed-up-database';
 import { MemoryBackupStorage } from '../../testing/memory-backup-storage';
 import { tenantHttpFixture } from '../../testing/tenant-http';
-import { DATABASE_STORE, type DatabaseStore } from '../data/application/ports';
-import { type Database, databaseContainer, newDatabase } from '../data/domain/database';
 import { AgentActions } from '../fleet/application/agent-actions';
 import { TransferSigning, VALID_FOR_SECONDS } from '../fleet/application/transfer-signing';
 import { AGENT_ACTION_STORE, type AgentActionStore } from '../fleet/application/ports';
 import { ExternalOperations } from '../operations/application/external-operations';
 
 import { BackupRuns } from './application/backup-runs';
-import { BACKUP_STORAGE, BACKUP_TARGET_STORE, type BackupTargetStore } from './application/ports';
+import { BACKUP_STORAGE } from './application/ports';
 import { SERVER_PATIENCE_MS, SIGNED_FOR_MS } from './domain/backup-plan';
 
 const MiB = 2 ** 20;
@@ -68,32 +64,11 @@ describe('the runs of a backup with PostgreSQL', () => {
     fixture = await tenantHttpFixture([{ token: BACKUP_STORAGE, value: storage }]);
     admin = new Client({ connectionString: fixture.databaseUrl });
     await admin.connect();
-    nodeId = await enrollTestNode(fixture, {
-      facts: { hostname: 'edge-1', agent_version: 'dev' },
-    });
+    databaseId = await runningDatabase(fixture, admin);
+    nodeId = (await admin.query<{ id: string }>('SELECT id FROM nodes')).rows[0].id;
     // It never goes away, whatever the time of a test.
     await admin.query("UPDATE nodes SET last_heartbeat_at = now() + interval '30 days'");
-    await tenant(() =>
-      fixture.app.get<BackupTargetStore>(BACKUP_TARGET_STORE).insert(
-        fixture.organizationId,
-        {
-          name: 'backups-par',
-          endpoint: 'https://s3.example.com',
-          region: 'fr-par',
-          bucket: 'acme-backups',
-          prefix: 'shipkeep/',
-          pathStyle: true,
-          retention: 'shipkeep',
-          isDefault: true,
-        },
-        {
-          credentials: { accessKeyId: 'FAKEKEY', secretAccessKey: new Secret(STORAGE_SECRET) },
-          keys: { recipient: RECIPIENT, identity: new Secret('AGE-SECRET-KEY-PQ-1FAKE') },
-        },
-        new Date(),
-      ),
-    );
-    databaseId = await running('orders-db');
+    await storedTarget(fixture);
     path = `${fixture.environment}/databases/${databaseId}/backups`;
     // Every step: a transaction about to commit, then committed, and a call to the storage that had
     // its effect. Between one and the next, there is nothing to lose.
@@ -146,40 +121,6 @@ describe('the runs of a backup with PostgreSQL', () => {
   const read = async (id: string) => (await fixture.get(`${path}/${id}`).expect(200)).body as Shown;
   const ask = async () => ((await fixture.post(path, 'owner', {}).expect(201)).body as Shown).id;
   const identity = () => ({ organizationId: fixture.organizationId, nodeId, serial: '' });
-
-  async function running(name: string): Promise<string> {
-    const at = new Date();
-    const database: Database = {
-      ...newDatabase({ name, engine: 'postgresql' }),
-      id: uuidv7(),
-      organizationId: fixture.organizationId,
-      projectId: fixture.projectId,
-      environmentId: fixture.environmentId,
-      state: 'running',
-      failure: null,
-      operation: 1,
-      operationAt: at,
-      previousImage: null,
-      updateFailure: null,
-      rotationCuts: false,
-      rotationFailure: null,
-      rotationProblem: null,
-      createdAt: at,
-      updatedAt: at,
-    };
-    await tenant(() =>
-      fixture.app.get<DatabaseStore>(DATABASE_STORE).create(database, {
-        allocationId: uuidv7(),
-        nodeId,
-        nodeName: 'edge-1',
-        nodeRemoved: false,
-        container: databaseContainer(database),
-        volume: `sk-vol-${database.id.slice(-12)}-data`,
-        volumeMade: false,
-      }),
-    );
-    return database.id;
-  }
 
   /** The address of a part, as the server asks for it: null when the control plane gives none. */
   async function signed(actionId: string): Promise<URL | null> {
@@ -251,7 +192,7 @@ describe('the runs of a backup with PostgreSQL', () => {
     expect(await read(id)).toMatchObject({ state: 'copying' });
     const [dump] = await serve();
     expect(dump).toMatchObject({
-      containerId: `sk-orders-db-${databaseId.slice(-12)}-db`,
+      containerId: `sk-db-${databaseId.slice(-12)}`,
       database: 'app',
       s3Target: {
         endpointHost: 's3.example.com',
@@ -408,6 +349,20 @@ describe('the runs of a backup with PostgreSQL', () => {
     expect(again.body).toMatchObject({ code: 'backup_ended' });
   });
 
+  it('keeps why its last attempt failed when it is given up before the next one', async () => {
+    const id = await ask();
+    await run(id);
+    await serve('the storage does not answer');
+    await run(id);
+    await fixture.post(`${path}/${id}/cancel`, 'owner', {}).expect(200);
+    expect(await run(id)).toBeUndefined();
+    expect(await read(id)).toMatchObject({
+      state: 'cancelled',
+      failure: { reason: 'storage_unreachable' },
+      retryAt: null,
+    });
+  });
+
   it('ends as cancelled without its server, once its addresses lapsed', async () => {
     expect(SIGNED_FOR_MS).toBe(VALID_FOR_SECONDS * 1000);
     const id = await ask();
@@ -446,6 +401,19 @@ describe('the runs of a backup with PostgreSQL', () => {
     await admin.query("UPDATE nodes SET status = 'ready'");
     expect(await read(removed)).toMatchObject({ failure: { reason: 'server_unreachable' } });
     await serve();
+  });
+
+  it('goes on through a rotation of the password, also to its next attempt', async () => {
+    await admin.query("UPDATE databases SET state = 'rotating'");
+    const id = await ask();
+    await run(id);
+    await serve('the storage does not answer');
+    await run(id);
+    now += MINUTE;
+    await run(id);
+    await serve();
+    expect(await run(id)).toBeUndefined();
+    expect(await read(id)).toMatchObject({ state: 'succeeded', attempt: 2, failure: null });
   });
 
   it('does not start again for a database that was stopped meanwhile', async () => {

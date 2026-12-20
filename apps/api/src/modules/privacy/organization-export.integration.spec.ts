@@ -3,7 +3,7 @@ import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
 import { auditLog } from '../../testing/audit-log';
-import { backupRow, databaseRow, insertRow } from '../../testing/database-rows';
+import { backupRow, backupScheduleRow, databaseRow, insertRow } from '../../testing/database-rows';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import { IssueJoinToken } from '../fleet/application/issue-join-token';
@@ -158,7 +158,13 @@ describe('organization export against PostgreSQL', () => {
       given_from: new Date(),
     });
     // A backup of it, whose archive is in the organization's own bucket.
-    await insertRow(admin, 'backups', backupRow(database));
+    const schedule = backupScheduleRow(database);
+    await insertRow(admin, 'backup_schedules', schedule);
+    await insertRow(
+      admin,
+      'backups',
+      backupRow(database, { scheduled: true, schedule_id: schedule.id }),
+    );
     // The DPA its owner accepted for it (#711).
     await admin.query(
       `INSERT INTO legal_acceptances (id, user_id, organization_id, document, version, accepted_at)
@@ -340,6 +346,13 @@ describe('organization export against PostgreSQL', () => {
       'retiredAt',
       'type',
     ]);
+    expect(byType('backup_schedule')).toEqual([
+      expect.objectContaining({
+        databaseId: byType('database')[0]?.['id'],
+        cron: '0 3 * * *',
+        keep: 14,
+      }),
+    ]);
     expect(byType('backup')).toEqual([
       {
         type: 'backup',
@@ -356,6 +369,7 @@ describe('organization export against PostgreSQL', () => {
         objectKey: 'shipkeep/databases/billing-db/archive.dump.age',
         state: 'succeeded',
         failure: null,
+        scheduled: true,
         sizeBytes: '5',
         sha256: 'b'.repeat(64),
         createdAt: expect.any(String) as string,

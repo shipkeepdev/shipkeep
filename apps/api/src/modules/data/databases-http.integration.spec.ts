@@ -103,7 +103,7 @@ describe('databases over HTTP with PostgreSQL', () => {
         measuredAt: null,
         usage: null,
       },
-      backup: { lastSucceededAt: null, underway: false },
+      backup: { lastSucceededAt: null, underway: false, level: 'never', schedule: null },
     });
     const [login] = await fixture.database.runTenant(fixture.organizationId, () =>
       fixture.app.get<DatabaseLoginStore>(DATABASE_LOGINS).list({
