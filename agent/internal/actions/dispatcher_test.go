@@ -182,8 +182,9 @@ func TestDispatcherCancelsRunningActions(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("cancelled action did not stop")
 	}
-	if out.last(t).GetState() == agentv1.OperationState_OPERATION_STATE_SUCCEEDED {
-		t.Fatal("cancelled action reported success")
+	// It is undone before it says so, and the control plane hears its end.
+	if update := out.last(t); update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED {
+		t.Fatalf("cancelled action ended as %v", update)
 	}
 	if d.Cancel(testID) {
 		t.Fatal("finished action is still tracked")

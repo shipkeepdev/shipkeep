@@ -53,12 +53,13 @@ export interface RequestProblem {
 }
 
 /** Why a server cannot run a database, one of a closed list. */
-export type RefusalReason = PlacementRejection | 'agent_too_old';
+const DATABASE_REFUSALS = ['processor', 'kernel', 'agent_too_old'] as const;
+export type RefusalReason = PlacementRejection | (typeof DATABASE_REFUSALS)[number];
 export interface ServerRefusal {
   readonly name: string;
   readonly reason: RefusalReason;
 }
-const REASONS: ReadonlySet<unknown> = new Set([...PLACEMENT_REJECTIONS, 'agent_too_old']);
+const REASONS: ReadonlySet<unknown> = new Set([...PLACEMENT_REJECTIONS, ...DATABASE_REFUSALS]);
 const SERVER_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 
 function serverRefusals(value: unknown): ServerRefusal[] | undefined {

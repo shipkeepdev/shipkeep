@@ -69,6 +69,11 @@ export interface DatabaseContext {
   readonly serverSeenAt?: Date | null;
   /** Its address, on its environment's routed network only. */
   readonly routed?: Allocation['routed'];
+  /**
+   * Why its server cannot run this engine, as a sentence. `sure` when that is known of the very
+   * image it runs: nothing is asked then. Otherwise it is said once the engine did not answer.
+   */
+  readonly unfit?: { readonly why: string; readonly sure: boolean } | undefined;
   /** What the steps of this operation answered, by key. */
   readonly steps: ReadonlyMap<string, StepOutcome>;
 }
@@ -115,6 +120,13 @@ export function underway({ state }: StepOutcome): boolean {
 export function planDatabase(context: DatabaseContext, now: Date): DatabaseDecision {
   const { state } = context;
   if (!isUnderway(state)) return { kind: 'done' };
+  if (state !== 'stopping' && context.unfit?.sure && context.steps.size === 0) {
+    const { why } = context.unfit;
+    // Nothing of an update was done: the database is as it was.
+    return state === 'updating'
+      ? { kind: 'settle', failure: null, undone: why }
+      : { kind: 'settle', failure: why };
+  }
   if (state === 'restoring') return planRestore(context, now);
   const forward = walk(context, state === 'stopping' ? ['stop'] : RUN, '', now);
   if (forward.kind !== 'ended') return forward;
@@ -164,7 +176,12 @@ export type Walked =
 
 /** Goes through the steps in order, each under `prefix`, up to the first that is not done. */
 export function walk(
-  { routed, steps, startedAt }: Pick<DatabaseContext, 'routed' | 'steps' | 'startedAt'>,
+  {
+    routed,
+    steps,
+    startedAt,
+    unfit,
+  }: Pick<DatabaseContext, 'routed' | 'steps' | 'startedAt' | 'unfit'>,
   order: readonly DatabaseStep[],
   prefix: string,
   now: Date,
@@ -181,10 +198,19 @@ export function walk(
     }
     if (underway(outcome)) return { kind: 'wait' };
     if (outcome.state === 'succeeded') continue;
-    if (outcome.reason === 'database_not_ready') {
+    const copied = step === 'configure' && outcome.reason === 'copy_running';
+    if (outcome.reason === 'database_not_ready' || copied) {
       const since = (from: Date) => now.getTime() - from.getTime();
       if (since(steps.get(`${prefix}start`)?.endedAt ?? startedAt) >= READY_MS)
-        return { kind: 'ended', step, failure: NOT_READY };
+        return {
+          kind: 'ended',
+          step,
+          failure: copied
+            ? failureOf(step, outcome)
+            : unfit
+              ? `${DID_NOT_ANSWER} ${unfit.why}`
+              : NOT_READY,
+        };
       if (outcome.endedAt && since(outcome.endedAt) < AGAIN_MS) return { kind: 'wait' };
       return { kind: 'ask', step, key: `${prefix}${step}:r${String(round(key) + 1)}` };
     }
@@ -204,6 +230,7 @@ const round = (key: string): number => Number(/:r([0-9]+)$/.exec(key)?.[1] ?? 1)
 
 const SERVER_LOST =
   'The server stopped answering while it restored the backup. Try again once it is back: the restore begins again, in another volume.';
+const DID_NOT_ANSWER = 'The database did not accept connections within 10 minutes.';
 /** Of an update undone: the database runs again, and there is nothing to start. */
 const NEWER_NOT_READY = 'The newer version did not accept connections within 10 minutes.';
 export const NOT_READY =

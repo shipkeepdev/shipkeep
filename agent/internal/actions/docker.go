@@ -200,7 +200,11 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 			return ensureVolume(engine, req.GetEnsureVolume())
 		}, Result: resourceResult},
 		"create_container": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
-			return createContainer(engine, req.GetCreateContainer().GetSpec(), settings.workloads)
+			var host DatabaseHost
+			if settings.databases != nil {
+				host = settings.databases.engine
+			}
+			return createContainer(engine, req.GetCreateContainer().GetSpec(), settings.workloads, host)
 		}, Result: resourceResult},
 		"start_container": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
 			return startContainer(engine, intents, settings.locks, req.GetStartContainer())
@@ -218,10 +222,10 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 		}, Result: resourceResult}
 	}
 	if settings.databases != nil {
-		handlers["configure_database"] = settings.databases.handler()
+		databases := *settings.databases
+		databases.archiver, databases.locks = settings.archiver, settings.locks
+		handlers["configure_database"] = databases.handler()
 		if settings.archiver != nil {
-			databases := *settings.databases
-			databases.archiver, databases.locks = settings.archiver, settings.locks
 			handlers["dump_database"] = databases.dumpHandler()
 			handlers["restore_database"] = databases.restoreHandler()
 		}

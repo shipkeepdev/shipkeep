@@ -67,8 +67,27 @@ export const OF_REDIS: ReadonlyMap<string, string> = new Map([
     'The scratch database ran out of memory, with as much as the database had. The backup may well come back into one with more.',
   ],
 ]);
+/** What MongoDB holds is counted in collections. */
+export const OF_MONGODB: ReadonlyMap<string, string> = new Map([
+  [
+    'The restored data does not have as many tables as the backup recorded.',
+    'The restored data does not have as many collections as the backup recorded.',
+  ],
+  [
+    'The restored database did not answer when its tables were counted.',
+    'The restored database did not answer when its collections were counted.',
+  ],
+  [
+    NOT_COMPARED,
+    'It came back. How many collections it should have was not recorded, so nothing was compared.',
+  ],
+]);
+const WORDS: ReadonlyMap<string | null, ReadonlyMap<string, string>> = new Map([
+  ['redis', OF_REDIS],
+  ['mongodb', OF_MONGODB],
+]);
 const inItsWords = (text: string, engine: string | null): string =>
-  (engine === 'redis' ? OF_REDIS.get(text) : undefined) ?? text;
+  WORDS.get(engine)?.get(text) ?? text;
 
 export interface TestedState extends Status {
   /** Why it would not come back. */

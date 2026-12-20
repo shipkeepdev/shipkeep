@@ -38,6 +38,7 @@ const placed: PlacedDatabase = {
     image: `postgres:18.7-trixie@sha256:${'c'.repeat(64)}`,
     cpuMillis: 1000,
     memoryBytes: 2 ** 30,
+    diskBytes: 10 * 2 ** 30,
   },
   place: {
     container: 'sk-billing-db-0123456789ab-db',
@@ -71,6 +72,15 @@ const redis: PlacedDatabase = {
     engine: 'redis',
     major: '8.2',
     image: `redis:8.2.13-bookworm@sha256:${'f'.repeat(64)}`,
+  },
+};
+const mongodb: PlacedDatabase = {
+  ...placed,
+  database: {
+    ...placed.database,
+    engine: 'mongodb',
+    major: '9.0',
+    image: `mongo:9.0.9-resolute@sha256:${'9'.repeat(64)}`,
   },
 };
 const ADMINISTRATOR = 'fakePasswordOfTheAdministrator0123456789abc';
@@ -196,6 +206,22 @@ describe('the agent actions of a database (ADR 0038)', () => {
     });
   });
 
+  it('runs MongoDB with its data on the volume, and nothing in the other one its image declares', () => {
+    for (const database of [mongodb, { ...mongodb, zone: '', scratch: true }])
+      expect(spec(databaseAction('create', database))).toMatchObject({
+        imageRef: `mongo@sha256:${'9'.repeat(64)}`,
+        databaseEngine: DatabaseEngine.MONGODB,
+        env: [],
+        command: expect.arrayContaining(['--oplogSize', '1024']) as string[],
+        mounts: [
+          { containerPath: '/data/db', source: { case: 'volumeName' } },
+          { containerPath: '/data/configdb', source: { case: 'tmpfs', value: { mode: 0o700 } } },
+        ],
+      });
+    for (const database of [placed, mysql, redis])
+      expect(spec(databaseAction('create', database))?.mounts).toHaveLength(1);
+  });
+
   it('leaves its names to the private network set on a routed network', () => {
     const on = { ...placed, routed };
     expect(databaseAction('network', on).value).toMatchObject({ subnet: routed.subnet });
@@ -236,7 +262,7 @@ describe('the agent actions of a database (ADR 0038)', () => {
   });
 
   it('carries the password in ConfigureDatabase alone', () => {
-    for (const action of [placed, mysql, mariadb, redis].flatMap(all)) {
+    for (const action of [placed, mysql, mariadb, redis, mongodb].flatMap(all)) {
       const text = toJsonString(ActionRequestSchema, create(ActionRequestSchema, { action }));
       const configures = action.case === 'configureDatabase';
       expect(text.includes(PASSWORD), action.case).toBe(configures);
@@ -248,9 +274,10 @@ describe('the agent actions of a database (ADR 0038)', () => {
   it('is what the agent accepts: the vectors its Go tests plan', async () => {
     const scratch = { ...placed, zone: '', scratch: true };
     const test = (['volume', 'create'] as const).map((step) => databaseAction(step, scratch));
-    const lines = [placed, { ...placed, routed }, mysql, mariadb, redis]
+    const mongoTest = databaseAction('create', { ...mongodb, zone: '', scratch: true });
+    const lines = [placed, { ...placed, routed }, mysql, mariadb, redis, mongodb]
       .flatMap(all)
-      .concat(eraseScratchAction(placed.place), test)
+      .concat(eraseScratchAction(placed.place), test, mongoTest)
       .map((action) => {
         const bytes = toBinary(ActionRequestSchema, create(ActionRequestSchema, { action }));
         return `${String(action.case)} ${Buffer.from(bytes).toString('base64')}\n`;
