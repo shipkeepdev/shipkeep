@@ -166,8 +166,10 @@
     <sk-backup-history
       [backups]="list"
       [cancellable]="true"
+      [removableIn]="administers() ? environment() : null"
       [busy]="runner.busy()"
       (cancelled)="cancel($event)"
+      (removed)="deleted()"
     />
   } @else if (!unread()) {
     <p role="status" class="text-[12.5px] text-mute2">{{ 'Loading…' | t }}</p>

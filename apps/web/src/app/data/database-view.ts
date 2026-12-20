@@ -37,6 +37,8 @@ const STATES: ReadonlyMap<string, DatabaseStateView> = new Map([
   ['updating', underway('updating')],
   ['rotating', underway('changing its password')],
   ['deleting', underway('deleting')],
+  ['restoring', underway('being restored')],
+  ['switching', underway('switching to the restored data')],
   ['running', settled('live', GREEN, 'restart', 'stop', 'update', 'rotate', 'delete', 'backup')],
   ['stopped', settled('stopped', GREY, 'start', 'delete')],
   ['failed', settled('failed', RED, 'start', 'stop', 'delete')],
@@ -206,6 +208,7 @@ const REFUSED: ReadonlyMap<string, string> = new Map([
   ['database_not_running', 'This database does not run: start it, then back it up.'],
   ['backup_target_missing', NO_STORAGE],
   ['backup_completing', 'This backup is almost done: it ends in a moment.'],
+  ['backup_running', 'This backup is under way: cancel it, then delete it once it has ended.'],
   ['backup_ended', 'This backup has already ended.'],
   [
     'backup_schedule_protected',

@@ -28,6 +28,8 @@ describe('what a database can do in each state (ADR 0038)', () => {
       'stopping',
       'updating',
       'rotating',
+      'restoring',
+      'switching',
       'deleting',
     ]) {
       expect(actions(state)).toEqual([]);

@@ -136,7 +136,7 @@ describe('server page (#264)', () => {
       { ...volume, id: 'v1', usedBytes: 6 * 2 ** 30, usage: 'over' },
       { ...volume, id: 'v2', name: 'cache', usedBytes: null, measuredAt: null, usage: null },
       { ...volume, id: 'v3', name: 'old', application: null, detachedAt: '2026-12-18T10:00:00Z' },
-      // A database's: named, without a page to open yet, and never called deleted.
+      // A database's: never called deleted.
       {
         ...volume,
         id: 'v5',
@@ -159,9 +159,12 @@ describe('server page (#264)', () => {
     expect(text).toMatch(/data\s*3.4 GiB of 5 GiB\s*orders/);
     expect(text).toMatch(/old\s*detached\s*3.4 GiB of 5 GiB\s*nothing any more/);
     const links = [...(section?.querySelectorAll('a') ?? [])];
-    expect(links.map((a) => a.textContent)).toEqual(['uploads', 'cache', 'old', 'unused']);
+    expect(links.map((a) => a.textContent)).toEqual(['uploads', 'cache', 'old', 'data', 'unused']);
+    expect(links[3]?.getAttribute('href')).toBe(
+      `/orgs/${ORG}/projects/${project.id}/environments/${environment.id}/databases/d1?section=storage`,
+    );
     // Nothing uses them: they are deleted from the page of their environment.
-    for (const link of links.slice(2))
+    for (const link of [links[2], links[4]])
       expect(link.getAttribute('href')).toBe(
         `/orgs/${ORG}/projects/${project.id}/environments/${environment.id}`,
       );

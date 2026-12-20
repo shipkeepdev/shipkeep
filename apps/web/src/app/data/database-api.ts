@@ -117,6 +117,34 @@ export class DatabaseApi extends WorkspaceApi {
       }),
     );
   }
+  /** Those of the environment's deleted databases, the last 100: the live ones do not count. */
+  orphanBackups(environment: EnvironmentRef): Promise<Schema<'BackupListDto'>> {
+    return this.required(() =>
+      this.client.GET(
+        '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/backups',
+        { params: { path: environment, query: { deleted: 'true' } } },
+      ),
+    );
+  }
+  /** Deletes a backup that has ended, once the control plane accepted its database's name. */
+  async removeBackup(environment: EnvironmentRef, backupId: string, name: string): Promise<void> {
+    const { organizationId } = environment;
+    const { token } = await this.required(() =>
+      this.client.POST('/api/v1/organizations/{organizationId}/confirmations', {
+        body: { action: 'backup.delete', target: backupId, name },
+        params: {
+          path: { organizationId },
+          header: { Origin: this.origin, 'X-Shipkeep-CSRF': '' },
+        },
+      }),
+    );
+    await this.execute(() =>
+      this.client.POST(
+        '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/backups/{backupId}/remove',
+        { body: { confirmation: token }, params: { path: { ...environment, backupId } } },
+      ),
+    );
+  }
   cancelBackup(environment: EnvironmentRef, databaseId: string, backupId: string): Promise<Backup> {
     return this.required(() =>
       this.client.POST(`${DATABASE}/backups/{backupId}/cancel`, {
