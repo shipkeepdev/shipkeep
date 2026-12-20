@@ -93,6 +93,10 @@ export class PrismaDatabaseStore implements DatabaseStore {
     return (await this.read({ id }, 1)).at(0);
   }
 
+  ofEnvironments(environmentIds: readonly string[], limit: number): Promise<StoredDatabase[]> {
+    return this.read({ environmentId: { in: [...environmentIds] } }, limit);
+  }
+
   list(target: DatabaseTarget): Promise<StoredDatabase[]> {
     const { organizationId, projectId, environmentId } = target;
     return this.read({ organizationId, projectId, environmentId }, MAX_LISTED);
@@ -214,7 +218,8 @@ export class PrismaDatabaseStore implements DatabaseStore {
     const rows = await client.database.findMany({
       where,
       include: ROW,
-      orderBy: { name: 'asc' },
+      // Two environments may each have one of the same name.
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take,
     });
     const volumes = await client.volume.findMany({

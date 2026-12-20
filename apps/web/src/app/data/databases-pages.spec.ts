@@ -23,6 +23,13 @@ const json = (body: unknown, status = 200) =>
 const page = (items: unknown[]) => json({ items, nextCursor: null });
 const detail = `/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}/databases/${DATABASE.id}`;
 
+/** A database as the list across environments gives it. */
+const placed = (database: Database) => ({
+  ...database,
+  project: { id: PROJECT, name: 'Client Lumen' },
+  environment: { id: ENV, name: 'production' },
+});
+
 describe('the Databases pages (ADR 0038)', () => {
   let harness: RouterTestingHarness;
   let routes: Partial<Record<string, () => Response>>;
@@ -48,7 +55,7 @@ describe('the Databases pages (ADR 0038)', () => {
         page([{ id: ENV, organizationId: ORG, projectId: PROJECT, name: 'production', ...stamp }]),
       [`GET ${E}`]: () =>
         json({ id: ENV, organizationId: ORG, projectId: PROJECT, name: 'production', ...stamp }),
-      [`GET ${E}/databases`]: () => json({ items: [database] }),
+      [`GET ${O}/databases`]: () => json({ items: [placed(database)], truncated: false }),
       [`GET ${E}/databases/${DATABASE.id}`]: () => json(database),
       [`GET ${E}/databases/${DATABASE.id}/logs`]: () => json({ kept: true, lines: [] }),
       [`GET ${E}/applications`]: () =>
@@ -140,10 +147,10 @@ describe('the Databases pages (ADR 0038)', () => {
   });
 
   it('says that there is none, or that the list could not be read', async () => {
-    routes[`GET ${E}/databases`] = () => json({ items: [] });
+    routes[`GET ${O}/databases`] = () => json({ items: [], truncated: false });
     await open(`/orgs/${ORG}/databases`);
     expect(text()).toContain('No database yet.');
-    routes[`GET ${E}/databases`] = () => json({}, 500);
+    routes[`GET ${O}/databases`] = () => json({}, 500);
     await open(`/orgs/${ORG}/servers`);
     await open(`/orgs/${ORG}/databases`);
     expect(element().querySelector('[role=alert]')?.textContent).toContain('temporarily');
@@ -355,7 +362,7 @@ describe('the Databases pages (ADR 0038)', () => {
       expect(element().querySelector('.pill')?.textContent).toContain('deleting');
       // Its data is gone: the page has nothing to show any more.
       routes[`GET ${E}/databases/${DATABASE.id}`] = () => json({}, 404);
-      routes[`GET ${E}/databases`] = () => json({ items: [] });
+      routes[`GET ${O}/databases`] = () => json({ items: [], truncated: false });
       await new Promise((resolve) => setTimeout(resolve, 3_100));
       await settle();
       expect(text()).toContain('No database yet.');
@@ -430,8 +437,11 @@ describe('the Databases pages (ADR 0038)', () => {
 
     it('shows the age of the last one in the list, and those of the database chosen', async () => {
       const other = { ...database, id: DATABASE.id.replace(/1$/, '2'), name: 'zz-archives' };
-      routes[`GET ${E}/databases`] = () =>
-        json({ items: [database, { ...other, backup: DATABASE.backup }] });
+      routes[`GET ${O}/databases`] = () =>
+        json({
+          items: [placed(database), placed({ ...other, backup: DATABASE.backup })],
+          truncated: true,
+        });
       routes[`GET ${E}/databases/${other.id}/backups`] = () => json({ items: [] });
       await open(`/orgs/${ORG}/databases`);
       const cards = [...element().querySelectorAll('ul[aria-label="Databases"] li')];
@@ -445,6 +455,7 @@ describe('the Databases pages (ADR 0038)', () => {
         ?.click();
       await settle();
       expect(text()).toContain('Backups of zz-archives · 14 days');
+      expect(text()).toContain('Only the first 200 databases are listed, by name.');
       expect(text()).toContain('no schedule');
       expect(element().querySelector('ul[aria-label="Backups"]')).toBeNull();
       // Restoring does not exist yet: nothing promises it.

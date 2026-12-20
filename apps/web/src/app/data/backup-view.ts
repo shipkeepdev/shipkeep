@@ -1,7 +1,7 @@
 import { AMBER, BLUE, GREEN, GREY, RED, type Status } from '../dashboard/format';
 import { type Text } from '../delivery/deployment-view';
 
-import { type Backup } from './database-api';
+import { type Backup, type Database } from './database-api';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -222,6 +222,28 @@ export const isLastGood = (
 ): boolean =>
   backup.state === 'succeeded' &&
   !backups.some(({ id, state }) => state === 'succeeded' && id !== backup.id);
+
+/** How the backups of several databases stand together, for the Overview. */
+export function backupSummary(databases: readonly Pick<Database, 'backup'>[]): {
+  readonly good: number;
+  readonly late: number;
+  /** Nothing will back these up. */
+  readonly unplanned: number;
+  readonly latest: string | null;
+} {
+  const of = (level: string) => databases.filter(({ backup }) => backup.level === level).length;
+  const latest = databases.reduce<string | null>(
+    (known, { backup: { lastSucceededAt: at } }) =>
+      at !== null && (known === null || Date.parse(at) > Date.parse(known)) ? at : known,
+    null,
+  );
+  return {
+    good: of('current'),
+    late: of('late'),
+    unplanned: databases.filter(({ backup }) => backup.schedule === null).length,
+    latest,
+  };
+}
 
 /** The most one answer lists (SPEC 10): past it, the number is not the whole of them. */
 const LISTED = 100;
