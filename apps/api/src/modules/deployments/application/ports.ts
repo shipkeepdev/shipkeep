@@ -8,6 +8,7 @@ import type { Application, ApplicationTarget } from '../../apps/domain/applicati
 import type { BackupStanding } from '../../backups/domain/backups-row';
 import type { AgentActionView } from '../../fleet/domain/agent-action';
 import type { NodeRecord } from '../../fleet/domain/node';
+import type { StatusNames } from '../domain/commit-status';
 import type { ReferencedDatabase } from '../domain/databases';
 import type {
   AddressKey,
@@ -580,4 +581,37 @@ export interface PrivateNetworkStore {
     nodeId: string,
     version: bigint,
   ): Promise<{ count: number; lastUnapplied: boolean }>;
+}
+
+export const COMMIT_STATUS_STORE = Symbol('CommitStatusStore');
+
+/** A deployment of a Git application, with what showing it on its commit takes (#845). */
+export interface CommitDeployment {
+  readonly deploymentId: string;
+  readonly applicationId: string;
+  readonly projectId: string;
+  readonly environmentId: string;
+  readonly state: DeploymentState;
+  readonly trigger: DeploymentTrigger;
+  readonly plan: { readonly stop?: boolean; readonly maintenance?: boolean };
+  readonly commitSha: string;
+  /** The name its state goes by on the commit, once it was first shown. */
+  readonly context: string | null;
+  readonly names: StatusNames;
+  /** Where its application's repository is reached now. */
+  readonly installationId: number;
+  readonly repositoryId: number;
+}
+
+/** Every method runs inside `runTenant` for the organization. */
+export interface CommitStatusStore {
+  /** Undefined for a deployment that deploys no commit, or that is gone. */
+  deployment(organizationId: string, deploymentId: string): Promise<CommitDeployment | undefined>;
+  /** Gives a deployment the name its state goes by, once: answers the one it keeps. */
+  name(organizationId: string, deploymentId: string, context: string): Promise<string>;
+  /** The application's newest deployment of that commit shown under that name. */
+  newest(
+    organizationId: string,
+    of: { readonly applicationId: string; readonly commitSha: string; readonly context: string },
+  ): Promise<CommitDeployment | undefined>;
 }

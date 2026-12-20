@@ -27,6 +27,7 @@ import { ServerImagesQueue } from './modules/deployments/infrastructure/server-i
 import { ExecSessionChecks } from './modules/fleet/infrastructure/exec-session-checks';
 import { AgentUpgradeWorker } from './modules/fleet/infrastructure/agent-upgrade-worker';
 import { MeshPeersQueue } from './modules/fleet/infrastructure/mesh-peers-queue';
+import { CommitStatusQueue } from './modules/deployments/infrastructure/commit-status-queue';
 import { PrivateNetworkSetsQueue } from './modules/deployments/infrastructure/private-network-sets-queue';
 import { RegistryUsageQueue } from './modules/quotas/infrastructure/registry-usage-queue';
 import { PurgeWorker } from './modules/privacy/infrastructure/purge-worker';
@@ -94,6 +95,7 @@ async function startJobs(app: INestApplication): Promise<void> {
   await app.get(AgentUpgradeWorker).start();
   await app.get(MeshPeersQueue).start();
   await app.get(PrivateNetworkSetsQueue).start();
+  await app.get(CommitStatusQueue).start();
   await app.get(RegistryUsageQueue).start();
   // Runs the purges that are due once at start too: after a restore, before anything reads them.
   await app.get(PurgeWorker).start();

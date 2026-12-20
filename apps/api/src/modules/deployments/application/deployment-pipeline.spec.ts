@@ -388,6 +388,7 @@ function world(
       writtenChange: () => Promise.reject(new Error('no repository')),
       buildAccess: () => Promise.reject(new Error('no repository')),
       revoke: () => Promise.reject(new Error('no repository')),
+      showStatus: () => Promise.reject(new Error('no repository')),
       installations: () => Promise.resolve([]),
       locate: () => Promise.reject(new Error('no repository')),
     },
