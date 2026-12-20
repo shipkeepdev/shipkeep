@@ -82,6 +82,13 @@ function storedResult(result: ActionResult): ActionResult {
   return stored;
 }
 
+/** The actions whose payload holds a password or a key, which leaves the queue with their end. */
+const WITH_SECRETS: ReadonlySet<string> = new Set([
+  'configureDatabase',
+  'dumpDatabase',
+  'restoreDatabase',
+]);
+
 /**
  * Durable action queue between the control plane and its agents (PLAN M1.4a2). Delivery is at
  * least once: every stream (re)delivers the node's unfinished actions, and the agent journal
@@ -393,17 +400,21 @@ export class AgentActions {
   }
 
   /**
-   * Takes the passwords out of a `ConfigureDatabase` that has ended, and the random bytes out of a
-   * `DumpDatabase`, in the transaction that ends it (ADR 0038, sections 4 and 6): the queue keeps
-   * its history, encrypted, and no secret with it. An expired `ConfigureDatabase` is not sent
-   * again, since it has nothing to undo (`deliverable`); an expired dump is, as it was.
+   * Takes the passwords out of a `ConfigureDatabase` that has ended, the random bytes out of a
+   * `DumpDatabase`, and the target's key out of a `RestoreDatabase` with them, in the transaction
+   * that ends it (ADR 0038, sections 4, 6 and 7): the queue keeps its history, encrypted, and no
+   * secret with it. An expired `ConfigureDatabase` or `RestoreDatabase` is not sent again, since it
+   * has nothing to undo (`deliverable`); an expired dump is, as it was.
    */
   private async forgetSecrets(record: AgentActionRecord): Promise<void> {
-    if (record.kind !== 'configureDatabase' && record.kind !== 'dumpDatabase') return;
+    if (!WITH_SECRETS.has(record.kind)) return;
     const request = fromBinary(ActionRequestSchema, record.payload);
     if (request.action.case === 'configureDatabase')
       for (const login of request.action.value.logins) login.password = '';
-    else if (
+    else if (request.action.case === 'restoreDatabase' && request.action.value.s3Target) {
+      request.action.value.s3Target.identity = '';
+      request.action.value.s3Target.firstLine = '';
+    } else if (
       request.action.case === 'dumpDatabase' &&
       request.action.value.s3Target &&
       record.state !== 'expired'

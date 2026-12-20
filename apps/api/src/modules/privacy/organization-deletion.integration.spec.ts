@@ -9,6 +9,7 @@ import {
   databaseAllocationRow,
   databaseRow,
   insertRow,
+  restoreRow,
 } from '../../testing/database-rows';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import { ConfirmationCommands } from '../confirmations/application/confirmation-commands';
@@ -412,11 +413,10 @@ describe('organization deletion against PostgreSQL', () => {
     // And its backup (#229): the row goes, and the archive stays in the customer's bucket.
     const schedule = backupScheduleRow(database);
     await insertRow(admin, 'backup_schedules', schedule);
-    await insertRow(
-      admin,
-      'backups',
-      backupRow(database, { scheduled: true, schedule_id: schedule.id }),
-    );
+    const backup = backupRow(database, { scheduled: true, schedule_id: schedule.id });
+    await insertRow(admin, 'backups', backup);
+    // A restore that nobody will end: its servers are gone.
+    await insertRow(admin, 'restores', restoreRow(backup, database));
     eraser.metricsFailures = 1;
     eraser.logsRunning = 1;
     const tags = registry.deleted.length;

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { request } from 'node:https';
 
-import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { Secret } from '@shipkeep/domain';
 
 import { GuardedHttps } from '../../platform/net/guarded-https';
@@ -99,6 +99,33 @@ describe('the uploads of backups on a real storage', () => {
         .end(body);
     });
   }
+  /** Reads at a signed address, with the range asked for. */
+  async function get(address: Secret, range?: string): Promise<{ status: number; body: Buffer }> {
+    const url = new URL(address.expose());
+    return new Promise((resolve, reject) => {
+      request(
+        {
+          host: '127.0.0.1',
+          servername: 'localhost',
+          port: url.port,
+          path: `${url.pathname}${url.search}`,
+          ca: front.ca,
+          headers: { host: url.host, ...(range ? { range } : {}) },
+        },
+        (response) => {
+          const chunks: Buffer[] = [];
+          response
+            .on('data', (chunk: Buffer) => chunks.push(chunk))
+            .on('error', reject)
+            .on('end', () => {
+              resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks) });
+            });
+        },
+      )
+        .on('error', reject)
+        .end();
+    });
+  }
   async function failure(work: Promise<unknown>): Promise<StorageFailure | undefined> {
     const error = await work.then(
       () => undefined,
@@ -150,6 +177,34 @@ describe('the uploads of backups on a real storage', () => {
     expect(await put(signed[0].url, Buffer.from('late'))).toBe(404);
     await storage.remove(place, soon());
     expect(await storage.size(place, soon())).toBeUndefined();
+    await storage.remove(place, soon());
+  });
+
+  it('reads a range at its signed address, and no other with it', async () => {
+    const content = randomBytes(100);
+    const { bucket } = place.location;
+    await direct.send(new PutObjectCommand({ Bucket: bucket, Key: place.key, Body: content }));
+    const ranges = [
+      { number: 1, first: 0, last: 63 },
+      { number: 2, first: 64, last: 99 },
+    ];
+    const signed = await storage.signRanges(place, ranges, 900);
+    expect(signed.map(({ number }) => number)).toEqual([1, 2]);
+    for (const [index, { url }] of signed.entries()) {
+      const address = new URL(url.expose());
+      expect(address.host).toBe(new URL(front.url).host);
+      expect(address.pathname).toBe(`/${bucket}/${place.key}`);
+      expect(address.searchParams.get('X-Amz-SignedHeaders')).toBe('host;range');
+      expect(address.searchParams.get('X-Amz-Expires')).toBe('900');
+      const { first, last } = ranges[index];
+      const read = await get(url, `bytes=${String(first)}-${String(last)}`);
+      expect(read.status).toBe(206);
+      expect(read.body.equals(content.subarray(first, last + 1))).toBe(true);
+      // Another range, all of it, or a write: not signed.
+      expect((await get(url, 'bytes=0-99')).status).toBe(403);
+      expect((await get(url)).status).toBe(403);
+      expect(await put(url, Buffer.from('forged'))).toBe(403);
+    }
     await storage.remove(place, soon());
   });
 
