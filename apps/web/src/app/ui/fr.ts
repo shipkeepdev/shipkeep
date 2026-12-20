@@ -2345,6 +2345,70 @@ export const FR: Readonly<Record<string, string>> = {
   'GitHub created the App, but Shipkeep could not keep it. Delete it on GitHub, then start again.':
     'GitHub a créé l’App, mais Shipkeep n’a pas pu la conserver. Supprimez-la sur GitHub, puis recommencez.',
   'Open the App on GitHub': 'Ouvrir l’App sur GitHub',
+  'Asking GitHub about the installation…': 'Vérification de l’installation auprès de GitHub…',
+  'This is not a link from GitHub.': 'Ce n’est pas un lien de GitHub.',
+  'Installed on {account}': 'Installée sur {account}',
+  'GitHub suspends this installation: Shipkeep reaches none of its repositories until an owner of the account resumes it there.':
+    'GitHub suspend cette installation : Shipkeep n’atteint aucun de ses dépôts tant qu’un propriétaire du compte ne la rétablit pas là-bas.',
+  'Shipkeep can deploy from every repository of this account.':
+    'Shipkeep peut déployer depuis tous les dépôts de ce compte.',
+  'Shipkeep can deploy from the repositories you chose:':
+    'Shipkeep peut déployer depuis les dépôts que vous avez choisis :',
+  'It includes no repository.': 'Elle ne comprend aucun dépôt.',
+  'Its repositories could not be listed. They are in the integrations.':
+    'Ses dépôts n’ont pas pu être listés. Ils sont dans les intégrations.',
+  'Your request went to the owners of the GitHub organization. Nothing is installed until one of them accepts it on GitHub: the repositories then appear in the integrations.':
+    'Votre demande est partie aux propriétaires de l’organisation GitHub. Rien n’est installé tant que l’un d’eux ne l’accepte pas sur GitHub : les dépôts apparaissent alors dans les intégrations.',
+  'GitHub saved your change, and tells Shipkeep by itself: the repositories appear in the integrations in a moment. Only an owner of this organization can check it here.':
+    'GitHub a enregistré votre changement et prévient Shipkeep de lui-même : les dépôts apparaissent dans les intégrations dans un instant. Seul un propriétaire de cette organisation peut le vérifier ici.',
+  'You are signed out. Sign in, then open this page again.':
+    'Vous êtes déconnecté. Connectez-vous, puis rouvrez cette page.',
+  'This organization has no GitHub App. Create it from the integrations.':
+    'Cette organisation n’a pas d’App GitHub. Créez-la depuis les intégrations.',
+  'GitHub knows no such installation of this organization’s App. If the App was deleted on GitHub, replace it from the integrations.':
+    'GitHub ne connaît pas cette installation de l’App de cette organisation. Si l’App a été supprimée sur GitHub, remplacez-la depuis les intégrations.',
+  'GitHub no longer accepts this App: it was deleted there, or its key was revoked. Replace it from the integrations.':
+    'GitHub n’accepte plus cette App : elle y a été supprimée, ou sa clé révoquée. Remplacez-la depuis les intégrations.',
+  'The GitHub App was just replaced. Install the new one.':
+    'L’App GitHub vient d’être remplacée. Installez la nouvelle.',
+  'Shipkeep now uses {name}': 'Shipkeep utilise maintenant {name}',
+  'The key and the secrets of {name} are erased here. Two steps are left on GitHub:':
+    'La clé et les secrets de {name} sont effacés ici. Il reste deux étapes sur GitHub :',
+  'Install the new App on repositories': 'Installer la nouvelle App sur des dépôts',
+  'Then connect its applications again.': 'Puis reconnectez ses applications.',
+  'Open the old App on GitHub': 'Ouvrir l’ancienne App sur GitHub',
+  'Delete it there, in its settings.': 'Supprimez-la là-bas, dans ses paramètres.',
+  'Replace {name}?': 'Remplacer {name} ?',
+  'The name of the App': 'Le nom de l’App',
+  'Replace it on GitHub': 'La remplacer sur GitHub',
+  'This is not the name of the App.': 'Ce n’est pas le nom de l’App.',
+  'The App changed meanwhile. Reload the page, then try again.':
+    'L’App a changé entre-temps. Rechargez la page, puis réessayez.',
+  'This is not a GitHub account name.': 'Ce n’est pas un nom de compte GitHub.',
+  'For an App deleted on GitHub, or whose key may be known to someone else. It stays in place until GitHub has created the new one; Shipkeep then erases its key and its secrets.':
+    'Pour une App supprimée sur GitHub, ou dont la clé peut être connue de quelqu’un d’autre. Elle reste en place jusqu’à ce que GitHub ait créé la nouvelle ; Shipkeep efface alors sa clé et ses secrets.',
+  'Your applications keep running, and a build under way finishes. A deployment that still has to fetch its repository fails.':
+    'Vos applications continuent de tourner, et un build en cours se termine. Un déploiement qui doit encore récupérer son dépôt échoue.',
+  'These stop following their repository until you install the new App there and connect them again here:':
+    'Celles-ci cessent de suivre leur dépôt jusqu’à ce que vous y installiez la nouvelle App et les reconnectiez ici :',
+  'Applications deployed from a repository stop following it until you install the new App there and connect them again here.':
+    'Les applications déployées depuis un dépôt cessent de le suivre jusqu’à ce que vous y installiez la nouvelle App et les reconnectiez ici.',
+  'No application is deployed from a repository.':
+    'Aucune application n’est déployée depuis un dépôt.',
+  'The old App stays on your GitHub account: delete it there afterwards.':
+    'L’ancienne App reste sur votre compte GitHub : supprimez-la là-bas ensuite.',
+  'The applications of the GitHub App could not be read.':
+    'Les applications de l’App GitHub n’ont pas pu être lues.',
+  'Applications to connect again': 'Applications à reconnecter',
+  'They keep running, and no longer follow their repository: the GitHub App was replaced or installed again since. Install it on their repositories, then connect them.':
+    'Elles continuent de tourner, mais ne suivent plus leur dépôt : l’App GitHub a été remplacée ou réinstallée depuis. Installez-la sur leurs dépôts, puis reconnectez-les.',
+  'Connected again': 'Reconnectée',
+  'Connecting…': 'Connexion…',
+  'Connect {name} again': 'Reconnecter {name}',
+  'Connect again': 'Reconnecter',
+  'Only the first 500 applications are listed.':
+    'Seules les 500 premières applications sont listées.',
+  'The GitHub App changed meanwhile. Try again.': 'L’App GitHub a changé entre-temps. Réessayez.',
   'Back to the integrations': 'Retour aux intégrations',
   'From a GitHub repository': 'Depuis un dépôt GitHub',
   'Its server did not say whether the password was changed. Change it again.':
