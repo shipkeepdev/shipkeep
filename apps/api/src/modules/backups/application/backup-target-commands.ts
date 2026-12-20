@@ -191,11 +191,12 @@ export class BackupTargetCommands {
           'backup_target_is_default',
           'This is the default target: make another one the default first.',
         );
-      // The server still writes there, and what it leaves could not be removed any more.
+      // The server still writes there, and what it leaves could not be removed any more; or reads a
+      // backup there, which only this target's key opens.
       if (await this.backups.usesTarget(id))
         throw new ConflictError(
           'backup_target_in_use',
-          'A backup to this target is under way: wait until it ends, or cancel it first.',
+          'A backup to this target, or a restore from it, is under way: wait until it ends first.',
         );
       // The last one: every schedule would go on without making a backup.
       if (target.isDefault && (await this.schedules.count(organizationId)) > 0)

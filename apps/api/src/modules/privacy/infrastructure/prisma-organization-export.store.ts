@@ -300,6 +300,27 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
       endedAt: iso(row.endedAt),
       deletedAt: iso(row.deletedAt),
     })),
+  restore: async (client, organizationId, after, limit) =>
+    (
+      await client.restore.findMany({
+        where: { organizationId, ...after },
+        select: {
+          id: true,
+          projectId: true,
+          environmentId: true,
+          backupId: true,
+          databaseId: true,
+          volumeId: true,
+          inPlace: true,
+          state: true,
+          failure: true,
+          createdAt: true,
+          endedAt: true,
+        },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map((row) => ({ ...row, createdAt: iso(row.createdAt), endedAt: iso(row.endedAt) })),
   // Its identity on GitHub, never its private key, webhook secret or client secret (ADR 0031).
   github_app: async (client, organizationId, after) =>
     after.id

@@ -4,10 +4,11 @@ import {
   BackupStorageError,
 } from '../modules/backups/application/ports';
 import type { StorageFailure, StoredPart } from '../modules/backups/domain/backup-upload';
+import type { ArchiveRange } from '../modules/backups/domain/restore';
 import { Secret } from '@shipkeep/domain';
 
 /** The calls that ask the storage something. */
-export type StorageCall = Exclude<keyof BackupStorage, 'sign'>;
+export type StorageCall = Exclude<keyof BackupStorage, 'sign' | 'signRanges'>;
 
 /**
  * A bucket in memory, with the uploads it never completed, for unit tests. `around` runs before
@@ -83,6 +84,19 @@ export class MemoryBackupStorage implements BackupStorage {
         const query = `partNumber=${String(number)}&uploadId=${uploadId}&X-Amz-Signature=fake`;
         const url = new Secret(`${location.endpoint}/${location.bucket}/${key}?${query}`);
         return { number, url };
+      }),
+    );
+  }
+
+  signRanges(
+    { location, key }: ArchivePlace,
+    ranges: readonly ArchiveRange[],
+  ): ReturnType<BackupStorage['signRanges']> {
+    const address = `${location.endpoint}/${location.bucket}/${key}`;
+    return Promise.resolve(
+      ranges.map(({ number, first, last }) => {
+        const query = `range=${String(first)}-${String(last)}&X-Amz-Signature=fake`;
+        return { number, url: new Secret(`${address}?${query}`) };
       }),
     );
   }

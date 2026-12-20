@@ -2,9 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { Secret } from '@shipkeep/domain';
 
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
-import type { Backup as Row } from '../../../platform/prisma/generated/client';
+import type { Backup as Row, Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { BackupChange, BackupStore } from '../application/ports';
+import type { BackupChange, BackupPlace, BackupScope, BackupStore } from '../application/ports';
 import { type Backup, BACKUP_STATES, backupFailure } from '../domain/backup';
 
 /** A read of a backup never takes its random bytes: only `secret` does. */
@@ -99,7 +99,9 @@ export class PrismaBackupStore implements BackupStore {
   }
 
   async usesTarget(targetId: string): Promise<boolean> {
-    return (await this.database.client.backup.count({ where: { targetId, endedAt: null } })) > 0;
+    const restored = { restores: { some: { endedAt: null } } };
+    const where = { targetId, OR: [{ endedAt: null }, restored] };
+    return (await this.database.client.backup.count({ where })) > 0;
   }
 
   async lastSize(databaseId: string): Promise<number | undefined> {
@@ -153,15 +155,19 @@ function purpose(id: string): string {
   return `backup:${id}:secret`;
 }
 
-/** The backups of one database, of deleted ones (null) or of an environment, that nobody removed. */
-function within({
-  organizationId,
-  projectId,
-  environmentId,
-  databaseId,
-}: Parameters<BackupStore['list']>[0]) {
-  const environment = { organizationId, projectId, environmentId, deletedAt: null };
-  return databaseId === undefined ? environment : { ...environment, databaseId };
+/**
+ * The backups of an organization, an environment, one database or (null) deleted ones, that nobody
+ * removed.
+ */
+function within(scope: BackupScope | BackupPlace): Prisma.BackupWhereInput {
+  const { organizationId, projectId, environmentId, databaseId } = scope;
+  return {
+    organizationId,
+    deletedAt: null,
+    ...(projectId === undefined ? {} : { projectId }),
+    ...(environmentId === undefined ? {} : { environmentId }),
+    ...(databaseId === undefined ? {} : { databaseId }),
+  };
 }
 
 function shown({ sizeBytes, ordinal: _order, ...row }: Omit<Row, 'secretEnc'>): Backup {
