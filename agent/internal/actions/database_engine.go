@@ -88,13 +88,13 @@ type lendingEngine interface {
 	takeBack(ctx context.Context, client databaseClient, restoring bool) error
 }
 
-// seededEngine is an engine that wants a file of its own on its volume before it starts.
+// seededEngine is an engine that wants files of its own in its container before it starts.
 type seededEngine interface {
 	databaseEngine
-	seed() (seedFile, error)
+	seed() ([]seedFile, error)
 }
 
-// seedFile is that file, for one account.
+// seedFile is one of them, for one account.
 type seedFile struct {
 	path        string
 	mode, owner int

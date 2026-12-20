@@ -21,7 +21,7 @@ To be decided:
 
 ## Decision
 
-The maintainer chose a budget measured by the agent by default, and a read-only root filesystem as an option.
+The agent measures a budget by default, and a read-only root filesystem is an option.
 
 - **A disk budget per container, by default.** `resources.disk` in `shipkeep.yml` is the size the container's writable layer may reach. It is 1Gi when left out, between 64Mi and 1Ti, written like `memory`. The control plane sends it in `Resources.disk_bytes`, a new field of the agent contract (below).
 - **The agent measures and enforces it.** Every 60 seconds, the agent asks Docker for the size of the writable layer of each managed container (`SizeRw`). A container above its budget is stopped with a grace period of 5 seconds, whatever its own stop timeout, then killed. Its recorded intent becomes "stopped", so the reconciler does not start it again, and the state report names the reason (`disk_limit`) for as long as the container exists. The container stays stopped until a deployment replaces it. The agent logs the container's name, its budget and the size it reached, never the paths or the content written.

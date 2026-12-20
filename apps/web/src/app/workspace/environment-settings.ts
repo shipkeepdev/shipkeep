@@ -58,14 +58,17 @@ const settingsForm = () =>
             <option value="restore-from-backup">{{ 'Restore from backup' | t }}</option>
           </select>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex items-start gap-2.5">
           <input
             id="environment-settings-protected"
+            class="check"
             type="checkbox"
             formControlName="protected"
             aria-describedby="environment-settings-protected-hint"
           />
-          <label for="environment-settings-protected" class="mb-0">{{ 'Protected' | t }}</label>
+          <label for="environment-settings-protected" class="check-label mb-0">{{
+            'Protected' | t
+          }}</label>
         </div>
         <p id="environment-settings-protected-hint" class="hint">
           {{

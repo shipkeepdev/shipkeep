@@ -265,6 +265,11 @@ tell('drop', () => db.dropDatabase());`)
 				t.Fatal(err)
 			}
 			shells, _ := agent.inside(t.Context(), id, docker.ExecConfig{User: "mongodb", Argv: []string{"grep", "-rhoE", password + "|" + dbPassword1 + "|" + dbPassword2, "/tmp", "/dev/shm"}})
+			// The shell ran many times by now: it wrote no log, and told nobody.
+			told, _ := agent.inside(t.Context(), id, docker.ExecConfig{User: "mongodb", Argv: []string{"find", "/tmp", "/data/db", "-name", "*_log", "-path", "*mongosh*"}})
+			if told != "" {
+				t.Errorf("the shell's own logs: %s", told)
+			}
 			for where, text := range map[string]string{"inspect": string(inspected), "engine's log": agent.logOf(id), "shell's own logs": shells} {
 				for _, secret := range []string{dbPassword1, dbPassword2, password} {
 					if strings.Contains(text, secret) {

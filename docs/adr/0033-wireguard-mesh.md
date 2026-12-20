@@ -22,7 +22,7 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
 
 ## Decision
 
-**Addresses.** The maintainer chose a pool of `10.210.0.0/16` and a `/24` per organization: 256 organizations of up to 254 servers each.
+**Addresses.** A pool of `10.210.0.0/16` and a `/24` per organization: 256 organizations of up to 254 servers each.
 
 - The pool is set at installation (`SHIPKEEP_WIREGUARD_POOL`) and is not changed once a server is enrolled: renumbering is out of scope.
 - An organization's range is taken from the pool when its first server enrolls. It is recorded on the organization, unique in the installation.
@@ -130,7 +130,7 @@ The agent must keep the mesh up without the control plane (ADR 0006). A running 
    - then the firewall table, the interface and its checks.
 4. The installer: capability, port check, `--migrate yes`.
 5. The control plane: the peer sets, their versions and their delivery, then endpoint discovery.
-6. The lab: three servers, one of them behind NAT, on containers with network namespaces. Then, for the acceptance of #224, three VMs at two providers (the maintainer's).
+6. The lab: three servers, one of them behind NAT, on containers with network namespaces. Then, for the acceptance of #224, three VMs at two providers.
 
 ## Consequences
 
