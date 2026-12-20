@@ -45,7 +45,8 @@ export class PrismaBackupStore implements BackupStore {
         ...backup,
         memoryBytes: backup.memoryBytes === null ? null : BigInt(backup.memoryBytes),
         diskBytes: BigInt(backup.diskBytes),
-        sizeBytes: backup.sizeBytes === null ? null : BigInt(backup.sizeBytes),
+        sizeBytes: big(backup.sizeBytes),
+        tables: big(backup.tables),
         secretEnc: new Uint8Array(secretEnc),
       },
     });
@@ -120,7 +121,7 @@ export class PrismaBackupStore implements BackupStore {
 
   async usesTarget(targetId: string): Promise<boolean> {
     const restored = { restores: { some: { endedAt: null } } };
-    const where = { targetId, OR: [{ endedAt: null }, restored] };
+    const where = { targetId, OR: [{ endedAt: null }, restored, { test: { endedAt: null } }] };
     return (await this.database.client.backup.count({ where })) > 0;
   }
 
@@ -141,14 +142,17 @@ export class PrismaBackupStore implements BackupStore {
     return row ? shown(row) : undefined;
   }
 
-  async change(id: string, { sizeBytes, ...change }: BackupChange, now: Date): Promise<void> {
+  async change(
+    id: string,
+    { sizeBytes, tables, ...change }: BackupChange,
+    now: Date,
+  ): Promise<void> {
     await this.database.client.backup.updateMany({
       where: { id },
       data: {
         ...change,
-        ...(sizeBytes === undefined
-          ? {}
-          : { sizeBytes: sizeBytes === null ? null : BigInt(sizeBytes) }),
+        ...(sizeBytes === undefined ? {} : { sizeBytes: big(sizeBytes) }),
+        ...(tables === undefined ? {} : { tables: big(tables) }),
         updatedAt: now,
       },
     });
@@ -168,6 +172,7 @@ export class PrismaBackupStore implements BackupStore {
   }
 }
 
+const big = (count: number | null) => (count === null ? null : BigInt(count));
 function scope(organizationId: string): string {
   return `organization:${organizationId}`;
 }
@@ -188,7 +193,7 @@ function within(scope: BackupScope): Prisma.BackupWhereInput {
   };
 }
 
-function shown({ sizeBytes, ordinal: _order, ...row }: Omit<Row, 'secretEnc'>): Backup {
+function shown({ sizeBytes, tables, ordinal: _order, ...row }: Omit<Row, 'secretEnc'>): Backup {
   return {
     ...row,
     ...subject(row),
@@ -197,6 +202,7 @@ function shown({ sizeBytes, ordinal: _order, ...row }: Omit<Row, 'secretEnc'>): 
     failure: row.failure === null ? null : backupFailure(row.failure),
     diskBytes: Number(row.diskBytes),
     sizeBytes: sizeBytes === null ? null : Number(sizeBytes),
+    tables: tables === null ? null : Number(tables),
   };
 }
 

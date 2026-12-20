@@ -130,6 +130,7 @@ describe('the store of backups with PostgreSQL', () => {
       sizeBytes: null,
       sha256: null,
       parts: null,
+      tables: null,
       createdAt: at,
       updatedAt: at,
       endedAt: null,
@@ -205,8 +206,10 @@ describe('the store of backups with PostgreSQL', () => {
     for (const state of BACKUP_STATES.slice(0, 2)) {
       await store((each) => each.change(id, { state }, new Date()));
       expect(await copying(), state).toBe(true);
-      for (const operation of ['stop', 'restart']) {
-        const refused = await fixture.post(`${database}/${operation}`, 'owner', {}).expect(409);
+      for (const operation of ['stop', 'restart', 'delete']) {
+        // A deletion is refused before its confirmation is looked at.
+        const body = operation === 'delete' ? { confirmation: 'not-read' } : {};
+        const refused = await fixture.post(`${database}/${operation}`, 'owner', body).expect(409);
         expect(refused.body).toMatchObject({
           code: 'copy_running',
           detail: expect.stringMatching(
@@ -245,7 +248,8 @@ describe('the store of backups with PostgreSQL', () => {
     const databases = fixture.app.get<DatabaseStore>(DATABASE_STORE);
     const never = uuidv7();
     const read = () => tenant(() => databases.backups([databaseId, never]));
-    const nothing = { lastSucceededAt: null, underway: false, schedule: null };
+    const tests = { last: null, lastPassedAt: null, failing: false };
+    const nothing = { lastSucceededAt: null, underway: false, schedule: null, tests };
     expect([...(await read())]).toEqual([
       [databaseId, nothing],
       [never, nothing],

@@ -431,7 +431,12 @@ describe('the Databases pages (ADR 0038)', () => {
       backups = [good];
       database = {
         ...DATABASE,
-        backup: { lastSucceededAt: hours(8), underway: false, level: 'current', schedule },
+        backup: {
+          ...DATABASE.backup,
+          lastSucceededAt: hours(8),
+          level: 'current',
+          schedule,
+        },
       };
       routes[`GET ${B}`] = () => json({ items: backups });
     });
@@ -837,8 +842,8 @@ describe('the Databases pages (ADR 0038)', () => {
       database = {
         ...database,
         backup: {
+          ...DATABASE.backup,
           lastSucceededAt: hours(80),
-          underway: false,
           level: 'late',
           schedule: {
             ...schedule,

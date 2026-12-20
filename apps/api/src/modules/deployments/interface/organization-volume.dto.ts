@@ -1,10 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsString, Length, Matches, ValidateIf } from 'class-validator';
 
-import {
-  DatabaseBackupsDto,
-  databaseBackupsDto,
-} from '../../backups/interface/database-backups.dto';
+import { BackupStandingDto, backupStandingDto } from '../../backups/interface/database-backups.dto';
 import { EnvironmentPathDto } from '../../organizations/interface/resource.dto';
 import { type OwnedVolume, VOLUME_RESTORES } from '../domain/volumes';
 
@@ -86,12 +83,12 @@ export class OrganizationVolumeDto extends VolumeDto {
   @ApiProperty({ type: NamedRefDto }) project!: NamedRefDto;
   @ApiProperty({ type: NamedRefDto }) environment!: NamedRefDto;
   @ApiProperty({
-    type: DatabaseBackupsDto,
+    type: BackupStandingDto,
     nullable: true,
     description:
       'Its backups, and the schedule that volumes[].backup gives it. Null for the volume of a managed database, which shows its own.',
   })
-  backup!: DatabaseBackupsDto | null;
+  backup!: BackupStandingDto | null;
   @ApiProperty({
     type: VolumeRestoreDto,
     nullable: true,
@@ -114,7 +111,7 @@ export function organizationVolumeDto(volume: OwnedVolume): OrganizationVolumeDt
     database: volume.database && { ...volume.database },
     project: { ...volume.project },
     environment: { ...volume.environment },
-    backup: volume.backup && databaseBackupsDto(volume.backup),
+    backup: volume.backup && backupStandingDto(volume.backup),
     restore: volume.restore && { ...volume.restore, at: volume.restore.at.toISOString() },
   });
 }

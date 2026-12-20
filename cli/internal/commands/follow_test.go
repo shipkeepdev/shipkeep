@@ -86,8 +86,9 @@ func TestFollowingGivesUpWithoutAGoodAnswerAndSaysThatTheWorkGoesOn(t *testing.T
 		"a restore in place":            {backupArgs("restore "+backup1, "--in-place", "--confirm", "orders-db"), dbPath},
 		"a restore into a new database": {backupArgs("restore "+backup1, "--as", "orders-test"), dbPath},
 	} {
-		h, code, reads := followed(t, one.args, one.path, []int{503}, nil, 20*time.Millisecond)
-		if code != 1 || reads < 2 {
+		// Its patience is over before the first read ends: one bad answer is still tried again.
+		h, code, reads := followed(t, one.args, one.path, []int{503}, nil, time.Nanosecond)
+		if code != 1 || reads != 2 {
 			t.Fatalf("%s: exit %d after %d reads", name, code, reads)
 		}
 		for _, want := range []string{"without a good answer", "goes on"} {

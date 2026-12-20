@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -31,8 +32,11 @@ type harness struct {
 	requests []string
 	bodies   map[string]string
 	auth     []string
-	// handler answers; a test can put another one around it.
+	// handler answers; a test can put another one around it. It answers one request at a time: after a
+	// connection that it dropped, the next request comes on another one, whose goroutine nothing else
+	// puts after the first.
 	handler http.HandlerFunc
+	turn    sync.Mutex
 }
 
 func newHarness(t *testing.T, handler http.HandlerFunc) *harness {
@@ -46,6 +50,8 @@ func newHarness(t *testing.T, handler http.HandlerFunc) *harness {
 		handler: handler,
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.turn.Lock()
+		defer h.turn.Unlock()
 		key := r.Method + " " + r.URL.EscapedPath()
 		h.requests = append(h.requests, key)
 		h.auth = append(h.auth, r.Header.Get("Authorization"))

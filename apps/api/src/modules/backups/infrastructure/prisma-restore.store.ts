@@ -43,7 +43,11 @@ export class PrismaRestoreStore implements RestoreStore {
   }
 
   async reads(backupId: string): Promise<boolean> {
-    return (await this.database.client.restore.count({ where: { backupId, endedAt: null } })) > 0;
+    const { client } = this.database;
+    const where = { backupId, endedAt: null };
+    return (
+      (await client.restore.count({ where })) > 0 || (await client.restoreTest.count({ where })) > 0
+    );
   }
 
   async change(id: string, change: RestoreChange, now: Date): Promise<void> {

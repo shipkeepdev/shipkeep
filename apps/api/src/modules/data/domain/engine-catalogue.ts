@@ -4,30 +4,38 @@
  * Shipkeep redistributes none of them, so ADR 0014 does not apply to their licenses.
  *
  * Renovate updates the images (the regex manager of renovate.json reads this file), never to another
- * major. `tools/ci/check-database-images.mjs` checks that each digest exists for amd64 and arm64. An
+ * major; for MySQL and MariaDB, whose majors have two numbers, only the third one moves. `tools/ci/check-database-images.mjs` checks that each digest exists for amd64 and arm64. An
  * engine is added with its own pull request, once its logins, dumps and restores are.
  */
+export type EngineId = 'postgresql' | 'mysql' | 'mariadb';
+
 export interface DatabaseEngine {
-  readonly id: 'postgresql';
+  readonly id: EngineId;
   readonly name: string;
   /** Shown where the engine is chosen. */
   readonly license: string;
+  /** The least memory it runs with, where the form, the API and the CLI read it. */
+  readonly minMemoryBytes: number;
   /** Newest first. */
   readonly versions: readonly {
     readonly major: string;
     /**
-     * The Debian release stays in the tag: a newer one brings another C library, which may sort text
-     * another way, and the indexes of a volume built under the previous one would then be wrong.
+     * The release of the base stays in the tag: a newer one brings another C library, which may sort
+     * text another way, and the indexes of a PostgreSQL volume built under the previous one would
+     * then be wrong.
      */
     readonly image: string;
   }[];
 }
+
+const MiB = 2 ** 20;
 
 export const ENGINES: readonly DatabaseEngine[] = [
   {
     id: 'postgresql',
     name: 'PostgreSQL',
     license: 'PostgreSQL License',
+    minMemoryBytes: 256 * MiB,
     versions: [
       {
         major: '18',
@@ -43,6 +51,44 @@ export const ENGINES: readonly DatabaseEngine[] = [
         major: '16',
         image:
           'postgres:16.16-trixie@sha256:46c592b0bb6e4fe0b4278f2263ce1fe1e82354d143ffb55469e17a07a0fe0a2f',
+      },
+    ],
+  },
+  {
+    id: 'mysql',
+    name: 'MySQL',
+    license: 'GPL-2.0',
+    minMemoryBytes: 512 * MiB,
+    // The long-term releases, each supported for eight years.
+    versions: [
+      {
+        major: '9.7',
+        image:
+          'mysql:9.7.4-oraclelinux9@sha256:2649e23cc0ddb47550b1d4159662390e43a2326a190ae40365479ef94bded9c0',
+      },
+      {
+        major: '8.4',
+        image:
+          'mysql:8.4.13-oraclelinux9@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac',
+      },
+    ],
+  },
+  {
+    id: 'mariadb',
+    name: 'MariaDB',
+    license: 'GPL-2.0',
+    minMemoryBytes: 256 * MiB,
+    // The long-term releases.
+    versions: [
+      {
+        major: '12.3',
+        image:
+          'mariadb:12.3.4-noble@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021',
+      },
+      {
+        major: '11.8',
+        image:
+          'mariadb:11.8.10-noble@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8',
       },
     ],
   },
