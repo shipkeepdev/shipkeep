@@ -6,6 +6,7 @@ import {
   type DomainEvent,
   NotFoundError,
   type Secret,
+  SYSTEM_ACTOR,
 } from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
@@ -78,15 +79,19 @@ export class OrganizationDeletion {
     );
   }
 
-  /** Cancels a deletion before its purge is due, with a fresh password and second factor. */
+  /**
+   * Cancels a deletion before its purge is due, with a fresh password and second factor. The purge
+   * claims the organization under the same lock (`startPurge`): one of the two wins (#864).
+   */
   async cancel(
     context: SecurityContext,
     organizationId: string,
     password: Secret,
     factor: MfaProofInput,
-    now = new Date(),
+    clock: () => Date = () => new Date(),
   ): Promise<void> {
     if (context.apiCredential) throw new AuthenticationError();
+    const now = clock();
     await this.authority.reauthenticated(
       context,
       password,
@@ -101,13 +106,14 @@ export class OrganizationDeletion {
               'organization_not_deleting',
               'This organization is not being deleted.',
             );
-          // Once due, its purge may have deleted what lives outside PostgreSQL already.
-          if (state.purgeAt.getTime() <= now.getTime())
+          // Read once the organization is locked: the password or the lock may have taken long.
+          const at = clock();
+          if (state.purgeStartedAt || state.purgeAt.getTime() <= at.getTime())
             throw new ConflictError(
               'organization_purge_started',
               'The purge of this organization has started: it can no longer be cancelled.',
             );
-          await this.store.cancelDeletion(organizationId, now);
+          await this.store.cancelDeletion(organizationId, at);
           await this.events.publish([
             createEvent({
               type: 'organization.deletion_cancelled',
@@ -115,12 +121,47 @@ export class OrganizationDeletion {
               actor: { kind: 'user', id: context.userId, ip: context.ip },
               target: { type: 'organization', id: organizationId },
               payload: { purgeAt: state.purgeAt.toISOString() },
-              occurredAt: now,
+              occurredAt: at,
             }),
           ]);
         }),
       now,
     );
+  }
+
+  /**
+   * The purge's claim on one deletion, before anything outside PostgreSQL is deleted: false when that
+   * deletion was cancelled, or asked again since, after the purge's run listed it. True again for a
+   * purge that goes on after a stop.
+   */
+  async startPurge(
+    organizationId: string,
+    deletionRequestedAt: Date,
+    clock: () => Date = () => new Date(),
+  ): Promise<boolean> {
+    return this.store.tenant(organizationId, async () => {
+      const state = await this.store.lock(organizationId);
+      const now = clock();
+      if (
+        !state?.purgeAt ||
+        state.deletionRequestedAt?.getTime() !== deletionRequestedAt.getTime() ||
+        state.purgeAt.getTime() > now.getTime()
+      )
+        return false;
+      if (state.purgeStartedAt) return true;
+      await this.store.markPurgeStarted(organizationId, now);
+      await this.events.publish([
+        createEvent({
+          type: 'organization.purge_started',
+          organizationId,
+          actor: SYSTEM_ACTOR,
+          target: { type: 'organization', id: organizationId },
+          payload: { purgeAt: state.purgeAt.toISOString() },
+          occurredAt: now,
+        }),
+      ]);
+      return true;
+    });
   }
 
   /** Where the organization's deletion stands, for its owners (`organization.delete`). */

@@ -18,7 +18,7 @@ function action(init: unknown): ActionRequest['action'] {
 }
 
 /**
- * Issue #484, with PostgreSQL: an action that expired is delivered again for a while, so that an
+ * Issue #484, with PostgreSQL: an action that expired is delivered again until it is answered, so that an
  * agent holding it unfinished undoes it and says how it ended; the control plane records that end.
  */
 describe('recovery of expired actions with PostgreSQL', () => {
@@ -98,6 +98,39 @@ describe('recovery of expired actions with PostgreSQL', () => {
       'fleet.action.compensated',
     ]);
     const after = await actions.deliverable(identity(), new Set(), later);
+    expect(after.map((request) => request.actionId)).not.toContain(id);
+  });
+
+  // #850: the agent's journal holds it unfinished until it comes again, however late.
+  it('still delivers one to a server that comes back after weeks, until it is answered', async () => {
+    const { id } = await expiredAction('recovery:850:weeks');
+    const weeks = new Date(Date.now() + 40 * 24 * 3600_000);
+    const queued = await actions.enqueue(
+      {
+        organizationId: fixture.organizationId,
+        nodeId,
+        idempotencyKey: 'recovery:850:new',
+        action: action({ case: 'ensureNetwork', value: { name: 'sk-recovery-850' } }),
+        deadline: new Date(weeks.getTime() + 60_000),
+        actor: { kind: 'system' },
+      },
+      weeks,
+    );
+    const delivered = (await actions.deliverable(identity(), new Set(), weeks)).map(
+      (request) => request.actionId,
+    );
+    // Undone before anything new runs there.
+    expect(delivered.filter((each) => [id, queued.id].includes(each))).toEqual([id, queued.id]);
+    await actions.record(
+      identity(),
+      create(ActionUpdateSchema, {
+        actionId: id,
+        state: OperationState.COMPENSATED,
+        error: 'action deadline exceeded',
+      }),
+    );
+    expect(await state(id)).toMatchObject({ state: 'compensated' });
+    const after = await actions.deliverable(identity(), new Set(), weeks);
     expect(after.map((request) => request.actionId)).not.toContain(id);
   });
 

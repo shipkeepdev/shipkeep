@@ -1933,7 +1933,9 @@ export const StopStatefulWorkloadsSchema: GenMessage<StopStatefulWorkloads> = /*
   messageDesc(file_shipkeep_agent_v1_actions, 41);
 
 /**
- * Upgrade the control plane containers. Accepted only by the agent of the control-plane node.
+ * Upgrade the control plane. Accepted only by the agent of its machine, which downloads the bundle of the
+ * version from GitHub, checks its signature, and hands it to the machine's own upgrade service (ADR 0028).
+ * The control plane is stopped meanwhile: the action is delivered again once it is back.
  *
  * @generated from message shipkeep.agent.v1.UpgradeControlPlane
  */
@@ -1944,13 +1946,15 @@ export type UpgradeControlPlane = Message<"shipkeep.agent.v1.UpgradeControlPlane
   version: string;
 
   /**
-   * Image references pinned by digest, keyed by component (api, postgres, registry, victorialogs, victoriametrics).
+   * Always empty: the signed bundle names its images, by digest. An agent refuses any.
    *
    * @generated from field: map<string, string> image_refs = 2;
    */
   imageRefs: { [key: string]: string };
 
   /**
+   * Of `shipkeep-control-plane_<version>.tar.gz`.
+   *
    * @generated from field: shipkeep.agent.v1.CosignBundle cosign_bundle = 3;
    */
   cosignBundle?: CosignBundle | undefined;
