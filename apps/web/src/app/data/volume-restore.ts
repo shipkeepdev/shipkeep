@@ -26,7 +26,7 @@ import { runsApplications } from '../fleet/fleet-api';
 import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
 
-import { backupState } from './backup-view';
+import { ago, backupState } from './backup-view';
 import { isRestorable } from './restore-view';
 import { type VolumeBackup, VolumeApi } from './volume-api';
 import { restoreRequest, volumeRefusalOf } from './volume-backup-view';
@@ -187,6 +187,30 @@ export interface RestoredApplication {
                   (click)="backUp(m.backUp)"
                 >
                   {{ 'Back up now' | t }}
+                </button>
+              }
+            </div>
+          }
+          @if (last(); as l) {
+            <div
+              class="flex flex-wrap items-center gap-2.5 text-[12.5px] text-pretty text-fg3"
+              role="status"
+            >
+              @if (l.waits; as why) {
+                <span>{{ why.t | t: why.values }}</span>
+              } @else {
+                <ul class="m-0 flex min-w-[180px] flex-1 list-none flex-col gap-1 p-0">
+                  @for (text of l.texts; track $index) {
+                    <li>{{ text.t | t: text.values }}</li>
+                  }
+                </ul>
+                <button
+                  type="button"
+                  class="btn btn-xs"
+                  [disabled]="busy()"
+                  (click)="backUp(l.names)"
+                >
+                  {{ (l.names.length === 1 ? 'Back it up first' : 'Back them up first') | t }}
                 </button>
               }
             </div>
@@ -364,6 +388,37 @@ export class VolumeRestore {
           };
     },
   );
+  /**
+   * The volumes whose data is replaced, with the age of the last good backup of each: what the app
+   * wrote since is in none, so one more is offered first. Null when their server can copy nothing,
+   * and while a move lacks a backup, which it asks for itself.
+   */
+  protected readonly last = computed(() => {
+    if (this.source() !== 'answers' || this.missing()) return null;
+    const chosen = this.chosen();
+    const replaced = this.volumes().filter(({ name }) => chosen.get(name));
+    if (!replaced.length) return null;
+    const going = replaced.map(({ name }) => name).filter((name) => this.going().has(name));
+    const waits: Text = this.moves()
+      ? {
+          t: 'A backup of {volumes} is under way. The app can move once it has ended.',
+          values: { volumes: going.join(', ') },
+        }
+      : { t: 'A backup is under way. The restore can be asked once it has ended.' };
+    return {
+      names: replaced.map(({ name }) => name),
+      waits: going.length ? waits : null,
+      texts: replaced.map(({ id, name: volume }): Text => {
+        const good = this.backups()?.get(id)?.at(0);
+        if (!good) return { t: '{volume} was never backed up.', values: { volume } };
+        const age = ago(good.endedAt ?? good.createdAt);
+        return {
+          t: 'Last good backup of {volume}: {age}.',
+          values: { volume, age: this.i18n.t(age.t, age.values) },
+        };
+      }),
+    };
+  });
   protected readonly facts = computed((): readonly Text[] => {
     const { running } = this.application();
     const target = this.others().find(({ id }) => id === this.serverId());
@@ -399,6 +454,7 @@ export class VolumeRestore {
     () =>
       !this.busy() &&
       this.typed() === this.application().name &&
+      !this.last()?.waits &&
       this.wanted().request !== null &&
       (!this.moves() || this.serverId() !== ''),
   );
@@ -445,7 +501,10 @@ export class VolumeRestore {
     this.picked.update((picked) => new Map(picked).set(name, backupId));
   }
 
-  /** Makes the backups that a move lacks, each as its configuration says; they are then chosen. */
+  /**
+   * Makes the backups that a move lacks, or the last ones of what is replaced, each as its
+   * configuration says. A move takes the latest of those nobody chose one for.
+   */
   protected async backUp(names: readonly string[]): Promise<void> {
     const ids = this.volumes().flatMap(({ id, name }) => (names.includes(name) ? [id] : []));
     this.refusal.set(null);

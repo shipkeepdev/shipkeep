@@ -281,6 +281,14 @@ export const FR: Readonly<Record<string, string>> = {
   'The agent of its server is too old for this backup. Upgrade it on the Servers page, then try again.':
     "L'agent de son serveur est trop ancien pour cette sauvegarde. Mettez-le à jour depuis la page Serveurs, puis réessayez.",
   'The backup failed.': 'La sauvegarde a échoué.',
+  'Last good backup of {volume}: {age}.': 'Dernière sauvegarde réussie de {volume} : {age}.',
+  '{volume} was never backed up.': "{volume} n'a jamais été sauvegardé.",
+  'Back them up first': "Les sauvegarder d'abord",
+  'The last backup failed.': 'La dernière sauvegarde a échoué.',
+  'A backup is under way. The files can be deleted once it has ended.':
+    "Une sauvegarde est en cours. Les fichiers peuvent être supprimés une fois qu'elle est terminée.",
+  'Its files are deleted from {server} for good. Its last good backup is from {age}: what was written since is lost.':
+    'Ses fichiers sont supprimés de {server} pour de bon. Sa dernière sauvegarde réussie date de {age} : ce qui a été écrit depuis est perdu.',
   'The previous backup was still under way.': 'La sauvegarde précédente était encore en cours.',
   'The database was not running.': 'La base ne tournait pas.',
   'The server that holds the data of this database was removed.':
@@ -456,7 +464,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Only the first 200 databases are listed, by name.':
     'Seules les 200 premières bases sont listées, par nom.',
   'The databases could not be read': "Les bases n'ont pas pu être lues",
-  'No database yet': 'Aucune base pour le moment',
+  'The volumes could not be read': "Les volumes n'ont pas pu être lus",
+  'Nothing to back up yet': 'Rien à sauvegarder pour le moment',
   '{n} late': '{n} en retard',
   '{n} to schedule': '{n} à planifier',
   '{n} to come': '{n} à venir',
@@ -492,6 +501,9 @@ export const FR: Readonly<Record<string, string>> = {
   '{place} · not backed up': '{place} · non sauvegardée',
   'Other databases with a late backup: {n}': 'Autres bases avec une sauvegarde en retard : {n}',
   'The Databases page shows the age of each': "La page Bases de données donne l'âge de chacune",
+  'Other volumes with a late backup: {n}': 'Autres volumes avec une sauvegarde en retard : {n}',
+  'Each app shows the age of its own under Persistent storage':
+    "Chaque application donne l'âge des siennes dans Stockage persistant",
   'New database': 'Nouvelle base de données',
   'New environment name': 'Nom du nouvel environnement',
   'New owner': 'Nouveau propriétaire',
@@ -2510,8 +2522,17 @@ export const FR: Readonly<Record<string, string>> = {
     'Seul un propriétaire peut supprimer l’organisation.',
   'Delete this organization?': 'Supprimer cette organisation ?',
   'The organization’s slug': 'Le slug de l’organisation',
-  'Its projects, applications, secrets, images, logs, metrics and audit log are erased with it. Type its slug to confirm:':
-    'Ses projets, applications, secrets, images, logs, métriques et journal d’audit sont effacés avec elle. Saisissez son slug pour confirmer :',
+  'Its projects, applications, secrets, images, logs, metrics and audit log are erased with it.':
+    'Ses projets, applications, secrets, images, logs, métriques et journal d’audit sont effacés avec elle.',
+  'Type its slug to confirm:': 'Saisissez son slug pour confirmer :',
+  'Reading its backup storages…': 'Lecture de ses stockages de sauvegarde…',
+  'Its backup storages could not be read. If it has one, the backups stay in its bucket, and once the organization is erased, only its recovery key opens them.':
+    'Ses stockages de sauvegarde n’ont pas pu être lus. Si elle en a un, les sauvegardes restent dans son bucket, et une fois l’organisation effacée, seule sa clé de récupération les ouvre.',
+  'Its backups stay in the buckets of these storages. Once the organization is erased, only the recovery key of each storage opens them:':
+    'Ses sauvegardes restent dans les buckets de ces stockages. Une fois l’organisation effacée, seule la clé de récupération de chaque stockage les ouvre :',
+  'Backup storages': 'Stockages de sauvegarde',
+  'Each key was shown once, when its storage was added. Without it, these backups are lost for good.':
+    'Chaque clé a été affichée une seule fois, à l’ajout de son stockage. Sans elle, ces sauvegardes sont perdues pour de bon.',
   'Remove its server first: its applications keep running on it.':
     'Retirez d’abord son serveur : ses applications continuent d’y tourner.',
   'Remove its {n} servers first: their applications keep running on them.':
