@@ -1,14 +1,39 @@
 import { create } from '@bufbuild/protobuf';
-import { ActionUpdateSchema, OperationState } from '@shipkeep/proto-ts';
+import {
+  ActionResultSchema,
+  ActionUpdateSchema,
+  HealthCheckResultSchema,
+  OperationState,
+} from '@shipkeep/proto-ts';
 import { Client } from 'pg';
 
 import { auditLog } from '../../testing/audit-log';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
+import { JobQueue } from '../../platform/jobs/job-queue';
 import { AgentActions } from '../fleet/application/agent-actions';
 
 import { DeploymentPipeline } from './application/deployment-pipeline';
+import { DeploymentQueue } from './infrastructure/deployment-queue';
 import { DeploymentWorker } from './infrastructure/deployment-worker';
+
+/** What a server answers once it did what it was asked. */
+function answer(kind: string | undefined) {
+  if (kind === 'pullImage')
+    return create(ActionResultSchema, {
+      result: { case: 'imageDigest', value: `sha256:${'c'.repeat(64)}` },
+    });
+  if (kind === 'createContainer')
+    return create(ActionResultSchema, { result: { case: 'containerId', value: 'c'.repeat(64) } });
+  if (kind === 'healthCheck')
+    return create(ActionResultSchema, {
+      result: {
+        case: 'healthCheck',
+        value: create(HealthCheckResultSchema, { healthy: true, consecutiveSuccesses: 1 }),
+      },
+    });
+  return undefined;
+}
 
 /** PLAN M3.4c4c: a queued deployment gets its pipeline job and starts on a ready node. */
 describe('deployment pipeline with PostgreSQL and pg-boss', () => {
@@ -21,14 +46,35 @@ describe('deployment pipeline with PostgreSQL and pg-boss', () => {
       facts: {
         hostname: 'edge-run.example.com',
         architecture: 'amd64',
-        cpu_count: 2,
-        memory_bytes: 2 ** 32,
+        cpu_count: 16,
+        memory_bytes: 2 ** 36,
       },
     });
   });
   afterAll(async () => {
     await fixture.close();
   });
+
+  /** A new application and its first deployment, queued. Its image is pinned: no registry is asked. */
+  async function deployed(name: string, domains: string[] = []) {
+    const created = await fixture
+      .post(`${fixture.environment}/applications`, 'owner', {
+        config: {
+          version: 1,
+          name,
+          build: { type: 'image', image: `ghcr.io/acme/billing@sha256:${'c'.repeat(64)}` },
+          run: { port: 3000 },
+          ...(domains.length ? { domains } : {}),
+        },
+      })
+      .expect(201);
+    const application = `${fixture.environment}/applications/${(created.body as { id: string }).id}`;
+    const queued = await fixture.post(`${application}/deployments`, 'owner', {}).expect(201);
+    return {
+      application,
+      deploymentId: (queued.body as { deployment: { id: string } }).deployment.id,
+    };
+  }
 
   it('commits the run with the deployment and enqueues the first agent actions', async () => {
     const application = await fixture
@@ -279,6 +325,110 @@ describe('deployment pipeline with PostgreSQL and pg-boss', () => {
     } finally {
       await admin.end();
     }
+  });
+
+  // Issue #486, through pg-boss itself: the database fails from before the first agent action, until the
+  // job has used all its retries, and the control plane starts again.
+  it('resumes at a restart a deployment whose job used all its retries before any action', async () => {
+    const { deploymentId } = await deployed('exhausted-api');
+    const admin = new Client({ connectionString: fixture.databaseUrl });
+    await admin.connect();
+    const jobs = async () =>
+      (
+        await admin.query<{ state: string; retry_count: number }>(
+          "SELECT state, retry_count FROM shipkeep_jobs.job WHERE name = 'deployment-run' AND singleton_key = $1 ORDER BY created_on",
+          [deploymentId],
+        )
+      ).rows;
+    const issued = async () =>
+      (await admin.query('SELECT 1 FROM agent_actions WHERE deployment_id = $1', [deploymentId]))
+        .rowCount;
+    const queue = fixture.app.get(JobQueue);
+    const worker = fixture.app.get(DeploymentWorker);
+    const pipeline = fixture.app.get(DeploymentPipeline);
+    try {
+      // The other tests' jobs leave the queue, and this one's retries come at once.
+      await admin.query(
+        "DELETE FROM shipkeep_jobs.job WHERE name = 'deployment-run' AND singleton_key <> $1",
+        [deploymentId],
+      );
+      await admin.query(
+        "UPDATE shipkeep_jobs.job SET retry_limit = 2, retry_delay = 0, retry_backoff = false WHERE name = 'deployment-run'",
+      );
+      const down = () => Promise.reject(new Error('the database does not answer'));
+      const run = vi.spyOn(pipeline, 'run').mockImplementation(down);
+      // Neither the run nor the job that would replace it can be written.
+      const wake = vi.spyOn(fixture.app.get(DeploymentQueue), 'wake').mockImplementation(down);
+      await worker.start();
+      await expect
+        .poll(jobs, { timeout: 30_000, interval: 250 })
+        .toEqual([{ state: 'failed', retry_count: 2 }]);
+      expect(run).toHaveBeenCalledTimes(3);
+      expect(await issued()).toBe(0);
+      await queue.offWork('deployment-run');
+      worker.onModuleDestroy();
+      run.mockRestore();
+      wake.mockRestore();
+
+      // The control plane starts again, with a database that answers.
+      await worker.start();
+      await expect.poll(issued, { timeout: 30_000, interval: 250 }).toBe(1);
+    } finally {
+      vi.restoreAllMocks();
+      await queue.offWork('deployment-run');
+      worker.onModuleDestroy();
+      await admin.end();
+    }
+  }, 90_000);
+
+  // Issue #485: the same as a deployment that fails, for one that somebody cancels.
+  it('puts the previous domains back when a deployment that changes them is cancelled', async () => {
+    const { application, deploymentId: first } = await deployed('renamed-api', ['old.example.com']);
+    const actions = fixture.app.get(AgentActions);
+    const pipeline = fixture.app.get(DeploymentPipeline);
+    const identity = { organizationId: fixture.organizationId, nodeId, serial: '' };
+    /** The server does what it is asked; answers the hostnames of each route it was given. */
+    const serve = async (deploymentId: string, until?: string) => {
+      const routes: string[][] = [];
+      for (let round = 0; round < 20; round++) {
+        const outcome = await pipeline.run(fixture.organizationId, deploymentId);
+        for (const request of await actions.deliverable(identity, new Set())) {
+          if (!request.idempotencyKey.startsWith(`d:${deploymentId}:`)) continue;
+          if (request.action.case === 'upsertRoute')
+            routes.push([...(request.action.value.route?.hosts ?? [])]);
+          await actions.record(
+            identity,
+            create(ActionUpdateSchema, {
+              actionId: request.actionId,
+              state: OperationState.SUCCEEDED,
+              result: answer(request.action.case),
+            }),
+          );
+          if (until === request.action.case) return routes;
+        }
+        if (outcome === 'done') return routes;
+      }
+      throw new Error('the deployment did not end');
+    };
+    expect(await serve(first)).toEqual([['old.example.com']]);
+    const shown = (await fixture.get(application, 'owner').expect(200)).body as {
+      config: object;
+      configSha: string;
+    };
+    await fixture
+      .post(`${application}/config`, 'owner', {
+        config: { ...shown.config, domains: ['new.example.com'] },
+        expectedConfigSha: shown.configSha,
+      })
+      .expect(200);
+    const queued = await fixture.post(`${application}/deployments`, 'owner', {}).expect(201);
+    const second = (queued.body as { deployment: { id: string } }).deployment.id;
+    // The server routes the new name, and somebody cancels before the deployment goes on.
+    expect(await serve(second, 'upsertRoute')).toEqual([['new.example.com']]);
+    await fixture.post(`${application}/deployments/${second}/cancel`, 'owner', {}).expect(200);
+    expect(await serve(second)).toEqual([['old.example.com']]);
+    const ended = await fixture.get(`${application}/deployments/${second}`, 'owner').expect(200);
+    expect(ended.body).toMatchObject({ state: 'cancelled' });
   });
 
   it('places on the ready node when another node has reported no capacity', async () => {
