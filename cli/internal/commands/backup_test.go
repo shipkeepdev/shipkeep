@@ -27,6 +27,9 @@ func backupArgs(command string, extra ...string) []string {
 	return append(append(args, targetArgs()...), extra...)
 }
 
+// refusal is an answer of 409.
+type refusal map[string]any
+
 // backupServer has one database, whose own answer carries `standing`, and answers the rest from
 // `routes`: a list of answers, the last one again and again.
 func backupServer(t *testing.T, standing map[string]any, routes map[string][]any) *harness {
@@ -39,6 +42,10 @@ func backupServer(t *testing.T, standing map[string]any, routes map[string][]any
 		if answers, ok := routes[call]; ok {
 			given := answers[min(asked[call], len(answers)-1)]
 			asked[call]++
+			if problem, ok := given.(refusal); ok {
+				answer(w, http.StatusConflict, problem)
+				return
+			}
 			if given == nil {
 				w.WriteHeader(http.StatusNoContent)
 				return
