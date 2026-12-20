@@ -59,6 +59,8 @@ model Organization {
   deletionRequestedAt  DateTime?            @map("deletion_requested_at") @db.Timestamptz(6)
   /// When a `deleting` organization is purged; set exactly when `deletionRequestedAt` is.
   purgeAt              DateTime?            @map("purge_at") @db.Timestamptz(6)
+  /// When its purge began, past cancelling (#864).
+  purgeStartedAt       DateTime?            @map("purge_started_at") @db.Timestamptz(6)
   /// When its owners last exported it: one export an hour (#710).
   exportedAt           DateTime?            @map("exported_at") @db.Timestamptz(6)
   createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
