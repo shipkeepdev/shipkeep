@@ -384,6 +384,9 @@ describe('managed databases in Chromium', () => {
             attempt: 1,
             uploadId: 'upload-fixture',
             secretEnc: Buffer.from('fake'),
+            cpuMillis: 1000,
+            memoryBytes: 2n ** 30n,
+            diskBytes: 10n * 2n ** 30n,
             partSizeBytes: 16 * 2 ** 20,
             sizeBytes: BigInt(2 * GIB),
             sha256: 'a'.repeat(64),
@@ -411,6 +414,7 @@ describe('managed databases in Chromium', () => {
         await dialog.getByText('its archive stays in the bucket atelier-nord-backups').waitFor();
         await readable(page);
         await dialog.getByRole('textbox', { name: 'Database name' }).fill(name);
+        await dialog.locator('button[type=submit]:enabled').waitFor();
         await page.keyboard.press('Enter');
         await dialog.waitFor({ state: 'detached' });
       };

@@ -11,12 +11,7 @@ import type {
 } from '../../confirmations/application/ports';
 import type { ConfirmationRequest } from '../../confirmations/domain/confirmation-token';
 import { DatabaseApplications } from '../../deployments/application/database-applications';
-import {
-  PIPELINE_STORE,
-  type PipelineStore,
-  VOLUME_COPIES,
-  type VolumeCopies,
-} from '../../deployments/application/ports';
+import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
 import { observedStatus } from '../../fleet/domain/node';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import {
@@ -24,11 +19,12 @@ import {
   type ResourceSecurityContext as SecurityContext,
 } from '../../identity/application/resource-security-context';
 import { TenantAccess } from '../../organizations/application/tenant-access';
-import { ask, type DatabaseTarget } from '../domain/database';
+import { ask, databaseBusy, type DatabaseTarget } from '../domain/database';
 import { assertDeletable } from '../domain/database-deletion';
 
 import { databaseDeleted } from './database-runs';
 import {
+  beingReplaced,
   DATABASE_STORE,
   DATABASE_TRANSACTION,
   DATABASE_WAKER,
@@ -50,7 +46,6 @@ export class DatabaseDeletion implements ConfirmationTargetResolver, OnModuleIni
     @Inject(DATABASE_TRANSACTION) private readonly transaction: DatabaseTransaction,
     @Inject(DATABASE_WAKER) private readonly waker: DatabaseWaker,
     @Inject(PIPELINE_STORE) private readonly pipeline: PipelineStore,
-    @Inject(VOLUME_COPIES) private readonly copies: VolumeCopies,
     private readonly applications: DatabaseApplications,
     private readonly accounts: AccountMutationAuthority,
     private readonly access: TenantAccess,
@@ -62,6 +57,8 @@ export class DatabaseDeletion implements ConfirmationTargetResolver, OnModuleIni
 
   onModuleInit(): void {
     this.targets.register('database.delete', this);
+    // The same name is typed for a restore in its place (DatabaseRestores).
+    this.targets.register('database.restore', this);
   }
 
   /** Called inside the requester's tenant transaction: the name to type is the database's. */
@@ -96,9 +93,12 @@ export class DatabaseDeletion implements ConfirmationTargetResolver, OnModuleIni
         return this.transaction.runTenant(organizationId, async () => {
           // No application is placed beside it meanwhile: placement reads its state after this.
           await this.pipeline.lockPlacement(organizationId);
+          // Nor does a backup of it start.
+          await this.store.lock(id);
           const stored = await this.store.find(target, id);
           if (!stored) throw new NotFoundError('database');
           const { database, place } = stored;
+          if (beingReplaced(stored)) throw databaseBusy(database.state);
           const state = ask(database.state, 'delete');
           const now = clock();
           const node = (await this.pipeline.nodes(organizationId)).find(
@@ -106,7 +106,7 @@ export class DatabaseDeletion implements ConfirmationTargetResolver, OnModuleIni
           );
           assertDeletable({
             applications: await this.applications.using(database),
-            copying: await this.copies.copying(organizationId, place.nodeId, place.volume, now),
+            copying: await this.store.copying(id),
             server: place.nodeRemoved
               ? undefined
               : {

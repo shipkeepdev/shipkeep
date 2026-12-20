@@ -113,6 +113,10 @@ export class BackupUploads implements OnModuleInit {
     const { signal } = fence;
     const place = await this.place(operation);
     if (!place) return { failure: 'target_removed' };
+    /** Whether the storage only failed to answer, and is still given time to. */
+    const again = (error: unknown) =>
+      !refused(error) &&
+      (Date.now() - createdAt.getTime() < COMPLETION_PATIENCE_MS || !fence.inTime());
     try {
       const parts = await this.storage.parts(place, intent.uploadId, signal);
       if (parts) {
@@ -123,13 +127,13 @@ export class BackupUploads implements OnModuleInit {
       if ((await this.storage.size(place, signal)) !== intent.sizeBytes)
         return { failure: 'archive_mismatch' };
     } catch (error: unknown) {
-      const waited = Date.now() - createdAt.getTime();
-      if (!refused(error) && (waited < COMPLETION_PATIENCE_MS || !fence.inTime())) throw error;
+      if (again(error)) throw error;
       return { failure: failureOf(error) };
     }
-    // An upload whose first answer was lost was started twice. Its stray costs no one a backup.
+    // An upload whose first answer was lost was started twice. Its stray costs no one a backup, which is
+    // there, whole: past that time, the storage is left with it.
     await this.abortAll(place, signal).catch((error: unknown) => {
-      if (!refused(error)) throw error;
+      if (again(error)) throw error;
     });
     return { completed: true };
   }

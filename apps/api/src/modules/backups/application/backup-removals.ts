@@ -15,6 +15,8 @@ import {
   type BackupStore,
   type BackupTargetStore,
   type BackupWaker,
+  RESTORE_STORE,
+  type RestoreStore,
 } from './ports';
 
 /** The most backups one success removes. The next success removes the others. */
@@ -32,6 +34,7 @@ export class BackupRemovals {
     @Inject(BACKUP_SCHEDULE_STORE) private readonly schedules: BackupScheduleStore,
     @Inject(BACKUP_TARGET_STORE) private readonly targets: BackupTargetStore,
     @Inject(BACKUP_WAKER) private readonly waker: BackupWaker,
+    @Inject(RESTORE_STORE) private readonly restores: Pick<RestoreStore, 'reads'>,
     private readonly operations: ExternalOperations,
     private readonly events: DomainEventBus,
   ) {}
@@ -40,13 +43,17 @@ export class BackupRemovals {
    * Keeps the latest good backups of a schedule, as many as it says. Only when another one has just
    * succeeded: nothing is removed while backups fail, nor when the schedule changes. That one is
    * among those kept, so the last good backup of the database never goes, nor does one that a
-   * person asked for.
+   * person asked for. One that a restore reads stays until the next success.
    */
   async retain(scheduleId: string, now: Date): Promise<void> {
     const schedule = await this.schedules.find(scheduleId);
     if (!schedule) return;
-    for (const old of await this.store.beyond(scheduleId, schedule.keep, MAX_AT_ONCE))
+    for (const old of await this.store.beyond(scheduleId, schedule.keep, MAX_AT_ONCE)) {
+      // A restore locks its backup before it is recorded: from here on, none starts.
+      await this.store.lock(old.id);
+      if (await this.restores.reads(old.id)) continue;
       await this.remove(old, SYSTEM_ACTOR, now, { reason: 'retention', keep: schedule.keep });
+    }
   }
 
   /**

@@ -205,6 +205,40 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
     expect(texts()[0]).not.toContain('c'.repeat(64));
     expect(texts()[0]).toContain('"objectKey":"a/b"');
   });
+
+  it('and so does the key of a restore, which an expired one is not sent again for', async () => {
+    const identity = 'AGE-SECRET-KEY-PQ-1FAKE';
+    const line = `shipkeep-backup 1 ${ACTION} postgresql-18 ${'c'.repeat(64)}`;
+    const restore = {
+      ...record,
+      kind: 'restoreDatabase',
+      payload: toBinary(
+        ActionRequestSchema,
+        create(ActionRequestSchema, {
+          action: {
+            case: 'restoreDatabase',
+            value: {
+              containerId: 'sk-billing-db',
+              database: 'app',
+              s3Target: { objectKey: 'a/b', identity, firstLine: line },
+            },
+          },
+        }),
+      ),
+    } as unknown as AgentActionRecord;
+    const { actions, texts } = queue([{ ...restore, state: 'expired' }], restore);
+    await actions.expireOverdue(ORG, NODE, new Date());
+    await actions.record(
+      { organizationId: ORG, nodeId: NODE, serial: '01' },
+      create(ActionUpdateSchema, { actionId: ACTION, state: OperationState.SUCCEEDED }),
+    );
+    expect(texts()).toHaveLength(2);
+    for (const text of texts()) {
+      expect(text).not.toContain(identity);
+      expect(text).not.toContain('c'.repeat(64));
+      expect(text).toContain('"objectKey":"a/b"');
+    }
+  });
 });
 
 describe('AgentActions.record', () => {

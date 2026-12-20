@@ -2,19 +2,9 @@ import { randomBytes } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
 import { ConflictError, createEvent, NotFoundError, type Permission } from '@shipkeep/domain';
-import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
-import {
-  PIPELINE_STORE,
-  type PipelineStore,
-  PRIVATE_ADDRESS_STORE,
-  type PrivateAddressStore,
-} from '../../deployments/application/ports';
-import { WorkloadNetworks } from '../../deployments/application/workload-networks';
-import { type NodeView, schedulableNodes } from '../../deployments/domain/placement';
-import { onNetwork } from '../../deployments/domain/private-addresses';
-import { dockerVolumeName } from '../../deployments/domain/volumes';
+import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import {
   resourceActor,
@@ -25,22 +15,22 @@ import {
   agentsWithoutDatabases,
   ask,
   copyRunning,
+  databaseBusy,
   type Database,
-  databaseContainer,
   type DatabaseOperation,
   type DatabaseRequest,
   type DatabaseTarget,
-  ENGINE_LOGIN,
   newDatabase,
   newerImage,
   newPassword,
   nextLogin,
   runsDatabases,
-  VOLUME_NAME,
 } from '../domain/database';
-import { placeDatabase } from '../domain/database-placement';
 
+import { DatabaseCreation } from './database-creation';
+import { DatabaseRestores } from './database-restores';
 import {
+  beingReplaced,
   DATABASE_LOGINS,
   DATABASE_STORE,
   DATABASE_TRANSACTION,
@@ -51,6 +41,7 @@ import {
   type DatabaseTransaction,
   type DatabaseWaker,
   type StoredDatabase,
+  unrestored,
 } from './ports';
 
 /** A database as it is read: with its address, which it keeps for its whole life, and its backups. */
@@ -72,8 +63,8 @@ export class DatabaseCommands {
     @Inject(DATABASE_TRANSACTION) private readonly transaction: DatabaseTransaction,
     @Inject(DATABASE_WAKER) private readonly waker: DatabaseWaker,
     @Inject(PIPELINE_STORE) private readonly pipeline: PipelineStore,
-    @Inject(PRIVATE_ADDRESS_STORE) private readonly zones: PrivateAddressStore,
-    private readonly networks: WorkloadNetworks,
+    private readonly creation: DatabaseCreation,
+    private readonly restores: DatabaseRestores,
     private readonly accounts: AccountMutationAuthority,
     private readonly access: TenantAccess,
     private readonly events: DomainEventBus,
@@ -90,84 +81,18 @@ export class DatabaseCommands {
     clock = () => new Date(),
   ): Promise<DatabaseView> {
     const described = newDatabase(request);
+    const { serverId } = request;
     return this.scoped(context, 'deploy.run', target, async () => {
-      const { organizationId } = target;
-      const id = uuidv7();
-      // One placement at a time per organization (SPEC 6), then the lock of renames: the address
-      // given here is the one the environment keeps.
-      await this.pipeline.lockPlacement(organizationId);
-      await this.zones.lock(organizationId);
-      const zone = await this.pipeline.zone(target.environmentId);
-      if (zone === undefined) throw WITHOUT_ADDRESS();
-      const now = clock();
-      const nodes = await this.pipeline.nodes(organizationId);
-      const networks = await this.networks.choose({ ...target, id }, nodes);
-      const load = await this.pipeline.load(organizationId);
-      const byName = new Map(nodes.map((node) => [node.name, node]));
-      const given = nodes.find((node) => node.id === request.serverId);
-      if (request.serverId !== undefined && !given) throw new NotFoundError('node');
-      const server = byName.get(
-        placeDatabase(
-          { id, ...described },
-          schedulableNodes(nodes, load, now).map((node) => ({
-            ...onNetwork(node, networks.get(byName.get(node.name)?.id ?? '')),
-            runsDatabases: runsDatabases(byName.get(node.name)?.facts['agent_version']),
-          })),
-          given?.name,
-        ),
-      ) as NodeView;
-
-      const database: Database = {
-        ...target,
-        ...described,
-        id,
-        state: 'creating',
-        failure: null,
-        operation: 1,
-        operationAt: now,
-        previousImage: null,
-        updateFailure: null,
-        rotationCuts: false,
-        rotationFailure: null,
-        rotationProblem: null,
-        createdAt: now,
-        updatedAt: now,
-      };
-      const place = {
-        allocationId: uuidv7(),
-        nodeId: server.id,
-        nodeName: server.name,
-        nodeRemoved: false,
-        container: databaseContainer(database),
-        volume: dockerVolumeName(id, VOLUME_NAME),
-        volumeMade: false,
-      };
-      await this.store.create(database, place);
-      await this.logins.add(
-        { ...target, databaseId: id },
-        ENGINE_LOGIN,
-        newPassword(randomBytes(32)),
-        now,
-      );
-      await this.networks.give(
-        { ...target, id },
-        [{ id: place.allocationId, nodeId: server.id }],
-        networks,
-      );
-      await this.publish('created', context, database, now, {
-        engine: database.engine,
-        major: database.major,
-        nodeId: server.id,
-      });
-      await this.waker.wake(organizationId, id);
-      const volume = { usedBytes: null, measuredAt: null };
-      return view({ database, place, observed: null, volume }, zone);
+      const server = serverId === undefined ? {} : { serverId };
+      const created = await this.creation.create(context, target, described, server, clock);
+      return databaseView(created.stored, created.zone);
     });
   }
 
   /**
    * Starts, stops, restarts or updates a database; its server does it after this answers. An update
-   * replaces its container with the catalogue's newer image of the same major.
+   * replaces its container with the catalogue's newer image of the same major. Starting one whose
+   * restore failed restores it again.
    */
   operate(
     context: SecurityContext,
@@ -178,8 +103,10 @@ export class DatabaseCommands {
   ): Promise<DatabaseView> {
     return this.scoped(context, 'deploy.run', target, async () => {
       await this.store.lock(id);
-      const { database, place } = await this.found(target, id);
-      const state = ask(database.state, operation);
+      const stored = await this.found(target, id);
+      const { database, place } = stored;
+      if (beingReplaced(stored)) throw databaseBusy(database.state);
+      const state = ask(database.state, operation, unrestored(stored));
       if (place.nodeRemoved) throw SERVER_REMOVED();
       if (await this.store.copying(id)) throw copyRunning();
       if (operation !== 'stop') await this.assertAgent(target.organizationId, place.nodeId);
@@ -193,9 +120,12 @@ export class DatabaseCommands {
       };
       // Another operation came first: what it left is read again and refused as such.
       if (!(await this.store.move(database, next, now))) ask(state, operation);
-      await this.publish(`${operation}_requested`, context, database, now, {
+      const again = state === 'restoring' ? await this.restores.again(stored, now) : {};
+      const what = state === 'restoring' ? 'restore' : operation;
+      await this.publish(`${what}_requested`, context, database, now, {
         from: database.state,
         ...(image === null ? {} : { fromImage: database.image, toImage: image }),
+        ...again,
       });
       await this.waker.wake(target.organizationId, id);
       return this.found(target, id);
@@ -215,7 +145,11 @@ export class DatabaseCommands {
     now = new Date(),
   ): Promise<DatabaseView> {
     return this.scoped(context, 'deploy.run', target, async () => {
-      const { database, place } = await this.found(target, id);
+      // A restore in place gives the new volume the logins there are: none changes meanwhile.
+      await this.store.lock(id);
+      const stored = await this.found(target, id);
+      const { database, place } = stored;
+      if (beingReplaced(stored)) throw databaseBusy(database.state);
       const state = ask(database.state, 'rotate');
       if (place.nodeRemoved) throw SERVER_REMOVED();
       await this.assertAgent(target.organizationId, place.nodeId);
@@ -254,7 +188,7 @@ export class DatabaseCommands {
       const zone = await this.pipeline.zone(target.environmentId);
       const databases = await this.store.list(target);
       const backups = await this.store.backups(databases.map(({ database }) => database.id));
-      return databases.map((stored) => view(stored, zone, backups.get(stored.database.id)));
+      return databases.map((stored) => databaseView(stored, zone, backups.get(stored.database.id)));
     });
   }
 
@@ -262,7 +196,7 @@ export class DatabaseCommands {
     const stored = await this.store.find(target, id);
     if (!stored) throw new NotFoundError('database');
     const zone = await this.pipeline.zone(target.environmentId);
-    return view(stored, zone, (await this.store.backups([id])).get(id));
+    return databaseView(stored, zone, (await this.store.backups([id])).get(id));
   }
 
   /** An agent older than the one that created it, after a restore for example, is asked nothing. */
@@ -291,7 +225,7 @@ export class DatabaseCommands {
   }
 
   private publish(
-    what: 'created' | `${DatabaseOperation}_requested`,
+    what: `${DatabaseOperation | 'restore'}_requested`,
     context: SecurityContext,
     database: Database,
     now: Date,
@@ -317,7 +251,7 @@ export class DatabaseCommands {
 }
 
 /** The environment keeps the names of its zone while it holds a database. */
-export function view(
+export function databaseView(
   stored: StoredDatabase,
   zone: string | undefined,
   backup: DatabaseBackups = { lastSucceededAt: null, underway: false, schedule: null },
@@ -325,11 +259,6 @@ export function view(
   return { ...stored, address: `${stored.database.name}.${zone ?? 'internal'}`, backup };
 }
 
-const WITHOUT_ADDRESS = () =>
-  new ConflictError(
-    'environment_without_address',
-    "A database is reached at <database>.<environment>.<project>.internal, and the name of this environment or its project's slug cannot be part of an address: each starts with a letter and has at most 40 lowercase letters, digits and hyphens. Rename it, then create the database.",
-  );
 const UP_TO_DATE = () =>
   new ConflictError(
     'database_up_to_date',

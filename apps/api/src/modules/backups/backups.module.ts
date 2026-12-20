@@ -19,6 +19,7 @@ import { BackupCommands } from './application/backup-commands';
 import { BackupConfirmation } from './application/backup-confirmation';
 import { BackupRemovals } from './application/backup-removals';
 import { BackupRequests } from './application/backup-requests';
+import { BackupRestores } from './application/backup-restores';
 import { BackupRuns } from './application/backup-runs';
 import { BackupSchedules } from './application/backup-schedules';
 import { BackupSigner } from './application/backup-signer';
@@ -36,6 +37,7 @@ import {
   BACKUP_TARGET_TESTER,
   BACKUP_TRANSACTION,
   BACKUP_WAKER,
+  RESTORE_STORE,
 } from './application/ports';
 import { generateBackupKeys } from './infrastructure/age-keys';
 import { BackupQueue } from './infrastructure/backup-queue';
@@ -45,6 +47,7 @@ import { BackupWorker } from './infrastructure/backup-worker';
 import { PrismaBackupScheduleStore } from './infrastructure/prisma-backup-schedule.store';
 import { PrismaBackupStore } from './infrastructure/prisma-backup.store';
 import { PrismaBackupTargetStore } from './infrastructure/prisma-backup-target.store';
+import { PrismaRestoreStore } from './infrastructure/prisma-restore.store';
 import { S3BackupStorage } from './infrastructure/s3-backup-storage';
 import { S3TargetTester } from './infrastructure/s3-target-tester';
 import { BackupController } from './interface/backup.controller';
@@ -56,14 +59,16 @@ export type BackupHttps = (timeoutMs?: number) => GuardedHttps;
 /** How long a storage has to put the parts of an archive together. */
 const COMPLETION_MS = 5 * 60_000;
 
-/** Backups of managed databases (ADR 0038, section 6): their targets, and how each one is made. */
+/**
+ * Backups of managed databases (ADR 0038, section 6): their targets, how each one is made, and how
+ * one is read back. What a restore does with it belongs to the module that owns the data.
+ */
 @Module({
   imports: [
     IdentityModule,
     TenantAccessModule,
     ConfirmationsModule,
     OperationsModule,
-    // A backup copies a stored database.
     ConnectionsModule,
     DeploymentsModule,
     FleetModule,
@@ -96,6 +101,8 @@ const COMPLETION_MS = 5 * 60_000;
     },
     BackupUploads,
     { provide: BACKUP_STORE, useClass: PrismaBackupStore },
+    { provide: RESTORE_STORE, useClass: PrismaRestoreStore },
+    BackupRestores,
     { provide: BACKUP_ACTIONS, useExisting: AgentActions },
     BackupQueue,
     { provide: BACKUP_WAKER, useExisting: BackupQueue },
@@ -115,6 +122,6 @@ const COMPLETION_MS = 5 * 60_000;
     { provide: BACKUP_KEY_GENERATOR, useValue: generateBackupKeys },
     { provide: BACKUP_TRANSACTION, useExisting: PrismaUnitOfWork },
   ],
-  exports: [BackupWorker, BackupScheduleWorker],
+  exports: [BackupWorker, BackupScheduleWorker, BACKUP_STORE, RESTORE_STORE, BackupRestores],
 })
 export class BackupsModule {}

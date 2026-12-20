@@ -1,6 +1,7 @@
 import { Secret } from '@shipkeep/domain';
 
 import {
+  acceptsConnections,
   ask,
   connectionString,
   databaseContainer,
@@ -39,11 +40,13 @@ describe('the operations of a database (ADR 0038)', () => {
     const busy = Array.from({ length: 6 }, () => 'database_busy');
     expect(table).toEqual({
       creating: busy,
+      restoring: busy,
       starting: busy,
       restarting: busy,
       stopping: busy,
       updating: busy,
       rotating: busy,
+      switching: busy,
       deleting: busy,
       running: ['database_running', 'stopping', 'restarting', 'updating', 'rotating', 'deleting'],
       // Its update would start it: that is asked first.
@@ -62,7 +65,18 @@ describe('the operations of a database (ADR 0038)', () => {
       DATABASE_STATES.filter(isUnderway)
         .filter((state) => state !== 'deleting')
         .map(outcomeOf),
-    ).toEqual(['running', 'running', 'running', 'stopped', 'running', 'running']);
+    ).toEqual([
+      ...['running', 'running', 'running', 'running', 'stopped'],
+      ...['running', 'running', 'running'],
+    ]);
+  });
+
+  it('never starts one that waits for its backup without it', () => {
+    for (const state of ['stopped', 'failed'] as const)
+      expect(ask(state, 'start', true)).toBe('restoring');
+    expect(ask('failed', 'stop', true)).toBe('stopping');
+    expect(ask('failed', 'delete', true)).toBe('deleting');
+    expect(acceptsConnections('restoring')).toBe(false);
   });
 });
 
@@ -107,12 +121,16 @@ describe('a new database', () => {
     expect(newDatabase({ name: 'old', engine: 'postgresql', major: '16' }).image).toMatch(
       /^postgres:16\./,
     );
+    for (const name of ['localhost-db', 'skills', 'ask-db'])
+      expect(newDatabase({ name, engine: 'postgresql' }).name).toBe(name);
   });
 
   it.each([
     [{ name: 'Billing' }, 'invalid_database_name'],
     [{ name: 'db; DROP' }, 'invalid_database_name'],
     [{ name: 'ab' }, 'invalid_database_name'],
+    [{ name: 'localhost' }, 'invalid_database_name'],
+    [{ name: 'sk-db' }, 'invalid_database_name'],
     [{ engine: 'mongodb' }, 'invalid_database_engine'],
     [{ major: '15' }, 'invalid_database_version'],
     [{ cpuMillis: 99 }, 'invalid_database_size'],

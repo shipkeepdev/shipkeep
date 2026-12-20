@@ -108,6 +108,9 @@ describe('the store of backups with PostgreSQL', () => {
       databaseName: 'orders-db',
       engine: 'postgresql',
       major: '18',
+      cpuMillis: 1000,
+      memoryBytes: 2 ** 30,
+      diskBytes: 10 * 2 ** 30,
       targetId,
       endpoint: 'https://s3.example.com',
       bucket: 'acme-backups',
@@ -199,8 +202,10 @@ describe('the store of backups with PostgreSQL', () => {
     for (const state of BACKUP_STATES.slice(0, 2)) {
       await store((each) => each.change(id, { state }, new Date()));
       expect(await copying(), state).toBe(true);
-      for (const operation of ['stop', 'restart']) {
-        const refused = await fixture.post(`${database}/${operation}`, 'owner', {}).expect(409);
+      for (const operation of ['stop', 'restart', 'delete']) {
+        // A deletion is refused before its confirmation is looked at.
+        const body = operation === 'delete' ? { confirmation: 'not-read' } : {};
+        const refused = await fixture.post(`${database}/${operation}`, 'owner', body).expect(409);
         expect(refused.body).toMatchObject({
           code: 'copy_running',
           detail: expect.stringMatching(

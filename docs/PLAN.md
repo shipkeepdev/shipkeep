@@ -63,28 +63,23 @@ The milestones below describe the whole MVP. The first stable version ships part
 
 **Releases:** `v0.1.0-beta.1` once steps 1 to 4 are merged, then `v0.1.0` once step 5 has passed on a real server, step 6 is merged, and step 7 is merged and accepted on a real server with a real bucket. Until then, betas carry step 7 as it lands. Each tag needs the maintainer's go-ahead.
 
-## Shipkeep Cloud
+## A control plane shared by many organizations
 
-A public, shared control plane at `cloud.shipkeep.dev`, free at first ([ADR 0037](adr/0037-shipkeep-cloud-shared-control-plane.md), [#618](https://github.com/shipkeepdev/shipkeep/issues/618)). The maintainer chose the model, the host and the prerequisites on 2026-12-17 and 2026-12-18. Sign-up opens at step 12, once every step before it is done.
+What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep-cloud-shared-control-plane.md), [#618](https://github.com/shipkeepdev/shipkeep/issues/618)). Every installation gets it, and each part is off until it is set. All of it is done but the last two lines. [OPERATIONS](OPERATIONS.md) says how to run one.
 
-| Step  | Work                                                                                                                                    | Issues     | Waits for                                               |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------- |
-| 1     | ADR 0037                                                                                                                                | #618       | The maintainer's review                                 |
-| 2     | The host: the partner's VPS, the control-plane-only installation, `cloud.shipkeep.dev`, no SMTP yet, so sign-up stays closed (ADR 0020) | #706       | The partner's confirmation; v0.1.0 step 5 can run there |
-| 3     | Operator commands: suspend and unsuspend, usage report, system audit, the `operator` actor                                              | #707       | Step 1                                                  |
-| 4     | Quotas per organization, with installation defaults and operator overrides                                                              | #621       | Step 3                                                  |
-| 5     | Abuse limits: organizations an account owns, new organizations per network                                                              | #708       | Step 4                                                  |
-| 6     | Account deletion, with a grace period and a purge that pseudonymizes the audit log, and account export                                  | #709       | Step 3                                                  |
-| 7     | Organization deletion, with a grace period and a purge of the registry, logs, metrics and database, and organization export             | #255, #710 | Step 6, whose purge function it reuses                  |
-| 8     | Terms of service, privacy policy and DPA: versioned acceptance                                                                          | #711       | The texts (the maintainer's)                            |
-| 9     | WireGuard ranges per organization, chosen from the first server's networks                                                              | #620       | Step 1                                                  |
-| 10    | The nightly backup timer and the restore drill                                                                                          | #712       | Step 2; the bucket's provider                           |
-| 11    | Monitoring hooks: component health and heartbeats; the external monitor, the status page and transactional email                        | #713, #714 | Step 2; the monitor, status page and email providers    |
-| 12    | The opening: the runbook complete, a full restore rehearsed on a scratch VPS, SMTP set                                                  | #715       | Steps 2 to 11                                           |
-| Later | Plans and billing                                                                                                                       | #622       | The opening                                             |
-| Later | Dedicated control planes, for customers who cannot accept a shared one                                                                  | #619       | Demand                                                  |
-
-Steps 3 to 11 are independent of one another unless the last column says otherwise. Step 9 lands before the opening even though v0.1.0 runs no private network: enrollment takes a range today, and a range never changes (ADR 0037, section 10).
+| Work                                                                                                                        | Issues     |
+| --------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| Operator commands: suspend and unsuspend, usage report, system audit, the `operator` actor                                  | #707       |
+| Quotas per organization, with installation defaults and operator overrides                                                  | #621       |
+| Abuse limits: organizations an account owns, new organizations per network                                                  | #708       |
+| Account deletion, with a grace period and a purge that pseudonymizes the audit log, and account export                      | #709       |
+| Organization deletion, with a grace period and a purge of the registry, logs, metrics and database, and organization export | #255, #710 |
+| Terms of service, privacy policy and DPA: versioned acceptance                                                              | #711       |
+| WireGuard ranges per organization, chosen from the first server's networks                                                  | #620       |
+| The nightly backup timer and the restore drill                                                                              | #712       |
+| Component health and heartbeats for an external monitor                                                                     | #713       |
+| Later: plans                                                                                                                | #622       |
+| Later: a control plane for one organization, for those who cannot accept a shared one                                       | #619       |
 
 ---
 
@@ -419,8 +414,8 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
 - [ ] **M5.3 Restore anywhere** (C + A + W, #230). Depends: M5.2
   - Restore into another node, a new database or volume; scheduled restore tests.
   - A restore in place goes into a new volume beside the old one, then switches, on a confirmation; the agent refuses a target that holds data (ADR 0038, which amends ADR 0013).
-  - [ ] **M5.3a** `RestoreDatabase` for PostgreSQL (**action**).
-  - [ ] **M5.3b** Restore into a new database on any server, and in place.
+  - [x] **M5.3a** `RestoreDatabase` for PostgreSQL (**action**).
+  - [x] **M5.3b** Restore into a new database on any server, and in place.
   - [ ] **M5.3c** Restores in the web and the CLI.
   - [ ] **M5.3d** `BackupVolume` and `RestoreVolume`, and moving an application with a volume (**action**).
   - [ ] **M5.3e** Weekly restore tests in scratch volumes (**action**).
