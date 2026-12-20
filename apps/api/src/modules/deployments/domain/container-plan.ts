@@ -130,7 +130,10 @@ export function containerPlan(input: {
         .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     ),
-    secrets: [...new Set(config.secrets ?? [])].sort(),
+    // A connection string holds a password: it travels and is hidden like a secret (ADR 0038).
+    secrets: [
+      ...new Set([...(config.secrets ?? []), ...(config.databases ?? []).map(({ env }) => env)]),
+    ].sort(),
     port: input.task ? null : (config.run?.port ?? null),
     network: input.network,
     labels: input.labels,

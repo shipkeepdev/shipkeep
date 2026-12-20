@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -47,6 +48,8 @@ type fakeDatabase struct {
 	mu         sync.Mutex
 	containers map[string]docker.Container
 	runs       []psqlRun
+	// tables are the answers to how many there are, the last one again and again.
+	tables     []int
 	configs    []docker.ExecConfig
 	inputs     []string
 	current    psqlRun
@@ -64,7 +67,7 @@ func fakeEngineOf(runs ...psqlRun) *fakeDatabase {
 	container.ID, container.Name = dbID, "/"+dbContainer
 	container.Config.Labels = map[string]string{docker.ManagedLabel: "true", DatabaseLabel: "postgresql"}
 	container.State.Running, container.State.Status = true, "running"
-	return &fakeDatabase{containers: map[string]docker.Container{dbContainer: container}, runs: runs}
+	return &fakeDatabase{containers: map[string]docker.Container{dbContainer: container}, runs: runs, tables: []int{3}}
 }
 
 func (f *fakeDatabase) Container(_ context.Context, ref string) (docker.Container, error) {
@@ -134,6 +137,11 @@ func (p *fakePsql) CloseStdin() error {
 	p.engine.inputs = append(p.engine.inputs, p.input.String())
 	if left := p.engine.sessions; len(left) > 0 && strings.Contains(p.input.String(), mysqlList) {
 		p.run, p.engine.sessions = psqlRun{stdout: left[0]}, left[1:]
+	}
+	// A database that is ready says so with the number of its tables, when that is what is asked.
+	if strings.Contains(p.input.String(), " AS tables ") && p.run.code == 0 && (p.run == ready || strings.HasPrefix(p.run.stdout, "login ")) {
+		p.run = psqlRun{stdout: fmt.Sprintf("tables %d\n", p.engine.tables[0])}
+		p.engine.tables = p.engine.tables[min(1, len(p.engine.tables)-1):]
 	}
 	return nil
 }
@@ -405,6 +413,7 @@ func TestConfigureDatabaseWaitsForTheDatabase(t *testing.T) {
 	if update := configure(t, engine, configureDatabaseRequest("db:wait")); !succeeded(update) || len(engine.configs) != 4 {
 		t.Fatalf("%v after %d runs", update, len(engine.configs))
 	}
+	// How often it was asked in so short a time depends on the machine: that it is asked again is above.
 	for name, run := range map[string]psqlRun{"refused": refused, "starting": starting} {
 		engine := fakeEngineOf(run)
 		settings := &databaseSettings{engine: engine, timeout: 30 * time.Second, readiness: 50 * time.Millisecond, poll: time.Millisecond, ending: time.Second}
@@ -412,7 +421,7 @@ func TestConfigureDatabaseWaitsForTheDatabase(t *testing.T) {
 		out := &recorder{}
 		d.Handle(context.Background(), configureDatabaseRequest("db:never"), out.send)
 		update := out.last(t)
-		if update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED || update.GetError() != "the database does not accept connections" || len(engine.configs) < 2 {
+		if update.GetState() != agentv1.OperationState_OPERATION_STATE_COMPENSATED || update.GetError() != "the database does not accept connections" {
 			t.Fatalf("%s: %v after %d runs", name, update, len(engine.configs))
 		}
 	}

@@ -2,10 +2,13 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject } from '@a
 import { RouterLink } from '@angular/router';
 
 import { type AuditEvent } from '../audit/audit-api';
+import { ago, backupSummary } from '../data/backup-view';
+import { size, volumeTitle, WARN_PERCENT } from '../delivery/volume-view';
 import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
 import { ShellContext } from '../shell/shell-context';
-import { Count, I18n, T } from '../ui/i18n';
+import { Count, I18n, T, type TextValues } from '../ui/i18n';
+import { ScrollRegion } from '../ui/scroll-region';
 import { OverviewStore } from '../workspace/overview-store';
 import {
   ageSeconds,
@@ -13,6 +16,7 @@ import {
   bytes,
   clock,
   deploymentStatus,
+  diskUse,
   duration,
   GREEN,
   leftLive,
@@ -29,27 +33,31 @@ interface Kpi {
   readonly value: string;
   readonly unit: string;
   readonly delta: string;
-  readonly deltaValues?: Readonly<Record<string, string | number>>;
+  readonly deltaValues?: TextValues;
   readonly deltaColor: string;
   readonly sub: string;
-  readonly subValues?: Readonly<Record<string, string | number>>;
+  readonly subValues?: TextValues;
 }
 
 interface Alert {
   readonly title: string;
-  readonly titleValues: Readonly<Record<string, string>>;
+  readonly titleValues: TextValues;
   readonly sub: string;
-  readonly subValues?: Readonly<Record<string, string | number>>;
+  readonly subValues?: TextValues;
   readonly color: string;
   readonly at: string;
 }
 
+/** Volumes named one by one; the others are counted. */
+const NAMED_VOLUMES = 5;
+/** The same for databases whose backup is late. */
+const NAMED_DATABASES = 5;
 const DAY = 24 * 60 * 60 * 1000;
 
 /** 01 Overview: what runs, what is wrong and what happened, for the whole organization. */
 @Component({
   selector: 'sk-overview-page',
-  imports: [Count, Icon, RequestsChart, RouterLink, T],
+  imports: [Count, Icon, RequestsChart, RouterLink, ScrollRegion, T],
   providers: [OverviewStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './overview-page.html',
@@ -134,29 +142,50 @@ export class OverviewPage {
           cancelled: count('cancelled'),
         },
       },
-      {
-        icon: 'database',
-        label: 'Backups',
-        value: '—',
-        unit: '',
-        delta: '',
-        deltaColor: GREEN,
-        sub: 'Database backups are not built yet',
-      },
+      this.backups(),
     ];
   });
+
+  /** "4 / 4 · on time · the last one 8 h ago", from the level the control plane gives each. */
+  private backups(): Kpi {
+    const tile = { icon: 'database', label: 'Backups' } as const;
+    const none = { ...tile, value: '—', unit: '', delta: '', deltaColor: GREEN };
+    const databases = this.store.databases();
+    if (!databases)
+      return { ...none, sub: this.store.loading() ? '' : 'The databases could not be read' };
+    const { items, truncated } = databases;
+    if (!items.length) return { ...none, sub: 'No database yet' };
+    const { good, late, unplanned, latest } = backupSummary(items);
+    const age = latest === null ? null : ago(latest);
+    const [delta, n, deltaColor] = late
+      ? (['{n} late', late, RED] as const)
+      : unplanned
+        ? (['{n} to schedule', unplanned, AMBER] as const)
+        : (['on time', 0, GREEN] as const);
+    return {
+      ...tile,
+      value: String(good),
+      unit: `/ ${String(items.length)}${truncated ? '+' : ''}`,
+      delta,
+      deltaValues: { n },
+      deltaColor,
+      sub: age ? 'the last one {age}' : 'No backup yet.',
+      subValues: { age: age ? this.i18n.t(age.t, age.values) : '' },
+    };
+  }
 
   protected readonly tiles = computed(() =>
     (this.store.nodes() ?? []).slice(0, 6).map((node) => {
       const facts = node.facts as Record<string, unknown>;
-      const disk = typeof facts['disk_bytes'] === 'number' ? facts['disk_bytes'] : 0;
-      const free = typeof facts['disk_free_bytes'] === 'number' ? facts['disk_free_bytes'] : 0;
+      const disk = diskUse(facts);
+      const memory = bytes(facts['memory_bytes']);
       const cpus = typeof facts['cpu_count'] === 'number' ? facts['cpu_count'] : null;
       return {
         node,
         status: nodeStatus(node.status),
-        disk: disk ? percent(disk - free, disk) : null,
-        spec: [cpus ? `${String(cpus)} CPU` : null, bytes(facts['memory_bytes'])]
+        disk: disk?.percent ?? null,
+        diskHigh: !!disk && disk.percent >= WARN_PERCENT,
+        spec: [cpus ? `${String(cpus)} CPU` : null, memory && this.i18n.size(memory.bytes)]
           .filter(Boolean)
           .join(' · '),
       };
@@ -188,7 +217,72 @@ export class OverviewPage {
         color: n.status === 'down' ? RED : AMBER,
         at: n.lastHeartbeatAt ? clock(n.lastHeartbeatAt) : '',
       }));
-    return [...failed, ...nodes];
+    // A removed server's last disk concerns nobody any more.
+    const disks = (this.store.nodes() ?? []).flatMap((n): Alert[] => {
+      const disk = n.status === 'removed' ? null : diskUse(n.facts);
+      if (!disk || disk.percent < WARN_PERCENT) return [];
+      return [
+        {
+          title: '{name}: disk {percent} % full',
+          titleValues: { name: n.name, percent: disk.percent },
+          sub: '{free} left of {total}',
+          subValues: { free: size(disk.free), total: size(disk.total) },
+          color: AMBER,
+          at: '',
+        },
+      ];
+    });
+    const full = this.store.fullVolumes();
+    const volumes = full.slice(0, NAMED_VOLUMES).map((v): Alert => {
+      const over = v.usage === 'over';
+      const used = v.usedBytes ?? 0;
+      return {
+        title: over ? '{name}: volume past its size' : '{name}: volume {percent} % full',
+        titleValues: {
+          name: volumeTitle(v),
+          percent: percent(used, v.sizeBytes),
+        },
+        sub: over ? '{used} of {size} · {server} takes nothing new' : '{used} of {size} · {server}',
+        subValues: { used: size(used), size: size(v.sizeBytes), server: v.nodeName },
+        color: over ? RED : AMBER,
+        at: v.measuredAt ? clock(v.measuredAt) : '',
+      };
+    });
+    if (full.length > NAMED_VOLUMES)
+      volumes.push({
+        title: '{n} more volumes from 80 % of their size',
+        titleValues: { n: full.length - NAMED_VOLUMES },
+        sub: 'Each server lists its own under Resources',
+        color: AMBER,
+        at: '',
+      });
+    const late = (this.store.databases()?.items ?? []).filter(
+      ({ backup }) => backup.level === 'late',
+    );
+    const unprotected = late.slice(0, NAMED_DATABASES).map((database): Alert => {
+      const at = database.backup.lastSucceededAt;
+      const age = at === null ? null : ago(at);
+      return {
+        title: '{name}: backup late',
+        titleValues: { name: database.name },
+        sub: age ? '{place} · the last one {age}' : '{place} · not backed up',
+        subValues: {
+          place: `${database.project.name} · ${database.environment.name}`,
+          age: age ? this.i18n.t(age.t, age.values) : '',
+        },
+        color: RED,
+        at: '',
+      };
+    });
+    if (late.length > NAMED_DATABASES)
+      unprotected.push({
+        title: 'Other databases with a late backup: {n}',
+        titleValues: { n: late.length - NAMED_DATABASES },
+        sub: 'The Databases page shows the age of each',
+        color: RED,
+        at: '',
+      });
+    return [...failed, ...nodes, ...unprotected, ...volumes, ...disks];
   });
 
   /** "1 project · 2 environments · 0 servers", each count with the form its language gives it. */

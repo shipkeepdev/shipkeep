@@ -10,6 +10,7 @@ import {
   type SectionData,
 } from './config-sections';
 import { type DomainStatus } from './delivery-api';
+import { DEFAULT_VOLUME } from './volume-view.spec-helpers';
 
 const data = (resources?: { cpu?: string; memory?: string; disk?: string }): SectionData => ({
   config: { version: 1, name: 'api', ...(resources ? { resources } : {}) },
@@ -18,6 +19,7 @@ const data = (resources?: { cpu?: string; memory?: string; disk?: string }): Sec
   secrets: [],
   domains: [],
   replicas: [],
+  volumes: [],
   now: new Date('2026-11-20T12:00:00Z'),
 });
 const limits = (resources?: { cpu?: string; memory?: string; disk?: string }) => {
@@ -156,5 +158,53 @@ describe('certificate column', () => {
       'expired',
     ])
       expect(FR[text]).toBeDefined();
+  });
+});
+
+describe('persistent storage', () => {
+  const volumes = [
+    { name: 'uploads', path: '/srv/uploads' },
+    { name: 'cache', path: '/srv/cache', size: '20Gi' },
+  ];
+  const sizes = (stored: SectionData['volumes']) => {
+    const section = configSection('storage', {
+      ...data(),
+      config: { version: 1, name: 'api', volumes },
+      volumes: stored,
+    });
+    const block = section?.blocks[0];
+    if (block?.type !== 'table') throw new Error('no table');
+    expect(block.heads).toEqual(['Volume', 'Path', 'Size', 'Backup']);
+    return block.rows.map((row) => (row as readonly unknown[])[2]);
+  };
+
+  it('shows what each volume holds against its size', () => {
+    expect(sizes([{ ...DEFAULT_VOLUME, usage: 'high' }])).toEqual([
+      {
+        t: '{used} of {size}',
+        values: { used: { bytes: 3.4 * 2 ** 30 }, size: { bytes: 5 * 2 ** 30 } },
+        fg: 'oklch(0.80 0.12 80)',
+        dot: 'oklch(0.80 0.12 80)',
+      },
+      // Declared since the last deployment: its server has nothing of it yet.
+      { t: 'created at the next deployment', dim: true },
+    ]);
+  });
+
+  it('says in its own words that a volume has no backup: the French agrees with it', () => {
+    const block = configSection('storage', {
+      ...data(),
+      config: { version: 1, name: 'api', volumes },
+    })?.blocks[0];
+    if (block?.type !== 'table') throw new Error('no table');
+    expect((block.rows[0] as readonly unknown[])[3]).toEqual({ t: 'no backup', dim: true });
+    expect(FR['no backup']).toBe('aucune');
+  });
+
+  it('claims nothing while the volumes are not read', () => {
+    expect(sizes(null)).toEqual([
+      { t: '—', dim: true },
+      { t: '—', dim: true },
+    ]);
   });
 });

@@ -45,6 +45,8 @@ var failureTexts = withTransferTexts(map[string]string{
 	docker.CauseDiskFull:            "no space left on the server",
 	causeImageVolume:                "the image declares a volume the configuration does not mount",
 	causeContainerNameTaken:         "a container with this name already exists on the server",
+	causeVolumeInUse:                "a container on the server still uses the volume",
+	causeVolumeMissing:              "the volume is not on the server any more",
 	causeEgressUnguarded:            "the server's Docker does not go through its egress proxy",
 	causeUpgradeDevBuild:            "a development build of the agent is not upgraded",
 	causeUpgradeNotNewer:            "the agent already runs this version or a later one",
@@ -61,9 +63,17 @@ var failureTexts = withTransferTexts(map[string]string{
 	causeDumpFailed:                 "the database's dump failed",
 	causeDumpViewBroken:             "a view of the database refers to something that no longer exists",
 	causeRestoreFailed:              "the database's restore failed",
+	causeOutOfMemory:                "the database ran out of memory",
 	causeRestoreDenied:              "the backup holds what only the engine's administrator may create",
 	causeDatabaseNotEmpty:           "the database already holds something",
 	causeCopyInterrupted:            "the agent stopped during the backup or the restore",
+	causeVolumeChanged:              "the volume changed while it was backed up",
+	causeVolumeUnsupported:          "the volume holds something no backup keeps, such as a device",
+	causeVolumeNotEmpty:             "the volume already holds something",
+	causeArchiveUnsafe:              "the backup holds something no volume may",
+	causePauseFailed:                "the container could not be paused",
+	causePauseTooLong:               "the backup took longer than a container may stay paused",
+	causeScratch:                    "a scratch volume is for restore tests alone, and no other goes without a confirmation",
 })
 
 // withTransferTexts adds why a backup could not be sent (agent/internal/transfer).

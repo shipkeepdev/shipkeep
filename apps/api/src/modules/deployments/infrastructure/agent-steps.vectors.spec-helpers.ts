@@ -121,6 +121,9 @@ export function plannedActions(
         serverName: 'edge-1',
         serverRemoved: false,
         detachedAt: null,
+        removal: null,
+        // Attached again: the server made it for an earlier release, so it must be there.
+        madeAt: new Date(0),
       }));
     if (decision.kind === 'advance')
       deployment = { ...deployment, ...advance(deployment, new Date(0)) };

@@ -12,10 +12,7 @@ import (
 	"github.com/shipkeepdev/shipkeep/lib/config"
 )
 
-const (
-	defaultPollEvery = 2 * time.Second
-	defaultWait      = 15 * time.Minute
-)
+const defaultWait = 15 * time.Minute
 
 type queuedDeployment struct {
 	Deployment deployment `json:"deployment"`
@@ -217,25 +214,11 @@ func (a *App) follow(
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	every := a.PollEvery
-	if every <= 0 {
-		every = defaultPollEvery
-	}
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
+	reads := a.watch(api, base+"/deployments/"+started.ID, "deployment "+started.ID+": it keeps running on the server, and shipkeep status shows it")
 	last := started
 	for !finished(last.State) {
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("stopped following deployment %s while %s: it keeps running on the server",
-				started.ID, client.Clean(last.State))
-		case <-ticker.C:
-		}
 		var next deployment
-		if err := api.Do(ctx, "GET", base+"/deployments/"+started.ID, nil, &next); err != nil {
-			if ctx.Err() != nil {
-				continue // The loop reports why following stopped.
-			}
+		if err := reads.next(ctx, &next); err != nil {
 			return err
 		}
 		if next.State != last.State {
@@ -274,6 +257,7 @@ func (a *App) server(ctx context.Context, args []string) error {
 	set := a.flags("server remove")
 	confirm := set.String("confirm", "", "the server's exact name; removal cannot be undone")
 	organization := set.String("org", a.Getenv("SHIPKEEP_ORG"), "organization ID")
+	leave := set.Bool("leave-volumes", false, "remove a server that stores volumes: their data stays on its disk, out of reach")
 	if err := parse(set, args[2:]); err != nil {
 		return err
 	}
@@ -287,16 +271,29 @@ func (a *App) server(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	base := "/api/v1/organizations/" + *organization
-	var issued struct {
-		Token string `json:"token"`
-	}
-	request := map[string]string{"action": "node.remove", "target": id, "name": *confirm}
-	if err := api.Do(ctx, "POST", base+"/confirmations", request, &issued); err != nil {
+	stored, err := storedVolumes(ctx, api, *organization, id)
+	if err != nil {
 		return err
 	}
-	removal := map[string]string{"confirmation": issued.Token}
-	if err := api.Do(ctx, "POST", base+"/nodes/"+id+"/remove", removal, nil); err != nil {
+	volumes := make([]string, 0, len(stored.Items))
+	for _, item := range stored.Items {
+		if !*leave {
+			_, _ = fmt.Fprintf(a.Err, "  %s, used by %s, %s\n", client.Clean(item.Name), item.owner(), gibibytes(item.SizeBytes))
+		}
+		volumes = append(volumes, item.ID)
+	}
+	if len(volumes) > 0 && !*leave {
+		return errors.New("the server stores these volumes: give --leave-volumes to leave their data on its disk, out of reach")
+	}
+	token, err := confirmation(ctx, api, *organization, "node.remove", id, *confirm)
+	if err != nil {
+		return err
+	}
+	removal := map[string]any{"confirmation": token}
+	if len(volumes) > 0 {
+		removal["volumes"] = volumes
+	}
+	if err := api.Do(ctx, "POST", "/api/v1/organizations/"+*organization+"/nodes/"+id+"/remove", removal, nil); err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(a.Out, "Server %s removed.\n", client.Clean(*confirm))

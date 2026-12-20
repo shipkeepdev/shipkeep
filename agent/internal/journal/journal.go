@@ -59,6 +59,9 @@ type Outcome struct {
 	Size   int64
 	Parts  uint32
 	Millis int64
+	// Tables is how many a database had when it was copied, or has since a restore; nil when that is
+	// not known.
+	Tables *uint32 `json:",omitempty"`
 }
 
 // Operation is an immutable snapshot; Advance compares Revision before recording its successor.

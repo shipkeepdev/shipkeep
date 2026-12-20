@@ -120,8 +120,15 @@ export function agentAction(
     case 'ensure_volume':
       return {
         case: 'ensureVolume',
-        value: create(EnsureVolumeSchema, { name: step.volume, labels: { ...step.labels } }),
+        value: create(EnsureVolumeSchema, {
+          name: step.volume,
+          labels: { ...step.labels },
+          mustExist: step.mustExist,
+        }),
       };
+    case 'restore_volume':
+      // Its payload holds a key, which the context that runs the backups alone reads.
+      throw new Error('A restore is asked by what runs the backups.');
     case 'run_release_task':
       return {
         case: 'runReleaseTask',

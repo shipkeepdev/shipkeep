@@ -3,7 +3,8 @@
  * `over` past it. Nothing bounds a volume on a server, so `over` happens: it is shown, and nothing
  * is ever stopped for it.
  */
-export type UsageLevel = 'ok' | 'high' | 'over';
+export const USAGE_LEVELS = ['ok', 'high', 'over'] as const;
+export type UsageLevel = (typeof USAGE_LEVELS)[number];
 
 /** From this share of a volume's size, or of a server's disk, the interface warns. */
 export const HIGH_USAGE = 0.8;

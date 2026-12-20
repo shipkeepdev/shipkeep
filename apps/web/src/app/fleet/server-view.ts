@@ -1,14 +1,18 @@
 import { type IconName } from '../shell/icons';
 import {
   ageSeconds,
+  AMBER,
   bytes,
+  diskUse,
   nodeStatus,
-  percent,
   replicaStatus,
   type Status,
 } from '../dashboard/format';
 
-import { type FleetNode, type NodeReplica } from './fleet-api';
+import { size, volumeTitle, WARN_PERCENT } from '../delivery/volume-view';
+
+import { type FleetNode, type NodeReplica, type ServerVolume } from './fleet-api';
+import { type TextValue, type TextValues } from '../ui/i18n';
 
 /**
  * Text for the page: English source text with its values, translated by the page. `count` picks
@@ -16,7 +20,7 @@ import { type FleetNode, type NodeReplica } from './fleet-api';
  */
 export interface Text {
   readonly t: string;
-  readonly values?: Readonly<Record<string, string | number>>;
+  readonly values?: TextValues;
   readonly count?: { readonly n: number; readonly other: string };
 }
 
@@ -49,7 +53,7 @@ export interface ReplicaRow {
   readonly container: string;
   /** CPU reserved, in cores; the page writes it in the interface language. Null when none. */
   readonly cpu: number | null;
-  readonly memory: string;
+  readonly memory: Text;
   readonly status: Status | null;
 }
 
@@ -59,6 +63,8 @@ export interface ServerView {
   /** Hostname and operating system, as reported. */
   readonly sub: string;
   readonly agentVersion: string | null;
+  /** What needs someone, above every section. */
+  readonly warnings: readonly Text[];
   readonly stats: readonly ServerStat[];
   readonly machine: readonly ServerField[];
   readonly agent: readonly ServerStat[];
@@ -72,6 +78,7 @@ export function serverView(
   node: FleetNode,
   replicas: { readonly items: readonly NodeReplica[]; readonly truncated: boolean },
   now = Date.now(),
+  volumes: readonly ServerVolume[] = [],
 ): ServerView {
   const facts = node.facts as Record<string, unknown>;
   const text = (key: string): string | null => {
@@ -85,18 +92,8 @@ export function serverView(
   const cpu = number('cpu_count');
   const memory = number('memory_bytes');
   const disk = number('disk_bytes');
-  // A reported 0 means a full disk; an absent value is unknown, never read as full.
-  const reportedFree = facts['disk_free_bytes'];
-  const free =
-    disk !== null &&
-    typeof reportedFree === 'number' &&
-    Number.isFinite(reportedFree) &&
-    reportedFree >= 0 &&
-    reportedFree <= disk
-      ? reportedFree
-      : null;
-  const used = disk !== null && free !== null ? disk - free : null;
-  const usedPercent = disk !== null && used !== null ? percent(used, disk) : null;
+  const use = diskUse(facts);
+  const diskHigh = use !== null && use.percent >= WARN_PERCENT;
   const reservedCpu = number('reserved_cpu_millis');
   const reservedMemory = number('reserved_memory_bytes');
   const status = nodeStatus(node.status);
@@ -117,6 +114,17 @@ export function serverView(
     status,
     sub: [text('hostname'), os, text('architecture')].filter(Boolean).join(' · '),
     agentVersion: text('agent_version'),
+    warnings: [
+      ...(diskHigh
+        ? [
+            {
+              t: "{percent} % of this server's disk is used, {free} left. Once it is full, deployments, builds and image pulls fail.",
+              values: { percent: use.percent, free: size(use.free) },
+            },
+          ]
+        : []),
+      ...overSize(volumes),
+    ],
     stats: [
       {
         icon: 'cpu',
@@ -133,24 +141,24 @@ export function serverView(
         sub: reservedMemory
           ? {
               t: '{memory} reserved for the control plane',
-              values: { memory: bytes(reservedMemory) ?? '' },
+              values: { memory: size(reservedMemory) },
             }
           : undefined,
       },
       {
         icon: 'database',
         label: 'Disk',
-        value: raw(used === null ? '—' : (bytes(used) ?? '0')),
+        value: raw(use ? size(use.total - use.free) : '—'),
         sub:
           disk === null
             ? undefined
-            : usedPercent === null
-              ? { t: 'of {total}', values: { total: bytes(disk) ?? '' } }
+            : use === null
+              ? { t: 'of {total}', values: { total: size(disk) } }
               : {
                   t: 'of {total} · {percent} %',
-                  values: { total: bytes(disk) ?? '', percent: usedPercent },
+                  values: { total: size(disk), percent: use.percent },
                 },
-        color: usedPercent !== null && usedPercent >= 85 ? 'oklch(0.80 0.12 80)' : undefined,
+        color: diskHigh ? AMBER : undefined,
       },
       {
         icon: 'box',
@@ -214,14 +222,34 @@ export function serverView(
           : null,
       container: replica.container,
       cpu: replica.cpuMillis ? replica.cpuMillis / 1000 : null,
-      memory: bytes(replica.memoryBytes) ?? '—',
+      memory: raw(bytes(replica.memoryBytes) ?? '—'),
       status: replicaStatus(replica),
     })),
     truncated: replicas.truncated,
   };
 }
 
+const NAMED_VOLUMES = 3;
+/** The volumes that close their server to anything new, an attached one past its size. */
+function overSize(volumes: readonly ServerVolume[]): Text[] {
+  const over = volumes.filter((volume) => volume.usage === 'over' && !volume.detachedAt);
+  if (!over.length) return [];
+  const names = over.slice(0, NAMED_VOLUMES).map(volumeTitle);
+  if (over.length > NAMED_VOLUMES) names.push(`+${String(over.length - NAMED_VOLUMES)}`);
+  return [
+    {
+      t: '{names} has grown past its size. What runs here keeps running, but this server takes nothing new until that size is raised or files are removed.',
+      values: { names: names.join(', ') },
+      count: {
+        n: over.length,
+        other:
+          '{names} have grown past their size. What runs here keeps running, but this server takes nothing new until those sizes are raised or files are removed.',
+      },
+    },
+  ];
+}
+
 /** A measured or typed value: shown as is, never looked up for translation. */
-export function raw(value: string): Text {
+export function raw(value: TextValue): Text {
   return { t: '{v}', values: { v: value } };
 }
