@@ -3279,7 +3279,7 @@ export type components = {
             readonly usedBytes: number | null;
         };
         readonly OrganizationVolumeListDto: {
-            /** @description The fullest first, at most 200. */
+            /** @description The fullest first, at most 200, or 1,000 of one server. */
             readonly items: readonly components["schemas"]["OrganizationVolumeDto"][];
             /** @description True when there are more than listed. */
             readonly truncated: boolean;
