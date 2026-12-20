@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { OutputLine, LogLine } from './delivery-api';
 import {
+  leveled,
   lineKey,
   MAX_OUTPUT_LINES,
   MAX_LINES,
@@ -164,5 +165,38 @@ describe("a build's output (ADR 0032)", () => {
     expect(merged.lines).toHaveLength(MAX_OUTPUT_LINES);
     expect(merged.lines[0]).toEqual(built(2, 'x'));
     expect(merged.lines.at(-1)).toEqual(built(MAX_OUTPUT_LINES + 1, 'z'));
+  });
+});
+
+describe('the level of a line of PostgreSQL (ADR 0038)', () => {
+  const at = '2026-12-19 14:03:21.123 UTC [27] ';
+
+  it('is read from the line, whose time is already shown, and says how it looks', () => {
+    for (const [line, level, tone] of [
+      ['LOG:  checkpoint starting: time', 'LOG', 'plain'],
+      ['NOTICE:  table "x" does not exist, skipping', 'NOTICE', 'plain'],
+      ['STATEMENT:  SELECT 1/0', 'STATEMENT', 'plain'],
+      ['WARNING:  there is already a transaction in progress', 'WARNING', 'warn'],
+      ['ERROR:  division by zero', 'ERROR', 'bad'],
+      ['FATAL:  password authentication failed for user "app"', 'FATAL', 'bad'],
+      ['PANIC:  could not write to file: No space left on device', 'PANIC', 'bad'],
+    ] as const) {
+      const text = line.slice(line.indexOf(':') + 1).trim();
+      expect(leveled(at + line)).toEqual({ level, tone, text });
+      expect(leveled(line)).toEqual({ level, tone, text });
+    }
+  });
+
+  it('is nothing on a line without one, which stays whole', () => {
+    for (const line of [
+      '',
+      'PostgreSQL Database directory appears to contain a database; Skipping initialization',
+      "\tFROM orders WHERE note = 'ERROR:  not one'",
+      'an application wrote FATAL: here',
+      'ERRORS: 3',
+      `${at}nothing known: 3`,
+      `${'2026-'.repeat(4000)}LOG: x`,
+    ])
+      expect(leveled(line)).toEqual({ level: null, tone: 'plain', text: line });
   });
 });

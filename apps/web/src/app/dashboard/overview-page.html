@@ -130,7 +130,7 @@
         <h2 id="recent-title" class="card-title">{{ 'Recent deployments' | t }}</h2>
         <a class="card-link" [routerLink]="['/orgs', id, 'applications']">{{ 'View all →' | t }}</a>
       </div>
-      <div class="overflow-x-auto">
+      <div class="overflow-x-auto" [skScrollRegion]="'Table of the recent deployments' | t">
         <div class="min-w-[560px]">
           <div
             class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.6fr)] gap-3 border-y border-line px-5 py-2 text-[11.5px] text-dim2"

@@ -180,14 +180,11 @@ import { type Environment, type Project, WorkspaceApi } from './workspace-api';
                   placeholder="production"
                 />
               </div>
-              <label
-                class="flex items-center gap-2.5 text-[12.5px] text-fg3"
-                for="environment-protected"
-              >
+              <label class="check-label flex items-start gap-2.5" for="environment-protected">
                 <input
                   id="environment-protected"
                   type="checkbox"
-                  class="shrink-0"
+                  class="check"
                   formControlName="protected"
                 />
                 {{ 'Protected: only administrators deploy and set secrets' | t }}

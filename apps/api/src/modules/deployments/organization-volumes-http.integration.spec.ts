@@ -113,6 +113,7 @@ describe('the volumes of an organization over HTTP', () => {
       database: null,
       project: { id: fixture.projectId, name: expect.any(String) as string },
       environment: { id: fixture.environmentId, name: expect.any(String) as string },
+      backup: { lastSucceededAt: null, underway: false, level: 'never', schedule: null },
       restore: null,
     });
     expect(orphan).toMatchObject({
@@ -154,6 +155,33 @@ describe('the volumes of an organization over HTTP', () => {
         { name: 'uploads', usedBytes: 6 * GIB, usage: 'over' },
       ],
     });
+  });
+
+  it('lists every volume of one server, which its removal has to name', async () => {
+    const full = await enrollTestNode(fixture, {
+      facts: { hostname: 'edge-3.example.com' },
+      ready: false,
+    });
+    await admin.query(
+      `INSERT INTO volumes (id, organization_id, project_id, environment_id, node_id, name,
+         docker_name, size_bytes, detached_at, created_at, updated_at)
+       SELECT ('0190f5a8-7b1c-7e2d-8f3a-' || lpad(n::text, 12, '0'))::uuid, $1, $2, $3, $4,
+         'vol-' || n, 'sk-vol-many-' || n, $5, now(), now(), now()
+       FROM generate_series(1, 201) AS n`,
+      [fixture.organizationId, fixture.projectId, fixture.environmentId, full, GIB],
+    );
+    await fixture.prisma.identityThrottle.deleteMany();
+    const ofServer = await fixture
+      .get(`${fixture.root}/volumes?nodeId=${full}`, 'owner')
+      .expect(200);
+    expect((ofServer.body as Listed).items).toHaveLength(201);
+    expect((ofServer.body as Listed).truncated).toBe(false);
+    // The whole organization's, and an environment's, are read by people: 200 of them.
+    for (const path of [`${fixture.root}/volumes`, `${fixture.environment}/volumes`]) {
+      const { body } = await fixture.get(path, 'owner').expect(200);
+      expect((body as Listed).items).toHaveLength(200);
+      expect((body as Listed).truncated).toBe(true);
+    }
   });
 
   it('answers 404 to those who do not manage servers, and shows no other organization', async () => {

@@ -119,7 +119,11 @@ export function planDatabase(context: DatabaseContext, now: Date): DatabaseDecis
   if (back.kind === 'ask') return { ...back, previous: true };
   if (back.kind === 'wait') return back;
   return back.failure === null
-    ? { kind: 'settle', failure: null, undone: failure }
+    ? {
+        kind: 'settle',
+        failure: null,
+        undone: failure === NOT_READY ? NEWER_NOT_READY : failure,
+      }
     : {
         kind: 'settle',
         failure: `${failure} The previous version did not come back either: ${back.failure}`,
@@ -193,6 +197,8 @@ const round = (key: string): number => Number(/:r([0-9]+)$/.exec(key)?.[1] ?? 1)
 
 const SERVER_LOST =
   'The server stopped answering while it restored the backup. Try again once it is back: the restore begins again, in another volume.';
+/** Of an update undone: the database runs again, and there is nothing to start. */
+const NEWER_NOT_READY = 'The newer version did not accept connections within 10 minutes.';
 export const NOT_READY =
   'The database did not accept connections within 10 minutes. It may still be recovering from a crash, or its data directory may be damaged: check its logs, then start it again.';
 
