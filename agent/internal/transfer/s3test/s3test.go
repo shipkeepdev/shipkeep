@@ -1,8 +1,8 @@
 //go:build integration
 
 // Package s3test plays the control plane against a real S3-compatible storage, for the agent's
-// integration tests (ADR 0038, #229): it holds the storage's credentials, starts an upload, signs its
-// parts, lists them and completes it. SHIPKEEP_IT_S3 is the storage's https address, SHIPKEEP_IT_S3_CA
+// integration tests (ADR 0038, #229, #230): it holds the storage's credentials, starts an upload, signs
+// its parts, lists them and completes it, and signs what reads an archive back. SHIPKEEP_IT_S3 is the storage's https address, SHIPKEEP_IT_S3_CA
 // the certificate it shows, SHIPKEEP_IT_S3_KEY and SHIPKEEP_IT_S3_SECRET its credentials. The CI job
 // "Agent against Docker and Caddy" starts one.
 package s3test
@@ -72,17 +72,22 @@ func New(t *testing.T, key string) *ControlPlane {
 // Host is the host every signed address names.
 func (c *ControlPlane) Host() string { return c.base.Host }
 
-// signed is the address of a request of the storage, presigned (AWS Signature Version 4).
-func (c *ControlPlane) signed(method, path string, query url.Values) string {
+// signed is the address of a request of the storage, presigned (AWS Signature Version 4). span, when
+// given, is the Range header the request must then have.
+func (c *ControlPlane) signed(method, path string, query url.Values, span string) string {
 	now := time.Now().UTC()
 	day, at := now.Format("20060102"), now.Format("20060102T150405Z")
 	scope := day + "/us-east-1/s3/aws4_request"
-	values := url.Values{"X-Amz-Algorithm": {"AWS4-HMAC-SHA256"}, "X-Amz-Credential": {os.Getenv("SHIPKEEP_IT_S3_KEY") + "/" + scope}, "X-Amz-Date": {at}, "X-Amz-Expires": {"900"}, "X-Amz-SignedHeaders": {"host"}}
+	headers, names := "host:"+c.base.Host+"\n", "host"
+	if span != "" {
+		headers, names = headers+"range:"+span+"\n", "host;range"
+	}
+	values := url.Values{"X-Amz-Algorithm": {"AWS4-HMAC-SHA256"}, "X-Amz-Credential": {os.Getenv("SHIPKEEP_IT_S3_KEY") + "/" + scope}, "X-Amz-Date": {at}, "X-Amz-Expires": {"900"}, "X-Amz-SignedHeaders": {names}}
 	for name, value := range query {
 		values[name] = value
 	}
 	encoded := strings.ReplaceAll(values.Encode(), "+", "%20")
-	sum := sha256.Sum256([]byte(strings.Join([]string{method, path, encoded, "host:" + c.base.Host + "\n", "host", "UNSIGNED-PAYLOAD"}, "\n")))
+	sum := sha256.Sum256([]byte(strings.Join([]string{method, path, encoded, headers, names, "UNSIGNED-PAYLOAD"}, "\n")))
 	key := []byte("AWS4" + os.Getenv("SHIPKEEP_IT_S3_SECRET"))
 	for _, text := range []string{day, "us-east-1", "s3", "aws4_request", "AWS4-HMAC-SHA256\n" + at + "\n" + scope + "\n" + hex.EncodeToString(sum[:])} {
 		mac := hmac.New(sha256.New, key)
@@ -95,7 +100,7 @@ func (c *ControlPlane) signed(method, path string, query url.Values) string {
 func (c *ControlPlane) send(method, path string, query url.Values, headers map[string]string, body string) *http.Response {
 	c.t.Helper()
 	// Also once the test ended, to remove what it wrote.
-	request, err := http.NewRequestWithContext(context.WithoutCancel(c.t.Context()), method, c.signed(method, path, query), strings.NewReader(body))
+	request, err := http.NewRequestWithContext(context.WithoutCancel(c.t.Context()), method, c.signed(method, path, query, ""), strings.NewReader(body))
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -158,9 +163,44 @@ func (c *ControlPlane) Start() {
 func (c *ControlPlane) SignTransfer(_ context.Context, _ string, first, count uint32) (*agentv1.SignTransferResponse, error) {
 	answer := &agentv1.SignTransferResponse{ValidFor: durationpb.New(15 * time.Minute)}
 	for part := first; part < first+count; part++ {
-		answer.Parts = append(answer.Parts, &agentv1.SignedPart{Number: part, Url: c.signed(http.MethodPut, "/"+bucket+"/"+c.Key, c.Upload(part))})
+		answer.Parts = append(answer.Parts, &agentv1.SignedPart{Number: part, Url: c.signed(http.MethodPut, "/"+bucket+"/"+c.Key, c.Upload(part), "")})
 	}
 	return answer, nil
+}
+
+// Reader signs what reads an archive of size bytes back, in ranges of partSize (transfer.Signer).
+type Reader struct {
+	*ControlPlane
+	Size, PartSize int64
+}
+
+// SignTransfer answers as the gateway's call does for a restore.
+func (r Reader) SignTransfer(_ context.Context, _ string, first, count uint32) (*agentv1.SignTransferResponse, error) {
+	answer := &agentv1.SignTransferResponse{ValidFor: durationpb.New(15 * time.Minute)}
+	for part := first; part < first+count; part++ {
+		from := int64(part-1) * r.PartSize
+		span := fmt.Sprintf("bytes=%d-%d", from, min(from+r.PartSize, r.Size)-1)
+		answer.Parts = append(answer.Parts, &agentv1.SignedPart{Number: part, Url: r.signed(http.MethodGet, "/"+bucket+"/"+r.Key, nil, span)})
+	}
+	return answer, nil
+}
+
+// Put replaces the archive by data, as whoever can write to the bucket may.
+func (c *ControlPlane) Put(data []byte) {
+	c.t.Helper()
+	if status, body := c.read(c.Do(http.MethodPut, nil, nil, string(data))); status != http.StatusOK { //nolint:bodyclose // read closes it
+		c.t.Fatalf("write the archive: %d %s", status, body)
+	}
+}
+
+// Get is the archive as the bucket holds it.
+func (c *ControlPlane) Get() []byte {
+	c.t.Helper()
+	status, body := c.read(c.Do(http.MethodGet, nil, nil, "")) //nolint:bodyclose // read closes it
+	if status != http.StatusOK {
+		c.t.Fatalf("read the archive: %d", status)
+	}
+	return body
 }
 
 type part struct {

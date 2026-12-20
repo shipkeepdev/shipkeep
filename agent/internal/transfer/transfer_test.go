@@ -750,7 +750,7 @@ func flip(character byte) string {
 // Every failure is a code and a fixed text, for the journal and the control plane.
 func TestFailuresAreCodes(t *testing.T) {
 	seen := map[string]bool{}
-	for _, failure := range []error{ErrStorageRefused, ErrStorageFull, ErrStorageUnreachable, ErrStorageUntrusted, ErrStorageAddress, ErrNoAddress, ErrSigning, ErrTooLarge} {
+	for _, failure := range []error{ErrStorageRefused, ErrStorageFull, ErrStorageUnreachable, ErrStorageUntrusted, ErrStorageAddress, ErrNoAddress, ErrSigning, ErrTooLarge, ErrArchiveMissing, ErrArchiveReplaced, ErrArchiveDamaged} {
 		var cause interface{ Cause() string }
 		if !errors.As(failure, &cause) || cause.Cause() == "" || len(cause.Cause()) > 32 || seen[cause.Cause()] {
 			t.Errorf("%v has no cause of its own", failure)
@@ -761,7 +761,7 @@ func TestFailuresAreCodes(t *testing.T) {
 }
 
 func FuzzAllowedAddress(f *testing.F) {
-	job := Job{host: "s3.example.com", key: testKey}
+	job := Job{archive: archive{host: "s3.example.com", key: testKey}}
 	good := "https://s3.example.com/bucket/" + testKey + "?X-Amz-Signature=a&partNumber=7&uploadId=u"
 	for _, seed := range []string{good, strings.Replace(good, "s3.", "evil.", 1), good + "#", "https://s3.example.com@evil/" + testKey, "//" + testKey, ""} {
 		f.Add(seed, 7)
