@@ -15,6 +15,8 @@ export type Backup = Schema<'BackupDto'> & {
   readonly databaseName: string;
   readonly engine: string;
   readonly major: string;
+  readonly cpuMillis: number;
+  readonly memoryBytes: number;
 };
 export type DatabaseOperation = 'start' | 'stop' | 'restart' | 'update';
 /** What a person can ask of a database. */

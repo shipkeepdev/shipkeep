@@ -151,8 +151,12 @@ export class DatabaseRestores {
         const { database, place: current } = stored;
         assertReplaceable(stored);
         // One that waits to try again would meet the switch.
-        if (await this.copies.underway(databaseId)) throw copyRunning();
-        const backup = await this.backups.restorable({ ...target, databaseId }, backupId);
+        if (await this.copies.underway({ databaseId })) throw copyRunning();
+        const backup = await this.backups.restorable(
+          { ...target, databaseId },
+          backupId,
+          'database',
+        );
         const now = clock();
         const wanted = serverId ?? (current.nodeRemoved ? undefined : current.nodeId);
         const { server, give } = await this.creation
