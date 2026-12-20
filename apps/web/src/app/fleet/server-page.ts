@@ -110,14 +110,6 @@ const COLUMNS =
                   </div>
                 }
               </div>
-              <div class="flex flex-wrap gap-2.5">
-                <button type="button" class="btn" (click)="notice.notYet('Terminal')">
-                  <sk-icon name="terminal-2" />{{ 'Terminal' | t }}
-                </button>
-                <button type="button" class="btn" (click)="notice.notYet('Drain')">
-                  <sk-icon name="player-pause" />{{ 'Drain' | t }}
-                </button>
-              </div>
             </div>
 
             @if (v.warnings.length) {

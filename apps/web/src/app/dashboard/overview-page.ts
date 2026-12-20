@@ -103,10 +103,15 @@ export class OverviewPage {
         deltaColor: RED,
         sub: failing.length
           ? '{names}'
-          : apps.length
-            ? 'Every application runs its last release'
-            : 'No application yet',
-        subValues: { names: failing.map((a) => `${a.name} · ${a.project}`).join(', ') },
+          : !apps.length
+            ? 'No application yet'
+            : live === apps.length
+              ? 'Every application runs its last release'
+              : '{n} not live',
+        subValues: {
+          names: failing.map((a) => `${a.name} · ${a.project}`).join(', '),
+          n: apps.length - live,
+        },
       },
       {
         icon: 'server-2',

@@ -130,6 +130,71 @@ describe('organization overview', () => {
     expect(section('activity-title')).toContain('deployment.failed');
   });
 
+  it('has a menu that leads to what works, or says in words what is coming', async () => {
+    await open();
+    const pages = [
+      ...document.querySelectorAll<HTMLAnchorElement>(
+        '#dashboard-menu nav:not([aria-label=Projects]) a',
+      ),
+    ].map(
+      (link) =>
+        [link.textContent.replace(/\d+/g, '').trim(), link.getAttribute('href') ?? ''] as const,
+    );
+    expect(pages.map(([label]) => label)).toEqual([
+      'Overview',
+      'Applications',
+      'Servers',
+      'Databases',
+      'Audit log',
+      'Members & access',
+      'Projects',
+      'Organization',
+      'Integrations',
+      'First start',
+      'Observability',
+      'Previews',
+      'Shared variables',
+      'Notifications',
+    ]);
+    for (const [label, href] of [...pages, ['New resource', `/orgs/${ORG}/new`]] as const) {
+      await harness.navigateByUrl(href);
+      await harness.fixture.whenStable();
+      harness.fixture.detectChanges();
+      expect(element().querySelector('h1'), label).not.toBeNull();
+      // What is planned is told in words: no number, no table, no chart that nothing measured.
+      const page = element().querySelector('sk-coming-soon-page');
+      expect(!!page, label).toBe(
+        ['Observability', 'Previews', 'Shared variables', 'Notifications'].includes(label),
+      );
+      if (!page) continue;
+      expect(page.textContent, label).toContain('Coming soon');
+      expect(page.textContent, label).not.toMatch(/\d/);
+      expect(page.querySelector('button, table, svg.chart, a'), label).toBeNull();
+    }
+  });
+
+  it('never says that every application runs while one is not live', async () => {
+    const deployment = (state: string) => () =>
+      page([
+        {
+          id: 'd1',
+          releaseId: 'r1',
+          state,
+          trigger: 'manual',
+          error: null,
+          startedAt: stamp.createdAt,
+          finishedAt: null,
+        },
+      ]);
+    routes[`GET ${E}/applications/${APP}/deployments`] = deployment('queued');
+    await open();
+    expect(stat('Apps live')).toContain('1 not live');
+    routes[`GET ${E}/applications/${APP}/deployments`] = deployment('succeeded');
+    await harness.navigateByUrl(`/orgs/${ORG}/new`);
+    await open();
+    expect(stat('Apps live')).toContain('Every application runs its last release');
+  });
+
   it('charts the requests measured for the organization, never a sample', async () => {
     const t0 = 1_795_000_000;
     routes[`GET ${O}/metrics`] = () =>

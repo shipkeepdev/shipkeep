@@ -1,6 +1,6 @@
 import { type Route } from '@angular/router';
 
-import { type PreviewView } from './dashboard/preview-screens';
+import { type ComingSoon } from './dashboard/coming-soon-page';
 import { AUTH_MODES } from './identity/auth-form-store';
 import { authOptions } from './identity/auth-options';
 
@@ -15,16 +15,13 @@ const titles = {
   recovery: 'Recovery code',
 };
 
-const preview = (
-  path: string,
-  view: PreviewView,
-  title: string,
-  crumbs: readonly string[],
-): Route => ({
+/** A page of what is planned, in words: it shows no example, since nothing of it exists. */
+const soon = (path: string, what: ComingSoon): Route => ({
   path,
-  title: `${title} · Shipkeep`,
-  data: { view, crumbs },
-  loadComponent: () => import('./dashboard/preview-page').then((module) => module.PreviewPage),
+  title: `${what.title} · Shipkeep`,
+  data: { crumbs: [what.title], soon: what },
+  loadComponent: () =>
+    import('./dashboard/coming-soon-page').then((module) => module.ComingSoonPage),
 });
 
 const ENVIRONMENT = 'projects/:projectId/environments/:environmentId';
@@ -52,12 +49,6 @@ const dashboard: Route[] = [
     loadComponent: () =>
       import('./dashboard/new-resource-page').then((module) => module.NewResourcePage),
   },
-  {
-    path: 'previews',
-    title: 'Previews · Shipkeep',
-    data: { crumbs: ['Previews'] },
-    loadComponent: () => import('./dashboard/previews-page').then((module) => module.PreviewsPage),
-  },
   { path: 'nodes', pathMatch: 'full', redirectTo: 'servers' },
   {
     path: 'servers',
@@ -83,14 +74,6 @@ const dashboard: Route[] = [
     data: { crumbs: ['Databases', 'New database'] },
     loadComponent: () =>
       import('./data/database-create-page').then((module) => module.DatabaseCreatePage),
-  },
-  preview('services/sample', 'service', 'Service', ['Internal tools', 'production', 'grafana']),
-  {
-    path: 'observability',
-    title: 'Observability · Shipkeep',
-    data: { crumbs: ['Observability'] },
-    loadComponent: () =>
-      import('./dashboard/observability-page').then((module) => module.ObservabilityPage),
   },
   {
     path: 'audit',
@@ -119,9 +102,6 @@ const dashboard: Route[] = [
     loadComponent: () =>
       import('./integrations/github-return-page').then((module) => module.GithubReturnPage),
   },
-  preview('shared-variables', 'sharedvars', 'Shared variables', ['Shared variables']),
-  preview('terminal', 'terminal', 'Terminal', ['Terminal']),
-  preview('vulnerabilities', 'vulns', 'Vulnerabilities', ['Vulnerabilities']),
   {
     path: 'projects',
     title: 'Projects · Shipkeep',
@@ -168,9 +148,6 @@ const dashboard: Route[] = [
     loadComponent: () =>
       import('./workspace/organization-page').then((module) => module.OrganizationPage),
   },
-  preview('notifications', 'notifs', 'Notifications', ['Notifications']),
-  preview('tags', 'tags', 'Tags', ['Tags']),
-  preview('settings', 'settings', 'Settings', ['Settings']),
   {
     path: 'onboarding',
     title: 'First start · Shipkeep',
@@ -184,6 +161,32 @@ const dashboard: Route[] = [
     data: { crumbs: ['Profile'] },
     loadComponent: () => import('./identity/account-page').then((module) => module.AccountPage),
   },
+  soon('observability', {
+    title: 'Observability',
+    icon: 'activity',
+    will: 'The logs and the metrics of every application and database in one place, with alerts.',
+    today: 'Until then, each application and each database shows its own on its page.',
+  }),
+  soon('previews', {
+    title: 'Previews',
+    icon: 'git-pull-request',
+    will: 'A temporary copy of an application for each pull request, removed once it is merged.',
+    today: 'Until then, an application in a staging environment can follow a branch of its own.',
+  }),
+  soon('shared-variables', {
+    title: 'Shared variables',
+    icon: 'variable',
+    will: 'Variables and secrets kept once, and used by several applications.',
+    today: 'Until then, each environment keeps its own secrets.',
+  }),
+  soon('notifications', {
+    title: 'Notifications',
+    icon: 'bell',
+    will: 'A message when a deployment fails, a server stops answering or a backup is late.',
+    today: 'Until then, the Overview lists them under Open alerts.',
+  }),
+  // An address of an earlier release, or one that was never a page.
+  { path: '**', redirectTo: '' },
 ];
 
 export const appRoutes: Route[] = [

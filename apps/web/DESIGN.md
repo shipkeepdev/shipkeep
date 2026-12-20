@@ -57,15 +57,16 @@ The dashboard uses the red accent (`rose`, `coral`). The sign-in pages and the l
 ## Building blocks
 
 - Frame: `dashboard/dashboard-layout.*` (sidebar with counts, projects and profile; top bar with breadcrumb, language switch and agent count; drawer under 1024 px; Cmd+K palette). `shell/public-frame.ts` for pages without an organization.
-- Generic screens: a screen is data (`dashboard/screen-model.ts`) drawn by `screen-view.ts` and `block-view.ts`: stats, fields, tables, cards, code, steps, notes and danger zones, with sections in a side menu or tabs.
+- Configuration sections: a section is data (`dashboard/screen-model.ts`) drawn by `block-view.ts`: fields, tables and notes.
 - Classes for repeated parts in `styles.css`: `.card`, `.btn` (`-primary`, `-sm`, `-danger`), `.pill`, `.dot`, `.seg`, `.tabbar`, `.sidenav-item`, `.field-row`, `.check` with `.check-label`, `.note`, `.alert`, `.code-box`.
 - Open tabs and sections live in the URL (`?tab=`, `?section=`), so reload and shared links keep them.
 - Tables are grids; a row that opens something uses a stretched link on its name cell, so the link's name stays short.
 
 ## Honesty rules
 
-- A screen whose feature does not exist yet shows the mockup's sample data with the "Preview · sample data" label (`<sk-preview-pill>`), never as if it were live.
-- Buttons of features that are not built stay where the design puts them and say so through the notice (`Notice.notYet()`).
+- Whoever uses Shipkeep sees only what works. A feature that does not exist yet has no entry in the menu, no tab and no button: each comes with its feature.
+- No sample data, anywhere: no invented server, customer, alert or number. The mockup's content stays in the mockup.
+- What is planned may be named. The menu lists it under "Coming soon", and its page (`dashboard/coming-soon-page.ts`) says in words what it will do and what does the job until then.
 - Values that come from `shipkeep.yml` are read-only in the settings sections and carry the `shipkeep.yml` tag; they change through the editor.
 
 ## Language
