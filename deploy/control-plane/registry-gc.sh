@@ -15,6 +15,13 @@ fail() {
 directory=$(pwd -P)
 [[ -f $directory/compose.yml && ! -L $directory/compose.yml ]] || fail 'Run this from the directory of compose.yml.'
 
+# Never while an upgrade replaces the database and these files (ADR 0028, section 3), nor the other way
+# round: upgrade.sh holds this lock alone, and what only uses the installation shares it.
+if [[ -d $directory/upgrades ]]; then
+  exec 8>>"$directory/upgrades/lock"
+  flock --shared --timeout 7200 8 || fail 'An upgrade of the control plane is still running. Try again once it has ended.'
+fi
+
 # The compose files the installation was started with, as Docker Compose recorded them on the
 # registry's container: on a single machine (ADR 0021) the override is one of them.
 files=()
