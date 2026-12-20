@@ -12,7 +12,7 @@ import {
 import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
-import { DATABASE_STORE, type DatabaseStore } from '../../data/application/ports';
+import { beingReplaced, DATABASE_STORE, type DatabaseStore } from '../../data/application/ports';
 import {
   acceptsConnections,
   agentsWithoutDatabases,
@@ -91,6 +91,12 @@ export class BackupRequests {
         'database_not_running',
         'Only a running database can be backed up: start it, then try again.',
         { state: database.state },
+      );
+    // It is stopped as soon as the restored data can take its place.
+    if (beingReplaced(stored))
+      throw new ConflictError(
+        'database_restoring',
+        'A restore in place of this database is under way: back it up once it has ended.',
       );
     if (await this.store.underway({ databaseId })) throw backupRunning('database');
     const { id, name: databaseName, engine, major, cpuMillis, memoryBytes, diskBytes } = database;

@@ -117,17 +117,22 @@ func copyEntries(dst io.Writer, src io.Reader, root string) error {
 
 // source remembers how what it reads ended.
 type source struct {
-	r      io.Reader
+	r io.Reader
+	// later is what came with the last bytes it gave: an io.Reader need not say it twice.
+	later  error
 	ended  bool
 	failed error
 }
 
 func (s *source) Read(p []byte) (int, error) {
-	n, err := s.r.Read(p)
+	n, err := 0, s.later
+	if err == nil {
+		n, err = s.r.Read(p)
+	}
 	switch {
 	case err == nil:
 	case n > 0:
-		err = nil // asked again, it says the same
+		s.later, err = err, nil
 	case errors.Is(err, io.EOF):
 		s.ended = true
 	default:
@@ -178,8 +183,8 @@ func (zeros) Write(p []byte) (int, error) {
 // archive itself made.
 type tree struct {
 	open []directory
-	// links are the symbolic links, by the start of their path's SHA-256: the one thing that has to be
-	// remembered after the walk has left it.
+	// links are the symbolic links and their other names, by the start of their path's SHA-256: the one
+	// thing that has to be remembered after the walk has left it.
 	links map[[16]byte]struct{}
 }
 
@@ -214,15 +219,15 @@ func (t *tree) admit(header *tar.Header, root string) (*tar.Header, error) {
 		if header.Linkname == "" || len(header.Linkname) > maxPath {
 			return nil, ErrEntry
 		}
-		if t.links == nil {
-			t.links = map[[16]byte]struct{}{}
-		}
-		t.links[fingerprint(name)] = struct{}{}
+		t.link(name)
 		entry.Linkname = header.Linkname
 	case tar.TypeLink:
 		target, ok := local(header.Linkname)
 		if !ok || !t.passed(target, name) {
 			return nil, ErrEntry
+		}
+		if _, link := t.links[fingerprint(target)]; link {
+			t.link(name) // the same symbolic link, under another name
 		}
 		entry.Linkname = root + target
 	default:
@@ -231,6 +236,14 @@ func (t *tree) admit(header *tar.Header, root string) (*tar.Header, error) {
 		return nil, ErrEntry
 	}
 	return entry, nil
+}
+
+// link remembers that name is a symbolic link.
+func (t *tree) link(name string) {
+	if t.links == nil {
+		t.links = map[[16]byte]struct{}{}
+	}
+	t.links[fingerprint(name)] = struct{}{}
 }
 
 // enter moves the walk to name, and reports whether it can be there.

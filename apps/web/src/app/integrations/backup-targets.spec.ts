@@ -5,6 +5,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { appRoutes } from '../app.routes';
 import { IDENTITY_FETCH } from '../identity/identity-api';
 import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
+import { SessionStore } from '../identity/session-store';
 import { I18n } from '../ui/i18n';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
@@ -43,6 +44,13 @@ const cold = {
   accessKeyHint: '',
   retention: 'bucket',
 };
+const profile = {
+  userId: 'first',
+  email: 'owner@example.com',
+  displayName: null,
+  expiresAt: '2026-12-20T09:30:00Z',
+  pendingDocuments: [],
+};
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const problem = (status: number, code: string) => json({ status, code, title: 'Refused' }, status);
@@ -52,7 +60,7 @@ describe('S3 storages of an organization', () => {
   let harness: RouterTestingHarness;
   let posts: { path: string; body: unknown }[];
   let stored: (typeof paris)[];
-  let answers: (Response | Error)[];
+  let answers: (Response | Error | Promise<Response>)[];
   let listStatus: number;
   let copied: string[];
 
@@ -101,6 +109,7 @@ describe('S3 storages of an organization', () => {
     harness = await RouterTestingHarness.create();
   });
   afterEach(() => {
+    localStorage.removeItem('shipkeep-lang');
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -340,6 +349,21 @@ describe('S3 storages of an organization', () => {
     expect(element().querySelectorAll('[role="group"]')).toHaveLength(1);
   });
 
+  it.each([
+    ['backup_target_in_use', 'La suppression attend'],
+    ['backup_target_scheduled', 'Retirez leurs planifications'],
+  ])('says in French what still needs a storage: %s', async (code, shown) => {
+    TestBed.inject(I18n).use('fr');
+    await open();
+    await click('Gérer backups-cold');
+    await click('Supprimer');
+    fill('confirm-name', 'backups-cold');
+    harness.fixture.detectChanges();
+    answers = [problem(409, code)];
+    await click('Supprimer le stockage');
+    expect(alert()).toContain(shown);
+  });
+
   it('tells a member that administrators manage them, and offers nothing', async () => {
     listStatus = 404;
     await open();
@@ -348,15 +372,99 @@ describe('S3 storages of an organization', () => {
     expect(section?.querySelectorAll('button, form, [role="alert"]')).toHaveLength(0);
   });
 
-  it('forgets the recovery key and the form when another organization is opened', async () => {
+  it('keeps the recovery key until it is said saved, whatever is opened meanwhile', async () => {
     await open();
     await fillNew();
     answers = [json({ target: added, recoveryKey: RECOVERY }, 201)];
     await submit();
-    await click('Add storage');
+    // A second key must not take the place of the first.
+    expect(button('Add storage').disabled).toBe(true);
+
+    await harness.navigateByUrl(`/orgs/${ORG}/integrations?section=git`);
+    await settle();
+    expect(element().innerHTML).not.toContain(RECOVERY);
     await open(OTHER_ORG);
     expect(element().innerHTML).not.toContain(RECOVERY);
-    expect(element().querySelector('sk-backup-targets form')).toBeNull();
-    expect(element().querySelectorAll('[role="group"]')).toHaveLength(0);
+    expect(button('Add storage').disabled).toBe(false);
+    await open();
+    expect(element().querySelector('code')?.textContent.trim()).toBe(RECOVERY);
+    expect(button('Done').disabled).toBe(true);
+    element().querySelector<HTMLInputElement>('#recovery-key-saved')?.click();
+    harness.fixture.detectChanges();
+    await click('Done');
+    await open(OTHER_ORG);
+    await open();
+    expect(element().innerHTML).not.toContain(RECOVERY);
+    expect(button('Add storage').disabled).toBe(false);
+  });
+
+  it('shows what another organization was doing to nobody else', async () => {
+    const start = async () => {
+      let end: (answer: Response) => void = () => undefined;
+      await open();
+      await fillNew();
+      answers = [new Promise<Response>((resolve) => (end = resolve))];
+      await submit();
+      await open(OTHER_ORG);
+      expect(element().querySelector('sk-backup-targets form')).toBeNull();
+      return async (answer: Response) => {
+        end(answer);
+        await settle();
+      };
+    };
+    // Refused: nothing is said about a storage of another organization.
+    await (
+      await start()
+    )(problem(400, 'backup_target_write_refused'));
+    expect(alert()).toBeUndefined();
+
+    // Accepted: its key waits where it belongs.
+    await (
+      await start()
+    )(json({ target: added, recoveryKey: RECOVERY }, 201));
+    expect(element().innerHTML).not.toContain(RECOVERY);
+    expect(button('Add storage').disabled).toBe(false);
+    await open();
+    expect(element().querySelector('code')?.textContent.trim()).toBe(RECOVERY);
+  });
+
+  it('keeps the key of a storage added while another section was opened', async () => {
+    let end: (answer: Response) => void = () => undefined;
+    await open();
+    await fillNew();
+    answers = [new Promise<Response>((resolve) => (end = resolve))];
+    await submit();
+    await harness.navigateByUrl(`/orgs/${ORG}/integrations?section=git`);
+    await settle();
+    end(json({ target: added, recoveryKey: RECOVERY }, 201));
+    await settle();
+    await open();
+    expect(text()).toContain('Save the recovery key of backups-new');
+    expect(element().querySelector('code')?.textContent.trim()).toBe(RECOVERY);
+  });
+
+  it('forgets the recovery keys of an account that signs out, or is not the one that got them', async () => {
+    const session = TestBed.inject(SessionStore);
+    const account = (userId: string) => {
+      session.accept({ ...profile, userId });
+    };
+    const add = async () => {
+      await open();
+      await fillNew();
+      answers = [json({ target: added, recoveryKey: RECOVERY }, 201)];
+      await submit();
+      expect(element().innerHTML).toContain(RECOVERY);
+    };
+    account('first');
+    await add();
+    session.clear();
+    await settle();
+    expect(element().innerHTML).not.toContain(RECOVERY);
+
+    account('first');
+    await add();
+    account('second');
+    await settle();
+    expect(element().innerHTML).not.toContain(RECOVERY);
   });
 });

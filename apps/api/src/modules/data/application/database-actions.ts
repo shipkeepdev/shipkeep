@@ -47,6 +47,8 @@ export interface PlacedDatabase {
   /** Its environment's zone: `<database>.<zone>` is its address for its whole life. */
   readonly zone: string;
   readonly routed?: Allocation['routed'];
+  /** It fills a volume beside the container that serves, and nobody is to find it. */
+  readonly beside?: true;
 }
 
 /**
@@ -56,7 +58,7 @@ export interface PlacedDatabase {
  */
 export function databaseAction(
   step: Exclude<DatabaseStep, 'restore'>,
-  { database, place, zone, routed }: PlacedDatabase,
+  { database, place, zone, routed, beside }: PlacedDatabase,
   logins: readonly { readonly name: string; readonly password: Secret }[] = [],
 ): ActionRequest['action'] {
   const { container } = place;
@@ -121,7 +123,7 @@ export function databaseAction(
             // Docker. Both answer to the address, and to the name alone, as for an application.
             ...(routed
               ? { ipv4Address: routed.address, dnsSearch: zone }
-              : { networkAliases: [`${database.name}.${zone}`, database.name] }),
+              : { networkAliases: beside ? [] : [`${database.name}.${zone}`, database.name] }),
             // After a crash or a reboot it comes back without the control plane, unless it was
             // stopped: a stop outlives both.
             restartPolicy: { mode: RestartPolicy_Mode.ALWAYS },

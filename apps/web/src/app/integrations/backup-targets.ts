@@ -32,12 +32,9 @@ import { ConfirmByName } from '../workspace/confirm-by-name';
 import { recoverOnEdit } from '../workspace/form-recovery';
 import { required } from '../workspace/validators';
 
-import {
-  type BackupTarget,
-  type BackupTargetCreated,
-  BackupTargetsApi,
-} from './backup-targets-api';
+import { type BackupTarget, BackupTargetsApi } from './backup-targets-api';
 import { RecoveryKey } from './recovery-key';
+import { RecoveryKeys } from './recovery-keys';
 
 /** What the server refuses, said in words that tell the administrator what to do. */
 const REFUSALS: Readonly<Record<string, string>> = {
@@ -81,6 +78,10 @@ const REFUSALS: Readonly<Record<string, string>> = {
   backup_target_name_taken: 'Another storage has this name. Choose another one.',
   backup_target_limit_reached: 'This organization already has 20 storages. Delete one first.',
   backup_target_is_default: 'This is the default storage. Make another one the default first.',
+  backup_target_in_use:
+    'A backup is written there, or restored from there. Deleting the storage waits until it ends.',
+  backup_target_scheduled:
+    'Databases are backed up there on a schedule. Remove their schedules, or add another storage and make it the default, first.',
   backup_target_changed: 'This storage changed in the meantime. The list is up to date: try again.',
 };
 /** The answer was lost: the storage may exist, and nobody has its recovery key. */
@@ -122,6 +123,7 @@ export class BackupTargets {
   private readonly api = inject(BackupTargetsApi);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
+  private readonly keys = inject(RecoveryKeys);
   protected readonly runner = inject(MutationRunner);
   readonly organizationId = input.required<string>();
   protected readonly green = GREEN;
@@ -142,8 +144,8 @@ export class BackupTargets {
   protected readonly usable = computed(() => this.status() === 'ready' && !!this.current());
   protected readonly opened = signal<Opened | null>(null);
   protected readonly adding = signal(false);
-  /** The storage just added, with its recovery key: in memory until it is said saved. */
-  protected readonly created = signal<BackupTargetCreated | null>(null);
+  /** The storage just added, with its recovery key, until it is said saved: one at a time. */
+  protected readonly unsaved = computed(() => this.keys.of(this.organizationId()).slice(0, 1));
   private readonly refusal = signal<string | null>(null);
   protected readonly problem = computed(() => this.refusal() ?? this.runner.problem());
   protected readonly busy = computed(() => this.runner.busy() || !!this.runner.cooldown());
@@ -171,8 +173,10 @@ export class BackupTargets {
     effect(() => {
       this.organizationId();
       untracked(() => {
+        // What is under way belongs to the previous one: it goes on, and writes nothing here.
         this.close();
-        this.created.set(null);
+        this.refusal.set(null);
+        this.runner.reset();
         void this.refresh();
       });
     });
@@ -229,9 +233,10 @@ export class BackupTargets {
     this.close();
     this.focus('#backup-target-add');
   }
-  protected keySaved(): void {
-    this.created.set(null);
-    this.focus('#backup-target-add');
+  protected keySaved(target: BackupTarget): void {
+    this.keys.forget(target.id);
+    // The next one takes the focus itself.
+    if (!this.unsaved().length) this.focus('#backup-target-add');
   }
   /** The secret key does not stay in a closed form. */
   protected close(): void {
@@ -244,11 +249,11 @@ export class BackupTargets {
     const value = this.form.getRawValue();
     const { name, region, bucket, prefix, accessKeyId, secretAccessKey } = value;
     const endpoint = withScheme(value.endpoint);
-    const answer: { created?: BackupTargetCreated } = {};
+    const organizationId = this.organizationId();
     // The secret key never enters the retry fingerprint.
     const done = await this.run({ add: name, endpoint, bucket, prefix }, async () => {
       try {
-        answer.created = await this.api.create(this.organizationId(), {
+        const created = await this.api.create(organizationId, {
           name,
           endpoint,
           region: region.trim(),
@@ -259,15 +264,15 @@ export class BackupTargets {
           accessKeyId: accessKeyId.trim(),
           secretAccessKey: secretAccessKey.trim(),
         });
+        // At once, whatever is on screen by now: nobody gives this key again.
+        this.keys.keep(organizationId, created);
       } catch (error: unknown) {
-        if (error instanceof IdentityRequestError && !error.problem) this.refusal.set(LOST);
+        if (error instanceof IdentityRequestError && !error.problem)
+          this.refuse(organizationId, LOST);
         throw error;
       }
     });
-    if (done && answer.created) {
-      this.close();
-      this.created.set(answer.created);
-    }
+    if (done) this.close();
     await this.refresh();
   }
 
@@ -275,8 +280,9 @@ export class BackupTargets {
     const value = this.form.getRawValue();
     const accessKeyId = value.accessKeyId.trim();
     const secretAccessKey = value.secretAccessKey.trim();
+    const organizationId = this.organizationId();
     const done = await this.run({ change: target.id, name: value.name, accessKeyId }, () =>
-      this.api.update(this.organizationId(), target.id, {
+      this.api.update(organizationId, target.id, {
         name: value.name,
         retention: value.bucketRetention ? 'bucket' : 'shipkeep',
         ...(accessKeyId ? { accessKeyId } : {}),
@@ -284,7 +290,7 @@ export class BackupTargets {
       }),
     );
     await this.refresh();
-    if (done) this.details(target);
+    if (done && organizationId === this.organizationId()) this.details(target);
   }
 
   protected async makeDefault(target: BackupTarget): Promise<void> {
@@ -295,14 +301,12 @@ export class BackupTargets {
   }
 
   protected async remove(target: BackupTarget, name: string): Promise<void> {
-    const done = await this.run({ remove: target.id }, () =>
-      this.api.remove(this.organizationId(), target.id, name),
-    );
-    if (done) {
-      this.close();
+    const done = await this.run({ remove: target.id }, async () => {
+      await this.api.remove(this.organizationId(), target.id, name);
       // Its key opens nothing Shipkeep will ever write.
-      if (this.created()?.target.id === target.id) this.created.set(null);
-    }
+      this.keys.forget(target.id);
+    });
+    if (done) this.close();
     await this.refresh();
     if (done) this.focus('#backup-target-add');
   }
@@ -320,15 +324,21 @@ export class BackupTargets {
     if (this.runner.restartRequired()) this.runner.reset();
   }
 
+  /** Says why, unless another organization is on screen by now. */
+  private refuse(organizationId: string, why: string): void {
+    if (organizationId === this.organizationId()) this.refusal.set(why);
+  }
+
   /** Runs a change and keeps the server's reason when it has one this screen can explain. */
   private async run(fingerprint: unknown, change: () => Promise<unknown>): Promise<boolean> {
+    const organizationId = this.organizationId();
     this.again();
     const outcome = await this.runner.run(fingerprint, async () => {
       try {
         await change();
       } catch (error: unknown) {
         const code = error instanceof IdentityRequestError ? error.problem?.code : undefined;
-        if (code && REFUSALS[code]) this.refusal.set(REFUSALS[code]);
+        if (code && REFUSALS[code]) this.refuse(organizationId, REFUSALS[code]);
         throw error;
       }
     });

@@ -608,6 +608,23 @@ describe('a recreate deployment (ADR 0038)', () => {
     expect(steps(internal)).toEqual(['restart', 'restart']);
   });
 
+  it('gives its routes back at once to a release that was never stopped', () => {
+    const world = new World(full);
+    const named = (name: string) =>
+      [...world.asked.values()].filter(({ step }) => step.key.split(':')[2] === name);
+    while (named('page').length < 2) {
+      for (const asked of world.unsettled()) world.finish(asked);
+      world.decide();
+    }
+    for (const asked of world.unsettled()) world.finish(asked);
+    world.end('cancelled', 'Cancelled by a user.');
+    simulate(world);
+    world.expectPrevious('cancelled behind the page');
+    expect(named('stop')).toHaveLength(0);
+    expect(named('recheck')).toHaveLength(0);
+    expect(named('restore')).toHaveLength(2);
+  });
+
   it('removes a release task whose end no one knows, before the previous release starts', () => {
     const world = simulate(new World(full), (step) =>
       step.kind === 'run_release_task' ? { state: 'expired' } : undefined,

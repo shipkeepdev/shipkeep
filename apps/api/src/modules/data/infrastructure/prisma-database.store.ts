@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ConflictError, Secret } from '@shipkeep/domain';
 
-import { Prisma, type Volume } from '../../../platform/prisma/generated/client';
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
+import { Prisma, type Volume } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import {
   OBSERVED_STATES,
@@ -33,7 +33,7 @@ const ROW = {
   },
 } as const;
 type Row = Prisma.DatabaseGetPayload<{ include: typeof ROW }>;
-type AttachedVolume = Pick<Volume, 'id' | 'dockerName' | 'madeAt' | 'usedBytes' | 'measuredAt'>;
+type AttachedVolume = Pick<Volume, 'dockerName' | 'usedBytes' | 'measuredAt' | 'madeAt'>;
 
 @Injectable()
 export class PrismaDatabaseStore implements DatabaseStore {
@@ -102,6 +102,12 @@ export class PrismaDatabaseStore implements DatabaseStore {
     return this.read({ organizationId, projectId, environmentId }, MAX_LISTED);
   }
 
+  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]> {
+    const { organizationId, projectId, environmentId } = target;
+    const name = { in: [...names] };
+    return this.read({ organizationId, projectId, environmentId, name }, names.length);
+  }
+
   async lock(id: string): Promise<void> {
     await this.unitOfWork.client.$queryRaw`
       SELECT id FROM databases WHERE id = ${id}::uuid FOR UPDATE`;
@@ -124,12 +130,6 @@ export class PrismaDatabaseStore implements DatabaseStore {
       FROM unnest(${[...ids]}::uuid[]) AS d(id)
         LEFT JOIN backup_schedules s ON s.database_id = d.id`;
     return new Map(rows.map((row) => [row.id, backupsOf(row)]));
-  }
-
-  named(target: DatabaseTarget, names: readonly string[]): Promise<StoredDatabase[]> {
-    const { organizationId, projectId, environmentId } = target;
-    const name = { in: [...names] };
-    return this.read({ organizationId, projectId, environmentId, name }, names.length);
   }
 
   async move(
@@ -232,6 +232,25 @@ export class PrismaDatabaseStore implements DatabaseStore {
     });
   }
 
+  /** Where what a restore replaced may still run: any other container on its way out serves nobody. */
+  private async formerServers(
+    ids: readonly string[],
+  ): Promise<Map<string, StoredDatabase['formerServers'][number][]>> {
+    const rows = await this.unitOfWork.client.$queryRaw<
+      { databaseId: string; id: string; name: string }[]
+    >`
+      SELECT a.database_id AS "databaseId", n.id, n.name FROM allocations a
+        JOIN nodes n ON n.id = a.node_id
+      WHERE a.database_id = ANY(${[...ids]}::uuid[]) AND a.state = 'leaving'
+        AND EXISTS (SELECT 1 FROM restores r
+          WHERE r.previous_allocation_id = a.id AND NOT r.previous_stopped)
+      ORDER BY a.created_at`;
+    const servers = new Map<string, { id: string; name: string }[]>();
+    for (const { databaseId, ...server } of rows)
+      servers.set(databaseId, [...(servers.get(databaseId) ?? []), server]);
+    return servers;
+  }
+
   /** The last restore of each of these databases. */
   private async restores(ids: readonly string[]): Promise<Map<string, Restore>> {
     const { client } = this.unitOfWork;
@@ -259,14 +278,19 @@ export class PrismaDatabaseStore implements DatabaseStore {
         id: true,
         databaseId: true,
         dockerName: true,
-        madeAt: true,
         usedBytes: true,
         measuredAt: true,
+        madeAt: true,
       },
     });
     const attached = new Map(volumes.map((volume) => [volume.databaseId, volume]));
-    const restores = await this.restores(rows.map((row) => row.id));
-    return rows.flatMap((row) => stored(row, attached.get(row.id), restores.get(row.id) ?? null));
+    const ids = rows.map((row) => row.id);
+    const restores = await this.restores(ids);
+    const former = await this.formerServers(ids);
+    return rows.flatMap((row) => {
+      const formerServers = former.get(row.id) ?? [];
+      return stored(row, attached.get(row.id), restores.get(row.id) ?? null, formerServers);
+    });
   }
 }
 
@@ -280,8 +304,9 @@ function purpose({ id }: Database): string {
 /** Nothing while a database lacks its place: both are written with it, and go with it. */
 function stored(
   row: Row,
-  volume: AttachedVolume | undefined,
+  volume: (AttachedVolume & Pick<Volume, 'id'>) | undefined,
   restore: Restore | null,
+  formerServers: StoredDatabase['formerServers'],
 ): StoredDatabase[] {
   const { allocations, memoryBytes, diskBytes, removalConfirmationEnc: _, ...columns } = row;
   const [allocation] = allocations as (Row['allocations'][number] | undefined)[];
@@ -318,6 +343,7 @@ function stored(
           }
         : null,
       restore,
+      formerServers,
     },
   ];
 }

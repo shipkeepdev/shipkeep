@@ -1,12 +1,23 @@
 import { ConflictError } from '@shipkeep/domain';
 
+import { APART_REASONS, type LeftBehind } from '../../deployments/domain/databases';
+
 import type { Backup } from './backup';
 
 /**
  * Where a restore stands (ADR 0038, section 7). The data goes into a volume that nothing else uses;
- * then, in place only, that volume takes over from the one there is. It ends in one of the last two.
+ * then, in place only, that volume takes over from the one there is, and the applications that it
+ * left out of reach are deployed again. It ends in one of the last three: `incomplete` when the
+ * restored data serves, and some applications do not reach it.
  */
-export const RESTORE_STATES = ['restoring', 'switching', 'succeeded', 'failed'] as const;
+export const RESTORE_STATES = [
+  'restoring',
+  'switching',
+  'redeploying',
+  'succeeded',
+  'incomplete',
+  'failed',
+] as const;
 export type RestoreState = (typeof RESTORE_STATES)[number];
 
 /** A restore of a backup, as stored. Its environment is where the data goes. */
@@ -24,10 +35,23 @@ export interface Restore {
   /** It takes the place of the data there is, once it is restored beside it. */
   readonly inPlace: boolean;
   readonly state: RestoreState;
-  /** Why it failed, in fixed words; null in every other state. */
+  /** Why it failed or is incomplete, in fixed words; null in every other state. */
   readonly failure: string | null;
+  /** When it is incomplete: the applications that do not reach the data, and why. */
+  readonly applications: readonly LeftBehind[] | null;
   /** Its volume may hold part of the backup: no other restore starts on it. */
   readonly soiled: boolean;
+  /** In place: the container that fills the volume, then serves from it. */
+  readonly allocationId: string | null;
+  /** In place, once it took over: what served before, where it goes back when it does not run. */
+  readonly previousAllocationId: string | null;
+  readonly previousVolumeId: string | null;
+  /** What served before ran then, so it runs again if it comes back. */
+  readonly resumes: boolean;
+  /** Its server stopped it for the switch. Otherwise it may still run there, and be written to. */
+  readonly previousStopped: boolean;
+  /** In place: since when the restored data serves, whatever happens to the database later. */
+  readonly servedAt: Date | null;
   /** The action of its server that reads the archive, once it is asked. */
   readonly actionId: string | null;
   readonly createdAt: Date;
@@ -84,5 +108,16 @@ export function archiveRanges(
       first,
       last: Math.min(first + partSizeBytes, sizeBytes) - 1,
     };
+  });
+}
+
+/** Applications as stored; null when they are none that this release writes. */
+export function leftBehind(value: unknown): readonly LeftBehind[] | null {
+  if (!Array.isArray(value)) return null;
+  return (value as unknown[]).flatMap((entry) => {
+    const { id, name, reason, message } = (entry ?? {}) as Record<string, unknown>;
+    return typeof id === 'string' && typeof name === 'string' && typeof message === 'string'
+      ? [{ id, name, message, reason: APART_REASONS.find((one) => one === reason) ?? 'other' }]
+      : [];
   });
 }

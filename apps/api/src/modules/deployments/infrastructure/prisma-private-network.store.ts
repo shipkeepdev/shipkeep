@@ -132,7 +132,8 @@ export class PrismaPrivateNetworkStore implements PrivateNetworkStore {
         index: row.subnetIndex,
         host: row.host,
         name: (allocation?.application ?? allocation?.database)?.name ?? null,
-        placed: allocation?.state === 'placed',
+        // One beside the placed container keeps its address, without the name.
+        placed: allocation !== undefined && allocation.state !== 'stopped',
         serving: allocation?.state === 'placed' && keepsNames(allocation.observation?.state),
       };
     });
@@ -168,7 +169,7 @@ export class PrismaPrivateNetworkStore implements PrivateNetworkStore {
       FROM allocations a
       LEFT JOIN applications ap ON ap.id = a.application_id
       LEFT JOIN databases d ON d.id = a.database_id
-      WHERE a.organization_id = ${organizationId}::uuid AND a.state = 'placed'`;
+      WHERE a.organization_id = ${organizationId}::uuid AND a.state <> 'stopped'`;
     return rows.map((row) => ({ nodeId: row.node_id, environmentId: row.environment_id }));
   }
 

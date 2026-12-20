@@ -6,7 +6,7 @@ import {
   databaseBackupsDto,
 } from '../../backups/interface/database-backups.dto';
 import { EnvironmentPathDto } from '../../organizations/interface/resource.dto';
-import type { OwnedVolume } from '../domain/volumes';
+import { type OwnedVolume, VOLUME_RESTORES } from '../domain/volumes';
 
 import { VolumeDto, volumeDto } from './deployment.dto';
 import { NamedRefDto } from './node-replica.dto';
@@ -54,6 +54,21 @@ export class VolumeRemovalAskedDto {
   actionId!: string | null;
 }
 
+export class VolumeRestoreDto {
+  @ApiProperty({
+    enum: VOLUME_RESTORES,
+    description:
+      'fills: a restore writes to it now. failed: one that failed left it. replaced: it holds what was there before the restored data.',
+  })
+  what!: string;
+  @ApiProperty({ format: 'uuid' }) backupId!: string;
+  @ApiProperty({
+    format: 'date-time',
+    description: 'When the restore ended, or was asked while it runs.',
+  })
+  at!: string;
+}
+
 export class OrganizationVolumeDto extends VolumeDto {
   @ApiProperty({
     type: NamedRefDto,
@@ -77,6 +92,12 @@ export class OrganizationVolumeDto extends VolumeDto {
       'Its backups, and the schedule that volumes[].backup gives it. Null for the volume of a managed database, which shows its own.',
   })
   backup!: DatabaseBackupsDto | null;
+  @ApiProperty({
+    type: VolumeRestoreDto,
+    nullable: true,
+    description: 'Why a detached volume is there, when a restore left it; null for any other.',
+  })
+  restore!: VolumeRestoreDto | null;
 }
 export class OrganizationVolumeListDto {
   @ApiProperty({
@@ -94,5 +115,6 @@ export function organizationVolumeDto(volume: OwnedVolume): OrganizationVolumeDt
     project: { ...volume.project },
     environment: { ...volume.environment },
     backup: volume.backup && databaseBackupsDto(volume.backup),
+    restore: volume.restore && { ...volume.restore, at: volume.restore.at.toISOString() },
   });
 }

@@ -2,12 +2,13 @@ import type { ServerResponse } from 'node:http';
 
 import { type BackedUpServer, backedUpServer } from '../../testing/backed-up-server';
 import { DATABASE_OWNER } from '../../testing/real-server';
+import { AgentActions } from '../fleet/application/agent-actions';
 
 interface Shown {
   readonly id: string;
   readonly state: string;
   readonly failure: string | null;
-  readonly restore: { readonly state: string } | null;
+  readonly restore: { readonly state: string; readonly failure: string | null } | null;
 }
 
 /** Of every table, whatever the order its rows come back in. */
@@ -16,10 +17,10 @@ const SUMS = `SELECT (SELECT count(*) || md5(string_agg(note, ',' ORDER BY n)) F
   || (SELECT count(*) FROM pg_indexes WHERE tablename = 'notes')`;
 
 /**
- * A backup restored into a new database for real (ADR 0038, section 7): the control plane and its
+ * A backup restored for real (ADR 0038, section 7), into a new database and in place: the control plane and its
  * workers, the agent, PostgreSQL in Docker and an S3 storage over HTTPS.
  */
-describe('a restore into a new database on a real server', () => {
+describe('a restore on a real server', () => {
   let world: BackedUpServer;
   let source: Shown;
   let backupId: string;
@@ -31,6 +32,8 @@ describe('a restore into a new database on a real server', () => {
       name: 'orders-db',
       engine: 'postgresql',
       major: '17',
+      // Each copy of these tests reserves as much, beside the others: CI's machines have four.
+      cpuMillis: 500,
       memoryBytes: 256 * 2 ** 20,
       diskBytes: 2 ** 30,
     });
@@ -45,14 +48,7 @@ describe('a restore into a new database on a real server', () => {
          FROM generate_series(1, 36000) n`,
     );
     sums = await world.psql(source.id, SUMS);
-    const asked = await world.fixture.post(`${path(source)}/backups`, 'owner', {}).expect(201);
-    backupId = (asked.body as { id: string }).id;
-    await world.until('the backup succeeded', async () => {
-      const backup = (await world.fixture.get(`${path(source)}/backups/${backupId}`).expect(200))
-        .body as { state: string; failure: { reason: string } | null };
-      if (backup.state === 'failed') throw new Error(String(backup.failure?.reason));
-      return backup.state === 'succeeded';
-    });
+    backupId = await backedUp(source);
   }, 400_000);
   afterAll(async () => {
     (world as BackedUpServer | undefined)?.front.intercept(undefined);
@@ -60,6 +56,18 @@ describe('a restore into a new database on a real server', () => {
   }, 120_000);
 
   const path = ({ id }: Pick<Shown, 'id'>) => `${world.fixture.environment}/databases/${id}`;
+  /** A backup of the database, once it succeeded. */
+  async function backedUp(database: Shown): Promise<string> {
+    const asked = await world.fixture.post(`${path(database)}/backups`, 'owner', {}).expect(201);
+    const { id } = asked.body as { id: string };
+    await world.until('the backup succeeded', async () => {
+      const backup = (await world.fixture.get(`${path(database)}/backups/${id}`).expect(200))
+        .body as { state: string; failure: { reason: string } | null };
+      if (backup.state === 'failed') throw new Error(String(backup.failure?.reason));
+      return backup.state === 'succeeded';
+    });
+    return id;
+  }
   const read = async (database: Pick<Shown, 'id'>) =>
     (await world.fixture.get(path(database)).expect(200)).body as Shown;
   async function created(at: string, body: object): Promise<Shown> {
@@ -159,7 +167,129 @@ describe('a restore into a new database on a real server', () => {
     const back = await restored({ name: 'orders-db' });
     expect(await becomes(back, 'running')).toMatchObject({ major: '17' });
     expect(await world.psql(back.id, SUMS)).toBe(sums);
-    // Neither an address, a key nor a line of an archive in what the server logged.
-    expect(world.server.log()).not.toMatch(/X-Amz|AGE-SECRET|age1pq1|shipkeep-backup 1/);
+    source = back;
   }, 300_000);
+
+  describe('in place of a database', () => {
+    /** Asks for the restore with the name typed. */
+    const inPlace = async (backup: string) => {
+      const { fixture } = world;
+      const confirmed = await fixture
+        .post(`${fixture.root}/confirmations`, 'owner', {
+          action: 'database.restore',
+          target: source.id,
+          name: 'orders-db',
+        })
+        .expect(201);
+      const { token: confirmation } = confirmed.body as { token: string };
+      const asked = await fixture
+        .post(`${path(source)}/backups/${backup}/restore`, 'owner', { confirmation })
+        .expect(202);
+      expect(asked.body).toMatchObject({ state: 'running', restore: { state: 'restoring' } });
+    };
+    /** Until the restore ended and its other container is gone. What it answers meanwhile. */
+    async function ends(): Promise<{ shown: Shown; during: Set<string> }> {
+      const during = new Set<string>();
+      let shown = source;
+      await world.until('the restore ended', async () => {
+        shown = await read(source);
+        if (shown.restore?.state === 'restoring')
+          during.add(await world.psql(source.id, 'SELECT count(*) FROM later'));
+        const containers = await world.server.containers(source.id, DATABASE_OWNER);
+        return /succeeded|failed/.test(shown.restore?.state ?? '') && containers.length === 1;
+      });
+      return { shown, during };
+    }
+    const later = () =>
+      world.psql(source.id, "SELECT string_agg(text, ',' ORDER BY text) FROM later");
+    let backup: string;
+
+    beforeAll(async () => {
+      backup = await backedUp(source);
+      // What the backup does not hold, and what it would bring back.
+      await world.psql(
+        source.id,
+        "CREATE TABLE later AS SELECT 'written since' AS text",
+        'DELETE FROM notes WHERE n > 10',
+      );
+    }, 240_000);
+
+    it('goes on as it was when the restored one does not run', async () => {
+      const actions = world.fixture.app.get(AgentActions);
+      const enqueue = actions.enqueue.bind(actions);
+      // The new container runs on the new volume, and then its last step is refused.
+      const spy = vi.spyOn(actions, 'enqueue').mockImplementation((input, now) => {
+        const { action, idempotencyKey } = input;
+        if (
+          action.case === 'configureDatabase' &&
+          /^db:[^:]+:[0-9]+:configure$/.test(idempotencyKey)
+        )
+          action.value.database = 'absent';
+        return enqueue(input, now);
+      });
+      try {
+        await inPlace(backup);
+        const { shown, during } = await ends();
+        expect(shown).toMatchObject({
+          state: 'running',
+          restore: {
+            state: 'failed',
+            failure: expect.stringMatching(/does not exist in its container/) as string,
+          },
+        });
+        expect([...during]).toEqual(['1']);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await later()).toBe('written since');
+      expect(await world.psql(source.id, 'SELECT count(*) FROM notes')).toBe('10');
+    }, 300_000);
+
+    it('never stops when its agent does, in the middle of the restore', async () => {
+      let waiting: ServerResponse | undefined;
+      world.front.intercept((request, response) => {
+        if (request.method !== 'GET' || waiting) return false;
+        waiting = response;
+        return true;
+      });
+      await inPlace(backup);
+      await world.until('the server reads a part', () => Promise.resolve(waiting !== undefined));
+      const refused = await world.fixture.post(`${path(source)}/restart`, 'owner', {}).expect(409);
+      expect(refused.body).toMatchObject({ code: 'database_busy' });
+      const before = await world.psql(source.id, 'SELECT pg_postmaster_start_time()');
+      await world.server.restartAgent();
+      waiting?.destroy();
+      world.front.intercept(undefined);
+      const { shown } = await ends();
+      expect(shown).toMatchObject({
+        state: 'running',
+        restore: {
+          state: 'failed',
+          failure: expect.stringMatching(/agent stopped/) as string,
+        },
+      });
+      expect(await world.psql(source.id, 'SELECT pg_postmaster_start_time()')).toBe(before);
+      expect(await later()).toBe('written since');
+    }, 300_000);
+
+    it('then serves the whole of the backup, and keeps what it held beside it', async () => {
+      await inPlace(backup);
+      const { shown, during } = await ends();
+      expect(shown).toMatchObject({ state: 'running', restore: { state: 'succeeded' } });
+      // It answered with its own data until the switch.
+      expect([...during]).toEqual(['1']);
+      expect(await world.psql(source.id, SUMS)).toBe(sums);
+      expect(await world.psql(source.id, "SELECT to_regclass('later') IS NULL")).toBe('t');
+      const kept = (await volumes(source.id)).filter(({ detachedAt }) => detachedAt !== null);
+      expect(kept.map(({ name }) => name.replace(/-.*/, ''))).toEqual([
+        'data',
+        'restored',
+        'restored',
+      ]);
+      // A new backup of what it serves now works like any other.
+      await backedUp(source);
+      // Neither an address, a key nor a line of an archive in what the server logged.
+      expect(world.server.log()).not.toMatch(/X-Amz|AGE-SECRET|age1pq1|shipkeep-backup 1/);
+    }, 400_000);
+  });
 });

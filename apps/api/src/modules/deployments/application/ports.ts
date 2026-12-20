@@ -49,9 +49,11 @@ export interface ApplicationOfDatabase {
   readonly name: string;
   /** When the oldest of its placed replicas that refer to the database was placed. */
   readonly replicasSince: Date | null;
+  /** Those replicas, and where each one is. */
+  readonly replicas: readonly { readonly allocationId: string; readonly nodeId: string }[];
   readonly deploying: boolean;
-  /** Its last deployment asked by a rotation, and why it did not succeed. */
-  readonly rotation: { readonly startedAt: Date; readonly error: string | null } | null;
+  /** Its last deployment with the trigger asked about, and why it did not succeed. */
+  readonly redeploy: { readonly startedAt: Date; readonly error: string | null } | null;
 }
 
 export const DEPLOYMENT_STORE = Symbol('DeploymentStore');
@@ -91,7 +93,11 @@ export interface DeploymentStore {
    */
   serving(applicationId: string): Promise<DeploymentRecord | undefined>;
   /** Those of the environment that use this database, by name. */
-  usingDatabase(environmentId: string, database: string): Promise<ApplicationOfDatabase[]>;
+  usingDatabase(
+    environmentId: string,
+    database: string,
+    trigger: DeploymentTrigger,
+  ): Promise<ApplicationOfDatabase[]>;
   /** Succeeded deployments of these releases, which a successful rollback supersedes. */
   succeededOf(applicationId: string, releaseIds: readonly string[]): Promise<DeploymentRecord[]>;
   /** Inserts a queued deployment; undefined when another one is active (SPEC 4 invariant). */
@@ -249,6 +255,8 @@ export interface VolumeFilter {
 export interface RemovableVolume {
   readonly volume: OwnedVolume;
   readonly server: Pick<NodeRecord, 'status' | 'lastHeartbeatAt'>;
+  /** A restore that has not ended fills it, or may go back to it. */
+  readonly restoring: boolean;
 }
 
 export const VOLUME_COPIES = Symbol('VolumeCopies');
