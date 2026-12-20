@@ -118,7 +118,7 @@ export class BlockView {
   /** What a screen reader calls a table that scrolls: its title, or else its columns. */
   protected readonly name = computed(() => {
     const b = this.block();
-    const texts = b.title ? [b.title] : b.type === 'table' ? b.heads.filter(Boolean) : ['Text'];
+    const texts = b.title ? [b.title] : b.type === 'table' ? b.heads.filter(Boolean) : [];
     return texts.map((text) => this.i18n.t(text)).join(', ');
   });
 }

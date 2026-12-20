@@ -783,6 +783,7 @@ grep -q 'Starting over' "$work/resume-output" || die 'the foreign installation w
 grep -q -- "sudo bash $work/Release\\\\ Files/install.sh --dir $state --resume yes" "$work/resume-output" || die "the failure did not say how to finish: $(<"$work/resume-output")"
 # It is said from a trap, which also runs once `set -e` has ended main: what main keeps to itself is
 # gone then, and reading it would replace the message by an error.
+# shellcheck disable=SC2016 # the names in the function's text, as written
 for name in $(declare -f unfinished | grep -oE '\$\{?[a-z_]+' | tr -d '${' | sort -u); do
   ! declare -f main | grep -E '^ *local ' | grep -qw -- "$name" || die "the message of an interrupted run reads $name, which is local to main"
 done
