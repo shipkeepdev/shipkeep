@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -55,6 +56,7 @@ type database struct {
 // copy into shipkeep.yml.
 var (
 	databaseName  = regexp.MustCompile(`^[a-z][a-z0-9-]{1,38}[a-z0-9]$`)
+	engineID      = regexp.MustCompile(`^[a-z]{2,20}$`)
 	engineVersion = regexp.MustCompile(`^[0-9]{1,4}(?:\.[0-9]{1,4})?$`)
 
 	errDatabaseName = errors.New("a database name has 3 to 40 lowercase letters, digits and hyphens, and starts with a letter")
@@ -70,6 +72,8 @@ func (a *App) db(ctx context.Context, args []string) error {
 	switch command {
 	case "list":
 		return a.dbList(ctx, rest)
+	case "engines":
+		return a.dbEngines(ctx, rest)
 	case "create", "show", "start", "stop", "restart", "update", "rotate-password", "delete":
 		if len(rest) == 0 {
 			_, _ = fmt.Fprintf(a.Err, "shipkeep db %s needs a DATABASE, its name\n", command)
@@ -120,19 +124,63 @@ func (a *App) dbList(ctx context.Context, args []string) error {
 	return nil
 }
 
+// dbEngines shows what the control plane offers: nothing here knows an engine or a version.
+func (a *App) dbEngines(ctx context.Context, args []string) error {
+	set := a.flags("db engines")
+	where := a.targetFlags(set)
+	if err := parse(set, args); err != nil {
+		return err
+	}
+	api, path, err := a.reach(where)
+	if err != nil {
+		return err
+	}
+	var answer struct {
+		Items []struct {
+			ID             string `json:"id"`
+			License        string `json:"license"`
+			MinMemoryBytes int64  `json:"minMemoryBytes"`
+			Versions       []struct {
+				Major string `json:"major"`
+			} `json:"versions"`
+		} `json:"items"`
+	}
+	if err := api.Do(ctx, "GET", path+"/database-engines", nil, &answer); err != nil {
+		return err
+	}
+	table := tabwriter.NewWriter(a.Out, 0, 4, 2, ' ', 0)
+	_, _ = fmt.Fprintln(table, "ENGINE\tVERSIONS\tLEAST MEMORY\tLICENSE")
+	for _, item := range answer.Items {
+		versions := make([]string, 0, len(item.Versions))
+		for _, version := range item.Versions {
+			versions = append(versions, client.Clean(version.Major))
+		}
+		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\n",
+			client.Clean(item.ID), strings.Join(versions, ", "), binarySize(item.MinMemoryBytes), client.Clean(item.License))
+	}
+	if err := table.Flush(); err != nil {
+		return fmt.Errorf("write the table: %w", err)
+	}
+	return nil
+}
+
 func (a *App) dbCreate(ctx context.Context, name string, args []string) error {
 	set := a.flags("db create")
 	where := a.targetFlags(set)
+	engine := set.String("engine", "postgresql", "postgresql, mysql or mariadb: shipkeep db engines shows what is offered")
 	describe := describedBy(set, "the newest one offered", "1", "1Gi", "10Gi", "Shipkeep chooses the server")
 	noWait, timeout := a.dbWaitFlags(set)
 	if err := parse(set, args); err != nil {
 		return err
 	}
+	if !engineID.MatchString(*engine) {
+		return errors.New("--engine is the name of an engine, such as mysql")
+	}
 	body, err := describe()
 	if err != nil {
 		return err
 	}
-	body["name"], body["engine"] = name, "postgresql"
+	body["name"], body["engine"] = name, *engine
 	api, path, err := a.reach(where)
 	if err != nil {
 		return err
@@ -148,7 +196,7 @@ func (a *App) dbCreate(ctx context.Context, name string, args []string) error {
 // describedBy adds the flags that say what a new database is, each with its default in words, and
 // returns what reads them: what is left out is left to the control plane.
 func describedBy(set *flag.FlagSet, newest, cores, bytes, stored, place string) func() (map[string]any, error) {
-	version := set.String("version", "", "PostgreSQL major version; by default "+newest)
+	version := set.String("version", "", "version of the engine, such as 18 or 8.4; by default "+newest)
 	cpu := set.String("cpu", "", "CPU limit, such as 500m or 2; by default "+cores)
 	memory := set.String("memory", "", "memory limit, such as 512Mi or 4Gi; by default "+bytes)
 	disk := set.String("disk", "", "what its server keeps for its data, such as 20Gi; by default "+stored)
@@ -157,7 +205,7 @@ func describedBy(set *flag.FlagSet, newest, cores, bytes, stored, place string) 
 		body := map[string]any{}
 		if *version != "" {
 			if !engineVersion.MatchString(*version) {
-				return nil, errors.New("--version is a number, such as 18")
+				return nil, errors.New("--version is a number, such as 18 or 8.4")
 			}
 			body["major"] = *version
 		}
@@ -226,7 +274,7 @@ func (a *App) dbShow(ctx context.Context, name string, args []string) error {
 	address := client.Clean(found.Address)
 	_, _ = fmt.Fprintf(table, "Server\t%s\nCPU\t%dm\nMemory\t%s\nDisk\t%s\nAddress\t%s\nURL\t%s\n",
 		client.Clean(found.Server.Name), found.CPUMillis, binarySize(found.MemoryBytes), found.disk(),
-		address, fmt.Sprintf("%s://app:***@%s:%d/app", client.Clean(found.Engine), address, found.Port))
+		address, fmt.Sprintf("%s://app:***@%s:%d/app", found.scheme(), address, found.Port))
 	_, _ = fmt.Fprintf(table, "Last backup\t%s\nBackup schedule\t%s\nRestore tests\t%s\n", found.Backup.last(), found.Backup.plan(), found.Backup.RestoreTests.stand())
 	if err := table.Flush(); err != nil {
 		return fmt.Errorf("write the table: %w", err)
@@ -421,6 +469,14 @@ func findDatabase(ctx context.Context, api *client.Client, path, name string) (*
 		return &items[index], nil
 	}
 	return nil, fmt.Errorf("no database is named %q here", name)
+}
+
+// scheme starts the URL applications connect with: what their drivers read, not the engine's name.
+func (d *database) scheme() string {
+	if d.Engine == "mariadb" {
+		return "mysql"
+	}
+	return client.Clean(d.Engine)
 }
 
 func (d *database) engine() string {
