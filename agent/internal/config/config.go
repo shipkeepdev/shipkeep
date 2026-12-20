@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +36,7 @@ type Config struct {
 	Docker       Docker       `yaml:"docker"`
 	Caddy        Caddy        `yaml:"caddy"`
 	Build        Build        `yaml:"build"`
+	Backup       Backup       `yaml:"backup"`
 	Log          Log          `yaml:"log"`
 	Intervals    Intervals    `yaml:"intervals"`
 
@@ -161,6 +164,39 @@ type Build struct {
 	// installer makes it on the builds' own filesystem (#548), so that a build fills that one and
 	// never the server's disk; the agent empties it and never makes it there.
 	WorkDir string `yaml:"work_dir"`
+}
+
+// Backup configures where this server's backups may go (ADR 0038, section 6).
+type Backup struct {
+	// PrivateNetworks, optional, are the private networks a backup storage may be on, beside every
+	// public address, as narrow as they can be: 10.0.0.5/32. The control plane has a setting of its
+	// own, and neither opens anything alone.
+	PrivateNetworks []string `yaml:"private_networks"`
+}
+
+// openable are the only ranges an operator opens, those of the control plane's setting: never the
+// loopback or link-local addresses, where the server itself and a cloud's metadata service answer.
+var openable = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("fc00::/7"),
+}
+
+// Networks parses PrivateNetworks: each wholly inside one of the private ranges.
+func (b Backup) Networks() ([]netip.Prefix, error) {
+	networks := make([]netip.Prefix, 0, len(b.PrivateNetworks))
+	for _, text := range b.PrivateNetworks {
+		network, err := netip.ParsePrefix(text)
+		if err != nil || !slices.ContainsFunc(openable, func(private netip.Prefix) bool {
+			return private.Contains(network.Addr()) && network.Bits() >= private.Bits()
+		}) {
+			return nil, errors.New("must be private networks such as 10.0.0.5/32 or 192.168.10.0/24")
+		}
+		networks = append(networks, network.Masked())
+	}
+	return networks, nil
 }
 
 // Log configures structured logging.
@@ -333,6 +369,10 @@ func (c Config) Validate() error {
 	}
 	if adj := c.Docker.WorkloadsOOMScoreAdj; adj != nil && (*adj < 0 || *adj > 1000) {
 		add("docker.workloads_oom_score_adj must be between 0 and 1000")
+	}
+
+	if _, err := c.Backup.Networks(); err != nil {
+		add("backup.private_networks: %v", err)
 	}
 
 	for name, p := range map[string]string{

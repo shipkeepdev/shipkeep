@@ -19,8 +19,12 @@ const target = {
 const APP = '019d0000-0000-7000-8000-0000000000a1';
 const DEPLOYMENT = '019d0000-0000-7000-8000-0000000000d1';
 const STARTED = new Date('2026-11-24T11:20:00Z');
-const targets = (started: Date | undefined) =>
-  ({ deploymentStart: () => Promise.resolve(started) }) as unknown as MetricsTargets;
+const DATABASE = '019d0000-0000-7000-8000-0000000000d2';
+const targets = (started: Date | undefined, database = true) =>
+  ({
+    deploymentStart: () => Promise.resolve(started),
+    databaseExists: () => Promise.resolve(database),
+  }) as unknown as MetricsTargets;
 const context = { userId: 'u', ip: '203.0.113.7' } as ResourceSecurityContext;
 /** The organization never reached its log volume of the day (ADR 0037). */
 const noGap = { gap: () => Promise.resolve(undefined) } as unknown as LogVolume;
@@ -37,6 +41,7 @@ function service(
     app?: boolean;
     denied?: boolean;
     deployment?: boolean;
+    database?: boolean;
   } = {},
 ) {
   return new LogsQueries(
@@ -52,7 +57,7 @@ function service(
     } as unknown as ApplicationStore,
     { runTenant: (_o: string, work: () => Promise<unknown>) => work() } as MetricsTransaction,
     options.store === undefined ? null : options.store,
-    targets(options.deployment === false ? undefined : STARTED),
+    targets(options.deployment === false ? undefined : STARTED, options.database),
     noGap,
   );
 }
@@ -84,6 +89,28 @@ describe('log searches', () => {
       ],
     });
     expect(asked[0]).toContain(`app="${APP}"`);
+  });
+
+  it("reads a managed database's lines alone, as an application's (ADR 0038)", async () => {
+    const asked: string[] = [];
+    const store: LogsStore = {
+      write: () => Promise.resolve(),
+      query: (logsql) => {
+        asked.push(logsql);
+        return Promise.resolve([
+          { _time: '2026-11-24T11:30:00Z', _msg: 'x is ready', stream: 'stderr', instance: '0' },
+        ]);
+      },
+    };
+    const answer = await service({ store }).searchDatabase(context, target, DATABASE, search);
+    expect(answer).toMatchObject({ kept: true, lines: [{ line: 'x is ready', stream: 'stderr' }] });
+    expect(asked[0]).toContain(`db="${DATABASE}"`);
+    expect(asked[0]).not.toContain('app=');
+    for (const options of [{ database: false }, { denied: true }])
+      await expect(
+        service({ store, ...options }).searchDatabase(context, target, DATABASE, search),
+      ).rejects.toBeInstanceOf(NotFoundError);
+    expect(asked).toHaveLength(1);
   });
 
   it("marks the lines its organization's log volume of the day did not keep, when the search covers them (ADR 0037)", async () => {

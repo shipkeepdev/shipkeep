@@ -14,6 +14,8 @@ export interface StoredDatabase {
     readonly stopReason: StopReason | null;
     readonly observedAt: Date;
   } | null;
+  /** What its volume held at `measuredAt`; both null before its server measured it. */
+  readonly volume: { readonly usedBytes: number | null; readonly measuredAt: Date | null };
 }
 
 export interface DatabaseTransaction {

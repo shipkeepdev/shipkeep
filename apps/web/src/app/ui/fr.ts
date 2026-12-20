@@ -769,6 +769,34 @@ export const FR: Readonly<Record<string, string>> = {
   TiB: 'Tio',
   'Too many organizations were created from your network today. Try again later.':
     "Trop d'organisations ont été créées depuis votre réseau aujourd'hui. Réessayez plus tard.",
+  'Volumes nothing uses': "Volumes que plus rien n'utilise",
+  'Files left by an application that was deleted, or that no longer names the volume in its shipkeep.yml. They stay on their server until you delete them.':
+    "Des fichiers laissés par une application supprimée, ou qui ne nomme plus le volume dans son shipkeep.yml. Ils restent sur leur serveur jusqu'à ce que vous les supprimiez.",
+  'The volumes of this environment could not be read.':
+    "Les volumes de cet environnement n'ont pas pu être lus.",
+  'on {server} · unused since {since}': 'sur {server} · inutilisé depuis le {since}',
+  'server removed': 'serveur retiré',
+  deleting: 'suppression en cours',
+  'not deleted': 'pas supprimé',
+  'Volume name': 'Nom du volume',
+  'Delete the files': 'Supprimer les fichiers',
+  'Remove the entry': "Retirer l'entrée",
+  'Its files are deleted from {server}, and nothing can bring them back.':
+    'Ses fichiers sont supprimés de {server}, et rien ne peut les ramener.',
+  'Its server was removed from Shipkeep, so only this entry goes: the files stay on the disk of {server}.':
+    'Son serveur a été retiré de Shipkeep : seule cette entrée disparaît, et les fichiers restent sur le disque de {server}.',
+  'If {application} names this volume again in its shipkeep.yml, it finds these files as they are: keep them if that may happen.':
+    'Si {application} nomme à nouveau ce volume dans son shipkeep.yml, elle retrouve ces fichiers tels quels : gardez-les si cela peut arriver.',
+  'The files of {name} are deleted.': 'Les fichiers de {name} sont supprimés.',
+  'The entry of {name} is removed. Its files stay on the disk of {server}.':
+    "L'entrée de {name} est retirée. Ses fichiers restent sur le disque de {server}.",
+  'This volume is used again, so its files were not deleted.':
+    "Ce volume est de nouveau utilisé : ses fichiers n'ont pas été supprimés.",
+  'A copy of this volume is under way. Delete it once the copy has ended.':
+    'Une copie de ce volume est en cours. Supprimez-le une fois la copie terminée.',
+  'This volume is already being deleted.': 'Ce volume est déjà en cours de suppression.',
+  'Its server is not connected, and only it can delete these files. Try again once it is back.':
+    "Son serveur n'est pas connecté, et lui seul peut supprimer ces fichiers. Réessayez une fois qu'il est revenu.",
   'Untracked containers': 'Conteneurs non suivis',
   'The untracked containers could not be read.': 'Les conteneurs non suivis n’ont pas pu être lus.',
   'Try again': 'Réessayer',
@@ -849,6 +877,15 @@ export const FR: Readonly<Record<string, string>> = {
   'It has no running replica.': "Elle n'a aucune réplique en marche.",
   'Its certificates are revoked and its agent is disconnected.':
     'Ses certificats sont révoqués et son agent est déconnecté.',
+  'The volumes it stores have changed since you opened this. Read the list again, then type its name.':
+    "Les volumes qu'il stocke ont changé depuis que vous avez ouvert cette confirmation. Relisez la liste, puis tapez son nom.",
+  'The volumes it stores could not be read, so it is not removed yet.':
+    "Les volumes qu'il stocke n'ont pas pu être lus : il n'est donc pas encore retiré.",
+  'It stores more volumes than can be listed here. Delete those that nothing uses any more, then remove it.':
+    "Il stocke plus de volumes qu'il n'est possible d'en lister ici. Supprimez ceux que plus rien n'utilise, puis retirez-le.",
+  'These volumes stay on its disk, out of reach of Shipkeep. Copy what you need before you remove it:':
+    'Ces volumes restent sur son disque, hors de portée de Shipkeep. Copiez ce dont vous avez besoin avant de le retirer :',
+  'Reading the volumes it stores…': "Lecture des volumes qu'il stocke…",
   'Its certificates are revoked and its agent is disconnected. Its stateless instances are rescheduled elsewhere. Irreversible action: type':
     'Ses certificats sont révoqués et son agent est déconnecté. Ses instances sans état sont replacées ailleurs. Action irréversible : tapez',
   'Its instances are rescheduled, then it leaves the fleet.':
@@ -1186,6 +1223,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Remove role of {email}': 'Retirer le rôle de {email}',
   'Remove server': 'Retirer le serveur',
   'Remove servers': 'Retirer des serveurs',
+  'Delete volumes and their data': 'Supprimer des volumes et leurs données',
   'Remove the server': 'Retirer le serveur',
   'Remove {email}': 'Retirer {email}',
   'Remove {name}': 'Retirer {name}',
@@ -1429,6 +1467,8 @@ export const FR: Readonly<Record<string, string>> = {
     "Le serveur n'a pas pu récupérer l'image : il ne reconnaît pas le certificat du registre.",
   'The server did not create the container: the image declares a volume that the configuration does not mount, and with run.read_only_root Docker would give it an unbounded anonymous volume. Declare that path under volumes, or turn off run.read_only_root.':
     "Le serveur n'a pas créé le conteneur : l'image déclare un volume que la configuration ne monte pas, et avec run.read_only_root Docker lui donnerait un volume anonyme sans limite. Déclarez ce chemin sous volumes, ou désactivez run.read_only_root.",
+  'A volume of this application is being deleted, as it was asked. Nothing was started. Deploy again once it is gone, to start with a new one.':
+    "Un volume de cette application est en cours de suppression, comme demandé. Rien n'a été démarré. Déployez à nouveau une fois qu'il a disparu, pour démarrer avec un nouveau volume.",
   'The server no longer has a volume of this application that it made before: its disk was replaced, or the volume was removed there. Nothing was stopped and nothing was started, since the application would start without its data. Restore the disk of that server, or give the volume another name in the configuration to start with it empty.':
     "Le serveur n'a plus un volume de cette application, qu'il avait pourtant créé : son disque a été remplacé, ou le volume y a été supprimé. Rien n'a été arrêté et rien n'a été démarré, car l'application démarrerait sans ses données. Restaurez le disque de ce serveur, ou donnez un autre nom au volume dans la configuration pour démarrer avec un volume vide.",
   'The server did not create the container: another container already has its name. After a restore from an older backup, it is likely the container of a deployment that the backup does not know, and each such deployment makes one more attempt fail: deploy again until one succeeds. That container then shows as untracked on the page of its server, where it can be removed once you have checked that it is no longer needed.':
@@ -1598,8 +1638,8 @@ export const FR: Readonly<Record<string, string>> = {
     "Aucun volume : ce qu'un conteneur écrit est perdu quand il est remplacé, au déploiement suivant. Déclarez volumes: dans shipkeep.yml pour garder des fichiers.",
   'This application keeps files in a volume, so each deployment stops it for a moment: visitors see a maintenance page until the new release is healthy. It then always runs on the same server.':
     "Cette application garde des fichiers dans un volume : chaque déploiement l'arrête donc un moment, et les visiteurs voient une page de maintenance jusqu'à ce que la nouvelle version réponde. Elle tourne ensuite toujours sur le même serveur.",
-  'Its files are kept: these volumes stay on their servers, and nothing uses them any more.':
-    'Ses fichiers sont conservés : ces volumes restent sur leurs serveurs, et plus rien ne les utilise.',
+  "Its files are kept: these volumes stay on their servers, and nothing uses them any more. Delete them from the environment's page once you no longer need them.":
+    "Ses fichiers sont conservés : ces volumes restent sur leurs serveurs, et plus rien ne les utilise. Supprimez-les depuis la page de l'environnement quand vous n'en avez plus besoin.",
   'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: it is not ready.':
     "Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : il n'est pas prêt.",
   'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: not enough free CPU.':
@@ -1717,6 +1757,7 @@ export const FR: Readonly<Record<string, string>> = {
   'disk full': 'disque plein',
   'image volume not declared': "volume d'image non déclaré",
   'egress proxy missing': 'proxy de sortie absent',
+  'volume used by a container': 'volume utilisé par un conteneur',
   'volume no longer on the server': 'volume absent du serveur',
   'container name already in use': 'nom de conteneur déjà utilisé',
   'development build, not upgraded': 'build de développement, non mis à jour',
@@ -1730,6 +1771,17 @@ export const FR: Readonly<Record<string, string>> = {
   'builder not answering': 'le builder ne répond pas',
   'database not answering': 'la base de données ne répond pas',
   'database not found in its container': 'base de données absente de son conteneur',
+  'backup or restore running': 'sauvegarde ou restauration en cours',
+  'dump failed': 'échec de la copie de la base',
+  'interrupted by a stop of the agent': 'interrompu par un arrêt de l’agent',
+  'storage refused the backup': 'stockage : sauvegarde refusée',
+  'no space in the bucket': 'plus de place dans le bucket',
+  'storage not answering': 'le stockage ne répond pas',
+  'storage certificate not trusted': 'certificat du stockage non reconnu',
+  'storage address not allowed': 'adresse du stockage non autorisée',
+  'control plane out of reach': 'plan de contrôle injoignable',
+  'backup no longer expected': 'sauvegarde plus attendue',
+  'backup too large': 'sauvegarde trop volumineuse',
   'stopped: disk limit': 'arrêté : limite disque',
   'docker cleanup · 4.2 GiB freed': 'docker cleanup · 4,2 Gio libérés',
   down: 'hors service',
@@ -2170,8 +2222,6 @@ export const FR: Readonly<Record<string, string>> = {
     'Le control plane a redémarré : la session a été fermée.',
   'Public or private repositories, through the organization’s GitHub App and its signed pushes.':
     'Dépôts publics ou privés, via l’App GitHub de l’organisation et ses pushs signés.',
-  'The Git sources the organization deploys from.':
-    'Les sources Git depuis lesquelles l’organisation déploie.',
   'A private GitHub App of this organization: it sends signed pushes and reads only the repositories you install it on.':
     'Une App GitHub privée de cette organisation : elle envoie des pushs signés et ne lit que les dépôts sur lesquels vous l’installez.',
   'The GitHub integration could not be read.': 'L’intégration GitHub n’a pas pu être lue.',
@@ -2363,4 +2413,119 @@ export const FR: Readonly<Record<string, string>> = {
   'Only an owner can export the organization.':
     'Seul un propriétaire peut exporter l’organisation.',
   'The organization is downloaded.': 'L’organisation est téléchargée.',
+  'Git sources and S3 storage shared by the organization.':
+    'Sources Git et stockage S3 partagés par l’organisation.',
+  'Buckets of your own, where the backups of databases and volumes go. Each one is tested when you save it, and its backups are encrypted before they leave your servers.':
+    'Vos propres buckets, où vont les sauvegardes des bases de données et des volumes. Chacun est testé quand vous l’enregistrez, et ses sauvegardes sont chiffrées avant de quitter vos serveurs.',
+  'No backup is made yet: databases and volumes will use these storages in a coming version.':
+    'Aucune sauvegarde n’est encore faite : les bases de données et les volumes utiliseront ces stockages dans une prochaine version.',
+  'Only owners and administrators of the organization manage its storages.':
+    'Seuls les propriétaires et les administrateurs de l’organisation gèrent ses stockages.',
+  'The storages could not be read.': 'Les stockages n’ont pas pu être lus.',
+  'every environment': 'tous les environnements',
+  'no environment': 'aucun environnement',
+  'tested {date}': 'testé le {date}',
+  'Manage {name}': 'Gérer {name}',
+  'Bucket and folder': 'Bucket et dossier',
+  'Access key': 'Clé d’accès',
+  'Old backups': 'Anciennes sauvegardes',
+  'removed by the rules of the bucket': 'supprimées par les règles du bucket',
+  'removed by Shipkeep': 'supprimées par Shipkeep',
+  'Public key': 'Clé publique',
+  'Its recovery key was shown once, when the storage was added.':
+    'Sa clé de récupération a été affichée une fois, à l’ajout du stockage.',
+  'Make default': 'Utiliser par défaut',
+  'Make another storage the default before you delete this one.':
+    'Choisissez un autre stockage par défaut avant de supprimer celui-ci.',
+  'Change {name}': 'Modifier {name}',
+  'The endpoint, the bucket and the folder do not change, since backups are found there: another place is another storage.':
+    'Le point d’accès, le bucket et le dossier ne changent pas, car les sauvegardes y sont retrouvées : un autre endroit est un autre stockage.',
+  'Testing the storage…': 'Test du stockage…',
+  'Delete {name}?': 'Supprimer {name} ?',
+  'The name of the storage': 'Le nom du stockage',
+  'Delete the storage': 'Supprimer le stockage',
+  'Type its name to confirm:': 'Saisissez son nom pour confirmer :',
+  'Shipkeep forgets its access key and the key that opens its backups. What the bucket holds stays there, and Shipkeep can no longer restore it: only the recovery key you saved opens it.':
+    'Shipkeep oublie sa clé d’accès et la clé qui ouvre ses sauvegardes. Ce que contient le bucket y reste, et Shipkeep ne peut plus le restaurer : seule la clé de récupération que vous avez enregistrée l’ouvre.',
+  'No storage yet. Scaleway, Backblaze, AWS and every S3-compatible provider work.':
+    'Aucun stockage. Scaleway, Backblaze, AWS et tout fournisseur compatible S3 conviennent.',
+  'The S3 address your provider gives, without the bucket. HTTPS only.':
+    'L’adresse S3 que donne votre fournisseur, sans le bucket. HTTPS uniquement.',
+  Bucket: 'Bucket',
+  'Folder in the bucket': 'Dossier dans le bucket',
+  'The provider wants the bucket in the host name (virtual-hosted style)':
+    'Le fournisseur veut le bucket dans le nom d’hôte (style « virtual-hosted »)',
+  'Test and save': 'Tester et enregistrer',
+  'The test writes a small object in the folder, reads it back and deletes it. With a bucket that removes old backups itself, a key that may not delete leaves it there.':
+    'Le test écrit un petit objet dans le dossier, le relit et le supprime. Si le bucket supprime lui-même les anciennes sauvegardes, une clé sans droit de suppression l’y laisse.',
+  'Access key ID': 'Identifiant de la clé d’accès',
+  'Secret key': 'Clé secrète',
+  'Leave both empty to keep the key stored. A new one is tested first.':
+    'Laissez les deux vides pour garder la clé enregistrée. Une nouvelle est d’abord testée.',
+  'A key for this bucket only. It is encrypted, never shown again and never sent to a server.':
+    'Une clé pour ce bucket seulement. Elle est chiffrée, jamais réaffichée et jamais envoyée à un serveur.',
+  'The bucket removes old backups itself': 'Le bucket supprime lui-même les anciennes sauvegardes',
+  'For a bucket with a lifecycle rule or Object Lock. The key then needs no permission to delete.':
+    'Pour un bucket avec une règle de cycle de vie ou Object Lock. La clé n’a alors pas besoin du droit de supprimer.',
+  'The endpoint is an https:// address without credentials, such as https://s3.fr-par.scw.cloud.':
+    'Le point d’accès est une adresse https:// sans identifiants, comme https://s3.fr-par.scw.cloud.',
+  'This is not a region. Write it as the provider does, like fr-par.':
+    'Ce n’est pas une région. Écrivez-la comme le fournisseur, par exemple fr-par.',
+  'A bucket name has 3 to 63 lowercase letters, digits, dots or hyphens.':
+    'Un nom de bucket a 3 à 63 lettres minuscules, chiffres, points ou tirets.',
+  'The folder is empty or a path such as shipkeep/, of letters, digits, dots, dashes and underscores.':
+    'Le dossier est vide ou un chemin comme shipkeep/, fait de lettres, chiffres, points, tirets et tirets bas.',
+  'Use 1 to 64 visible characters for the name.':
+    'Utilisez 1 à 64 caractères visibles pour le nom.',
+  'This is not an access key ID. Copy it again from your provider.':
+    'Ce n’est pas un identifiant de clé d’accès. Copiez-le de nouveau chez votre fournisseur.',
+  'This is not a secret key. Copy it again, without spaces.':
+    'Ce n’est pas une clé secrète. Copiez-la de nouveau, sans espaces.',
+  'Give the access key ID and the secret key together.':
+    'Donnez ensemble l’identifiant de la clé d’accès et la clé secrète.',
+  'This endpoint is not at a public address. For a storage on a private network, the operator of this installation must open it first.':
+    'Ce point d’accès n’est pas à une adresse publique. Pour un stockage sur un réseau privé, l’opérateur de cette installation doit d’abord l’ouvrir.',
+  'The storage does not answer at this endpoint. Check its name, its port and its network.':
+    'Le stockage ne répond pas à ce point d’accès. Vérifiez son nom, son port et son réseau.',
+  'The certificate of the storage is not trusted, has expired or is for another name.':
+    'Le certificat du stockage n’est pas reconnu, a expiré ou porte un autre nom.',
+  'The storage answers with a redirection. Check the endpoint and the region.':
+    'Le stockage répond par une redirection. Vérifiez le point d’accès et la région.',
+  'The storage refused this key. Check the key ID, the secret key and the region.':
+    'Le stockage a refusé cette clé. Vérifiez l’identifiant, la clé secrète et la région.',
+  'The storage has no bucket with this name. Check the bucket and the region.':
+    'Le stockage n’a pas de bucket de ce nom. Vérifiez le bucket et la région.',
+  'This storage does not accept uploads in several parts, which every backup needs.':
+    'Ce stockage n’accepte pas les envois en plusieurs parties, dont chaque sauvegarde a besoin.',
+  'This key may not write in this folder of the bucket. Allow it s3:PutObject there.':
+    'Cette clé ne peut pas écrire dans ce dossier du bucket. Donnez-lui s3:PutObject à cet endroit.',
+  'This key may not read what it wrote in this folder of the bucket. Allow it s3:GetObject there.':
+    'Cette clé ne peut pas lire ce qu’elle a écrit dans ce dossier du bucket. Donnez-lui s3:GetObject à cet endroit.',
+  'This key may not delete what it wrote in this folder of the bucket. Allow it s3:DeleteObject there, or let the bucket remove old backups.':
+    'Cette clé ne peut pas supprimer ce qu’elle a écrit dans ce dossier du bucket. Donnez-lui s3:DeleteObject à cet endroit, ou laissez le bucket supprimer les anciennes sauvegardes.',
+  'The storage did not give back what was written to it.':
+    'Le stockage n’a pas rendu ce qui y avait été écrit.',
+  'The storage answered with an error. Try again in a moment.':
+    'Le stockage a répondu par une erreur. Réessayez dans un instant.',
+  'Another storage is being tested. Try again in a moment.':
+    'Un autre stockage est en cours de test. Réessayez dans un instant.',
+  'Another storage has this name. Choose another one.':
+    'Un autre stockage porte ce nom. Choisissez-en un autre.',
+  'This organization already has 20 storages. Delete one first.':
+    'Cette organisation a déjà 20 stockages. Supprimez-en un d’abord.',
+  'This is the default storage. Make another one the default first.':
+    'C’est le stockage par défaut. Choisissez-en d’abord un autre.',
+  'This storage changed in the meantime. The list is up to date: try again.':
+    'Ce stockage a changé entre-temps. La liste est à jour : réessayez.',
+  'The answer was lost. If the storage is in the list now, delete it and add it again: its recovery key is shown only when it is added.':
+    'La réponse a été perdue. Si le stockage est maintenant dans la liste, supprimez-le et ajoutez-le de nouveau : sa clé de récupération n’est affichée qu’à l’ajout.',
+  'Save the recovery key of {name}': 'Enregistrez la clé de récupération de {name}',
+  'It is shown once. It opens every backup sent to this storage, without Shipkeep. If this control plane is lost, nothing else does. Keep it somewhere else, as you would a master password.':
+    'Elle n’est affichée qu’une fois. Elle ouvre toutes les sauvegardes envoyées à ce stockage, sans Shipkeep. Si ce plan de contrôle est perdu, rien d’autre ne les ouvre. Gardez-la ailleurs, comme un mot de passe principal.',
+  'Opening a backup by hand takes age 1.3 or later.':
+    'Ouvrir une sauvegarde à la main demande age 1.3 ou plus récent.',
+  'Recovery key': 'Clé de récupération',
+  'Download as a file': 'Télécharger en fichier',
+  'I saved the recovery key outside this installation.':
+    'J’ai enregistré la clé de récupération hors de cette installation.',
 };

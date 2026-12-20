@@ -99,6 +99,9 @@ func stopContainer(engine Engine, intents Intents, locks *intentlock.Locks, acti
 				return journal.Outcome{}, err
 			}
 			defer release()
+			if locks.Copying(strings.TrimPrefix(container.Name, "/")) {
+				return journal.Outcome{}, causeError{cause: causeCopyRunning}
+			}
 			if err := setIntent(ctx, intents, container, false); err != nil {
 				return journal.Outcome{}, err
 			}
@@ -123,6 +126,14 @@ func removeContainer(engine Engine, confirmations Confirmer, intents Intents, lo
 		steps = append(steps, journal.Step{
 			Name: "confirm",
 			Apply: func(ctx context.Context) (journal.Outcome, error) {
+				// Asked here too, so that a refusal does not spend the token.
+				container, err := managed(ctx, engine, ref)
+				if err != nil && !errors.Is(err, docker.ErrNotFound) {
+					return journal.Outcome{}, err
+				}
+				if err == nil && locks.Copying(strings.TrimPrefix(container.Name, "/")) {
+					return journal.Outcome{}, causeError{cause: causeCopyRunning}
+				}
 				if err := confirmations.Consume(ctx, token, "container.remove", ref); err != nil {
 					return journal.Outcome{}, fmt.Errorf("confirmation: %w", err)
 				}
@@ -147,6 +158,9 @@ func removeContainer(engine Engine, confirmations Confirmer, intents Intents, lo
 				return journal.Outcome{}, err
 			}
 			defer release()
+			if locks.Copying(strings.TrimPrefix(container.Name, "/")) {
+				return journal.Outcome{}, causeError{cause: causeCopyRunning}
+			}
 			if err := setIntent(ctx, intents, container, false); err != nil {
 				return journal.Outcome{}, err
 			}
@@ -164,6 +178,13 @@ func removeContainer(engine Engine, confirmations Confirmer, intents Intents, lo
 	})
 	return journal.Plan{Version: "remove-container-v1", Steps: steps}, nil
 }
+
+// causeCopyRunning: the container or the volume is being copied (ADR 0038). The action is refused
+// at once: waiting for the copy would hold up every other action of the server.
+const causeCopyRunning = "copy_running"
+
+// volumeLock is the name a volume is locked under, apart from a container's of the same name.
+func volumeLock(name string) string { return "volume:" + name }
 
 // lockContainer takes the container's intent lock (#678), shared with the reconciler and the disk
 // budget watcher.

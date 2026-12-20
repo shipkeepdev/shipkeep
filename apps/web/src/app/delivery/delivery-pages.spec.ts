@@ -1169,6 +1169,7 @@ describe('delivery screens', () => {
     routes = {
       [`GET ${BASE}`]: () => json(environment),
       [`GET ${BASE}/applications`]: () => json({ items: applications }),
+      [`GET ${BASE}/volumes`]: () => json({ items: [], truncated: false }),
       [`GET ${BASE}/secrets`]: () => json({ items: [] }),
       [`POST ${BASE}/applications`]: () => {
         applications = [application];
