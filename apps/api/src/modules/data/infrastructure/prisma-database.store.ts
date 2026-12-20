@@ -9,7 +9,8 @@ import {
   type ObservedState,
   stopReason,
 } from '../../deployments/domain/observations';
-import type { DatabaseStore, StoredDatabase } from '../application/ports';
+import { COPYING } from '../../backups/domain/backup';
+import type { DatabaseBackups, DatabaseStore, StoredDatabase } from '../application/ports';
 import {
   type Database,
   DATABASE_PORT,
@@ -28,7 +29,7 @@ const ROW = {
   },
 } as const;
 type Row = Prisma.DatabaseGetPayload<{ include: typeof ROW }>;
-type AttachedVolume = Pick<Volume, 'dockerName' | 'usedBytes' | 'measuredAt'>;
+type AttachedVolume = Pick<Volume, 'dockerName' | 'usedBytes' | 'measuredAt' | 'madeAt'>;
 
 @Injectable()
 export class PrismaDatabaseStore implements DatabaseStore {
@@ -76,7 +77,8 @@ export class PrismaDatabaseStore implements DatabaseStore {
   }
 
   async find(target: DatabaseTarget, id: string): Promise<StoredDatabase | undefined> {
-    return (await this.read({ ...target, id }, 1)).at(0);
+    const { organizationId, projectId, environmentId } = target;
+    return (await this.read({ organizationId, projectId, environmentId, id }, 1)).at(0);
   }
 
   async byId(id: string): Promise<StoredDatabase | undefined> {
@@ -94,6 +96,27 @@ export class PrismaDatabaseStore implements DatabaseStore {
     return this.read({ organizationId, projectId, environmentId, name }, names.length);
   }
 
+  async lock(id: string): Promise<void> {
+    await this.unitOfWork.client.$queryRaw`
+      SELECT id FROM databases WHERE id = ${id}::uuid FOR UPDATE`;
+  }
+
+  async copying(id: string): Promise<boolean> {
+    return (await this.backups([id])).get(id)?.underway === true;
+  }
+
+  async backups(ids: readonly string[]): Promise<Map<string, DatabaseBackups>> {
+    // One look in a partial index for each, however many backups succeeded or failed.
+    const rows = await this.unitOfWork.client.$queryRaw<(DatabaseBackups & { id: string })[]>`
+      SELECT d.id,
+        (SELECT b.ended_at FROM backups b WHERE b.database_id = d.id AND b.state = 'succeeded'
+          ORDER BY b.ended_at DESC LIMIT 1) AS "lastSucceededAt",
+        EXISTS (SELECT 1 FROM backups b WHERE b.database_id = d.id AND b.ended_at IS NULL
+          AND b.state = ANY(${[...COPYING]}::text[])) AS underway
+      FROM unnest(${[...ids]}::uuid[]) AS d(id)`;
+    return new Map(rows.map(({ id, ...backups }) => [id, backups]));
+  }
+
   async move(
     database: Parameters<DatabaseStore['move']>[0],
     to: Parameters<DatabaseStore['move']>[1],
@@ -104,11 +127,30 @@ export class PrismaDatabaseStore implements DatabaseStore {
       data: {
         state: to.state,
         failure: to.failure,
+        image: to.image,
+        previousImage: to.previousImage,
+        updateFailure: to.updateFailure,
+        rotationCuts: to.rotationCuts,
+        rotationFailure: to.rotationFailure,
         updatedAt: now,
         ...(to.operation === undefined ? {} : { operation: to.operation, operationAt: now }),
       },
     });
     return moved.count === 1;
+  }
+
+  async volumeMade(databaseId: string, now: Date): Promise<string | undefined> {
+    const { volume } = this.unitOfWork.client;
+    const made = await volume.findFirst({
+      where: { databaseId, detachedAt: null, madeAt: null },
+      select: { id: true },
+    });
+    if (!made) return undefined;
+    const { count } = await volume.updateMany({
+      where: { id: made.id, madeAt: null },
+      data: { madeAt: now, updatedAt: now },
+    });
+    return count ? made.id : undefined;
   }
 
   private async read(where: Prisma.DatabaseWhereInput, take: number): Promise<StoredDatabase[]> {
@@ -121,7 +163,13 @@ export class PrismaDatabaseStore implements DatabaseStore {
     });
     const volumes = await client.volume.findMany({
       where: { databaseId: { in: rows.map((row) => row.id) }, detachedAt: null },
-      select: { databaseId: true, dockerName: true, usedBytes: true, measuredAt: true },
+      select: {
+        databaseId: true,
+        dockerName: true,
+        usedBytes: true,
+        measuredAt: true,
+        madeAt: true,
+      },
     });
     const attached = new Map(volumes.map((volume) => [volume.databaseId, volume]));
     return rows.flatMap((row) => stored(row, attached.get(row.id)));
@@ -149,6 +197,7 @@ function stored(row: Row, volume: AttachedVolume | undefined): StoredDatabase[] 
         nodeRemoved: node.status === 'removed',
         container: allocation.container,
         volume: volume.dockerName,
+        volumeMade: volume.madeAt !== null,
       },
       volume: {
         usedBytes: volume.usedBytes === null ? null : Number(volume.usedBytes),

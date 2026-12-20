@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,27 +63,33 @@ func New(logger *slog.Logger, limits Limits) *Proxy {
 	}}
 }
 
-// errNotPublic is the refusal of a destination outside the policy.
-var errNotPublic = errors.New("destination is not a public address")
+// ErrNotPublic is the refusal of a destination outside the policy.
+var ErrNotPublic = errors.New("destination is not a public address")
 
-// guard is the dialer's last check: it runs on the address the socket is about to connect to,
-// so no earlier answer, cache or second resolution can change what is reached.
-func guard(_, address string, _ syscall.RawConn) error {
-	parsed, err := netip.ParseAddrPort(address)
-	if err != nil || !Public(parsed.Addr()) {
-		return errNotPublic
+// Guard is a dialer's last check (net.Dialer.Control): it runs on the address the socket is about to
+// connect to, so no earlier answer, cache or second resolution can change what is reached. It lets
+// through public addresses, and those of the networks in opened.
+func Guard(opened ...netip.Prefix) func(network, address string, conn syscall.RawConn) error {
+	return func(_, address string, _ syscall.RawConn) error {
+		parsed, err := netip.ParseAddrPort(address)
+		if err != nil {
+			return ErrNotPublic
+		}
+		if Public(parsed.Addr()) || slices.ContainsFunc(opened, func(network netip.Prefix) bool { return network.Contains(parsed.Addr().Unmap()) }) {
+			return nil
+		}
+		return ErrNotPublic
 	}
-	return nil
 }
 
 func (p *Proxy) connect(ctx context.Context, address netip.AddrPort) (net.Conn, error) {
 	if p.dial != nil {
 		if !Public(address.Addr()) {
-			return nil, errNotPublic
+			return nil, ErrNotPublic
 		}
 		return p.dial(ctx, address)
 	}
-	dialer := net.Dialer{Control: guard}
+	dialer := net.Dialer{Control: Guard()}
 	conn, err := dialer.DialContext(ctx, "tcp", address.String())
 	if err != nil {
 		return nil, fmt.Errorf("connect: %w", err)
@@ -264,7 +271,7 @@ func (p *Proxy) open(ctx context.Context, host string, port uint16) (net.Conn, s
 		dialed := netip.AddrPortFrom(address.Unmap(), port)
 		conn, err := p.connect(attempt, dialed)
 		cancel()
-		if errors.Is(err, errNotPublic) {
+		if errors.Is(err, ErrNotPublic) {
 			return nil, "not_public", []netip.AddrPort{dialed}
 		}
 		if err == nil {

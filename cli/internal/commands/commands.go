@@ -42,6 +42,8 @@ var Commands = []Command{
 	{Name: "secrets unset", Args: "NAME", Summary: "Remove a secret"},
 	{Name: "deploy", Summary: "Save shipkeep.yml on the control plane and deploy it"},
 	{Name: "rollback", Summary: "Return to an earlier good release"},
+	{Name: "volume list", Summary: "Show the volumes of an environment, what uses them and their size"},
+	{Name: "volume remove", Args: "VOLUME_ID", Summary: "Delete a detached volume and its data, given its exact name with --confirm"},
 	{Name: "server remove", Args: "SERVER_ID", Summary: "Remove a server, given its exact name with --confirm"},
 }
 
@@ -153,6 +155,8 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		return a.deploy(ctx, rest)
 	case "rollback":
 		return a.rollback(ctx, rest)
+	case "volume":
+		return a.volume(ctx, rest)
 	case "server":
 		return a.server(ctx, rest)
 	default:

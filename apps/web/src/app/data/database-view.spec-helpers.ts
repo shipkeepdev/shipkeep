@@ -12,6 +12,9 @@ export const DATABASE: Database = {
   diskBytes: 10 * 2 ** 30,
   state: 'running',
   failure: null,
+  update: null,
+  updateFailure: null,
+  rotationFailure: null,
   address: 'pg-factures.production.lumen.internal',
   port: 5432,
   server: { id: '0190f5a8-7b1c-7e2d-8f3a-0000000000d2', name: 'srv-par-1' },
@@ -28,6 +31,7 @@ export const DATABASE: Database = {
     measuredAt: '2026-12-19T10:00:00.000Z',
     usage: 'ok',
   },
+  backup: { lastSucceededAt: null, underway: false },
   createdAt: '2026-12-01T09:00:00.000Z',
   updatedAt: '2026-12-19T10:00:00.000Z',
 };

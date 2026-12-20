@@ -103,6 +103,7 @@ describe('databases over HTTP with PostgreSQL', () => {
         measuredAt: null,
         usage: null,
       },
+      backup: { lastSucceededAt: null, underway: false },
     });
     const [login] = await fixture.database.runTenant(fixture.organizationId, () =>
       fixture.app.get<DatabaseLoginStore>(DATABASE_LOGINS).list({
@@ -214,6 +215,51 @@ describe('databases over HTTP with PostgreSQL', () => {
         ['database.restart_requested', 'running'],
         ['database.start_requested', 'failed'],
       ],
+    );
+  });
+
+  it('proposes the newer image of its version, and applies it once asked', async () => {
+    const [{ id }] = (
+      (await fixture.get(databases()).expect(200)).body as { items: DatabaseBody[] }
+    ).items;
+    const path = `${databases()}/${id}`;
+    await settle(id, 'running');
+    const current = (await fixture.get(path).expect(200)).body as { image: string };
+    expect(current).toMatchObject({ update: null, updateFailure: null });
+    const none = await fixture.post(`${path}/update`, 'owner', {}).expect(409);
+    expect(none.body).toMatchObject({ code: 'database_up_to_date' });
+
+    const older = `postgres:18.1-trixie@sha256:${'a'.repeat(64)}`;
+    await admin.query(
+      "UPDATE databases SET image = $2, update_failure = 'It did not hold.' WHERE id = $1",
+      [id, older],
+    );
+    const proposed = await fixture.get(path, 'environmentViewer').expect(200);
+    expect(proposed.body).toMatchObject({
+      image: older,
+      update: { version: expect.stringMatching(/^18\.\d+$/) as string, image: current.image },
+      updateFailure: 'It did not hold.',
+    });
+    await fixture.post(`${path}/update`, 'environmentViewer', {}).expect(404);
+    const asked = await fixture.post(`${path}/update`, 'owner', {}).expect(200);
+    expect(asked.body).toMatchObject({
+      state: 'updating',
+      image: current.image,
+      update: null,
+      updateFailure: null,
+    });
+    const audit = await auditLog().findMany({
+      where: { targetId: id, action: 'database.update_requested' },
+    });
+    expect(audit.map(({ metadata }) => metadata)).toMatchObject([
+      { fromImage: older, toImage: current.image },
+    ]);
+    expect((await fixture.post(`${path}/update`, 'owner', {}).expect(409)).body).toMatchObject({
+      code: 'database_busy',
+    });
+    await admin.query(
+      "UPDATE databases SET state = 'running', previous_image = NULL WHERE id = $1",
+      [id],
     );
   });
 

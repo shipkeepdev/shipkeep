@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AppsModule } from './modules/apps/apps.module';
 import { ObservabilityModule } from './modules/observability/observability.module';
 import { AuditModule } from './modules/audit/audit.module';
+import { BackupsModule } from './modules/backups/backups.module';
 import { ConfirmationsModule } from './modules/confirmations/confirmations.module';
 import { DataModule } from './modules/data/data.module';
 import { DeploymentsModule } from './modules/deployments/deployments.module';
@@ -40,6 +41,7 @@ import { PrismaModule } from './platform/prisma/prisma.module';
     FleetModule,
     ConfirmationsModule,
     RegistriesModule,
+    BackupsModule,
     GitModule,
     SecretsModule,
     AppsModule,

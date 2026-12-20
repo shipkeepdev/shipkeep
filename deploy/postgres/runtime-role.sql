@@ -29,14 +29,19 @@ GRANT SELECT,INSERT,UPDATE ON confirmation_tokens,agent_actions TO shipkeep_runt
 GRANT SELECT,INSERT,UPDATE,DELETE ON applications TO shipkeep_runtime;
 GRANT SELECT,INSERT,UPDATE ON deployments,allocations,allocation_observations TO shipkeep_runtime;
 -- A volume's row says where an application's data is (ADR 0038): recorded, detached and attached
--- again. Deleting one comes with its confirmed command (M5.0e), and its grant with it.
-GRANT SELECT,INSERT,UPDATE ON volumes TO shipkeep_runtime;
+-- again. It goes by its own confirmed command only, once its server removed the data.
+GRANT SELECT,INSERT,UPDATE,DELETE ON volumes TO shipkeep_runtime;
+-- A backup target is created, changed and deleted by its own commands (ADR 0038, section 6).
+GRANT SELECT,INSERT,UPDATE,DELETE ON backup_targets TO shipkeep_runtime;
+-- A backup is recorded and moves from state to state. Deleting one comes with retention (M5.2e).
+GRANT SELECT,INSERT,UPDATE ON backups TO shipkeep_runtime;
 -- A managed database (ADR 0038), deleted like a volume by its own confirmed command (M5.1f), whose
--- grant comes with it. A login's password is never rewritten: a rotation adds a login and retires
--- the previous one.
+-- grant comes with it. A login's password is never rewritten: a rotation adds a login, retires the
+-- previous one and deletes it once the engine refuses it. The policy database_logins_delete_unused
+-- keeps the one in use.
 GRANT SELECT,INSERT,UPDATE ON databases TO shipkeep_runtime;
-GRANT SELECT,INSERT ON database_logins TO shipkeep_runtime;
-GRANT UPDATE (retired_at) ON database_logins TO shipkeep_runtime;
+GRANT SELECT,INSERT,DELETE ON database_logins TO shipkeep_runtime;
+GRANT UPDATE (given_from, retired_at) ON database_logins TO shipkeep_runtime;
 -- A node's unknown certificate is refreshed in place, and goes once an administrator registers it.
 GRANT SELECT,INSERT,UPDATE,DELETE ON node_readoptions TO shipkeep_runtime;
 -- A node's unmatched containers are replaced as its reports change (#501), and go with the node.

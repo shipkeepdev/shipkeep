@@ -269,6 +269,9 @@ func TestServerRemoveNeedsTheExactNameAndSpendsAConfirmation(t *testing.T) {
 	root := "/api/v1/organizations/" + org
 	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case root + "/volumes":
+			// A control plane from before volumes.
+			answer(w, http.StatusNotFound, map[string]string{"code": "not_found"})
 		case root + "/confirmations":
 			answer(w, http.StatusCreated, map[string]string{"id": "c", "token": confirmation})
 		case root + "/nodes/" + node1 + "/remove":
@@ -302,6 +305,10 @@ func TestServerRemoveRefusesBadInputAndStopsOnARefusal(t *testing.T) {
 	t.Parallel()
 	root := "/api/v1/organizations/" + org
 	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == root+"/volumes" {
+			answer(w, http.StatusOK, volumeList{})
+			return
+		}
 		if r.URL.Path != root+"/confirmations" {
 			t.Errorf("the removal ran after a refused confirmation: %s", r.URL.Path)
 		}

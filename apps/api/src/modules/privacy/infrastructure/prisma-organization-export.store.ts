@@ -214,6 +214,67 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
         take: limit,
       })
     ).map((row) => ({ ...row, createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt) })),
+  // Where its backups go: never the credentials nor a key, the public one included (ADR 0038).
+  backup_target: async (client, organizationId, after, limit) =>
+    (
+      await client.backupTarget.findMany({
+        where: { organizationId, ...after },
+        select: {
+          id: true,
+          name: true,
+          endpoint: true,
+          region: true,
+          bucket: true,
+          prefix: true,
+          pathStyle: true,
+          retention: true,
+          isDefault: true,
+          testedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map((row) => ({
+      ...row,
+      testedAt: iso(row.testedAt),
+      createdAt: iso(row.createdAt),
+      updatedAt: iso(row.updatedAt),
+    })),
+  // Each archive's place, which the recovery key opens there: never the random bytes it starts with.
+  backup: async (client, organizationId, after, limit) =>
+    (
+      await client.backup.findMany({
+        where: { organizationId, ...after },
+        select: {
+          id: true,
+          projectId: true,
+          environmentId: true,
+          databaseId: true,
+          databaseName: true,
+          engine: true,
+          major: true,
+          targetId: true,
+          endpoint: true,
+          bucket: true,
+          objectKey: true,
+          state: true,
+          failure: true,
+          sizeBytes: true,
+          sha256: true,
+          createdAt: true,
+          endedAt: true,
+        },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map((row) => ({
+      ...row,
+      sizeBytes: row.sizeBytes?.toString() ?? null,
+      createdAt: iso(row.createdAt),
+      endedAt: iso(row.endedAt),
+    })),
   // Its identity on GitHub, never its private key, webhook secret or client secret (ADR 0031).
   github_app: async (client, organizationId, after) =>
     after.id
