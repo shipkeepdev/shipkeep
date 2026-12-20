@@ -830,6 +830,8 @@ model Restore {
   inPlace              Boolean      @map("in_place")
   state                String       @db.VarChar(16)
   failure              String?      @db.VarChar(512)
+  /// When it is incomplete: the applications that do not reach the data, with the reasons.
+  applications         Json?
   /// Its volume may hold part of the backup.
   soiled               Boolean      @default(false)
   actionId             String?      @map("action_id") @db.Uuid
@@ -841,6 +843,8 @@ model Restore {
   resumes              Boolean      @default(false)
   /// Its server stopped it for the switch: otherwise it may still run there.
   previousStopped      Boolean      @default(false) @map("previous_stopped")
+  /// In place: since when the restored data serves.
+  servedAt             DateTime?    @map("served_at") @db.Timestamptz(6)
   createdAt            DateTime     @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime     @map("updated_at") @db.Timestamptz(6)
   endedAt              DateTime?    @map("ended_at") @db.Timestamptz(6)

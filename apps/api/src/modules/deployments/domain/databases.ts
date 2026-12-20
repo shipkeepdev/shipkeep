@@ -17,6 +17,34 @@ export interface ReferencedDatabase {
   readonly allocationId: string;
 }
 
+/** Why an application does not reach a database that a restore moved to another server. */
+export const APART_REASONS = [
+  'deployment_failed',
+  'maintenance',
+  'quota',
+  // Its own volumes are on another server.
+  'volumes',
+  // The server of the database has no room left for it.
+  'room',
+  // The server it runs on does not answer, and nothing can be moved from there.
+  'server_away',
+  'other',
+] as const;
+export interface LeftBehind {
+  readonly id: string;
+  readonly name: string;
+  readonly reason: (typeof APART_REASONS)[number];
+  readonly message: string;
+}
+
+/** Its routes and containers there would outlive it: a deployment waits for them, then fails. */
+export function onServerAway(serverName: string): Pick<LeftBehind, 'reason' | 'message'> {
+  return {
+    reason: 'server_away',
+    message: `It runs on ${serverName}, which does not answer. It is deployed again by itself once that server is back, or removed from Shipkeep.`,
+  };
+}
+
 /** Why an application cannot be deployed again now: a closed reason, and the sentence. */
 export interface RedeployRefusal {
   readonly reason: 'maintenance' | 'quota' | 'other';

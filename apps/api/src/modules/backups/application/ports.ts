@@ -201,12 +201,14 @@ export type RestoreChange = Partial<
     Restore,
     | 'state'
     | 'failure'
+    | 'applications'
     | 'soiled'
     | 'actionId'
     | 'previousAllocationId'
     | 'previousVolumeId'
     | 'resumes'
     | 'previousStopped'
+    | 'servedAt'
     | 'endedAt'
   >
 >;
