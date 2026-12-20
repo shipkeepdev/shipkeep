@@ -144,7 +144,7 @@ MySQL, MongoDB and a real S3 storage were not tried. Their pull requests start w
 - **Signing.** A new call of the gateway, `SignTransfer`, gives the agent the URLs of the next parts, 32 at a time for 15 minutes. It answers only for a running backup or restore of that very server, so a stolen URL writes one part of one upload, or reads one encrypted archive.
 - **The control plane completes the upload,** and only after the agent reported that the tool ended with code 0, the size and the SHA-256. A tool that fails halfway leaves no object. Completion and deletion are external operations (ADR 0036).
 - **Resuming.** A part is sent again up to 5 times. A dump cannot resume: a second run is another snapshot. When the agent restarts, or gets no URL for 10 minutes, the backup fails, its upload is aborted, and it starts again from the beginning, at most 3 times.
-- **A lane of its own.** Copies run beside the server's other actions, one at a time per server, like builds (ADR 0032). Each holds the lock of its database or volume, so it never meets a stop or a removal of it.
+- **A lane of its own.** Copies run beside the server's other actions, one at a time per server, like builds (ADR 0032). Each marks its database or volume: a stop or a removal of it is refused at once, saying that a backup or a restore of it is running. It does not hold its lock. The agent's reconciler takes that lock, one container after another, so it would wait for as long as the copy lasts and repair no other container meanwhile.
 
 **Encryption.**
 
