@@ -137,6 +137,14 @@ export function appNotConnected(raw: unknown): ConflictError {
   );
 }
 
+/** GitHub does not take the stored App's key any more: only another App connects the organization. */
+export function appRefused(): ConflictError {
+  return new ConflictError(
+    'github_app_refused',
+    'GitHub no longer accepts this App: it was deleted on GitHub, or its key was revoked. Replace it from the integrations.',
+  );
+}
+
 /** GitHub's answer to the manifest conversion, checked field by field; secrets wrapped at once. */
 export function createdGithubApp(raw: unknown): CreatedGithubApp {
   if (!raw || typeof raw !== 'object') throw answerInvalid();

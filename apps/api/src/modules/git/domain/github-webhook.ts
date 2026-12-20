@@ -68,10 +68,11 @@ export interface RecordedInstallation {
 /**
  * Whether a change applies after the state recorded (#475, #476). A removed installation never
  * comes back, since installing the App again makes a new one: nothing applies to it any more. A
- * removal applies whatever its time. Any other change applies when it is newer, or at the same
- * time when it is more restrictive: a suspension of an active installation. Any other change at
- * the same time, a replay among them, changes nothing, so the state kept is never the less
- * restrictive one.
+ * removal applies whatever its time. A creation is an installation's first state, so it changes
+ * nothing of one recorded already, as when the control plane read it from GitHub before the event
+ * came (#844). Any other change applies when it is newer, or at the same time when it is more
+ * restrictive: a suspension of an active installation. Any other change at the same time, a replay
+ * among them, changes nothing, so the state kept is never the less restrictive one.
  */
 export function changeApplies(
   change: InstallationChange,
@@ -79,6 +80,7 @@ export function changeApplies(
 ): boolean {
   if (recorded?.deletedAt) return false;
   if (change.action === 'deleted' || !recorded) return true;
+  if (change.action === 'created') return false;
   const at = change.updatedAt.getTime();
   const last = recorded.updatedAt.getTime();
   if (at !== last) return at > last;
@@ -101,16 +103,73 @@ export function installationChange(
   now: Date,
 ): InstallationChange | undefined {
   const value = record(payload);
-  const installation = record(value?.['installation']);
-  const account = record(installation?.['account']);
   const action = value?.['action'];
+  const facts = installationFacts(value?.['installation'], appId, now);
+  if (typeof action !== 'string' || !facts)
+    throw new InvalidInputError('github_webhook_invalid', 'This installation event is malformed.');
+  if (event === 'installation_repositories')
+    return action === 'added' || action === 'removed'
+      ? { action: 'repositories', ...facts }
+      : undefined;
+  if (!ACTIONS.has(action)) return undefined;
+  return { action: action as InstallationChange['action'], ...facts };
+}
+
+/** An installation as GitHub's API answers it to the App, with whether it is suspended (#844). */
+export interface InstallationRead extends Omit<InstallationChange, 'action'> {
+  readonly suspended: boolean;
+}
+
+/**
+ * `GET /app/installations/{id}`, checked field by field: undefined when it is not the installation
+ * asked for, or not one of this App.
+ */
+export function installationRead(
+  raw: unknown,
+  installationId: number,
+  appId: number,
+  now: Date,
+): InstallationRead | undefined {
+  const facts = installationFacts(raw, appId, now);
+  const suspendedAt = record(raw)?.['suspended_at'];
+  if (facts?.installationId !== installationId) return undefined;
+  if (suspendedAt !== null && suspendedAt !== undefined && !githubTime(suspendedAt))
+    return undefined;
+  return { ...facts, suspended: typeof suspendedAt === 'string' };
+}
+
+/**
+ * What an installation read from GitHub changes of the one recorded: the same changes its events
+ * make, so that whichever comes first is applied, audited once, and the other finds nothing new.
+ */
+export function changeSince(
+  read: InstallationRead,
+  recorded: RecordedInstallation | null | undefined,
+): InstallationChange {
+  const { suspended, ...facts } = read;
+  if (!recorded) return { action: suspended ? 'suspend' : 'created', ...facts };
+  if (suspended !== (recorded.suspendedAt !== null))
+    return { action: suspended ? 'suspend' : 'unsuspend', ...facts };
+  return { action: 'repositories', ...facts };
+}
+
+/**
+ * The facts of an installation, as GitHub describes it in an event and in its API alike: undefined
+ * when a field could not be GitHub's, or when it is another App's.
+ */
+function installationFacts(
+  raw: unknown,
+  appId: number,
+  now: Date,
+): Omit<InstallationChange, 'action'> | undefined {
+  const installation = record(raw);
+  const account = record(installation?.['account']);
   const installationId = installation?.['id'];
   const accountLogin = account?.['login'];
   const accountType = account?.['type'];
   const repositorySelection = installation?.['repository_selection'];
   const updatedAt = githubTime(installation?.['updated_at']);
   if (
-    typeof action !== 'string' ||
     typeof installationId !== 'number' ||
     !Number.isSafeInteger(installationId) ||
     installationId <= 0 ||
@@ -122,20 +181,8 @@ export function installationChange(
     !updatedAt ||
     updatedAt.getTime() > now.getTime() + MAX_AHEAD_MS
   )
-    throw new InvalidInputError('github_webhook_invalid', 'This installation event is malformed.');
-  const change: Omit<InstallationChange, 'action'> = {
-    installationId,
-    accountLogin,
-    accountType,
-    repositorySelection,
-    updatedAt,
-  };
-  if (event === 'installation_repositories')
-    return action === 'added' || action === 'removed'
-      ? { action: 'repositories', ...change }
-      : undefined;
-  if (!ACTIONS.has(action)) return undefined;
-  return { action: action as InstallationChange['action'], ...change };
+    return undefined;
+  return { installationId, accountLogin, accountType, repositorySelection, updatedAt };
 }
 
 /** A time as GitHub writes it, ISO 8601 with its offset, or undefined. */

@@ -172,6 +172,7 @@ describe('the GitHub App manifest flow over HTTP', () => {
       ownerLogin: 'acme-corp',
       url: 'https://github.com/apps/shipkeep-tenant-a1b2c3',
       createdAt: expect.any(String) as string,
+      replaced: null,
     });
     expect(codes).toEqual(['code-1']);
 

@@ -1,10 +1,17 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { ConflictError, createEvent, DomainError, type Permission } from '@shipkeep/domain';
+import {
+  ConflictError,
+  createEvent,
+  DomainError,
+  type Permission,
+  type Secret,
+} from '@shipkeep/domain';
 
 import { AppConfig } from '../../../platform/config/app-config';
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { ConfirmationVerifier } from '../../confirmations/application/confirmation-verifier';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import {
   resourceActor,
@@ -31,6 +38,7 @@ import {
   type GitTransaction,
   type GithubAppStore,
   type GithubManifests,
+  type StoredGithubApp,
 } from './ports';
 
 /** Only an owner connects a Git provider: the App can write to the organization's repositories. */
@@ -49,6 +57,10 @@ export interface GithubAppCreation {
  * the flow; GitHub creates the App and sends the owner back with a code, which the control plane
  * exchanges for the App and its secrets. The state that ties the two halves is random, stored
  * hashed, bound to the owner and valid for an hour.
+ *
+ * Replacing the App is the same flow, started with a confirmation of its typed name (#844). The App
+ * in place stays, and works, until GitHub has made the other one: the transaction that stores the
+ * new App deletes the old one's credentials, so an owner who turns back on GitHub loses nothing.
  */
 @Injectable()
 export class GithubAppCommands {
@@ -62,6 +74,7 @@ export class GithubAppCommands {
     private readonly accounts: AccountMutationAuthority,
     private readonly access: TenantAccess,
     private readonly events: DomainEventBus,
+    private readonly confirmations: ConfirmationVerifier,
   ) {}
 
   /** The App connected to the organization, or undefined. */
@@ -69,17 +82,37 @@ export class GithubAppCommands {
     return this.scoped(context, organizationId, READ, () => this.store.find(organizationId));
   }
 
-  /** Starts the flow: GitHub then creates the App on the owner's account or GitHub organization. */
+  /**
+   * Starts the flow: GitHub then creates the App on the owner's account or GitHub organization. An
+   * organization that has an App needs the confirmation that replaces it.
+   */
   start(
     context: SecurityContext,
     organizationId: string,
-    input: { githubOrganization?: string | undefined },
+    input: {
+      readonly githubOrganization?: string | undefined;
+      readonly confirmation?: Secret | undefined;
+    },
     now = new Date(),
   ): Promise<GithubAppCreation> {
     const state = randomBytes(32).toString('base64url');
     const url = githubAppCreationUrl(state, input.githubOrganization);
     return this.scoped(context, organizationId, MANAGE, async () => {
-      if (await this.store.find(organizationId)) throw appExists();
+      const current = await this.store.find(organizationId);
+      if (current && !input.confirmation) throw appExists();
+      // Bound to the App in place: a confirmation given for an earlier one replaces nothing.
+      const confirmationId =
+        input.confirmation &&
+        (await this.confirmations.consume(
+          input.confirmation,
+          {
+            organizationId,
+            action: 'github_app.replace',
+            target: current ? String(current.appId) : 'none',
+          },
+          context.userId,
+          now,
+        ));
       const name = githubAppName(await this.store.organizationSlug(organizationId), suffix());
       const manifest = githubAppManifest({
         name,
@@ -90,6 +123,7 @@ export class GithubAppCommands {
         stateHash: hash(state),
         userId: context.userId,
         expiresAt: new Date(now.getTime() + GITHUB_APP_FLOW_MS),
+        replacesAppId: current?.appId ?? null,
       });
       await this.events.publish([
         createEvent({
@@ -97,7 +131,11 @@ export class GithubAppCommands {
           organizationId,
           actor: resourceActor(context),
           target: { type: 'organization', id: organizationId },
-          payload: { name, githubOrganization: input.githubOrganization ?? null },
+          payload: {
+            name,
+            githubOrganization: input.githubOrganization ?? null,
+            ...(current ? { replacesAppId: current.appId, confirmationId } : {}),
+          },
           occurredAt: now,
         }),
       ]);
@@ -114,7 +152,7 @@ export class GithubAppCommands {
     organizationId: string,
     input: { code: string; state: string },
     now = new Date(),
-  ): Promise<GithubAppMetadata> {
+  ): Promise<StoredGithubApp> {
     githubManifestCode(input.code, input.state);
     const stateHash = hash(input.state);
     // GitHub's answer takes its time: the flow is consumed, and its expiry judged, when it is,
@@ -122,8 +160,9 @@ export class GithubAppCommands {
     const began = performance.now();
     const at = () => new Date(now.getTime() + (performance.now() - began));
     await this.scoped(context, organizationId, MANAGE, async () => {
-      if (await this.store.find(organizationId)) throw appExists();
+      const current = await this.store.find(organizationId);
       const flow = await this.store.flow(organizationId);
+      if (current && flow?.replacesAppId !== current.appId) throw appExists();
       if (
         !flow ||
         flow.userId !== context.userId ||
@@ -153,11 +192,32 @@ export class GithubAppCommands {
     stateHash: Uint8Array,
     app: CreatedGithubApp,
     now: Date,
-  ): Promise<GithubAppMetadata> {
+  ): Promise<StoredGithubApp> {
     return this.scoped(context, organizationId, MANAGE, async () => {
-      const stored = await this.store.create(organizationId, stateHash, app, context.userId, now);
-      if (!stored) throw flowInvalid();
+      const result = await this.store.create(organizationId, stateHash, app, context.userId, now);
+      if (!result) throw flowInvalid();
+      const { app: stored, replaced } = result;
       await this.events.publish([
+        ...(replaced
+          ? [
+              createEvent({
+                type: 'github.app_replaced',
+                organizationId,
+                actor: resourceActor(context),
+                target: { type: 'github_app', id: String(replaced.appId) },
+                payload: {
+                  appId: replaced.appId,
+                  slug: replaced.slug,
+                  name: replaced.name,
+                  ownerLogin: replaced.ownerLogin,
+                  // Removed with it: the new App is installed again.
+                  installations: replaced.installations,
+                  replacedByAppId: stored.appId,
+                },
+                occurredAt: now,
+              }),
+            ]
+          : []),
         createEvent({
           type: 'github.app_created',
           organizationId,
@@ -173,7 +233,7 @@ export class GithubAppCommands {
           occurredAt: now,
         }),
       ]);
-      return stored;
+      return result;
     });
   }
 
@@ -196,7 +256,10 @@ export class GithubAppCommands {
 }
 
 function appExists(): ConflictError {
-  return new ConflictError('github_app_exists', 'This organization already has a GitHub App.');
+  return new ConflictError(
+    'github_app_exists',
+    'This organization already has a GitHub App: replacing it needs a confirmation.',
+  );
 }
 
 function hash(state: string): Uint8Array {

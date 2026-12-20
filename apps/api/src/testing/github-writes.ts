@@ -4,11 +4,12 @@ const unexpected = (): Promise<never> =>
   Promise.reject(new Error('This test does not expect a write to GitHub.'));
 
 /**
- * The GitHub calls of a configuration change (#214), for a test double of a suite that makes
- * none: a read finds no file, and a write fails the test.
+ * The GitHub calls of a configuration change (#214), and the question about an installation (#844),
+ * for a test double of a suite that makes none: a read finds no file, anything else fails the test.
  */
 export const noGithubWrites: Pick<
   GithubApi,
+  | 'installation'
   | 'fileAt'
   | 'createBranch'
   | 'writeFile'
@@ -19,6 +20,7 @@ export const noGithubWrites: Pick<
   | 'pullRequestFrom'
   | 'fastForwardBranch'
 > = {
+  installation: unexpected,
   fileAt: () => Promise.resolve(undefined),
   createBranch: unexpected,
   writeFile: unexpected,

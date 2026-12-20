@@ -632,38 +632,6 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
-    readonly "/api/v1/organizations/{organizationId}/control-plane": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get: operations["readControlPlane"];
-        readonly put?: never;
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/api/v1/organizations/{organizationId}/control-plane/upgrades": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        readonly post: operations["upgradeControlPlane"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
     readonly "/api/v1/organizations/{organizationId}/databases": {
         readonly parameters: {
             readonly query?: never;
@@ -786,6 +754,38 @@ export type paths = {
         readonly get: operations["getGithubApp"];
         readonly put?: never;
         readonly post: operations["completeGithubApp"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/github-app/applications": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listRepositoryConnections"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/github-app/installations": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["checkGithubInstallation"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -1570,6 +1570,22 @@ export type paths = {
         readonly get?: never;
         readonly put?: never;
         readonly post: operations["previewRepositoryConfig"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/repository/connect": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["connectRepository"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -2514,7 +2530,7 @@ export type components = {
             /** Format: uuid */
             readonly organizationId?: string;
             /** @enum {string} */
-            readonly permission: "profile.read" | "organization.read" | "organization.update" | "organization.delete" | "billing.manage" | "integration.manage" | "member.manage" | "node.manage" | "control_plane.upgrade" | "project.read" | "project.create" | "project.update" | "project.delete" | "environment.read" | "environment.create" | "environment.update" | "environment.delete" | "deploy.run" | "secret.write" | "container.exec" | "volume.delete" | "database.delete" | "observability.read" | "audit.read";
+            readonly permission: "profile.read" | "organization.read" | "organization.update" | "organization.delete" | "billing.manage" | "integration.manage" | "member.manage" | "node.manage" | "project.read" | "project.create" | "project.update" | "project.delete" | "environment.read" | "environment.create" | "environment.update" | "environment.delete" | "deploy.run" | "secret.write" | "container.exec" | "volume.delete" | "database.delete" | "observability.read" | "audit.read";
             /** Format: uuid */
             readonly projectId?: string;
         };
@@ -2928,6 +2944,10 @@ export type components = {
             /** Format: uuid */
             readonly userId: string;
         };
+        readonly CheckGithubInstallationDto: {
+            /** @description The `installation_id` GitHub sent the browser back with: GitHub is asked for it. */
+            readonly installationId: number;
+        };
         readonly ClonedEnvironmentDto: {
             /** @description The copied applications: not deployed, without domains. */
             readonly applications: readonly components["schemas"]["ApplicationDto"][];
@@ -2993,56 +3013,18 @@ export type components = {
             /** @description Single-use EdDSA JWT (SPEC 3.6), valid five minutes. Shown once. */
             readonly token: string;
         };
-        readonly ControlPlaneDto: {
-            /** @description Null when the organization does not have the server the control plane runs on: nothing is then said of releases or upgrades. */
-            readonly machine: components["schemas"]["ControlPlaneMachineDto"] | null;
-            /** @description The version that runs; `dev` on a development build. */
-            readonly version: string;
-        };
-        readonly ControlPlaneMachineDto: {
-            /** @description Its name, which confirms an upgrade. */
-            readonly name: string;
-            /**
-             * Format: uuid
-             * @description The server the control plane runs on.
-             */
-            readonly nodeId: string;
-            /**
-             * @description Why its server cannot take an upgrade now: its agent is too old for it, or is not connected.
-             * @enum {string|null}
-             */
-            readonly obstacle: "agent_outdated" | "not_connected" | null;
-            /** @description The newest release the control plane can go to: a prerelease only when it runs one. Null when there is none, on a development build, and when `releasesRead` is false. */
-            readonly release: components["schemas"]["ControlPlaneReleaseDto"] | null;
-            /** @description False when the releases could not be read from GitHub. */
-            readonly releasesRead: boolean;
-            /** @description The upgrade asked last; null when there was none, or when a later version runs since. */
-            readonly upgrade: components["schemas"]["ControlPlaneUpgradeDto"] | null;
-        };
-        readonly ControlPlaneReleaseDto: {
-            /** @description Where its release notes are, on GitHub. */
-            readonly notesUrl: string;
-            readonly version: string;
-        };
-        readonly ControlPlaneUpgradeDto: {
-            /**
-             * Format: date-time
-             * @description When the machine said how it ended, or ran out of time. Null before that, also once the version asked for runs: the machine is then finishing.
-             */
-            readonly endedAt: string | null;
-            /** Format: uuid */
-            readonly id: string;
-            /** @enum {string|null} */
-            readonly reason: "malformed_request" | "unsupported_action" | "stale_lease_epoch" | "invalid_input" | "idempotency_conflict" | "deadline_exceeded" | "action_failed" | "registry_denied" | "image_not_found" | "registry_unreachable" | "registry_untrusted" | "disk_full" | "image_volume_undeclared" | "egress_unguarded" | "container_name_taken" | "volume_in_use" | "volume_missing" | "upgrade_dev_build" | "upgrade_not_newer" | "upgrade_unit_outdated" | "upgrade_unverified" | "upgrade_unavailable" | "upgrade_in_progress" | "control_plane_elsewhere" | "control_plane_by_hand" | "control_plane_invalid_bundle" | "control_plane_not_running" | "control_plane_same_release" | "control_plane_files_changed" | "control_plane_pull_failed" | "control_plane_older_release" | "control_plane_no_room" | "control_plane_postgres_major" | "control_plane_other_files" | "control_plane_copy_failed" | "control_plane_migration_failed" | "control_plane_check_failed" | "control_plane_start_failed" | "control_plane_interrupted" | "control_plane_failed" | "control_plane_answer" | "build_failed" | "build_timeout" | "builder_unavailable" | "database_not_ready" | "database_missing" | "database_denied" | "copy_running" | "dump_failed" | "dump_view_broken" | "dump_collection_renamed" | "dump_outlived_changes" | "copy_interrupted" | "storage_refused" | "storage_full" | "storage_unreachable" | "storage_untrusted" | "storage_address_refused" | "transfer_unsigned" | "transfer_refused" | "archive_too_large" | "restore_failed" | "out_of_memory" | "restore_denied" | "restore_no_room" | "database_not_empty" | "archive_missing" | "archive_replaced" | "archive_damaged" | "volume_changed" | "volume_unsupported" | "volume_not_empty" | "archive_unsafe" | "pause_failed" | "pause_too_long" | "scratch_refused" | "unknown" | null;
+        readonly ConnectedGithubAppDto: {
+            readonly appId: number;
             /** Format: date-time */
-            readonly requestedAt: string;
-            /**
-             * @description `refused`: nothing was changed. `rolled_back`: the previous version runs again, with everything it had. `failed`: going back did not finish. `unanswered`: the machine did not say how it ended. `reason` says why, when it is known.
-             * @enum {string}
-             */
-            readonly state: "running" | "succeeded" | "refused" | "rolled_back" | "failed" | "unanswered";
-            /** @description The version asked for. */
-            readonly version: string;
+            readonly createdAt: string;
+            readonly name: string;
+            /** @description The GitHub account the App belongs to. */
+            readonly ownerLogin: string;
+            /** @description The App replaced: it still exists on GitHub, where its owner deletes it. */
+            readonly replaced: components["schemas"]["GithubAppDto"] | null;
+            readonly slug: string;
+            /** @description The App’s page on GitHub. */
+            readonly url: string;
         };
         readonly CreateApiTokenDto: {
             /**
@@ -3553,6 +3535,17 @@ export type components = {
         };
         readonly GithubAppStatusDto: {
             readonly app: components["schemas"]["GithubAppDto"] | null;
+        };
+        readonly GithubInstallationDto: {
+            /** @description The GitHub account the App is installed on. */
+            readonly accountLogin: string;
+            /** @enum {string} */
+            readonly accountType: "User" | "Organization";
+            readonly installationId: number;
+            /** @enum {string} */
+            readonly repositorySelection: "all" | "selected";
+            /** @description Whether GitHub suspends it: the App reaches nothing meanwhile. */
+            readonly suspended: boolean;
         };
         readonly GithubRepositoriesDto: {
             readonly repositories: readonly components["schemas"]["GithubRepositoryDto"][];
@@ -4349,6 +4342,28 @@ export type components = {
              */
             readonly writeMode: "commit" | "pull_request";
         };
+        readonly RepositoryConnectionDto: {
+            readonly branch: string;
+            /** @description False when its installation is gone: it keeps running, and is connected again to deploy from its repository. */
+            readonly connected: boolean;
+            /** Format: uuid */
+            readonly environmentId: string;
+            readonly environmentName: string;
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            /** Format: uuid */
+            readonly projectId: string;
+            readonly projectName: string;
+            /** @description `owner/name`. */
+            readonly repository: string;
+        };
+        readonly RepositoryConnectionListDto: {
+            /** @description At most 500, those to connect again first. */
+            readonly items: readonly components["schemas"]["RepositoryConnectionDto"][];
+            /** @description True when the list stopped at 500. */
+            readonly truncated: boolean;
+        };
         readonly RequestAccountConfirmationDto: {
             /** @enum {string} */
             readonly action: "account.delete";
@@ -4362,7 +4377,7 @@ export type components = {
         };
         readonly RequestConfirmationDto: {
             /** @enum {string} */
-            readonly action: "node.remove" | "node.container.remove" | "control_plane.upgrade" | "application.delete" | "volume.remove" | "database.delete" | "database.restore" | "backup.delete" | "volume_backup.delete" | "volume.restore" | "backup_target.delete" | "organization.delete";
+            readonly action: "node.remove" | "node.container.remove" | "application.delete" | "volume.remove" | "database.delete" | "database.restore" | "backup.delete" | "volume_backup.delete" | "volume.restore" | "backup_target.delete" | "github_app.replace" | "organization.delete";
             /** @description The resource's exact current name, typed by the user. */
             readonly name: string;
             readonly target: string;
@@ -4585,16 +4600,9 @@ export type components = {
              */
             readonly version: string;
         };
-        readonly StartControlPlaneUpgradeDto: {
-            /** @description Confirmation token for `control_plane.upgrade` on the control plane's server (SPEC 3.6). */
-            readonly confirmation: string;
-            /**
-             * @description The release the person saw, as `release.version` gave it. Another one offered by now refuses the upgrade.
-             * @example 0.2.0
-             */
-            readonly version: string;
-        };
         readonly StartGithubAppDto: {
+            /** @description Confirmation token for `github_app.replace` on the App in place (SPEC 3.6): the App GitHub creates then replaces it. Needed when the organization has an App. */
+            readonly confirmation?: string;
             /** @description The GitHub organization, when `owner` is `organization`. */
             readonly githubOrganization?: string;
             /**
@@ -5899,55 +5907,6 @@ export interface operations {
             };
         };
     };
-    readonly readControlPlane: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly organizationId: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["ControlPlaneDto"];
-                };
-            };
-        };
-    };
-    readonly upgradeControlPlane: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header: {
-                readonly Origin: string;
-                readonly "X-Shipkeep-CSRF": string;
-            };
-            readonly path: {
-                readonly organizationId: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["StartControlPlaneUpgradeDto"];
-            };
-        };
-        readonly responses: {
-            readonly 202: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["ControlPlaneUpgradeDto"];
-                };
-            };
-        };
-    };
     readonly listOrganizationDatabases: {
         readonly parameters: {
             readonly query?: never;
@@ -6172,7 +6131,58 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["GithubAppDto"];
+                    readonly "application/json": components["schemas"]["ConnectedGithubAppDto"];
+                };
+            };
+        };
+    };
+    readonly listRepositoryConnections: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RepositoryConnectionListDto"];
+                };
+            };
+        };
+    };
+    readonly checkGithubInstallation: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Exact API origin. */
+                readonly Origin: string;
+                /** @description Session-bound CSRF proof. */
+                readonly "X-Shipkeep-CSRF": string;
+            };
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["CheckGithubInstallationDto"];
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["GithubInstallationDto"];
                 };
             };
         };
@@ -7653,6 +7663,35 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["RepositoryConfigPreviewDto"];
+                };
+            };
+        };
+    };
+    readonly connectRepository: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Exact API origin. */
+                readonly Origin: string;
+                /** @description Session-bound CSRF proof. */
+                readonly "X-Shipkeep-CSRF": string;
+            };
+            readonly path: {
+                readonly applicationId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ApplicationDto"];
                 };
             };
         };
