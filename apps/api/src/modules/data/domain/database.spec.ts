@@ -151,9 +151,24 @@ describe('a new database', () => {
     [{ memoryBytes: 2 ** 27 }, 'invalid_database_size'],
     [{ memoryBytes: GiB + 0.5 }, 'invalid_database_size'],
     [{ diskBytes: 2 ** 60 }, 'invalid_database_size'],
+    [{ engine: 'redis', memoryBytes: GiB / 4 }, 'invalid_database_size'],
+    [{ engine: 'redis', diskBytes: GiB }, 'invalid_database_size'],
+    [{ engine: 'redis', memoryBytes: 16 * GiB, diskBytes: 21 * GiB }, 'invalid_database_size'],
   ])('refuses %j', (change, code) => {
     const refused = () => newDatabase({ name: 'billing-db', engine: 'postgresql', ...change });
     expect(refused).toThrow(expect.objectContaining({ code }) as Error);
+  });
+
+  it('gives Redis the disk that its memory calls for, when nobody chose one', () => {
+    const redis = (request: object) =>
+      newDatabase({ name: 'cache-db', engine: 'redis', ...request });
+    expect(redis({})).toMatchObject({ major: '8.2', memoryBytes: GiB, diskBytes: 10 * GiB });
+    const least = Math.ceil(1.32 * 16 * GiB);
+    expect(redis({ memoryBytes: 16 * GiB }).diskBytes).toBe(least);
+    expect(redis({ memoryBytes: 16 * GiB, diskBytes: least }).diskBytes).toBe(least);
+    expect(() => redis({ memoryBytes: 16 * GiB, diskBytes: least - 1 })).toThrow(
+      new RegExp(`at least ${String(least)}`),
+    );
   });
 
   it('has a password of letters and digits that keeps its 32 random bytes', () => {
@@ -194,6 +209,10 @@ describe('a new database', () => {
       expect(to(engine).expose()).toBe(
         'mysql://app:fixture@billing-db.production.shop.internal:3306/app',
       );
+    // Its databases have numbers.
+    expect(to('redis').expose()).toBe(
+      'redis://app:fixture@billing-db.production.shop.internal:6379/0',
+    );
   });
 
   it('has a container named after it, unlike any replica', () => {

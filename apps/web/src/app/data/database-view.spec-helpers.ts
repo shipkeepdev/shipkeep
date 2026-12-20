@@ -9,6 +9,7 @@ export const DATABASE: Database = {
   image: `postgres:18.7-trixie@sha256:${'d'.repeat(64)}`,
   cpuMillis: 1000,
   memoryBytes: 2 ** 30,
+  dataMemoryBytes: null,
   diskBytes: 10 * 2 ** 30,
   state: 'running',
   failure: null,
@@ -59,6 +60,8 @@ const engine = (
   license,
   port,
   minMemoryBytes,
+  dataMemoryPercent: null,
+  leastDiskPercent: null,
   versions: majors.map((major) => ({ major, version: `${major}.1` })),
 });
 /** What the control plane offers, as the API answers it. */
