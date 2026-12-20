@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { AccountStatus, SuspensionReason } from '@shipkeep/domain';
 
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import { organizationSuspension } from '../../organizations/infrastructure/prisma-organization-suspension.store';
+import { organizationSuspension } from '../../organizations/domain/organization-suspension';
 import type { OperatorAccount, OperatorOrganization, OperatorStore } from '../application/ports';
 
 const STATUSES: ReadonlySet<string> = new Set([

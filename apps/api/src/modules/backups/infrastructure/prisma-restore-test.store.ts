@@ -1,14 +1,16 @@
 import { Injectable } from '@nestjs/common';
 
-import type { RestoreTest as Row } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { RestoreTestStore } from '../application/ports';
 import {
+  lastTest,
   type LastTest,
-  RESTORE_TEST_STATES,
   type RestoreTest,
-  storedTestReason,
+  storedRestoreTest,
 } from '../domain/restore-test';
+
+/** When the backup a test was made with was asked (`lastTest`). */
+const LAST = { backup: { select: { createdAt: true } } } as const;
 
 @Injectable()
 export class PrismaRestoreTestStore implements RestoreTestStore {
@@ -36,7 +38,7 @@ export class PrismaRestoreTestStore implements RestoreTestStore {
     const rows = await this.database.client.restoreTest.findMany({
       where: { backupId: { in: [...backupIds] } },
     });
-    return new Map(rows.map((row) => [row.backupId, storedTest(row)]));
+    return new Map(rows.map((row) => [row.backupId, storedRestoreTest(row)]));
   }
 
   async last(databaseId: string): Promise<(RestoreTest & LastTest) | undefined> {
@@ -52,7 +54,7 @@ export class PrismaRestoreTestStore implements RestoreTestStore {
     const row = await this.database.client.restoreTest.findFirst({
       where: { actionId, state: 'running' },
     });
-    return row ? storedTest(row) : undefined;
+    return row ? storedRestoreTest(row) : undefined;
   }
 
   async change(
@@ -91,23 +93,3 @@ export class PrismaRestoreTestStore implements RestoreTestStore {
 }
 
 /** What a row needs to be read as the last test of a database. */
-export const LAST = { backup: { select: { createdAt: true } } } as const;
-export function lastTest({
-  backup,
-  ...row
-}: Row & { backup: { createdAt: Date } }): RestoreTest & LastTest {
-  return { ...storedTest(row), backupAt: backup.createdAt };
-}
-
-function storedTest({ ordinal: _order, ...row }: Row): RestoreTest {
-  return {
-    ...row,
-    // The column's CHECK holds the same list.
-    state: RESTORE_TEST_STATES.find((state) => state === row.state) ?? 'skipped',
-    reason: storedTestReason(row.reason),
-    memoryBytes: Number(row.memoryBytes),
-    diskBytes: Number(row.diskBytes),
-    expectedTables: row.expectedTables === null ? null : Number(row.expectedTables),
-    foundTables: row.foundTables === null ? null : Number(row.foundTables),
-  };
-}
