@@ -4,20 +4,7 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-
-export interface DatabaseTarget {
-  readonly organizationId: string;
-  readonly environmentId: string;
-  readonly databaseId: string;
-}
-
-/** A login of a database's engine, with its password decrypted. */
-export interface DatabaseLogin {
-  readonly name: string;
-  readonly password: Secret;
-  /** Since when a rotation replaced it; null for the one in use. */
-  readonly retiredAt: Date | null;
-}
+import type { DatabaseLogin, DatabaseLoginStore, LoginTarget } from '../application/ports';
 
 /**
  * The logins of managed databases (ADR 0038, section 4). A password is encrypted with its
@@ -25,18 +12,13 @@ export interface DatabaseLogin {
  * another one. Runs in the caller's tenant transaction.
  */
 @Injectable()
-export class PrismaDatabaseLoginStore {
+export class PrismaDatabaseLoginStore implements DatabaseLoginStore {
   constructor(
     private readonly database: PrismaUnitOfWork,
     private readonly envelope: EnvelopeService,
   ) {}
 
-  async add(
-    target: DatabaseTarget,
-    name: string,
-    password: Secret,
-    now = new Date(),
-  ): Promise<void> {
+  async add(target: LoginTarget, name: string, password: Secret, now = new Date()): Promise<void> {
     const id = uuidv7();
     const passwordEnc = new Uint8Array(
       await this.envelope.encryptFor(
@@ -52,7 +34,7 @@ export class PrismaDatabaseLoginStore {
   }
 
   /** Every login the engine accepts, newest first: the one in use, then those being retired. */
-  async list(target: DatabaseTarget): Promise<DatabaseLogin[]> {
+  async list(target: LoginTarget): Promise<DatabaseLogin[]> {
     const { organizationId, databaseId } = target;
     const rows = await this.database.client.databaseLogin.findMany({
       where: { organizationId, databaseId },
@@ -76,7 +58,7 @@ export class PrismaDatabaseLoginStore {
   }
 }
 
-function scope(target: DatabaseTarget): string {
+function scope(target: LoginTarget): string {
   return `environment:${target.environmentId}`;
 }
 function purpose(loginId: string): string {
