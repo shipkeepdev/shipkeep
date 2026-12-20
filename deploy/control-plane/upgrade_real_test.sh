@@ -4,7 +4,8 @@
 # that image: one adds a migration, one has a migration that fails, one never answers. Takes the ports
 # 80, 443 and 7443, and needs sudo: for a machine of the CI.
 #   upgrade_real_test.sh IMAGE separate|single-machine
-set -euo pipefail
+set -Eeuo pipefail
+trap 'printf "Line %s failed: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 cd "$(dirname "$0")/../.."
 image=${1:?usage: upgrade_real_test.sh IMAGE separate|single-machine} mode=${2:?separate or single-machine}
 work=$(mktemp -d) registry=shipkeep-upgrade-test-registry opt=/opt/shipkeep
@@ -108,7 +109,8 @@ notes() { psql --command="SELECT string_agg(note, ', ' ORDER BY note) FROM upgra
 databases() { psql --command="SELECT count(*) FILTER (WHERE datname LIKE 'shipkeep_before_upgrade_%') || ' ' || count(*) FILTER (WHERE datname LIKE 'shipkeep_failed_upgrade_%') FROM pg_database"; }
 # shellcheck disable=SC2024 # the output belongs to the test
 by_hand() { sudo bash "$work/$1/upgrade.sh" --dir "$opt" >"$work/output" 2>&1; }
-gateway() { openssl s_client -connect 127.0.0.1:7443 </dev/null 2>/dev/null | openssl x509 -noout -issuer; }
+# It wants a certificate of the client's too: s_client fails, after it has shown the server's.
+gateway() { { openssl s_client -connect 127.0.0.1:7443 </dev/null 2>/dev/null || true; } | openssl x509 -noout -issuer; }
 runs "$beta" 'before'
 before=$(holds) issuer=$(gateway)
 [[ $before == 1\ * && -n $issuer ]] || die "unexpected installation: $before, $issuer"

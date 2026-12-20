@@ -119,7 +119,7 @@ func (u ControlPlaneUpgrader) plan(id string, action *agentv1.UpgradeControlPlan
 	if len(signature) == 0 || len(signature) > 64<<10 || len(action.GetImageRefs()) != 0 {
 		return journal.Plan{}, errInput
 	}
-	return journal.Plan{Version: "upgrade-control-plane-v1", Steps: []journal.Step{
+	return journal.Plan{Version: "upgrade-control-plane-v1", Lane: journal.HandoverLane, Steps: []journal.Step{
 		{
 			Name:      "fetch",
 			RetrySafe: true,
