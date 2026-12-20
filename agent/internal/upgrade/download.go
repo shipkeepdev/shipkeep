@@ -18,6 +18,9 @@ import (
 const (
 	// MaxArchiveBytes bounds an agent archive: about 10 MiB today.
 	MaxArchiveBytes = 64 << 20
+	// MaxControlPlaneBundleBytes bounds the control plane's bundle, which is scripts and settings:
+	// about 60 KiB today. upgrade.sh takes no more either.
+	MaxControlPlaneBundleBytes = 8 << 20
 	// MaxBinaryBytes bounds the agent binary inside it.
 	MaxBinaryBytes = 128 << 20
 	// DownloadTimeout bounds one download, redirects included.

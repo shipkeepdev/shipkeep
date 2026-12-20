@@ -448,6 +448,60 @@ func TestRecoverUndoesWithoutAnyForwardEffect(t *testing.T) {
 	}
 }
 
+// The agent stops in the middle of a step that cannot be repeated, its server stays away past the
+// action's deadline, and the journal is opened again: the step in progress is undone with the ones
+// before it, and none runs again (#850).
+func TestRecoverUndoesWhatAStoppedAgentLeftInItsJournal(t *testing.T) {
+	for _, retrySafe := range []bool{false, true} {
+		t.Run(fmt.Sprintf("retry-safe-%t", retrySafe), func(t *testing.T) {
+			dir := t.TempDir()
+			store, err := Open(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var applied, undone []string
+			step := func(name string, stop bool) Step {
+				return Step{
+					Name: name, RetrySafe: retrySafe,
+					Apply: func(context.Context) (Outcome, error) {
+						applied = append(applied, name)
+						if stop {
+							return Outcome{}, store.Close()
+						}
+						return Outcome{}, nil
+					},
+					Compensate: func(context.Context) error {
+						undone = append(undone, name)
+						return nil
+					},
+				}
+			}
+			plan := Plan{Version: "v1", Steps: []Step{step("network", false), step("create", true), step("start", false)}}
+			if _, err := store.Execute(t.Context(), request(), plan, nil); err == nil {
+				t.Fatal("the stopped agent recorded the end of its step")
+			}
+			if store, err = Open(t.Context(), dir); err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close() //nolint:errcheck // test cleanup
+			if left, err := store.Unfinished(t.Context()); err != nil || len(left) != 1 || left[0].Step != "create" {
+				t.Fatalf("the journal holds %+v, %v", left, err)
+			}
+			applied = nil
+			op, err := store.Recover(t.Context(), request(), plan, nil)
+			if !errors.Is(err, ErrOperationFailed) || op.State != Compensated {
+				t.Fatalf("recovery ended in %v: %v", op.State, err)
+			}
+			if len(applied) != 0 || fmt.Sprint(undone) != "[create network]" {
+				t.Fatalf("recovery applied %v and undid %v", applied, undone)
+			}
+			if left, err := store.Unfinished(t.Context()); err != nil || len(left) != 0 {
+				t.Fatalf("still unfinished: %+v, %v", left, err)
+			}
+		})
+	}
+}
+
 func TestRecoverCancelsAnOperationThatNeverStarted(t *testing.T) {
 	store, err := Open(t.Context(), t.TempDir())
 	if err != nil {
@@ -603,6 +657,57 @@ func TestACopysResultIsReplayed(t *testing.T) {
 		if op, err := store.Execute(t.Context(), request(), plan, nil); err != nil || op.Result != want {
 			t.Fatalf("%+v, %v", op.Result, err)
 		}
+	}
+}
+
+// A removal of an image asks for the pulls that came after it: by when they were asked for, for that
+// image alone, and only those that succeeded.
+func TestPulledSinceReadsTheLaterPullsOfOneImage(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	image, other := "sha256:"+strings.Repeat("ab", 32), "sha256:"+strings.Repeat("cd", 32)
+	id := func(n int) string { return fmt.Sprintf("0192f0c0-0000-7000-8000-%012d", n) }
+	execute := func(n int, kind, digest string, failure error) {
+		plan := Plan{Version: "v1", Steps: []Step{{Name: "pull", RetrySafe: true, Apply: func(context.Context) (Outcome, error) { return Outcome{Digest: digest}, failure }, Compensate: func(context.Context) error { return nil }}}}
+		if _, err := store.Execute(t.Context(), Request{ID: id(n), Key: fmt.Sprintf("key-%d", n), Kind: kind}, plan, nil); (err != nil) != (failure != nil) {
+			t.Fatal(err)
+		}
+	}
+	execute(5, "pull_image", image, nil)
+	execute(6, "pull_image", other, errors.New("refused"))
+	execute(7, "remove_image", image, nil)
+	for _, want := range []struct {
+		digest string
+		after  int
+		pulled bool
+	}{{image, 4, true}, {image, 5, false}, {image, 6, false}, {other, 4, false}} {
+		if pulled, err := store.PulledSince(t.Context(), want.digest, id(want.after)); err != nil || pulled != want.pulled {
+			t.Errorf("%+v: %v, %v", want, pulled, err)
+		}
+	}
+}
+
+// What an action found is a short code, kept with its operation; nothing longer is.
+func TestAnAnswerIsAShortCode(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	plan := func(answer string) Plan {
+		return Plan{Version: "v1", Steps: []Step{{Name: "remove", Apply: func(context.Context) (Outcome, error) { return Outcome{Answer: answer}, nil }, Compensate: func(context.Context) error { return nil }}}}
+	}
+	for range 2 {
+		if op, err := store.Execute(t.Context(), request(), plan("in_use"), nil); err != nil || op.Result.Answer != "in_use" {
+			t.Fatalf("%+v, %v", op.Result, err)
+		}
+	}
+	long := Request{ID: "0192f0c0-0000-7000-8000-000000000002", Key: "long", Kind: "remove_image"}
+	if op, err := store.Execute(t.Context(), long, plan("a container named billing uses it"), nil); err == nil || op.Result.Answer != "" {
+		t.Fatalf("kept a text: %+v, %v", op.Result, err)
 	}
 }
 

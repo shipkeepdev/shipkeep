@@ -71,7 +71,8 @@ const NOTES = {
   previews: 'Refused for now, unless `enabled: false`: preview environments are planned.',
   'deploy.strategy':
     'With `rolling`, the default, the new replicas start, the traffic switches, then the previous ones stop. With `recreate`, the previous ones stop first, so two releases never run together: visitors see a maintenance page from then until the new release is healthy. The image is built and pulled before anything stops. When the deployment fails or is cancelled before the switch, the previous release starts again. An application with `volumes` always uses `recreate`, and an explicit `rolling` is refused: two releases would write the same files.',
-  'deploy.keep_images': 'Refused for now: servers do not remove old images yet.',
+  'deploy.keep_images':
+    'After a successful deployment, each server removes the older images of the application that nothing uses. The image that runs and the one a rollback takes always stay, so `1` is the same as `2`. A rollback to an older release pulls its image again, if the registry still has it: Shipkeep keeps the images it built for the six releases last deployed with success.',
   compose: 'Compose applications are planned: the control plane does not deploy them yet.',
 };
 
@@ -95,6 +96,7 @@ const DEFAULTS = {
   'scale.replicas': '`1`',
   'scale.placement.spread': '`node`',
   'deploy.drain_timeout': '`30s`, at most `5m`',
+  'deploy.keep_images': '`5`',
 };
 
 const schema = JSON.parse(await readFile(schemaPath, 'utf8'));

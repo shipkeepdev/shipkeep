@@ -32,6 +32,8 @@ type Engine interface {
 	RemoveVolume(ctx context.Context, name string) error
 	Image(ctx context.Context, ref string) (docker.Image, error)
 	PullImage(ctx context.Context, repository, digest string, auth *docker.Auth) error
+	ImageUsed(ctx context.Context, id string) (bool, error)
+	RemoveImage(ctx context.Context, ref string) error
 	Proxies(ctx context.Context) (docker.Proxies, error)
 	Container(ctx context.Context, ref string) (docker.Container, error)
 	CreateContainer(ctx context.Context, name string, config docker.ContainerConfig) (string, error)
@@ -84,21 +86,23 @@ func DockerHandlers(engine Engine, confirmations Confirmer, intents Intents, opt
 type Option func(*handlerOptions)
 
 type handlerOptions struct {
-	egressUnchecked bool
-	reservedHosts   []string
-	workloads       Workloads
-	routeBook       *RouteBook
-	upgrader        *Upgrader
-	exec            *execSettings
-	databases       *databaseSettings
-	archiver        Archiver
-	volumes         VolumeEngine
-	builds          *buildSettings
-	tasks           *taskOutput
-	mesh            Mesh
-	privateNetwork  PrivateNetwork
-	controlPlane    bool
-	locks           *intentlock.Locks
+	egressUnchecked      bool
+	reservedHosts        []string
+	workloads            Workloads
+	routeBook            *RouteBook
+	upgrader             *Upgrader
+	controlPlaneUpgrader *ControlPlaneUpgrader
+	exec                 *execSettings
+	databases            *databaseSettings
+	archiver             Archiver
+	volumes              VolumeEngine
+	builds               *buildSettings
+	tasks                *taskOutput
+	mesh                 Mesh
+	privateNetwork       PrivateNetwork
+	controlPlane         bool
+	locks                *intentlock.Locks
+	pulls                Pulls
 }
 
 // Workloads places application containers on the machine that hosts the control plane (ADR 0021):
@@ -140,8 +144,14 @@ func WithUpgrader(u Upgrader) Option {
 	return func(o *handlerOptions) { o.upgrader = &u }
 }
 
+// WithControlPlaneUpgrader lets the agent of the control plane's machine hand it a verified release
+// (ADR 0028, section 3). Without it, UpgradeControlPlane is refused as unsupported.
+func WithControlPlaneUpgrader(u ControlPlaneUpgrader) Option {
+	return func(o *handlerOptions) { o.controlPlaneUpgrader = &u }
+}
+
 // ControlPlaneOnly keeps the actions of a machine that runs the control plane alone (ADR 0028):
-// it reports its facts and upgrades itself, and refuses every action on workloads or routes, as
+// it reports its facts, upgrades itself and the control plane, and refuses every action on workloads or routes, as
 // actions this agent does not support.
 func ControlPlaneOnly() Option {
 	return func(o *handlerOptions) { o.controlPlane = true }
@@ -196,6 +206,9 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 		"pull_image": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
 			return pullImage(engine, req.GetPullImage(), !settings.egressUnchecked)
 		}, Result: digestResult},
+		"remove_image": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
+			return removeImage(engine, settings.pulls, req.GetActionId(), req.GetRemoveImage())
+		}, Result: imageRemovalResult},
 		"ensure_volume": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
 			return ensureVolume(engine, req.GetEnsureVolume())
 		}, Result: resourceResult},

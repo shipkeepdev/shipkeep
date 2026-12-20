@@ -139,11 +139,19 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 		actions.WithRouteBook(routes),
 		// Start, stop and remove share each container's lock with the reconciler (#678).
 		actions.WithIntentLocks(&a.locks),
+		// An old image stays when a pull asked for after its removal wanted it (ADR 0030).
+		actions.WithPulls(store),
 		// The agent replaces its own binary with a verified release (ADR 0028).
 		actions.WithUpgrader(actions.Upgrader{
 			Version: buildinfo.Version, Arch: runtime.GOARCH, Binary: upgrade.BinaryPath,
 			StateDir: a.cfg.Paths.StateDir, UnitFile: actions.UnitFile,
 			Client: upgrade.Client(), Verify: upgrade.Verify, Restart: restart.request,
+		}),
+		// And hands a verified release to the control plane's machine, when it is this one.
+		actions.WithControlPlaneUpgrader(actions.ControlPlaneUpgrader{
+			Here:     a.cfg.Node.Role == config.RoleControlPlane || a.cfg.Node.Role == config.RoleControlPlaneOnly,
+			Requests: actions.ControlPlaneRequests, Answers: actions.ControlPlaneAnswers,
+			Client: upgrade.Client(), Verify: upgrade.Verify,
 		}),
 	}
 	if host := a.cfg.ControlPlane.Route.Host; host != "" {

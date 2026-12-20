@@ -65,6 +65,35 @@ describe('summarizeAction', () => {
       'the release archive did not verify': 'upgrade_unverified',
       'the release archive could not be downloaded': 'upgrade_unavailable',
       'another upgrade of the agent is not confirmed yet': 'upgrade_in_progress',
+      // UpgradeControlPlane (ADR 0028)
+      'this server does not run the control plane': 'control_plane_elsewhere',
+      'this control plane was never upgraded with upgrade.sh: upgrade it by hand once':
+        'control_plane_by_hand',
+      "the release's bundle is not complete": 'control_plane_invalid_bundle',
+      'the control plane was not running normally': 'control_plane_not_running',
+      'the control plane already runs this version': 'control_plane_same_release',
+      'files of the installation were changed by hand: upgrade it by hand, which says which':
+        'control_plane_files_changed',
+      'the images of the release could not be downloaded': 'control_plane_pull_failed',
+      'the release is older than the one that runs': 'control_plane_older_release',
+      'the disk has no room for a copy of the database': 'control_plane_no_room',
+      'the release runs another major version of PostgreSQL, which needs its own procedure':
+        'control_plane_postgres_major',
+      'the installation was started with Compose files of its own: upgrade it by hand':
+        'control_plane_other_files',
+      'the database could not be copied; the previous version runs again':
+        'control_plane_copy_failed',
+      'the new version did not start, or its migrations failed; the previous version runs again':
+        'control_plane_migration_failed',
+      'the new version did not answer; the previous version runs again':
+        'control_plane_check_failed',
+      'the new version did not start normally; the previous version runs again':
+        'control_plane_start_failed',
+      'the upgrade was cut short; the previous version runs again': 'control_plane_interrupted',
+      'the upgrade failed, and going back did not finish: see journalctl -u shipkeep-upgrade on the server':
+        'control_plane_failed',
+      'the upgrade service of the server gave an answer this agent does not know':
+        'control_plane_answer',
       // BuildImage (ADR 0030)
       'the build failed: its output says why': 'build_failed',
       'the build did not finish in time': 'build_timeout',

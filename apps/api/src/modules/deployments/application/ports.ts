@@ -18,6 +18,7 @@ import type {
 } from '../domain/private-network-set';
 import type { EnvironmentOnServer } from '../domain/private-addresses';
 import type { RetainedRelease } from '../domain/retention';
+import type { ImageNeeds } from '../domain/server-images';
 import type { StepEvent } from '../domain/timeline';
 import type {
   NodeReplica,
@@ -416,6 +417,23 @@ export interface RetentionStore {
       }
     | undefined
   >;
+}
+
+export const IMAGE_NEEDS_STORE = Symbol('ImageNeedsStore');
+/** Who needs which image on the servers (#217). Runs inside `runTenant`. */
+export interface ImageNeedsStore {
+  /**
+   * Every release with an image of the applications that ran one of these digests, and the
+   * organization's databases and restore tests, by server.
+   */
+  of(organizationId: string, digests: readonly string[]): Promise<ImageNeeds>;
+}
+
+export const SERVER_IMAGE_CLEANING = Symbol('ServerImageCleaning');
+/** The removal, later and apart, of the images that nothing needs on the servers (#217). */
+export interface ServerImageCleaning {
+  /** Queues a run for the organization, in the current transaction when there is one. */
+  ask(organizationId: string): Promise<void>;
 }
 
 export const ACTION_HISTORY = Symbol('ActionHistory');

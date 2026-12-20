@@ -5,6 +5,7 @@
 - Amends: ADR 0012
 - Amended: 2026-11-27, Railpack reads a copy of the repository (issue #215)
 - Amended: 2026-11-27, builds have a filesystem of their own (issue #548)
+- Amended: 2026-12-20, servers remove the images nothing needs (issue #217)
 
 ## Context
 
@@ -68,6 +69,18 @@ CNCF Distribution (Apache-2.0) runs as a service of the control plane's Compose 
   - Rollback never depends on a registry outside the installation.
 - **Data.** Images live in a volume of the control plane. They are not in the instance backup (ADR 0026): an image can be built again from its commit, while the database cannot.
 
+### Images on the servers
+
+Retention in the registry frees nothing on the servers: each release leaves its image on every server that ran it, until the disk is full. The agent gets one more action, `RemoveImage`, approved by the maintainer on 2026-12-20, and the control plane decides what goes.
+
+- **The action names one image**, by repository and digest, as `PullImage` does. It never prunes, never forces and never removes by a pattern: other software may run on the same Docker, and its images are not ours. The agent leaves an image that any container uses, running or not, that someone tagged, or that a later action pulled, and says so. That is an answer, not a failure.
+- **Only images Shipkeep pulled are named.** The control plane records each image it asks a server to pull, and forgets it once the agent says it is gone.
+- **What stays.** Of each application, the newest `deploy.keep_images` images it ran; of each managed database, the image it runs, the one an update goes back to and the one this release offers for it; and whatever a deployment under way needs. An image stays while any of them keeps it.
+- **Five by default**, as ADR 0012 said: the image that runs and four to go back to. It is within the six releases the registry keeps, so a rollback that the server has no image for usually still finds it there, and it bounds an application to a few images instead of one per deployment. Fewer than two is never applied: the image that runs and the one a rollback takes always stay.
+- **When.** After a deployment has succeeded, apart from it: nothing waits for a removal, and none can fail a deployment. Also after the deletion of an application or of a database, and once a database's update ends.
+- **Order.** The removal is asked with the server's queue held, so a deployment queued later pulls after it. The agent also compares the two actions' ids, because actions that arrive together may run in any order.
+- **Agents of `0.1.0-beta.3` and before** do not know the action and are asked nothing.
+
 ### Output
 
 The build's output goes through the log stream of ADR 0029, under the deployment's labels. The deployment page reads it there.
@@ -77,9 +90,11 @@ The build's output goes through the log stream of ADR 0029, under the deployment
 - Builds use the application server's CPU, memory and disk, within the build limits. Their disk is taken from the server once, at installation: a fifth of it, between 10 and 100 GiB, unless the operator gives another size or a disk of their own.
 - The control plane's name must resolve to a public address that reaches its own machine from every server, so on one machine it must reach itself through that address. Behind a NAT that does not loop back, Git deployments do not work in this version: the egress proxy and the build rule refuse private addresses, and an exception would open the private network to every pull. `docs/INSTALL.md` will say so.
 - The registry holds every built image a rollback can reach. Its volume grows with the applications, about six images each.
+- A server holds about five images for each application, and one or two for each managed database. A rollback to an older release pulls its image again: it takes longer, and fails when the registry no longer has the image.
+- An image that a server had before Shipkeep asked for it, pulled by digest and without a tag, cannot be told from one that Shipkeep pulled. It goes like one once nothing needs it.
 - A server that cannot reach the control plane cannot pull a new image. Running workloads keep running, as they do with any other registry (CLAUDE.md rule 10).
 - A Railpack build keeps a copy of the repository while it runs, outside BuildKit's own cache bounds but on the builds' filesystem.
-- `actions.proto` is unchanged: `BuildImage` already has `push_credentials`, `git_token`, `build_type` and limits, and `PullImage` has its credentials.
+- `actions.proto` is unchanged for builds: `BuildImage` already has `push_credentials`, `git_token`, `build_type` and limits, and `PullImage` has its credentials.
 - The control plane publishes one more endpoint, the registry's token endpoint, which takes only action credentials.
 
 ## Alternatives considered
@@ -88,4 +103,6 @@ The build's output goes through the log stream of ADR 0029, under the deployment
 
 - **An external registry the user configures.** Rollback would depend on it, against ADR 0012.
 - **No registry, building on the target server.** It would be limited to one server per application.
+- **`docker image prune` on each server.** It would remove the images of other software that no container uses, and decides by age, not by what a rollback needs.
+- **The agent deciding by itself**, from the images it finds. It knows neither the releases nor the databases, and could not tell its images from others'.
 - **Building on the control plane's machine**, as ADR 0012 first said. A build is the application's own code, and that machine holds the installation's keys.
