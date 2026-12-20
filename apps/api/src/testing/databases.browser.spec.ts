@@ -1,6 +1,12 @@
+import { Secret } from '@shipkeep/domain';
 import type { Page } from 'playwright';
 import { v7 as uuidv7 } from 'uuid';
 
+import {
+  BACKUP_STORAGE,
+  BACKUP_TARGET_STORE,
+  type BackupTargetStore,
+} from '../modules/backups/application/ports';
 import { DATABASE_STORE, type DatabaseStore } from '../modules/data/application/ports';
 import { PrismaUnitOfWork } from '../platform/prisma/prisma-unit-of-work';
 
@@ -13,6 +19,7 @@ import {
   submit,
 } from './browser-identity';
 import { enrollTestNode } from './enroll-test-node';
+import { MemoryBackupStorage } from './memory-backup-storage';
 
 // Browser-only globals, inside callbacks serialized into Chromium.
 declare const document: { documentElement: { scrollWidth: number } };
@@ -25,7 +32,7 @@ describe('managed databases in Chromium', () => {
   let fixture: Awaited<ReturnType<typeof browserApp>>;
   let close: (() => Promise<void>) | undefined;
   beforeAll(async () => {
-    fixture = await browserApp();
+    fixture = await browserApp([{ token: BACKUP_STORAGE, value: new MemoryBackupStorage() }]);
     close = fixture.close;
   });
   afterAll(async () => {
@@ -266,6 +273,85 @@ describe('managed databases in Chromium', () => {
       );
       await page.getByRole('heading', { name: 'Databases', level: 1 }).waitFor();
       await page.getByText('No database yet.').waitFor();
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('backs one up on demand and on a schedule, once there is a storage', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'backs-up-databases@example.com');
+      const place = await organization(page, 'atelier-backups');
+      const { organizationId, projectId, environmentId } = place;
+      const id = await add(place, 'pg-factures');
+      await page.goto(
+        `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}/databases/${id}`,
+      );
+      const enter = async (name: string) => {
+        await page.getByRole('button', { name, exact: true }).focus();
+        await page.keyboard.press('Enter');
+      };
+      await enter('Back up');
+      const alert = page.getByRole('alert').filter({ hasText: 'no backup storage yet' });
+      await alert.getByRole('link', { name: 'Integrations', exact: true }).waitFor();
+      await database().runTenant(organizationId, () =>
+        fixture.app.get<BackupTargetStore>(BACKUP_TARGET_STORE).insert(
+          organizationId,
+          {
+            name: 'backups-par',
+            endpoint: 'https://s3.example.com',
+            region: 'fr-par',
+            bucket: 'atelier-nord-backups',
+            prefix: 'shipkeep/',
+            pathStyle: true,
+            retention: 'shipkeep',
+            isDefault: true,
+          },
+          {
+            credentials: {
+              accessKeyId: 'FAKEKEY',
+              secretAccessKey: new Secret('sk_test_fake_backup_secret'),
+            },
+            keys: {
+              recipient: `age1pq1${'q'.repeat(1952)}`,
+              identity: new Secret('AGE-SECRET-KEY-PQ-1FAKE'),
+            },
+          },
+          new Date(),
+        ),
+      );
+      await enter('Back up');
+      await page.getByRole('heading', { name: 'Backups', level: 2 }).waitFor();
+      const history = page.getByRole('list', { name: 'Backups', exact: true });
+      await history.getByRole('listitem').first().waitFor();
+      await page.getByText('s3://atelier-nord-backups/shipkeep', { exact: true }).waitFor();
+      await readable(page);
+
+      await enter('Set a schedule');
+      await page.getByLabel('How often', { exact: true }).selectOption({ label: 'Every week' });
+      await page.getByLabel('Day', { exact: true }).selectOption({ label: 'Monday' });
+      await page.getByLabel('Time (UTC)', { exact: true }).fill('03:30');
+      await page.getByLabel('Backups kept', { exact: true }).fill('8');
+      await readable(page);
+      await page.keyboard.press('Enter');
+      await page.getByText('every Monday at 03:30 UTC', { exact: true }).waitFor();
+      await page.getByText('the 8 latest automatic ones', { exact: false }).waitFor();
+      // This account owns the organization, so it may also take the schedule away.
+      await enter('Remove the schedule');
+      await page.getByText('Those it made stay', { exact: false }).waitFor();
+      await readable(page);
+      await page
+        .getByRole('status')
+        .getByRole('button', { name: 'Remove the schedule', exact: true })
+        .click();
+      await page.getByRole('button', { name: 'Set a schedule', exact: true }).waitFor();
+
+      await page.goto(`/orgs/${organizationId}/databases`);
+      await page.getByRole('heading', { name: 'Backups of pg-factures · 14 days' }).waitFor();
+      await history.getByRole('listitem').first().waitFor();
+      await readable(page);
     } finally {
       await context.close();
     }

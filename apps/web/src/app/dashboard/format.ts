@@ -92,13 +92,16 @@ export function nodeStatus(status: FleetNode['status']): Status {
   }
 }
 
-/** "74 s", "2 min", "1 h 5 min": the length of a deployment, or how long it has been running. */
+/** "48 s", "1 min 48 s", "1 h 5 min": the length of a deployment or of a backup, or its age so far. */
 export function duration(from: string, to: string | null, now = Date.now()): string {
   const seconds = Math.max(0, Math.round(((to ? Date.parse(to) : now) - Date.parse(from)) / 1000));
-  if (seconds < 100) return `${String(seconds)} s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${String(minutes)} min`;
-  return `${String(Math.floor(minutes / 60))} h ${String(minutes % 60)} min`;
+  if (seconds < 60) return `${String(seconds)} s`;
+  const minutes = Math.floor(seconds / 60);
+  const [large, small, rest] =
+    minutes < 60
+      ? [`${String(minutes)} min`, 's', seconds % 60]
+      : [`${String(Math.floor(minutes / 60))} h`, 'min', minutes % 60];
+  return rest ? `${large} ${String(rest)} ${small}` : large;
 }
 
 /**

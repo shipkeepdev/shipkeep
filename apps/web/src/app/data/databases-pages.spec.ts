@@ -9,7 +9,7 @@ import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
 import { I18n } from '../ui/i18n';
 
 import { type Database } from './database-api';
-import { DATABASE } from './database-view.spec-helpers';
+import { BACKUP, DATABASE } from './database-view.spec-helpers';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const PROJECT = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
@@ -397,6 +397,169 @@ describe('the Databases pages (ADR 0038)', () => {
     routes[`GET ${E}/databases/${DATABASE.id}`] = () => json({}, 404);
     await open(detail);
     expect(element().querySelector('h1')?.textContent).toContain('Database not found');
+  });
+
+  describe('its backups (ADR 0038, section 6)', () => {
+    const B = `${E}/databases/${DATABASE.id}/backups`;
+    const now = Date.now();
+    const hours = (n: number) => new Date(now - n * 3_600_000).toISOString();
+    const schedule = {
+      cron: '0 2 * * *',
+      keep: 14,
+      retention: 'shipkeep' as const,
+      nextRunAt: hours(-9),
+      skipped: null,
+    };
+    const good = { ...BACKUP, createdAt: hours(8), endedAt: hours(7.97) };
+    let backups: (typeof BACKUP)[];
+    const alert = () => element().querySelector('[role=alert]')?.textContent.replace(/\s+/g, ' ');
+
+    beforeEach(() => {
+      backups = [good];
+      database = {
+        ...DATABASE,
+        backup: { lastSucceededAt: hours(8), underway: false, level: 'current', schedule },
+      };
+      routes[`GET ${B}`] = () => json({ items: backups });
+    });
+
+    it('shows the age of the last one in the list, and those of the database chosen', async () => {
+      const other = { ...database, id: DATABASE.id.replace(/1$/, '2'), name: 'zz-archives' };
+      routes[`GET ${E}/databases`] = () =>
+        json({ items: [database, { ...other, backup: DATABASE.backup }] });
+      routes[`GET ${E}/databases/${other.id}/backups`] = () => json({ items: [] });
+      await open(`/orgs/${ORG}/databases`);
+      const cards = [...element().querySelectorAll('ul[aria-label="Databases"] li')];
+      expect(cards[0]?.textContent).toMatch(/Last backup\s*8 h ago/);
+      expect(cards[1]?.textContent).toMatch(/Last backup\s*not backed up/);
+      expect(text()).toContain('Backups of pg-factures · 14 days');
+      expect(text()).toContain('every day at 02:00 UTC · 14 kept');
+      expect(element().querySelectorAll('ul[aria-label="Backups"] li')).toHaveLength(1);
+      element()
+        .querySelector<HTMLButtonElement>('button[aria-label="Backups of zz-archives"]')
+        ?.click();
+      await settle();
+      expect(text()).toContain('Backups of zz-archives · 14 days');
+      expect(text()).toContain('no schedule');
+      expect(element().querySelector('ul[aria-label="Backups"]')).toBeNull();
+      // Restoring does not exist yet: nothing promises it.
+      expect(text()).not.toContain('Restore');
+    });
+
+    it('makes one now, follows it and can give it up', async () => {
+      const copying = {
+        ...good,
+        id: good.id.replace(/1$/, '3'),
+        state: 'copying',
+        endedAt: null,
+      } as const;
+      routes[`POST ${B}`] = () => {
+        backups = [{ ...copying, sizeBytes: null, scheduled: false }, good];
+        return json(backups[0], 201);
+      };
+      routes[`POST ${B}/${copying.id}/cancel`] = () => {
+        backups = [{ ...copying, state: 'cancelling' }, good];
+        return json(backups[0]);
+      };
+      await open(detail);
+      await press('Back up');
+      expect(element().querySelector('h2')?.textContent).toBe('Backups');
+      expect(text()).toContain('copying');
+      expect(text()).toContain('stored, encrypted');
+      await press('Cancel');
+      expect(sent).toEqual([`POST ${B}`, `POST ${B}/${copying.id}/cancel`]);
+      expect(text()).toContain('being cancelled');
+      expect(button('Cancel')).toBeUndefined();
+    });
+
+    it('says in French where to connect a storage when there is none', async () => {
+      TestBed.inject(I18n).use('fr');
+      routes[`POST ${B}`] = () =>
+        json({ code: 'backup_target_missing', detail: 'secret words' }, 409);
+      await open(detail);
+      await press('Sauvegarder');
+      expect(alert()).toContain("n'a pas encore de stockage de sauvegarde");
+      expect(element().querySelector('[role=alert] a')?.getAttribute('href')).toBe(
+        `/orgs/${ORG}/integrations`,
+      );
+      expect(text()).not.toContain('secret words');
+      expect(button('Sauvegarder')?.disabled).toBe(false);
+    });
+
+    it('sets a first schedule, without asking who administers the environment', async () => {
+      database = { ...database, backup: DATABASE.backup };
+      let body: unknown;
+      answer = async (request) => {
+        body = await request.json();
+        database = { ...database, backup: { ...DATABASE.backup, schedule } };
+        return new Response(null, { status: 204 });
+      };
+      await open(`${detail}?section=backups`);
+      expect(text()).toContain('This database is not backed up');
+      await press('Set a schedule');
+      const every = element().querySelector<HTMLSelectElement>('#schedule-every');
+      if (!every) throw new Error('missing choice');
+      every.value = 'week';
+      every.dispatchEvent(new Event('change'));
+      await settle();
+      const time = element().querySelector<HTMLInputElement>('#schedule-time');
+      if (!time) throw new Error('missing time');
+      time.value = '23:30';
+      time.dispatchEvent(new Event('input'));
+      await settle();
+      // The page reads the database again meanwhile: what was chosen stays.
+      database = { ...database };
+      await press('Save the schedule');
+      expect(body).toEqual({ cron: '30 23 * * 0', keep: 14 });
+      expect(sent).toEqual([`POST ${E}/databases/${DATABASE.id}/backup-schedule`]);
+      expect(element().querySelector('form')).toBeNull();
+    });
+
+    it('offers to change a schedule only to those who may, and tells the others who can', async () => {
+      await open(`${detail}?section=backups`);
+      expect(button('Change')).toBeUndefined();
+      expect(button('Remove')).toBeUndefined();
+      expect(text()).toContain('An administrator of this environment changes the schedule');
+      routes[`GET ${E}/bindings`] = () => json({ items: [], nextCursor: null });
+      routes[`POST ${E}/databases/${DATABASE.id}/backup-schedule/remove`] = () => {
+        database = { ...database, backup: { ...database.backup, schedule: null } };
+        return new Response(null, { status: 204 });
+      };
+      await open(`/orgs/${ORG}/servers`);
+      await open(`${detail}?section=backups`);
+      expect(text()).not.toContain('An administrator of this environment changes');
+      await press('Remove');
+      expect(sent).toEqual([]);
+      expect(text()).toContain('Those it made stay');
+      await press('Remove the schedule');
+      expect(sent).toHaveLength(1);
+      expect(text()).toContain('its last backup only gets older');
+    });
+
+    it('says in red that a backup is late, why, and what its last due time met', async () => {
+      TestBed.inject(I18n).use('fr');
+      const failure = { reason: 'storage_full', message: 'secret words' } as const;
+      backups = [
+        { ...good, id: 'b9', state: 'failed', failure, sizeBytes: null, createdAt: hours(3) },
+      ];
+      database = {
+        ...database,
+        backup: {
+          lastSucceededAt: hours(80),
+          underway: false,
+          level: 'late',
+          schedule: {
+            ...schedule,
+            skipped: { at: hours(1), reason: 'database_not_running', message: 'secret words' },
+          },
+        },
+      };
+      await open(`${detail}?section=backups`);
+      expect(alert()).toContain("date d'il y a 3 j");
+      expect(text()).toContain('La base ne tournait pas.');
+      expect(text()).toContain("Il n'y a plus de place dans le bucket.");
+      expect(text()).not.toContain('secret words');
+    });
   });
 
   describe('creating one', () => {

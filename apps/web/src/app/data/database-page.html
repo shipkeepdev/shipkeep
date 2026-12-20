@@ -48,6 +48,18 @@
             <div class="mt-1.5 max-w-[720px] text-[13px] text-pretty text-mute2">{{ sub() }}</div>
           </div>
           <div class="flex flex-wrap gap-2.5">
+            @if (can('backup')) {
+              <button
+                type="button"
+                class="btn"
+                [disabled]="busy || d.backup.underway"
+                (click)="backUp()"
+              >
+                <sk-icon name="database-export" />{{
+                  (d.backup.underway ? 'Being backed up' : 'Back up') | t
+                }}
+              </button>
+            }
             @if (can('restart')) {
               <button type="button" class="btn" [disabled]="busy" (click)="operate('restart')">
                 <sk-icon name="refresh" />{{ 'Restart' | t }}
@@ -69,9 +81,15 @@
         @if (refusal() ?? runner.problem(); as problem) {
           <div class="alert flex-wrap items-center" role="alert">
             <span class="min-w-[200px] flex-1 max-sm:basis-full">{{ problem | t }}</span>
-            <a class="btn btn-xs" [routerLink]="['/orgs', organizationId(), 'servers']">{{
-              'Servers' | t
-            }}</a>
+            @if (problem === noStorage) {
+              <a class="btn btn-xs" [routerLink]="['/orgs', organizationId(), 'integrations']">{{
+                'Integrations' | t
+              }}</a>
+            } @else {
+              <a class="btn btn-xs" [routerLink]="['/orgs', organizationId(), 'servers']">{{
+                'Servers' | t
+              }}</a>
+            }
           </div>
         }
         @if (failure(); as why) {
@@ -335,6 +353,14 @@
                   </div>
                   <pre class="code-box" aria-label="shipkeep.yml">{{ lines() }}</pre>
                 </div>
+              }
+              @case ('backups') {
+                <sk-database-backups
+                  [environment]="environment()"
+                  [database]="d"
+                  [revision]="backedUp()"
+                  (changed)="refresh()"
+                />
               }
               @case ('storage') {
                 <div class="card">

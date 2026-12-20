@@ -6,9 +6,10 @@ import { type Schema, WorkspaceApi } from '../workspace/workspace-api';
 export type Database = Schema<'DatabaseDto'>;
 export type DatabaseMetrics = Schema<'DatabaseMetricsDto'>;
 export type NewDatabase = Schema<'CreateDatabaseDto'>;
+export type Backup = Schema<'BackupDto'>;
 export type DatabaseOperation = 'start' | 'stop' | 'restart' | 'update';
 /** What a person can ask of a database. */
-export type DatabaseAction = DatabaseOperation | 'rotate' | 'delete';
+export type DatabaseAction = DatabaseOperation | 'rotate' | 'delete' | 'backup';
 
 const DATABASE =
   '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/databases/{databaseId}';
@@ -97,6 +98,51 @@ export class DatabaseApi extends WorkspaceApi {
       }),
     );
     return deletesData;
+  }
+  /** Its last 100 backups, the latest first (ADR 0038, section 6). */
+  async backups(environment: EnvironmentRef, databaseId: string): Promise<readonly Backup[]> {
+    return (
+      await this.required(() =>
+        this.client.GET(`${DATABASE}/backups`, {
+          params: { path: { ...environment, databaseId } },
+        }),
+      )
+    ).items;
+  }
+  /** Records a backup: its server makes it after the answer. */
+  backUp(environment: EnvironmentRef, databaseId: string): Promise<Backup> {
+    return this.required(() =>
+      this.client.POST(`${DATABASE}/backups`, {
+        params: { path: { ...environment, databaseId } },
+      }),
+    );
+  }
+  cancelBackup(environment: EnvironmentRef, databaseId: string, backupId: string): Promise<Backup> {
+    return this.required(() =>
+      this.client.POST(`${DATABASE}/backups/{backupId}/cancel`, {
+        params: { path: { ...environment, databaseId, backupId } },
+      }),
+    );
+  }
+  /** Sets when it is backed up, in UTC, and how many of those backups are kept. */
+  async setBackupSchedule(
+    environment: EnvironmentRef,
+    databaseId: string,
+    body: Schema<'SetBackupScheduleDto'>,
+  ): Promise<void> {
+    await this.execute(() =>
+      this.client.POST(`${DATABASE}/backup-schedule`, {
+        body,
+        params: { path: { ...environment, databaseId } },
+      }),
+    );
+  }
+  async removeBackupSchedule(environment: EnvironmentRef, databaseId: string): Promise<void> {
+    await this.execute(() =>
+      this.client.POST(`${DATABASE}/backup-schedule/remove`, {
+        params: { path: { ...environment, databaseId } },
+      }),
+    );
   }
   /** CPU and memory of its container over the period (ADR 0024). */
   databaseMetrics(
