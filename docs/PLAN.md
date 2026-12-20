@@ -318,7 +318,7 @@ What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep
   - Acceptance: editing replicas in the UI opens a PR with the exact YAML change.
 - [x] **M3.3 Builds and registry** (A + C). Depends: M1.2, M1.4, M3.1
   - `BuildImage` with rootless BuildKit on the application's first server; Dockerfile, Railpack, Nixpacks, image; the control plane's registry on its public name with per-action credentials (ADR 0030); build logs streamed.
-  - Acceptance: builds for Node, Python, Go, PHP sample repos; malicious Dockerfile cannot reach the host Docker socket. Met on the standard BuildKit image in CI; #849 repeats it on the rootless service that the installer sets up.
+  - Acceptance: builds for Node, Python, Go, PHP sample repos; malicious Dockerfile cannot reach the host Docker socket. Met on the standard BuildKit image in CI, and on the rootless service that the installer sets up (#849): the CI job "Builds on the installed builder" installs it with the installer's own functions on Ubuntu 24.04, with its user namespace restriction on, and runs the same tests through it, with a step that looks for the host's files and disks and one that reaches for private addresses.
 - [ ] **M3.4 Deployment state machine** (C). Depends: M3.3, M1.5, M4.3
   - SPEC 5.1 implemented as a domain aggregate with exhaustive transition tests; orchestration via pg-boss jobs.
   - Acceptance: failure injected at every state leaves the previous release serving.
