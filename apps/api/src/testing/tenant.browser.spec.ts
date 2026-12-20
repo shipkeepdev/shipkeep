@@ -756,6 +756,8 @@ describe('organizations and roles in Chromium', () => {
       await owner.keyboard.press('Enter');
       await dialog.getByRole('button', { name: action, exact: true }).waitFor();
       await dialog.locator('#confirm-name').fill(name);
+      // Enter does nothing before the button knows the name: a browser submits no form without it.
+      await dialog.locator('button[type=submit]:enabled').waitFor();
       await owner.keyboard.press('Enter');
       await dialog.waitFor({ state: 'detached' });
     };

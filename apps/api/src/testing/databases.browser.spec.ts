@@ -424,6 +424,7 @@ describe('managed databases in Chromium', () => {
         await dialog.getByText('its archive stays in the bucket atelier-nord-backups').waitFor();
         await readable(page);
         await dialog.getByRole('textbox', { name: 'Database name' }).fill(name);
+        await dialog.locator('button[type=submit]:enabled').waitFor();
         await page.keyboard.press('Enter');
         await dialog.waitFor({ state: 'detached' });
       };

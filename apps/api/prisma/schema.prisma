@@ -843,6 +843,8 @@ model Restore {
   resumes              Boolean      @default(false)
   /// Its server stopped it for the switch: otherwise it may still run there.
   previousStopped      Boolean      @default(false) @map("previous_stopped")
+  /// In place: since when the restored data serves.
+  servedAt             DateTime?    @map("served_at") @db.Timestamptz(6)
   createdAt            DateTime     @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime     @map("updated_at") @db.Timestamptz(6)
   endedAt              DateTime?    @map("ended_at") @db.Timestamptz(6)
