@@ -12,6 +12,8 @@ export type ServerVolume = Schema<'OrganizationVolumeDto'>;
 export type ServerVolumeList = Schema<'OrganizationVolumeListDto'>;
 export type AgentUpgradeOverview = Schema<'AgentUpgradeOverviewDto'>;
 export type AgentUpgrade = Schema<'AgentUpgradeDto'>;
+export type ControlPlane = Schema<'ControlPlaneDto'>;
+export type ControlPlaneUpgrade = Schema<'ControlPlaneUpgradeDto'>;
 export type UntrackedContainer = Schema<'UntrackedContainerDto'>;
 export type NodeReadoption = Schema<'NodeReadoptionDto'>;
 
@@ -21,6 +23,11 @@ export type NodeReadoption = Schema<'NodeReadoptionDto'>;
  */
 export function runsApplications({ facts }: Pick<FleetNode, 'facts'>): boolean {
   return facts['role'] !== 'control-plane-only';
+}
+
+/** Whether the control plane runs on it, with applications beside it or alone (ADR 0028). */
+export function runsControlPlane({ facts }: Pick<FleetNode, 'facts'>): boolean {
+  return facts['role'] === 'control-plane' || facts['role'] === 'control-plane-only';
 }
 
 /**
@@ -210,6 +217,46 @@ export class FleetApi extends WorkspaceApi {
         params: { path: { organizationId }, header: this.browser() },
       }),
     );
+  }
+  /** The version of the control plane and, on its own server, what it can go to (ADR 0028). */
+  controlPlane(organizationId: string): Promise<ControlPlane> {
+    return this.required(() =>
+      this.client.GET('/api/v1/organizations/{organizationId}/control-plane', {
+        params: { path: { organizationId } },
+      }),
+    );
+  }
+  /** Single-use token proving the user typed the exact name of the control plane's server (SPEC 3.6). */
+  async confirmControlPlaneUpgrade(
+    organizationId: string,
+    nodeId: string,
+    name: string,
+  ): Promise<string> {
+    return (
+      await this.required(() =>
+        this.client.POST('/api/v1/organizations/{organizationId}/confirmations', {
+          body: { action: 'control_plane.upgrade', target: nodeId, name },
+          params: { path: { organizationId }, header: this.browser() },
+        }),
+      )
+    ).token;
+  }
+  /** Upgrades the control plane to `version`, the release the person saw. */
+  upgradeControlPlane(
+    organizationId: string,
+    version: string,
+    confirmation: string,
+  ): Promise<ControlPlaneUpgrade> {
+    return this.required(() =>
+      this.client.POST('/api/v1/organizations/{organizationId}/control-plane/upgrades', {
+        body: { version, confirmation },
+        params: { path: { organizationId }, header: this.browser() },
+      }),
+    );
+  }
+  /** Asks the control plane whether it is there, the only question it answers while it is upgraded. */
+  async health(): Promise<void> {
+    await this.required(() => this.client.GET('/api/v1/health'));
   }
   /** Values the browser request filter replaces; required by the generated types. */
   private browser(): { Origin: string; 'X-Shipkeep-CSRF': string } {

@@ -14,6 +14,11 @@ import {
 
 import { ReauthenticateMfaDto } from '../../identity/interface/mfa.dto';
 import type { AgentUpgradeOverview } from '../application/agent-upgrades';
+import {
+  CONTROL_PLANE_OBSTACLES,
+  type ControlPlaneMachine,
+  type ControlPlaneOverview,
+} from '../application/control-plane-upgrades';
 import type { IssueJoinTokenResult } from '../application/issue-join-token';
 import { ACTION_REASONS } from '../domain/agent-action';
 import {
@@ -21,6 +26,10 @@ import {
   AGENT_UPGRADE_STATES,
   type AgentUpgradeRecord,
 } from '../domain/agent-upgrade';
+import {
+  CONTROL_PLANE_UPGRADE_STATES,
+  type ControlPlaneUpgrade,
+} from '../domain/control-plane-upgrade';
 import { type NodeRecord, observedStatus } from '../domain/node';
 import { MAX_NODE_PUBLIC_ADDRESSES } from '../domain/node-address';
 import type { ReadoptionRequest } from '../domain/node-readoption';
@@ -199,6 +208,9 @@ export function nodeDto(node: NodeRecord, now = new Date()): NodeDto {
   };
 }
 
+/** A release version, as a path or a file name may hold it; the domain parses it exactly. */
+const RELEASE_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/;
+
 export class StartAgentUpgradeDto {
   @ApiProperty({
     maxLength: 64,
@@ -209,7 +221,7 @@ export class StartAgentUpgradeDto {
   })
   @IsString()
   @Length(5, 64)
-  @Matches(/^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/)
+  @Matches(RELEASE_VERSION)
   version!: string;
 }
 export class AgentUpgradeFailureDto {
@@ -275,5 +287,120 @@ export function agentUpgradeOverviewDto(overview: AgentUpgradeOverview): AgentUp
     version: overview.version,
     pending: [...overview.pending],
     rollout: overview.rollout ? agentUpgradeDto(overview.rollout) : null,
+  };
+}
+
+export class StartControlPlaneUpgradeDto {
+  @ApiProperty({
+    maxLength: 64,
+    example: '0.2.0',
+    description:
+      'The release the person saw, as `release.version` gave it. Another one offered by now refuses ' +
+      'the upgrade.',
+  })
+  @IsString()
+  @Length(5, 64)
+  @Matches(RELEASE_VERSION)
+  version!: string;
+  @ApiProperty({
+    maxLength: 2048,
+    description:
+      "Confirmation token for `control_plane.upgrade` on the control plane's server (SPEC 3.6).",
+  })
+  @IsString()
+  @Length(1, 2048)
+  confirmation!: string;
+}
+export class ControlPlaneUpgradeDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({ description: 'The version asked for.' }) version!: string;
+  @ApiProperty({
+    enum: CONTROL_PLANE_UPGRADE_STATES,
+    description:
+      '`refused`: nothing was changed. `rolled_back`: the previous version runs again, with ' +
+      'everything it had. `failed`: going back did not finish. `unanswered`: the machine did not ' +
+      'say how it ended. `reason` says why, when it is known.',
+  })
+  state!: string;
+  @ApiProperty({ type: String, enum: ACTION_REASONS, nullable: true }) reason!: string | null;
+  @ApiProperty({ format: 'date-time' }) requestedAt!: string;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'When the machine said how it ended, or ran out of time. Null before that, also once the ' +
+      'version asked for runs: the machine is then finishing.',
+  })
+  endedAt!: string | null;
+}
+export class ControlPlaneReleaseDto {
+  @ApiProperty() version!: string;
+  @ApiProperty({ description: 'Where its release notes are, on GitHub.' }) notesUrl!: string;
+}
+export class ControlPlaneMachineDto {
+  @ApiProperty({ format: 'uuid', description: 'The server the control plane runs on.' })
+  nodeId!: string;
+  @ApiProperty({ description: 'Its name, which confirms an upgrade.' }) name!: string;
+  @ApiProperty({
+    type: ControlPlaneReleaseDto,
+    nullable: true,
+    description:
+      'The newest release the control plane can go to: a prerelease only when it runs one. Null ' +
+      'when there is none, on a development build, and when `releasesRead` is false.',
+  })
+  release!: ControlPlaneReleaseDto | null;
+  @ApiProperty({ description: 'False when the releases could not be read from GitHub.' })
+  releasesRead!: boolean;
+  @ApiProperty({
+    type: String,
+    enum: CONTROL_PLANE_OBSTACLES,
+    nullable: true,
+    description:
+      'Why its server cannot take an upgrade now: its agent is too old for it, or is not connected.',
+  })
+  obstacle!: string | null;
+  @ApiProperty({
+    type: ControlPlaneUpgradeDto,
+    nullable: true,
+    description:
+      'The upgrade asked last; null when there was none, or when a later version runs since.',
+  })
+  upgrade!: ControlPlaneUpgradeDto | null;
+}
+export class ControlPlaneDto {
+  @ApiProperty({ description: 'The version that runs; `dev` on a development build.' })
+  version!: string;
+  @ApiProperty({
+    type: ControlPlaneMachineDto,
+    nullable: true,
+    description:
+      'Null when the organization does not have the server the control plane runs on: nothing is ' +
+      'then said of releases or upgrades.',
+  })
+  machine!: ControlPlaneMachineDto | null;
+}
+
+export function controlPlaneUpgradeDto(upgrade: ControlPlaneUpgrade): ControlPlaneUpgradeDto {
+  return {
+    id: upgrade.id,
+    version: upgrade.version,
+    state: upgrade.state,
+    reason: upgrade.reason,
+    requestedAt: upgrade.requestedAt.toISOString(),
+    endedAt: upgrade.endedAt?.toISOString() ?? null,
+  };
+}
+export function controlPlaneDto({ version, machine }: ControlPlaneOverview): ControlPlaneDto {
+  return { version, machine: machine && machineDto(machine) };
+}
+function machineDto(machine: ControlPlaneMachine): ControlPlaneMachineDto {
+  return {
+    nodeId: machine.nodeId,
+    name: machine.name,
+    release: machine.release && { ...machine.release },
+    releasesRead: machine.releasesRead,
+    obstacle: machine.obstacle,
+    upgrade: machine.upgrade && controlPlaneUpgradeDto(machine.upgrade),
   };
 }

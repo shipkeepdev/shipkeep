@@ -439,7 +439,9 @@ Store the output in a password manager or another place that is not this server.
 
 ## Upgrade
 
-Download the bundle of the new release and check it, as in steps 1 and 2 of [Install the control plane](#install-the-control-plane). Then, from the directory where you unpacked it:
+**From the interface.** On Ubuntu 24.04 with systemd, an owner of the organization that has the control plane's server opens **Servers**, then that server. When a newer release is out, its page names it, links to its notes and has the button **Upgrade to …**, which asks for the server's name. The server's agent downloads the release and checks its signature, then the machine does what is described below, with the same way back. The interface closes for a minute or two; the page waits, comes back by itself and says how it ended. An installation made with `v0.1.0-beta.3` or earlier is upgraded by hand once first, then its agents with **Upgrade agents**: the next upgrades can start from the interface. A prerelease is offered only to an installation that runs one.
+
+**By hand.** Download the bundle of the new release and check it, as in steps 1 and 2 of [Install the control plane](#install-the-control-plane). Then, from the directory where you unpacked it:
 
 ```sh
 sudo bash shipkeep-control-plane/upgrade.sh --dir /opt/shipkeep
@@ -498,7 +500,7 @@ systemctl enable --now shipkeep-registry-gc.timer
 
 To try it once, `systemctl start shipkeep-registry-gc.service` runs it, and `journalctl -u shipkeep-registry-gc` shows how it went. The registry refuses pushes for the minute it runs.
 
-A server's agent can replace itself with a signed release (ADR 0028). After a control plane upgrade, **Servers** lists the agents that run an older release, and **Upgrade agents** upgrades them to the control plane's version, one server at a time. The first server that fails stops the rollout, and the page names it with the reason.
+A server's agent can replace itself with a signed release (ADR 0028). After a control plane upgrade, from the interface or by hand, **Servers** lists the agents that run an older release, and **Upgrade agents** upgrades them to the control plane's version, one server at a time. The first server that fails stops the rollout, and the page names it with the reason.
 
 - **How it goes.** The agent checks the release's signature and keeps its running binary as `/var/lib/shipkeep/bin/shipkeep-agent.previous`. It restarts on the new one, which has 5 minutes to reach the control plane. A new binary that fails 3 starts is replaced by the previous one, and `journalctl -u shipkeep-agent` says that the upgrade was rolled back.
 - **Builds, on servers installed before `v0.1.0-alpha.8`.** Upgrading an agent does not install the builder (ADR 0030) or the builds' filesystem. Such a server deploys images as before. A build there fails with "The server's builder does not answer". On each server that builds Git applications, run the migration below: it adds both. On a single machine, the control plane installer runs it ([#569](https://github.com/shipkeepdev/shipkeep/issues/569)). Once `docker compose up -d` has started the new release, run the installer of the new bundle, from the directory where you unpacked it, with the installation's directory:
