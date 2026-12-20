@@ -1,0 +1,431 @@
+<p class="sec-desc -mt-2">
+  {{
+    'Buckets of your own, where the backups of databases and volumes go. Each one is tested when you save it, and its backups are encrypted before they leave your servers.'
+      | t
+  }}
+</p>
+@if (denied()) {
+  <div class="note">
+    <sk-icon name="lock" class="text-mute" />
+    <span>{{ 'Only owners and administrators of the organization manage its storages.' | t }}</span>
+  </div>
+} @else {
+  @for (added of unsaved(); track added.target.id) {
+    <sk-recovery-key [created]="added" (closed)="keySaved(added.target)" />
+  }
+  @if (status() === 'failed') {
+    <div class="alert flex-wrap items-center justify-between" role="alert">
+      <span>{{ 'The storages could not be read.' | t }}</span>
+      <button type="button" class="btn btn-sm" (click)="refresh()">{{ 'Try again' | t }}</button>
+    </div>
+  } @else {
+    <div class="card overflow-hidden">
+      <div class="grid-table th px-[18px] py-[11px] max-sm:hidden" [class]="columns">
+        <span>{{ 'Name' | t }}</span>
+        <span>{{ 'Endpoint' | t }}</span>
+        <span>{{ 'Used by' | t }}</span>
+        <span>{{ 'State' | t }}</span>
+        <span class="sr-only">{{ 'Actions' | t }}</span>
+      </div>
+      @for (row of rows(); track row.id) {
+        @let open = opened()?.id === row.id ? opened() : null;
+        <div
+          class="border-t border-line2 max-sm:first-of-type:border-t-0"
+          role="group"
+          [attr.aria-label]="row.name"
+        >
+          <div class="grid-table px-[18px] py-3 text-[12.5px] max-sm:gap-1.5" [class]="columns">
+            <span class="flex min-w-0 items-center gap-[7px] text-[#C8C8CF]">
+              @if (logo(row); as mark) {
+                <sk-brand [name]="mark" class="size-[15px] shrink-0 text-fg3" />
+              } @else {
+                <sk-icon name="bucket" class="text-[15px] text-mute" />
+              }
+              <span class="truncate">{{ row.name }}</span>
+              @if (row.isDefault) {
+                <span class="pill px-2 py-px text-[10.5px]">{{ 'default' | t }}</span>
+              }
+            </span>
+            <span class="truncate font-mono text-[#7E7E87]" [title]="place(row)">{{
+              place(row)
+            }}</span>
+            <span class="truncate text-[#C8C8CF]"
+              ><span class="text-mute2 sm:hidden">{{ 'Used by' | t }} · </span
+              >{{ (row.isDefault ? 'every environment' : 'no environment') | t }}</span
+            >
+            <span class="flex min-w-0 items-center gap-1.5 text-green">
+              <span class="dot" [style.background]="green"></span>
+              <span class="truncate">{{ 'tested {date}' | t: { date: date(row.testedAt) } }}</span>
+            </span>
+            <span class="flex justify-end max-sm:mt-1.5 max-sm:justify-start">
+              <button
+                class="btn btn-sm"
+                type="button"
+                [disabled]="runner.busy() || !usable()"
+                [attr.aria-expanded]="!!open"
+                [attr.aria-label]="'Manage {name}' | t: { name: row.name }"
+                (click)="toggle(row)"
+              >
+                {{ (open ? 'Close' : 'Manage') | t }}
+              </button>
+            </span>
+          </div>
+          @switch (open?.mode) {
+            @case ('details') {
+              <div class="border-t border-line2 bg-[#0a0a0b] px-[18px] py-2">
+                <dl class="m-0">
+                  <div class="field-row py-2.5">
+                    <dt class="field-label text-mute2">{{ 'Bucket and folder' | t }}</dt>
+                    <dd class="m-0 font-mono text-[12px] break-all text-fg2">
+                      {{ row.bucket }}/{{ row.prefix }}
+                    </dd>
+                  </div>
+                  <div class="field-row py-2.5">
+                    <dt class="field-label text-mute2">{{ 'Region' | t }}</dt>
+                    <dd class="m-0 font-mono text-[12px] text-fg2">{{ row.region }}</dd>
+                  </div>
+                  <div class="field-row py-2.5">
+                    <dt class="field-label text-mute2">{{ 'Access key' | t }}</dt>
+                    <dd class="m-0 text-[12.5px] text-fg2">
+                      @if (row.accessKeyHint) {
+                        <span class="font-mono text-[12px]">…{{ row.accessKeyHint }}</span> ·
+                      }
+                      {{ 'version {n}' | t: { n: row.credentialsVersion } }}
+                    </dd>
+                  </div>
+                  <div class="field-row py-2.5">
+                    <dt class="field-label text-mute2">{{ 'Old backups' | t }}</dt>
+                    <dd class="m-0 text-[12.5px] text-fg2">
+                      {{
+                        (row.retention === 'bucket'
+                          ? 'removed by the rules of the bucket'
+                          : 'removed by Shipkeep'
+                        ) | t
+                      }}
+                    </dd>
+                  </div>
+                  <div class="field-row py-2.5">
+                    <dt>
+                      <div class="field-label text-mute2">{{ 'Public key' | t }}</div>
+                      <div class="field-hint">
+                        {{ 'Its recovery key was shown once, when the storage was added.' | t }}
+                      </div>
+                    </dt>
+                    <dd class="m-0 font-mono text-[12px] break-all text-fg2">
+                      {{ ends(row.publicKey) }}
+                    </dd>
+                  </div>
+                </dl>
+                @if (problem(); as text) {
+                  <div class="alert my-2" role="alert">{{ text | t }}</div>
+                }
+                <div class="flex flex-wrap gap-2.5 border-t border-line2 py-3.5">
+                  <button class="btn btn-sm" type="button" [disabled]="busy()" (click)="edit(row)">
+                    {{ 'Change' | t }}
+                  </button>
+                  @if (!row.isDefault) {
+                    <button
+                      class="btn btn-sm"
+                      type="button"
+                      [disabled]="busy()"
+                      (click)="makeDefault(row)"
+                    >
+                      {{ 'Make default' | t }}
+                    </button>
+                  }
+                  <button
+                    class="btn btn-danger"
+                    type="button"
+                    [disabled]="busy() || (row.isDefault && rows().length > 1)"
+                    [attr.aria-describedby]="
+                      row.isDefault && rows().length > 1 ? 'backup-target-last' : null
+                    "
+                    (click)="show({ id: row.id, mode: 'remove' })"
+                  >
+                    {{ 'Delete' | t }}
+                  </button>
+                  @if (row.isDefault && rows().length > 1) {
+                    <span id="backup-target-last" class="field-hint mt-0 self-center">{{
+                      'Make another storage the default before you delete this one.' | t
+                    }}</span>
+                  }
+                </div>
+              </div>
+            }
+            @case ('edit') {
+              <form
+                [formGroup]="form"
+                (ngSubmit)="save(row)"
+                class="flex flex-col gap-3.5 border-t border-line2 bg-[#0a0a0b] px-[18px] py-4"
+                [attr.aria-label]="'Change {name}' | t: { name: row.name }"
+              >
+                <div class="flex max-w-[640px] flex-col gap-3.5">
+                  <ng-container *ngTemplateOutlet="naming" />
+                  <ng-container *ngTemplateOutlet="credentials; context: { $implicit: true }" />
+                  <ng-container *ngTemplateOutlet="retention" />
+                  <span class="field-hint mt-0">{{
+                    'The endpoint, the bucket and the folder do not change, since backups are found there: another place is another storage.'
+                      | t
+                  }}</span>
+                  @if (problem(); as text) {
+                    <div class="alert" role="alert">{{ text | t }}</div>
+                  }
+                  <div class="flex flex-wrap gap-2.5">
+                    <button
+                      class="btn btn-primary"
+                      type="submit"
+                      [disabled]="busy() || form.invalid"
+                    >
+                      {{ (runner.busy() ? 'Testing the storage…' : 'Save') | t }}
+                    </button>
+                    <button
+                      class="btn"
+                      type="button"
+                      [disabled]="runner.busy()"
+                      (click)="details(row)"
+                    >
+                      {{ 'Cancel' | t }}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            }
+            @case ('remove') {
+              <div class="flex flex-col gap-3 border-t border-line2 bg-[#0a0a0b] px-[18px] py-4">
+                @if (problem(); as text) {
+                  <div class="alert max-w-[640px]" role="alert">{{ text | t }}</div>
+                }
+                <sk-confirm-by-name
+                  [heading]="'Delete {name}?' | t: { name: row.name }"
+                  [resourceName]="row.name"
+                  [fieldLabel]="'The name of the storage' | t"
+                  [actionLabel]="'Delete the storage' | t"
+                  [busyLabel]="'Deleting…' | t"
+                  [keepLabel]="'Keep it' | t"
+                  [typeLabel]="'Type its name to confirm:' | t"
+                  [busy]="runner.busy()"
+                  [blocked]="!!runner.cooldown()"
+                  (confirmed)="remove(row, $event)"
+                  (cancelled)="details(row)"
+                >
+                  <p class="mb-2">
+                    {{
+                      'Shipkeep forgets its access key and the key that opens its backups. What the bucket holds stays there, and Shipkeep can no longer restore it: only the recovery key you saved opens it.'
+                        | t
+                    }}
+                  </p>
+                </sk-confirm-by-name>
+              </div>
+            }
+          }
+        </div>
+      } @empty {
+        <div
+          class="border-t border-line2 px-[18px] py-5 text-[12.5px] text-mute2 max-sm:border-t-0"
+        >
+          {{
+            (usable()
+              ? 'No storage yet. Scaleway, Backblaze, AWS and every S3-compatible provider work.'
+              : 'Loading…'
+            ) | t
+          }}
+        </div>
+      }
+      <div class="border-t border-line2 px-[18px] py-3">
+        <button
+          id="backup-target-add"
+          type="button"
+          class="btn btn-sm"
+          [disabled]="runner.busy() || !usable() || adding() || unsaved().length > 0"
+          (click)="add()"
+        >
+          <sk-icon name="plus" />{{ 'Add storage' | t }}
+        </button>
+      </div>
+    </div>
+  }
+
+  @if (adding()) {
+    <form
+      [formGroup]="form"
+      (ngSubmit)="create()"
+      class="card flex max-w-[640px] flex-col gap-3.5 p-5"
+      aria-labelledby="backup-target-title"
+    >
+      <h3 id="backup-target-title" class="text-[15px] font-medium">{{ 'Add storage' | t }}</h3>
+      <ng-container *ngTemplateOutlet="naming" />
+      <div class="flex flex-col gap-1.5">
+        <label for="backup-target-endpoint" class="text-[12px] text-fg3">{{
+          'Endpoint' | t
+        }}</label>
+        <input
+          id="backup-target-endpoint"
+          class="input font-mono"
+          formControlName="endpoint"
+          placeholder="https://s3.fr-par.scw.cloud"
+          inputmode="url"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          aria-describedby="backup-target-endpoint-hint"
+        />
+        <span id="backup-target-endpoint-hint" class="field-hint mt-0">{{
+          'The S3 address your provider gives, without the bucket. HTTPS only.' | t
+        }}</span>
+      </div>
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2.5">
+        <div class="flex flex-col gap-1.5">
+          <label for="backup-target-bucket" class="text-[12px] text-fg3">{{ 'Bucket' | t }}</label>
+          <input
+            id="backup-target-bucket"
+            class="input font-mono"
+            formControlName="bucket"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+          />
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <label for="backup-target-region" class="text-[12px] text-fg3">{{ 'Region' | t }}</label>
+          <input
+            id="backup-target-region"
+            class="input font-mono"
+            formControlName="region"
+            placeholder="fr-par"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+          />
+        </div>
+      </div>
+      <div class="flex flex-col gap-1.5">
+        <label for="backup-target-prefix" class="text-[12px] text-fg3">{{
+          'Folder in the bucket' | t
+        }}</label>
+        <input
+          id="backup-target-prefix"
+          class="input font-mono"
+          formControlName="prefix"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+        />
+      </div>
+      <ng-container *ngTemplateOutlet="credentials; context: { $implicit: false }" />
+      <ng-container *ngTemplateOutlet="retention" />
+      <div class="flex items-start gap-2.5">
+        <input
+          id="backup-target-host-style"
+          class="check"
+          type="checkbox"
+          formControlName="hostStyle"
+        />
+        <label for="backup-target-host-style" class="check-label">{{
+          'The provider wants the bucket in the host name (virtual-hosted style)' | t
+        }}</label>
+      </div>
+      @if (problem(); as text) {
+        <div class="alert" role="alert">{{ text | t }}</div>
+      }
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button
+          class="btn btn-primary"
+          type="submit"
+          [disabled]="busy() || form.invalid || !hasKey()"
+        >
+          {{ (runner.busy() ? 'Testing the storage…' : 'Test and save') | t }}
+        </button>
+        <button class="btn" type="button" [disabled]="runner.busy()" (click)="cancel()">
+          {{ 'Cancel' | t }}
+        </button>
+      </div>
+      <span class="field-hint -mt-1">{{
+        'The test writes a small object in the folder, reads it back and deletes it. With a bucket that removes old backups itself, a key that may not delete leaves it there.'
+          | t
+      }}</span>
+    </form>
+  }
+
+  <div class="note text-[12px] text-mute2">
+    <sk-icon name="info-circle" class="text-[15px]" />
+    <span>{{
+      'No backup is made yet: databases and volumes will use these storages in a coming version.'
+        | t
+    }}</span>
+  </div>
+}
+
+<ng-template #naming>
+  <div class="flex flex-col gap-1.5" [formGroup]="form">
+    <label for="backup-target-name" class="text-[12px] text-fg3">{{ 'Name' | t }}</label>
+    <input
+      id="backup-target-name"
+      class="input"
+      formControlName="name"
+      placeholder="backups-par"
+      autocomplete="off"
+      spellcheck="false"
+    />
+  </div>
+</ng-template>
+
+<ng-template #credentials let-replacing>
+  <div class="flex flex-col gap-1.5" [formGroup]="form">
+    <div class="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2.5">
+      <div class="flex flex-col gap-1.5">
+        <label for="backup-target-key" class="text-[12px] text-fg3">{{
+          'Access key ID' | t
+        }}</label>
+        <input
+          id="backup-target-key"
+          class="input font-mono"
+          formControlName="accessKeyId"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          aria-describedby="backup-target-key-hint"
+        />
+      </div>
+      <div class="flex flex-col gap-1.5">
+        <label for="backup-target-secret" class="text-[12px] text-fg3">{{
+          'Secret key' | t
+        }}</label>
+        <input
+          id="backup-target-secret"
+          class="input"
+          type="password"
+          formControlName="secretAccessKey"
+          autocomplete="new-password"
+          aria-describedby="backup-target-key-hint"
+        />
+      </div>
+    </div>
+    <span id="backup-target-key-hint" class="field-hint mt-0">{{
+      (replacing
+        ? 'Leave both empty to keep the key stored. A new one is tested first.'
+        : 'A key for this bucket only. It is encrypted, never shown again and never sent to a server.'
+      ) | t
+    }}</span>
+  </div>
+</ng-template>
+
+<ng-template #retention>
+  <div class="flex items-start gap-2.5" [formGroup]="form">
+    <input
+      id="backup-target-retention"
+      class="check"
+      type="checkbox"
+      formControlName="bucketRetention"
+      aria-describedby="backup-target-retention-hint"
+    />
+    <div>
+      <label for="backup-target-retention" class="check-label">{{
+        'The bucket removes old backups itself' | t
+      }}</label>
+      <span id="backup-target-retention-hint" class="field-hint mt-0.5 block">{{
+        'For a bucket with a lifecycle rule or Object Lock. The key then needs no permission to delete.'
+          | t
+      }}</span>
+    </div>
+  </div>
+</ng-template>

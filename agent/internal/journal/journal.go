@@ -54,6 +54,11 @@ type Outcome struct {
 	ResourceID string
 	Digest     string
 	ExitCode   int32
+	// Size, Parts and Millis are those of a copy: what it sent, in how many parts, and for how long.
+	// Digest is then the SHA-256 of what it sent.
+	Size   int64
+	Parts  uint32
+	Millis int64
 }
 
 // Operation is an immutable snapshot; Advance compares Revision before recording its successor.

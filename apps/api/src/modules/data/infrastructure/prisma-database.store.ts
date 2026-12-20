@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConflictError } from '@shipkeep/domain';
 import { v7 as uuidv7 } from 'uuid';
 
-import { Prisma } from '../../../platform/prisma/generated/client';
+import { Prisma, type Volume } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import {
   OBSERVED_STATES,
@@ -28,6 +28,7 @@ const ROW = {
   },
 } as const;
 type Row = Prisma.DatabaseGetPayload<{ include: typeof ROW }>;
+type AttachedVolume = Pick<Volume, 'dockerName' | 'usedBytes' | 'measuredAt'>;
 
 @Injectable()
 export class PrismaDatabaseStore implements DatabaseStore {
@@ -120,15 +121,15 @@ export class PrismaDatabaseStore implements DatabaseStore {
     });
     const volumes = await client.volume.findMany({
       where: { databaseId: { in: rows.map((row) => row.id) }, detachedAt: null },
-      select: { databaseId: true, dockerName: true },
+      select: { databaseId: true, dockerName: true, usedBytes: true, measuredAt: true },
     });
-    const attached = new Map(volumes.map((volume) => [volume.databaseId, volume.dockerName]));
+    const attached = new Map(volumes.map((volume) => [volume.databaseId, volume]));
     return rows.flatMap((row) => stored(row, attached.get(row.id)));
   }
 }
 
 /** Nothing while a database lacks its place: both are written with it, and go with it. */
-function stored(row: Row, volume: string | undefined): StoredDatabase[] {
+function stored(row: Row, volume: AttachedVolume | undefined): StoredDatabase[] {
   const { allocations, memoryBytes, diskBytes, ...columns } = row;
   const [allocation] = allocations as (Row['allocations'][number] | undefined)[];
   if (!allocation || volume === undefined) return [];
@@ -147,7 +148,11 @@ function stored(row: Row, volume: string | undefined): StoredDatabase[] {
         nodeName: node.name,
         nodeRemoved: node.status === 'removed',
         container: allocation.container,
-        volume,
+        volume: volume.dockerName,
+      },
+      volume: {
+        usedBytes: volume.usedBytes === null ? null : Number(volume.usedBytes),
+        measuredAt: volume.measuredAt,
       },
       observed: observation
         ? {

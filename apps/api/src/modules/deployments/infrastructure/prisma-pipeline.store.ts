@@ -23,6 +23,7 @@ import {
   nodeLoads,
   type NodeView,
   type ReplacingRelease,
+  unrecordedVolumes,
   withVolumes,
 } from '../domain/placement';
 import type { Release } from '../domain/release';
@@ -373,6 +374,7 @@ export class PrismaPipelineStore implements PipelineStore {
         releaseId: true,
         cpuMillis: true,
         memoryBytes: true,
+        release: { select: { config: true } },
       },
     });
     const volumes = await this.database.client.volume.findMany({
@@ -382,19 +384,32 @@ export class PrismaPipelineStore implements PipelineStore {
         sizeBytes: true,
         usedBytes: true,
         applicationId: true,
+        name: true,
         detachedAt: true,
       },
     });
+    const unrecorded = unrecordedVolumes(
+      rows.map(({ nodeId, applicationId, release }) => ({
+        nodeId,
+        applicationId,
+        config: release ? (release.config as unknown as ShipkeepConfig) : null,
+      })),
+      volumes,
+      replacing?.applicationId,
+    );
     return withVolumes(
       nodeLoads(
         rows.map((row) => ({ ...row, memoryBytes: Number(row.memoryBytes) })),
         replacing,
       ),
-      volumes.map(({ sizeBytes, usedBytes, ...volume }) => ({
-        ...volume,
-        sizeBytes: Number(sizeBytes),
-        usedBytes: usedBytes === null ? null : Number(usedBytes),
-      })),
+      [
+        ...volumes.map(({ sizeBytes, usedBytes, ...volume }) => ({
+          ...volume,
+          sizeBytes: Number(sizeBytes),
+          usedBytes: usedBytes === null ? null : Number(usedBytes),
+        })),
+        ...unrecorded,
+      ],
     );
   }
 }

@@ -133,9 +133,14 @@ jobs:
   agent-real:
     # Acceptance of M1.4 and M1.5 (#16, #17): the agent's own handlers against the runner's Docker,
     # and a route switched under constant load in the Caddy that compose.yml pins.
-    name: Agent against Docker and Caddy
+    name: Agent against Docker and Caddy (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    strategy:
+      # The other parts still say what they found.
+      fail-fast: false
+      matrix:
+        part: [containers, databases, builds]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -198,18 +203,47 @@ jobs:
             echo "SHIPKEEP_IT_BUILD_REPOSITORY=https://github.com/$REPOSITORY.git"
             echo "SHIPKEEP_IT_BUILD_COMMIT=$COMMIT"
           } >> "$GITHUB_ENV"
-      - name: Containers, routes and logs against Docker and Caddy
-        run: go test -tags integration -count=1 -v -run '^TestReal' ./agent/internal/actions/ ./agent/internal/docker/ ./agent/internal/logship/
-      # Alone, after the others: its parallel builds kept Docker from answering their calls for over
-      # 30 seconds when go test ran the packages side by side (#517).
+      - name: Start an S3 storage on the loopback
+        # ADR 0038: backups go over HTTPS only, so it has a certificate of its own, which the test trusts.
+        run: |
+          mkdir -p "$RUNNER_TEMP/s3"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj /CN=sk-it-s3 \
+            -addext subjectAltName=IP:127.0.0.1 -keyout "$RUNNER_TEMP/s3/key.pem" -out "$RUNNER_TEMP/s3/cert.pem"
+          chmod 644 "$RUNNER_TEMP/s3/key.pem"
+          image=$(sed -n "s/^ *'\(versity\/versitygw:[^']*\)';$/\1/p" apps/api/src/testing/s3-storage.ts)
+          test -n "$image"
+          docker run -d --name sk-it-s3 -p 127.0.0.1:7070:7070 -v "$RUNNER_TEMP/s3:/tls:ro" "$image" \
+            --access testaccess --secret testsecret-testsecret --cert /tls/cert.pem --key /tls/key.pem posix /tmp
+          for _ in $(seq 1 30); do
+            curl -s -o /dev/null --cacert "$RUNNER_TEMP/s3/cert.pem" https://127.0.0.1:7070/ && break
+            sleep 1
+          done
+          {
+            echo "SHIPKEEP_IT_S3=https://127.0.0.1:7070"
+            echo "SHIPKEEP_IT_S3_CA=$RUNNER_TEMP/s3/cert.pem"
+            echo "SHIPKEEP_IT_S3_KEY=testaccess"
+            echo "SHIPKEEP_IT_S3_SECRET=testsecret-testsecret"
+          } >> "$GITHUB_ENV"
+      # A test of a database engine has its name after TestReal. The limit is go test's own, 10 minutes
+      # unless told otherwise: each engine's official images take some.
+      - name: Containers, routes, logs and backups against Docker, Caddy and the storage
+        if: matrix.part == 'containers'
+        run: go test -tags integration -count=1 -v -run '^TestReal' -skip '^TestReal(PostgreSQL|MySQL|Redis|Mongo)' ./agent/internal/actions/ ./agent/internal/docker/ ./agent/internal/logship/ ./agent/internal/transfer/
+      - name: Databases against the official images of each engine
+        if: matrix.part == 'databases'
+        run: go test -tags integration -count=1 -timeout 25m -v -run '^TestReal(PostgreSQL|MySQL|Redis|Mongo)' ./agent/internal/actions/
+      # Alone: its parallel builds kept Docker from answering the calls of the others for over 30
+      # seconds when go test ran the packages side by side (#517).
       - name: Builds against BuildKit
+        if: matrix.part == 'builds'
         run: go test -tags integration -count=1 -v -run '^TestReal' ./agent/internal/buildkit/
-      - name: Caddy, BuildKit and registry logs
+      - name: Caddy, BuildKit, registry and storage logs
         if: failure()
         run: |
           docker logs sk-it-caddy
           docker logs sk-it-buildkit
           docker logs sk-it-registry
+          docker logs sk-it-s3
 
   generated-code:
     name: Generated code is up to date
@@ -231,11 +265,17 @@ jobs:
       - run: pnpm proto:lint
       - run: git diff --exit-code
 
-  integration:
-    name: Integration tests (Postgres, Docker)
+  # Side by side: one after the other, these took 20 of the 26 minutes of a pull request. Vitest shares
+  # the test files out between the three shards.
+  integration-parts:
+    name: Integration part (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    needs: [typescript, go]
+    timeout-minutes: 30
+    strategy:
+      # The other parts still say what they found.
+      fail-fast: false
+      matrix:
+        part: ['1/3', '2/3', '3/3', 'real server']
     services:
       postgres:
         image: postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
@@ -267,7 +307,24 @@ jobs:
       # Caddy.
       - name: An application's files and a database on a real server
         run: pnpm test:server
-      - run: pnpm test:integration
+        if: matrix.part == 'real server'
+      - run: pnpm nx run api:test:integration --shard="$PART"
+        if: matrix.part != 'real server'
+        env:
+          PART: ${{ matrix.part }}
+
+  # The check that main requires: green when every part is, and never skipped.
+  integration:
+    name: Integration tests (Postgres, Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: integration-parts
+    if: always()
+    steps:
+      - name: Every part passed
+        run: test "$PARTS" = success
+        env:
+          PARTS: ${{ needs.integration-parts.result }}
 
   browser:
     name: Browser acceptance (Chromium, HTTPS, Postgres)

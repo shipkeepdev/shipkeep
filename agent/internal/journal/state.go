@@ -174,7 +174,9 @@ func (s *Store) Desired(ctx context.Context, id string) (*agentv1.ContainerSpec,
 	return spec, version, nil
 }
 
-// Observe atomically records an observed container state unless the observation is stale.
+// Observe atomically records an observed container state unless the observation is stale. Times are
+// kept in milliseconds: of two observations within one, the last recorded is kept, since the
+// reconciler observes and records each container under that container's lock (#738).
 func (s *Store) Observe(ctx context.Context, id string, status *agentv1.ContainerStatus, at time.Time) error {
 	if !identifier.MatchString(id) || status == nil || at.IsZero() {
 		return errors.New("invalid observed state")
@@ -183,7 +185,7 @@ func (s *Store) Observe(ctx context.Context, id string, status *agentv1.Containe
 	if err != nil {
 		return err
 	}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO actual(resource_id,status_json,observed_at) VALUES(?,?,?) ON CONFLICT(resource_id) DO UPDATE SET status_json=excluded.status_json,observed_at=excluded.observed_at WHERE actual.observed_at<excluded.observed_at OR (actual.observed_at=excluded.observed_at AND actual.status_json=excluded.status_json)`, id, data, at.UnixMilli())
+	result, err := s.db.ExecContext(ctx, `INSERT INTO actual(resource_id,status_json,observed_at) VALUES(?,?,?) ON CONFLICT(resource_id) DO UPDATE SET status_json=excluded.status_json,observed_at=excluded.observed_at WHERE actual.observed_at<=excluded.observed_at`, id, data, at.UnixMilli())
 	if err != nil {
 		return fmt.Errorf("store observed state: %w", err)
 	}

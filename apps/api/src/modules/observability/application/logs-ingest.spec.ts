@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { LogBatchSchema, LogEntrySchema, LogStream } from '@shipkeep/proto-ts';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type LogDelivery, LogBatches } from '../../fleet/application/log-batches';
 import { LogsBusyError } from '../../fleet/domain/logs-not-kept';
@@ -361,6 +361,10 @@ describe('log ingestion (ADR 0029)', () => {
   });
 
   describe('when its stream ends or its node may no longer write (#473)', () => {
+    // The quota refills with time: on a machine that stalls, a batch meant to wait would not.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+    });
     afterEach(() => {
       vi.useRealTimers();
     });
