@@ -157,6 +157,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Delete the database again, or start it': 'Supprimez la base à nouveau, ou démarrez-la',
   'Deletes its container and its volume, with all its data.':
     'Supprime son conteneur et son volume, avec toutes ses données.',
+  deleting: 'suppression en cours',
   'Deployments in the last hour': 'Déploiements de la dernière heure',
   'Deployments of this organization pull private images with the credentials stored for the registry of the image. A password is encrypted and never shown again: it can only be replaced.':
     "Les déploiements de cette organisation récupèrent les images privées avec les identifiants enregistrés pour le registre de l'image. Un mot de passe est chiffré et n'est plus jamais affiché : il peut seulement être remplacé.",
