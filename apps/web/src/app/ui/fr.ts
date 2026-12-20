@@ -2281,6 +2281,7 @@ export const FR: Readonly<Record<string, string>> = {
   'backup too large': 'sauvegarde trop volumineuse',
   'restore failed': 'échec de la restauration',
   'backup needs the administrator': "sauvegarde réservée à l'administrateur",
+  'database out of memory': 'base à court de mémoire',
   'database not empty': 'base de données non vide',
   'archive not in the bucket': 'archive absente du bucket',
   'not the archive of this backup': "pas l'archive de cette sauvegarde",

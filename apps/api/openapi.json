@@ -11233,6 +11233,7 @@
               "transfer_refused",
               "archive_too_large",
               "restore_failed",
+              "out_of_memory",
               "restore_denied",
               "database_not_empty",
               "archive_missing",
@@ -12148,6 +12149,107 @@
           "objectKey"
         ]
       },
+      "RestoreTestDto": {
+        "type": "object",
+        "properties": {
+          "backupId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "passed",
+              "failed",
+              "skipped"
+            ],
+            "description": "running. passed: the backup came back whole. failed: it would not, as things are. skipped: the test did not run, or not to its end, and says nothing of the backup."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "tables_differ",
+              "not_counted",
+              "restore_failed",
+              "restore_denied",
+              "archive_missing",
+              "archive_replaced",
+              "archive_damaged",
+              "storage_refused",
+              "storage_unreachable",
+              "storage_untrusted",
+              "storage_address_refused",
+              "no_cpu",
+              "no_memory",
+              "no_disk",
+              "server_unavailable",
+              "server_unreachable",
+              "server_removed",
+              "agent_outdated",
+              "image_not_pulled",
+              "engine_not_started",
+              "interrupted",
+              "out_of_memory",
+              "not_run",
+              null
+            ],
+            "description": "Why it failed or was skipped. Null otherwise."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The reason in words."
+          },
+          "expectedTables": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The tables recorded with the backup. Null when its server could not count them, as when they changed meanwhile: a test that passed compared nothing then."
+          },
+          "foundTables": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The tables of the restored data. Null until they are counted."
+          },
+          "clearing": {
+            "type": "boolean",
+            "description": "It ended, and what it made is still on the server, which keeps its room: it goes as soon as the server answers."
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "backupId",
+          "state",
+          "reason",
+          "message",
+          "expectedTables",
+          "foundTables",
+          "clearing",
+          "startedAt",
+          "endedAt"
+        ]
+      },
       "BackupDto": {
         "type": "object",
         "properties": {
@@ -12302,6 +12404,17 @@
             ],
             "description": "SHA-256 of the archive as its server sent it, encrypted."
           },
+          "restoreTest": {
+            "description": "Its restore test. Null when it had none, as every backup of a volume.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RestoreTestDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -12337,6 +12450,7 @@
           "destination",
           "sizeBytes",
           "sha256",
+          "restoreTest",
           "createdAt",
           "endedAt"
         ]
@@ -12389,6 +12503,10 @@
             "maximum": 365,
             "default": 14,
             "description": "How many of its successful backups are kept, the latest ones."
+          },
+          "restoreTests": {
+            "type": "boolean",
+            "description": "Restores one of its good backups into a scratch database every week, on the same server, to see that it comes back. It reads the whole archive from the bucket, which some storages charge for. Left out, it stays as it is: off for a new schedule."
           }
         },
         "required": [
@@ -13001,6 +13119,7 @@
               "transfer_refused",
               "archive_too_large",
               "restore_failed",
+              "out_of_memory",
               "restore_denied",
               "database_not_empty",
               "archive_missing",
@@ -13156,6 +13275,7 @@
               "transfer_refused",
               "archive_too_large",
               "restore_failed",
+              "out_of_memory",
               "restore_denied",
               "database_not_empty",
               "archive_missing",
@@ -13723,7 +13843,7 @@
           "skipped"
         ]
       },
-      "DatabaseBackupsDto": {
+      "BackupStandingDto": {
         "type": "object",
         "properties": {
           "lastSucceededAt": {
@@ -13899,7 +14019,7 @@
             "description": "Its backups, and the schedule that volumes[].backup gives it. Null for the volume of a managed database, which shows its own.",
             "anyOf": [
               {
-                "$ref": "#/components/schemas/DatabaseBackupsDto"
+                "$ref": "#/components/schemas/BackupStandingDto"
               },
               {
                 "type": "null"
@@ -15906,6 +16026,107 @@
           "usedBytes",
           "measuredAt",
           "usage"
+        ]
+      },
+      "RestoreTestsDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Set with the schedule."
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "off",
+              "pending",
+              "current",
+              "late",
+              "failed"
+            ],
+            "description": "off. pending: none has passed lately, and none is late. current: one passed. late: two were due since the last one that passed, or since they were enabled, so nothing is proved any more. failed: the last one that ran to its end failed. late and failed are for someone to look at."
+          },
+          "lastPassedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the last one that passed ended, whatever came since."
+          },
+          "nextAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the backup that is tested next is due: the test starts once it has succeeded. Null while they are off."
+          },
+          "last": {
+            "description": "The last one, whatever it came to. Null when none was ever due.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RestoreTestDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "level",
+          "lastPassedAt",
+          "nextAt",
+          "last"
+        ]
+      },
+      "DatabaseBackupsDto": {
+        "type": "object",
+        "properties": {
+          "lastSucceededAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When its last backup that succeeded ended, whatever failed since. Null: never backed up."
+          },
+          "underway": {
+            "type": "boolean",
+            "description": "Its server may be copying it: a database is then neither stopped nor changed, and a volume is not deleted."
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "never",
+              "current",
+              "late",
+              "unscheduled"
+            ],
+            "description": "never: no good backup yet. current. late: two due times passed since the last good one, or since the schedule was set. unscheduled: a good backup, and no schedule."
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupScheduleDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restoreTests": {
+            "$ref": "#/components/schemas/RestoreTestsDto"
+          }
+        },
+        "required": [
+          "lastSucceededAt",
+          "underway",
+          "level",
+          "schedule",
+          "restoreTests"
         ]
       },
       "ApartApplicationDto": {
