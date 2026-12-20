@@ -11,6 +11,23 @@ afterEach(() => {
   }
 });
 
+describe('I18n.t', () => {
+  it('keeps a French sign on the line of the word before it', () => {
+    const i18n = TestBed.inject(I18n);
+    i18n.use('fr');
+    const full = i18n.t('{name}: disk {percent} % full', { name: 'edge-1', percent: 91 });
+    expect(full).toBe('edge-1\u00a0: disque plein à 91\u00a0%');
+    // Only the copy is French typography: what is put in it stays as it was typed.
+    expect(i18n.t('{name}: disk {percent} % full', { name: 'a : b', percent: 1 })).toContain(
+      'a : b',
+    );
+    i18n.use('en');
+    expect(i18n.t('{name}: disk {percent} % full', { name: 'edge-1', percent: 91 })).toBe(
+      'edge-1: disk 91 % full',
+    );
+  });
+});
+
 describe('I18n.count', () => {
   it('gives each count the form of its language, and a dash to an unknown one', () => {
     const i18n = TestBed.inject(I18n);

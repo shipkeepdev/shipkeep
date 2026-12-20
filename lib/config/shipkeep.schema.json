@@ -81,7 +81,7 @@
       "description": "Environment variable name.",
       "type": "string",
       "pattern": "^[A-Z_][A-Z0-9_]*$",
-      "maxLength": 256
+      "maxLength": 128
     },
     "resourceName": {
       "description": "Name of a volume, database or node.",
@@ -138,9 +138,12 @@
           "description": "How the image is produced.",
           "enum": ["dockerfile", "railpack", "nixpacks", "image"]
         },
-        "context": { "$ref": "#/$defs/relativePath" },
+        "context": {
+          "description": "Directory of the repository the image is built from, its root by default. At most 255 characters, in parts of letters, digits and . _ @ + -, none of which starts with a dot. No parent directory segments.",
+          "$ref": "#/$defs/relativePath"
+        },
         "dockerfile": {
-          "description": "Path of the Dockerfile inside build.context. No parent directory segments.",
+          "description": "Path of the Dockerfile inside build.context, with the same characters as build.context. No parent directory segments.",
           "$ref": "#/$defs/relativePath"
         },
         "args": {
@@ -181,7 +184,7 @@
       "required": ["path"],
       "properties": {
         "path": {
-          "description": "HTTP GET path; 2xx and 3xx are healthy.",
+          "description": "HTTP GET path; 2xx and 3xx are healthy. No space, # or backslash.",
           "type": "string",
           "pattern": "^/",
           "maxLength": 2048
@@ -219,7 +222,10 @@
       "required": ["command"],
       "properties": {
         "command": { "$ref": "#/$defs/command" },
-        "timeout": { "$ref": "#/$defs/duration" }
+        "timeout": {
+          "description": "From 1s to 1h, 10m by default.",
+          "$ref": "#/$defs/duration"
+        }
       }
     },
     "resources": {
@@ -264,7 +270,7 @@
     },
     "domains": {
       "type": "array",
-      "maxItems": 50,
+      "maxItems": 32,
       "uniqueItems": true,
       "items": { "$ref": "#/$defs/hostname" }
     },
@@ -274,7 +280,7 @@
       "additionalProperties": false,
       "maxProperties": 200,
       "patternProperties": {
-        "^[A-Z_][A-Z0-9_]*$": { "type": "string", "maxLength": 32768 }
+        "^[A-Z_][A-Z0-9_]{0,127}$": { "type": "string", "maxLength": 32768 }
       }
     },
     "secrets": {
