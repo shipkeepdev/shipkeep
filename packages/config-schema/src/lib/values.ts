@@ -108,6 +108,25 @@ function volumeIssues(config: ShipkeepConfig): ConfigIssue[] {
 }
 
 /**
+ * A variable has one source (ADR 0038): `env`, `secrets` or a database's connection string. Two of
+ * one name would leave it to the container to choose.
+ */
+function variableIssues(config: ShipkeepConfig): ConfigIssue[] {
+  const declared = new Map(Object.keys(config.env ?? {}).map((name) => [name, 'env']));
+  const issues: ConfigIssue[] = [];
+  const declare = (name: string, source: string, path: string) => {
+    const first = declared.get(name);
+    if (first) issues.push({ path, message: `is already declared in ${first}` });
+    else declared.set(name, source);
+  };
+  for (const [index, name] of (config.secrets ?? []).entries())
+    declare(name, 'secrets', `/secrets/${String(index)}`);
+  for (const [index, { env }] of (config.databases ?? []).entries())
+    declare(env, 'databases', `/databases/${String(index)}/env`);
+  return issues;
+}
+
+/**
  * Problems the schema cannot express: values that are well formed and that the control plane
  * could never deploy, alone or together. Refusing them when a configuration is saved is better
  * than failing every deployment of it later.
@@ -136,7 +155,7 @@ export function valueIssues(config: ShipkeepConfig): ConfigIssue[] {
       path: '/scale/replicas',
       message: 'must be 1 with volumes: two containers writing the same files would corrupt them',
     });
-  issues.push(...volumeIssues(config));
+  issues.push(...volumeIssues(config), ...variableIssues(config));
   // Every duration the deployment pipeline reads. A value it cannot count would fail there.
   const check = config.run?.healthcheck;
   const durations: readonly (readonly [string, string | undefined])[] = [
