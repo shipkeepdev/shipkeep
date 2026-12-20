@@ -30,6 +30,7 @@ import {
 import { DatabaseCreation } from './database-creation';
 import { DatabaseRestores } from './database-restores';
 import {
+  beingReplaced,
   DATABASE_LOGINS,
   DATABASE_STORE,
   DATABASE_TRANSACTION,
@@ -39,7 +40,6 @@ import {
   type DatabaseStore,
   type DatabaseTransaction,
   type DatabaseWaker,
-  restoringInPlace,
   type StoredDatabase,
   unrestored,
 } from './ports';
@@ -105,7 +105,7 @@ export class DatabaseCommands {
       await this.store.lock(id);
       const stored = await this.found(target, id);
       const { database, place } = stored;
-      if (restoringInPlace(stored)) throw databaseBusy(database.state);
+      if (beingReplaced(stored)) throw databaseBusy(database.state);
       const state = ask(database.state, operation, unrestored(stored));
       if (place.nodeRemoved) throw SERVER_REMOVED();
       if (await this.store.copying(id)) throw copyRunning();
@@ -149,7 +149,7 @@ export class DatabaseCommands {
       await this.store.lock(id);
       const stored = await this.found(target, id);
       const { database, place } = stored;
-      if (restoringInPlace(stored)) throw databaseBusy(database.state);
+      if (beingReplaced(stored)) throw databaseBusy(database.state);
       const state = ask(database.state, 'rotate');
       if (place.nodeRemoved) throw SERVER_REMOVED();
       await this.assertAgent(target.organizationId, place.nodeId);

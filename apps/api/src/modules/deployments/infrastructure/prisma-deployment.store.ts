@@ -193,24 +193,32 @@ export class PrismaDeploymentStore implements DeploymentStore {
     return row && !row.planStop ? deployment(row) : undefined;
   }
 
-  async usingDatabase(environmentId: string, database: string): Promise<ApplicationOfDatabase[]> {
+  async usingDatabase(
+    environmentId: string,
+    database: string,
+    trigger: DeploymentTrigger,
+  ): Promise<ApplicationOfDatabase[]> {
     const reference = JSON.stringify({ databases: [{ ref: database }] });
     const rows = await this.database.client.$queryRaw<
       {
         id: string;
         name: string;
         replicas_since: Date | null;
+        replicas: { allocationId: string; nodeId: string }[] | null;
         deploying: boolean;
-        rotated_at: Date | null;
-        rotated: string | null;
+        redeployed_at: Date | null;
+        redeployed: string | null;
         error: string | null;
       }[]
     >`
-      SELECT app.id, app.name, placed.since AS replicas_since, busy.id IS NOT NULL AS deploying,
-        last.started_at AS rotated_at, last.state AS rotated, last.error
+      SELECT app.id, app.name, placed.since AS replicas_since, placed.replicas,
+        busy.id IS NOT NULL AS deploying,
+        last.started_at AS redeployed_at, last.state AS redeployed, last.error
       FROM applications app
       LEFT JOIN LATERAL (
-        SELECT min(a.created_at) AS since FROM allocations a
+        SELECT min(a.created_at) AS since,
+          jsonb_agg(jsonb_build_object('allocationId', a.id, 'nodeId', a.node_id)) AS replicas
+        FROM allocations a
         JOIN releases r ON r.organization_id = a.organization_id AND r.id = a.release_id
         WHERE a.application_id = app.id AND a.state = 'placed' AND r.config @> ${reference}::jsonb
       ) placed ON true
@@ -222,7 +230,7 @@ export class PrismaDeploymentStore implements DeploymentStore {
       ) busy ON true
       LEFT JOIN LATERAL (
         SELECT d.started_at, d.state, d.error FROM deployments d
-        WHERE d.application_id = app.id AND d.trigger = 'rotation'
+        WHERE d.application_id = app.id AND d.trigger = ${trigger}
         ORDER BY d.started_at DESC, d.id DESC LIMIT 1
       ) last ON true
       WHERE app.environment_id = ${environmentId}::uuid
@@ -232,10 +240,11 @@ export class PrismaDeploymentStore implements DeploymentStore {
       id: row.id,
       name: row.name,
       replicasSince: row.replicas_since,
+      replicas: row.replicas ?? [],
       deploying: row.deploying,
-      rotation: row.rotated_at && {
-        startedAt: row.rotated_at,
-        error: row.rotated === 'succeeded' ? null : (row.error ?? 'Its deployment did not end.'),
+      redeploy: row.redeployed_at && {
+        startedAt: row.redeployed_at,
+        error: row.redeployed === 'succeeded' ? null : (row.error ?? 'Its deployment did not end.'),
       },
     }));
   }
