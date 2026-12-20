@@ -23,6 +23,8 @@ export interface StoredVolume {
   readonly serverRemoved: boolean;
   /** Since when no release of the application mounts it. */
   readonly detachedAt: Date | null;
+  /** Since when its server is known to have it; null until that server said so. */
+  readonly madeAt: Date | null;
 }
 
 /** One of a release's `volumes`, as its containers mount it. */
@@ -31,12 +33,15 @@ export interface ReleaseVolume {
   readonly path: string;
   /** Its name in Docker, on the release's server; null until the application holds it there. */
   readonly dockerName: string | null;
+  /** Its server made it before: when it is gone there, its data is too, and nothing starts. */
+  readonly made: boolean;
 }
 
 /**
  * A volume's name in Docker. It follows from the application and the entry alone, so that a
  * control plane restored from a backup older than the volume finds the data again instead of
- * starting the application on an empty volume.
+ * starting the application on an empty volume. It does not know that the volume must exist, so
+ * the agent may create it: what it finds is what it keeps.
  */
 export function dockerVolumeName(applicationId: string, name: string): string {
   return `sk-vol-${applicationId.slice(-12)}-${name}`;
@@ -51,7 +56,12 @@ export function releaseVolumes(
   return (config.volumes ?? []).map(({ name, path }) => {
     const found = stored.find((volume) => volume.name === name);
     const ready = found && found.nodeId === nodeId && found.detachedAt === null;
-    return { name, path: volumePath(path), dockerName: ready ? found.dockerName : null };
+    return {
+      name,
+      path: volumePath(path),
+      dockerName: ready ? found.dockerName : null,
+      made: found !== undefined && found.madeAt !== null,
+    };
   });
 }
 

@@ -149,5 +149,23 @@ export function valueIssues(config: ShipkeepConfig): ConfigIssue[] {
   for (const [path, value] of durations)
     if (value !== undefined && !Number.isSafeInteger(durationInMs(value)))
       issues.push({ path, message: 'is too long to be counted' });
+  if (check) {
+    // The agent refuses a probe that could still wait for its answer when the next one is due. It
+    // probes every 5 s and waits 2 s unless told otherwise (SPEC 3.3).
+    const interval = durationInMs(check.interval ?? '5s');
+    const timeout = durationInMs(check.timeout ?? '2s');
+    if (Number.isSafeInteger(interval) && Number.isSafeInteger(timeout) && timeout > interval)
+      issues.push(
+        check.timeout === undefined
+          ? {
+              path: '/run/healthcheck/interval',
+              message: 'must be at least the timeout, 2s by default',
+            }
+          : {
+              path: '/run/healthcheck/timeout',
+              message: 'must be at most the interval, 5s by default',
+            },
+      );
+  }
   return issues;
 }

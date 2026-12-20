@@ -120,7 +120,11 @@ export function agentAction(
     case 'ensure_volume':
       return {
         case: 'ensureVolume',
-        value: create(EnsureVolumeSchema, { name: step.volume, labels: { ...step.labels } }),
+        value: create(EnsureVolumeSchema, {
+          name: step.volume,
+          labels: { ...step.labels },
+          mustExist: step.mustExist,
+        }),
       };
     case 'run_release_task':
       return {

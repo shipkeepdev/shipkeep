@@ -309,6 +309,7 @@ describe('organization export against PostgreSQL', () => {
         usedBytes: null,
         measuredAt: null,
         detachedAt: null,
+        madeAt: null,
       }),
       expect.objectContaining({
         applicationId: null,
