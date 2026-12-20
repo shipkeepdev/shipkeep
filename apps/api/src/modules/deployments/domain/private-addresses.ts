@@ -60,6 +60,21 @@ export function serverNetwork(
   return { kind: 'routed', block, freeAddresses: on?.subnetLeft === false ? 0 : hosts };
 }
 
+/** These networks once so many more addresses of each server are taken, by server id. */
+export function withAddressesTaken(
+  networks: ReadonlyMap<string, ServerNetwork>,
+  taken: ReadonlyMap<string, number>,
+): ReadonlyMap<string, ServerNetwork> {
+  if (!taken.size) return networks;
+  return new Map(
+    [...networks].map(([nodeId, network]): [string, ServerNetwork] => {
+      if (network.kind !== 'routed') return [nodeId, network];
+      const freeAddresses = Math.max(0, network.freeAddresses - (taken.get(nodeId) ?? 0));
+      return [nodeId, { ...network, freeAddresses }];
+    }),
+  );
+}
+
 /** A server as placement sees it, with what the environment's network leaves there. */
 export function onNetwork(
   node: SchedulableNode,

@@ -572,9 +572,9 @@ func TestAnInterruptedStepKeepsTheCauseOfItsPlan(t *testing.T) {
 	// when the time was up: the deadline is the one thing it knows, and the dispatcher says it.
 	overdue := request()
 	overdue.ID, overdue.Key = "019d0000-0000-7000-8000-0000000000dd", "overdue"
-	late, over := context.WithTimeout(t.Context(), time.Millisecond)
-	defer over()
-	if _, err := store.Execute(late, overdue, plan(func(ctx context.Context) (Outcome, error) { <-ctx.Done(); return Outcome{}, ctx.Err() }), nil); err == nil {
+	// The time is up once the step runs, and not before the operation is recorded on a busy machine.
+	late, over := context.WithCancel(t.Context())
+	if _, err := store.Execute(late, overdue, plan(func(ctx context.Context) (Outcome, error) { over(); return Outcome{}, ctx.Err() }), nil); err == nil {
 		t.Fatal("a step outlived its deadline")
 	}
 	if op, err := store.Recover(t.Context(), overdue, again, nil); !errors.Is(err, ErrOperationFailed) || op.State != Compensated || op.Cause != "" || compensated != 2 {

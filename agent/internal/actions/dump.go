@@ -172,31 +172,37 @@ func (s *databaseSettings) exitCode(ctx context.Context, id string) (int, error)
 // endCopy ends, with script, what a copy that failed, or that the agent did not see end, left in the
 // database. Docker cannot stop an exec's process: without this, pg_dump would go on reading for
 // nobody, and keep its locks, which hold up the application's own schema changes. It returns no error
-// only when the engine said that no session is left. One that does not answer, or keeps a session, is asked again: only other
-// copies of this server wait meanwhile. After ten minutes, the journal tries again when the action comes
-// back.
+// only when the engine said that no session is left. One that does not answer, or keeps a session, is
+// asked again: only other copies of this server wait meanwhile. After ten minutes, a call that Docker
+// never answered included, the journal tries again when the action comes back.
 func (s *databaseSettings) endCopy(ctx context.Context, ref, engine, script string) error {
-	patience := time.Now().Add(s.closing)
+	ctx, cancel := context.WithTimeout(ctx, s.closing)
+	defer cancel()
 	for {
 		container, err := s.database(ctx, ref, engine)
+		// A paused container keeps its sessions, and answers nobody until it goes on.
+		paused := container.State.Status == "paused"
 		var caused causeError
 		switch {
-		case errors.Is(err, docker.ErrNotFound), errors.Is(err, errForeign), errors.Is(err, errNotDatabase), errors.As(err, &caused):
+		case errors.Is(err, docker.ErrNotFound), errors.Is(err, errForeign), errors.Is(err, errNotDatabase), errors.As(err, &caused) && !paused:
 			return nil // gone or stopped, and the copy with it, or never copied
-		case err != nil:
+		case err != nil && !paused:
 			return err
 		}
-		output, code, err := s.run(ctx, container.ID, postgresClient(), []byte(script))
 		if err == nil {
-			err = postgresAnswer(output, code)
+			var output string
+			var code int
+			if output, code, err = s.run(ctx, container.ID, postgresClient(), []byte(script)); err == nil {
+				err = postgresAnswer(output, code)
+			}
 		}
-		if err == nil || time.Now().After(patience) {
-			return err
+		if err == nil {
+			return nil
 		}
 		select {
 		case <-time.After(s.poll):
 		case <-ctx.Done():
-			return fmt.Errorf("end the copy: %w", ctx.Err())
+			return fmt.Errorf("end the copy: %w", errors.Join(err, ctx.Err()))
 		}
 	}
 }
