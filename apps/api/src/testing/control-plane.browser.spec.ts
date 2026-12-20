@@ -122,7 +122,7 @@ describe('the upgrade of the control plane in Chromium', () => {
     await card.getByRole('button', { name: 'Upgrade to 0.2.0', exact: true }).focus();
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('alertdialog');
-    await dialog.getByText('Shipkeep goes back to 0.1.0 by itself', { exact: false }).waitFor();
+    await dialog.getByText('0.1.0 comes back by itself', { exact: false }).waitFor();
     await readable(page);
     await dialog.locator('#confirm-name').fill('panel');
     await dialog.locator('button[type=submit]:enabled').waitFor();
