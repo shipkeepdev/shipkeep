@@ -62,6 +62,8 @@ export interface StepOutcome {
    * this far: a deployment's failure message is built from the code.
    */
   readonly reason?: ActionReason | null;
+  /** When its action ended. */
+  readonly endedAt?: Date;
 }
 
 export interface PipelineContext {
