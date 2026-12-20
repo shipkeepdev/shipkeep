@@ -5,14 +5,17 @@ const images = ENGINES.flatMap((engine) => engine.versions.map((version) => vers
 describe('the engine catalogue (ADR 0038, section 2)', () => {
   it('offers each engine, newest major first, with its license and its least memory', () => {
     expect(
-      ENGINES.map(({ id, name, license, minMemoryBytes, dataMemoryPercent, versions }) => ({
-        id,
-        name,
-        license,
-        memory: minMemoryBytes / 2 ** 20,
-        ...(dataMemoryPercent === null ? {} : { data: dataMemoryPercent }),
-        majors: versions.map((version) => version.major),
-      })),
+      ENGINES.map(
+        ({ id, name, license, minMemoryBytes, minDiskBytes, dataMemoryPercent, versions }) => ({
+          id,
+          name,
+          license,
+          memory: minMemoryBytes / 2 ** 20,
+          ...(minDiskBytes === undefined ? {} : { disk: minDiskBytes / 2 ** 30 }),
+          ...(dataMemoryPercent === null ? {} : { data: dataMemoryPercent }),
+          majors: versions.map((version) => version.major),
+        }),
+      ),
     ).toEqual([
       {
         id: 'postgresql',
@@ -37,7 +40,30 @@ describe('the engine catalogue (ADR 0038, section 2)', () => {
         data: 33,
         majors: ['8.2'],
       },
+      {
+        id: 'mongodb',
+        name: 'MongoDB',
+        license: 'SSPL-1.0',
+        memory: 1024,
+        disk: 5,
+        majors: ['9.0', '8.0'],
+      },
     ]);
+  });
+
+  it('keeps what MongoDB needs of a server beside each of its images', () => {
+    for (const { id, versions } of ENGINES)
+      for (const { image, requires } of versions)
+        expect(requires, image).toEqual(
+          id === 'mongodb'
+            ? {
+                // A newer image may need something else: read it again, then say here that you did.
+                readIn: image.slice(image.indexOf('@') + 1),
+                processor: { amd64: 'avx', arm64: 'armv8.2-a' },
+                refusedKernels: { first: '6.19.0', last: '7.0.13' },
+              }
+            : undefined,
+        );
   });
 
   it('pins each major to one image of it, by tag and digest', () => {
@@ -48,6 +74,7 @@ describe('the engine catalogue (ADR 0038, section 2)', () => {
       mysql: ['mysql', 'oraclelinux9'],
       mariadb: ['mariadb', 'noble'],
       redis: ['redis', 'bookworm'],
+      mongodb: ['mongo', '(?:resolute|noble)'],
     } as const;
     for (const { id, versions } of ENGINES)
       for (const { major, image } of versions) {

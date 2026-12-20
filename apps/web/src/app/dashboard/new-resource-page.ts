@@ -132,7 +132,14 @@ const DATABASES: readonly Item[] = (
       engine: 'redis',
     },
     { icon: 'database', name: 'Valkey', desc: 'Open source fork of Redis, BSD licensed.' },
-    { logo: 'mongodb', name: 'MongoDB', desc: 'JSON documents, flexible schema.' },
+    {
+      logo: 'mongodb',
+      name: 'MongoDB',
+      desc: 'JSON documents, flexible schema.',
+      ready: true,
+      page: 'databases',
+      engine: 'mongodb',
+    },
     { logo: 'clickhouse', name: 'ClickHouse', desc: 'Columnar, real-time analytics.' },
     { logo: 'sqlite', name: 'SQLite', desc: 'A single file, on a volume.', badge: 'Experimental' },
   ] satisfies Omit<Item, 'sub' | 'cta'>[]

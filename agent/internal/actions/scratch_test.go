@@ -133,17 +133,24 @@ func TestScratchContainerIsCutOff(t *testing.T) {
 	if config.Labels[ScratchLabel] != "true" || config.Labels[DatabaseLabel] != "postgresql" {
 		t.Fatalf("labels: %v", config.Labels)
 	}
+	// What an image wants to write beside its data stays in memory, and goes with the container.
+	beside, memory := newFakeEngine(), scratchContainer()
+	beside.volumes["sk-test"] = scratchVolume("sk-test")
+	memory.Mounts = append(memory.Mounts, validSpec().GetMounts()[1])
+	if update := create(t, beside, memory); !succeeded(update) || beside.created[0].HostConfig.Mounts[1].Type != "tmpfs" {
+		t.Fatalf("with a place in memory: %v", update)
+	}
 	for name, change := range map[string]func(*agentv1.ContainerSpec){
-		"a network":               func(s *agentv1.ContainerSpec) { s.Network = "sk-env-production" },
-		"the host's network":      func(s *agentv1.ContainerSpec) { s.Network = "host" },
-		"a name":                  func(s *agentv1.ContainerSpec) { s.NetworkAliases = []string{"orders-db"} },
-		"an address":              func(s *agentv1.ContainerSpec) { s.Ipv4Address, s.DnsSearch = "10.0.0.2", "production.shop.internal" },
-		"a name server":           func(s *agentv1.ContainerSpec) { s.DnsServers = []string{"1.1.1.1"} },
-		"a port":                  func(s *agentv1.ContainerSpec) { s.Ports = []*agentv1.PortMapping{{ContainerPort: 5432}} },
-		"a restart":               func(s *agentv1.ContainerSpec) { s.RestartPolicy = nil },
-		"no engine":               func(s *agentv1.ContainerSpec) { s.DatabaseEngine = 0 },
-		"nothing to throw away":   func(s *agentv1.ContainerSpec) { s.Mounts = nil },
-		"a place without a label": func(s *agentv1.ContainerSpec) { s.Mounts = append(s.Mounts, validSpec().GetMounts()[1]) },
+		"a network":             func(s *agentv1.ContainerSpec) { s.Network = "sk-env-production" },
+		"the host's network":    func(s *agentv1.ContainerSpec) { s.Network = "host" },
+		"a name":                func(s *agentv1.ContainerSpec) { s.NetworkAliases = []string{"orders-db"} },
+		"an address":            func(s *agentv1.ContainerSpec) { s.Ipv4Address, s.DnsSearch = "10.0.0.2", "production.shop.internal" },
+		"a name server":         func(s *agentv1.ContainerSpec) { s.DnsServers = []string{"1.1.1.1"} },
+		"a port":                func(s *agentv1.ContainerSpec) { s.Ports = []*agentv1.PortMapping{{ContainerPort: 5432}} },
+		"a restart":             func(s *agentv1.ContainerSpec) { s.RestartPolicy = nil },
+		"no engine":             func(s *agentv1.ContainerSpec) { s.DatabaseEngine = 0 },
+		"nothing to throw away": func(s *agentv1.ContainerSpec) { s.Mounts = nil },
+		"its memory alone":      func(s *agentv1.ContainerSpec) { s.Mounts = validSpec().GetMounts()[1:2] },
 		"the mark as a label": func(s *agentv1.ContainerSpec) {
 			s.Scratch, s.Network, s.Labels = false, "sk-env", map[string]string{ScratchLabel: "true"}
 		},

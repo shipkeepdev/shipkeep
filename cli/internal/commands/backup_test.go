@@ -363,8 +363,9 @@ func TestRestoreTestsSayHowTheyStandAndWhatTheyProve(t *testing.T) {
 	}
 	uncounted := aBackup("succeeded", map[string]any{"restoreTest": map[string]any{"state": "passed", "message": nil, "expectedTables": nil}})
 	ofRedis := aBackup("succeeded", map[string]any{"engine": "redis", "restoreTest": map[string]any{"state": "passed", "message": nil, "expectedTables": nil}})
+	ofMongoDB := aBackup("succeeded", map[string]any{"engine": "mongodb", "restoreTest": map[string]any{"state": "passed", "message": nil, "expectedTables": nil}})
 	h := backupServer(t, nil, map[string][]any{"GET " + base + "/backups": {listOf(
-		tested("passed", nil), tested("failed", message), tested("skipped", noRoom), tested("running", nil), aBackup("succeeded", nil), uncounted, ofRedis,
+		tested("passed", nil), tested("failed", message), tested("skipped", noRoom), tested("running", nil), aBackup("succeeded", nil), uncounted, ofRedis, ofMongoDB,
 	)}})
 	if code := h.run(backupArgs("list")...); code != 0 {
 		t.Fatalf("exit %d: %s", code, h.err.String())
@@ -374,6 +375,7 @@ func TestRestoreTestsSayHowTheyStandAndWhatTheyProve(t *testing.T) {
 		"succeeded, and a test restored it", "succeeded, but it would not come back: " + message, "succeeded", "succeeded, being tested", "succeeded",
 		"succeeded, and a test restored it; its tables were not compared, as the backup did not record how many it has",
 		"succeeded, and a test restored it; its keys were not compared, as the backup did not record how many it has",
+		"succeeded, and a test restored it; its collections were not compared, as the backup did not record how many it has",
 	} {
 		if !strings.HasSuffix(lines[index], " "+want) {
 			t.Fatalf("line %d = %q, want %q", index, lines[index], want)

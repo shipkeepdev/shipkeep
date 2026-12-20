@@ -127,6 +127,10 @@ describe('the runs of a backup with PostgreSQL', () => {
   const ask = async () => ((await fixture.post(path, 'owner', {}).expect(201)).body as Shown).id;
   const identity = () => ({ organizationId: fixture.organizationId, nodeId, serial: '' });
 
+  /** Whether the server is told to give that action up. */
+  const givenUp = async (actionId: string) =>
+    (await fixture.app.get(AgentActions).givenUp(identity(), new Set([actionId]))).length > 0;
+
   /** The address of a part, as the server asks for it: null when the control plane gives none. */
   async function signed(actionId: string): Promise<URL | null> {
     const answer = await fixture.app
@@ -426,15 +430,41 @@ describe('the runs of a backup with PostgreSQL', () => {
     expect(await signed(actionId)).not.toBeNull();
     const asked = await fixture.post(`${path}/${id}/cancel`, 'owner', {}).expect(200);
     expect(asked.body).toMatchObject({ state: 'cancelling' });
-    // Its server gets no address any more, and says so.
+    // Its server is told to stop, once however often it is asked, and gets no address any more.
+    expect(await givenUp(actionId)).toBe(true);
+    await fixture.post(`${path}/${id}/cancel`, 'owner', {}).expect(200);
+    const events = await auditLog().findMany({
+      where: { action: 'database.backup_cancel_requested' },
+    });
+    expect(events.filter(({ metadata }) => JSON.stringify(metadata).includes(id))).toHaveLength(1);
     expect(await signed(actionId)).toBeNull();
+    // It is over when the server has stopped, and not before.
     expect(await run(id)).toBe(15);
+    expect(await read(id)).toMatchObject({ state: 'cancelling' });
     await serve();
     expect(await run(id)).toBeUndefined();
     expect(await read(id)).toMatchObject({ state: 'cancelled', failure: null });
+    expect(await givenUp(actionId)).toBe(false);
     expect(storage.unfinished.size).toBe(0);
     const again = await fixture.post(`${path}/${id}/cancel`, 'owner', {}).expect(409);
     expect(again.body).toMatchObject({ code: 'backup_ended' });
+  });
+
+  it('ends as cancelled before its server was asked, and once it had sent everything', async () => {
+    const early = await ask();
+    await fixture.post(`${path}/${early}/cancel`, 'owner', {}).expect(200);
+    expect(await run(early)).toBeUndefined();
+    expect(await read(early)).toMatchObject({ state: 'cancelled', failure: null });
+    expect(await serve()).toEqual([]);
+
+    // The archive is whole, and nobody has looked at it yet.
+    const late = await ask();
+    await run(late);
+    expect(await serve()).toHaveLength(1);
+    await fixture.post(`${path}/${late}/cancel`, 'owner', {}).expect(200);
+    expect(await run(late)).toBeUndefined();
+    expect(await read(late)).toMatchObject({ state: 'cancelled', failure: null });
+    expect(storage.archives.size + storage.unfinished.size).toBe(0);
   });
 
   it('keeps why its last attempt failed when it is given up before the next one', async () => {

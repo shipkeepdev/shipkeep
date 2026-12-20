@@ -2,7 +2,7 @@ import { FR } from '../ui/fr';
 
 import { type Backup, type Database } from './database-api';
 import { BACKUP, DATABASE, RESTORE_TEST } from './database-view.spec-helpers';
-import { OF_REDIS, TEST_REASONS, testedState, testsView } from './restore-test-view';
+import { OF_MONGODB, OF_REDIS, TEST_REASONS, testedState, testsView } from './restore-test-view';
 
 const NOW = Date.parse('2026-12-19T12:00:00Z');
 type Tests = Database['backup']['restoreTests'];
@@ -42,23 +42,34 @@ describe('restore tests (ADR 0038, section 7)', () => {
     });
   });
 
-  it('counts the keys of Redis, where the other engines have tables', () => {
-    const redis = { ...BACKUP, engine: 'redis' as const };
-    const alone = { ...RESTORE_TEST, state: 'passed', reason: null, expectedTables: null } as const;
-    expect(testedState({ ...redis, restoreTest: alone })?.note).toContain('How many keys');
-    expect(testedState({ ...BACKUP, restoreTest: alone })?.note).toContain('How many tables');
-    for (const reason of ['tables_differ', 'not_counted'] as const) {
-      const last = { ...RESTORE_TEST, state: 'failed', reason } as const;
-      expect(testedState({ ...redis, restoreTest: last })?.why).toContain('keys');
-      const level = tests({ level: 'failed', last });
-      expect(testsView(level, NOW, 'redis').why).toContain('keys');
-      expect(testsView(level, NOW).why).toBe(TEST_REASONS.get(reason));
-    }
-    for (const [text, own] of OF_REDIS) {
-      expect(FR[text], text).toBeTruthy();
-      expect(FR[own], own).toBeTruthy();
-    }
-  });
+  it.each([
+    ['redis', 'keys', OF_REDIS],
+    ['mongodb', 'collections', OF_MONGODB],
+  ] as const)(
+    'counts what %s holds as its %s, where the others have tables',
+    (engine, what, words) => {
+      const backup = { ...BACKUP, engine };
+      const alone = {
+        ...RESTORE_TEST,
+        state: 'passed',
+        reason: null,
+        expectedTables: null,
+      } as const;
+      expect(testedState({ ...backup, restoreTest: alone })?.note).toContain(`How many ${what}`);
+      expect(testedState({ ...BACKUP, restoreTest: alone })?.note).toContain('How many tables');
+      for (const reason of ['tables_differ', 'not_counted'] as const) {
+        const last = { ...RESTORE_TEST, state: 'failed', reason } as const;
+        expect(testedState({ ...backup, restoreTest: last })?.why).toContain(what);
+        const level = tests({ level: 'failed', last });
+        expect(testsView(level, NOW, engine).why).toContain(what);
+        expect(testsView(level, NOW).why).toBe(TEST_REASONS.get(reason));
+      }
+      for (const [text, own] of words) {
+        expect(FR[text], text).toBeTruthy();
+        expect(FR[own], own).toBeTruthy();
+      }
+    },
+  );
 
   it('tells why the last one was skipped, without calling the backup bad', () => {
     const last = { ...RESTORE_TEST, state: 'skipped', reason: 'no_disk' } as const;

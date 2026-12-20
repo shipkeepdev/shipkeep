@@ -9,7 +9,7 @@ import { engineRuntime } from './engine-runtime';
 /**
  * The database a backup is restored into: that of the backup, its image taken from the catalogue,
  * with what the person chose instead. Its major is the backup's or a later one, since an engine does
- * not read what a later one wrote.
+ * not read what a later one wrote; for MongoDB, the backup's alone.
  */
 export function databaseToRestore(
   backup: Pick<
@@ -31,6 +31,11 @@ export function databaseToRestore(
     throw new InvalidInputError(
       'backup_major_newer',
       `This backup comes from version ${major}, which version ${database.major} may not read: choose version ${major} or a later one.`,
+    );
+  if (engineRuntime(engine).restoresSameMajor && database.major !== major)
+    throw new InvalidInputError(
+      'backup_major_differs',
+      `A backup of this engine only comes back in the version that made it: choose version ${major}.`,
     );
   const needed = restoreRoomBytes(engine, backup.sizeBytes ?? 0);
   if (database.diskBytes < needed)

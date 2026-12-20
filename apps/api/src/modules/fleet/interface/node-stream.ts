@@ -28,6 +28,8 @@ const pollMs = 1000;
 const idleMs = 15_000;
 /** Heartbeats arrive every 5 s; recording every 10 s stays well inside the 15 s suspect window. */
 const recordEveryMs = 10_000;
+/** How often a server is told again of the copies that were given up, until they end. */
+const cancelEveryMs = 5_000;
 
 /**
  * Agent stream: identity, heartbeats (node liveness, M3.4c1) and at-least-once action delivery
@@ -74,6 +76,7 @@ export class NodeStream {
     let recordedAt = 0;
     // Actions sent on this stream; a new stream redelivers every unfinished one.
     const sent = new Set<string>();
+    let cancelledAt = 0;
     // State reports past the budget (#659): the latest waits for a place, and replaces the one
     // waiting, since each report is the node's whole state.
     const budget = this.budgets.get(key) ?? new ReportBudget(Date.now());
@@ -97,6 +100,15 @@ export class NodeStream {
             sent.add(request.actionId);
             yield create(ConnectResponseSchema, { msg: { case: 'actionRequest', value: request } });
           }
+        // An agent forgets the cancellation of an action that it has not begun yet, and a second one
+        // changes nothing: each is sent again until its action ends.
+        if (sent.size > 0 && Date.now() - cancelledAt >= cancelEveryMs) {
+          cancelledAt = Date.now();
+          for (const actionId of await this.actions.givenUp(identity, sent))
+            yield create(ConnectResponseSchema, {
+              msg: { case: 'cancelAction', value: { actionId, reason: 'cancelled' } },
+            });
+        }
         const result = await waitForFrame(pending, signal, pollMs);
         if (result === tick) {
           if (Date.now() - lastMessage >= idleMs)

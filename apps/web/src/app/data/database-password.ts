@@ -17,7 +17,7 @@ import { MutationRunner } from '../identity/mutation-runner';
 import { T } from '../ui/i18n';
 
 import { type Database, DatabaseApi } from './database-api';
-import { keepsConnections, refusalOf } from './database-view';
+import { keepsConnections, refusalOf, waitsForBackups } from './database-view';
 
 /** The two ways to change a password, each with what the linked apps go through. */
 const KEEP = {
@@ -39,6 +39,18 @@ const KEEP_OPEN = {
 const LEAK_NOW =
   'A change is under way, and the old password still works. Every password there is gets refused at once, and another one is made. Linked apps are without the database until they have been deployed again, which starts right after.';
 
+/** With an engine that changes no password during a backup, while one is under way. */
+const KEEP_WAITS = {
+  ...KEEP,
+  hint: 'A backup is under way: the change begins once it has ended. The old password then works until each of them has been deployed again with the new one.',
+} as const;
+const LEAK_CANCELS = {
+  ...LEAK,
+  hint: 'The backup under way is cancelled first. The old password is then refused, and linked apps are without the database until they have been deployed again, which starts right after.',
+} as const;
+const LEAK_CANCELS_NOW =
+  'The change waits for the end of a backup, and the old password still works. The backup is cancelled instead, then every password there is gets refused, and another one is made. Linked apps are without the database until they have been deployed again, which starts right after.';
+
 /** Changes the password of a database (ADR 0038, section 4). Nothing here ever shows one. */
 @Component({
   selector: 'sk-database-password',
@@ -58,7 +70,7 @@ const LEAK_NOW =
         <div class="alert" role="alert">{{ problem | t }}</div>
       }
       @if (underway()) {
-        <p class="text-[13px] leading-[1.55] text-fg3">{{ leakNow | t }}</p>
+        <p class="text-[13px] leading-[1.55] text-fg3">{{ leakNow() | t }}</p>
       } @else {
         <fieldset class="m-0 flex flex-col gap-3 border-0 p-0">
           <legend class="sr-only">{{ 'How to change it' | t }}</legend>
@@ -109,16 +121,20 @@ export class DatabasePassword implements AfterViewInit {
   readonly engine = input.required<string>();
   /** An ordinary change is under way: all that is left to ask is that it cuts. */
   readonly underway = input(false);
+  /** A backup of it is under way, which such a change cannot go on beside. */
+  readonly backingUp = input(false);
   /** The database as it is once the change is asked for. */
   readonly changed = output<Database>();
   readonly closed = output();
   private readonly options = viewChildren<ElementRef<HTMLInputElement>>('option');
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
-  protected readonly leakNow = LEAK_NOW;
-  protected readonly choices = computed(() => [
-    keepsConnections(this.engine()) ? KEEP_OPEN : KEEP,
-    LEAK,
-  ]);
+  private readonly waits = computed(() => this.backingUp() && waitsForBackups(this.engine()));
+  protected readonly leakNow = computed(() => (this.waits() ? LEAK_CANCELS_NOW : LEAK_NOW));
+  protected readonly choices = computed(() =>
+    this.waits()
+      ? [KEEP_WAITS, LEAK_CANCELS]
+      : [keepsConnections(this.engine()) ? KEEP_OPEN : KEEP, LEAK],
+  );
   protected readonly choice = signal<'keep' | 'leak'>('keep');
   protected readonly way = computed(() => (this.underway() ? 'leak' : this.choice()));
   protected readonly refusal = signal<string | null>(null);

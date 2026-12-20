@@ -1,0 +1,283 @@
+//===== a first login, or the only one left
+//----- 1
+const fs = require('fs');
+const over = (word, code) => { print(word); process.exit(code); };
+const away = (e) => /^MongoNetwork|^MongoServerSelection/.test(e.name) || [91, 189, 10107, 11600, 11602, 13435, 13436].includes(e.code);
+try {
+const address = 'mongodb://127.0.0.1:27017/?directConnection=true&serverSelectionTimeoutMS=5000';
+const conn = new Mongo(address), admin = conn.getDB('admin'), app = conn.getDB('app');
+const held = '/data/db/shipkeep.password', inside = [{ clientSource: ['127.0.0.1', '::1'] }];
+const state = () => admin.runCommand({ hello: 1 });
+const primary = () => { for (let n = 0; !state().isWritablePrimary; n++) { if (n > 200) over('starting', 3); sleep(100); } };
+const enter = () => {
+  if (!fs.existsSync(held)) return false;
+  try { return admin.auth('shipkeep', fs.readFileSync(held, 'utf8')).ok === 1; } catch (e) { if (e.codeName === 'AuthenticationFailed') return false; throw e; }
+};
+if (!fs.existsSync(held)) {
+  const file = fs.openSync(held + '.new', 'w', 0o600);
+  fs.writeSync(file, require('crypto').randomBytes(32).toString('base64url'));
+  fs.fsyncSync(file);
+  fs.closeSync(file);
+  fs.renameSync(held + '.new', held);
+}
+if (!state().setName) try {
+  admin.runCommand({ replSetInitiate: { _id: 'shipkeep', members: [{ _id: 0, host: '127.0.0.1:27017' }] } });
+} catch (e) { if (e.codeName !== 'AlreadyInitialized') throw e; }
+primary();
+if (!enter()) {
+  admin.runCommand({ createUser: 'shipkeep', pwd: fs.readFileSync(held, 'utf8'), roles: ['root'], mechanisms: ['SCRAM-SHA-256'] });
+  if (!enter()) throw new Error('the administrator is refused');
+}
+const [me] = admin.runCommand({ usersInfo: 'shipkeep', showAuthenticationRestrictions: true }).users;
+if (JSON.stringify(me.authenticationRestrictions) !== JSON.stringify(inside)) admin.runCommand({ updateUser: 'shipkeep', authenticationRestrictions: inside });
+const roles = [{ role: 'readWrite', db: 'app' }, { role: 'dbAdmin', db: 'app' }];
+const logins = [{ user: 'app', pwd: 'FakePasswordOne1111111111111111111111111111' }];
+for (const { user, pwd } of logins) {
+  const set = { pwd, roles, mechanisms: ['SCRAM-SHA-256'], authenticationRestrictions: [] };
+  const known = app.runCommand({ usersInfo: user }).users.length > 0;
+  app.runCommand(known ? { updateUser: user, ...set } : { createUser: user, ...set });
+}
+const kept = ['admin.shipkeep', ...logins.map(({ user }) => 'app.' + user)];
+const others = admin.getCollection('system.users').find({}, { user: 1, db: 1 }).toArray().filter(({ _id }) => !kept.includes(_id));
+for (const { user, db } of others) conn.getDB(db).runCommand({ dropUser: user });
+if (others.length) admin.runCommand({ killAllSessions: others.map(({ user, db }) => ({ user, db })) });
+
+print('done');
+} catch (e) { if (away(e)) over('starting', 3); throw e; }
+//===== a rotation
+//----- 1
+const fs = require('fs');
+const over = (word, code) => { print(word); process.exit(code); };
+const away = (e) => /^MongoNetwork|^MongoServerSelection/.test(e.name) || [91, 189, 10107, 11600, 11602, 13435, 13436].includes(e.code);
+try {
+const address = 'mongodb://127.0.0.1:27017/?directConnection=true&serverSelectionTimeoutMS=5000';
+const conn = new Mongo(address), admin = conn.getDB('admin'), app = conn.getDB('app');
+const held = '/data/db/shipkeep.password', inside = [{ clientSource: ['127.0.0.1', '::1'] }];
+const state = () => admin.runCommand({ hello: 1 });
+const primary = () => { for (let n = 0; !state().isWritablePrimary; n++) { if (n > 200) over('starting', 3); sleep(100); } };
+const enter = () => {
+  if (!fs.existsSync(held)) return false;
+  try { return admin.auth('shipkeep', fs.readFileSync(held, 'utf8')).ok === 1; } catch (e) { if (e.codeName === 'AuthenticationFailed') return false; throw e; }
+};
+if (!fs.existsSync(held)) {
+  const file = fs.openSync(held + '.new', 'w', 0o600);
+  fs.writeSync(file, require('crypto').randomBytes(32).toString('base64url'));
+  fs.fsyncSync(file);
+  fs.closeSync(file);
+  fs.renameSync(held + '.new', held);
+}
+if (!state().setName) try {
+  admin.runCommand({ replSetInitiate: { _id: 'shipkeep', members: [{ _id: 0, host: '127.0.0.1:27017' }] } });
+} catch (e) { if (e.codeName !== 'AlreadyInitialized') throw e; }
+primary();
+if (!enter()) {
+  admin.runCommand({ createUser: 'shipkeep', pwd: fs.readFileSync(held, 'utf8'), roles: ['root'], mechanisms: ['SCRAM-SHA-256'] });
+  if (!enter()) throw new Error('the administrator is refused');
+}
+const [me] = admin.runCommand({ usersInfo: 'shipkeep', showAuthenticationRestrictions: true }).users;
+if (JSON.stringify(me.authenticationRestrictions) !== JSON.stringify(inside)) admin.runCommand({ updateUser: 'shipkeep', authenticationRestrictions: inside });
+const roles = [{ role: 'readWrite', db: 'app' }, { role: 'dbAdmin', db: 'app' }];
+const logins = [{ user: 'app_2', pwd: 'FakePasswordTwo2222222222222222222222222222' }, { user: 'app', pwd: 'FakePasswordOne1111111111111111111111111111' }];
+for (const { user, pwd } of logins) {
+  const set = { pwd, roles, mechanisms: ['SCRAM-SHA-256'], authenticationRestrictions: [] };
+  const known = app.runCommand({ usersInfo: user }).users.length > 0;
+  app.runCommand(known ? { updateUser: user, ...set } : { createUser: user, ...set });
+}
+const kept = ['admin.shipkeep', ...logins.map(({ user }) => 'app.' + user)];
+const others = admin.getCollection('system.users').find({}, { user: 1, db: 1 }).toArray().filter(({ _id }) => !kept.includes(_id));
+for (const { user, db } of others) conn.getDB(db).runCommand({ dropUser: user });
+if (others.length) admin.runCommand({ killAllSessions: others.map(({ user, db }) => ({ user, db })) });
+
+print('done');
+} catch (e) { if (away(e)) over('starting', 3); throw e; }
+//===== a dump
+//----- 1
+const fs = require('fs');
+const over = (word, code) => { print(word); process.exit(code); };
+const away = (e) => /^MongoNetwork|^MongoServerSelection/.test(e.name) || [91, 189, 10107, 11600, 11602, 13435, 13436].includes(e.code);
+try {
+const address = 'mongodb://127.0.0.1:27017/?directConnection=true&serverSelectionTimeoutMS=5000';
+const conn = new Mongo(address), admin = conn.getDB('admin'), app = conn.getDB('app');
+const held = '/data/db/shipkeep.password', inside = [{ clientSource: ['127.0.0.1', '::1'] }];
+const state = () => admin.runCommand({ hello: 1 });
+const primary = () => { for (let n = 0; !state().isWritablePrimary; n++) { if (n > 200) over('starting', 3); sleep(100); } };
+const enter = () => {
+  if (!fs.existsSync(held)) return false;
+  try { return admin.auth('shipkeep', fs.readFileSync(held, 'utf8')).ok === 1; } catch (e) { if (e.codeName === 'AuthenticationFailed') return false; throw e; }
+};
+if (state().setName) primary();
+if (!enter()) over('closed', 4);
+print(app.getCollectionInfos({}, { nameOnly: true }).filter(({ name, type }) => type !== 'view' && !name.startsWith('system.')).length);
+
+print('done');
+} catch (e) { if (away(e)) over('starting', 3); throw e; }
+//----- 2
+const fs = require('fs');
+const over = (word, code) => { print(word); process.exit(code); };
+const away = (e) => /^MongoNetwork|^MongoServerSelection/.test(e.name) || [91, 189, 10107, 11600, 11602, 13435, 13436].includes(e.code);
+try {
+const address = 'mongodb://127.0.0.1:27017/?directConnection=true&serverSelectionTimeoutMS=5000';
+const conn = new Mongo(address), admin = conn.getDB('admin'), app = conn.getDB('app');
+const held = '/data/db/shipkeep.password', inside = [{ clientSource: ['127.0.0.1', '::1'] }];
+const state = () => admin.runCommand({ hello: 1 });
+const primary = () => { for (let n = 0; !state().isWritablePrimary; n++) { if (n > 200) over('starting', 3); sleep(100); } };
+const enter = () => {
+  if (!fs.existsSync(held)) return false;
+  try { return admin.auth('shipkeep', fs.readFileSync(held, 'utf8')).ok === 1; } catch (e) { if (e.codeName === 'AuthenticationFailed') return false; throw e; }
+};
+if (state().setName) primary();
+if (!enter()) over('closed', 4);
+const copier = 'shipkeep_dump', named = (db, command) => { try { db.runCommand(command); } catch (e) { if (!['UserNotFound', 'RoleNotFound'].includes(e.codeName)) throw e; } };
+named(admin, { dropUser: copier });
+named(admin, { dropRole: copier });
+admin.runCommand({ killAllSessions: [{ user: copier, db: 'admin' }] });
+const raw = admin.runCommand({ buildInfo: 1 }).versionArray[0] >= 9 ? ['performRawDataOperations'] : [];
+const on = (collection, actions) => ({ resource: { db: 'app', collection }, actions });
+const buckets = (actions) => ({ resource: { db: 'app', system_buckets: '' }, actions: [...actions, ...raw] });
+admin.runCommand({ createRole: copier, privileges: [buckets(['find', 'listIndexes', 'collStats']), { resource: { db: 'local', collection: 'oplog.rs' }, actions: ['find', ...raw] }, { resource: { db: 'config', collection: 'transactions' }, actions: ['find'] }, { resource: { db: 'config', collection: '' }, actions: ['listCollections'] }, ...(raw.length ? [on('', raw)] : [])], roles: [{ role: 'read', db: 'app' }] });
+admin.runCommand({ createUser: copier, pwd: '<43 letters, digits, - and _>', roles: [copier], mechanisms: ['SCRAM-SHA-256'], authenticationRestrictions: inside });
+admin.runCommand({ appendOplogNote: 1, data: { shipkeep: copier } });
+
+print('done');
+} catch (e) { if (away(e)) over('starting', 3); throw e; }
+//----- 3
+const fs = require('fs');
+const over = (word, code) => { print(word); process.exit(code); };
+const away = (e) => /^MongoNetwork|^MongoServerSelection/.test(e.name) || [91, 189, 10107, 11600, 11602, 13435, 13436].includes(e.code);
+try {
+const address = 'mongodb://127.0.0.1:27017/?directConnection=true&serverSelectionTimeoutMS=5000';
+const conn = new Mongo(address), admin = conn.getDB('admin'), app = conn.getDB('admin');
+const held = '/data/db/shipkeep.password', inside = [{ clientSource: ['127.0.0.1', '::1'] }];
+const state = () => admin.runCommand({ hello: 1 });
+const primary = () => { for (let n = 0; !state().isWritablePrimary; n++) { if (n > 200) over('starting', 3); sleep(100); } };
+const enter = () => {
+  if (!fs.existsSync(held)) return false;
+  try { return admin.auth('shipkeep', fs.readFileSync(held, 'utf8')).ok === 1; } catch (e) { if (e.codeName === 'AuthenticationFailed') return false; throw e; }
+};
+if (state().setName) primary();
+if (!enter()) over('closed', 4);
+const copier = 'shipkeep_dump', named = (db, command) => { try { db.runCommand(command); } catch (e) { if (!['UserNotFound', 'RoleNotFound'].includes(e.codeName)) throw e; } };
+named(admin, { dropUser: copier });
+named(admin, { dropRole: copier });
+admin.runCommand({ killAllSessions: [{ user: copier, db: 'admin' }] });
+const running = () => admin.aggregate([{ $currentOp: { allUsers: true } }]).toArray().some(({ effectiveUsers }) => (effectiveUsers || []).some(({ user }) => user === copier));
+for (let n = 0; running(); n++) { if (n > 50) over('running', 1); sleep(100); }
+
+print('done');
+} catch (e) { if (away(e)) over('starting', 3); throw e; }
+//----- 4
+const fs = require('fs');
+const over = (word, code) => { print(word); process.exit(code); };
+const away = (e) => /^MongoNetwork|^MongoServerSelection/.test(e.name) || [91, 189, 10107, 11600, 11602, 13435, 13436].includes(e.code);
+try {
+const address = 'mongodb://127.0.0.1:27017/?directConnection=true&serverSelectionTimeoutMS=5000';
+const conn = new Mongo(address), admin = conn.getDB('admin'), app = conn.getDB('app');
+const held = '/data/db/shipkeep.password', inside = [{ clientSource: ['127.0.0.1', '::1'] }];
+const state = () => admin.runCommand({ hello: 1 });
+const primary = () => { for (let n = 0; !state().isWritablePrimary; n++) { if (n > 200) over('starting', 3); sleep(100); } };
+const enter = () => {
+  if (!fs.existsSync(held)) return false;
+  try { return admin.auth('shipkeep', fs.readFileSync(held, 'utf8')).ok === 1; } catch (e) { if (e.codeName === 'AuthenticationFailed') return false; throw e; }
+};
+if (state().setName) primary();
+if (!enter()) over('closed', 4);
+print(app.getCollectionInfos({}, { nameOnly: true }).filter(({ name, type }) => type !== 'view' && !name.startsWith('system.')).length);
+
+print('done');
+} catch (e) { if (away(e)) over('starting', 3); throw e; }
+//===== a restore
+//----- 1
+const fs = require('fs');
+const over = (word, code) => { print(word); process.exit(code); };
+const away = (e) => /^MongoNetwork|^MongoServerSelection/.test(e.name) || [91, 189, 10107, 11600, 11602, 13435, 13436].includes(e.code);
+try {
+const address = 'mongodb://127.0.0.1:27017/?directConnection=true&serverSelectionTimeoutMS=5000';
+const conn = new Mongo(address), admin = conn.getDB('admin'), app = conn.getDB('app');
+const held = '/data/db/shipkeep.password', inside = [{ clientSource: ['127.0.0.1', '::1'] }];
+const state = () => admin.runCommand({ hello: 1 });
+const primary = () => { for (let n = 0; !state().isWritablePrimary; n++) { if (n > 200) over('starting', 3); sleep(100); } };
+const enter = () => {
+  if (!fs.existsSync(held)) return false;
+  try { return admin.auth('shipkeep', fs.readFileSync(held, 'utf8')).ok === 1; } catch (e) { if (e.codeName === 'AuthenticationFailed') return false; throw e; }
+};
+if (state().setName) primary();
+if (!enter()) over('closed', 4);
+print(app.getCollectionInfos({}, { nameOnly: true }).length ? 'holding' : 'empty');
+
+print('done');
+} catch (e) { if (away(e)) over('starting', 3); throw e; }
+//----- 2
+const fs = require('fs');
+const over = (word, code) => { print(word); process.exit(code); };
+const away = (e) => /^MongoNetwork|^MongoServerSelection/.test(e.name) || [91, 189, 10107, 11600, 11602, 13435, 13436].includes(e.code);
+try {
+const address = 'mongodb://127.0.0.1:27017/?directConnection=true&serverSelectionTimeoutMS=5000';
+const conn = new Mongo(address), admin = conn.getDB('admin'), app = conn.getDB('app');
+const held = '/data/db/shipkeep.password', inside = [{ clientSource: ['127.0.0.1', '::1'] }];
+const state = () => admin.runCommand({ hello: 1 });
+const primary = () => { for (let n = 0; !state().isWritablePrimary; n++) { if (n > 200) over('starting', 3); sleep(100); } };
+const enter = () => {
+  if (!fs.existsSync(held)) return false;
+  try { return admin.auth('shipkeep', fs.readFileSync(held, 'utf8')).ok === 1; } catch (e) { if (e.codeName === 'AuthenticationFailed') return false; throw e; }
+};
+if (state().setName) primary();
+if (!enter()) over('closed', 4);
+const copier = 'shipkeep_restore', named = (db, command) => { try { db.runCommand(command); } catch (e) { if (!['UserNotFound', 'RoleNotFound'].includes(e.codeName)) throw e; } };
+named(admin, { dropUser: copier });
+named(admin, { dropRole: copier });
+admin.runCommand({ killAllSessions: [{ user: copier, db: 'admin' }] });
+const write = ['find', 'insert', 'update', 'remove', 'createCollection', 'createIndex', 'collMod', 'collStats', 'listIndexes', 'bypassDocumentValidation', 'dropCollection', 'dropIndex', 'convertToCapped'];
+const raw = admin.runCommand({ buildInfo: 1 }).versionArray[0] >= 9 ? ['performRawDataOperations'] : [];
+const on = (collection, actions) => ({ resource: { db: 'app', collection }, actions });
+const buckets = (actions) => ({ resource: { db: 'app', system_buckets: '' }, actions: [...actions, ...raw] });
+admin.runCommand({ createRole: copier, privileges: [...[['system.views'], ['system.js']].map(([name]) => on(name, write)), buckets(write), { resource: { cluster: true }, actions: ['applyOps'] }, ...(raw.length ? [on('', raw)] : [])], roles: [{ role: 'readWrite', db: 'app' }, { role: 'dbAdmin', db: 'app' }] });
+admin.runCommand({ createUser: copier, pwd: '<43 letters, digits, - and _>', roles: [copier], mechanisms: ['SCRAM-SHA-256'], authenticationRestrictions: inside });
+admin.runCommand({ appendOplogNote: 1, data: { shipkeep: copier } });
+
+print('done');
+} catch (e) { if (away(e)) over('starting', 3); throw e; }
+//----- 3
+const fs = require('fs');
+const over = (word, code) => { print(word); process.exit(code); };
+const away = (e) => /^MongoNetwork|^MongoServerSelection/.test(e.name) || [91, 189, 10107, 11600, 11602, 13435, 13436].includes(e.code);
+try {
+const address = 'mongodb://127.0.0.1:27017/?directConnection=true&serverSelectionTimeoutMS=5000';
+const conn = new Mongo(address), admin = conn.getDB('admin'), app = conn.getDB('admin');
+const held = '/data/db/shipkeep.password', inside = [{ clientSource: ['127.0.0.1', '::1'] }];
+const state = () => admin.runCommand({ hello: 1 });
+const primary = () => { for (let n = 0; !state().isWritablePrimary; n++) { if (n > 200) over('starting', 3); sleep(100); } };
+const enter = () => {
+  if (!fs.existsSync(held)) return false;
+  try { return admin.auth('shipkeep', fs.readFileSync(held, 'utf8')).ok === 1; } catch (e) { if (e.codeName === 'AuthenticationFailed') return false; throw e; }
+};
+if (state().setName) primary();
+if (!enter()) over('closed', 4);
+const copier = 'shipkeep_restore', named = (db, command) => { try { db.runCommand(command); } catch (e) { if (!['UserNotFound', 'RoleNotFound'].includes(e.codeName)) throw e; } };
+named(admin, { dropUser: copier });
+named(admin, { dropRole: copier });
+admin.runCommand({ killAllSessions: [{ user: copier, db: 'admin' }] });
+const running = () => admin.aggregate([{ $currentOp: { allUsers: true } }]).toArray().some(({ effectiveUsers }) => (effectiveUsers || []).some(({ user }) => user === copier));
+for (let n = 0; running(); n++) { if (n > 50) over('running', 1); sleep(100); }
+
+print('done');
+} catch (e) { if (away(e)) over('starting', 3); throw e; }
+//----- 4
+const fs = require('fs');
+const over = (word, code) => { print(word); process.exit(code); };
+const away = (e) => /^MongoNetwork|^MongoServerSelection/.test(e.name) || [91, 189, 10107, 11600, 11602, 13435, 13436].includes(e.code);
+try {
+const address = 'mongodb://127.0.0.1:27017/?directConnection=true&serverSelectionTimeoutMS=5000';
+const conn = new Mongo(address), admin = conn.getDB('admin'), app = conn.getDB('app');
+const held = '/data/db/shipkeep.password', inside = [{ clientSource: ['127.0.0.1', '::1'] }];
+const state = () => admin.runCommand({ hello: 1 });
+const primary = () => { for (let n = 0; !state().isWritablePrimary; n++) { if (n > 200) over('starting', 3); sleep(100); } };
+const enter = () => {
+  if (!fs.existsSync(held)) return false;
+  try { return admin.auth('shipkeep', fs.readFileSync(held, 'utf8')).ok === 1; } catch (e) { if (e.codeName === 'AuthenticationFailed') return false; throw e; }
+};
+if (state().setName) primary();
+if (!enter()) over('closed', 4);
+print(app.getCollectionInfos({}, { nameOnly: true }).filter(({ name, type }) => type !== 'view' && !name.startsWith('system.')).length);
+
+print('done');
+} catch (e) { if (away(e)) over('starting', 3); throw e; }
