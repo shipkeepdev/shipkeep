@@ -1567,6 +1567,24 @@ export const FR: Readonly<Record<string, string>> = {
   'Volumes and backups': 'Volumes et sauvegardes',
   'No volume: what a container writes is lost when it is replaced, at the next deployment. Declare volumes: in shipkeep.yml to keep files.':
     "Aucun volume : ce qu'un conteneur écrit est perdu quand il est remplacé, au déploiement suivant. Déclarez volumes: dans shipkeep.yml pour garder des fichiers.",
+  'This application keeps files in a volume, so each deployment stops it for a moment: visitors see a maintenance page until the new release is healthy. It then always runs on the same server.':
+    "Cette application garde des fichiers dans un volume : chaque déploiement l'arrête donc un moment, et les visiteurs voient une page de maintenance jusqu'à ce que la nouvelle version réponde. Elle tourne ensuite toujours sur le même serveur.",
+  'Its files are kept: these volumes stay on their servers, and nothing uses them any more.':
+    'Ses fichiers sont conservés : ces volumes restent sur leurs serveurs, et plus rien ne les utilise.',
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: it is not ready.':
+    "Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : il n'est pas prêt.",
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: not enough free CPU.':
+    'Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : pas assez de CPU libre.',
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: not enough free memory.':
+    'Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : pas assez de mémoire libre.',
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: not enough free disk space.':
+    "Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : pas assez d'espace disque libre.",
+  'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: scale.placement.nodes does not name it.':
+    'Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : scale.placement.nodes ne le nomme pas.',
+  'The data of this application is on a server that was removed. It was not started on another one, where it would start without that data. To start it empty, give its volumes other names in the configuration.':
+    "Les données de cette application sont sur un serveur qui a été retiré. Elle n'a pas été démarrée sur un autre, où elle démarrerait sans ces données. Pour la démarrer vide, donnez d'autres noms à ses volumes dans la configuration.",
+  'The volumes of this application are on different servers, so no server can run it with all its data. Remove one of them from the configuration, or give it another name to start with it empty.':
+    "Les volumes de cette application sont sur des serveurs différents : aucun ne peut la faire tourner avec toutes ses données. Retirez l'un d'eux de la configuration, ou donnez-lui un autre nom pour qu'il commence vide.",
   'Volumes mounted into containers. An app with a volume stays attached to its server.':
     'Volumes montés dans les conteneurs. Une app avec volume reste attachée à son serveur.',
   Vulnerabilities: 'Vulnérabilités',

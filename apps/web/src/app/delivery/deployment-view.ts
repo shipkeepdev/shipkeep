@@ -3,6 +3,7 @@ import { type IconName } from '../shell/icons';
 
 import { agentActionRow, timestamp } from './agent-action-rows';
 import { type Deployment, type DeploymentTimeline } from './delivery-api';
+import { deploymentError } from './deployment-error';
 import { deploymentKind, type DeploymentKind } from './deployment-kind';
 
 /** English source text and its values, translated by the page. */
@@ -113,7 +114,9 @@ export function deploymentView(
           key: `s${String(index)}`,
           order: index,
           at: step.at,
-          parts: step.reason ? [{ t: ending.label }, { t: step.reason }] : [{ t: ending.label }],
+          parts: step.reason
+            ? [{ t: ending.label }, deploymentError(step.reason)]
+            : [{ t: ending.label }],
           color: ending.color,
         };
       return {
