@@ -41,6 +41,8 @@ Select **Download as a file**, and keep the file in a password manager or anothe
 
 If you lost it before the first backup, delete the storage and add it again.
 
+Backups outlive the organization: when you delete it, they stay in your buckets. Shipkeep then no longer has the keys that open them, and only the recovery key of each storage does. Check that you still have it before you delete an organization.
+
 ### Protect the backups from deletion
 
 Whoever holds the access key can delete the backups. To prevent it, give the bucket a lifecycle rule or Object Lock, and a key without `s3:DeleteObject`. Then tick **The bucket removes old backups itself**. Shipkeep then deletes no backup: the rules of the bucket do.

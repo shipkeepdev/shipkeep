@@ -281,6 +281,14 @@ export const FR: Readonly<Record<string, string>> = {
   'The agent of its server is too old for this backup. Upgrade it on the Servers page, then try again.':
     "L'agent de son serveur est trop ancien pour cette sauvegarde. Mettez-le à jour depuis la page Serveurs, puis réessayez.",
   'The backup failed.': 'La sauvegarde a échoué.',
+  'Last good backup of {volume}: {age}.': 'Dernière sauvegarde réussie de {volume} : {age}.',
+  '{volume} was never backed up.': "{volume} n'a jamais été sauvegardé.",
+  'Back them up first': "Les sauvegarder d'abord",
+  'The last backup failed.': 'La dernière sauvegarde a échoué.',
+  'A backup is under way. The files can be deleted once it has ended.':
+    "Une sauvegarde est en cours. Les fichiers peuvent être supprimés une fois qu'elle est terminée.",
+  'Its files are deleted from {server} for good. Its last good backup is from {age}: what was written since is lost.':
+    'Ses fichiers sont supprimés de {server} pour de bon. Sa dernière sauvegarde réussie date de {age} : ce qui a été écrit depuis est perdu.',
   'The previous backup was still under way.': 'La sauvegarde précédente était encore en cours.',
   'The database was not running.': 'La base ne tournait pas.',
   'The server that holds the data of this database was removed.':
@@ -456,7 +464,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Only the first 200 databases are listed, by name.':
     'Seules les 200 premières bases sont listées, par nom.',
   'The databases could not be read': "Les bases n'ont pas pu être lues",
-  'No database yet': 'Aucune base pour le moment',
+  'The volumes could not be read': "Les volumes n'ont pas pu être lus",
+  'Nothing to back up yet': 'Rien à sauvegarder pour le moment',
   '{n} late': '{n} en retard',
   '{n} to schedule': '{n} à planifier',
   '{n} to come': '{n} à venir',
@@ -492,6 +501,9 @@ export const FR: Readonly<Record<string, string>> = {
   '{place} · not backed up': '{place} · non sauvegardée',
   'Other databases with a late backup: {n}': 'Autres bases avec une sauvegarde en retard : {n}',
   'The Databases page shows the age of each': "La page Bases de données donne l'âge de chacune",
+  'Other volumes with a late backup: {n}': 'Autres volumes avec une sauvegarde en retard : {n}',
+  'Each app shows the age of its own under Persistent storage':
+    "Chaque application donne l'âge des siennes dans Stockage persistant",
   'New database': 'Nouvelle base de données',
   'New environment name': 'Nom du nouvel environnement',
   'New owner': 'Nouveau propriétaire',
