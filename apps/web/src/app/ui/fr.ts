@@ -1935,6 +1935,7 @@ export const FR: Readonly<Record<string, string>> = {
   revoked: 'révoqué',
   rollback: 'rollback',
   'rolled back': 'retour arrière',
+  rotation: 'rotation',
   'rule “p95 > 800 ms” triggered · Slack #ops': 'règle « p95 > 800 ms » déclenchée · Slack #ops',
   running: 'en marche',
   'runs the release command': 'exécute la commande de release',
